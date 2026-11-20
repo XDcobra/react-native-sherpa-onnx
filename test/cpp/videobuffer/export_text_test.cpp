@@ -267,3 +267,34 @@ TEST_F(ExportTextTest, CodecNotAllowedInContainer) {
   VideoRegistry::Instance().Release(e->id());
 }
 #endif
+
+TEST_F(ExportTextTest, CueOnABlankIsKept) {
+  // 30-frame clip (1 s): half a second of it, then 1 s of black. A cue that
+  // lies in the black and past the clip's own length is on the output
+  // timeline (1.5 s long), so it is written.
+  auto src = std::make_unique<MemoryPacketSource>();
+  FillIpp(src.get(), 30, 3, false);
+  auto e = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.segments = {{0, 15 * 33333}, ExportRange::Blank(1'000'000)};
+  ExportTextTrackSpec t;
+  t.codec = ExportTextCodec::Subrip;
+  t.cues = {{700'000, 1'300'000, "Auf Schwarz"}};
+  opts.textTracks = {t};
+  const std::string path = OutPath("text_on_blank.mkv");
+  auto st = VideoExportSession::Run(e->id(), path, "mkv", opts, nullptr, nullptr);
+  if (!st.ok && st.errorCode == kErrEncoderUnavailable) {
+    VideoRegistry::Instance().Release(e->id());
+    GTEST_SKIP() << st.errorMessage;
+  }
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  const auto subs = ReadSubtitles(path);
+  ASSERT_EQ(subs.size(), 1u);
+  ASSERT_EQ(subs[0].ptsUs.size(), 1u);
+  EXPECT_NEAR(subs[0].ptsUs[0], 700'000, 1'000);
+  EXPECT_NEAR(subs[0].durUs[0], 600'000, 1'000);
+  EXPECT_NE(subs[0].text[0].find("Auf Schwarz"), std::string::npos) << subs[0].text[0];
+  if (!Keep()) unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
