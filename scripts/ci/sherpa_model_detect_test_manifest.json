@@ -5,7 +5,7 @@
       "id": "asr",
       "label": "ASR / STT (+ VAD)",
       "detect": {
-        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectSttFromFileListMatchesExpected:ModelDetectTest.DetectVadFromAsrFileListMatchesExpected"
+        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectSttFromFileListMatchesExpected:ModelDetectTest.DetectVadFromAsrFileListMatchesExpected:SttCatalogHintsFixture.*"
       },
       "validate": {
         "gtest_filter": "ModelDetectValidation.Stt*:ModelDetectValidation.ValidateStt*"
