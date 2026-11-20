@@ -132,6 +132,15 @@ internal object VideoBufferNative {
     overlayTimes: LongArray?,
     /** `[x, y, w, h, opacity]` per overlay, fractions of the frame. */
     overlayRects: DoubleArray?,
+    /** Text tracks: one entry per track in the first five arrays. */
+    textCodecs: Array<String>?,
+    textLanguages: Array<String>?,
+    textTitles: Array<String>?,
+    textDefaults: BooleanArray?,
+    textCueCounts: IntArray?,
+    /** `[from, to]` per cue, all tracks in order, µs on the output timeline. */
+    textCueTimes: LongArray?,
+    textCueTexts: Array<String>?,
   ): HashMap<String, Any>?
 
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)

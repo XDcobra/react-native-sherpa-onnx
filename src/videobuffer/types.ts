@@ -203,6 +203,33 @@ export interface ExportVideoOverlay {
   opacity?: number;
 }
 
+/** One subtitle line, `[fromUs, toUs)` on the **output** timeline. */
+export interface ExportVideoTextCue {
+  fromUs: number;
+  toUs: number;
+  /** Plain text; `\n` is a line break. */
+  text: string;
+}
+
+/** Subtitle codec of a text track. */
+export type ExportVideoTextCodec = 'mov_text' | 'subrip' | 'ass' | 'webvtt';
+
+/**
+ * A switchable subtitle stream (one per language). Codec by container:
+ * mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`.
+ */
+export interface ExportVideoTextTrack {
+  cues: ExportVideoTextCue[];
+  /** ISO 639-2 code, three lower-case letters (`deu`, `eng`). */
+  language?: string;
+  /** Track name shown by players that support it (mkv / webm). */
+  title?: string;
+  /** Mark as the default track (at most one). */
+  default?: boolean;
+  /** Override the container's default codec (mkv only has a choice). */
+  codec?: ExportVideoTextCodec;
+}
+
 /** What `exportVideo` is doing when it reports progress. */
 export type ExportVideoPhase = 'audio' | 'video' | 'finishing';
 
@@ -237,6 +264,8 @@ export interface ExportVideoOptions {
   includeAudio?: boolean;
   /** Images blended over the picture before encoding (e.g. burned-in captions). */
   overlays?: ExportVideoOverlay[];
+  /** Switchable subtitle tracks written into the file. */
+  textTracks?: ExportVideoTextTrack[];
   onProgress?: (e: ExportVideoProgress) => void;
   signal?: AbortSignal;
 }

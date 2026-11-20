@@ -946,6 +946,35 @@ void BindVideoModule(SherpaOnnx *mod) {
     opts.overlays.push_back(std::move(spec));
   }
 
+  NSArray *textTracks = [options[@"textTracks"] isKindOfClass:[NSArray class]]
+                            ? options[@"textTracks"]
+                            : nil;
+  for (NSUInteger i = 0; i < textTracks.count; ++i) {
+    NSDictionary *t = [textTracks[i] isKindOfClass:[NSDictionary class]] ? textTracks[i] : nil;
+    NSString *codecName = [t[@"codec"] isKindOfClass:[NSString class]] ? t[@"codec"] : @"";
+    sherpa_onnx::video::ExportTextTrackSpec spec;
+    if (!sherpa_onnx::video::ExportTextCodecFromName([codecName UTF8String], &spec.codec)) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(@"VIDEO_INVALID_ARGUMENT", @"text track codec", nil);
+      return;
+    }
+    if ([t[@"language"] isKindOfClass:[NSString class]]) spec.language = [t[@"language"] UTF8String];
+    if ([t[@"title"] isKindOfClass:[NSString class]]) spec.title = [t[@"title"] UTF8String];
+    spec.isDefault = [t[@"isDefault"] respondsToSelector:@selector(boolValue)] && [t[@"isDefault"] boolValue];
+    NSArray *times = [t[@"times"] isKindOfClass:[NSArray class]] ? t[@"times"] : @[];
+    NSArray *texts = [t[@"texts"] isKindOfClass:[NSArray class]] ? t[@"texts"] : @[];
+    for (NSUInteger k = 0; k < texts.count && k * 2 + 1 < times.count; ++k) {
+      sherpa_onnx::video::ExportTextCue cue;
+      cue.fromUs = [times[k * 2] longLongValue];
+      cue.toUs = [times[k * 2 + 1] longLongValue];
+      cue.text = [texts[k] isKindOfClass:[NSString class]] ? [texts[k] UTF8String] : "";
+      spec.cues.push_back(std::move(cue));
+    }
+    opts.textTracks.push_back(std::move(spec));
+  }
+
   __weak SherpaOnnx *weakSelf = self;
   NSString *opIdNs = operationId;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
