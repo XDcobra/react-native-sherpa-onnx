@@ -15,7 +15,7 @@
       "id": "tts",
       "label": "TTS",
       "detect": {
-        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectTtsFromFileListMatchesExpected:TtsCatalogHints.*:CuratedLanguageCatalog.*",
+        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectTtsFromFileListMatchesExpected:TtsCatalogHints.*:TtsCatalogHintsFixture.*:CuratedLanguageCatalog.*",
         "check_language_catalog": true
       },
       "validate": {
