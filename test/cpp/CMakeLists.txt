@@ -1265,6 +1265,12 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/VideoExportSession.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportAudio.cpp"
+  "${VIDEO_CPP_ROOT}/encode/OverlayCompositor.cpp"
+  "${VIDEO_CPP_ROOT}/encode/AudioBufferPcmSource.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/ByteBufferPool.cpp"
   "${VIDEO_CPP_ROOT}/VideoEntry.cpp"
   "${VIDEO_CPP_ROOT}/OfflineVideoEntry.cpp"
   "${VIDEO_CPP_ROOT}/VideoRegistry.cpp"
@@ -1299,6 +1305,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/decoder_pool_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/encoder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
@@ -1330,6 +1337,7 @@ target_include_directories(videobuffer_core_host_test PRIVATE
   "${VIDEOBUFFER_TEST_DIR}"
   "${LIBYUV_ROOT}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${PDF_CPP_ROOT}"
@@ -1339,6 +1347,10 @@ target_link_libraries(videobuffer_core_host_test PRIVATE
 )
 find_package(Threads REQUIRED)
 target_link_libraries(videobuffer_core_host_test PRIVATE Threads::Threads)
+if(APPLE)
+  # AudioRegistry.cpp (export audio from an AudioBuffer) uses vDSP.
+  target_link_libraries(videobuffer_core_host_test PRIVATE "-framework Accelerate")
+endif()
 
 set(VIDEOBUFFER_SANITIZE "" CACHE STRING "asan|thread for videobuffer_core_host_test")
 if(VIDEOBUFFER_SANITIZE STREQUAL "address")
@@ -1364,6 +1376,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/audio_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/audio_extract_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
@@ -1385,6 +1398,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}"
     "${LIBYUV_ROOT}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
     "${IMAGE_CPP_ROOT}"
     "${IMAGE_CPP_ROOT}/decode"
     "${PDF_CPP_ROOT}"
@@ -1393,6 +1407,9 @@ if(TARGET PkgConfig::LIBAV)
   target_link_libraries(videobuffer_demux_host_test PRIVATE
     PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads
   )
+  if(APPLE)
+    target_link_libraries(videobuffer_demux_host_test PRIVATE "-framework Accelerate")
+  endif()
   if(VIDEOBUFFER_SANITIZE STREQUAL "address")
     target_compile_options(videobuffer_demux_host_test PRIVATE
       -fsanitize=address,undefined -fno-omit-frame-pointer)
