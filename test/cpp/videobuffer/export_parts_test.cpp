@@ -142,6 +142,56 @@ TEST(ExportPlanTest, ClampsToClipAndRejectsEmpty) {
   EXPECT_EQ(BuildExportPlan({{20, 30}}, 0, 10, &plan).errorCode, kErrInvalidArgument);
 }
 
+TEST(ExportPlanTest, BlanksTakeOutputTimeAnywhere) {
+  const ExportRange blank = ExportRange::Blank(400'000);
+  struct Case {
+    const char* name;
+    std::vector<ExportRange> ranges;
+    std::vector<int64_t> starts;
+    std::vector<bool> blanks;
+    int64_t duration;
+    bool hasSource;
+  };
+  const Case cases[] = {
+      {"leading", {blank, {1'000'000, 2'000'000}}, {0, 400'000}, {true, false},
+       1'400'000, true},
+      {"middle", {{0, 500'000}, blank, {3'000'000, 3'100'000}},
+       {0, 500'000, 900'000}, {false, true, false}, 1'000'000, true},
+      {"trailing", {{0, 500'000}, blank}, {0, 500'000}, {false, true}, 900'000,
+       true},
+      {"all blank", {blank, ExportRange::Blank(100'000)}, {0, 400'000},
+       {true, true}, 500'000, false},
+  };
+  for (const Case& c : cases) {
+    ExportPlan plan;
+    auto st = BuildExportPlan(c.ranges, 0, 10'000'000, &plan);
+    ASSERT_TRUE(st.ok) << c.name << ": " << st.errorMessage;
+    ASSERT_EQ(plan.pieces.size(), c.starts.size()) << c.name;
+    for (size_t i = 0; i < c.starts.size(); ++i) {
+      EXPECT_EQ(plan.pieces[i].outStartUs, c.starts[i]) << c.name << " " << i;
+      EXPECT_EQ(plan.pieces[i].blank, c.blanks[i]) << c.name << " " << i;
+    }
+    EXPECT_EQ(plan.durationUs, c.duration) << c.name;
+    EXPECT_EQ(plan.hasSource(), c.hasSource) << c.name;
+    EXPECT_EQ(plan.pieces.back().outEndUs(), c.duration) << c.name;
+  }
+}
+
+TEST(ExportPlanTest, BlankIgnoresClipBoundsAndRejectsNegative) {
+  ExportPlan plan;
+  // Longer than the clip: a blank is output time, not source time.
+  ASSERT_TRUE(BuildExportPlan({ExportRange::Blank(50'000)}, 0, 10'000, &plan).ok);
+  EXPECT_EQ(plan.durationUs, 50'000);
+  EXPECT_EQ(plan.pieces[0].srcFromUs, 0);
+  EXPECT_EQ(plan.pieces[0].srcToUs, 0);
+  auto st = BuildExportPlan({{0, 5'000}, ExportRange::Blank(-1)}, 0, 10'000, &plan);
+  EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+  EXPECT_NE(st.errorMessage.find("segment 1"), std::string::npos) << st.errorMessage;
+  // blankUs 0 is a source range, so it needs fromUs < toUs.
+  EXPECT_EQ(BuildExportPlan({ExportRange::Blank(0)}, 0, 10'000, &plan).errorCode,
+            kErrInvalidArgument);
+}
+
 // --------------------------------------------------------------------------
 // OverlayCompositor
 

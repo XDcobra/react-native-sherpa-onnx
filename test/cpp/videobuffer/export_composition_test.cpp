@@ -92,10 +92,12 @@ class SinePcm : public ExportPcmSource {
   int64_t frames_;
 };
 
-/** Records the luma at one pixel and the pts of every frame it encodes. */
+/** Records the luma at one pixel, the size and the pts of every frame it encodes. */
 struct Captured {
   std::vector<int64_t> pts;
   std::vector<int> probeY;
+  std::vector<int> probeUV;
+  std::vector<std::pair<int, int>> sizes;
 };
 
 class CapturingEncoder : public FakeEncoder {
@@ -105,6 +107,9 @@ class CapturingEncoder : public FakeEncoder {
     out_->pts.push_back(frame.ptsUs);
     out_->probeY.push_back(
         frame.nv12.y.data[static_cast<size_t>(py_) * frame.nv12.y.stride + px_]);
+    out_->probeUV.push_back(
+        frame.nv12.uv.data[static_cast<size_t>(py_ / 2) * frame.nv12.uv.stride + px_]);
+    out_->sizes.emplace_back(frame.nv12.width, frame.nv12.height);
     return FakeEncoder::Encode(frame, out);
   }
 
@@ -235,6 +240,86 @@ TEST_F(ExportCompositionTest, OverlayIsBlendedBeforeEncoding) {
       EXPECT_NE(cap_.probeY[i], 235) << "frame " << i;
     }
   }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, BlankSegmentsAreBlackFramesOnTheOutputTimeline) {
+  auto e = MakeClip(30);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  // Source frames 10..14 and 20..22 (luma 16 + 7·i, never black), blanks of
+  // 4, 3 and 2 frames at the start, between and at the end.
+  opts.segments = {ExportRange::Blank(4 * kFrameUs),
+                   {10 * kFrameUs, 15 * kFrameUs},
+                   ExportRange::Blank(3 * kFrameUs),
+                   {20 * kFrameUs, 23 * kFrameUs},
+                   ExportRange::Blank(2 * kFrameUs)};
+  const std::string path = TempPath("compose_blank.mkv");
+  auto st = VideoExportSession::Run(e->id(), path, "mkv", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  // Expected source index per output frame; -1 = black.
+  const std::vector<int> expect = {-1, -1, -1, -1, 10, 11, 12, 13, 14,
+                                   -1, -1, -1, 20, 21, 22, -1, -1};
+  ASSERT_EQ(cap_.pts.size(), expect.size());
+  EXPECT_EQ(cap_.pts.front(), 0);
+  for (size_t i = 0; i < expect.size(); ++i) {
+    if (i > 0) {
+      EXPECT_GT(cap_.pts[i], cap_.pts[i - 1]) << "monotonic at " << i;
+    }
+    const int want = expect[i] < 0 ? 16 : FakeDecoderBackend::IdentityLuma(expect[i]);
+    EXPECT_EQ(cap_.probeY[i], want) << "frame " << i;
+    EXPECT_EQ(cap_.probeUV[i], 128) << "frame " << i;
+    EXPECT_EQ(cap_.sizes[i], cap_.sizes.front()) << "same size as decoded frames, " << i;
+  }
+  EXPECT_EQ(cap_.pts[4], 4 * kFrameUs) << "the clip starts where the blank ends";
+  EXPECT_EQ(cap_.pts[9], 9 * kFrameUs) << "the middle blank starts after the clip";
+  EXPECT_EQ(cap_.pts[15], 15 * kFrameUs);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, BlankUsesTheBlackLevelOfTheRange) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  FillIpp(src.get(), 10, 3, false);
+  VideoTrackInfo track = sherpa_onnx::video::test::DefaultTrack();
+  track.range = ColorRange::Full;
+  src->SetTrack(track);
+  auto e = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_NE(e, nullptr);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.segments = {ExportRange::Blank(2 * kFrameUs)};
+  const std::string path = TempPath("compose_blank_full.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  ASSERT_EQ(cap_.probeY.size(), 2u);
+  EXPECT_EQ(cap_.probeY[0], 0) << "full range black";
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, OverlayShowsOnABlank) {
+  auto e = MakeClip(30);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  ExportOverlaySpec ov;
+  ov.imagePath = WritePng("ov_blank.png", 8, 8, 255, 255, 255, 255);
+  ov.fromUs = 2 * kFrameUs;
+  ov.toUs = 4 * kFrameUs;
+  ov.x = 0.25;
+  ov.y = 0.25;
+  ov.w = 0.5;
+  ov.h = 0.5;
+  opts.overlays = {ov};
+  opts.segments = {{10 * kFrameUs, 12 * kFrameUs}, ExportRange::Blank(4 * kFrameUs)};
+  const std::string path = TempPath("compose_blank_overlay.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  ASSERT_EQ(cap_.probeY.size(), 6u);
+  EXPECT_EQ(cap_.probeY[2], 235) << "overlay on black, output time";
+  EXPECT_EQ(cap_.probeY[3], 235);
+  EXPECT_EQ(cap_.probeY[4], 16) << "black again after the overlay";
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
 }
@@ -491,6 +576,94 @@ TEST_F(ExportCompositionTest, TrackAudioFollowsTheSegments) {
   EXPECT_NEAR(static_cast<double>(f.videoDurationUs), 1'500'000.0, 40'000.0);
   EXPECT_EQ(cap_.pts.size(), 45u) << "30 fps × 1.5 s";
   EXPECT_GT(AudioLevel(path, 100'000, 1'400'000), 0.05) << "the beep is there";
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, BlanksOnlyDecodeNothing) {
+  auto e = MakeClip(10);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  // 1 s, longer than the 10-frame clip: black video for a sound-only export.
+  opts.segments = {ExportRange::Blank(1'000'000)};
+  std::vector<int> pcts;
+  int64_t lastEncodedUs = 0;
+  const std::string path = TempPath("compose_blank_only.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr,
+                                    [&](int p, int64_t us, ExportPhase) {
+                                      pcts.push_back(p);
+                                      lastEncodedUs = us;
+                                    });
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  // No decoder session was taken: no decoder was chosen at all.
+  EXPECT_TRUE(opts.decoderDecision.provider.empty()) << opts.decoderDecision.provider;
+  EXPECT_TRUE(opts.decoderDecision.attempts.empty());
+  ASSERT_EQ(cap_.pts.size(), 30u) << "30 fps × 1 s";
+  for (size_t i = 0; i < cap_.probeY.size(); ++i) {
+    EXPECT_EQ(cap_.probeY[i], 16) << "frame " << i;
+  }
+  EXPECT_LT(cap_.pts.back(), 1'000'000);
+  ASSERT_FALSE(pcts.empty());
+  for (size_t i = 1; i < pcts.size(); ++i) {
+    EXPECT_GE(pcts[i], pcts[i - 1]);
+  }
+  EXPECT_EQ(pcts.back(), 100);
+  EXPECT_GT(pcts.size(), 10u) << "progress moves through the blank";
+  EXPECT_EQ(lastEncodedUs, 1'000'000);
+  const StreamFacts f = Probe(path);
+  EXPECT_FALSE(f.hasAudio);
+  EXPECT_NEAR(static_cast<double>(f.videoDurationUs), 1'000'000.0, 40'000.0);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, TrackAudioIsSilentInABlank) {
+  RegisterBundledVideoSwDecoders();
+  if (access(Fixture("av_h264_aac.mp4").c_str(), F_OK) != 0) {
+    GTEST_SKIP() << "fixture missing";
+  }
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(
+      Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto e = opened.value;
+  VideoExportOptions opts;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  opts.segments = {{500'000, 1'000'000}, ExportRange::Blank(1'000'000),
+                   {2'000'000, 2'500'000}};
+  const std::string path = TempPath("compose_track_blank.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  if (!st.ok && (st.errorCode == kErrSwDecoderDisabled ||
+                 st.errorCode == kErrDecoderUnavailable)) {
+    VideoRegistry::Instance().Release(e->id());
+    GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+  }
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  const StreamFacts f = Probe(path);
+  EXPECT_TRUE(f.hasAudio);
+  EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 2'000'000.0, 25'000.0);
+  EXPECT_NEAR(static_cast<double>(f.videoDurationUs), 2'000'000.0, 40'000.0);
+  EXPECT_EQ(cap_.pts.size(), 60u) << "30 fps × 2 s";
+  EXPECT_GT(AudioLevel(path, 100'000, 450'000), 0.05) << "clip sound before";
+  EXPECT_LT(AudioLevel(path, 550'000, 1'450'000), 0.01) << "silence in the blank";
+  EXPECT_GT(AudioLevel(path, 1'550'000, 1'900'000), 0.05) << "clip sound after";
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, BufferAudioRunsThroughABlank) {
+  auto e = MakeClip(30);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::Pcm;
+  // The buffer covers the whole output timeline, blank included.
+  opts.audioPcm = std::make_shared<SinePcm>(48000, 48000);
+  opts.segments = {{10 * kFrameUs, 25 * kFrameUs}, ExportRange::Blank(15 * kFrameUs)};
+  const std::string path = TempPath("compose_buffer_blank.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  const StreamFacts f = Probe(path);
+  EXPECT_TRUE(f.hasAudio);
+  EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 30.0 * kFrameUs, 25'000.0);
+  EXPECT_GT(AudioLevel(path, 600'000, 950'000), 0.05) << "the buffer plays on black";
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
 }
