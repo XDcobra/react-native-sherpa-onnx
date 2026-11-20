@@ -1,6 +1,7 @@
 import {
   exists,
   moveFile,
+  readDir,
   readFile,
   unlink,
   writeFile,
@@ -14,6 +15,10 @@ import {
 import { emitDownloadProgress } from './downloadEvents';
 import { createForegroundDownloadTask } from './foregroundDownload';
 import { getManifestPath } from './paths';
+import {
+  ENGLISH_LEXICON_FILE,
+  isEnglishLexiconNeeded,
+} from './sources/supplement-rules';
 import type { SourceAssetEntry } from './sources/types';
 import type {
   DownloadOptions,
@@ -50,18 +55,49 @@ function supplementFileName(supplement: SourceAssetEntry): string {
   );
 }
 
-/** Supplements of `model` that are not in `modelDir` yet. */
-export async function findMissingSupplements(
+async function listEntryNames(dir: string): Promise<string[]> {
+  try {
+    return (await readDir(dir)).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether `modelDir` needs `supplement`: it is not there yet and, for the English
+ * lexicon, the files of the extracted pack ask for it (see `isEnglishLexiconNeeded`).
+ */
+async function isSupplementNeeded(
+  model: ModelMeta,
+  supplement: SourceAssetEntry,
+  modelDir: string
+): Promise<boolean> {
+  const fileName = supplementFileName(supplement);
+  if (await exists(`${modelDir}/${fileName}`)) {
+    return false;
+  }
+  if (fileName !== ENGLISH_LEXICON_FILE) {
+    return true;
+  }
+  return isEnglishLexiconNeeded({
+    modelType: model.modelType,
+    languages: model.languages,
+    entryNames: await listEntryNames(modelDir),
+  });
+}
+
+/** Supplements of `model` that `modelDir` needs and does not have yet. */
+export async function findNeededSupplements(
   model: ModelMeta,
   modelDir: string
 ): Promise<SourceAssetEntry[]> {
-  const missing: SourceAssetEntry[] = [];
+  const needed: SourceAssetEntry[] = [];
   for (const supplement of model.supplements ?? []) {
-    if (!(await exists(`${modelDir}/${supplementFileName(supplement)}`))) {
-      missing.push(supplement);
+    if (await isSupplementNeeded(model, supplement, modelDir)) {
+      needed.push(supplement);
     }
   }
-  return missing;
+  return needed;
 }
 
 async function removeIfExists(path: string): Promise<void> {
@@ -92,7 +128,8 @@ export type DownloadSupplementsOptions = Pick<
 
 /**
  * Downloads supplement files into `targetDir`, one after the other. A file that is
- * already there is kept (the pack may ship it). Each file goes to a `.part` path first
+ * already there, or that the extracted pack does not need, is skipped and counted as
+ * done in the progress. Each file goes to a `.part` path first
  * and is moved into place only after its checksum passed, so the engine never sees a
  * partial file. Throws an `AbortError` when `signal` aborts.
  *
@@ -125,13 +162,6 @@ export async function downloadSupplements(
     const supplement = supplements[index]!;
     const fileName = supplementFileName(supplement);
     const destination = `${targetDir}/${fileName}`;
-    if (await exists(destination)) {
-      doneBytes += supplement.bytes ?? 0;
-      continue;
-    }
-
-    const partPath = `${destination}.part`;
-    await removeIfExists(partPath);
 
     const report = (bytesDownloaded: number) => {
       const processed = precedingBytes + doneBytes + bytesDownloaded;
@@ -147,6 +177,15 @@ export async function downloadSupplements(
       options.onProgress?.(progress);
       emitDownloadProgress(category, model.id, progress);
     };
+
+    if (!(await isSupplementNeeded(model, supplement, targetDir))) {
+      doneBytes += supplement.bytes ?? 0;
+      report(0);
+      continue;
+    }
+
+    const partPath = `${destination}.part`;
+    await removeIfExists(partPath);
 
     try {
       const task = createForegroundDownloadTask({
@@ -196,10 +235,7 @@ export async function downloadSupplements(
 export async function repairMissingSupplements(
   options: Omit<DownloadSupplementsOptions, 'supplements'>
 ): Promise<number> {
-  const missing = await findMissingSupplements(
-    options.model,
-    options.targetDir
-  );
+  const missing = await findNeededSupplements(options.model, options.targetDir);
   if (missing.length === 0) {
     return 0;
   }
