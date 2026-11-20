@@ -165,10 +165,28 @@ export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 
 /** A range of the clip, `[fromUs, toUs)` on the clip timeline (µs). */
-export interface ExportVideoSegment {
+export interface ExportVideoClipSegment {
   fromUs: number;
   toUs: number;
+  blankUs?: never;
 }
+
+/**
+ * A gap of `blankUs` (µs, > 0) in the output: black picture at the output
+ * size and frame rate. With `audio: { source: 'track' }` the sound is silence
+ * there; a `buffer` sound already covers the whole output timeline and plays
+ * on. Overlays and other output-timed items show on the black.
+ */
+export interface ExportVideoBlankSegment {
+  blankUs: number;
+  fromUs?: never;
+  toUs?: never;
+}
+
+/** One entry of the output timeline: a clip range or a blank. */
+export type ExportVideoSegment =
+  | ExportVideoClipSegment
+  | ExportVideoBlankSegment;
 
 /**
  * Sound of the exported file.
@@ -221,9 +239,10 @@ export interface ExportVideoOptions {
   fromUs?: number;
   toUs?: number;
   /**
-   * Ranges of the clip, played back to back in this order (any order, repeats
-   * allowed). The output timeline starts at 0. Not allowed together with
-   * `fromUs` / `toUs`.
+   * Ranges of the clip and blanks, played back to back in this order (any
+   * order, repeats allowed; blanks anywhere, also alone for a black picture).
+   * The output timeline starts at 0. Not allowed together with `fromUs` /
+   * `toUs`.
    */
   segments?: ExportVideoSegment[];
   maxSide?: number;

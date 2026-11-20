@@ -821,10 +821,29 @@ function normalizeExportSegments(
       'VIDEO_INVALID_ARGUMENT: segments must be a non-empty array'
     );
   }
-  return segments.map((seg, i) => {
+  return segments.map((seg, i): ExportVideoSegment => {
+    if (seg === null || typeof seg !== 'object') {
+      throw new Error(
+        `VIDEO_INVALID_ARGUMENT: segments[${i}] must be an object`
+      );
+    }
+    if (seg.blankUs !== undefined) {
+      if (seg.fromUs !== undefined || seg.toUs !== undefined) {
+        throw new Error(
+          `VIDEO_INVALID_ARGUMENT: segments[${i}] is either { blankUs } or { fromUs, toUs }`
+        );
+      }
+      const blankUs = isFiniteNumber(seg.blankUs) ? Math.trunc(seg.blankUs) : 0;
+      if (blankUs <= 0) {
+        throw new Error(
+          `VIDEO_INVALID_ARGUMENT: segments[${i}].blankUs must be a finite number >= 1`
+        );
+      }
+      return { blankUs };
+    }
     if (
-      !isFiniteNumber(seg?.fromUs) ||
-      !isFiniteNumber(seg?.toUs) ||
+      !isFiniteNumber(seg.fromUs) ||
+      !isFiniteNumber(seg.toUs) ||
       seg.fromUs < 0 ||
       seg.toUs <= seg.fromUs
     ) {
@@ -834,6 +853,13 @@ function normalizeExportSegments(
     }
     return { fromUs: Math.trunc(seg.fromUs), toUs: Math.trunc(seg.toUs) };
   });
+}
+
+/** Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip range). */
+function flattenExportSegments(segments: ExportVideoSegment[]): number[] {
+  return segments.flatMap((seg) =>
+    seg.blankUs !== undefined ? [0, 0, seg.blankUs] : [seg.fromUs, seg.toUs, 0]
+  );
 }
 
 function resolveExportAudio(
@@ -1050,7 +1076,7 @@ export async function exportVideo(
         encodePolicy: options?.encodePolicy,
         audioSource: audio.source,
         audioBufferId: audio.bufferId,
-        segments: segments?.flatMap((seg) => [seg.fromUs, seg.toUs]),
+        segments: segments ? flattenExportSegments(segments) : undefined,
         overlays,
       }
     );
@@ -1116,6 +1142,8 @@ export type {
   ExportVideoOverlay,
   ExportVideoPhase,
   ExportVideoProgress,
+  ExportVideoBlankSegment,
+  ExportVideoClipSegment,
   ExportVideoSegment,
   IngestFileToLiveOptions,
   LiveVideoBufferEvent,
