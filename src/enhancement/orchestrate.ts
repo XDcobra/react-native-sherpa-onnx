@@ -1,6 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { runOfflineAudioPipeline } from '../pipeline/offlineOrchestrator';
-import type { OrchestrationResult } from '../pipeline/offlineOrchestrator';
+import type { AudioToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type {
   OfflineAudioBufferIdSource,
   OfflineAudioBufferRef,
@@ -22,7 +22,7 @@ export async function runOfflineEnhancementPipeline(
   input: OfflineAudioBufferIdSource,
   instanceId: string,
   options: EnhanceOptions = {}
-): Promise<OrchestrationResult<OfflineAudioBufferRef>> {
+): Promise<AudioToAudioOrchestrationResult<OfflineAudioBufferRef>> {
   const segmentation = validateSegmentationConfig({
     mode: options.segmentation?.mode,
     policy: options.segmentation?.policy,
@@ -48,6 +48,7 @@ export async function runOfflineEnhancementPipeline(
       retryExhaustedFallback: options.retryExhaustedFallback,
       onProgress: options.onProgress,
       overlapSamples: options.overlapSamples,
+      preserveTiming: options.preserveTiming,
       signal: options.signal,
     }
   );

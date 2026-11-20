@@ -7,6 +7,8 @@ import type { SeparationDetectModelResult } from '../types/modelDetect';
 import type { QuantizationPreference } from '../download/types';
 import type { SpleeterCustomConfig, UvrCustomConfig } from './customConfig';
 import type {
+  AudioPreserveTimingOptions,
+  AudioToAudioTimelineSegment,
   ErrorRecoveryStrategy,
   FailedSegmentInfo,
   OrchestrationProgress,
@@ -69,6 +71,13 @@ export interface SeparateOptions {
   onProgress?: (progress: OrchestrationProgress) => void;
   overlapSamples?: number;
   /**
+   * With segmentation: keep every stem on the input's timeline (same length).
+   * Time no segment covers is filled in every stem: the untouched input
+   * (`fill: 'input'`, default) or silence (`'silence'` keeps the stems
+   * separable there). Seams are crossfaded (`crossfadeMs`, default 10).
+   */
+  preserveTiming?: boolean | AudioPreserveTimingOptions;
+  /**
    * Stops the call. Checked before the call and before each segment and retry; a segment that is already running
    * finishes first. On abort the promise rejects with `code:
    * 'ORCHESTRATION_CANCELLED'` (`name: 'AbortError'`) and `audioOuts` stays empty.
@@ -83,6 +92,8 @@ export interface SeparationResult {
   skippedSegments: SkippedSegmentInfo[];
   failedSegment?: FailedSegmentInfo;
   processingTimeMs: number;
+  /** Where each input segment is in the stems (segmented runs). */
+  timeline?: AudioToAudioTimelineSegment[];
 }
 
 export type SeparationStemIndex = 0 | 1;

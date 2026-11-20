@@ -452,6 +452,7 @@ export async function createSeparation(
           ? { failedSegment: orchestrated.failedSegment }
           : {}),
         processingTimeMs: orchestrated.processingTimeMs,
+        timeline: orchestrated.timeline,
       };
     }) as SeparationEngine['separate'],
     async getSampleRate(): Promise<number> {

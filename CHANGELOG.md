@@ -23,6 +23,7 @@
 
 ### Features
 
+* **enhancement / separation / pipeline:** Segmented audio→audio runs return a `timeline` (per segment: input range in samples and ms, `outputStartSample`, `numSamples`, `skipped`). New `preserveTiming` keeps the output on the input's timeline, exactly as long as the input: time no segment covers (and a skipped segment) is the untouched input (`fill: 'input'`, default) or silence (`'silence'`), seams are crossfaded (`crossfadeMs`, default 10), overlapping segments are crossfaded over their overlap.
 * **reader:** New `react-native-sherpa-onnx/reader` subpath (New Architecture only). It has three parts:
   - `loadReaderDocument` / `createReaderDocument` turn an EPUB into a reader document with stable block IDs (`s11.b42`), a `textHash` per block and a `documentKey`.
   - `insertSection` / `removeSection` add app sections; `getReaderBlocks` and `remapLocator` read blocks and remap stored positions.
