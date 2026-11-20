@@ -87,6 +87,7 @@
 
 ### Bug Fixes
 
+* **android:** In app release builds with R8, progress and decoded-chunk callbacks that native code calls by name (`onProgress`, `onChunk`, `onVisualizationProgress`) were removed, and `VideoBufferService`, `ImageBufferService`, `OcrNative` and `SegmentBufferEventBridge` were renamed. File decode, decode / save / video / TTS / diarization / document / visualization progress, live video and image events, OCR progress and segment events then failed at runtime. The SDK's consumer rules keep them now; `yarn check:android-jni-keep-rules` fails when native code looks up a name that no rule keeps.
 * **reader:** Dragging the scroll indicator is a jump, not reading: `onJump` fires once with `cause: 'drag'` when the view comes to rest, from where the drag started, whatever the distance and speed. A slow drag through the book no longer advances the furthest position or fires `onSectionEnd` chapter by chapter. `ReaderJumpCause` gains `'drag'`. See `docs/reader.md`.
 * **audio:** `saveAudioAsFile` now calls `onProgress`. Android and iOS send `encode` events while frames are written (when the percent moves by 1 or after 100 ms, at most 99 %) and one `finalize` event at 100 % before the promise resolves. Before, no progress events were sent. See `docs/audio-conversion.md`.
 * **audio:** iOS `saveAudioAsFile` no longer runs on the module thread or holds the buffer registry lock while encoding. Decode, release and player calls no longer wait for a running save, several saves can run at once, and aborting `signal` now stops a running save on iOS.
