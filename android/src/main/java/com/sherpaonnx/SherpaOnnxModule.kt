@@ -2691,9 +2691,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           null
         }
+      val rangeStartMs =
+        if (options != null && options.hasKey("rangeStartMs") && !options.isNull("rangeStartMs")) {
+          options.getDouble("rangeStartMs")
+        } else {
+          null
+        }
+      val rangeEndMs =
+        if (options != null && options.hasKey("rangeEndMs") && !options.isNull("rangeEndMs")) {
+          options.getDouble("rangeEndMs")
+        } else {
+          null
+        }
       val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromOffline(
         offlineBufferId,
         targetSampleRateHz,
+        rangeStartMs,
+        rangeEndMs,
       )
       promise.resolve(entry.toWritableMap())
     } catch (e: IllegalArgumentException) {

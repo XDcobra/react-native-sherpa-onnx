@@ -1,6 +1,7 @@
 #include "SherpaOnnxJSI.h"
 
 #include "AudioRegistry.h"
+#include "PaResample.h"
 #include "../audio/AudioVisualization.h"
 
 #include <cstring>
@@ -132,7 +133,7 @@ jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
                                        const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] createOfflineFromSamples requires 3 arguments");
+        rt, "[INVALID_ARGS] createOfflineFromSamples requires 3 or 4 arguments");
   }
 
   const auto array_buffer =
@@ -140,14 +141,29 @@ jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
   const int sample_rate = requireIntArg(rt, args, 1, "sampleRate");
   const int channel_count = requireIntArg(rt, args, 2, "channelCount");
 
+  // Optional 4th argument: target rate (0 / absent = keep). Mono only when resampling.
+  const int target_rate =
+      count >= 4 && args[3].isNumber() ? static_cast<int>(args[3].asNumber()) : 0;
+
   auto samples = copyArrayBufferToFloatVector(rt, array_buffer);
 
   std::string json;
   std::string error_code;
   std::string error_message;
-  const bool ok = pa_create_offline_from_samples(
-      samples.data(), samples.size(), sample_rate, channel_count, &json,
-      &error_code, &error_message);
+  bool ok = false;
+  if (target_rate > 0 && target_rate != sample_rate) {
+    if (channel_count != 1) {
+      throw jsi::JSError(
+          rt, "AUDIO_INVALID_ARGUMENT: resampling requires mono (channelCount=1)");
+    }
+    ok = pa_create_offline_from_samples_resampled(
+        samples.data(), samples.size(), sample_rate, target_rate, &json,
+        &error_code, &error_message);
+  } else {
+    ok = pa_create_offline_from_samples(samples.data(), samples.size(),
+                                        sample_rate, channel_count, &json,
+                                        &error_code, &error_message);
+  }
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }

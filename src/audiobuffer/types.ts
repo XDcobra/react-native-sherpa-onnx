@@ -318,7 +318,7 @@ export type OfflineFromLiveMode = 'fullIfSpooled' | 'windowSnapshot';
  * `targetSampleRateHz` semantics (buffer→buffer; keep-source default):
  * - omitted / undefined: keep the live buffer's sample rate (no resample)
  * - 0: keep the live buffer's sample rate
- * - > 0: force that rate (native linear resample when different)
+ * - > 0: force that rate (native band-limited resample when different)
  */
 export type OfflineFromLiveOptions = {
   mode?: OfflineFromLiveMode;
@@ -333,6 +333,12 @@ export type OfflineFromLiveOptions = {
  */
 export type OfflineFromOfflineOptions = {
   targetSampleRateHz?: number;
+  /**
+   * Copy only `[startMs, endMs)` of the source (clamped to its length). The
+   * source is read in place; a range lying outside it rejects with
+   * `AUDIO_INVALID_ARGUMENT`.
+   */
+  rangeMs?: AudioTimeRange;
 };
 
 /** A time range in an audio buffer, in ms from its start (`endMs` exclusive). */

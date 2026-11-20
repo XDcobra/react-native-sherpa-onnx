@@ -50,6 +50,7 @@ import type {
   StartMicToLiveOptions,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
+  AudioTimeRange,
   OfflineTransferFromLiveMode,
   LiveAudioBufferCallbacks,
   LiveAudioBufferFramesAppendedEvent,
@@ -246,42 +247,6 @@ function resolveOfflineFromSamplesArgs(
     channelCount: 1,
     options: channelCountOrOptions,
   };
-}
-
-function resampleLinearFloat32Mono(
-  input: Float32Array,
-  inputRate: number,
-  outputRate: number
-): Float32Array {
-  if (!Number.isFinite(inputRate) || inputRate <= 0) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: inputSampleRateHz must be > 0.`
-    );
-  }
-  if (!Number.isFinite(outputRate) || outputRate <= 0) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: targetSampleRateHz must be > 0 when forcing resampling.`
-    );
-  }
-  if (inputRate === outputRate || input.length === 0) {
-    return input;
-  }
-
-  const ratio = outputRate / inputRate;
-  const outputLength = Math.max(1, Math.round(input.length * ratio));
-  const output = new Float32Array(outputLength);
-
-  for (let i = 0; i < outputLength; i += 1) {
-    const pos = i / ratio;
-    const left = Math.floor(pos);
-    const right = Math.min(left + 1, input.length - 1);
-    const frac = pos - left;
-    const leftValue = input[left] ?? 0;
-    const rightValue = input[right] ?? leftValue;
-    output[i] = leftValue + (rightValue - leftValue) * frac;
-  }
-
-  return output;
 }
 
 type NativeSubscription = { remove: () => void };
@@ -831,20 +796,27 @@ export function createOfflineAudioBufferFromSamples(
   );
   const outputSampleRateHz =
     targetSampleRateHz > 0 ? targetSampleRateHz : inputSampleRateHz;
-  const outputSamples =
-    outputSampleRateHz === inputSampleRateHz
-      ? samples
-      : resampleLinearFloat32Mono(
-          samples,
-          inputSampleRateHz,
-          outputSampleRateHz
-        );
+  const resample = outputSampleRateHz !== inputSampleRateHz;
+  if (resample) {
+    if (!Number.isFinite(inputSampleRateHz) || inputSampleRateHz <= 0) {
+      throw new Error(
+        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: inputSampleRateHz must be > 0.`
+      );
+    }
+    if (!Number.isFinite(outputSampleRateHz) || outputSampleRateHz <= 0) {
+      throw new Error(
+        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: targetSampleRateHz must be > 0 when forcing resampling.`
+      );
+    }
+  }
 
+  // Resampling happens natively (band-limited with FFmpeg linked).
   const jsi = requireJSI();
   const json = jsi.createOfflineFromSamples(
-    getFloat32ArrayBuffer(outputSamples),
-    outputSampleRateHz,
-    resolved.channelCount
+    getFloat32ArrayBuffer(samples),
+    inputSampleRateHz,
+    resolved.channelCount,
+    resample ? Math.trunc(outputSampleRateHz) : 0
   );
 
   let info: OfflineAudioBufferInfo;
@@ -866,7 +838,7 @@ export function createOfflineAudioBufferFromSamples(
  *   duplication when rates match). Falls back to ring snapshot if no spool.
  * - `mode: "windowSnapshot"`: always snapshots the current ring window.
  * - `targetSampleRateHz`: omit/`0` keeps the live rate; `> 0` forces that rate
- *   via native linear resample (materializes PCM; no spool zero-copy).
+ *   via the native band-limited resampler (materializes PCM; no spool zero-copy).
  *
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
@@ -892,9 +864,11 @@ export async function createOfflineAudioBufferFromLive(
  * Create a new offline audio buffer from an existing offline buffer.
  *
  * The source buffer stays valid and independent. `targetSampleRateHz` omit/`0`
- * copies at the source rate; `> 0` forces that rate via native linear resample
- * (mono only).
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid target rate.
+ * copies at the source rate; `> 0` forces that rate (native band-limited
+ * resample with FFmpeg, linear without; mono only). `rangeMs` copies only that
+ * part of the source, read in place.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, invalid target rate, or
+ *   `rangeMs` empty / outside the source.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — source buffer was released.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -903,8 +877,24 @@ export async function createOfflineAudioBufferFromOffline(
   options?: OfflineFromOfflineOptions
 ): Promise<OfflineAudioBufferRef> {
   const id = resolveOfflineAudioBufferId(offlineBufferId);
+  const range = options?.rangeMs;
+  if (range !== undefined) {
+    const { startMs, endMs } = range ?? ({} as AudioTimeRange);
+    if (
+      !Number.isFinite(startMs) ||
+      !Number.isFinite(endMs) ||
+      startMs < 0 ||
+      endMs <= startMs
+    ) {
+      throw new Error(
+        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: rangeMs needs finite 0 <= startMs < endMs`
+      );
+    }
+  }
   const result = await getNative().createOfflineAudioBufferFromOffline(id, {
     targetSampleRateHz: options?.targetSampleRateHz,
+    rangeStartMs: range?.startMs,
+    rangeEndMs: range?.endMs,
   });
   const info = result as unknown as OfflineAudioBufferInfo;
   return { info, bufferId: info.bufferId as OfflineBufferHandle };

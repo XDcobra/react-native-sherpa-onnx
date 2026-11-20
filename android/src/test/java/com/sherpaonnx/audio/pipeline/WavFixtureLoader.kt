@@ -49,6 +49,10 @@ internal object WavFixtureLoader {
     if (inputSamples <= 0 || inputRate <= 0 || outputRate <= 0 || inputRate == outputRate) {
       return inputSamples
     }
-    return kotlin.math.max(1, ((inputSamples.toLong() * outputRate) / inputRate).toInt())
+    // Native PaResample: llround(n * out / in).
+    return kotlin.math.max(
+      1,
+      kotlin.math.round(inputSamples.toDouble() * outputRate / inputRate).toInt(),
+    )
   }
 }

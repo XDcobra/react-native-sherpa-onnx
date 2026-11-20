@@ -7,10 +7,12 @@ type SherpaOnnxJSI = {
     startFrame: number,
     frameCount: number
   ): ArrayBuffer;
+  /** `targetRate` > 0 and different from `sampleRate`: resampled natively. */
   createOfflineFromSamples(
     samples: ArrayBuffer,
     sampleRate: number,
-    channelCount: number
+    channelCount: number,
+    targetRate?: number
   ): string;
   getLiveBufferSamples(
     bufferId: string,

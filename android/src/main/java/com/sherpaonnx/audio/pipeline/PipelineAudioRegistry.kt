@@ -127,7 +127,12 @@ object PipelineAudioRegistry {
 
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, entry.sampleRate)
     if (effectiveTarget == entry.sampleRate) return entry
-    return resampleOfflineEntry(entry, effectiveTarget)
+    // The full-rate copy is only an intermediate: release it once resampled.
+    try {
+      return createOfflineFromRange(entry.bufferId, 0L, -1L, effectiveTarget)
+    } finally {
+      release(entry.bufferId)
+    }
   }
 
   fun transferOfflineFromLive(
@@ -163,32 +168,44 @@ object PipelineAudioRegistry {
     }
   }
 
+  /**
+   * New offline buffer from `[rangeStartMs, rangeEndMs)` of an offline buffer
+   * (null: buffer start / end) at `targetSampleRateHz` (null/0: source rate).
+   * Resampling is band-limited (libswresample) when FFmpeg is linked.
+   */
   fun createOfflineFromOffline(
     sourceBufferId: String,
     targetSampleRateHz: Int? = null,
+    rangeStartMs: Double? = null,
+    rangeEndMs: Double? = null,
   ): OfflineEntry {
     val source =
       getOffline(sourceBufferId)
         ?: throw IllegalArgumentException("Offline buffer not found: $sourceBufferId")
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, source.sampleRate)
-    if (effectiveTarget == source.sampleRate) {
-      // One C-side copy via floatPtr (not readAllSamples + recreate).
-      // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
-      val clonedId =
-        AudioBufferNative.nativeCloneOffline(source.bufferId)
-          ?: throw IllegalStateException("Failed to clone offline buffer")
-      val wrapped =
-        OfflineEntry.wrap(clonedId)
-          ?: throw IllegalStateException("Cloned offline handle missing: $clonedId")
-      offlineEntries[clonedId] = wrapped
-      return wrapped
+    val startFrame =
+      rangeStartMs?.let { kotlin.math.round(it * source.sampleRate / 1000.0).toLong() } ?: 0L
+    val endFrame =
+      rangeEndMs?.let { kotlin.math.round(it * source.sampleRate / 1000.0).toLong() } ?: -1L
+    val fullRange = startFrame <= 0L && endFrame < 0L
+    if (!fullRange || effectiveTarget != source.sampleRate) {
+      if (effectiveTarget != source.sampleRate && source.channelCount != 1) {
+        throw IllegalArgumentException(
+          "Resampling offline→offline requires mono (channelCount=1), got ${source.channelCount}",
+        )
+      }
+      return createOfflineFromRange(source.bufferId, startFrame, endFrame, effectiveTarget)
     }
-    if (source.channelCount != 1) {
-      throw IllegalArgumentException(
-        "Resampling offline→offline requires mono (channelCount=1), got ${source.channelCount}",
-      )
-    }
-    return resampleOfflineEntry(source, effectiveTarget)
+    // Same rate, whole buffer: one C-side copy via floatPtr (not readAllSamples + recreate).
+    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
+    val clonedId =
+      AudioBufferNative.nativeCloneOffline(source.bufferId)
+        ?: throw IllegalStateException("Failed to clone offline buffer")
+    val wrapped =
+      OfflineEntry.wrap(clonedId)
+        ?: throw IllegalStateException("Cloned offline handle missing: $clonedId")
+    offlineEntries[clonedId] = wrapped
+    return wrapped
   }
 
   private fun resolveEffectiveTargetSampleRateHz(target: Int?, sourceRate: Int): Int {
@@ -196,14 +213,35 @@ object PipelineAudioRegistry {
     return target
   }
 
-  private fun resampleOfflineEntry(source: OfflineEntry, targetRate: Int): OfflineEntry {
-    val samples = source.readAllSamples()
-    val resampled = Resampler.resampleLinear(samples, source.sampleRate, targetRate)
-    // Release intermediate transfer result if it was a distinct buffer we just created.
-    if (source.bufferId != samples.hashCode().toString()) {
-      // keep source registered; caller owns lifecycle of createOfflineFromLive transfer target
+  /** Shared C++ range copy / resample (reads the source in place). */
+  private fun createOfflineFromRange(
+    sourceBufferId: String,
+    startFrame: Long,
+    endFrame: Long,
+    targetRate: Int,
+  ): OfflineEntry {
+    val r =
+      AudioBufferNative.nativeCreateOfflineFromOfflineRange(
+        sourceBufferId,
+        startFrame,
+        endFrame,
+        targetRate,
+      )
+    val id = r.getOrNull(0)
+    if (id.isNullOrEmpty()) {
+      val code = r.getOrNull(1).orEmpty()
+      val message = r.getOrNull(2).orEmpty()
+      when (code) {
+        PipelineAudioErrorCodes.BUFFER_NOT_FOUND ->
+          throw IllegalArgumentException("Offline buffer not found: $sourceBufferId")
+        PipelineAudioErrorCodes.INVALID_ARGUMENT -> throw IllegalArgumentException(message)
+        else -> throw IllegalStateException(message.ifEmpty { "offline range copy failed" })
+      }
     }
-    return createOfflineFromFloatArray(resampled, targetRate, source.channelCount)
+    val entry =
+      OfflineEntry.wrap(id) ?: throw IllegalStateException("Offline handle missing: $id")
+    offlineEntries[id] = entry
+    return entry
   }
 
   fun populateOfflineIfEmpty(targetBufferId: String, sourceBufferId: String) {

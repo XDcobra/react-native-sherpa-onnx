@@ -1,0 +1,137 @@
+// PaResample: band-limited resampling (libswresample) and range copies of
+// offline AudioBuffers. Built with and without HAVE_FFMPEG.
+
+#include "AudioRegistry.h"
+#include "PaResample.h"
+
+#include <cmath>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+std::vector<float> Sine(double freq, int rate, size_t n, double amp = 0.5) {
+  std::vector<float> v(n);
+  for (size_t i = 0; i < n; ++i) {
+    v[i] = static_cast<float>(amp * std::sin(2.0 * M_PI * freq * i / rate));
+  }
+  return v;
+}
+
+double Rms(const std::vector<float>& v, size_t from, size_t to) {
+  double s = 0;
+  for (size_t i = from; i < to; ++i) s += static_cast<double>(v[i]) * v[i];
+  return std::sqrt(s / static_cast<double>(to - from));
+}
+
+std::string IdFromJson(const std::string& json) {
+  const auto at = json.find("off_");
+  return json.substr(at, json.find('"', at) - at);
+}
+
+class ResampleTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    dir_ = std::filesystem::temp_directory_path() / "pa_resample_test";
+    std::filesystem::create_directories(dir_);
+    pa_configure_cache_dir(dir_.string());
+    pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+  }
+  std::string MakeBuffer(const std::vector<float>& v, int rate) {
+    std::string json, code, msg;
+    EXPECT_TRUE(pa_create_offline_from_samples(v.data(), v.size(), rate, 1, &json, &code, &msg))
+        << code << " " << msg;
+    return IdFromJson(json);
+  }
+  std::filesystem::path dir_;
+};
+
+}  // namespace
+
+TEST_F(ResampleTest, ExactLengthAndAligned) {
+  const auto in = Sine(1000, 48000, 48000);
+  std::vector<float> out;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(in.data(), in.size(), 48000, 16000, &out, &err)) << err;
+  ASSERT_EQ(out.size(), 16000u);
+  const auto ideal = Sine(1000, 16000, 16000);
+  double maxErr = 0;
+  for (size_t i = 64; i + 64 < out.size(); ++i) {
+    maxErr = std::max(maxErr, std::fabs(static_cast<double>(out[i]) - ideal[i]));
+  }
+  EXPECT_LT(maxErr, 0.02) << "output lines up with the input (no filter delay)";
+
+  ASSERT_TRUE(pa_resample_mono(in.data(), 441, 48000, 44100, &out, &err));
+  EXPECT_EQ(out.size(), 405u) << "llround(441 * 44100 / 48000)";
+}
+
+TEST_F(ResampleTest, ContentAboveNewNyquistIsRemoved) {
+  // 10 kHz cannot exist at 16 kHz (Nyquist 8 kHz). Linear interpolation folds
+  // it back to 6 kHz; a band-limited resampler filters it out.
+  const auto in = Sine(10000, 48000, 48000);
+  std::vector<float> out;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(in.data(), in.size(), 48000, 16000, &out, &err)) << err;
+  const double ratio = Rms(out, 200, out.size() - 200) / Rms(in, 0, in.size());
+  if (pa_resampler_is_band_limited()) {
+    EXPECT_LT(ratio, 0.01) << "alias below -40 dB";
+  } else {
+    EXPECT_GT(ratio, 0.1) << "linear fallback keeps the alias (documented)";
+  }
+}
+
+TEST_F(ResampleTest, RangeCopyAtSourceRate) {
+  std::vector<float> ramp(32000);
+  for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = static_cast<float>(i);
+  const std::string src = MakeBuffer(ramp, 16000);
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_offline_from_offline_range(src, 8000, 16000, 0, &id, &code, &msg))
+      << code << " " << msg;
+  auto e = pa_get_offline_entry(id);
+  ASSERT_NE(e, nullptr);
+  EXPECT_EQ(e->sampleRate, 16000);
+  ASSERT_EQ(e->numSamples(), 8000);
+  EXPECT_EQ(e->floatPtr()[0], 8000.f);
+  EXPECT_EQ(e->floatPtr()[7999], 15999.f);
+  pa_release_buffer(id);
+  pa_release_buffer(src);
+}
+
+TEST_F(ResampleTest, RangeCopyResampled) {
+  const std::string src = MakeBuffer(Sine(440, 48000, 96000), 48000);
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_offline_from_offline_range(src, 48000, -1, 16000, &id, &code, &msg))
+      << code << " " << msg;
+  auto e = pa_get_offline_entry(id);
+  ASSERT_NE(e, nullptr);
+  EXPECT_EQ(e->sampleRate, 16000);
+  EXPECT_EQ(e->numSamples(), 16000);
+  pa_release_buffer(id);
+  pa_release_buffer(src);
+}
+
+TEST_F(ResampleTest, RangeErrors) {
+  const std::string src = MakeBuffer(Sine(440, 16000, 1600), 16000);
+  std::string id, code, msg;
+  EXPECT_FALSE(pa_create_offline_from_offline_range("off_missing", 0, -1, 0, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_BUFFER_NOT_FOUND");
+  EXPECT_FALSE(pa_create_offline_from_offline_range(src, 5000, 9000, 0, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_FALSE(pa_create_offline_from_offline_range(src, 100, 100, 0, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  pa_release_buffer(src);
+}
+
+TEST_F(ResampleTest, FromSamplesResampled) {
+  const auto in = Sine(440, 44100, 44100);
+  std::string json, code, msg;
+  ASSERT_TRUE(pa_create_offline_from_samples_resampled(in.data(), in.size(), 44100, 16000,
+                                                       &json, &code, &msg))
+      << code << " " << msg;
+  EXPECT_NE(json.find("\"sampleRate\":16000"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"numSamples\":16000"), std::string::npos) << json;
+  pa_release_buffer(IdFromJson(json));
+}
