@@ -909,8 +909,10 @@ endif()
 add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/audiobuffer_registry_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/byte_buffer_pool_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
+  "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
 )
 target_include_directories(audiobuffer_host_test PRIVATE
   "${AUDIOBUFFER_CPP_ROOT}"
@@ -924,6 +926,25 @@ add_test(NAME audiobuffer_host_test COMMAND $<TARGET_FILE:audiobuffer_host_test>
 set_tests_properties(audiobuffer_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+# Same resampler tests with libswresample (band-limited path, as on device).
+if(TARGET PkgConfig::LIBAV)
+  add_executable(audiobuffer_resample_ffmpeg_host_test
+    "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
+  )
+  target_include_directories(audiobuffer_resample_ffmpeg_host_test PRIVATE "${AUDIOBUFFER_CPP_ROOT}")
+  target_compile_definitions(audiobuffer_resample_ffmpeg_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audiobuffer_resample_ffmpeg_host_test PRIVATE
+    PkgConfig::LIBAV ${AUDIOBUFFER_GTEST_LIBS} Threads::Threads)
+  if(APPLE)
+    target_link_libraries(audiobuffer_resample_ffmpeg_host_test PRIVATE "-framework Accelerate")
+  endif()
+  add_test(NAME audiobuffer_resample_ffmpeg_host_test
+           COMMAND $<TARGET_FILE:audiobuffer_resample_ffmpeg_host_test>)
+endif()
 
 # TextBuffer shared registry host tests (always-on, including TXT2 spool)
 set(TEXTBUFFER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/textbuffer")
