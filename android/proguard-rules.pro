@@ -16,3 +16,20 @@
 # Android system TTS engine (subclassed by host apps).
 -keep class com.sherpaonnx.tts.system.SherpaOnnxTextToSpeechService { *; }
 -keep class com.sherpaonnx.tts.system.** { *; }
+
+# JNI looks these classes up by name (FindClass) and calls their static
+# methods (live video / preview events, image events, OCR progress, segment
+# events). Renamed or removed classes make those calls fail at runtime.
+-keep class com.sherpaonnx.video.VideoBufferService { *; }
+-keep class com.sherpaonnx.image.ImageBufferService { *; }
+-keep class com.sherpaonnx.ocr.OcrNative { *; }
+-keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge { *; }
+
+# JNI calls back into Kotlin callback objects by method name (GetObjectClass +
+# GetMethodID): decoded chunks and progress (also visualization progress). Nothing in Kotlin calls these
+# methods, so without this R8 removes them and the callbacks never run.
+-keepclassmembers class com.sherpaonnx.** {
+  *** onChunk(...);
+  *** onProgress(...);
+  *** onVisualizationProgress(...);
+}
