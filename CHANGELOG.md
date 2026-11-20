@@ -23,6 +23,7 @@
 
 ### Features
 
+* **videobuffer:** `exportVideo` writes `textTracks`: switchable subtitle streams with language, title and default flag (mov_text in mp4/mov, subrip / ass / webvtt in mkv, webvtt in webm), cues on the output timeline. Needs an FFmpeg build with the subtitle encoders (`VIDEO_ENCODER_UNAVAILABLE` otherwise).
 * **videobuffer:** `exportVideo` builds the file from `segments` of the clip (any order, output timeline from 0), takes its sound from the clip track (cut like the picture), none, or a mono offline AudioBuffer (`audio: { source: 'buffer', buffer }`), and blends `overlays` (PNG with alpha, timed on the output timeline, rectangle as fractions of the frame) into the picture before encoding. Audio is now written alongside the video instead of after it. Progress carries a `phase` (`audio` / `video` / `finishing`), only fires on change, never goes back, and reaches 100 once after the file is complete.
 * **reader:** New `react-native-sherpa-onnx/reader` subpath (New Architecture only). It has three parts:
   - `loadReaderDocument` / `createReaderDocument` turn an EPUB into a reader document with stable block IDs (`s11.b42`), a `textHash` per block and a `documentKey`.
