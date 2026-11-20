@@ -232,6 +232,11 @@ export interface TextToAudioSegmentMapping {
 /** Result of an audio→audio run: also where every segment is in the output. */
 export interface AudioToAudioOrchestrationResult<TOutput>
   extends OrchestrationResult<TOutput> {
+  /**
+   * Segments that are in the output, in output order: completed and skipped
+   * ones, plus with `preserveTiming` the one that ended a `partial_result`
+   * run (its range holds the fill).
+   */
   timeline: AudioToAudioTimelineSegment[];
 }
 
@@ -1119,6 +1124,19 @@ async function runOfflineAudioSegmentLoop(
               error,
               retryCount: attempts,
             });
+            if (writers) {
+              // The run stops here; with preserveTiming this range and the
+              // rest of the input hold the fill.
+              timeline.push(
+                timelineEntry(
+                  i,
+                  seg,
+                  inputInfo.sampleRate,
+                  seg.startOffset,
+                  true
+                )
+              );
+            }
             session.markCompleting();
             completed = true;
           } else {

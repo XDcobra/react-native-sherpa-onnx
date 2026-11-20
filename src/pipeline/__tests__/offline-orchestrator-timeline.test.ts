@@ -229,6 +229,29 @@ describe('preserveTiming', () => {
     );
   });
 
+  it('partial_result: the failed segment and the rest hold the fill', async () => {
+    mockStore.failSegmentStart = 500;
+    const result = await run({
+      preserveTiming: { crossfadeMs: 0 },
+      errorRecovery: 'partial_result',
+    });
+    expect(result.status).toBe('partial');
+    expect(mockStore.appended).toHaveLength(1000);
+    expect(mockStore.appended[600]).toBe(600);
+    expect(result.timeline).toHaveLength(2);
+    expect(result.timeline[1]).toEqual(
+      expect.objectContaining({ skipped: true, outputStartSample: 500 })
+    );
+  });
+
+  it('partial_result without preserveTiming: timeline covers the output only', async () => {
+    mockStore.failSegmentStart = 500;
+    const result = await run({ errorRecovery: 'partial_result' });
+    expect(result.status).toBe('partial');
+    expect(mockStore.appended).toHaveLength(200);
+    expect(result.timeline).toHaveLength(1);
+  });
+
   it('segments that come out of order are written in input order', async () => {
     segmentMock.getSegments.mockResolvedValue([
       speech(500, 700, 0),
