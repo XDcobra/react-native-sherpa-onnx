@@ -413,13 +413,14 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/out.mp4' }, 'mp4
 
 HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux). Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. The buffer is not mutated. Always transcodes (no packet-copy remux). FFmpeg compiled out → `VIDEO_FFMPEG_DISABLED` (mux only; encode stays HW).
 
-The file's timeline starts at 0. It is built from **segments** of the clip, can take its **sound from an AudioBuffer**, and can have **overlay images** blended into the picture (burned-in captions):
+The file's timeline starts at 0. It is built from **segments** of the clip and **blanks** (gaps of black picture), can take its **sound from an AudioBuffer**, and can have **overlay images** blended into the picture (burned-in captions):
 
 ```ts
 const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4', {
-  // 0:20–0:30, then 0:00–0:05 of the clip: 15 s of output.
+  // 0:20–0:30, 2 s of black, then 0:00–0:05 of the clip: 17 s of output.
   segments: [
     { fromUs: 20_000_000, toUs: 30_000_000 },
+    { blankUs: 2_000_000 },
     { fromUs: 0, toUs: 5_000_000 },
   ],
   // Mixed sound for the whole output (sample 0 = output time 0).
@@ -435,6 +436,7 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4
 ```mermaid
 flowchart LR
   V[VideoBuffer] -->|segments, in order| F[Frames on the output timeline]
+  K[Blanks] -->|black frames| F
   O[Overlay PNGs + output times] --> B[Blend into a copy of the frame]
   F --> B --> E[HW / SW encoder]
   A[Sound: clip track cut like the picture,<br/>or an AudioBuffer] --> C[AAC / Opus]
@@ -450,7 +452,7 @@ flowchart LR
 | `codec` | `'h264'` | `'h264'` \| `'hevc'` \| `'vp9'`. `'vp9'` only with `'webm'` or `'mkv'`. |
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
 | `fromUs` / `toUs` | seekable start / end | One range of the clip (µs). `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
-| `segments` | — | `[{ fromUs, toUs }]`: ranges of the clip (`[fromUs, toUs)`, µs) placed back to back in this order; any order, repeats allowed. Each range is clamped to the clip; a range outside the clip → `VIDEO_INVALID_ARGUMENT`. |
+| `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (`[fromUs, toUs)`, µs); any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio). `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
@@ -459,6 +461,16 @@ flowchart LR
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
 Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), mono. Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
+
+**Blanks.** A `{ blankUs }` segment is a gap in the output: black frames at the output size and frame rate for its length (black level of the clip's colour range). It can sit anywhere: at the start, between ranges, at the end, or alone, which gives a black picture for a sound-only export. The sound in a blank:
+
+| `audio` | In the blank |
+| --- | --- |
+| `{ source: 'track' }` | Silence (the clip's track has nothing there). |
+| `{ source: 'buffer' }` | The buffer plays on: it already covers the whole output timeline. |
+| `{ source: 'none' }` | No audio stream. |
+
+Overlays (and anything else timed on the output timeline) show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank does not have to be a whole number of frames: its last black frame is shorter.
 
 **Overlays and memory.** An overlay image is decoded when it first becomes visible and freed after its `toUs`; only the overlays visible at the current frame are held. Frames with an overlay are blended in a copy, so the decoded frame cache is never changed. Frames without one are encoded directly.
 
@@ -597,7 +609,9 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
 | `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `onProgress`, `signal`. |
-| `ExportVideoSegment` | `{ fromUs, toUs }` range of the clip. |
+| `ExportVideoSegment` | `ExportVideoClipSegment` \| `ExportVideoBlankSegment`. |
+| `ExportVideoClipSegment` | `{ fromUs, toUs }` range of the clip. |
+| `ExportVideoBlankSegment` | `{ blankUs }`: black picture (silent clip sound) for `blankUs` µs. |
 | `ExportVideoAudio` | `{ source: 'track' }` \| `{ source: 'none' }` \| `{ source: 'buffer', buffer }`. |
 | `ExportVideoOverlay` | `{ image, fromUs, toUs, x, y, w, h, opacity? }`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
