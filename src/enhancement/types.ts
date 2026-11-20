@@ -9,6 +9,8 @@ import type { SpeechSegment } from '../segment/segment';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { EnhancementPipelineHandle } from './streamingTypes';
 import type {
+  AudioPreserveTimingOptions,
+  AudioToAudioTimelineSegment,
   ErrorRecoveryStrategy,
   FailedSegmentInfo,
   OrchestrationProgress,
@@ -160,6 +162,13 @@ export interface EnhanceOptions {
   onProgress?: (progress: OrchestrationProgress) => void;
   overlapSamples?: number;
   /**
+   * With segmentation: keep `audioOut` on the input's timeline (same length).
+   * Time no segment covers is the untouched input (`fill: 'input'`, default)
+   * or silence; seams are crossfaded (`crossfadeMs`, default 10).
+   * Without it the cleaned segments are joined back to back.
+   */
+  preserveTiming?: boolean | AudioPreserveTimingOptions;
+  /**
    * Stops the call. Checked before the call and before each segment and retry; a segment that is already running
    * finishes first. On abort the promise rejects with `code:
    * 'ORCHESTRATION_CANCELLED'` (`name: 'AbortError'`) and `audioOut` stays empty.
@@ -174,6 +183,8 @@ export interface EnhancementResult {
   skippedSegments: SkippedSegmentInfo[];
   failedSegment?: FailedSegmentInfo;
   processingTimeMs: number;
+  /** Where each input segment is in `audioOut` (segmented runs). */
+  timeline?: AudioToAudioTimelineSegment[];
 }
 
 /**

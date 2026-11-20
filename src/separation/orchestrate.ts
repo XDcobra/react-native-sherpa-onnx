@@ -1,7 +1,7 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { runOfflineAudioMultiOutputPipeline } from '../pipeline/offlineOrchestrator';
-import type { OrchestrationResult } from '../pipeline/offlineOrchestrator';
+import type { AudioToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type {
   OfflineAudioBufferIdSource,
   OfflineAudioBufferRef,
@@ -57,27 +57,29 @@ export async function runOfflineSeparationPipeline(
     defaultPolicy: DEFAULT_SEPARATION_SEGMENTATION_POLICY,
   });
 
-  const orchestrated: OrchestrationResult<readonly OfflineAudioBufferRef[]> =
-    await runOfflineAudioMultiOutputPipeline(
-      audioIn,
-      numStems,
-      async (segIn, segOuts) => {
-        await SherpaOnnx.separateOfflineAudioBuffers(
-          instanceId,
-          segIn.bufferId,
-          segOuts.map((out) => out.bufferId)
-        );
-      },
-      {
-        segmentation,
-        errorRecovery: options.errorRecovery,
-        maxRetriesPerSegment: options.maxRetriesPerSegment,
-        retryExhaustedFallback: options.retryExhaustedFallback,
-        onProgress: options.onProgress,
-        overlapSamples: options.overlapSamples,
-        signal: options.signal,
-      }
-    );
+  const orchestrated: AudioToAudioOrchestrationResult<
+    readonly OfflineAudioBufferRef[]
+  > = await runOfflineAudioMultiOutputPipeline(
+    audioIn,
+    numStems,
+    async (segIn, segOuts) => {
+      await SherpaOnnx.separateOfflineAudioBuffers(
+        instanceId,
+        segIn.bufferId,
+        segOuts.map((out) => out.bufferId)
+      );
+    },
+    {
+      segmentation,
+      errorRecovery: options.errorRecovery,
+      maxRetriesPerSegment: options.maxRetriesPerSegment,
+      retryExhaustedFallback: options.retryExhaustedFallback,
+      onProgress: options.onProgress,
+      overlapSamples: options.overlapSamples,
+      preserveTiming: options.preserveTiming,
+      signal: options.signal,
+    }
+  );
 
   return {
     status: orchestrated.status,
@@ -88,6 +90,7 @@ export async function runOfflineSeparationPipeline(
       ? { failedSegment: orchestrated.failedSegment }
       : {}),
     processingTimeMs: orchestrated.processingTimeMs,
+    timeline: orchestrated.timeline,
     ...(orchestrated.outputBuffer != null
       ? { outputBuffers: orchestrated.outputBuffer }
       : {}),

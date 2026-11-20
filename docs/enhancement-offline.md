@@ -91,6 +91,28 @@ const result = await engine.enhance(inBuf, outBuf, {
 
 Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory planning: [memory-and-models.md](memory-and-models.md). Live path: [enhancement-streaming.md](enhancement-streaming.md#segmentation-optional).
 
+### Keep the input's timeline (`preserveTiming`)
+
+With segmentation the cleaned parts are joined back to back, so time between speech segments (and before the first / after the last) is dropped and the output is shorter than the input. `preserveTiming` keeps the output on the input's timeline instead, exactly as long as the input:
+
+```ts
+const result = await engine.enhance(input, audioOut, {
+  segmentation: { mode: 'auto' },
+  preserveTiming: { fill: 'input' }, // default; or 'silence'
+});
+for (const seg of result.timeline ?? []) {
+  console.log(seg.inputStartMs, seg.inputEndMs, seg.outputStartSample, seg.skipped);
+}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `preserveTiming` | off | `true` or `{ fill?, crossfadeMs? }`. |
+| `fill` | `'input'` | What fills time no segment covers (and a skipped segment): the untouched input, so room tone between sentences stays, or `'silence'`. |
+| `crossfadeMs` | `10` | Crossfade at each seam between a segment and fill; `0` = hard cut. Overlapping segments are crossfaded over their overlap. |
+
+`result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and ms), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
+
 ### Cancel
 
 Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code finishes first, so a run stops at segment granularity; with `segmentation.mode: 'off'` only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `audioOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
@@ -309,8 +331,10 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `EnhancementInitializeOptions` | Auto or custom init |
 | `EnhancementDetectResult` | Return of `detectEnhancementModel()` |
 | `EnhanceSegmentationConfig` | `{ mode?: 'off' \| 'manual' \| 'auto'; policy?: SegmentationPolicy }` |
-| `EnhanceOptions` | `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapSamples?`, `signal?` |
-| `EnhancementResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs }` |
+| `EnhanceOptions` | `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapSamples?`, `preserveTiming?`, `signal?` |
+| `EnhancementResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |
+| `AudioPreserveTimingOptions` | `{ fill?: 'input' \| 'silence'; crossfadeMs? }` |
+| `AudioToAudioTimelineSegment` | `{ segmentIndex, inputStartSample, inputEndSample, inputStartMs, inputEndMs, outputStartSample, numSamples, skipped }` |
 | `EnhancementLivePipelineOptions` | Live overload options — mandatory `continuous_frames` policy, optional `onSegment` |
 | `EnhancementEngine` | Union of `EnhancementEngineOf<F>` |
 | `EnhancementEngineOf<F>` | Family-typed engine |

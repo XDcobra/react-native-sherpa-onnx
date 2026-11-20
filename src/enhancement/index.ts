@@ -396,6 +396,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
           ? { failedSegment: orchestrated.failedSegment }
           : {}),
         processingTimeMs: orchestrated.processingTimeMs,
+        timeline: orchestrated.timeline,
       };
     }) as EnhancementEngine['enhance'],
     async getSampleRate(): Promise<number> {
