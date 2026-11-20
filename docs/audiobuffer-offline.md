@@ -295,7 +295,7 @@ const offline48k = await createOfflineAudioBufferFromLive(live, {
 | --- | --- |
 | omitted / `undefined` | Keep the live buffer's sample rate (fast path: spool/snapshot) |
 | `0` | Keep the live buffer's sample rate |
-| `> 0` | Force that rate via native linear resample when different |
+| `> 0` | Force that rate when different (band-limited native resample, see [Resampling](#resampling)) |
 
 When the target rate differs from the live rate, PCM is materialized and resampled (mono only). Matching rates keep the existing zero-copy / spool path.
 
@@ -320,7 +320,9 @@ Creates a **new** offline buffer; the source stays valid and independent (no ado
 | --- | --- |
 | omitted / `undefined` | Keep the source offline buffer's sample rate (PCM copy) |
 | `0` | Keep the source sample rate |
-| `> 0` | Force that rate via native linear resample when different (mono only) |
+| `> 0` | Force that rate when different (band-limited, mono only; see [Resampling](#resampling)) |
+
+`rangeMs: { startMs, endMs }` copies only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy.
 
 ```ts
 // Same-rate copy (new buffer id; source unchanged)
@@ -330,7 +332,17 @@ const copy = await createOfflineAudioBufferFromOffline(offline16k);
 const forEnhancement = await createOfflineAudioBufferFromOffline(offline16k, {
   targetSampleRateHz: 48000,
 });
+
+// 16 kHz copy of 1:20–1:35 of a 48 kHz clip, for STT on that range
+const range16k = await createOfflineAudioBufferFromOffline(clip48k, {
+  targetSampleRateHz: 16000,
+  rangeMs: { startMs: 80_000, endMs: 95_000 },
+});
 ```
+
+#### Resampling
+
+`createOfflineAudioBufferFromOffline`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromSamples` and `createOfflineAudioBufferFromRanges` convert rates natively with **libswresample** (windowed-sinc filter): sound above the new Nyquist frequency is filtered out instead of folding back as aliasing, the output has exactly `round(frames × newRate / oldRate)` frames, and frame 0 of input and output is the same instant. With FFmpeg compiled out the same calls fall back to linear interpolation (no anti-alias filter). Appending to a live buffer at another rate (`appendSamplesToLiveAudioBuffer`, microphone capture) still resamples linearly per chunk.
 
 #### `createOfflineAudioBufferFromRanges(offlineBuffer, ranges, options?)`
 
@@ -414,12 +426,11 @@ Android unit tests cover the buffer rate matrix with committed mono WAV fixtures
 
 | Path | Same rate | 16→48 | 48→16 |
 | --- | --- | --- | --- |
-| `Resampler` linear | yes | yes | yes |
 | offline → offline | yes | yes | yes |
 | live → offline (`windowSnapshot`) | yes | yes | yes |
 | offline → live (`appendOfflineToLive`) | yes | yes | yes |
 
-Assertions check output sample rate, sample count (exact `Resampler` length formula), and duration. **Not** covered here: FFmpeg file decode / ingest, or real microphone capture (those need instrumented / device tests).
+Assertions check output sample rate, sample count (`round(n × out / in)`), and duration. **Not** covered here: FFmpeg file decode / ingest, or real microphone capture (those need instrumented / device tests).
 
 ## Formats
 

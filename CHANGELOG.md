@@ -23,6 +23,7 @@
 
 ### Features
 
+* **audiobuffer:** Rate conversion of whole buffers (`createOfflineAudioBufferFromOffline`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromRanges`) is band-limited (libswresample) on both platforms instead of linear, so content above the new Nyquist frequency no longer folds back as aliasing; output length is `round(n × out / in)`, aligned with the input. `createOfflineAudioBufferFromOffline` takes `rangeMs` to copy only part of the source, read in place.
 * **reader:** New `react-native-sherpa-onnx/reader` subpath (New Architecture only). It has three parts:
   - `loadReaderDocument` / `createReaderDocument` turn an EPUB into a reader document with stable block IDs (`s11.b42`), a `textHash` per block and a `documentKey`.
   - `insertSection` / `removeSection` add app sections; `getReaderBlocks` and `remapLocator` read blocks and remap stored positions.
@@ -87,6 +88,7 @@
 
 ### Bug Fixes
 
+* **audiobuffer:** On Android, `createOfflineAudioBufferFromLive` with a different `targetSampleRateHz` kept the full-rate intermediate buffer alive until the app released everything. It is released after resampling.
 * **reader:** Dragging the scroll indicator is a jump, not reading: `onJump` fires once with `cause: 'drag'` when the view comes to rest, from where the drag started, whatever the distance and speed. A slow drag through the book no longer advances the furthest position or fires `onSectionEnd` chapter by chapter. `ReaderJumpCause` gains `'drag'`. See `docs/reader.md`.
 * **audio:** `saveAudioAsFile` now calls `onProgress`. Android and iOS send `encode` events while frames are written (when the percent moves by 1 or after 100 ms, at most 99 %) and one `finalize` event at 100 % before the promise resolves. Before, no progress events were sent. See `docs/audio-conversion.md`.
 * **audio:** iOS `saveAudioAsFile` no longer runs on the module thread or holds the buffer registry lock while encoding. Decode, release and player calls no longer wait for a running save, several saves can run at once, and aborting `signal` now stops a running save on iOS.
