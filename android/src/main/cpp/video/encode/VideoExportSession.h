@@ -11,6 +11,7 @@
 #include "codec/CodecTypes.h"
 #include "encode/ExportAudio.h"
 #include "encode/ExportPlan.h"
+#include "encode/ExportText.h"
 #include "encode/OverlayCompositor.h"
 
 #include <optional>
@@ -53,6 +54,8 @@ struct VideoExportOptions {
   std::shared_ptr<ExportPcmSource> audioPcm;
   /** Images blended over the picture, timed on the output timeline. */
   std::vector<ExportOverlaySpec> overlays;
+  /** Switchable subtitle streams, cues on the output timeline. */
+  std::vector<ExportTextTrackSpec> textTracks;
   std::optional<sherpa_onnx::codec::Policy> decodePolicy;
   std::optional<sherpa_onnx::codec::Policy> encodePolicy;
   sherpa_onnx::codec::Decision decoderDecision;
