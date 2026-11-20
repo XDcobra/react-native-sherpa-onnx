@@ -12,6 +12,7 @@
 #include "live/LiveVideoEntry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <optional>
 #include <fcntl.h>
@@ -23,15 +24,25 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
-#include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
-#include <libavutil/opt.h>
-#include <libswresample/swresample.h>
 }
 #endif
 
 namespace sherpa_onnx {
 namespace video {
+
+const char* ExportPhaseName(ExportPhase phase) {
+  switch (phase) {
+    case ExportPhase::Audio:
+      return "audio";
+    case ExportPhase::Finishing:
+      return "finishing";
+    case ExportPhase::Video:
+    default:
+      return "video";
+  }
+}
+
 namespace {
 
 #ifdef HAVE_FFMPEG
@@ -85,16 +96,22 @@ int FpsFrom(const Timeline* tl, const VideoTrackInfo& track) {
   return 30;
 }
 
-RawFrame ViewToRaw(const VideoFrameView& view) {
+RawFrame ViewToRaw(const Nv12View& nv12, int64_t ptsUs) {
   RawFrame f;
-  f.ptsUs = view.ptsUs;
-  f.nv12.width = view.width;
-  f.nv12.height = view.height;
-  f.nv12.y.data = view.plane[0];
-  f.nv12.y.stride = view.stride[0];
-  f.nv12.uv.data = view.plane[1];
-  f.nv12.uv.stride = view.stride[1];
+  f.ptsUs = ptsUs;
+  f.nv12 = nv12;
   return f;
+}
+
+Nv12View FrameToNv12(const VideoFrameView& view) {
+  Nv12View v;
+  v.width = view.width;
+  v.height = view.height;
+  v.y.data = view.plane[0];
+  v.y.stride = view.stride[0];
+  v.uv.data = view.plane[1];
+  v.uv.stride = view.stride[1];
+  return v;
 }
 
 void ParseAnnexBNals(const uint8_t* data, size_t size,
@@ -227,9 +244,10 @@ bool FormatWantsAac(const std::string& format) {
 struct AvFmt {
   AVFormatContext* fmt = nullptr;
   bool header = false;
+  bool trailer = false;
   ~AvFmt() {
     if (fmt) {
-      if (header) {
+      if (header && !trailer) {
         av_write_trailer(fmt);
       }
       if (fmt->pb) {
@@ -274,110 +292,169 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
   return Status::Ok();
 }
 
-Status MuxAudioFromPcm(AVFormatContext* fmt, AVStream* as, AVCodecContext* enc,
-                       SwrContext* swr, const std::string& pcmPath,
-                       std::atomic<bool>* cancel) {
-  const int fd = open(pcmPath.c_str(), O_RDONLY);
-  if (fd < 0) {
-    return Status::Fail(kErrSpoolIo, "open pcm");
-  }
-  std::vector<float> in(static_cast<size_t>(enc->frame_size > 0 ? enc->frame_size
-                                                                : 1024) *
-                        8);
-  AVFrame* frame = av_frame_alloc();
-  AVPacket* pkt = av_packet_alloc();
-  if (!frame || !pkt) {
-    if (frame) av_frame_free(&frame);
-    if (pkt) av_packet_free(&pkt);
-    close(fd);
-    return Status::Fail(kErrEncodeFailed, "audio frame alloc");
-  }
-  frame->format = enc->sample_fmt;
-  frame->sample_rate = enc->sample_rate;
-  frame->nb_samples = enc->frame_size > 0 ? enc->frame_size : 1024;
-#if LIBAVUTIL_VERSION_MAJOR >= 57
-  av_channel_layout_copy(&frame->ch_layout, &enc->ch_layout);
-#else
-  frame->channel_layout = enc->channel_layout;
-  frame->channels = enc->channels;
-#endif
-  if (av_frame_get_buffer(frame, 0) < 0) {
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
-    close(fd);
-    return Status::Fail(kErrEncodeFailed, "audio frame buffer");
+/** Emits progress only when the percent or the phase changes; never goes back. */
+class ProgressReporter {
+ public:
+  explicit ProgressReporter(VideoExportSession::ProgressFn fn)
+      : fn_(std::move(fn)) {}
+
+  void Report(int percent, int64_t encodedUs, ExportPhase phase) {
+    if (!fn_) {
+      return;
+    }
+    percent = std::clamp(percent, last_ < 0 ? 0 : last_, 99);
+    if (percent == last_ && phase == phase_) {
+      return;
+    }
+    last_ = percent;
+    phase_ = phase;
+    fn_(percent, encodedUs, phase);
   }
 
-  int64_t samplesSent = 0;
-  Status fail = Status::Ok();
-  auto receive = [&]() -> bool {
+  void Done(int64_t encodedUs) {
+    if (fn_) {
+      fn_(100, encodedUs, ExportPhase::Finishing);
+    }
+  }
+
+ private:
+  VideoExportSession::ProgressFn fn_;
+  int last_ = -1;
+  ExportPhase phase_ = ExportPhase::Audio;
+};
+
+/** Decoded frames of every piece in output order, with their output time. */
+class PieceFrames {
+ public:
+  PieceFrames(std::string bufferId, const ExportPlan* plan, IterateRequest base)
+      : bufferId_(std::move(bufferId)), plan_(plan), base_(base) {}
+
+  /** `*done` true when every piece is through. */
+  Status Next(VideoFrameLease* lease, int64_t* outPtsUs, bool* done) {
     for (;;) {
-      const int r = avcodec_receive_packet(enc, pkt);
-      if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) {
-        return true;
+      if (piece_ >= plan_->pieces.size()) {
+        *done = true;
+        return Status::Ok();
       }
-      if (r < 0) {
-        fail = Status::Fail(kErrEncodeFailed, "audio receive");
-        return false;
+      const ExportPiece& p = plan_->pieces[piece_];
+      if (!open_) {
+        IterateRequest req = base_;
+        req.startUs = p.srcFromUs;
+        // Exclusive end: the frame shown at `srcToUs` belongs to what follows.
+        req.endUs = p.srcToUs - 1;
+        auto it = VideoFrameAccess::Iterate(bufferId_, req);
+        if (!it.ok()) {
+          return it.status;
+        }
+        it_ = std::move(it.value);
+        open_ = true;
       }
-      pkt->stream_index = as->index;
-      av_packet_rescale_ts(pkt, enc->time_base, as->time_base);
-      if (av_interleaved_write_frame(fmt, pkt) < 0) {
-        av_packet_unref(pkt);
-        fail = Status::Fail(kErrEncodeFailed, "write audio packet");
-        return false;
+      if (it_.done()) {
+        it_ = VideoFrameIterator();
+        open_ = false;
+        ++piece_;
+        continue;
       }
-      av_packet_unref(pkt);
+      auto next = it_.Next();
+      if (!next.ok()) {
+        return next.status;
+      }
+      const int64_t src = next.value.view().ptsUs;
+      if (src >= p.srcToUs) {
+        continue;
+      }
+      // A frame that starts before the piece covers its start.
+      *outPtsUs = p.outStartUs + std::max<int64_t>(0, src - p.srcFromUs);
+      *lease = std::move(next.value);
+      *done = false;
+      return Status::Ok();
     }
-  };
+  }
 
-  for (;;) {
-    if (Cancelled(cancel)) {
-      fail = Status::Fail(kErrCancelled, "export audio");
-      break;
-    }
-    const size_t want = static_cast<size_t>(frame->nb_samples) * sizeof(float);
-    const ssize_t n = read(fd, in.data(), want);
-    if (n < 0) {
-      fail = Status::Fail(kErrSpoolIo, "read pcm");
-      break;
-    }
-    if (n == 0) {
-      break;
-    }
-    const int inSamples = static_cast<int>(static_cast<size_t>(n) / sizeof(float));
-    const uint8_t* inPtr = reinterpret_cast<const uint8_t*>(in.data());
-    uint8_t* outPtr = frame->data[0];
-    const int got = swr_convert(swr, &outPtr, frame->nb_samples, &inPtr, inSamples);
-    if (got < 0) {
-      fail = Status::Fail(kErrEncodeFailed, "audio swr");
-      break;
-    }
-    if (got == 0) {
-      continue;
-    }
-    frame->nb_samples = got;
-    frame->pts = samplesSent;
-    samplesSent += got;
-    if (avcodec_send_frame(enc, frame) < 0) {
-      fail = Status::Fail(kErrEncodeFailed, "audio send");
-      break;
-    }
-    if (!receive()) {
-      break;
-    }
-    frame->nb_samples = enc->frame_size > 0 ? enc->frame_size : 1024;
+  void Close() {
+    it_ = VideoFrameIterator();
+    open_ = false;
+    piece_ = plan_->pieces.size();
   }
-  if (fail.ok) {
-    avcodec_send_frame(enc, nullptr);
-    receive();
-  }
-  av_frame_free(&frame);
-  av_packet_free(&pkt);
-  close(fd);
-  return fail;
+
+ private:
+  std::string bufferId_;
+  const ExportPlan* plan_;
+  IterateRequest base_;
+  size_t piece_ = 0;
+  bool open_ = false;
+  VideoFrameIterator it_;
+};
+
+int64_t FramesAt(int64_t us, int rate) {
+  return static_cast<int64_t>(
+      std::llround(static_cast<double>(us) * rate / 1000000.0));
 }
 
+/**
+ * Decodes the clip's audio for every piece into one PCM source in output
+ * order; each piece covers exactly its duration (silence where the track has
+ * no audio, e.g. before a late audio start).
+ */
+Status ExtractTrackAudio(const std::shared_ptr<VideoEntry>& entry,
+                         const ExportPlan& plan, int rate,
+                         std::atomic<bool>* cancel, ProgressReporter* progress,
+                         int phaseSpan,
+                         std::shared_ptr<ConcatPcmSource>* out) {
+  auto concat = std::make_shared<ConcatPcmSource>(rate);
+  const std::string dir = VideoRegistry::Instance().cacheDir();
+  const size_t n = plan.pieces.size();
+  for (size_t i = 0; i < n; ++i) {
+    const ExportPiece& p = plan.pieces[i];
+    const int64_t length =
+        FramesAt(p.outEndUs(), rate) - FramesAt(p.outStartUs, rate);
+    const std::string path = (dir.empty() ? std::string("/tmp") : dir) +
+                             "/vid_exp_" + UuidV4() + ".f32";
+    AudioExtractOptions a;
+    a.rangeStartUs = p.srcFromUs;
+    a.rangeEndUs = p.srcToUs;
+    a.targetSampleRate = rate;
+    AudioExtractResult res;
+    auto st = VideoAudioExtractor::Run(
+        entry, a, path, cancel,
+        [&](int pct, int64_t) {
+          progress->Report(static_cast<int>((i * 100 + pct) * phaseSpan /
+                                            (n * 100)),
+                           0, ExportPhase::Audio);
+        },
+        &res);
+    if (!st.ok) {
+      unlink(path.c_str());
+      if (st.errorCode == kErrCancelled) {
+        return st;
+      }
+      if (st.errorCode == kErrInvalidArgument ||
+          st.errorCode == kErrAudioDecodeFailed) {
+        // The track has no audio in this range (it ends early or starts late).
+        VIDEO_LOGI("video.export piece %zu: no audio in range (%s), silence", i,
+                   st.errorMessage.c_str());
+        auto ap = concat->Append({"", 0, 0, length});
+        if (!ap.ok) {
+          return ap;
+        }
+        continue;
+      }
+      return st;
+    }
+    ConcatPcmSource::Part part;
+    part.path = path;
+    part.lead = std::max<int64_t>(0, FramesAt(res.mediaStartUs - p.srcFromUs, rate));
+    part.available = res.numSamples;
+    part.length = length;
+    auto ap = concat->Append(std::move(part));
+    if (!ap.ok) {
+      unlink(path.c_str());
+      return ap;
+    }
+  }
+  *out = std::move(concat);
+  return Status::Ok();
+}
 #endif  // HAVE_FFMPEG
 
 }  // namespace
@@ -386,7 +463,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
                                const std::string& outPath,
                                const std::string& format,
                                VideoExportOptions& opts,
-                               std::atomic<bool>* cancel, ProgressFn progress) {
+                               std::atomic<bool>* cancel, ProgressFn progressFn) {
   if (bufferId.empty() || outPath.empty()) {
     return Status::Fail(kErrInvalidArgument, "export path");
   }
@@ -398,6 +475,10 @@ Status VideoExportSession::Run(const std::string& bufferId,
     return Status::Fail(kErrInvalidArgument,
                         "codec vp9 requires format webm or mkv");
   }
+  if (opts.audioSource == ExportAudioSource::Pcm &&
+      (!opts.audioPcm || opts.audioPcm->sampleRate() <= 0)) {
+    return Status::Fail(kErrInvalidArgument, "audio buffer missing");
+  }
   auto entry = VideoRegistry::Instance().Get(bufferId);
   if (!entry) {
     return Status::Fail(kErrBufferNotFound, bufferId);
@@ -408,17 +489,40 @@ Status VideoExportSession::Run(const std::string& bufferId,
   if (!entry->timeline() || entry->timeline()->empty()) {
     return Status::Fail(kErrInvalidArgument, "empty timeline");
   }
-  VIDEO_LOGI("video.export begin format=%s codec=%s buffer=%s includeAudio=%d",
-             format.c_str(), VideoCodecName(opts.codec), bufferId.c_str(),
-             opts.includeAudio ? 1 : 0);
+  VIDEO_LOGI(
+      "video.export begin format=%s codec=%s buffer=%s audio=%d segments=%zu "
+      "overlays=%zu",
+      format.c_str(), VideoCodecName(opts.codec), bufferId.c_str(),
+      static_cast<int>(opts.audioSource), opts.segments.size(),
+      opts.overlays.size());
 #ifndef HAVE_FFMPEG
-  (void)opts;
   (void)cancel;
-  (void)progress;
+  (void)progressFn;
   return Status::Fail(kErrFfmpegDisabled, "exportVideo mux");
 #else
   if (Cancelled(cancel)) {
     return Status::Fail(kErrCancelled, "export");
+  }
+  ProgressReporter progress(std::move(progressFn));
+
+  const int64_t tlStart = entry->timeline()->startUs();
+  const int64_t tlEnd = entry->timeline()->endUs();
+  std::vector<ExportRange> ranges = opts.segments;
+  if (ranges.empty()) {
+    ExportRange r;
+    r.fromUs = std::max(opts.fromUs, tlStart);
+    r.toUs = opts.toUs < 0 ? tlEnd : opts.toUs;
+    if (r.toUs <= r.fromUs) {
+      return Status::Fail(kErrInvalidArgument, "empty export range");
+    }
+    ranges.push_back(r);
+  }
+  ExportPlan plan;
+  {
+    auto st = BuildExportPlan(ranges, tlStart, tlEnd, &plan);
+    if (!st.ok) {
+      return st;
+    }
   }
 
   const VideoTrackInfo& srcTrack = entry->packets()->track();
@@ -428,20 +532,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
   const int fps = FpsFrom(entry->timeline(), srcTrack);
   const int64_t frameDurUs = std::max(1, 1000000 / fps);
 
-  int64_t fromUs = opts.fromUs;
-  int64_t toUs = opts.toUs;
-  const int64_t tlStart = entry->timeline()->startUs();
-  const int64_t tlEnd = entry->timeline()->endUs();
-  if (fromUs < tlStart) {
-    fromUs = tlStart;
+  OverlayCompositor overlays;
+  {
+    auto st = overlays.Init(opts.overlays, outW, outH, srcTrack.matrix,
+                            srcTrack.range);
+    if (!st.ok) {
+      return st;
+    }
   }
-  if (toUs < 0) {
-    toUs = tlEnd;
-  }
-  if (toUs <= fromUs) {
-    return Status::Fail(kErrInvalidArgument, "empty export range");
-  }
-  const int64_t rangeUs = toUs - fromUs;
 
   VideoTrackInfo encTrack = srcTrack;
   encTrack.codec = opts.codec;
@@ -493,12 +591,40 @@ Status VideoExportSession::Run(const std::string& bufferId,
     return fail;
   }
   auto encoder = std::move(selected.backend);
+  struct EncoderCloser {
+    EncoderBackend* enc;
+    ~EncoderCloser() {
+      if (enc) enc->Close();
+    }
+  } encoderCloser{encoder.get()};
+
+  // Sound first: decoding the clip's track for the exported ranges.
+  std::shared_ptr<ExportPcmSource> pcm;
+  int audioSpan = 0;
+  if (opts.audioSource == ExportAudioSource::Pcm) {
+    pcm = opts.audioPcm;
+  } else if (opts.audioSource == ExportAudioSource::Track &&
+             entry->audioTrack() != nullptr && entry->audioTrack()->decodable &&
+             entry->audioTimeline() != nullptr &&
+             !entry->audioTimeline()->empty()) {
+    audioSpan = 5;
+    const int rate = entry->audioTrack()->sampleRate > 0
+                         ? entry->audioTrack()->sampleRate
+                         : 48000;
+    std::shared_ptr<ConcatPcmSource> concat;
+    progress.Report(0, 0, ExportPhase::Audio);
+    auto st = ExtractTrackAudio(entry, plan, rate, cancel, &progress, audioSpan,
+                                &concat);
+    if (!st.ok) {
+      return st;
+    }
+    pcm = std::move(concat);
+  }
 
   if (opts.decodePolicy) {
     entry->SetDecodePolicy(opts.decodePolicy);
   }
   if (!entry->StickySession(opts.decodePolicy)) {
-    encoder->Close();
     const Status sticky = entry->lastStickyError();
     if (!sticky.ok) {
       return sticky;
@@ -506,68 +632,69 @@ Status VideoExportSession::Run(const std::string& bufferId,
     return Status::Fail(kErrDecoderBusy, "cpu decoder busy");
   }
   opts.decoderDecision = entry->lastDecoderDecision();
+  struct StickyDropper {
+    VideoEntry* e;
+    ~StickyDropper() {
+      if (e) e->DropStickySession();
+    }
+  } stickyDropper{entry.get()};
 
   IterateRequest ireq;
-  ireq.startUs = fromUs;
-  ireq.endUs = toUs;
   ireq.sampling = SamplingMode::All;
   ireq.format = VideoPixelFormat::Nv12;
   ireq.maxSide = opts.maxSide;
   ireq.applyTransform = true;
   ireq.packed = true;
-  auto itRes = VideoFrameAccess::Iterate(bufferId, ireq);
-  if (!itRes.ok()) {
-    encoder->Close();
-    return itRes.status;
-  }
-  VideoFrameIterator it = std::move(itRes.value);
+  PieceFrames frames(bufferId, &plan, ireq);
 
-  std::vector<EncodedPacket> pending;
-  int64_t lastPts = fromUs;
-  auto emitProgress = [&](int64_t pts) {
-    lastPts = pts;
-    if (!progress) {
-      return;
-    }
-    int pct = 0;
-    if (rangeUs > 0) {
-      pct = static_cast<int>(
-          std::min<int64_t>(100, ((pts - fromUs) * 100) / rangeUs));
-    }
-    progress(pct, pts);
+  const int64_t totalUs = plan.durationUs;
+  auto videoPercent = [&](int64_t outUs) {
+    const int64_t clamped = std::clamp<int64_t>(outUs, 0, totalUs);
+    return audioSpan +
+           static_cast<int>((clamped * (99 - audioSpan)) / std::max<int64_t>(totalUs, 1));
   };
 
-  auto encodeLease = [&](const VideoFrameLease& lease,
+  Nv12View composed;
+  auto encodeFrame = [&](const VideoFrameLease& lease, int64_t outPts,
                          std::vector<EncodedPacket>* dest) -> Status {
     const VideoFrameView& view = lease.view();
     if (view.format != VideoPixelFormat::Nv12 || view.plane[0] == nullptr ||
         view.plane[1] == nullptr) {
       return Status::Fail(kErrDecodeFailed, "export nv12");
     }
-    return encoder->Encode(ViewToRaw(view), dest);
+    Nv12View nv12 = FrameToNv12(view);
+    auto drawn = overlays.Compose(outPts, nv12, &composed);
+    if (!drawn.ok()) {
+      return drawn.status;
+    }
+    return encoder->Encode(ViewToRaw(drawn.value ? composed : nv12, outPts),
+                           dest);
   };
 
-  // Prime encoder until codec-config is available (or a few frames are encoded).
+  // Prime the encoder until codec-config is available (or a few frames are encoded).
+  std::vector<EncodedPacket> pending;
   int primed = 0;
-  while (encoder->CodecConfig().empty() && !it.done() && primed < 8) {
+  bool framesDone = false;
+  while (encoder->CodecConfig().empty() && !framesDone && primed < 8) {
     if (Cancelled(cancel)) {
-      encoder->Close();
       return Status::Fail(kErrCancelled, "export");
     }
-    auto lease = it.Next();
-    if (!lease.ok()) {
-      encoder->Close();
-      return lease.status;
-    }
-    auto st = encodeLease(lease.value, &pending);
+    VideoFrameLease lease;
+    int64_t outPts = 0;
+    auto st = frames.Next(&lease, &outPts, &framesDone);
     if (!st.ok) {
-      encoder->Close();
+      return st;
+    }
+    if (framesDone) {
+      break;
+    }
+    st = encodeFrame(lease, outPts, &pending);
+    if (!st.ok) {
       return st;
     }
     ++primed;
   }
   if (encoder->CodecConfig().empty() && pending.empty()) {
-    encoder->Close();
     return Status::Fail(kErrEncodeFailed, "encoder produced no config");
   }
 
@@ -575,7 +702,6 @@ Status VideoExportSession::Run(const std::string& bufferId,
   VIDEO_LOGI("video.export muxer=%s format=%s codec=%s", muxer ? muxer : "null",
              format.c_str(), VideoCodecName(opts.codec));
   if (muxer == nullptr) {
-    encoder->Close();
     if (format == "mov") {
       return Status::Fail(kErrEncodeFailed,
                           "mov muxer unavailable in this FFmpeg build");
@@ -587,12 +713,10 @@ Status VideoExportSession::Run(const std::string& bufferId,
   if (avformat_alloc_output_context2(&av.fmt, nullptr, muxer, outPath.c_str()) <
           0 ||
       av.fmt == nullptr) {
-    encoder->Close();
     return Status::Fail(kErrEncodeFailed, "alloc muxer");
   }
   AVStream* vs = avformat_new_stream(av.fmt, nullptr);
   if (!vs) {
-    encoder->Close();
     return Status::Fail(kErrEncodeFailed, "video stream");
   }
   vs->time_base = AVRational{1, 1000000};
@@ -610,215 +734,128 @@ Status VideoExportSession::Run(const std::string& bufferId,
     vs->codecpar->extradata = static_cast<uint8_t*>(
         av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
     if (!vs->codecpar->extradata) {
-      encoder->Close();
       return Status::Fail(kErrEncodeFailed, "extradata");
     }
     std::memcpy(vs->codecpar->extradata, extradata.data(), extradata.size());
     vs->codecpar->extradata_size = static_cast<int>(extradata.size());
   }
 
-  const bool wantAudio = opts.includeAudio &&
-                         entry->audioTrack() != nullptr &&
-                         entry->audioTrack()->decodable &&
-                         entry->audioTimeline() != nullptr &&
-                         !entry->audioTimeline()->empty();
-  AVStream* as = nullptr;
-  AVCodecContext* aenc = nullptr;
-  SwrContext* swr = nullptr;
-  std::string pcmPath;
-  int pcmRate = 0;
-  struct AudioCleanup {
-    AVCodecContext** aenc;
-    SwrContext** swr;
-    std::string* path;
-    ~AudioCleanup() {
-      if (aenc && *aenc) {
-        avcodec_free_context(aenc);
+  ExportAudioWriter audio;
+  if (pcm) {
+    auto st = audio.Open(av.fmt, FormatWantsAac(format), pcm.get(), totalUs);
+    if (!st.ok) {
+      if (opts.audioSource == ExportAudioSource::Pcm) {
+        return st;
       }
-      if (swr && *swr) {
-        swr_free(swr);
-      }
-      if (path && !path->empty()) {
-        unlink(path->c_str());
-      }
-    }
-  } audioCleanup{&aenc, &swr, &pcmPath};
-
-  if (wantAudio) {
-    AudioExtractOptions aopts;
-    aopts.rangeStartUs = fromUs;
-    aopts.rangeEndUs = toUs;
-    aopts.targetSampleRate = entry->audioTrack()->sampleRate > 0
-                                 ? entry->audioTrack()->sampleRate
-                                 : 48000;
-    const std::string dir = VideoRegistry::Instance().cacheDir();
-    pcmPath = (dir.empty() ? std::string("/tmp") : dir) + "/vid_exp_" +
-              UuidV4() + ".f32";
-    AudioExtractResult ares;
-    auto ast = VideoAudioExtractor::Run(entry, aopts, pcmPath, cancel, nullptr,
-                                        &ares);
-    if (!ast.ok || ares.numSamples <= 0) {
-      VIDEO_LOGI("video.export skip audio code=%s", ast.errorCode.c_str());
-      unlink(pcmPath.c_str());
-      pcmPath.clear();
+      // Clip track without a matching encoder in this build: video only, as before.
+      VIDEO_LOGI("video.export no audio encoder (%s), video-only",
+                 st.errorMessage.c_str());
+      pcm.reset();
     } else {
-      pcmRate = ares.sampleRate > 0 ? ares.sampleRate : aopts.targetSampleRate;
-      const bool aac = FormatWantsAac(format);
-      const AVCodec* codec =
-          avcodec_find_encoder(aac ? AV_CODEC_ID_AAC : AV_CODEC_ID_OPUS);
-      if (!codec) {
-        VIDEO_LOGI("video.export no audio encoder, video-only");
-        unlink(pcmPath.c_str());
-        pcmPath.clear();
-      } else {
-        aenc = avcodec_alloc_context3(codec);
-        if (!aenc) {
-          encoder->Close();
-          return Status::Fail(kErrEncodeFailed, "audio enc alloc");
-        }
-        aenc->sample_rate = aac ? pcmRate : 48000;
-        aenc->bit_rate = aac ? 128000 : 64000;
-#if LIBAVUTIL_VERSION_MAJOR >= 57
-        av_channel_layout_default(&aenc->ch_layout, 1);
-#else
-        aenc->channel_layout = AV_CH_LAYOUT_MONO;
-        aenc->channels = 1;
-#endif
-        aenc->sample_fmt = AV_SAMPLE_FMT_FLTP;
-#if defined(AV_CODEC_CONFIG_SAMPLE_FORMAT)
-        {
-          const void* fmtConfigs = nullptr;
-          int fmtNum = 0;
-          avcodec_get_supported_config(aenc, codec, AV_CODEC_CONFIG_SAMPLE_FORMAT,
-                                       0, &fmtConfigs, &fmtNum);
-          if (fmtConfigs && fmtNum > 0) {
-            aenc->sample_fmt =
-                static_cast<const AVSampleFormat*>(fmtConfigs)[0];
-          }
-        }
-#endif
-        aenc->time_base = AVRational{1, aenc->sample_rate};
-        if (avcodec_open2(aenc, codec, nullptr) < 0) {
-          encoder->Close();
-          return Status::Fail(kErrEncodeFailed, "audio enc open");
-        }
-        VIDEO_LOGI("video.export audio enc %s fmt=%d rate=%d frame=%d",
-                   codec->name ? codec->name : "?",
-                   static_cast<int>(aenc->sample_fmt), aenc->sample_rate,
-                   aenc->frame_size);
-        as = avformat_new_stream(av.fmt, nullptr);
-        if (!as) {
-          encoder->Close();
-          return Status::Fail(kErrEncodeFailed, "audio stream");
-        }
-        if (avcodec_parameters_from_context(as->codecpar, aenc) < 0) {
-          encoder->Close();
-          return Status::Fail(kErrEncodeFailed, "audio params");
-        }
-        as->time_base = aenc->time_base;
-        AVChannelLayout inLayout;
-        AVChannelLayout outLayout;
-        av_channel_layout_default(&inLayout, 1);
-        av_channel_layout_copy(&outLayout, &aenc->ch_layout);
-        const int sr = swr_alloc_set_opts2(
-            &swr, &outLayout, aenc->sample_fmt, aenc->sample_rate, &inLayout,
-            AV_SAMPLE_FMT_FLT, pcmRate, 0, nullptr);
-        av_channel_layout_uninit(&inLayout);
-        av_channel_layout_uninit(&outLayout);
-        if (sr < 0 || swr == nullptr || swr_init(swr) < 0) {
-          encoder->Close();
-          return Status::Fail(kErrEncodeFailed, "audio swr");
-        }
-      }
+      VIDEO_LOGI("video.export audio enc %s rate=%d src=%d", audio.codecName(),
+                 audio.encoderSampleRate(), pcm->sampleRate());
     }
   }
 
   if (avio_open(&av.fmt->pb, outPath.c_str(), AVIO_FLAG_WRITE) < 0) {
-    encoder->Close();
     return Status::Fail(kErrSpoolIo, "avio_open");
   }
   if (avformat_write_header(av.fmt, nullptr) < 0) {
-    encoder->Close();
     return Status::Fail(kErrEncodeFailed, "write header");
   }
   av.header = true;
 
-  for (auto& pkt : pending) {
-    auto st =
-        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
+  int64_t encodedUs = 0;
+  auto writePacket = [&](EncodedPacket pkt) -> Status {
+    const int64_t dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
+    if (audio.open()) {
+      auto st = audio.WriteUntil(dts, cancel);
+      if (!st.ok) {
+        return st;
+      }
+    }
+    encodedUs = std::max(encodedUs, pkt.ptsUs);
+    auto st = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
     if (!st.ok) {
-      encoder->Close();
+      return st;
+    }
+    progress.Report(videoPercent(encodedUs), encodedUs, ExportPhase::Video);
+    return Status::Ok();
+  };
+
+  for (auto& pkt : pending) {
+    auto st = writePacket(std::move(pkt));
+    if (!st.ok) {
       return st;
     }
   }
   pending.clear();
-  emitProgress(lastPts);
 
-  while (!it.done()) {
+  while (!framesDone) {
     if (Cancelled(cancel)) {
-      encoder->Close();
       return Status::Fail(kErrCancelled, "export");
     }
-    auto lease = it.Next();
-    if (!lease.ok()) {
-      encoder->Close();
-      return lease.status;
+    VideoFrameLease lease;
+    int64_t outPts = 0;
+    auto st = frames.Next(&lease, &outPts, &framesDone);
+    if (!st.ok) {
+      return st;
+    }
+    if (framesDone) {
+      break;
     }
     std::vector<EncodedPacket> pkts;
-    auto st = encodeLease(lease.value, &pkts);
+    st = encodeFrame(lease, outPts, &pkts);
     if (!st.ok) {
-      encoder->Close();
       return st;
     }
     for (auto& pkt : pkts) {
-      const int64_t pts = pkt.ptsUs;
-      auto wr = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs,
-                                opts.codec);
+      auto wr = writePacket(std::move(pkt));
       if (!wr.ok) {
-        encoder->Close();
         return wr;
       }
-      emitProgress(pts);
     }
     if (pkts.empty()) {
-      emitProgress(lease.value.view().ptsUs);
+      progress.Report(videoPercent(outPts), outPts, ExportPhase::Video);
     }
   }
 
   std::vector<EncodedPacket> flushed;
   auto fl = encoder->Flush(&flushed);
-  encoder->Close();
   if (!fl.ok) {
     return fl;
   }
   for (auto& pkt : flushed) {
-    const int64_t pts = pkt.ptsUs;
-    auto wr =
-        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
+    auto wr = writePacket(std::move(pkt));
     if (!wr.ok) {
       return wr;
     }
-    emitProgress(pts);
   }
+  encoder->Close();
+  encoderCloser.enc = nullptr;
 
-  // Drop the HW decoder (AImageReader) before Opus mux / return-to-JS so Mali
-  // is not holding GraphicBuffers while HWUI redraws the File I/O result.
-  it = VideoFrameIterator();
+  // Drop the HW decoder (AImageReader) before the rest of the mux / return-to-JS
+  // so Mali is not holding GraphicBuffers while HWUI redraws the File I/O result.
+  frames.Close();
   entry->DropStickySession();
+  stickyDropper.e = nullptr;
 
-  if (as && aenc && swr && !pcmPath.empty()) {
-    auto ast = MuxAudioFromPcm(av.fmt, as, aenc, swr, pcmPath, cancel);
-    if (!ast.ok) {
-      return ast;
+  progress.Report(99, totalUs, ExportPhase::Finishing);
+  if (audio.open()) {
+    auto st = audio.Finish(cancel);
+    if (!st.ok) {
+      return st;
     }
   }
-
-  if (progress) {
-    progress(100, toUs);
+  av.trailer = true;
+  if (av_write_trailer(av.fmt) < 0) {
+    return Status::Fail(kErrEncodeFailed, "write trailer");
   }
-  VIDEO_LOGI("video.export ok format=%s muxer=%s codec=%s %dx%d path=%s",
+
+  progress.Done(totalUs);
+  VIDEO_LOGI("video.export ok format=%s muxer=%s codec=%s %dx%d dur=%lld path=%s",
              format.c_str(), muxer, VideoCodecName(opts.codec), outW, outH,
-             outPath.c_str());
+             static_cast<long long>(totalUs), outPath.c_str());
   return Status::Ok();
 #endif
 }

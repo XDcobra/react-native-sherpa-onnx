@@ -164,17 +164,80 @@ export interface ExportVideoFrameOptions {
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 
+/** A range of the clip, `[fromUs, toUs)` on the clip timeline (µs). */
+export interface ExportVideoSegment {
+  fromUs: number;
+  toUs: number;
+}
+
+/**
+ * Sound of the exported file.
+ * - `track`: the clip's own audio, cut like the picture (default).
+ * - `none`: no audio stream.
+ * - `buffer`: a mono offline AudioBuffer; its first sample is at output time 0.
+ *   It is cut or padded with silence to the length of the export.
+ */
+export type ExportVideoAudio =
+  | { source: 'track' }
+  | { source: 'none' }
+  | {
+      source: 'buffer';
+      buffer: import('../audiobuffer/types').OfflineAudioBufferIdSource;
+    };
+
+/**
+ * An image drawn over the picture for `[fromUs, toUs)` of the **output**
+ * timeline. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the
+ * image is scaled into that rectangle. PNG keeps its alpha channel.
+ */
+export interface ExportVideoOverlay {
+  /** PNG (alpha), JPEG, BMP or TGA file. */
+  image: import('../fileio/types').FileSource;
+  fromUs: number;
+  toUs: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Multiplies the image alpha. Default 1. */
+  opacity?: number;
+}
+
+/** What `exportVideo` is doing when it reports progress. */
+export type ExportVideoPhase = 'audio' | 'video' | 'finishing';
+
+export interface ExportVideoProgress {
+  /** 0..100 over the whole export, never goes back; 100 once at the end. */
+  percent: number;
+  /** Output time written so far (µs). */
+  encodedUs: number;
+  phase: ExportVideoPhase;
+}
+
 export interface ExportVideoOptions {
   codec?: VideoExportCodec;
   bitrate?: number;
+  /** Single range of the clip. Not allowed together with `segments`. */
   fromUs?: number;
   toUs?: number;
+  /**
+   * Ranges of the clip, played back to back in this order (any order, repeats
+   * allowed). The output timeline starts at 0. Not allowed together with
+   * `fromUs` / `toUs`.
+   */
+  segments?: ExportVideoSegment[];
   maxSide?: number;
   decodePolicy?: import('../codec/types').CodecPolicy;
   encodePolicy?: import('../codec/types').CodecPolicy;
-  /** Default true. False writes a video-only file. */
+  /** Sound of the file. Default `{ source: 'track' }`. */
+  audio?: ExportVideoAudio;
+  /**
+   * @deprecated Use `audio: { source: 'none' }`. `false` writes a video-only file.
+   */
   includeAudio?: boolean;
-  onProgress?: (e: { percent: number; encodedUs: number }) => void;
+  /** Images blended over the picture before encoding (e.g. burned-in captions). */
+  overlays?: ExportVideoOverlay[];
+  onProgress?: (e: ExportVideoProgress) => void;
   signal?: AbortSignal;
 }
 

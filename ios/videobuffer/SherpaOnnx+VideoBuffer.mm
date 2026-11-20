@@ -5,6 +5,7 @@
 #include "VideoLog.h"
 #include "VideoRegistry.h"
 #include "demux/FfmpegProbe.h"
+#include "encode/AudioBufferPcmSource.h"
 #include "encode/EncoderBackend.h"
 #include "encode/VideoExportSession.h"
 #include "audio/LiveAudioTap.h"
@@ -867,9 +868,84 @@ void BindVideoModule(SherpaOnnx *mod) {
   opts.maxSide = maxSide;
   opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
   opts.encodePolicy = PolicyFromDict(options, @"encodePolicy");
-  if (options[@"includeAudio"] != nil) {
-    opts.includeAudio = [options[@"includeAudio"] boolValue];
+
+  NSString *audioSource = [options[@"audioSource"] isKindOfClass:[NSString class]]
+                              ? options[@"audioSource"]
+                              : @"track";
+  if ([audioSource isEqualToString:@"none"]) {
+    opts.audioSource = sherpa_onnx::video::ExportAudioSource::None;
+  } else if ([audioSource isEqualToString:@"buffer"]) {
+    NSString *audioId = [options[@"audioBufferId"] isKindOfClass:[NSString class]]
+                            ? options[@"audioBufferId"]
+                            : @"";
+    auto pcm = sherpa_onnx::video::AudioBufferPcmSource::Open([audioId UTF8String]);
+    if (!pcm.ok()) {
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject([NSString stringWithUTF8String:pcm.status.errorCode.c_str()],
+             [NSString stringWithUTF8String:pcm.status.errorMessage.c_str()], nil);
+      return;
+    }
+    opts.audioSource = sherpa_onnx::video::ExportAudioSource::Pcm;
+    opts.audioPcm = std::move(pcm.value);
   }
+
+  NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
+                          ? options[@"segments"]
+                          : nil;
+  for (NSUInteger i = 0; i + 1 < segments.count; i += 2) {
+    sherpa_onnx::video::ExportRange r;
+    r.fromUs = [segments[i] longLongValue];
+    r.toUs = [segments[i + 1] longLongValue];
+    opts.segments.push_back(r);
+  }
+
+  // Overlay images are read by native code: resolve every FileSource to a path.
+  NSMutableArray<FileIOReadHandle *> *overlayHandles = [NSMutableArray array];
+  NSArray *overlays = [options[@"overlays"] isKindOfClass:[NSArray class]]
+                          ? options[@"overlays"]
+                          : nil;
+  for (NSUInteger i = 0; i < overlays.count; ++i) {
+    NSDictionary *o = [overlays[i] isKindOfClass:[NSDictionary class]] ? overlays[i] : nil;
+    NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
+    NSString *oCode = nil;
+    NSString *oMsg = nil;
+    FileIOReadHandle *rh =
+        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
+    NSString *imagePath =
+        rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                  source:image
+                                                   error:&oCode
+                                                 message:&oMsg]
+           : nil;
+    if (imagePath.length == 0) {
+      [rh cleanup];
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
+             oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
+                                                (unsigned long)i],
+             nil);
+      return;
+    }
+    [overlayHandles addObject:rh];
+    auto num = ^double(NSString *key, double def) {
+      id v = o[key];
+      return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
+    };
+    sherpa_onnx::video::ExportOverlaySpec spec;
+    spec.imagePath = [imagePath UTF8String];
+    spec.fromUs = static_cast<int64_t>(num(@"fromUs", 0));
+    spec.toUs = static_cast<int64_t>(num(@"toUs", 0));
+    spec.x = num(@"x", 0);
+    spec.y = num(@"y", 0);
+    spec.w = num(@"w", 1);
+    spec.h = num(@"h", 1);
+    spec.opacity = num(@"opacity", 1);
+    opts.overlays.push_back(std::move(spec));
+  }
+
   __weak SherpaOnnx *weakSelf = self;
   NSString *opIdNs = operationId;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -877,15 +953,19 @@ void BindVideoModule(SherpaOnnx *mod) {
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
     auto st = sherpa_onnx::video::VideoExportSession::Run(
         idStr, pathStr, formatStr, mutOpts, cancelFlag.get(),
-        [weakSelf, opIdNs](int percent, int64_t encodedUs) {
+        [weakSelf, opIdNs](int percent, int64_t encodedUs,
+                           sherpa_onnx::video::ExportPhase phase) {
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
+          NSString *phaseName =
+              [NSString stringWithUTF8String:sherpa_onnx::video::ExportPhaseName(phase)];
           dispatch_async(dispatch_get_main_queue(), ^{
             [strongSelf sendEventWithName:@"decodeProgress"
                                      body:@{
                                        @"operationId" : opIdNs,
                                        @"percent" : @(percent),
                                        @"encodedUs" : @((double)encodedUs),
+                                       @"phase" : phaseName,
                                        @"framesDecoded" : @((double)encodedUs),
                                        @"totalFramesEstimate" : @(0),
                                        @"sourceSampleRate" : @(0),
@@ -893,6 +973,7 @@ void BindVideoModule(SherpaOnnx *mod) {
                                      }];
           });
         });
+    for (FileIOReadHandle *h in overlayHandles) [h cleanup];
     pa_unregister_decode_cancel(opId);
     if (!st.ok) {
       [wh cleanup];

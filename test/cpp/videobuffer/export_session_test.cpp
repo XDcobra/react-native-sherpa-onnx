@@ -174,7 +174,7 @@ TEST_F(ExportSessionTest, MuxesSyntheticPackets) {
   int lastPct = -1;
   auto st = VideoExportSession::Run(
       e->id(), path, "mp4", opts, nullptr,
-      [&](int percent, int64_t) { lastPct = percent; });
+      [&](int percent, int64_t, ExportPhase) { lastPct = percent; });
   EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   EXPECT_EQ(lastPct, 100);
   FILE* f = fopen(path.c_str(), "rb");

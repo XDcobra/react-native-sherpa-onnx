@@ -16,3 +16,6 @@
 # Android system TTS engine (subclassed by host apps).
 -keep class com.sherpaonnx.tts.system.SherpaOnnxTextToSpeechService { *; }
 -keep class com.sherpaonnx.tts.system.** { *; }
+
+# JNI: exportVideo calls VideoExportProgress.onProgress(int, long, String) by name.
+-keep class com.sherpaonnx.video.VideoExportProgress { *; }

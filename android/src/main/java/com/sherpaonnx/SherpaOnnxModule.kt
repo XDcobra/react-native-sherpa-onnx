@@ -1262,12 +1262,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String,
     percent: Int,
     encodedUs: Long,
+    phase: String,
   ) {
     try {
       val payload = Arguments.createMap()
       payload.putString("operationId", operationId)
       payload.putInt("percent", percent)
       payload.putDouble("encodedUs", encodedUs.toDouble())
+      payload.putString("phase", phase)
       payload.putDouble("framesDecoded", encodedUs.toDouble())
       payload.putDouble("totalFramesEstimate", 0.0)
       payload.putInt("sourceSampleRate", 0)
@@ -4830,9 +4832,34 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         null
       }
-    val includeAudio =
-      options == null || !options.hasKey("includeAudio") || options.isNull("includeAudio") ||
-        options.getBoolean("includeAudio")
+    val audioSource =
+      if (options != null && options.hasKey("audioSource") && !options.isNull("audioSource")) {
+        options.getString("audioSource") ?: "track"
+      } else {
+        "track"
+      }
+    val audioBufferId =
+      if (options != null && options.hasKey("audioBufferId") && !options.isNull("audioBufferId")) {
+        options.getString("audioBufferId")
+      } else {
+        null
+      }
+    val segments =
+      if (options != null && options.hasKey("segments") && !options.isNull("segments")) {
+        val arr = options.getArray("segments")
+        if (arr == null) null else LongArray(arr.size()) { i -> arr.getDouble(i).toLong() }
+      } else {
+        null
+      }
+    val overlayMaps = mutableListOf<ReadableMap>()
+    if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
+      val arr = options.getArray("overlays")
+      if (arr != null) {
+        for (i in 0 until arr.size()) {
+          arr.getMap(i)?.let { overlayMaps.add(it) }
+        }
+      }
+    }
     val dest: ResolvedDestination
     try {
       dest = resolveDestinationForSave(destination, ext)
@@ -4845,17 +4872,65 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INTERNAL", e.message, e)
       return
     }
+    // Overlay images are read by native code: resolve every FileSource to a path first.
+    val overlaySources = mutableListOf<com.sherpaonnx.fileio.DemuxableOpenedSource>()
+    val overlayPaths: Array<String>?
+    val overlayTimes: LongArray?
+    val overlayRects: DoubleArray?
+    try {
+      val n = overlayMaps.size
+      val paths = ArrayList<String>(n)
+      overlayTimes = if (n > 0) LongArray(n * 2) else null
+      overlayRects = if (n > 0) DoubleArray(n * 5) else null
+      for ((i, o) in overlayMaps.withIndex()) {
+        val image = o.getMap("image")
+          ?: throw com.sherpaonnx.fileio.FileIOException(
+            "VIDEO_INVALID_ARGUMENT",
+            "overlay $i: image is required",
+          )
+        val opened = fileIOHelper.resolveDemuxableSource(image)
+        overlaySources.add(opened)
+        paths.add(opened.path)
+        fun num(key: String, def: Double) =
+          if (o.hasKey(key) && !o.isNull(key)) o.getDouble(key) else def
+        overlayTimes!![i * 2] = num("fromUs", 0.0).toLong()
+        overlayTimes[i * 2 + 1] = num("toUs", 0.0).toLong()
+        overlayRects!![i * 5] = num("x", 0.0)
+        overlayRects[i * 5 + 1] = num("y", 0.0)
+        overlayRects[i * 5 + 2] = num("w", 1.0)
+        overlayRects[i * 5 + 3] = num("h", 1.0)
+        overlayRects[i * 5 + 4] = num("opacity", 1.0)
+      }
+      overlayPaths = if (n > 0) paths.toTypedArray() else null
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      android.util.Log.w("SherpaOnnx:video", "exportVideo overlay fileio: ${e.message}")
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      android.util.Log.w("SherpaOnnx:video", "exportVideo overlay: ${e.message}")
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "overlay image", e)
+      return
+    }
     val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     decodeCancelFlags[operationId] = cancelFlag
     decodeExecutor.execute {
       val cancelFlagAddr = nativeAllocateCancelFlag()
       val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+      // A content-URI destination is copied after the encode: hold 100 % until then.
+      val copiesAfterEncode = dest.tmpFile != null
+      var lastEncodedUs = 0L
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-        val progressCallback = object {
-          @Suppress("unused")
-          fun onProgress(percent: Int, encodedUs: Long) {
-            emitVideoExportProgress(operationId, percent, encodedUs)
+        val progressCallback = com.sherpaonnx.video.VideoExportProgress { percent, encodedUs, phase ->
+          lastEncodedUs = encodedUs
+          if (percent >= 100 && copiesAfterEncode) {
+            emitVideoExportProgress(operationId, 99, encodedUs, "finishing")
+          } else {
+            emitVideoExportProgress(operationId, percent, encodedUs, phase)
           }
         }
         @Suppress("UNCHECKED_CAST")
@@ -4872,7 +4947,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           progressCallback,
           decodePolicy,
           encodePolicy,
-          includeAudio,
+          audioSource,
+          audioBufferId,
+          segments,
+          overlayPaths,
+          overlayTimes,
+          overlayRects,
         ) as? HashMap<String, Any>
         if (raw == null) {
           cleanupOutputFile(dest.outputPath)
@@ -4895,6 +4975,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@execute
         }
         copyTmpToStreamIfNeeded(dest)
+        if (copiesAfterEncode) {
+          emitVideoExportProgress(operationId, 100, lastEncodedUs, "finishing")
+        }
         val outputKind = sanitizeOutputKind(dest)
         val outputPath = sanitizeResolvedOutputPath(dest)
         val result = Arguments.createMap().apply {
@@ -4917,6 +5000,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         nativeFreeCancelFlag(cancelFlagAddr)
         decodeCancelFlags.remove(operationId)
         cleanupSaveDestination(dest)
+        overlaySources.forEach { runCatching { it.close() } }
       }
     }
   }

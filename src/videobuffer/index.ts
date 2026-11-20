@@ -14,7 +14,10 @@ import {
 } from '../imagebuffer';
 import { configureCodecs } from '../codec';
 import type { CodecDecision } from '../codec/types';
-import { assertFileDestinationSupportedOnPlatform } from '../fileio/platformValidation';
+import {
+  assertFileDestinationSupportedOnPlatform,
+  assertFileSourceSupportedOnPlatform,
+} from '../fileio/platformValidation';
 import type {
   FileDestination,
   FileSource,
@@ -27,6 +30,7 @@ import type {
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
+  resolvePipelineAudioBufferId,
 } from '../audiobuffer';
 import type {
   ConfigureVideoBufferOptions,
@@ -34,8 +38,12 @@ import type {
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
+  ExportVideoAudio,
   ExportVideoFrameOptions,
   ExportVideoOptions,
+  ExportVideoOverlay,
+  ExportVideoPhase,
+  ExportVideoSegment,
   IngestFileToLiveOptions,
   LiveVideoBufferEvent,
   LiveVideoBufferFinishedRef,
@@ -793,6 +801,129 @@ export async function createLiveAudioBufferFromLiveVideo(
   };
 }
 
+function toExportPhase(phase: string | undefined): ExportVideoPhase {
+  return phase === 'audio' || phase === 'finishing' ? phase : 'video';
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+/** Validates `segments`; returns them with integer µs, or `undefined` when absent. */
+function normalizeExportSegments(
+  segments: ExportVideoSegment[] | undefined
+): ExportVideoSegment[] | undefined {
+  if (segments === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(segments) || segments.length === 0) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: segments must be a non-empty array'
+    );
+  }
+  return segments.map((seg, i) => {
+    if (
+      !isFiniteNumber(seg?.fromUs) ||
+      !isFiniteNumber(seg?.toUs) ||
+      seg.fromUs < 0 ||
+      seg.toUs <= seg.fromUs
+    ) {
+      throw new Error(
+        `VIDEO_INVALID_ARGUMENT: segments[${i}] needs finite 0 <= fromUs < toUs`
+      );
+    }
+    return { fromUs: Math.trunc(seg.fromUs), toUs: Math.trunc(seg.toUs) };
+  });
+}
+
+function resolveExportAudio(
+  audio: ExportVideoAudio | undefined,
+  includeAudio: boolean | undefined
+): { source: 'track' | 'none' | 'buffer'; bufferId?: string } {
+  if (audio === undefined) {
+    return { source: includeAudio === false ? 'none' : 'track' };
+  }
+  if (includeAudio === false && audio.source !== 'none') {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: includeAudio: false contradicts audio.source'
+    );
+  }
+  switch (audio?.source) {
+    case 'track':
+    case 'none':
+      return { source: audio.source };
+    case 'buffer': {
+      const id = resolvePipelineAudioBufferId(audio.buffer);
+      if (!id.startsWith('off_')) {
+        throw new Error(
+          'VIDEO_INVALID_ARGUMENT: audio.buffer must be an offline AudioBuffer (finalize and transfer a live buffer first)'
+        );
+      }
+      return { source: 'buffer', bufferId: id };
+    }
+    default:
+      throw new Error(
+        "VIDEO_INVALID_ARGUMENT: audio.source must be 'track', 'none' or 'buffer'"
+      );
+  }
+}
+
+function isFraction(v: unknown): v is number {
+  return isFiniteNumber(v) && v >= 0 && v <= 1;
+}
+
+function normalizeExportOverlays(
+  overlays: ExportVideoOverlay[] | undefined
+): ExportVideoOverlay[] | undefined {
+  if (overlays === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(overlays)) {
+    throw new Error('VIDEO_INVALID_ARGUMENT: overlays must be an array');
+  }
+  return overlays.map((o, i) => {
+    const at = `VIDEO_INVALID_ARGUMENT: overlays[${i}]`;
+    if (o?.image == null || typeof o.image !== 'object') {
+      throw new Error(`${at}.image must be a FileSource`);
+    }
+    assertFileSourceSupportedOnPlatform(o.image);
+    if (
+      !isFiniteNumber(o.fromUs) ||
+      !isFiniteNumber(o.toUs) ||
+      o.fromUs < 0 ||
+      o.toUs <= o.fromUs
+    ) {
+      throw new Error(`${at} needs finite 0 <= fromUs < toUs`);
+    }
+    if (
+      !isFraction(o.x) ||
+      !isFraction(o.y) ||
+      !isFraction(o.w) ||
+      !isFraction(o.h) ||
+      o.w === 0 ||
+      o.h === 0
+    ) {
+      throw new Error(
+        `${at} x, y, w, h must be fractions of the frame (0..1, w and h > 0)`
+      );
+    }
+    const opacity = o.opacity ?? 1;
+    if (!isFraction(opacity)) {
+      throw new Error(`${at}.opacity must be 0..1`);
+    }
+    return {
+      image: o.image,
+      fromUs: Math.trunc(o.fromUs),
+      toUs: Math.trunc(o.toUs),
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      opacity,
+    };
+  });
+}
+
 /**
  * Transcode a clip to `output` (`mp4`/`mov`/`mkv`/`webm`).
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad id, format, codec, bitrate, range, or `maxSide`.
@@ -859,6 +990,14 @@ export async function exportVideo(
       'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
     );
   }
+  const segments = normalizeExportSegments(options?.segments);
+  if (segments && (fromUs !== undefined || toUs !== undefined)) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    );
+  }
+  const audio = resolveExportAudio(options?.audio, options?.includeAudio);
+  const overlays = normalizeExportOverlays(options?.overlays);
   assertFileDestinationSupportedOnPlatform(output);
 
   const operationId = `vid_exp_${Date.now()}_${++exportOpId}`;
@@ -875,11 +1014,13 @@ export async function exportVideo(
             operationId?: string;
             percent?: number;
             encodedUs?: number;
+            phase?: string;
           };
           if (event.operationId === operationId) {
             onProgress({
               percent: event.percent ?? 0,
               encodedUs: event.encodedUs ?? 0,
+              phase: toExportPhase(event.phase),
             });
           }
         }
@@ -907,7 +1048,10 @@ export async function exportVideo(
         operationId,
         decodePolicy: options?.decodePolicy,
         encodePolicy: options?.encodePolicy,
-        includeAudio: options?.includeAudio ?? true,
+        audioSource: audio.source,
+        audioBufferId: audio.bufferId,
+        segments: segments?.flatMap((seg) => [seg.fromUs, seg.toUs]),
+        overlays,
       }
     );
     if (__DEV__) {
@@ -966,8 +1110,13 @@ export type {
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
+  ExportVideoAudio,
   ExportVideoFrameOptions,
   ExportVideoOptions,
+  ExportVideoOverlay,
+  ExportVideoPhase,
+  ExportVideoProgress,
+  ExportVideoSegment,
   IngestFileToLiveOptions,
   LiveVideoBufferEvent,
   LiveVideoBufferEventType,
