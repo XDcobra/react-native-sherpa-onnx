@@ -323,20 +323,73 @@ class ProgressReporter {
   ExportPhase phase_ = ExportPhase::Audio;
 };
 
-/** Decoded frames of every piece in output order, with their output time. */
+/** A black NV12 frame (Y at black level for the range, neutral chroma). */
+class BlackFrame {
+ public:
+  BlackFrame(int width, int height, ColorRange range)
+      : y_(static_cast<size_t>(width) * height,
+           range == ColorRange::Full ? 0 : 16),
+        uv_(static_cast<size_t>(width) * (height / 2), 128) {
+    view_.width = width;
+    view_.height = height;
+    view_.y.data = y_.data();
+    view_.y.stride = width;
+    view_.uv.data = uv_.data();
+    view_.uv.stride = width;
+  }
+  const Nv12View& view() const { return view_; }
+
+ private:
+  std::vector<uint8_t> y_;
+  std::vector<uint8_t> uv_;
+  Nv12View view_;
+};
+
+/**
+ * Frames of every piece in output order, with their output time: decoded
+ * frames of source pieces, `black` at `fps` for blank pieces.
+ */
 class PieceFrames {
  public:
-  PieceFrames(std::string bufferId, const ExportPlan* plan, IterateRequest base)
-      : bufferId_(std::move(bufferId)), plan_(plan), base_(base) {}
+  PieceFrames(std::string bufferId, const ExportPlan* plan, IterateRequest base,
+              const BlackFrame* black, int fps)
+      : bufferId_(std::move(bufferId)),
+        plan_(plan),
+        base_(base),
+        black_(black),
+        fps_(fps) {}
 
-  /** `*done` true when every piece is through. */
-  Status Next(VideoFrameLease* lease, int64_t* outPtsUs, bool* done) {
+  /**
+   * `*frame` is valid until the next call; it points into `*lease` for a
+   * decoded frame (the lease is empty for a black one). `*done` true when
+   * every piece is through.
+   */
+  Status Next(VideoFrameLease* lease, Nv12View* frame, int64_t* outPtsUs,
+              bool* done) {
     for (;;) {
       if (piece_ >= plan_->pieces.size()) {
         *done = true;
         return Status::Ok();
       }
       const ExportPiece& p = plan_->pieces[piece_];
+      if (p.blank) {
+        // Frame k on the exact fps grid from the start of the blank.
+        const int64_t pts =
+            p.outStartUs +
+            static_cast<int64_t>(std::llround(static_cast<double>(blankFrame_) *
+                                              1000000.0 / fps_));
+        if (pts >= p.outEndUs() || black_ == nullptr) {
+          blankFrame_ = 0;
+          ++piece_;
+          continue;
+        }
+        ++blankFrame_;
+        *lease = VideoFrameLease();
+        *frame = black_->view();
+        *outPtsUs = pts;
+        *done = false;
+        return Status::Ok();
+      }
       if (!open_) {
         IterateRequest req = base_;
         req.startUs = p.srcFromUs;
@@ -363,9 +416,15 @@ class PieceFrames {
       if (src >= p.srcToUs) {
         continue;
       }
+      const VideoFrameView& view = next.value.view();
+      if (view.format != VideoPixelFormat::Nv12 || view.plane[0] == nullptr ||
+          view.plane[1] == nullptr) {
+        return Status::Fail(kErrDecodeFailed, "export nv12");
+      }
       // A frame that starts before the piece covers its start.
       *outPtsUs = p.outStartUs + std::max<int64_t>(0, src - p.srcFromUs);
       *lease = std::move(next.value);
+      *frame = FrameToNv12(lease->view());
       *done = false;
       return Status::Ok();
     }
@@ -381,8 +440,11 @@ class PieceFrames {
   std::string bufferId_;
   const ExportPlan* plan_;
   IterateRequest base_;
+  const BlackFrame* black_;
+  int fps_;
   size_t piece_ = 0;
   bool open_ = false;
+  int64_t blankFrame_ = 0;
   VideoFrameIterator it_;
 };
 
@@ -393,8 +455,8 @@ int64_t FramesAt(int64_t us, int rate) {
 
 /**
  * Decodes the clip's audio for every piece into one PCM source in output
- * order; each piece covers exactly its duration (silence where the track has
- * no audio, e.g. before a late audio start).
+ * order; each piece covers exactly its duration (silence for a blank and where
+ * the track has no audio, e.g. before a late audio start).
  */
 Status ExtractTrackAudio(const std::shared_ptr<VideoEntry>& entry,
                          const ExportPlan& plan, int rate,
@@ -408,6 +470,15 @@ Status ExtractTrackAudio(const std::shared_ptr<VideoEntry>& entry,
     const ExportPiece& p = plan.pieces[i];
     const int64_t length =
         FramesAt(p.outEndUs(), rate) - FramesAt(p.outStartUs, rate);
+    if (p.blank) {
+      auto ap = concat->Append({"", 0, 0, length});
+      if (!ap.ok) {
+        return ap;
+      }
+      progress->Report(static_cast<int>((i + 1) * phaseSpan / n), 0,
+                       ExportPhase::Audio);
+      continue;
+    }
     const std::string path = (dir.empty() ? std::string("/tmp") : dir) +
                              "/vid_exp_" + UuidV4() + ".f32";
     AudioExtractOptions a;
@@ -491,9 +562,12 @@ Status VideoExportSession::Run(const std::string& bufferId,
   }
   VIDEO_LOGI(
       "video.export begin format=%s codec=%s buffer=%s audio=%d segments=%zu "
-      "overlays=%zu",
+      "blanks=%zu overlays=%zu",
       format.c_str(), VideoCodecName(opts.codec), bufferId.c_str(),
       static_cast<int>(opts.audioSource), opts.segments.size(),
+      static_cast<size_t>(std::count_if(
+          opts.segments.begin(), opts.segments.end(),
+          [](const ExportRange& r) { return r.isBlank(); })),
       opts.overlays.size());
 #ifndef HAVE_FFMPEG
   (void)cancel;
@@ -621,23 +695,27 @@ Status VideoExportSession::Run(const std::string& bufferId,
     pcm = std::move(concat);
   }
 
-  if (opts.decodePolicy) {
-    entry->SetDecodePolicy(opts.decodePolicy);
-  }
-  if (!entry->StickySession(opts.decodePolicy)) {
-    const Status sticky = entry->lastStickyError();
-    if (!sticky.ok) {
-      return sticky;
-    }
-    return Status::Fail(kErrDecoderBusy, "cpu decoder busy");
-  }
-  opts.decoderDecision = entry->lastDecoderDecision();
   struct StickyDropper {
     VideoEntry* e;
     ~StickyDropper() {
       if (e) e->DropStickySession();
     }
-  } stickyDropper{entry.get()};
+  } stickyDropper{nullptr};
+  // Blanks only: nothing to decode, so no decoder session is taken.
+  if (plan.hasSource()) {
+    if (opts.decodePolicy) {
+      entry->SetDecodePolicy(opts.decodePolicy);
+    }
+    if (!entry->StickySession(opts.decodePolicy)) {
+      const Status sticky = entry->lastStickyError();
+      if (!sticky.ok) {
+        return sticky;
+      }
+      return Status::Fail(kErrDecoderBusy, "cpu decoder busy");
+    }
+    opts.decoderDecision = entry->lastDecoderDecision();
+    stickyDropper.e = entry.get();
+  }
 
   IterateRequest ireq;
   ireq.sampling = SamplingMode::All;
@@ -645,7 +723,11 @@ Status VideoExportSession::Run(const std::string& bufferId,
   ireq.maxSide = opts.maxSide;
   ireq.applyTransform = true;
   ireq.packed = true;
-  PieceFrames frames(bufferId, &plan, ireq);
+  std::unique_ptr<BlackFrame> black;
+  if (plan.hasBlank()) {
+    black = std::make_unique<BlackFrame>(outW, outH, srcTrack.range);
+  }
+  PieceFrames frames(bufferId, &plan, ireq, black.get(), fps);
 
   const int64_t totalUs = plan.durationUs;
   auto videoPercent = [&](int64_t outUs) {
@@ -655,14 +737,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
   };
 
   Nv12View composed;
-  auto encodeFrame = [&](const VideoFrameLease& lease, int64_t outPts,
+  auto encodeFrame = [&](const Nv12View& nv12, int64_t outPts,
                          std::vector<EncodedPacket>* dest) -> Status {
-    const VideoFrameView& view = lease.view();
-    if (view.format != VideoPixelFormat::Nv12 || view.plane[0] == nullptr ||
-        view.plane[1] == nullptr) {
-      return Status::Fail(kErrDecodeFailed, "export nv12");
-    }
-    Nv12View nv12 = FrameToNv12(view);
     auto drawn = overlays.Compose(outPts, nv12, &composed);
     if (!drawn.ok()) {
       return drawn.status;
@@ -680,15 +756,16 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return Status::Fail(kErrCancelled, "export");
     }
     VideoFrameLease lease;
+    Nv12View frame;
     int64_t outPts = 0;
-    auto st = frames.Next(&lease, &outPts, &framesDone);
+    auto st = frames.Next(&lease, &frame, &outPts, &framesDone);
     if (!st.ok) {
       return st;
     }
     if (framesDone) {
       break;
     }
-    st = encodeFrame(lease, outPts, &pending);
+    st = encodeFrame(frame, outPts, &pending);
     if (!st.ok) {
       return st;
     }
@@ -796,8 +873,9 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return Status::Fail(kErrCancelled, "export");
     }
     VideoFrameLease lease;
+    Nv12View frame;
     int64_t outPts = 0;
-    auto st = frames.Next(&lease, &outPts, &framesDone);
+    auto st = frames.Next(&lease, &frame, &outPts, &framesDone);
     if (!st.ok) {
       return st;
     }
@@ -805,7 +883,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
       break;
     }
     std::vector<EncodedPacket> pkts;
-    st = encodeFrame(lease, outPts, &pkts);
+    st = encodeFrame(frame, outPts, &pkts);
     if (!st.ok) {
       return st;
     }
@@ -837,8 +915,10 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // Drop the HW decoder (AImageReader) before the rest of the mux / return-to-JS
   // so Mali is not holding GraphicBuffers while HWUI redraws the File I/O result.
   frames.Close();
-  entry->DropStickySession();
-  stickyDropper.e = nullptr;
+  if (stickyDropper.e != nullptr) {
+    entry->DropStickySession();
+    stickyDropper.e = nullptr;
+  }
 
   progress.Report(99, totalUs, ExportPhase::Finishing);
   if (audio.open()) {

@@ -893,10 +893,18 @@ void BindVideoModule(SherpaOnnx *mod) {
   NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
                           ? options[@"segments"]
                           : nil;
-  for (NSUInteger i = 0; i + 1 < segments.count; i += 2) {
+  // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+  if (segments.count % 3 != 0) {
+    [wh cleanup];
+    pa_unregister_decode_cancel(opId);
+    reject(@"VIDEO_INVALID_ARGUMENT", @"segment array", nil);
+    return;
+  }
+  for (NSUInteger i = 0; i + 2 < segments.count; i += 3) {
     sherpa_onnx::video::ExportRange r;
     r.fromUs = [segments[i] longLongValue];
     r.toUs = [segments[i + 1] longLongValue];
+    r.blankUs = [segments[i + 2] longLongValue];
     opts.segments.push_back(r);
   }
 

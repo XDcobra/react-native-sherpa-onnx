@@ -717,10 +717,15 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     const jsize n = env->GetArrayLength(jSegments);
     std::vector<jlong> v(static_cast<size_t>(n));
     env->GetLongArrayRegion(jSegments, 0, n, v.data());
-    for (jsize i = 0; i + 1 < n; i += 2) {
+    // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+    if (n % 3 != 0) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    }
+    for (jsize i = 0; i + 2 < n; i += 3) {
       ExportRange r;
       r.fromUs = v[static_cast<size_t>(i)];
       r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
       opts.segments.push_back(r);
     }
   }

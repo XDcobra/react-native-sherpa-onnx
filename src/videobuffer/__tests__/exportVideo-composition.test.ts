@@ -71,8 +71,47 @@ describe('exportVideo segments', () => {
       ],
     });
     expect(lastNativeOptions().segments).toEqual([
-      2_000_000, 3_000_000, 0, 500_000,
+      2_000_000, 3_000_000, 0, 0, 500_000, 0,
     ]);
+  });
+
+  it('sends blanks in place, anywhere and alone', async () => {
+    await exportVideo(OFF, dest, 'mp4', {
+      segments: [
+        { blankUs: 1_000_000.9 },
+        { fromUs: 0, toUs: 500_000 },
+        { blankUs: 250_000 },
+        { fromUs: 2_000_000, toUs: 2_500_000 },
+        { blankUs: 1 },
+      ],
+    });
+    expect(lastNativeOptions().segments).toEqual([
+      0, 0, 1_000_000, 0, 500_000, 0, 0, 0, 250_000, 2_000_000, 2_500_000, 0, 0,
+      0, 1,
+    ]);
+    await exportVideo(OFF, dest, 'mp4', {
+      audio: { source: 'none' },
+      segments: [{ blankUs: 3_000_000 }],
+    });
+    expect(lastNativeOptions().segments).toEqual([0, 0, 3_000_000]);
+  });
+
+  it('rejects zero, negative, non-finite and mixed blanks', async () => {
+    for (const segments of [
+      [{ blankUs: 0 }],
+      [{ blankUs: 0.5 }],
+      [{ blankUs: -1_000 }],
+      [{ blankUs: Number.NaN }],
+      [{ blankUs: Number.POSITIVE_INFINITY }],
+      [{ fromUs: 0, toUs: 10 }, { blankUs: -1 }],
+      [{ blankUs: 10, fromUs: 0, toUs: 10 }],
+      [null],
+    ]) {
+      await expect(
+        exportVideo(OFF, dest, 'mp4', { segments: segments as never })
+      ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT/);
+    }
+    expect(rn.__mockNative.exportVideo).not.toHaveBeenCalled();
   });
 
   it('rejects empty, inverted and negative segments', async () => {
