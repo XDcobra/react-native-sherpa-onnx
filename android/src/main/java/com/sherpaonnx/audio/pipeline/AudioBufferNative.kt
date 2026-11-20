@@ -103,6 +103,19 @@ internal object AudioBufferNative {
   @JvmStatic external fun nativeCloneOffline(sourceBufferId: String): String?
 
   /**
+   * Frames `[startFrame, endFrame)` (`endFrame < 0`: to the end) into a new offline buffer at
+   * `targetRate` (`<= 0`: same rate); band-limited resample with FFmpeg.
+   * Returns `[bufferId, errorCode, errorMessage]`; `bufferId` is empty on failure.
+   */
+  @JvmStatic
+  external fun nativeCreateOfflineFromOfflineRange(
+    sourceBufferId: String,
+    startFrame: Long,
+    endFrame: Long,
+    targetRate: Int,
+  ): Array<String>
+
+  /**
    * Chunked offline→live append from floatPtr (no full FloatArray materialize).
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
    */

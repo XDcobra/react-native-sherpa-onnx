@@ -18,6 +18,7 @@
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
+#include "PaResample.h"
 #include "AudioDecodeSession.h"
 #include "AudioEncodeSession.h"
 #include "AudioVisualization.h"
@@ -1624,7 +1625,17 @@ static std::string pa_tempDir() {
       if (pcm.empty()) {
         pcm = live->snapshotRing();
       }
-      auto resampled = pa_resampleLinear(pcm.data(), pcm.size(), live->sampleRate, effectiveTarget);
+      std::vector<float> resampled;
+      std::string resampleErr;
+      if (!pa_resample_mono(pcm.data(), pcm.size(), live->sampleRate, effectiveTarget,
+                            &resampled, &resampleErr) ||
+          resampled.empty()) {
+        reject(kPAErrInvalidArgument,
+               [NSString stringWithFormat:@"Resample live→offline failed: %s",
+                                          resampleErr.c_str()],
+               nil);
+        return;
+      }
       entry = pa_create_entry_with_threshold(bufferId, effectiveTarget, 1, resampled);
     }
 
@@ -1671,53 +1682,53 @@ static std::string pa_tempDir() {
       reject(kPAErrInvalidArgument, @"Resampling offline→offline requires mono (channelCount=1)", nil);
       return;
     }
+    int64_t startFrame = 0;
+    int64_t endFrame = -1;
+    if ([options[@"rangeStartMs"] respondsToSelector:@selector(doubleValue)]) {
+      startFrame = llround([options[@"rangeStartMs"] doubleValue] * source->sampleRate / 1000.0);
+    }
+    if ([options[@"rangeEndMs"] respondsToSelector:@selector(doubleValue)]) {
+      endFrame = llround([options[@"rangeEndMs"] doubleValue] * source->sampleRate / 1000.0);
+    }
+    const bool fullRange = startFrame <= 0 && endFrame < 0;
 
-    // Same-SR clone = one PCM copy via floatPtr (not readAllSamples + recreate).
-    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
-    if (effectiveTarget == source->sampleRate) {
+    // A range, or a new rate: shared C++ copy reading the source in place,
+    // band-limited resample (libswresample) when FFmpeg is linked.
+    if (!fullRange || effectiveTarget != source->sampleRate) {
       std::string offlineId, errCode, errMsg;
-      if (!pa_clone_offline(sourceId, &offlineId, &errCode, &errMsg)) {
+      if (!pa_create_offline_from_offline_range(sourceId, startFrame, endFrame, effectiveTarget,
+                                                &offlineId, &errCode, &errMsg)) {
         NSString *nsCode = errCode.empty() ? kPAErrInternalError
                                            : [NSString stringWithUTF8String:errCode.c_str()];
-        NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from offline"
-                                         : [NSString stringWithUTF8String:errMsg.c_str()];
-        reject(nsCode, nsMsg, nil);
+        reject(nsCode, [NSString stringWithUTF8String:errMsg.c_str()], nil);
         return;
       }
-      auto cloned = pa_get_offline_entry(offlineId);
-      if (!cloned) {
-        reject(kPAErrInternalError, @"Offline missing after clone", nil);
+      auto created = pa_get_offline_entry(offlineId);
+      if (!created) {
+        reject(kPAErrInternalError, @"Offline missing after range copy", nil);
         return;
       }
-      resolve(cloned->toDict());
+      resolve(created->toDict());
       return;
     }
 
-    const float *ptr = source->floatPtr();
-    const int n = source->numSamples();
-    if (n < 0 || (n > 0 && !ptr)) {
-      reject(kPAErrInternalError, @"Offline floatPtr unavailable", nil);
+    // Same rate, whole buffer: one PCM copy via floatPtr (not readAllSamples + recreate).
+    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
+    std::string offlineId, errCode, errMsg;
+    if (!pa_clone_offline(sourceId, &offlineId, &errCode, &errMsg)) {
+      NSString *nsCode = errCode.empty() ? kPAErrInternalError
+                                         : [NSString stringWithUTF8String:errCode.c_str()];
+      NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from offline"
+                                       : [NSString stringWithUTF8String:errMsg.c_str()];
+      reject(nsCode, nsMsg, nil);
       return;
     }
-    auto output = pa_resampleLinear(ptr, static_cast<size_t>(n), source->sampleRate, effectiveTarget);
-
-    std::string bufferId = pa_generate_id("off");
-    auto entry = pa_create_entry_with_threshold(
-      bufferId,
-      effectiveTarget,
-      source->channelCount,
-      output
-    );
-    if (!entry) {
-      reject(kPAErrInternalError, @"Failed to create offline buffer from offline", nil);
+    auto cloned = pa_get_offline_entry(offlineId);
+    if (!cloned) {
+      reject(kPAErrInternalError, @"Offline missing after clone", nil);
       return;
     }
-
-    {
-      std::lock_guard<std::mutex> lock(g_pa_mutex);
-      g_pa_offline[bufferId] = entry;
-    }
-    resolve(entry->toDict());
+    resolve(cloned->toDict());
   } @catch (NSException *e) {
     if ([e.name isEqualToString:@"InvalidArgument"]) {
       reject(kPAErrInvalidArgument, e.reason, nil);
