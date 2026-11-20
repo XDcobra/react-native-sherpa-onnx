@@ -171,11 +171,15 @@ internal object VideoBufferService : ComponentCallbacks2 {
     overlayPaths: Array<String>? = null,
     overlayTimes: LongArray? = null,
     overlayRects: DoubleArray? = null,
+    textTracks: VideoExportTextTracks? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
       bufferId, outPath, format, codec, bitrate, fromUs, toUs, maxSide,
       cancelFlagAddr, progress, decodePolicy, encodePolicy, audioSource,
       audioBufferId, segments, overlayPaths, overlayTimes, overlayRects,
+      textTracks?.codecs, textTracks?.languages, textTracks?.titles,
+      textTracks?.defaults, textTracks?.cueCounts, textTracks?.cueTimes,
+      textTracks?.cueTexts,
     )
 
   fun probeVideoFile(path: String): Map<String, Any>? =

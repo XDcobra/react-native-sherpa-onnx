@@ -375,6 +375,7 @@ set(SOURCES
     video/encode/ExportAudio.cpp
     video/encode/OverlayCompositor.cpp
     video/encode/AudioBufferPcmSource.cpp
+    video/encode/ExportText.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp

@@ -457,6 +457,7 @@ flowchart LR
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio). `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
+| `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders, else `VIDEO_ENCODER_UNAVAILABLE`. |
 | `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
@@ -470,7 +471,9 @@ Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC su
 | `{ source: 'buffer' }` | The buffer plays on: it already covers the whole output timeline. |
 | `{ source: 'none' }` | No audio stream. |
 
-Overlays (and anything else timed on the output timeline) show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank does not have to be a whole number of frames: its last black frame is shorter.
+Overlays and `textTracks` cues are on the output timeline, so they show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank does not have to be a whole number of frames: its last black frame is shorter.
+
+**Where subtitle tracks show.** mp4 / mov tracks are switchable subtitles in AVFoundation-based players (QuickTime) and in VLC / Media3-class players; Photos ignores them. mkv / webm tracks need VLC or a Media3-class player.
 
 **Overlays and memory.** An overlay image is decoded when it first becomes visible and freed after its `toUs`; only the overlays visible at the current frame are held. Frames with an overlay are blended in a copy, so the decoded frame cache is never changed. Frames without one are encoded directly.
 
@@ -614,6 +617,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `ExportVideoBlankSegment` | `{ blankUs }`: black picture (silent clip sound) for `blankUs` µs. |
 | `ExportVideoAudio` | `{ source: 'track' }` \| `{ source: 'none' }` \| `{ source: 'buffer', buffer }`. |
 | `ExportVideoOverlay` | `{ image, fromUs, toUs, x, y, w, h, opacity? }`. |
+| `ExportVideoTextTrack` / `ExportVideoTextCue` / `ExportVideoTextCodec` | `{ cues, language?, title?, default?, codec? }` / `{ fromUs, toUs, text }` / `'mov_text'` \| `'subrip'` \| `'ass'` \| `'webvtt'`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
 | `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |

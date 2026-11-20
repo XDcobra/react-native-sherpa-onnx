@@ -44,6 +44,8 @@ import type {
   ExportVideoOverlay,
   ExportVideoPhase,
   ExportVideoSegment,
+  ExportVideoTextCodec,
+  ExportVideoTextTrack,
   IngestFileToLiveOptions,
   LiveVideoBufferEvent,
   LiveVideoBufferFinishedRef,
@@ -894,6 +896,91 @@ function resolveExportAudio(
   }
 }
 
+const TEXT_CODECS_BY_CONTAINER: Record<
+  VideoExportContainer,
+  readonly ExportVideoTextCodec[]
+> = {
+  mp4: ['mov_text'],
+  mov: ['mov_text'],
+  mkv: ['subrip', 'ass', 'webvtt'],
+  webm: ['webvtt'],
+};
+
+type NativeTextTrack = {
+  codec: ExportVideoTextCodec;
+  language: string;
+  title: string;
+  isDefault: boolean;
+  /** `[from0, to0, from1, to1, …]` in µs. */
+  times: number[];
+  texts: string[];
+};
+
+function normalizeExportTextTracks(
+  tracks: ExportVideoTextTrack[] | undefined,
+  format: VideoExportContainer
+): NativeTextTrack[] | undefined {
+  if (tracks === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(tracks)) {
+    throw new Error('VIDEO_INVALID_ARGUMENT: textTracks must be an array');
+  }
+  const allowed = TEXT_CODECS_BY_CONTAINER[format];
+  let defaults = 0;
+  const out = tracks.map((t, i) => {
+    const at = `VIDEO_INVALID_ARGUMENT: textTracks[${i}]`;
+    const codec = t?.codec ?? allowed[0]!;
+    if (!allowed.includes(codec)) {
+      throw new Error(
+        `${at}.codec ${String(
+          codec
+        )} cannot go into ${format} (use ${allowed.join(', ')})`
+      );
+    }
+    if (t.language !== undefined && !/^[a-z]{3}$/.test(t.language)) {
+      throw new Error(
+        `${at}.language must be an ISO 639-2 code (three lower-case letters)`
+      );
+    }
+    if (!Array.isArray(t.cues) || t.cues.length === 0) {
+      throw new Error(`${at}.cues must be a non-empty array`);
+    }
+    const times: number[] = [];
+    const texts: string[] = [];
+    t.cues.forEach((c, k) => {
+      if (
+        !isFiniteNumber(c?.fromUs) ||
+        !isFiniteNumber(c?.toUs) ||
+        c.fromUs < 0 ||
+        c.toUs <= c.fromUs ||
+        typeof c.text !== 'string'
+      ) {
+        throw new Error(
+          `${at}.cues[${k}] needs finite 0 <= fromUs < toUs and a text`
+        );
+      }
+      times.push(Math.trunc(c.fromUs), Math.trunc(c.toUs));
+      texts.push(c.text);
+    });
+    if (t.default) defaults += 1;
+    return {
+      codec,
+      language: t.language ?? '',
+      title: t.title ?? '',
+      isDefault: t.default === true,
+      times,
+      texts,
+    };
+  });
+  if (defaults > 1) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: at most one text track can be the default'
+    );
+  }
+  return out;
+}
+
 function isFraction(v: unknown): v is number {
   return isFiniteNumber(v) && v >= 0 && v <= 1;
 }
@@ -1024,6 +1111,7 @@ export async function exportVideo(
   }
   const audio = resolveExportAudio(options?.audio, options?.includeAudio);
   const overlays = normalizeExportOverlays(options?.overlays);
+  const textTracks = normalizeExportTextTracks(options?.textTracks, format);
   assertFileDestinationSupportedOnPlatform(output);
 
   const operationId = `vid_exp_${Date.now()}_${++exportOpId}`;
@@ -1078,6 +1166,7 @@ export async function exportVideo(
         audioBufferId: audio.bufferId,
         segments: segments ? flattenExportSegments(segments) : undefined,
         overlays,
+        textTracks,
       }
     );
     if (__DEV__) {
@@ -1145,6 +1234,9 @@ export type {
   ExportVideoBlankSegment,
   ExportVideoClipSegment,
   ExportVideoSegment,
+  ExportVideoTextCodec,
+  ExportVideoTextCue,
+  ExportVideoTextTrack,
   IngestFileToLiveOptions,
   LiveVideoBufferEvent,
   LiveVideoBufferEventType,

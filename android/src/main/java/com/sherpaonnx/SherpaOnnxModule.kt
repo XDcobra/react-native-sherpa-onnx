@@ -4851,6 +4851,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         null
       }
+    val textTracks =
+      try {
+        if (options != null && options.hasKey("textTracks") && !options.isNull("textTracks")) {
+          options.getArray("textTracks")?.let {
+            com.sherpaonnx.video.VideoExportTextTracks.fromReadableArray(it)
+          }
+        } else {
+          null
+        }
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "textTracks", e)
+        return
+      }
     val overlayMaps = mutableListOf<ReadableMap>()
     if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
       val arr = options.getArray("overlays")
@@ -4953,6 +4966,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           overlayPaths,
           overlayTimes,
           overlayRects,
+          textTracks,
         ) as? HashMap<String, Any>
         if (raw == null) {
           cleanupOutputFile(dest.outputPath)

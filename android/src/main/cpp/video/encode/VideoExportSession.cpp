@@ -550,6 +550,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
       (!opts.audioPcm || opts.audioPcm->sampleRate() <= 0)) {
     return Status::Fail(kErrInvalidArgument, "audio buffer missing");
   }
+  for (size_t i = 0; i < opts.textTracks.size(); ++i) {
+    if (!ContainerSupportsTextCodec(format, opts.textTracks[i].codec)) {
+      return Status::Fail(
+          kErrInvalidArgument,
+          "text track " + std::to_string(i) + ": " +
+              ExportTextCodecName(opts.textTracks[i].codec) + " cannot go into " + format);
+    }
+  }
   auto entry = VideoRegistry::Instance().Get(bufferId);
   if (!entry) {
     return Status::Fail(kErrBufferNotFound, bufferId);
@@ -834,6 +842,17 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
   }
 
+  std::vector<ExportTextTrackWriter> texts;
+  texts.reserve(opts.textTracks.size());
+  for (const auto& spec : opts.textTracks) {
+    ExportTextTrackWriter w;
+    auto st = w.Open(av.fmt, spec, totalUs);
+    if (!st.ok) {
+      return st;
+    }
+    texts.push_back(std::move(w));
+  }
+
   if (avio_open(&av.fmt->pb, outPath.c_str(), AVIO_FLAG_WRITE) < 0) {
     return Status::Fail(kErrSpoolIo, "avio_open");
   }
@@ -847,6 +866,12 @@ Status VideoExportSession::Run(const std::string& bufferId,
     const int64_t dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
     if (audio.open()) {
       auto st = audio.WriteUntil(dts, cancel);
+      if (!st.ok) {
+        return st;
+      }
+    }
+    for (auto& t : texts) {
+      auto st = t.WriteUntil(dts);
       if (!st.ok) {
         return st;
       }
@@ -923,6 +948,12 @@ Status VideoExportSession::Run(const std::string& bufferId,
   progress.Report(99, totalUs, ExportPhase::Finishing);
   if (audio.open()) {
     auto st = audio.Finish(cancel);
+    if (!st.ok) {
+      return st;
+    }
+  }
+  for (auto& t : texts) {
+    auto st = t.Finish();
     if (!st.ok) {
       return st;
     }

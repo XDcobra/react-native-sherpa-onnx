@@ -286,3 +286,67 @@ describe('exportVideo progress', () => {
     ]);
   });
 });
+
+describe('exportVideo textTracks', () => {
+  const cues = [
+    { fromUs: 100_000, toUs: 400_000, text: 'Hallo' },
+    { fromUs: 500_000, toUs: 900_000, text: 'Zeile 1\nZeile 2' },
+  ];
+
+  it('flattens tracks with the container default codec', async () => {
+    await exportVideo(OFF, dest, 'mp4', {
+      textTracks: [{ cues, language: 'deu', title: 'Deutsch', default: true }],
+    });
+    expect(lastNativeOptions().textTracks).toEqual([
+      {
+        codec: 'mov_text',
+        language: 'deu',
+        title: 'Deutsch',
+        isDefault: true,
+        times: [100_000, 400_000, 500_000, 900_000],
+        texts: ['Hallo', 'Zeile 1\nZeile 2'],
+      },
+    ]);
+  });
+
+  it('uses subrip in mkv and webvtt in webm, allows ass in mkv', async () => {
+    await exportVideo(OFF, dest, 'mkv', {
+      textTracks: [{ cues }, { cues, codec: 'ass' }],
+    });
+    expect(
+      (lastNativeOptions().textTracks as Array<{ codec: string }>).map(
+        (t) => t.codec
+      )
+    ).toEqual(['subrip', 'ass']);
+    await exportVideo(OFF, dest, 'webm', { textTracks: [{ cues }] });
+    expect(
+      (lastNativeOptions().textTracks as Array<{ codec: string }>)[0]!.codec
+    ).toBe('webvtt');
+  });
+
+  it('rejects bad tracks before calling native', async () => {
+    const bad: Array<[string, unknown]> = [
+      ['mp4', [{ cues, codec: 'subrip' }]],
+      ['webm', [{ cues, codec: 'ass' }]],
+      ['mp4', [{ cues: [] }]],
+      ['mp4', [{ cues, language: 'de' }]],
+      ['mp4', [{ cues: [{ fromUs: 5, toUs: 5, text: 'x' }] }]],
+      ['mp4', [{ cues: [{ fromUs: 0, toUs: 5 }] }]],
+      [
+        'mp4',
+        [
+          { cues, default: true },
+          { cues, default: true },
+        ],
+      ],
+    ];
+    for (const [format, textTracks] of bad) {
+      await expect(
+        exportVideo(OFF, dest, format as 'mp4', {
+          textTracks: textTracks as never,
+        })
+      ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT/);
+    }
+    expect(rn.__mockNative.exportVideo).not.toHaveBeenCalled();
+  });
+});

@@ -667,7 +667,10 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jlong cancelAddr, jobject progress, jstring jDecodePolicy,
     jstring jEncodePolicy, jstring jAudioSource, jstring jAudioBufferId,
     jlongArray jSegments, jobjectArray jOverlayPaths, jlongArray jOverlayTimes,
-    jdoubleArray jOverlayRects) {
+    jdoubleArray jOverlayRects, jobjectArray jTextCodecs,
+    jobjectArray jTextLanguages, jobjectArray jTextTitles,
+    jbooleanArray jTextDefaults, jintArray jTextCueCounts,
+    jlongArray jTextCueTimes, jobjectArray jTextCueTexts) {
   using sherpa_onnx::video::AudioBufferPcmSource;
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
@@ -756,6 +759,49 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       s.h = r[3];
       s.opacity = r[4];
       opts.overlays.push_back(std::move(s));
+    }
+  }
+
+  if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
+      jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
+    const jsize n = env->GetArrayLength(jTextCodecs);
+    std::vector<jint> counts(static_cast<size_t>(n));
+    env->GetIntArrayRegion(jTextCueCounts, 0, n, counts.data());
+    const jsize totalCues = env->GetArrayLength(jTextCueTexts);
+    std::vector<jlong> times(static_cast<size_t>(totalCues) * 2);
+    if (env->GetArrayLength(jTextCueTimes) < totalCues * 2) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "text cue arrays");
+    }
+    env->GetLongArrayRegion(jTextCueTimes, 0, totalCues * 2, times.data());
+    std::vector<jboolean> defaults(static_cast<size_t>(n), JNI_FALSE);
+    if (jTextDefaults != nullptr) {
+      env->GetBooleanArrayRegion(jTextDefaults, 0, n, defaults.data());
+    }
+    auto stringAt = [&](jobjectArray arr, jsize i) -> std::string {
+      if (arr == nullptr) return std::string();
+      auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
+      std::string s = JstringToStd(env, js);
+      env->DeleteLocalRef(js);
+      return s;
+    };
+    jsize cue = 0;
+    for (jsize i = 0; i < n; ++i) {
+      sherpa_onnx::video::ExportTextTrackSpec t;
+      if (!sherpa_onnx::video::ExportTextCodecFromName(stringAt(jTextCodecs, i),
+                                                       &t.codec)) {
+        return fail(sherpa_onnx::video::kErrInvalidArgument, "text track codec");
+      }
+      t.language = stringAt(jTextLanguages, i);
+      t.title = stringAt(jTextTitles, i);
+      t.isDefault = defaults[static_cast<size_t>(i)] == JNI_TRUE;
+      for (jint k = 0; k < counts[static_cast<size_t>(i)] && cue < totalCues; ++k, ++cue) {
+        sherpa_onnx::video::ExportTextCue c;
+        c.fromUs = times[static_cast<size_t>(cue) * 2];
+        c.toUs = times[static_cast<size_t>(cue) * 2 + 1];
+        c.text = stringAt(jTextCueTexts, cue);
+        t.cues.push_back(std::move(c));
+      }
+      opts.textTracks.push_back(std::move(t));
     }
   }
 
