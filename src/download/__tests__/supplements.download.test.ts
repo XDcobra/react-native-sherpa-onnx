@@ -228,6 +228,8 @@ function makeModel(): ModelMeta {
     displayName: 'ZipVoice',
     sourceId: SOURCE_ID,
     category: ModelCategory.Tts,
+    modelType: 'zipvoice',
+    languages: ['zh', 'en'],
     layout: { kind: 'archive', format: 'tar.bz2', extract: true },
     assets: [
       {
@@ -303,6 +305,28 @@ describe('supplement sizes', () => {
 });
 
 describe('runPostDownloadProcessing — supplements', () => {
+  it('skips the lexicon when the pack brings an English one and still completes the progress', async () => {
+    delete mockArchiveFiles[`${MODEL_ID}/lexicon.txt`];
+    mockArchiveFiles[`${MODEL_ID}/lexicon-us-en.txt`] = 7;
+    const progress: Progress[] = [];
+
+    await runPost({ ...makeModel() }, { onProgress: (p) => progress.push(p) });
+
+    expect(mockCreatedTasks).toHaveLength(0);
+    expect(progress.at(-1)).toMatchObject({ percent: 100 });
+  });
+
+  it('skips the lexicon for a one-lexicon pack that reads characters', async () => {
+    mockArchiveFiles = {
+      [`${MODEL_ID}/model.onnx`]: 40,
+      [`${MODEL_ID}/tokens.txt`]: 5,
+    };
+
+    await runPost({ ...makeModel(), modelType: 'vits', languages: ['en'] });
+
+    expect(mockCreatedTasks).toHaveLength(0);
+  });
+
   it('puts the lexicon next to the model files before the ready marker', async () => {
     const progress: Progress[] = [];
     let readyWhenFetched: boolean | undefined;

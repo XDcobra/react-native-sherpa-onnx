@@ -1,7 +1,7 @@
 import { categoryUsesCatalogDetect } from '../catalogDetectCategories';
 import { buildCatalogHintsMap, type CatalogDetectHint } from '../catalogHints';
 import { ModelCategory, type Quantization, type SizeTier } from '../types';
-import { getSupplementFileNames } from './supplement-rules';
+import { getSupplementCandidates } from './supplement-rules';
 import type { SourceAssetEntry, SourceModel } from './types';
 import {
   getAssetExtension,
@@ -136,14 +136,20 @@ function toSourceModel(
 }
 
 /**
- * Adds the supplement files the rules name for `model` when the same release publishes
- * them. A file the release lacks, or that the model already lists as an asset, is skipped.
+ * Adds the supplement files `model` may need (by its detected type and languages) when
+ * the same release publishes them. A file the release lacks, or that the model already
+ * lists as an asset, is skipped. Whether a listed file is fetched is decided after
+ * extraction, from the files in the pack.
  */
 function attachSupplements(
   model: SourceModel,
   assetsByName: ReadonlyMap<string, GitHubReleaseAsset>
 ): SourceModel {
-  const fileNames = getSupplementFileNames(model.category, model.id);
+  const fileNames = getSupplementCandidates(
+    model.category,
+    model.modelType,
+    model.languages
+  );
   if (fileNames.length === 0) {
     return model;
   }

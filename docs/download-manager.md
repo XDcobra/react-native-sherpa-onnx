@@ -293,11 +293,14 @@ function ensureModel(
 
 One-call flow: ready check → resume extraction → resume download → extract archive → download. Integrity: see [table](#integrity-download--extractmodel).
 
-A model that is already installed but lacks a [supplement file](#supplement-files) its catalog entry lists gets only that file downloaded before `ensureModel` returns (with `onProgress` and `signal` as usual). Call `ensureModel` before each use to pick up such repairs. That fetch needs the network: offline, `ensureModel` then throws instead of returning the local path.
+A model that is already installed but lacks a [supplement file](#supplement-files) its catalog entry lists gets only that file downloaded before `ensureModel` returns (with `onProgress` and `signal` as usual). Call `ensureModel` before each use to pick up such repairs. The repair is best effort: when it fails (for example offline) `ensureModel` returns the installed model as it is and the next call tries again; only a cancel or pause through `signal` is thrown.
 
 ### Supplement files
 
-Some packs need a file that the source publishes as a separate asset of the same release. Upstream's English TTS packs that ship no English lexicon (ZipVoice zh-en, Kokoro EN v0.19, Kitten, Matcha EN, Piper `en_US` / `en_GB`) read English only through `lexicon-en-us.txt` from the `tts-models` release. A rule table matches such model ids; the GitHub catalog then lists the file in `ModelMeta.supplements` with its size and digest, and `bytes` includes it.
+Some packs need a file that the source publishes as a separate asset of the same release. Upstream removed espeak-ng, so TTS text frontends read words only through lexicon files; English packs built for espeak-ng, and ZipVoice zh-en with only its Chinese lexicon, need `lexicon-en-us.txt` from the `tts-models` release. No model ids are listed anywhere; two stages decide:
+
+1. Catalog: when the name-based detection finds a lexicon model type (VITS/Piper, Matcha, Kokoro, Kitten, ZipVoice) with English among its languages, the GitHub catalog lists the file in `ModelMeta.supplements` with its size and digest, and `bytes` includes it. Types that load one lexicon only get it for English-only models, since packs for several languages ship their own lexicons.
+2. After extraction, the pack's files decide: ZipVoice (loads every lexicon) gets it when none of its lexicons is English; the other types only when the pack has no lexicon at all and still carries `espeak-ng-data`. A pack with its own lexicon keeps its choice, because those types load one lexicon only.
 
 ```mermaid
 flowchart LR
@@ -305,11 +308,12 @@ flowchart LR
   E[installed model, supplement missing] -->|ensureModel| C
 ```
 
-- The file goes into the model directory the engine reads, after extraction and before the model counts as downloaded. A file the pack already ships is kept.
+- The file goes into the model directory the engine reads, after extraction and before the model counts as downloaded. A file the pack already ships is kept; a listed file the pack does not need is skipped and counted as done in the progress.
 - Progress continues in phase `downloading` from the archive bytes; `assetIndex` / `assetCount` include the supplements.
 - SHA-256 is checked like the archive's (`verifyChecksum`, `onChecksumMismatch`). The file is written as `<name>.part` and moved into place only after the check.
 - Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
-- A catalog cached before a rule existed has no `supplements`; `refreshModels` adds them.
+- A catalog cached before this existed has no `supplements`; `refreshModels` adds them.
+- Tests run both stages over every recorded upstream TTS pack (`test/fixtures/tts-models-structure.txt` with `tts-models-catalog-hints.csv`); new upstream packs show up as a snapshot change.
 
 ## Registry
 

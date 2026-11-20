@@ -3,17 +3,36 @@ jest.mock('../../../NativeSherpaOnnx', () => ({
   default: {},
 }));
 
+const mockHints = new Map<string, { modelType: string; languages: string[] }>();
+
 jest.mock('../../catalogHints', () => {
   const actual = jest.requireActual('../../catalogHints');
   return {
     ...actual,
-    buildCatalogHintsMap: jest.fn(async () => new Map()),
+    buildCatalogHintsMap: jest.fn(async (_category: unknown, ids: string[]) => {
+      const out = new Map();
+      for (const id of ids) {
+        const hint = mockHints.get(id);
+        if (hint) {
+          out.set(id, {
+            ...hint,
+            quantization: 'unknown',
+            sizeTier: 'unknown',
+            isStreaming: false,
+          });
+        }
+      }
+      return out;
+    }),
   };
 });
 
 import { ModelCategory } from '../../types';
 import { buildSourceModelsFromGithubReleaseAssets } from '../github-common';
-import { getSupplementFileNames } from '../supplement-rules';
+import {
+  getSupplementCandidates,
+  isEnglishLexiconNeeded,
+} from '../supplement-rules';
 
 const LEXICON_DIGEST = `sha256:${'ab'.repeat(32)}`;
 
@@ -26,49 +45,104 @@ function releaseAsset(name: string, size: number, digest?: string) {
   };
 }
 
-describe('getSupplementFileNames', () => {
+describe('getSupplementCandidates', () => {
   it.each([
-    'sherpa-onnx-zipvoice-distill-int8-zh-en-emilia',
-    'sherpa-onnx-zipvoice-distill-fp32-zh-en-emilia',
-    'sherpa-onnx-zipvoice-zh-en-emilia',
-    'kokoro-en-v0_19',
-    'kokoro-int8-en-v0_19',
-    'kitten-nano-en-v0_1-fp16',
-    'kitten-mini-en-v0_8',
-    'matcha-icefall-en_US-ljspeech',
-    'vits-piper-en_US-lessac-medium',
-    'vits-piper-en_GB-alan-low-int8',
-  ])('adds the English lexicon to %s', (id) => {
-    expect(getSupplementFileNames(ModelCategory.Tts, id)).toEqual([
+    ['zipvoice', ['zh', 'en']],
+    ['kokoro', ['en']],
+    ['kitten', ['en']],
+    ['matcha', ['en-US']],
+    ['vits', ['en_GB']],
+  ])('lists the English lexicon for %s %j', (type, langs) => {
+    expect(getSupplementCandidates(ModelCategory.Tts, type, langs)).toEqual([
       'lexicon-en-us.txt',
     ]);
   });
 
   it.each([
-    // Ships lexicon-us-en.txt; a second English lexicon would change its pick.
-    'kokoro-multi-lang-v1_0',
-    'kokoro-int8-multi-lang-v1_1',
-    // Ship their own lexicon.txt.
-    'vits-ljs',
-    'matcha-icefall-zh-baker',
-    'matcha-icefall-zh-en',
+    // One-lexicon types for several languages ship their own lexicons.
+    ['kokoro', ['en', 'zh', 'ja']],
+    ['matcha', ['zh', 'en']],
     // Not English.
-    'vits-piper-de_DE-thorsten-medium',
-  ])('adds nothing to %s', (id) => {
-    expect(getSupplementFileNames(ModelCategory.Tts, id)).toEqual([]);
+    ['vits', ['de']],
+    ['zipvoice', ['zh']],
+    // No lexicon frontend.
+    ['supertonic', ['en']],
+    ['pocket', ['en']],
+  ])('lists nothing for %s %j', (type, langs) => {
+    expect(getSupplementCandidates(ModelCategory.Tts, type, langs)).toEqual([]);
   });
 
-  it('only applies to its category', () => {
+  it('lists nothing without a detected type or outside TTS', () => {
     expect(
-      getSupplementFileNames(
-        ModelCategory.Stt,
-        'vits-piper-en_US-lessac-medium'
-      )
+      getSupplementCandidates(ModelCategory.Tts, undefined, ['en'])
     ).toEqual([]);
+    expect(getSupplementCandidates(ModelCategory.Stt, 'vits', ['en'])).toEqual(
+      []
+    );
+  });
+});
+
+describe('isEnglishLexiconNeeded (files of the extracted pack)', () => {
+  const ESPEAK = 'espeak-ng-data';
+  it.each([
+    // ZipVoice zh-en: Chinese lexicon only.
+    ['zipvoice', ['zh', 'en'], ['lexicon.txt', 'tokens.txt', ESPEAK]],
+    // Built for espeak-ng, no lexicon: Kokoro EN v0.19, Kitten, Matcha EN, Piper EN.
+    ['kokoro', ['en'], ['model.onnx', 'voices.bin', 'tokens.txt', ESPEAK]],
+    ['kitten', ['en'], ['model.fp16.onnx', 'voices.bin', 'tokens.txt', ESPEAK]],
+    ['matcha', ['en'], ['model-steps-3.onnx', 'tokens.txt', ESPEAK]],
+    ['vits', ['en'], ['en_US-lessac-medium.onnx', 'tokens.txt', ESPEAK]],
+  ])('fetches it for %s %j with %j', (type, langs, names) => {
+    expect(
+      isEnglishLexiconNeeded({
+        modelType: type,
+        languages: langs,
+        entryNames: names,
+      })
+    ).toBe(true);
+  });
+
+  it.each([
+    // ZipVoice that already has an English lexicon.
+    ['zipvoice', ['zh', 'en'], ['lexicon.txt', 'lexicon-en-us.txt']],
+    // Kokoro multi-lang ships its own lexicons; a second one could change its pick.
+    ['kokoro', ['en'], ['lexicon-us-en.txt', 'lexicon-zh.txt', ESPEAK]],
+    // Ships its own lexicon.txt (vits-ljs).
+    ['vits', ['en'], ['model.onnx', 'lexicon.txt', 'tokens.txt']],
+    // Reads characters (Coqui): no espeak-ng-data.
+    ['vits', ['en'], ['model.onnx', 'tokens.txt']],
+    // Not English.
+    ['vits', ['de'], ['de_DE-thorsten-medium.onnx', 'tokens.txt', ESPEAK]],
+    // No lexicon frontend.
+    ['supertonic', ['en'], ['tts.json', ESPEAK]],
+  ])('leaves it out for %s %j with %j', (type, langs, names) => {
+    expect(
+      isEnglishLexiconNeeded({
+        modelType: type,
+        languages: langs,
+        entryNames: names,
+      })
+    ).toBe(false);
   });
 });
 
 describe('buildSourceModelsFromGithubReleaseAssets — supplements', () => {
+  beforeEach(() => {
+    mockHints.clear();
+    mockHints.set('sherpa-onnx-zipvoice-distill-int8-zh-en-emilia', {
+      modelType: 'zipvoice',
+      languages: ['zh', 'en'],
+    });
+    mockHints.set('kokoro-multi-lang-v1_0', {
+      modelType: 'kokoro',
+      languages: ['en', 'zh'],
+    });
+    mockHints.set('vits-piper-en_US-lessac-medium', {
+      modelType: 'vits',
+      languages: ['en'],
+    });
+  });
+
   it('attaches the lexicon from the same release and counts it in bytes', async () => {
     const models = await buildSourceModelsFromGithubReleaseAssets(
       ModelCategory.Tts,
