@@ -16,6 +16,7 @@
 #include "live/LiveVideoEntry.h"
 #include "demux/FfmpegProbe.h"
 #include "encode/EncoderBackend.h"
+#include "encode/AudioBufferPcmSource.h"
 #include "encode/VideoExportSession.h"
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
@@ -664,13 +665,26 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     JNIEnv* env, jclass, jstring jId, jstring jOutPath, jstring jFormat,
     jstring jCodec, jint bitrate, jlong fromUs, jlong toUs, jint maxSide,
     jlong cancelAddr, jobject progress, jstring jDecodePolicy,
-    jstring jEncodePolicy, jboolean includeAudio) {
+    jstring jEncodePolicy, jstring jAudioSource, jstring jAudioBufferId,
+    jlongArray jSegments, jobjectArray jOverlayPaths, jlongArray jOverlayTimes,
+    jdoubleArray jOverlayRects) {
+  using sherpa_onnx::video::AudioBufferPcmSource;
+  using sherpa_onnx::video::ExportAudioSource;
+  using sherpa_onnx::video::ExportOverlaySpec;
+  using sherpa_onnx::video::ExportPhase;
+  using sherpa_onnx::video::ExportPhaseName;
+  using sherpa_onnx::video::ExportRange;
   using sherpa_onnx::video::VideoCodec;
   using sherpa_onnx::video::VideoCodecFromName;
   using sherpa_onnx::video::VideoExportOptions;
   using sherpa_onnx::video::VideoExportSession;
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
+  auto fail = [&](const char* code, const std::string& message) {
+    PutString(env, map, put, "errorCode", code);
+    PutString(env, map, put, "errorMessage", message);
+    return map;
+  };
   VideoExportOptions opts;
   const std::string codec = JstringToStd(env, jCodec);
   if (!VideoCodecFromName(codec, &opts.codec)) {
@@ -680,37 +694,114 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   opts.fromUs = fromUs;
   opts.toUs = toUs;
   opts.maxSide = maxSide;
-  opts.includeAudio = includeAudio == JNI_TRUE;
   opts.decodePolicy =
       sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
   opts.encodePolicy =
       sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jEncodePolicy));
+
+  const std::string audioSource = JstringToStd(env, jAudioSource);
+  if (audioSource == "none") {
+    opts.audioSource = ExportAudioSource::None;
+  } else if (audioSource == "buffer") {
+    auto pcm = AudioBufferPcmSource::Open(JstringToStd(env, jAudioBufferId));
+    if (!pcm.ok()) {
+      return fail(pcm.status.errorCode.c_str(), pcm.status.errorMessage);
+    }
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::move(pcm.value);
+  } else {
+    opts.audioSource = ExportAudioSource::Track;
+  }
+
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    for (jsize i = 0; i + 1 < n; i += 2) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      opts.segments.push_back(r);
+    }
+  }
+
+  if (jOverlayPaths != nullptr && jOverlayTimes != nullptr &&
+      jOverlayRects != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayPaths);
+    if (env->GetArrayLength(jOverlayTimes) < n * 2 ||
+        env->GetArrayLength(jOverlayRects) < n * 5) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "overlay arrays");
+    }
+    std::vector<jlong> times(static_cast<size_t>(n) * 2);
+    std::vector<jdouble> rects(static_cast<size_t>(n) * 5);
+    env->GetLongArrayRegion(jOverlayTimes, 0, n * 2, times.data());
+    env->GetDoubleArrayRegion(jOverlayRects, 0, n * 5, rects.data());
+    for (jsize i = 0; i < n; ++i) {
+      auto jPath =
+          static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      ExportOverlaySpec s;
+      s.imagePath = JstringToStd(env, jPath);
+      env->DeleteLocalRef(jPath);
+      s.fromUs = times[static_cast<size_t>(i) * 2];
+      s.toUs = times[static_cast<size_t>(i) * 2 + 1];
+      const jdouble* r = rects.data() + static_cast<size_t>(i) * 5;
+      s.x = r[0];
+      s.y = r[1];
+      s.w = r[2];
+      s.h = r[3];
+      s.opacity = r[4];
+      opts.overlays.push_back(std::move(s));
+    }
+  }
+
   std::atomic<bool>* cancel =
       cancelAddr != 0 ? reinterpret_cast<std::atomic<bool>*>(cancelAddr)
                       : nullptr;
   jmethodID progressMid = nullptr;
   jobject progressGlobal = nullptr;
+  jstring phaseNames[3] = {nullptr, nullptr, nullptr};
   if (progress) {
-    progressGlobal = env->NewGlobalRef(progress);
     jclass cls = env->GetObjectClass(progress);
-    progressMid = env->GetMethodID(cls, "onProgress", "(IJ)V");
+    progressMid =
+        env->GetMethodID(cls, "onProgress", "(IJLjava/lang/String;)V");
     env->DeleteLocalRef(cls);
+    if (env->ExceptionCheck()) {
+      // A callback without the method (e.g. stripped by R8): export without progress.
+      env->ExceptionClear();
+      progressMid = nullptr;
+      VIDEO_LOGW("export progress callback has no onProgress(IJString)");
+    } else {
+      progressGlobal = env->NewGlobalRef(progress);
+      const ExportPhase phases[3] = {ExportPhase::Audio, ExportPhase::Video,
+                                     ExportPhase::Finishing};
+      for (int i = 0; i < 3; ++i) {
+        jstring local = env->NewStringUTF(ExportPhaseName(phases[i]));
+        phaseNames[i] = static_cast<jstring>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+      }
+    }
   }
   auto st = VideoExportSession::Run(
       JstringToStd(env, jId), JstringToStd(env, jOutPath),
       JstringToStd(env, jFormat), opts, cancel,
-      [&](int percent, int64_t encodedUs) {
+      [&](int percent, int64_t encodedUs, ExportPhase phase) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
+        const int pi = phase == ExportPhase::Audio
+                           ? 0
+                           : (phase == ExportPhase::Video ? 1 : 2);
         env->CallVoidMethod(progressGlobal, progressMid, percent,
-                            static_cast<jlong>(encodedUs));
+                            static_cast<jlong>(encodedUs), phaseNames[pi]);
         if (env->ExceptionCheck()) {
           VIDEO_LOGW("export progress JNI exception percent=%d", percent);
           env->ExceptionDescribe();
           env->ExceptionClear();
         }
       });
+  for (jstring s : phaseNames) {
+    if (s) env->DeleteGlobalRef(s);
+  }
   if (progressGlobal) {
     env->DeleteGlobalRef(progressGlobal);
   }

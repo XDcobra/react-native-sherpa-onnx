@@ -23,6 +23,7 @@
 
 ### Features
 
+* **videobuffer:** `exportVideo` builds the file from `segments` of the clip (any order, output timeline from 0), takes its sound from the clip track (cut like the picture), none, or a mono offline AudioBuffer (`audio: { source: 'buffer', buffer }`), and blends `overlays` (PNG with alpha, timed on the output timeline, rectangle as fractions of the frame) into the picture before encoding. Audio is now written alongside the video instead of after it. Progress carries a `phase` (`audio` / `video` / `finishing`), only fires on change, never goes back, and reaches 100 once after the file is complete.
 * **reader:** New `react-native-sherpa-onnx/reader` subpath (New Architecture only). It has three parts:
   - `loadReaderDocument` / `createReaderDocument` turn an EPUB into a reader document with stable block IDs (`s11.b42`), a `textHash` per block and a `documentKey`.
   - `insertSection` / `removeSection` add app sections; `getReaderBlocks` and `remapLocator` read blocks and remap stored positions.
@@ -87,6 +88,8 @@
 
 ### Bug Fixes
 
+* **videobuffer:** `exportVideo` with `fromUs > 0` started the video at `fromUs` but the sound at 0, so picture and sound were out of step by `fromUs`. The output timeline now starts at 0 for both.
+* **videobuffer:** `exportVideo` to mkv/webm failed with `VIDEO_ENCODE_FAILED` when the sound was above 48 kHz (e.g. 96 kHz): resampling down to Opus' 48 kHz produced short frames that libopus rejects. Audio now goes through a FIFO into whole encoder frames.
 * **reader:** Dragging the scroll indicator is a jump, not reading: `onJump` fires once with `cause: 'drag'` when the view comes to rest, from where the drag started, whatever the distance and speed. A slow drag through the book no longer advances the furthest position or fires `onSectionEnd` chapter by chapter. `ReaderJumpCause` gains `'drag'`. See `docs/reader.md`.
 * **audio:** `saveAudioAsFile` now calls `onProgress`. Android and iOS send `encode` events while frames are written (when the percent moves by 1 or after 100 ms, at most 99 %) and one `finalize` event at 100 % before the promise resolves. Before, no progress events were sent. See `docs/audio-conversion.md`.
 * **audio:** iOS `saveAudioAsFile` no longer runs on the module thread or holds the buffer registry lock while encoding. Decode, release and player calls no longer wait for a running save, several saves can run at once, and aborting `signal` now stops a running save on iOS.

@@ -162,14 +162,20 @@ internal object VideoBufferService : ComponentCallbacks2 {
     toUs: Long,
     maxSide: Int,
     cancelFlagAddr: Long,
-    progress: Any?,
+    progress: VideoExportProgress?,
     decodePolicy: String? = null,
     encodePolicy: String? = null,
-    includeAudio: Boolean = true,
+    audioSource: String = "track",
+    audioBufferId: String? = null,
+    segments: LongArray? = null,
+    overlayPaths: Array<String>? = null,
+    overlayTimes: LongArray? = null,
+    overlayRects: DoubleArray? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
       bufferId, outPath, format, codec, bitrate, fromUs, toUs, maxSide,
-      cancelFlagAddr, progress, decodePolicy, encodePolicy, includeAudio,
+      cancelFlagAddr, progress, decodePolicy, encodePolicy, audioSource,
+      audioBufferId, segments, overlayPaths, overlayTimes, overlayRects,
     )
 
   fun probeVideoFile(path: String): Map<String, Any>? =

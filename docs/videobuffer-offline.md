@@ -413,6 +413,35 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/out.mp4' }, 'mp4
 
 HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux). Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. The buffer is not mutated. Always transcodes (no packet-copy remux). FFmpeg compiled out → `VIDEO_FFMPEG_DISABLED` (mux only; encode stays HW).
 
+The file's timeline starts at 0. It is built from **segments** of the clip, can take its **sound from an AudioBuffer**, and can have **overlay images** blended into the picture (burned-in captions):
+
+```ts
+const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4', {
+  // 0:20–0:30, then 0:00–0:05 of the clip: 15 s of output.
+  segments: [
+    { fromUs: 20_000_000, toUs: 30_000_000 },
+    { fromUs: 0, toUs: 5_000_000 },
+  ],
+  // Mixed sound for the whole output (sample 0 = output time 0).
+  audio: { source: 'buffer', buffer: mixed },
+  // A caption image over the bottom of the frame from 1.0 s to 3.5 s of the output.
+  overlays: [
+    { image: { kind: 'fs', path: '/tmp/caption-1.png' }, fromUs: 1_000_000, toUs: 3_500_000, x: 0.1, y: 0.8, w: 0.8, h: 0.12 },
+  ],
+  onProgress: (e) => console.log(e.phase, e.percent),
+});
+```
+
+```mermaid
+flowchart LR
+  V[VideoBuffer] -->|segments, in order| F[Frames on the output timeline]
+  O[Overlay PNGs + output times] --> B[Blend into a copy of the frame]
+  F --> B --> E[HW / SW encoder]
+  A[Sound: clip track cut like the picture,<br/>or an AudioBuffer] --> C[AAC / Opus]
+  E --> M[FFmpeg mux, audio interleaved]
+  C --> M --> Out[mp4 / mov / mkv / webm]
+```
+
 **`format` / `options`** (`ExportVideoOptions`)
 
 | Field | Default | Meaning |
@@ -420,12 +449,26 @@ HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux
 | `format` | required | `'mp4'` \| `'mov'` \| `'mkv'` \| `'webm'`. Default `codec: 'h264'` still writes H.264/HEVC in a Matroska/WebM shell. Real VP9 WebM is `format: 'webm'` + `codec: 'vp9'`. |
 | `codec` | `'h264'` | `'h264'` \| `'hevc'` \| `'vp9'`. `'vp9'` only with `'webm'` or `'mkv'`. |
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
-| `fromUs` / `toUs` | seekable start / end | Inclusive range on the video timeline (µs). `toUs` must be `> fromUs` when both are set. |
+| `fromUs` / `toUs` | seekable start / end | One range of the clip (µs). `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
+| `segments` | — | `[{ fromUs, toUs }]`: ranges of the clip (`[fromUs, toUs)`, µs) placed back to back in this order; any order, repeats allowed. Each range is clamped to the clip; a range outside the clip → `VIDEO_INVALID_ARGUMENT`. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
-| `onProgress` | — | `{ percent, encodedUs }`. |
+| `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio). `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. |
+| `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
+| `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
+| `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
-Audio follows the container: **mp4/mov → AAC**, **mkv/webm → Opus**. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
+Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), mono. Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
+
+**Overlays and memory.** An overlay image is decoded when it first becomes visible and freed after its `toUs`; only the overlays visible at the current frame are held. Frames with an overlay are blended in a copy, so the decoded frame cache is never changed. Frames without one are encoded directly.
+
+**Progress** (`ExportVideoProgress`): `percent` runs from 0 to 100 over the whole export and never goes back; 100 comes once, after the file is complete (on Android also after the copy to a `contentUri` destination). Events are sent only when the percent or the phase changes.
+
+| `phase` | What happens |
+| --- | --- |
+| `audio` | Decoding the clip's sound for the exported ranges (only with `audio: { source: 'track' }`). |
+| `video` | Encoding the picture; the sound is encoded alongside. `encodedUs` is the output time written. |
+| `finishing` | Writing the end of the file (and copying it to its destination). |
 
 #### `createOfflineAudioBufferFromVideo(video, options?)`
 
@@ -516,7 +559,7 @@ Create-time callbacks exist on **image sampling**, **audio extract**, and **clip
 | --- | --- | --- | --- |
 | `onProgress` | `{ percent, completed, total, ptsUs }` | during `createOfflineImageBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `completed`/`total` are selected presentation frames copied; `ptsUs` is the last copied frame. Empty window emits `{ percent: 100, completed: 0, total: 0, ptsUs: 0 }` once. |
 | `onProgress` | `{ percent, decodedMs }` | during `createOfflineAudioBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `decodedMs` is audio time decoded, not video PTS. |
-| `onProgress` | `{ percent, encodedUs }` | during `exportVideo` | Same native channel `decodeProgress`. `encodedUs` is last encoded video PTS. |
+| `onProgress` | `{ percent, encodedUs, phase }` | during `exportVideo` | Same native channel `decodeProgress`. `encodedUs` is the output time written; `phase` is `audio` / `video` / `finishing`. |
 | `signal` | `AbortSignal` | caller aborts | rejects with `VIDEO_CANCELLED` |
 
 ```ts
@@ -553,7 +596,11 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
 | `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
-| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `maxSide`, `onProgress`, `signal`. |
+| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `onProgress`, `signal`. |
+| `ExportVideoSegment` | `{ fromUs, toUs }` range of the clip. |
+| `ExportVideoAudio` | `{ source: 'track' }` \| `{ source: 'none' }` \| `{ source: 'buffer', buffer }`. |
+| `ExportVideoOverlay` | `{ image, fromUs, toUs, x, y, w, h, opacity? }`. |
+| `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
 | `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
 | `ConfigureVideoBufferOptions` | Deprecated empty options. Use `configureCodecs`. |

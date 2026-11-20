@@ -371,6 +371,10 @@ set(SOURCES
     video/encode/FakeEncoder.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
+    video/encode/ExportPlan.cpp
+    video/encode/ExportAudio.cpp
+    video/encode/OverlayCompositor.cpp
+    video/encode/AudioBufferPcmSource.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp

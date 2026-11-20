@@ -119,10 +119,19 @@ internal object VideoBufferNative {
     toUs: Long,
     maxSide: Int,
     cancelFlagAddr: Long,
-    progress: Any?,
+    progress: VideoExportProgress?,
     decodePolicy: String?,
     encodePolicy: String?,
-    includeAudio: Boolean,
+    /** `track` | `none` | `buffer` */
+    audioSource: String,
+    audioBufferId: String?,
+    /** `[from0, to0, from1, to1, …]` in µs, output order; null = fromUs/toUs. */
+    segments: LongArray?,
+    overlayPaths: Array<String>?,
+    /** `[from, to]` per overlay, µs on the output timeline. */
+    overlayTimes: LongArray?,
+    /** `[x, y, w, h, opacity]` per overlay, fractions of the frame. */
+    overlayRects: DoubleArray?,
   ): HashMap<String, Any>?
 
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)
