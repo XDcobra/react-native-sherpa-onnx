@@ -23,6 +23,7 @@
 
 ### Features
 
+* **audiobuffer:** `copyOfflineAudioBufferSamplesInto(buffer, startFrame, dest)` copies samples into an existing `Float32Array` without allocating, for loops that read many windows.
 * **reader:** New `react-native-sherpa-onnx/reader` subpath (New Architecture only). It has three parts:
   - `loadReaderDocument` / `createReaderDocument` turn an EPUB into a reader document with stable block IDs (`s11.b42`), a `textHash` per block and a `documentKey`.
   - `insertSection` / `removeSection` add app sections; `getReaderBlocks` and `remapLocator` read blocks and remap stored positions.
@@ -88,6 +89,7 @@
 
 ### Bug Fixes
 
+* **audiobuffer:** Arrays from `getOfflineAudioBufferSamplesSlice` / `getLiveAudioBufferSamplesSlice` (and visualization frames) are native memory that the JS engine did not know the size of, so dropped slices piled up (over 300 MB for 60 ten-second windows on a phone) before a garbage collection ran. Their size is now reported as external memory pressure.
 * **detect:** More packs get languages from their name. `ll_CC` locales always count, so Swedish Piper voices (`vits-piper-sv_SE-*`) get `sv`. Written-out language names count (`korean`, `thai`, `russian`, `cantonese` → `yue`), `giga-am` no longer reads as Amharic (GigaAM packs get `ru`), and as a last fallback the name of a single-language corpus gives the language (`wenetspeech`, `gigaspeech`, `vctk`, `ljs`). New `sttPacks` entries in `catalog/model-language-catalog.json` add sourced lists for Parakeet TDT v2 / v3, Nemotron 3.5 ASR streaming and the icefall multidataset pack. The Omnilingual packs and `streaming-zipformer-ctc-small-2024-03-18` stay without languages (no sourced list).
 * **punctuation:** Streaming (CNN-BiLSTM) punctuation with `segmentation.mode: 'auto'` ends each sentence with a mark. The worker punctuates one segment at a time and the model rarely marks the last word it gets, so the last sentence stayed open ("… I want to go running") and sentence-boundary segments could end with a comma. Segments the engine cut at a sentence boundary and the tail it flushes at finalize are now closed with a full stop on Android and iOS (a trailing comma becomes one). Length-limit cuts, `mode: 'off'` input and sentence-boundary probing are unchanged.
 * **stt:** Segmented offline `transcribe()` (`segmentation.mode: 'auto'`) no longer drops tokens, timestamps and durations. `textOut` gets the tokens of all parts in text order, with timestamps in seconds from the start of the whole input (part-relative time plus the part start). Timestamps and durations are written only when every part has one per token, so the arrays never disagree in length. `onSegment` payloads and the text segments of `textOut` carry the same per-part `tokens` / `timestamps`. `populateOfflineTextBufferIfEmpty` now accepts `tokens`, `timestamps` and `durations` in its options on Android and iOS.
