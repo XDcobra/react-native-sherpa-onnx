@@ -384,7 +384,8 @@
     "preset": "react-native",
     "modulePathIgnorePatterns": [
       "<rootDir>/example/node_modules",
-      "<rootDir>/lib/"
+      "<rootDir>/lib/",
+      "<rootDir>/.claude/"
     ],
     "testPathIgnorePatterns": [
       "<rootDir>/third_party/",
@@ -392,6 +393,7 @@
       "<rootDir>/android/",
       "<rootDir>/ios/",
       "<rootDir>/lib/",
+      "<rootDir>/.claude/",
       "\\.test-d\\.ts$"
     ],
     "setupFilesAfterEnv": [

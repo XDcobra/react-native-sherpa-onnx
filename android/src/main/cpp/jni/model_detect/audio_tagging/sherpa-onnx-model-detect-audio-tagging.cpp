@@ -62,10 +62,27 @@ sherpaonnx::AudioTaggingModelKind InferKindFromDir(const std::string& modelDir) 
     return sherpaonnx::AudioTaggingModelKind::kUnknown;
 }
 
+/**
+ * Name-only evidence that a pack is audio tagging. "zipformer" alone is not
+ * enough: most zipformer packs are speech recognition (transducer / CTC), and
+ * this detector runs before STT in unified detection.
+ */
+bool NameHasAudioTaggingToken(const std::string& modelDir) {
+    const std::string lower = ToLower(DirBasename(modelDir));
+    return lower.find("audio-tagging") != std::string::npos ||
+           lower.find("audio_tagging") != std::string::npos ||
+           lower.find("audiotagging") != std::string::npos ||
+           ContainsWord(lower, "ced");
+}
+
+/** Name-only kinds: needs an audio tagging token (see NameHasAudioTaggingToken). */
 std::vector<sherpaonnx::AudioTaggingModelKind> GetKindsFromDirName(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::AudioTaggingModelKind> out;
+    if (!NameHasAudioTaggingToken(modelDir)) {
+        return out;
+    }
     const auto kind = InferKindFromDir(modelDir);
     if (kind != sherpaonnx::AudioTaggingModelKind::kUnknown) {
         out.push_back(kind);

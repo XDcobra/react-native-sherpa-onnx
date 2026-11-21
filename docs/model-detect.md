@@ -519,7 +519,12 @@ type DetectModelResult =
 
 `paths` uses the same string keys as `validateCustomModelPaths` / custom init (`encoder`, `ttsModel`, `lexicon`, …). Only non-empty values are included. TTS `espeak-ng-data` is ignored and is not a path key.
 
-Name-only input (`{ assetName }`) uses native name heuristics when no listable directory exists.
+Name-only input (`{ assetName }`) uses native name heuristics when no listable directory exists. For STT names:
+
+- `isStreaming` is `true` only when the name says `streaming` or `online` (not `non-streaming`), or for LSTM transducers. No file check runs.
+- The word `ctc` picks the CTC type of a family (`zipformer_ctc`, `nemo_ctc`).
+- Hardware-specific names (RK35xx, Ascend, CANN) keep their type and set `isHardwareSpecificUnsupported`.
+- Audio tagging claims a name only when it has an audio tagging token (`audio-tagging`, `ced`). `zipformer` alone is STT.
 
 **Language rows:** Native detect returns `languages` as `{ iso6391Hint, id }[]` on the raw bridge. Feature detect APIs expose the same shape on `detect*Model().languages`. Unified `detectModel()` still exposes `languages: string[]` (ISO hints only for download catalog). When folder/name heuristics produce no rows, native appends curated lists from [`catalog/model-language-catalog.json`](../catalog/model-language-catalog.json) and records `curatedCatalog` in `detectionSources`. Folder-derived rows always win when non-empty. See [model-languages.md](model-languages.md).
 

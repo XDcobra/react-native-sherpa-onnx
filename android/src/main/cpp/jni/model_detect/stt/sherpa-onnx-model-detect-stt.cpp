@@ -155,10 +155,34 @@ static bool CapabilitySupportsKind(
 }
 
 /**
+ * WeNet CTC packs: the word "wenet" or the U2++ architecture ("u2pp"). "wenetspeech" alone is a
+ * training corpus and also names zipformer transducers (icefall-asr-zipformer-wenetspeech-*).
+ */
+static bool NameHasWenetToken(const std::string& lower) {
+    return model_detect::ContainsWord(lower, "wenet") || lower.find("u2pp") != std::string::npos;
+}
+
+/**
+ * Name-only streaming hint: "streaming" / "online" as a word ("non-streaming" is offline), or an
+ * LSTM transducer (upstream ships LSTM transducers only as streaming models).
+ */
+static bool NameSaysStreaming(const std::string& name) {
+    using namespace model_detect;
+    const std::string lower = ToLower(name);
+    if (lower.find("non-streaming") != std::string::npos ||
+        lower.find("non_streaming") != std::string::npos) {
+        return false;
+    }
+    return ContainsWord(lower, "streaming") || ContainsWord(lower, "online") ||
+           ContainsWord(lower, "lstm");
+}
+
+/**
  * Priority 1: Collect candidate STT kinds from the model directory name (last path component).
  * Tokens like "moonshine", "whisper", "paraformer" are matched case-insensitively. Returns
  * candidates in a fixed priority order so that when multiple kinds match the name, file-based
- * disambiguation picks the first supported one.
+ * disambiguation picks the first supported one. Name-only detection uses the first candidate,
+ * so within a family the word "ctc" puts the CTC kind ahead of the transducer kind.
  */
 static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir) {
     using namespace model_detect;
@@ -178,6 +202,10 @@ static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir
         return out;
     }
 
+    const bool saysCtc = ContainsWord(lower, "ctc");
+    const bool saysTransducer = lower.find("transducer") != std::string::npos ||
+                                lower.find("tdt") != std::string::npos;
+
     if (lower.find("moonshine") != std::string::npos) {
         add(SttModelKind::kMoonshineV2);
         add(SttModelKind::kMoonshine);
@@ -188,29 +216,46 @@ static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir
         add(SttModelKind::kWhisper);
     if (lower.find("paraformer") != std::string::npos)
         add(SttModelKind::kParaformer);
+    // Canary is a NeMo family with its own kind; it must win over the generic NeMo kinds.
+    if (lower.find("canary") != std::string::npos)
+        add(SttModelKind::kCanary);
     if (lower.find("nemo") != std::string::npos || lower.find("parakeet") != std::string::npos ||
         lower.find("nemotron") != std::string::npos) {
-        add(SttModelKind::kNemoTransducer);
-        add(SttModelKind::kNemoCtc);
+        // NeMo hybrid packs are exported as CTC unless the name says transducer.
+        const bool ctcFirst = saysCtc || (lower.find("hybrid") != std::string::npos && !saysTransducer);
+        if (ctcFirst) {
+            add(SttModelKind::kNemoCtc);
+            add(SttModelKind::kNemoTransducer);
+        } else {
+            add(SttModelKind::kNemoTransducer);
+            add(SttModelKind::kNemoCtc);
+        }
     }
     if (lower.find("tdt") != std::string::npos)
         add(SttModelKind::kNemoTransducer);
-    if (lower.find("wenet") != std::string::npos)
+    if (NameHasWenetToken(lower))
         add(SttModelKind::kWenetCtc);
     if (lower.find("sense") != std::string::npos || lower.find("sensevoice") != std::string::npos)
         add(SttModelKind::kSenseVoice);
     if (lower.find("zipformer") != std::string::npos) {
-        add(SttModelKind::kTransducer);
-        add(SttModelKind::kZipformerCtc);
+        if (saysCtc) {
+            add(SttModelKind::kZipformerCtc);
+            add(SttModelKind::kTransducer);
+        } else {
+            add(SttModelKind::kTransducer);
+            add(SttModelKind::kZipformerCtc);
+        }
     }
     if (lower.find("qwen3-asr") != std::string::npos || lower.find("qwen3_asr") != std::string::npos)
         add(SttModelKind::kQwen3Asr);
     if (lower.find("funasr") != std::string::npos)
         add(SttModelKind::kFunAsrNano);
-    if (lower.find("canary") != std::string::npos)
-        add(SttModelKind::kCanary);
-    if (lower.find("fire_red") != std::string::npos || lower.find("fire-red") != std::string::npos)
+    if (lower.find("fire_red") != std::string::npos || lower.find("fire-red") != std::string::npos) {
+        // Single-file FireRed CTC runs through the CTC path (same as hasFireRedCtc in file mode).
+        if (saysCtc)
+            add(SttModelKind::kZipformerCtc);
         add(SttModelKind::kFireRedAsr);
+    }
     if (lower.find("dolphin") != std::string::npos)
         add(SttModelKind::kDolphin);
     if (lower.find("omnilingual") != std::string::npos)
@@ -226,6 +271,10 @@ static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir
         add(SttModelKind::kTransducer);
         add(SttModelKind::kNemoTransducer);
     }
+    // Icefall transducer encoders without "zipformer" in the name (e.g. sherpa-onnx-conformer-en-*,
+    // sherpa-onnx-lstm-en-*). Added last so NeMo / WeNet conformer packs keep their own kind.
+    if (ContainsWord(lower, "conformer") || ContainsWord(lower, "lstm"))
+        add(SttModelKind::kTransducer);
 
     return out;
 }
@@ -343,7 +392,7 @@ static SttPathHints GetSttPathHints(const std::string& modelDir) {
     h.isLikelyNemo = lower.find("nemo") != std::string::npos || lower.find("parakeet") != std::string::npos ||
                      lower.find("nemotron") != std::string::npos;
     h.isLikelyTdt = lower.find("tdt") != std::string::npos;
-    h.isLikelyWenetCtc = lower.find("wenet") != std::string::npos;
+    h.isLikelyWenetCtc = NameHasWenetToken(lower);
     h.isLikelySenseVoice = lower.find("sense") != std::string::npos || lower.find("sensevoice") != std::string::npos;
     h.isLikelyFunAsrNano = lower.find("funasr") != std::string::npos || lower.find("funasr-nano") != std::string::npos;
     h.isLikelyQwen3Asr = lower.find("qwen3-asr") != std::string::npos || lower.find("qwen3_asr") != std::string::npos;
@@ -774,6 +823,14 @@ static SttDetectResult DetectSttModelFromFiles(
         }
         static constexpr const char* kNameOnlyErr =
             "STT: Name-only detection cannot validate files; run a full directory scan before createSTT.";
+        // Without files the online guard cannot run: only names that say streaming are streaming.
+        const bool nameSaysStreaming = NameSaysStreaming(modelDir);
+        // Hardware-specific packs keep their inferred kind so the flag reaches catalog filters.
+        if (IsHardwareSpecificModelDir(modelDir)) {
+            result.isHardwareSpecificUnsupported = true;
+        }
+        const char* nameOnlyErr =
+            result.isHardwareSpecificUnsupported ? kHardwareSpecificUnsupportedMessage : kNameOnlyErr;
         if (requestedModelType != "auto") {
             SttModelKind sel = ParseSttModelType(requestedModelType);
             if (sel == SttModelKind::kUnknown) {
@@ -782,22 +839,26 @@ static SttDetectResult DetectSttModelFromFiles(
             }
             AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kExplicitModelType);
             result.selectedKind = sel;
-            result.isStreaming = sherpaonnx::stt::online_guard::IsStreamingCandidate(sel);
+            result.isStreaming =
+                nameSaysStreaming && sherpaonnx::stt::online_guard::IsStreamingCandidate(sel);
             result.detectedModels.clear();
             result.detectedModels.push_back({KindToName(sel), modelDir});
             result.ok = false;
-            result.error = kNameOnlyErr;
+            result.error = nameOnlyErr;
             return result;
         }
         if (nameKinds.empty()) {
-            result.error = "STT: No model type inferred from directory name (name-only mode).";
+            result.error = result.isHardwareSpecificUnsupported
+                ? kHardwareSpecificUnsupportedMessage
+                : "STT: No model type inferred from directory name (name-only mode).";
             return result;
         }
         result.selectedKind = nameKinds[0];
-        result.isStreaming = sherpaonnx::stt::online_guard::IsStreamingCandidate(nameKinds[0]);
+        result.isStreaming =
+            nameSaysStreaming && sherpaonnx::stt::online_guard::IsStreamingCandidate(nameKinds[0]);
         AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kDirName);
         result.ok = false;
-        result.error = kNameOnlyErr;
+        result.error = nameOnlyErr;
         return result;
     }
 

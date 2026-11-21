@@ -5,7 +5,7 @@
       "id": "asr",
       "label": "ASR / STT (+ VAD)",
       "detect": {
-        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectSttFromFileListMatchesExpected:ModelDetectTest.DetectVadFromAsrFileListMatchesExpected"
+        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectSttFromFileListMatchesExpected:ModelDetectTest.DetectVadFromAsrFileListMatchesExpected:SttCatalogHintsFixture.*"
       },
       "validate": {
         "gtest_filter": "ModelDetectValidation.Stt*:ModelDetectValidation.ValidateStt*"
@@ -15,7 +15,7 @@
       "id": "tts",
       "label": "TTS",
       "detect": {
-        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectTtsFromFileListMatchesExpected:TtsCatalogHints.*:CuratedLanguageCatalog.*",
+        "gtest_filter": "ModelDetectTest.FixturesExist:ModelDetectTest.DetectTtsFromFileListMatchesExpected:TtsCatalogHints.*:TtsCatalogHintsFixture.*:CuratedLanguageCatalog.*",
         "check_language_catalog": true
       },
       "validate": {
