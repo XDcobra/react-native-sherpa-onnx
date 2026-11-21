@@ -1270,6 +1270,50 @@ export function getOfflineAudioBufferSamplesSlice(
 }
 
 /**
+ * Copy samples of an offline buffer into an existing `Float32Array`, without
+ * allocating: fills `dest` from index 0 with up to `dest.length` frames starting
+ * at `startFrame`, and returns how many frames were copied (fewer near the end
+ * of the buffer; the rest of `dest` is left as it was).
+ *
+ * Prefer this over {@link getOfflineAudioBufferSamplesSlice} in loops (e.g.
+ * rendering windows): reusing one array keeps memory flat, while every slice is
+ * a new native-backed array that lives until the JS garbage collector runs.
+ * Pass a `subarray()` to fill only part of a larger array.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, `dest` not a `Float32Array`, or negative / non-integer `startFrame`.
+ * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be read.
+ */
+export function copyOfflineAudioBufferSamplesInto(
+  offlineBufferId: OfflineAudioBufferIdSource,
+  startFrame: number,
+  dest: Float32Array
+): number {
+  if (!(dest instanceof Float32Array)) {
+    throw new Error(
+      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: copyOfflineAudioBufferSamplesInto needs a Float32Array dest`
+    );
+  }
+  if (!Number.isInteger(startFrame) || startFrame < 0) {
+    throw new Error(
+      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: startFrame must be an integer >= 0`
+    );
+  }
+  const id = resolveOfflineAudioBufferId(offlineBufferId);
+  if (dest.length === 0) {
+    return 0;
+  }
+  const jsi = requireJSI();
+  return jsi.copyOfflineBufferSamplesInto(
+    id,
+    startFrame,
+    dest.buffer as ArrayBuffer,
+    dest.byteOffset,
+    dest.length
+  );
+}
+
+/**
  * Get a slice of Float32 samples from a live buffer's ring.
  * Useful for debug visualization or export.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid slice range.

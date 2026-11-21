@@ -5,6 +5,7 @@
 #include "../audio/AudioVisualization.h"
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,20 @@ std::string joinError(const std::string &code, const std::string &message) {
   return code + " " + message;
 }
 
+// Returns `buf` as an ArrayBuffer and tells the runtime how much native memory
+// it holds. Without this a slice looks tiny to the garbage collector, so
+// dropped slices pile up (hundreds of MB in a render loop) before any
+// collection runs.
+jsi::Value arrayBufferWithPressure(jsi::Runtime &rt,
+                                   std::shared_ptr<sherpa::OwnedBuffer> buf,
+                                   size_t bytes) {
+  jsi::ArrayBuffer ab(rt, std::move(buf));
+  if (bytes > 0) {
+    ab.setExternalMemoryPressure(rt, bytes);
+  }
+  return jsi::Value(std::move(ab));
+}
+
 jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
                                 const jsi::Value *args, size_t count) {
   if (count < 3) {
@@ -97,8 +112,9 @@ jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
+  const size_t allocated = out->size();
   out->resize(static_cast<size_t>(copied) * sizeof(float));
-  return jsi::ArrayBuffer(rt, std::move(out));
+  return arrayBufferWithPressure(rt, std::move(out), allocated);
 }
 
 jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
@@ -125,8 +141,9 @@ jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
+  const size_t allocated = out->size();
   out->resize(static_cast<size_t>(copied) * sizeof(float));
-  return jsi::ArrayBuffer(rt, std::move(out));
+  return arrayBufferWithPressure(rt, std::move(out), allocated);
 }
 
 jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
@@ -218,7 +235,44 @@ jsi::Value jsiTakeVisualizationFrames(jsi::Runtime &rt, const jsi::Value &,
   if (!frames.empty()) {
     std::memcpy(out->data(), frames.data(), frames.size() * sizeof(float));
   }
-  return jsi::ArrayBuffer(rt, std::move(out));
+  const size_t bytes = out->size();
+  return arrayBufferWithPressure(rt, std::move(out), bytes);
+}
+
+// Copies offline samples straight into a caller-owned ArrayBuffer (the memory
+// of a Float32Array): no allocation, so a render loop can reuse one array.
+jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
+                                     const jsi::Value *args, size_t count) {
+  if (count < 5) {
+    throw jsi::JSError(
+        rt, "[INVALID_ARGS] copyOfflineBufferSamplesInto requires 5 arguments");
+  }
+  const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
+  const int start_frame = requireIntArg(rt, args, 1, "startFrame");
+  jsi::ArrayBuffer dest = requireArrayBufferArg(rt, args, 2, "dest");
+  const int byte_offset = requireIntArg(rt, args, 3, "byteOffset");
+  const int frame_count = requireIntArg(rt, args, 4, "frameCount");
+  const size_t dest_size = dest.size(rt);
+  if (byte_offset < 0 || frame_count < 0 ||
+      (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
+      static_cast<size_t>(byte_offset) +
+              static_cast<size_t>(frame_count) * sizeof(float) >
+          dest_size) {
+    throw jsi::JSError(
+        rt, "[INVALID_ARGS] copyOfflineBufferSamplesInto: dest range is outside the ArrayBuffer");
+  }
+  if (frame_count == 0) {
+    return jsi::Value(0);
+  }
+  float *out = reinterpret_cast<float *>(dest.data(rt) + byte_offset);
+  int copied = 0;
+  std::string error_code;
+  std::string error_message;
+  if (!pa_copy_offline_samples(buffer_id, start_frame, out, frame_count, &copied,
+                               &error_code, &error_message)) {
+    throw jsi::JSError(rt, joinError(error_code, error_message));
+  }
+  return jsi::Value(copied);
 }
 
 }  // namespace
@@ -233,6 +287,12 @@ void installJSIBindings(jsi::Runtime &rt) {
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "getOfflineBufferSamples"), 3,
           jsiGetOfflineSamples));
+
+  obj.setProperty(
+      rt, "copyOfflineBufferSamplesInto",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "copyOfflineBufferSamplesInto"), 5,
+          jsiCopyOfflineSamplesInto));
 
   obj.setProperty(
       rt, "createOfflineFromSamples",

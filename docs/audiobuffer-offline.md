@@ -38,7 +38,7 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 - `createEmptyOfflineAudioBuffer`, `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromOffline`
 - `createOfflineAudioBufferFromRanges` (copy time ranges into a new buffer, with a time mapping)
 - `createOfflineAudioBufferFromDifference` (`mix − part`, sample by sample, into a new buffer)
-- `getOfflineAudioBufferSamplesSlice`
+- `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`
 - `installJSI`, `isJSIAvailable`
 
 Types: see [`src/audiobuffer/types.ts`](../src/audiobuffer/types.ts). Offline create helpers return **`OfflineAudioBufferRef`** (`info` + `OfflineBufferHandle`). Buffer parameters use **`OfflineAudioBufferIdSource`** or **`PipelineAudioBufferIdSource`**: pass the ref, last **`PipelineAudioBufferInfo`**, a branded handle, or a raw string id.
@@ -236,6 +236,28 @@ const head = getOfflineAudioBufferSamplesSlice(offline, 0, 320);
 ```
 
 Supports both in-memory offline buffers (`info.storageKind === 'ram'`) and file-backed offline buffers (`info.storageKind === 'mmap'`).
+
+Each call returns a **new** array backed by native memory; it is freed when the JS garbage collector collects the array. The size is reported to the JS engine, so dropped slices are collected in time, but code that reads many windows in a loop should reuse one array with `copyOfflineAudioBufferSamplesInto`.
+
+#### `copyOfflineAudioBufferSamplesInto(offlineBuffer, startFrame, dest)`
+
+```ts
+function copyOfflineAudioBufferSamplesInto(
+  offlineBuffer: OfflineAudioBufferIdSource,
+  startFrame: number,
+  dest: Float32Array
+): number; // frames copied
+```
+
+Copies up to `dest.length` frames from `startFrame` into `dest` (from index 0), without allocating, and returns how many frames were copied: fewer near the end of the buffer, and the rest of `dest` keeps its old values. Pass `dest.subarray(a, b)` to fill part of a larger array. A non-`Float32Array` `dest` or a negative / non-integer `startFrame` → `AUDIO_INVALID_ARGUMENT`.
+
+```ts
+const window = new Float32Array(48_000); // one array for every window
+for (let start = 0; start < info.numSamples; start += window.length) {
+  const n = copyOfflineAudioBufferSamplesInto(offline, start, window);
+  render(window.subarray(0, n));
+}
+```
 
 #### Convert offline buffer to file
 

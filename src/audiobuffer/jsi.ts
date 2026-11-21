@@ -7,6 +7,13 @@ type SherpaOnnxJSI = {
     startFrame: number,
     frameCount: number
   ): ArrayBuffer;
+  copyOfflineBufferSamplesInto(
+    bufferId: string,
+    startFrame: number,
+    dest: ArrayBuffer,
+    byteOffset: number,
+    frameCount: number
+  ): number;
   /** `targetRate` > 0 and different from `sampleRate`: resampled natively. */
   createOfflineFromSamples(
     samples: ArrayBuffer,
