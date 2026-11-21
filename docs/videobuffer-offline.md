@@ -473,7 +473,7 @@ Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC su
 
 Overlays and `textTracks` cues are on the output timeline, so they show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank does not have to be a whole number of frames: its last black frame is shorter.
 
-**Where subtitle tracks show.** mp4 / mov tracks are switchable subtitles in AVFoundation-based players (QuickTime) and in VLC / Media3-class players; Photos ignores them. mkv / webm tracks need VLC or a Media3-class player.
+**Where subtitle tracks show.** AVFoundation (AVPlayer on iOS, QuickTime on macOS) lists mp4 and mov tracks as subtitle options with their language, and iOS Photos shows a Captions button for them. In mp4, AVFoundation also offers a "Forced" variant of each track and starts with forced-only subtitles, so the subtitles appear once the viewer picks a language; in mov the `default` track shows right away. AVFoundation cannot open mkv / webm: those need a Matroska-capable player (e.g. VLC, Media3).
 
 **Overlays and memory.** An overlay image is decoded when it first becomes visible and freed after its `toUs`; only the overlays visible at the current frame are held. Frames with an overlay are blended in a copy, so the decoded frame cache is never changed. Frames without one are encoded directly.
 
