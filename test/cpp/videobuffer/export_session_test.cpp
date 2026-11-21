@@ -7,6 +7,7 @@
 #include "demux/FfmpegDemuxer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
+#include "encode/FfmpegVideoEncoder.h"
 #include "encode/VideoExportSession.h"
 #include "live/LiveVideoEntry.h"
 #include "synth.h"
@@ -262,6 +263,21 @@ TEST_F(ExportSessionTest, Vp9RequiresWebmOrMkv) {
 }
 
 TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
+  // Skip only when this FFmpeg has no libvpx VP9 encoder at all. It is found
+  // by codec id and wrapper here, so a wrong encoder name in the SDK fails the
+  // test instead of hiding behind the skip.
+  const AVCodec* vpx = nullptr;
+  void* iter = nullptr;
+  while (const AVCodec* c = av_codec_iterate(&iter)) {
+    if (av_codec_is_encoder(c) && c->id == AV_CODEC_ID_VP9 && c->wrapper_name &&
+        std::strcmp(c->wrapper_name, "libvpx") == 0) {
+      vpx = c;
+    }
+  }
+  if (vpx == nullptr) {
+    GTEST_SKIP() << "host libav has no libvpx VP9 encoder";
+  }
+  EXPECT_STREQ(vpx->name, kFfmpegVp9EncoderName);
   RegisterBundledVideoSwEncoders();
   auto e = MakeClip();
   ASSERT_NE(e, nullptr);
@@ -272,13 +288,10 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
   opts.codec = VideoCodec::Vp9;
   opts.bitrate = 200000;
   opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
+  // Six frames: shorter than libvpx's default look-ahead, so this also checks
+  // that the encoder emits a packet per frame.
   auto st =
       VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
-  if (!st.ok && (st.errorCode == kErrSwEncoderDisabled ||
-                 st.errorCode == kErrEncoderUnavailable)) {
-    VideoRegistry::Instance().Release(e->id());
-    GTEST_SKIP() << "host libav has no libvpx_vp9: " << st.errorMessage;
-  }
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
 
   ProbeContainer(path, "webm", AV_CODEC_ID_VP9, FakeDecoderBackend::kDefaultWidth,

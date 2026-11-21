@@ -93,6 +93,7 @@
 
 ### Bug Fixes
 
+* **videobuffer:** `exportVideo` with `codec: 'vp9'` never found the bundled VP9 encoder: it was looked up as `libvpx_vp9` (FFmpeg's configure name) instead of `libvpx-vp9`, so iOS and Android devices without a MediaCodec VP9 encoder failed with `VIDEO_SW_ENCODER_DISABLED`. With the encoder found, libvpx's 25-frame look-ahead left the export with no first packet (`VIDEO_ENCODE_FAILED`, "encoder produced no config"); it now encodes one packet per frame.
 * **videobuffer:** `exportVideo` with `fromUs > 0` started the video at `fromUs` but the sound at 0, so picture and sound were out of step by `fromUs`. The output timeline now starts at 0 for both.
 * **videobuffer:** `exportVideo` to mkv/webm failed with `VIDEO_ENCODE_FAILED` when the sound was above 48 kHz (e.g. 96 kHz): resampling down to Opus' 48 kHz produced short frames that libopus rejects. Audio now goes through a FIFO into whole encoder frames.
 * **audiobuffer:** On Android, `createOfflineAudioBufferFromLive` with a different `targetSampleRateHz` kept the full-rate intermediate buffer alive until the app released everything. It is released after resampling.

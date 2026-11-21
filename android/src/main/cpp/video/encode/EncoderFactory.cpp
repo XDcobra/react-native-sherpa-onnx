@@ -84,7 +84,7 @@ void RegisterBundledVideoSwEncoders() {
   using sherpa_onnx::codec::Provider;
   using sherpa_onnx::codec::Reason;
   using sherpa_onnx::codec::Tier;
-  const AVCodec* found = avcodec_find_encoder_by_name("libvpx_vp9");
+  const AVCodec* found = avcodec_find_encoder_by_name(kFfmpegVp9EncoderName);
   Provider p;
   p.media = Media::Video;
   p.dir = Direction::Encode;

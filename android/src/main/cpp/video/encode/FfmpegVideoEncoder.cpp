@@ -15,6 +15,7 @@ extern "C" {
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 
 namespace sherpa_onnx {
 namespace video {
@@ -43,9 +44,9 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   if (track.codedWidth <= 0 || track.codedHeight <= 0) {
     return Status::Fail(kErrInvalidArgument, "encoder size");
   }
-  const AVCodec* codec = avcodec_find_encoder_by_name("libvpx_vp9");
+  const AVCodec* codec = avcodec_find_encoder_by_name(kFfmpegVp9EncoderName);
   if (codec == nullptr) {
-    return Status::Fail(kErrSwEncoderDisabled, "libvpx_vp9");
+    return Status::Fail(kErrSwEncoderDisabled, kFfmpegVp9EncoderName);
   }
   impl_->ctx = avcodec_alloc_context3(codec);
   if (impl_->ctx == nullptr) {
@@ -68,10 +69,15 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   impl_->ctx->thread_count = 1;
   av_opt_set(impl_->ctx->priv_data, "deadline", "realtime", 0);
   av_opt_set(impl_->ctx->priv_data, "cpu-used", "8", 0);
+  // One packet per frame: libvpx looks 25 frames ahead by default, but the
+  // export writes the file header after the first packets (VP9 has no codec
+  // config to wait for), so a look-ahead would leave it with nothing to mux.
+  av_opt_set(impl_->ctx->priv_data, "lag-in-frames", "0", 0);
   const int opened = avcodec_open2(impl_->ctx, codec, nullptr);
   if (opened < 0) {
     Close();
-    return Status::Fail(kErrEncoderUnavailable, "avcodec_open2 libvpx_vp9");
+    return Status::Fail(kErrEncoderUnavailable,
+                        std::string("avcodec_open2 ") + kFfmpegVp9EncoderName);
   }
   impl_->frame = av_frame_alloc();
   impl_->pkt = av_packet_alloc();

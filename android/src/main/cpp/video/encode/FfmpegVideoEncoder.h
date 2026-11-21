@@ -9,8 +9,14 @@
 namespace sherpa_onnx {
 namespace video {
 
-/** Bundled VP9 encoder via FFmpeg `libvpx_vp9`. Available when FFmpeg was
- *  built with libvpx (runtime `avcodec_find_encoder_by_name`). */
+/**
+ * FFmpeg's name of the libvpx VP9 encoder. `libvpx_vp9` is only its configure
+ * component; `avcodec_find_encoder_by_name` needs this name.
+ */
+inline constexpr const char* kFfmpegVp9EncoderName = "libvpx-vp9";
+
+/** Bundled VP9 encoder via FFmpeg libvpx. Available when FFmpeg was built
+ *  with libvpx (runtime `avcodec_find_encoder_by_name`). */
 class FfmpegVideoEncoder : public EncoderBackend {
  public:
   FfmpegVideoEncoder();
