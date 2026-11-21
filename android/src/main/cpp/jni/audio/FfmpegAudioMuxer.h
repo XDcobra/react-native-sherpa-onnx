@@ -9,6 +9,8 @@
 
 #include <string>
 
+extern "C++" {
+
 namespace sherpa {
 
 struct AudioMuxer {
@@ -35,11 +37,15 @@ inline AudioMuxer AudioMuxerForFormat(const std::string& fmt) {
 
 }  // namespace sherpa
 
+}  // extern "C++"
+
 #ifdef HAVE_FFMPEG
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
 }
+
+extern "C++" {
 
 namespace sherpa {
 
@@ -69,4 +75,5 @@ inline std::string AllocAudioOutputContext(AVFormatContext** out,
 }
 
 }  // namespace sherpa
+}  // extern "C++"
 #endif  // HAVE_FFMPEG

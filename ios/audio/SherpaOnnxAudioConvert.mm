@@ -11,8 +11,8 @@ extern "C" {
 #include <libavutil/opt.h>
 #include <libavutil/error.h>
 #include <libswresample/swresample.h>
-#include "FfmpegAudioMuxer.h"
 }
+#include "FfmpegAudioMuxer.h"
 #include <cstdio>
 #endif
 
