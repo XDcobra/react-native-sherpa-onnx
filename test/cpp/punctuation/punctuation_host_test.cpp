@@ -124,6 +124,16 @@ TEST(PunctuationHost, OnlineInitAddDestroyWithRealModel) {
   ASSERT_TRUE(result.success) << result.error;
   EXPECT_FALSE(result.text.empty());
 
+  // The model leaves the last word open; the end of an input gets a full stop.
+  const std::string input = "how are you doing today i want to go running";
+  const auto open = punct.addPunctuation(input);
+  ASSERT_TRUE(open.success) << open.error;
+  ASSERT_FALSE(open.text.empty());
+  EXPECT_NE(open.text.back(), '.') << open.text;
+  const auto closed = punct.addPunctuation(input, true);
+  ASSERT_TRUE(closed.success) << closed.error;
+  EXPECT_EQ(closed.text, open.text + ".");
+
   punct.release();
   EXPECT_FALSE(punct.isInitialized());
 }

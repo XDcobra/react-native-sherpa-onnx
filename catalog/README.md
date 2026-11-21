@@ -82,13 +82,37 @@ Full `ModelLanguage` rows; codegen emits `{ iso6391Hint, id }` per entry:
 - **`hints`**: direct hint list (Moonshine) → `{ hint, hint }` rows.
 - **`excludeFromHints`**: entry ids omitted from detect rows (e.g. SenseVoice `auto`).
 
+### STT — pack rows (`sttPacks`)
+
+Packs of one model type can cover different languages (Parakeet TDT v2 is English, v3 covers 25 languages), and many types (transducer, NeMo, CTC) have no type-wide rows. `sttPacks.entries` match the pack name instead:
+
+```json
+{
+  "sttPacks": {
+    "entries": [
+      {
+        "modelKeyMatch": ["parakeet-tdt-0.6b-v2"],
+        "hints": ["en"],
+        "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2"
+      }
+    ]
+  }
+}
+```
+
+- **`modelKeyMatch`**: lowercase substrings of the pack name; the first entry with a match wins.
+- **`hints`**: normalized hints, emitted as `{ hint, hint }` rows.
+- **`source`**: where the language list comes from (model card or docs). Packs without a sourced list (e.g. the 1600-language Omnilingual packs) get no entry.
+
 ## Merge policy (native detect)
 
-1. Folder/name heuristics fill `derivedLanguages` as `{ hint, hint }` rows.
+1. Folder/name heuristics fill `derivedLanguages` as `{ hint, hint }` rows: two-letter codes (`zh`, `en`), `ll_CC` locales (`sv_SE` → `sv`, even though a bare `sv` means speaker verification), and written-out language names (`korean` → `ko`, `cantonese` → `yue`).
 2. When `modelType` is known, upgrade each row's `id` via `ModelOptionIdForHint` (e.g. heuristic `zh` → FunASR `中文`).
-3. If still empty and the model kind is known: append full curated row lists for `(domain, modelType, modelKey)`.
-4. Name-only detect also receives curated rows when applicable.
-5. `lexiconLanguages` stays separate.
+3. STT only: if still empty, append the first matching `sttPacks` entry.
+4. If still empty and the model kind is known: append full curated row lists for `(domain, modelType, modelKey)`.
+5. STT and TTS: if still empty, take the language of a single-language corpus the name mentions (`gigaspeech`, `librispeech`, `vctk`, `ljspeech` → `en`; `wenetspeech`, `aishell` → `zh`; `reazonspeech` → `ja`). This comes last because a corpus can name a fine-tune of a multilingual model (`whisper-medium-aishell` keeps the Whisper rows).
+6. Name-only detect also receives curated rows when applicable.
+7. `lexiconLanguages` stays separate.
 
 When curated rows are applied, native adds `curatedCatalog` to `detectionSources`.
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -783,6 +784,58 @@ bool pa_clone_offline(const std::string &sourceBufferId, std::string *offlineBuf
     if (errorMessage) *errorMessage = "Failed to clone offline buffer";
     return false;
   }
+  {
+    std::lock_guard<std::mutex> lock(g_pa_mutex);
+    g_pa_offline[bufferId] = entry;
+  }
+  if (offlineBufferIdOut) *offlineBufferIdOut = bufferId;
+  return true;
+}
+
+bool pa_create_offline_from_difference(const std::string &mixBufferId,
+                                       const std::string &partBufferId, float gain,
+                                       std::string *offlineBufferIdOut, std::string *errorCode,
+                                       std::string *errorMessage) {
+  auto fail = [&](const char *code, const std::string &message) {
+    if (errorCode) *errorCode = code;
+    if (errorMessage) *errorMessage = message;
+    return false;
+  };
+  if (!std::isfinite(gain)) {
+    return fail("AUDIO_INVALID_ARGUMENT", "gain must be a finite number");
+  }
+  auto mix = pa_get_offline_entry(mixBufferId);
+  if (!mix) return fail("AUDIO_BUFFER_NOT_FOUND", "Offline buffer not found: " + mixBufferId);
+  auto part = pa_get_offline_entry(partBufferId);
+  if (!part) return fail("AUDIO_BUFFER_NOT_FOUND", "Offline buffer not found: " + partBufferId);
+  if (mix->sampleRate != part->sampleRate) {
+    return fail("AUDIO_SAMPLE_RATE_MISMATCH",
+                "Sample rates differ: " + std::to_string(mix->sampleRate) + " Hz and " +
+                    std::to_string(part->sampleRate) + " Hz");
+  }
+  if (mix->channelCount != part->channelCount) {
+    return fail("AUDIO_CHANNEL_COUNT_MISMATCH",
+                "Channel counts differ: " + std::to_string(mix->channelCount) + " and " +
+                    std::to_string(part->channelCount));
+  }
+  const float *mixPtr = mix->floatPtr();
+  const float *partPtr = part->floatPtr();
+  const int mixCount = mix->numSamples();
+  const int partCount = part->numSamples();
+  if (mixCount < 0 || partCount < 0 || (mixCount > 0 && !mixPtr) ||
+      (partCount > 0 && !partPtr)) {
+    return fail("AUDIO_INTERNAL_ERROR", "Offline floatPtr unavailable");
+  }
+  // Interleaved samples line up frame by frame because the channel counts match.
+  const size_t common = static_cast<size_t>(std::min(mixCount, partCount));
+  std::vector<float> out(static_cast<size_t>(std::max(mixCount, partCount)));
+  for (size_t i = 0; i < common; ++i) out[i] = mixPtr[i] - gain * partPtr[i];
+  for (size_t i = common; i < static_cast<size_t>(mixCount); ++i) out[i] = mixPtr[i];
+  for (size_t i = common; i < static_cast<size_t>(partCount); ++i) out[i] = -gain * partPtr[i];
+
+  std::string bufferId = pa_generate_id("off");
+  auto entry = pa_create_entry_with_threshold(bufferId, mix->sampleRate, mix->channelCount, out);
+  if (!entry) return fail("AUDIO_INTERNAL_ERROR", "Failed to create offline buffer");
   {
     std::lock_guard<std::mutex> lock(g_pa_mutex);
     g_pa_offline[bufferId] = entry;

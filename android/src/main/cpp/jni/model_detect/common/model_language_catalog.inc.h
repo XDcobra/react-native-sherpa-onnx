@@ -75,6 +75,32 @@ inline const std::vector<PublicLanguageRow>& SttRowsForModelType(
     return it == kMap.end() ? kEmpty : it->second;
 }
 
+inline const std::vector<PublicLanguageRow>& SttPackRowsForModelKey(
+    const std::string& modelKey) {
+    struct Entry {
+        std::vector<std::string> matches;
+        std::vector<PublicLanguageRow> rows;
+    };
+    static const std::vector<Entry> kEntries = {
+        {{"parakeet-tdt-0.6b-v2"}, {PublicLanguageRow{"en", "en"}}},
+        {{"parakeet-tdt-0.6b-v3"}, {PublicLanguageRow{"bg", "bg"}, PublicLanguageRow{"hr", "hr"}, PublicLanguageRow{"cs", "cs"}, PublicLanguageRow{"da", "da"}, PublicLanguageRow{"nl", "nl"}, PublicLanguageRow{"en", "en"}, PublicLanguageRow{"et", "et"}, PublicLanguageRow{"fi", "fi"}, PublicLanguageRow{"fr", "fr"}, PublicLanguageRow{"de", "de"}, PublicLanguageRow{"el", "el"}, PublicLanguageRow{"hu", "hu"}, PublicLanguageRow{"it", "it"}, PublicLanguageRow{"lv", "lv"}, PublicLanguageRow{"lt", "lt"}, PublicLanguageRow{"mt", "mt"}, PublicLanguageRow{"pl", "pl"}, PublicLanguageRow{"pt", "pt"}, PublicLanguageRow{"ro", "ro"}, PublicLanguageRow{"sk", "sk"}, PublicLanguageRow{"sl", "sl"}, PublicLanguageRow{"es", "es"}, PublicLanguageRow{"sv", "sv"}, PublicLanguageRow{"ru", "ru"}, PublicLanguageRow{"uk", "uk"}}},
+        {{"nemotron-3.5-asr"}, {PublicLanguageRow{"en", "en"}, PublicLanguageRow{"es", "es"}, PublicLanguageRow{"fr", "fr"}, PublicLanguageRow{"it", "it"}, PublicLanguageRow{"pt", "pt"}, PublicLanguageRow{"nl", "nl"}, PublicLanguageRow{"de", "de"}, PublicLanguageRow{"tr", "tr"}, PublicLanguageRow{"ru", "ru"}, PublicLanguageRow{"ar", "ar"}, PublicLanguageRow{"hi", "hi"}, PublicLanguageRow{"ja", "ja"}, PublicLanguageRow{"ko", "ko"}, PublicLanguageRow{"vi", "vi"}, PublicLanguageRow{"uk", "uk"}, PublicLanguageRow{"pl", "pl"}, PublicLanguageRow{"sv", "sv"}, PublicLanguageRow{"cs", "cs"}, PublicLanguageRow{"no", "no"}, PublicLanguageRow{"da", "da"}, PublicLanguageRow{"bg", "bg"}, PublicLanguageRow{"fi", "fi"}, PublicLanguageRow{"hr", "hr"}, PublicLanguageRow{"sk", "sk"}, PublicLanguageRow{"zh", "zh"}, PublicLanguageRow{"hu", "hu"}, PublicLanguageRow{"ro", "ro"}, PublicLanguageRow{"et", "et"}}},
+        {{"icefall-asr-multidataset"}, {PublicLanguageRow{"en", "en"}}},
+    };
+    static const std::vector<PublicLanguageRow> kEmpty;
+    if (modelKey.empty()) return kEmpty;
+    std::string lower = modelKey;
+    for (char& c : lower) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    for (const auto& entry : kEntries) {
+        for (const auto& match : entry.matches) {
+            if (lower.find(match) != std::string::npos) return entry.rows;
+        }
+    }
+    return kEmpty;
+}
+
 inline const std::vector<PublicLanguageRow>& AlignmentRowsForModelType(
     const std::string& modelType) {
     static const std::unordered_map<std::string, std::vector<PublicLanguageRow>> kMap = {

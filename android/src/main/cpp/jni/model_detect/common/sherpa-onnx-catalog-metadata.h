@@ -19,8 +19,19 @@ std::string DeriveQuantization(const std::string& id);
 /** Derive size tier hint (tiny, small, medium, large, unknown) from a model id/name string. */
 std::string DeriveSizeTier(const std::string& id);
 
-/** Derive language hints (ISO 639-1 tags) from a model id/name string. */
+/**
+ * Derive language hints (ISO 639-1 tags) from a model id/name string: two-letter codes,
+ * ll_CC locales (sv_SE) and written-out language names (korean, cantonese).
+ */
 std::vector<std::string> DeriveLanguagesFromModelId(const std::string& id);
+
+/**
+ * Language of a single-language speech corpus the name mentions (gigaspeech, wenetspeech,
+ * vctk, ...). A weaker signal than DeriveLanguagesFromModelId: use it only when neither
+ * the name nor the curated catalog gives a language (a corpus can be a fine-tune of a
+ * multilingual model, e.g. whisper-medium-aishell).
+ */
+std::vector<std::string> DeriveCorpusLanguagesFromModelId(const std::string& id);
 
 /**
  * Fill derived catalog metadata (languages, quantization, sizeTier) into separate output args.

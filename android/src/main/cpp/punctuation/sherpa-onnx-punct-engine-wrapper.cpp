@@ -171,7 +171,7 @@ class OnlinePunctuationWrapper::Impl {
     return out;
   }
 
-  PunctuationAddResult addPunctuation(const std::string& text) {
+  PunctuationAddResult addPunctuation(const std::string& text, bool closeFinalSentence) {
     PunctuationAddResult out;
     if (handle_ == nullptr) {
       out.error = "Online punctuation not initialized";
@@ -186,6 +186,7 @@ class OnlinePunctuationWrapper::Impl {
     }
     out.text = punct_text::RestoreInputWordBreaks(text, result);
     SherpaOnnxOnlinePunctuationFreeText(result);
+    if (closeFinalSentence) out.text = punct_text::CloseFinalSentence(out.text);
     out.success = true;
     return out;
   }
@@ -220,8 +221,8 @@ PunctuationInitializeResult OnlinePunctuationWrapper::initialize(
 }
 
 PunctuationAddResult OnlinePunctuationWrapper::addPunctuation(
-    const std::string& text) {
-  return pImpl->addPunctuation(text);
+    const std::string& text, bool closeFinalSentence) {
+  return pImpl->addPunctuation(text, closeFinalSentence);
 }
 
 bool OnlinePunctuationWrapper::isInitialized() const {

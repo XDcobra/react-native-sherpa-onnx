@@ -116,5 +116,56 @@ inline std::string RestoreInputWordBreaks(const std::string& input, const std::s
   return result;
 }
 
+/** Marks that end a sentence: . ? ! … and their CJK / Arabic / Devanagari forms. */
+inline bool IsSentenceEnd(uint32_t c) {
+  return c == '.' || c == '?' || c == '!' || c == 0x2026 || c == 0x3002 || c == 0xFF0E ||
+         c == 0xFF1F || c == 0xFF01 || c == 0x061F || c == 0x06D4 || c == 0x0964 ||
+         c == 0x0965;
+}
+
+/** Marks that only pause a sentence: , ; : and their CJK forms. */
+inline bool IsSentencePause(uint32_t c) {
+  return c == ',' || c == ';' || c == ':' || c == 0x3001 || c == 0xFF0C || c == 0xFF1B ||
+         c == 0xFF1A || c == 0x060C;
+}
+
+/** Closing quotes and brackets that may follow the sentence end mark. */
+inline bool IsClosingMark(uint32_t c) {
+  return c == '"' || c == '\'' || c == ')' || c == ']' || c == '}' || c == 0x2019 ||
+         c == 0x201D || c == 0x00BB || c == 0x300D || c == 0x300F || c == 0xFF09;
+}
+
+/**
+ * Ends the text with a sentence mark, for a piece known to end a sentence. Streaming
+ * models (CNN-BiLSTM) rarely mark the last word of what they get, so the piece would
+ * stay open ("... go running") or end with a comma. A trailing pause mark becomes a full
+ * stop; text that already
+ * ends a sentence (also before a closing quote or bracket) is returned unchanged. Chinese
+ * and Japanese get "。", everything else ".". Trailing whitespace is kept after the mark.
+ */
+inline std::string CloseFinalSentence(const std::string& text) {
+  const auto cps = DecodeUtf8(text);
+  size_t end = cps.size();
+  while (end > 0 && IsSpace(cps[end - 1].cp)) --end;
+  if (end == 0) return text;
+  size_t last = end - 1;
+  size_t k = last;
+  while (IsClosingMark(cps[k].cp) && k > 0) --k;
+  if (IsSentenceEnd(cps[k].cp)) return text;
+
+  const size_t tailStart = cps[last].start + cps[last].len;
+  const std::string tail = text.substr(tailStart);
+  if (IsSentencePause(cps[last].cp)) {
+    size_t w = last;
+    while (w > 0 && (IsSentencePause(cps[w - 1].cp) || IsSpace(cps[w - 1].cp))) --w;
+    const bool cjk = w > 0 && IsNoSpaceScript(cps[w - 1].cp);
+    return text.substr(0, cps[w].start) + (cjk ? "\xE3\x80\x82" : ".") + tail;
+  }
+  size_t w = last;
+  while (w > 0 && !IsWordChar(cps[w].cp)) --w;
+  const bool cjk = IsNoSpaceScript(cps[w].cp);
+  return text.substr(0, tailStart) + (cjk ? "\xE3\x80\x82" : ".") + tail;
+}
+
 }  // namespace punct_text
 }  // namespace sherpaonnx

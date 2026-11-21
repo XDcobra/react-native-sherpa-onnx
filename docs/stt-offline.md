@@ -167,6 +167,8 @@ const result = await engine.transcribe(audio, textOut, {
 
 > **Whisper 30 s window:** Whisper's encoder uses a fixed 30-second mel-spectrogram window. Keep `maxSegmentMs` ≤ 30 000 ms for Whisper models (`policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 25000 }`). See [openai/whisper#1118](https://github.com/openai/whisper/discussions/1118). Does not apply to transducer, paraformer, or SenseVoice.
 
+**Tokens and timestamps.** A segmented run writes the tokens of all parts to `textOut` in text order, with timestamps (and durations, both in seconds) as a single-shot run would: each timestamp counts from the start of the whole input, not of its part. When one part has no timestamps (or not one per token), `textOut` gets the tokens without timestamps rather than arrays of different lengths. Read them with `getOfflineTextBufferTokensSlice` / `getOfflineTextBufferTimestampsSlice` ([textbuffer-offline.md](textbuffer-offline.md)).
+
 Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory planning: [memory-and-models.md](memory-and-models.md).
 
 ## Models
@@ -398,7 +400,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `SttCohereTranscribeModelOptions` | `{ language?, usePunct?, useItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
 | `SttTranscribeOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `onSegment`, `linkMap`, `textSkipPlaceholder`, `signal` |
-| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, text, speechSegmentId?, textSegmentId? }`. The ids are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done |
+| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, text, speechSegmentId?, textSegmentId?, tokens?, timestamps?, durations? }`. The ids and token fields are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestamps` count in seconds from the start of the input |
 | `SttTranscribeResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, linkMap? }` |
 | `SttLivePipelineOptions` | Live-overload options: mandatory `segmentation.policy`, optional `onSegment` |
 | `SttEngine` | `transcribe` (offline / live overload), `setConfig`, `destroy` |

@@ -224,6 +224,112 @@ describe('stt segmented transcribe', () => {
     ]);
   });
 
+  it('writes part tokens with whole-input timestamps to textOut and its segments', async () => {
+    (runOfflineAudioToTextPipeline as jest.Mock).mockResolvedValue({
+      status: 'complete',
+      totalSegments: 2,
+      completedSegments: 2,
+      skippedSegments: [],
+      processingTimeMs: 12,
+      outputBuffer: { bufferId: 'txt_tmp', info: { bufferId: 'txt_tmp' } },
+      segmentMappings: [
+        {
+          speechSegmentId: 'sp_1',
+          textSegmentId: 'tmp_1',
+          segmentIndex: 0,
+          text: 'hi ',
+          tokens: ['hi'],
+          timestamps: [1.2],
+          durations: [0.3],
+        },
+        {
+          speechSegmentId: 'sp_2',
+          textSegmentId: 'tmp_2',
+          segmentIndex: 1,
+          text: 'there',
+          tokens: [' the', 're'],
+          timestamps: [4.5, 4.7],
+          durations: [0.2, 0.1],
+        },
+      ],
+    });
+    const stt = await createSTT({
+      modelSource: { kind: 'fs', path: '/models/stt' },
+    });
+    await stt.transcribe(
+      'off_11111111-1111-1111-1111-111111111111',
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      {
+        segmentation: {
+          mode: 'auto',
+          policy: { evaluator: 'speech_energy_silence' },
+        },
+      }
+    );
+
+    expect(mockNative.populateOfflineTextBufferIfEmpty).toHaveBeenCalledWith(
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      'hi there',
+      {
+        tokens: ['hi', ' the', 're'],
+        timestamps: [1.2, 4.5, 4.7],
+        durations: [0.3, 0.2, 0.1],
+      }
+    );
+    const written = (setOfflineTextSegments as jest.Mock).mock.calls[0]![1];
+    expect(written[0]).toMatchObject({ tokens: ['hi'], timestamps: [1.2] });
+    expect(written[1]).toMatchObject({
+      tokens: [' the', 're'],
+      timestamps: [4.5, 4.7],
+    });
+  });
+
+  it('writes tokens without timestamps when a part has none', async () => {
+    (runOfflineAudioToTextPipeline as jest.Mock).mockResolvedValue({
+      status: 'complete',
+      totalSegments: 2,
+      completedSegments: 2,
+      skippedSegments: [],
+      processingTimeMs: 12,
+      outputBuffer: { bufferId: 'txt_tmp', info: { bufferId: 'txt_tmp' } },
+      segmentMappings: [
+        {
+          speechSegmentId: 'sp_1',
+          textSegmentId: 'tmp_1',
+          segmentIndex: 0,
+          text: 'hi ',
+          tokens: ['hi'],
+          timestamps: [1.2],
+        },
+        {
+          speechSegmentId: 'sp_2',
+          textSegmentId: 'tmp_2',
+          segmentIndex: 1,
+          text: 'there',
+          tokens: ['there'],
+        },
+      ],
+    });
+    const stt = await createSTT({
+      modelSource: { kind: 'fs', path: '/models/stt' },
+    });
+    await stt.transcribe(
+      'off_11111111-1111-1111-1111-111111111111',
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      {
+        segmentation: {
+          mode: 'auto',
+          policy: { evaluator: 'speech_energy_silence' },
+        },
+      }
+    );
+    expect(mockNative.populateOfflineTextBufferIfEmpty).toHaveBeenCalledWith(
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      'hi there',
+      { tokens: ['hi', 'there'] }
+    );
+  });
+
   it('uses native single-shot path when segmentation mode is off', async () => {
     const stt = await createSTT({
       modelSource: { kind: 'fs', path: '/models/stt' },
