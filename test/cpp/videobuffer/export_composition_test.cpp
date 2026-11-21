@@ -360,6 +360,8 @@ struct StreamFacts {
   int64_t firstVideoPtsUs = -1;
   std::string audioCodec;
   int audioRate = 0;
+  bool audioDefault = false;
+  bool videoDefault = false;
 };
 
 StreamFacts Probe(const std::string& path) {
@@ -373,6 +375,11 @@ StreamFacts Probe(const std::string& path) {
   }
   avformat_find_stream_info(fmt, nullptr);
   av_log_set_level(prev);
+  for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+    const bool def = (fmt->streams[i]->disposition & AV_DISPOSITION_DEFAULT) != 0;
+    if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) f.audioDefault = def;
+    if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) f.videoDefault = def;
+  }
   AVPacket* pkt = av_packet_alloc();
   int64_t aEnd = 0;
   int64_t vEnd = 0;
@@ -423,6 +430,9 @@ TEST_F(ExportCompositionTest, PcmAudioBecomesTheSoundTrack) {
     const StreamFacts f = Probe(path);
     EXPECT_TRUE(f.hasAudio) << c.format;
     EXPECT_EQ(f.audioCodec, c.codec) << c.format;
+    // Matroska keeps FlagDefault as written; the single tracks are default.
+    EXPECT_TRUE(f.audioDefault) << c.format;
+    EXPECT_TRUE(f.videoDefault) << c.format;
     EXPECT_EQ(f.firstVideoPtsUs, 0) << c.format;
     // 30 frames ≈ 1 s; one audio frame of slack for codec framing.
     EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 30.0 * kFrameUs, 25'000.0)

@@ -241,6 +241,8 @@ Status ExportAudioWriter::Open(AVFormatContext* fmt, bool aac,
   if (stream_ == nullptr) {
     return Status::Fail(kErrEncodeFailed, "audio stream");
   }
+  // The only audio track: Matroska writes FlagDefault from this as-is.
+  stream_->disposition = AV_DISPOSITION_DEFAULT;
   if (avcodec_parameters_from_context(stream_->codecpar, enc_) < 0) {
     return Status::Fail(kErrEncodeFailed, "audio params");
   }

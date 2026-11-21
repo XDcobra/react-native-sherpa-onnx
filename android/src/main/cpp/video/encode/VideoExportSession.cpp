@@ -804,6 +804,9 @@ Status VideoExportSession::Run(const std::string& bufferId,
   if (!vs) {
     return Status::Fail(kErrEncodeFailed, "video stream");
   }
+  // The only video track: Matroska writes FlagDefault from this as-is, so
+  // without it mkv / webm files have no default video track.
+  vs->disposition = AV_DISPOSITION_DEFAULT;
   vs->time_base = AVRational{1, 1000000};
   vs->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
   vs->codecpar->codec_id = AvCodecIdFor(opts.codec);

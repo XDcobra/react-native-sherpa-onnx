@@ -162,6 +162,22 @@ std::vector<SubStream> ReadSubtitles(const std::string& path) {
   return out;
 }
 
+/** Default flag of the first video stream as the demuxer reads it back. */
+bool VideoIsDefault(const std::string& path) {
+  AVFormatContext* fmt = nullptr;
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) return false;
+  avformat_find_stream_info(fmt, nullptr);
+  bool isDefault = false;
+  for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+    if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+      isDefault = (fmt->streams[i]->disposition & AV_DISPOSITION_DEFAULT) != 0;
+      break;
+    }
+  }
+  avformat_close_input(&fmt);
+  return isDefault;
+}
+
 }  // namespace
 
 TEST_F(ExportTextTest, SubtitleStreamsInEveryContainer) {
@@ -216,6 +232,7 @@ TEST_F(ExportTextTest, SubtitleStreamsInEveryContainer) {
     }
     EXPECT_TRUE(subs[0].isDefault) << c.format;
     EXPECT_FALSE(subs[1].isDefault) << c.format;
+    EXPECT_TRUE(VideoIsDefault(path)) << c.format << ": the video track is the default one";
     if (std::string(c.format) == "mkv" || std::string(c.format) == "webm") {
       EXPECT_EQ(subs[0].title, "Deutsch") << c.format;
     }
