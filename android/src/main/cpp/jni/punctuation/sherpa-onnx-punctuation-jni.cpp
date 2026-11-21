@@ -328,7 +328,8 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeI
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeAddPunctuationOnline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text,
+    jboolean closeFinalSentence) {
   const std::string id = CopyRequiredJstring(env, instanceId);
   const std::string in = CopyRequiredJstring(env, text);
   auto inst = LookupOnline(id);
@@ -344,7 +345,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
     return map;
   }
 
-  const auto result = inst->addPunctuation(in);
+  const auto result = inst->addPunctuation(in, closeFinalSentence == JNI_TRUE);
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);

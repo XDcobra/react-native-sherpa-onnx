@@ -214,8 +214,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     try {
       while (running.load()) {
         processCommands();
-        auto segments = input_->drainSegments(cursorId_, 1);
-        if (segments.empty()) {
+        if (!punctuateNextSegments()) {
           if (input_->state == TxtLiveEntry::FINISHED) {
             if (postFinishFlushCompleted_) break;
             std::unique_lock<std::mutex> lock(mutex_);
@@ -225,10 +224,6 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
           std::unique_lock<std::mutex> lock(mutex_);
           cv_.wait_for(lock, std::chrono::milliseconds(50));
           continue;
-        }
-        if (!segments[0].text.empty()) {
-          punctuateSegment(segments[0]);
-          chunksProcessed_++;
         }
       }
     } catch (const std::exception &e) {
@@ -240,11 +235,52 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     failPendingCommands();
   }
 
-  void punctuateSegment(const TextSegment &segment) {
+  /** Drain size once the input finished: large enough to take every remaining segment. */
+  static constexpr int kMaxDrainAfterFinish = 1 << 20;
+
+  static bool IsSegmentationEngineSegment(NSDictionary *meta) {
+    return [meta[@"__segmentSource"] isEqual:@"segmentation_engine"];
+  }
+
+  /**
+   * Drains and punctuates the next committed segments; false when none was waiting.
+   * The last segment of the input ends with a full stop:
+   * - with a segmentation engine: the tail it flushes at the end (__segmentReason
+   *   "finalize"). It commits that tail after the input is marked finished, so the
+   *   drain rule below does not apply to its segments.
+   * - without one: the last segment drained once the input finished (the state is read
+   *   before the drain, so nothing is committed after it).
+   */
+  bool punctuateNextSegments() {
+    const bool finishedBeforeDrain = input_->state == TxtLiveEntry::FINISHED;
+    const int maxCount = finishedBeforeDrain ? kMaxDrainAfterFinish : 1;
+    auto segments = input_->drainSegments(cursorId_, maxCount);
+    if (segments.empty()) return false;
+    const bool drainedAll = finishedBeforeDrain && (int)segments.size() < maxCount;
+    int lastText = -1;
+    for (int i = 0; i < (int)segments.size(); ++i) {
+      if (!segments[i].text.empty()) lastText = i;
+    }
+    for (int i = 0; i < (int)segments.size(); ++i) {
+      const auto &segment = segments[i];
+      if (segment.text.empty()) continue;
+      NSDictionary *srcMeta =
+          segment.metaJson.empty() ? nil : txtMetaDictFromJson(segment.metaJson);
+      const bool fromEngine = IsSegmentationEngineSegment(srcMeta);
+      const bool endOfInput =
+          (fromEngine && [srcMeta[@"__segmentReason"] isEqual:@"finalize"]) ||
+          (drainedAll && i == lastText && !fromEngine);
+      punctuateSegment(segment, srcMeta, endOfInput);
+      chunksProcessed_++;
+    }
+    return true;
+  }
+
+  void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool endOfInput) {
     const std::string normalized =
         punct_normalize_input_text(segment.text, textInputNormalization_);
     unitsRead_ += (int64_t)normalized.size();
-    const auto result = engine_->addPunctuation(normalized);
+    const auto result = engine_->addPunctuation(normalized, endOfInput);
     if (!result.success) {
       throw std::runtime_error(
           result.error.empty() ? "Online punctuation failed" : result.error);
@@ -256,11 +292,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       @"__segmentCreatedAtMs": @((double)std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count()),
     }];
-    if (!segment.metaJson.empty()) {
-      NSDictionary *srcMeta = txtMetaDictFromJson(segment.metaJson);
-      if (srcMeta != nil) {
-        [meta addEntriesFromDictionary:srcMeta];
-      }
+    if (srcMeta != nil) {
+      [meta addEntriesFromDictionary:srcMeta];
     }
     output_->commitSegment(outText, {}, {}, "punctuation_stream", txtMetaJsonFromDict(meta));
     unitsWritten_ += (int64_t)outText.size();
@@ -277,13 +310,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
       try {
         if (cmd->type == CommandType::Flush) {
-          while (true) {
-            auto remaining = input_->drainSegments(cursorId_, 1);
-            if (remaining.empty()) break;
-            if (!remaining[0].text.empty()) {
-              punctuateSegment(remaining[0]);
-              chunksProcessed_++;
-            }
+          while (punctuateNextSegments()) {
+            // Drain everything committed so far.
           }
           if (input_->state == TxtLiveEntry::FINISHED) {
             postFinishFlushCompleted_ = true;

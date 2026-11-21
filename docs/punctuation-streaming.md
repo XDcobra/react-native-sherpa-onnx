@@ -183,6 +183,7 @@ Notes:
 - `textInputNormalization` (default `'lower'`): lowercases each input segment before inference. Use `'none'` to keep upstream casing (not recommended for ALL-CAPS ASR).
 - `text_punctuation_assisted` segmentation commits at the **first** sentence boundary in punctuated text (not the last), so partial buffers are not re-committed wholesale on every STT update once punctuation inserts `.?!`.
 - **Do not** attach `text_punctuation_assisted` to a live buffer that already receives upstream `commitSegment` rows (e.g. pipelined `stt → punctuation`). Use `segmentation: { mode: 'off' }` and let the punctuation worker drain upstream segments only.
+- **End of input.** The CNN-BiLSTM model never puts a mark after the last word of what it gets, so the worker closes the last segment of the input with a full stop (a trailing comma becomes one; text that already ends with `.?!` stays as is). The last segment is the tail the segmentation engine flushes when the input is finalized (`mode: 'auto'`), or, without an engine, the last segment committed before `finalizeLiveTextBuffer`. Segments in the middle keep the model's own marks.
 
 ### `engine.destroy()`
 

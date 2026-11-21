@@ -54,9 +54,18 @@ class SherpaOnnxOnlinePunctuationHelper(
       return onlineInstanceIds.contains(instanceId) && nativeHasOnlineInstance(instanceId)
     }
 
-    internal fun addPunctuationOnlineOrThrow(instanceId: String, text: String): String {
+    /**
+     * @param closeFinalSentence the text is the last piece of an input: end it with a full
+     *   stop, since the streaming model never marks the last word.
+     */
+    internal fun addPunctuationOnlineOrThrow(
+      instanceId: String,
+      text: String,
+      closeFinalSentence: Boolean = false,
+    ): String {
       @Suppress("UNCHECKED_CAST")
-      val raw = nativeAddPunctuationOnline(instanceId, text) as? HashMap<String, Any>
+      val raw =
+        nativeAddPunctuationOnline(instanceId, text, closeFinalSentence) as? HashMap<String, Any>
         ?: throw IllegalStateException("nativeAddPunctuationOnline returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
@@ -89,6 +98,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     private external fun nativeAddPunctuationOnline(
       instanceId: String,
       text: String,
+      closeFinalSentence: Boolean,
     ): HashMap<String, Any>?
 
     @JvmStatic

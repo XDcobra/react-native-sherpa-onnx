@@ -65,7 +65,13 @@ class OnlinePunctuationWrapper {
                                          const std::string& provider = "cpu",
                                          bool debug = false);
 
-  PunctuationAddResult addPunctuation(const std::string& text);
+  /**
+   * The model never puts a mark after the last word. Pass closeFinalSentence for the
+   * last piece of an input so it ends with a full stop (punct_text::CloseFinalSentence);
+   * leave it off for pieces that more text follows and for sentence-boundary probing.
+   */
+  PunctuationAddResult addPunctuation(const std::string& text,
+                                      bool closeFinalSentence = false);
 
   bool isInitialized() const;
 

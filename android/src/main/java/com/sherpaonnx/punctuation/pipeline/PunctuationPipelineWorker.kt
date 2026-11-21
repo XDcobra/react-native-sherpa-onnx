@@ -49,6 +49,11 @@ internal class PunctuationPipelineWorker(
    */
   private var postFinishFlushCompleted = false
 
+  private companion object {
+    /** Drain size once the input finished: large enough to take every remaining segment. */
+    const val MAX_DRAIN_AFTER_FINISH = 1 shl 20
+  }
+
   private sealed class PipelineCommand {
     class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
     class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
@@ -67,8 +72,7 @@ internal class PunctuationPipelineWorker(
     try {
       while (isRunning) {
         processCommands()
-        val segments = inputEntry.drainSegments(textCursorId, 1)
-        if (segments.isEmpty()) {
+        if (!punctuateNextSegments()) {
           if (inputEntry.state == LiveTextEntry.State.FINISHED) {
             if (postFinishFlushCompleted) break
             lock.withLock { dataAvailable.await(50, TimeUnit.MILLISECONDS) }
@@ -77,10 +81,6 @@ internal class PunctuationPipelineWorker(
           lock.withLock { dataAvailable.await(50, TimeUnit.MILLISECONDS) }
           continue
         }
-        val segment = segments[0]
-        if (segment.text.isBlank()) continue
-        punctuateSegment(segment.text, segment.meta)
-        chunksProcessed++
       }
     } catch (e: Exception) {
       error = e.message ?: "Unknown error in punctuation pipeline"
@@ -101,7 +101,40 @@ internal class PunctuationPipelineWorker(
     }
   }
 
-  private fun punctuateSegment(text: String, meta: Map<String, Any?>?) {
+  /**
+   * Drains and punctuates the next committed segments; false when none was waiting.
+   * The last segment of the input ends with a full stop:
+   * - with a segmentation engine: the tail it flushes at the end (`__segmentReason`
+   *   "finalize"). It commits that tail after the input is marked finished, so the
+   *   drain rule below does not apply to its segments.
+   * - without one: the last segment drained once the input finished (the state is read
+   *   before the drain, so nothing is committed after it).
+   */
+  private fun punctuateNextSegments(): Boolean {
+    val finishedBeforeDrain = inputEntry.state == LiveTextEntry.State.FINISHED
+    val maxCount = if (finishedBeforeDrain) MAX_DRAIN_AFTER_FINISH else 1
+    val segments = inputEntry.drainSegments(textCursorId, maxCount)
+    if (segments.isEmpty()) return false
+    val lastText = segments.indexOfLast { it.text.isNotBlank() }
+    val drainedAll = finishedBeforeDrain && segments.size < maxCount
+    segments.forEachIndexed { index, segment ->
+      if (segment.text.isBlank()) return@forEachIndexed
+      val endOfInput =
+        isFinalizeSegment(segment.meta) ||
+          (drainedAll && index == lastText && !isSegmentationEngineSegment(segment.meta))
+      punctuateSegment(segment.text, segment.meta, endOfInput)
+      chunksProcessed++
+    }
+    return true
+  }
+
+  private fun isFinalizeSegment(meta: Map<String, Any?>?): Boolean =
+    isSegmentationEngineSegment(meta) && meta?.get("__segmentReason") == "finalize"
+
+  private fun isSegmentationEngineSegment(meta: Map<String, Any?>?): Boolean =
+    meta?.get("__segmentSource") == "segmentation_engine"
+
+  private fun punctuateSegment(text: String, meta: Map<String, Any?>?, endOfInput: Boolean) {
     val normalized =
       PunctuationTextInputNormalization.normalize(text, textInputNormalization)
     unitsRead += normalized.length
@@ -109,7 +142,11 @@ internal class PunctuationPipelineWorker(
       throw IllegalStateException("Online punctuation instance released: $instanceId")
     }
     val punctuated = try {
-      SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(instanceId, normalized)
+      SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(
+        instanceId,
+        normalized,
+        closeFinalSentence = endOfInput,
+      )
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }
@@ -135,14 +172,7 @@ internal class PunctuationPipelineWorker(
       when (cmd) {
         is PipelineCommand.Flush -> {
           try {
-            while (true) {
-              val remaining = inputEntry.drainSegments(textCursorId, 1)
-              if (remaining.isEmpty()) break
-              val seg = remaining[0]
-              if (seg.text.isBlank()) continue
-              punctuateSegment(seg.text, seg.meta)
-              chunksProcessed++
-            }
+            while (punctuateNextSegments()) { /* drain everything committed so far */ }
             if (inputEntry.state == LiveTextEntry.State.FINISHED) {
               postFinishFlushCompleted = true
             }
