@@ -277,10 +277,13 @@ Input: pipeline buffer **or** `FileSource` (same decode list as [audiobuffer-off
 | `wav` | PCM **s16le** | WAV | 0 = source; explicit resample | ignored |
 | `flac` | FLAC | FLAC | 0 = source | ignored |
 | `mp3` | **libshine** | MP3 | 0 → **44100**; allowed 32000, 44100, 48000 | quality low/med/high = **64/128/192** kbps; `bitrate` kbps overrides |
-| `aac` / `m4a` | AAC | ADTS / MP4 | 0 = source | 64/128/192 |
+| `m4a` | AAC | MP4 (major brand `M4A `) | 0 = source | 64/128/192 |
+| `aac` | AAC | ADTS (raw `.aac`) | 0 = source | 64/128/192 |
 | `opus` / `ogg` / `webm` / `mkv` | **libopus** | ogg / webm / matroska | 0 → **48000**; allowed 8000, 12000, 16000, 24000, 48000 | 24/64/128 |
 
 Out of scope: ALAC (not in public `AudioOutputFormat`), video encode.
+
+The container is chosen from `format`, not from the file name, so the output path can have any extension. `aac` needs FFmpeg's `adts` muxer, which the SDK prebuilts include from `9.1-2` on; with an FFmpeg build without it, `aac` rejects with `AUDIO_SAVE_ENCODE_ERROR: ENCODE_FORMAT_UNSUPPORTED: … adts …` (use `m4a`).
 
 ## Sample-rate semantics
 

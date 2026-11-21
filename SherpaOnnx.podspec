@@ -48,6 +48,7 @@ Pod::Spec.new do |s|
     # Shared audio encode primitive (WAV fast path + FFmpeg). JNI bridge excluded below.
     "android/src/main/cpp/jni/audio/AudioEncodeSession.cpp",
     "android/src/main/cpp/jni/audio/AudioEncodeSession.h",
+    "android/src/main/cpp/jni/audio/FfmpegAudioMuxer.h",
     # Native crash diagnostics (shared ring buffer + iOS signal handler).
     "android/src/main/cpp/jni/diagnostic/NativeDiagnostic.cpp",
     "android/src/main/cpp/jni/diagnostic/NativeDiagnostic.h",
