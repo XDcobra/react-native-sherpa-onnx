@@ -126,6 +126,18 @@ bool pa_clone_offline(const std::string &sourceBufferId, std::string *offlineBuf
                       std::string *errorCode, std::string *errorMessage);
 
 /**
+ * New offline id holding `mix - gain * part`, sample by sample. Both sources need the same
+ * sample rate and channel count; the shorter one counts as silence past its end, so the
+ * result has the length of the longer one. Values are not clamped.
+ * Error codes: AUDIO_BUFFER_NOT_FOUND, AUDIO_SAMPLE_RATE_MISMATCH,
+ * AUDIO_CHANNEL_COUNT_MISMATCH, AUDIO_INVALID_ARGUMENT (gain not finite), AUDIO_INTERNAL_ERROR.
+ */
+bool pa_create_offline_from_difference(const std::string &mixBufferId,
+                                       const std::string &partBufferId, float gain,
+                                       std::string *offlineBufferIdOut, std::string *errorCode,
+                                       std::string *errorMessage);
+
+/**
  * Drain live cursor into caller-owned dest (no allocating drainCursor vector).
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — drain-into-dest).
  */

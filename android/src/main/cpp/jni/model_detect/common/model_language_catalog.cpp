@@ -1,6 +1,7 @@
 #include "model_language_catalog.h"
 
 #include "model_language_catalog.inc.h"
+#include "sherpa-onnx-catalog-metadata.h"
 
 #include <algorithm>
 #include <cctype>
@@ -226,43 +227,69 @@ bool HasNameOnlySource(const std::vector<DetectionSource>& sources) {
            sources.end();
 }
 
+/** Last fallback: the language of a single-language corpus the name mentions. */
+void AppendCorpusLanguageRowsIfEmpty(
+    const std::string& modelKey,
+    bool detectOk,
+    bool nameOnly,
+    std::vector<PublicLanguageRow>& derivedLanguages) {
+    if (!derivedLanguages.empty() || (!detectOk && !nameOnly)) {
+        return;
+    }
+    for (const auto& hint : DeriveCorpusLanguagesFromModelId(modelKey)) {
+        derivedLanguages.push_back(PublicLanguageRow{hint, hint});
+    }
+}
+
 } // namespace
 
 void AppendCuratedTtsLanguageRowsIfEmpty(
     TtsDetectResult& result,
     const std::string& modelKey) {
+    const bool nameOnly = HasNameOnlySource(result.detectionSources);
     const char* modelType = TtsKindToModelType(result.selectedKind);
-    if (modelType[0] == '\0') {
-        return;
+    if (modelType[0] != '\0') {
+        UpgradeModelOptionIdsForType(modelType, result.derivedLanguages);
+        AppendCuratedLanguageRowsIfEmpty(
+            ModelLanguageDomain::kTts,
+            modelType,
+            modelKey,
+            result.ok,
+            nameOnly,
+            result.derivedLanguages,
+            result.detectionSources);
     }
-    UpgradeModelOptionIdsForType(modelType, result.derivedLanguages);
-    AppendCuratedLanguageRowsIfEmpty(
-        ModelLanguageDomain::kTts,
-        modelType,
-        modelKey,
-        result.ok,
-        HasNameOnlySource(result.detectionSources),
-        result.derivedLanguages,
-        result.detectionSources);
+    AppendCorpusLanguageRowsIfEmpty(modelKey, result.ok, nameOnly, result.derivedLanguages);
 }
 
 void AppendCuratedSttLanguageRowsIfEmpty(
     SttDetectResult& result,
     const std::string& modelKey) {
-    const char* modelType = SttKindToModelType(result.selectedKind);
-    if (modelType[0] == '\0') {
-        return;
+    const bool nameOnly = HasNameOnlySource(result.detectionSources);
+    // Pack-specific rows first: packs of one model type can differ (Parakeet v2 is
+    // English, v3 covers 25 languages), and many types have no type-wide rows.
+    if (result.derivedLanguages.empty() && (result.ok || nameOnly)) {
+        const auto& packRows = model_language_catalog::SttPackRowsForModelKey(modelKey);
+        if (!packRows.empty()) {
+            AppendUniqueRows(result.derivedLanguages, packRows);
+            result.detectionSources.push_back(DetectionSource::kCuratedCatalog);
+        }
     }
-    UpgradeModelOptionIdsForType(modelType, result.derivedLanguages);
-    AppendCuratedLanguageRowsIfEmpty(
-        ModelLanguageDomain::kStt,
-        modelType,
-        modelKey,
-        result.ok,
-        HasNameOnlySource(result.detectionSources),
-        result.derivedLanguages,
-        result.detectionSources);
+    const char* modelType = SttKindToModelType(result.selectedKind);
+    if (modelType[0] != '\0') {
+        UpgradeModelOptionIdsForType(modelType, result.derivedLanguages);
+        AppendCuratedLanguageRowsIfEmpty(
+            ModelLanguageDomain::kStt,
+            modelType,
+            modelKey,
+            result.ok,
+            nameOnly,
+            result.derivedLanguages,
+            result.detectionSources);
+    }
+    AppendCorpusLanguageRowsIfEmpty(modelKey, result.ok, nameOnly, result.derivedLanguages);
 }
+
 
 void AppendCuratedAlignmentLanguageRowsIfEmpty(
     AlignmentDetectResult& result,

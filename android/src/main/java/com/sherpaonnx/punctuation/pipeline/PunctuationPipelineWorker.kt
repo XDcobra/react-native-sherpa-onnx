@@ -67,8 +67,7 @@ internal class PunctuationPipelineWorker(
     try {
       while (isRunning) {
         processCommands()
-        val segments = inputEntry.drainSegments(textCursorId, 1)
-        if (segments.isEmpty()) {
+        if (!punctuateNextSegment()) {
           if (inputEntry.state == LiveTextEntry.State.FINISHED) {
             if (postFinishFlushCompleted) break
             lock.withLock { dataAvailable.await(50, TimeUnit.MILLISECONDS) }
@@ -77,10 +76,6 @@ internal class PunctuationPipelineWorker(
           lock.withLock { dataAvailable.await(50, TimeUnit.MILLISECONDS) }
           continue
         }
-        val segment = segments[0]
-        if (segment.text.isBlank()) continue
-        punctuateSegment(segment.text, segment.meta)
-        chunksProcessed++
       }
     } catch (e: Exception) {
       error = e.message ?: "Unknown error in punctuation pipeline"
@@ -101,7 +96,32 @@ internal class PunctuationPipelineWorker(
     }
   }
 
-  private fun punctuateSegment(text: String, meta: Map<String, Any?>?) {
+  /**
+   * Drains and punctuates the next committed segment; false when none was waiting.
+   * The model sees one segment at a time and rarely marks its last word ("... go running",
+   * "... yesterday,"), so a segment the segmentation engine cut at a sentence boundary
+   * (`__segmentReason` "punctuation") or flushed at the end of the input ("finalize") is
+   * closed with a full stop. Length-limit cuts and segments from other producers (e.g.
+   * streaming STT endpoints) keep the model output as is.
+   */
+  private fun punctuateNextSegment(): Boolean {
+    val segments = inputEntry.drainSegments(textCursorId, 1)
+    if (segments.isEmpty()) return false
+    val segment = segments[0]
+    if (segment.text.isNotBlank()) {
+      punctuateSegment(segment.text, segment.meta, closesSentence(segment.meta))
+      chunksProcessed++
+    }
+    return true
+  }
+
+  private fun closesSentence(meta: Map<String, Any?>?): Boolean {
+    if (meta?.get("__segmentSource") != "segmentation_engine") return false
+    val reason = meta?.get("__segmentReason")
+    return reason == "punctuation" || reason == "finalize"
+  }
+
+  private fun punctuateSegment(text: String, meta: Map<String, Any?>?, closeSentence: Boolean) {
     val normalized =
       PunctuationTextInputNormalization.normalize(text, textInputNormalization)
     unitsRead += normalized.length
@@ -109,7 +129,11 @@ internal class PunctuationPipelineWorker(
       throw IllegalStateException("Online punctuation instance released: $instanceId")
     }
     val punctuated = try {
-      SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(instanceId, normalized)
+      SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(
+        instanceId,
+        normalized,
+        closeFinalSentence = closeSentence,
+      )
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }
@@ -135,14 +159,7 @@ internal class PunctuationPipelineWorker(
       when (cmd) {
         is PipelineCommand.Flush -> {
           try {
-            while (true) {
-              val remaining = inputEntry.drainSegments(textCursorId, 1)
-              if (remaining.isEmpty()) break
-              val seg = remaining[0]
-              if (seg.text.isBlank()) continue
-              punctuateSegment(seg.text, seg.meta)
-              chunksProcessed++
-            }
+            while (punctuateNextSegment()) { /* drain everything committed so far */ }
             if (inputEntry.state == LiveTextEntry.State.FINISHED) {
               postFinishFlushCompleted = true
             }

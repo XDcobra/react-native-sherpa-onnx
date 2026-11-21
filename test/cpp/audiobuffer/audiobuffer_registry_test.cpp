@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <chrono>
@@ -885,6 +886,117 @@ TEST_F(AudioRegistryFixture, CloneOffline_AndAppendOfflineToLive) {
   EXPECT_TRUE(pa_release_buffer(liveId));
   EXPECT_TRUE(pa_release_buffer(clonedId));
   EXPECT_TRUE(pa_release_buffer(srcId));
+}
+
+namespace {
+
+std::string CreateOfflineForTest(const std::vector<float> &pcm, int sampleRate, int channels) {
+  std::string json, errCode, errMsg;
+  EXPECT_TRUE(pa_create_offline_from_samples(pcm.data(), pcm.size(), sampleRate, channels, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  return bufferIdFromCreateJson(json);
+}
+
+}  // namespace
+
+TEST_F(AudioRegistryFixture, Difference_SubtractsPartAndPadsTheShorterOne) {
+  const std::string mixId = CreateOfflineForTest({0.5f, 0.25f, -0.5f, 1.0f, 0.75f}, 16000, 1);
+  const std::string partId = CreateOfflineForTest({0.25f, 0.25f, 0.5f}, 16000, 1);
+
+  std::string outId, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_difference(mixId, partId, 1.0f, &outId, &errCode, &errMsg))
+      << errMsg;
+  auto out = pa_get_offline_entry(outId);
+  ASSERT_NE(out, nullptr);
+  EXPECT_EQ(out->sampleRate, 16000);
+  EXPECT_EQ(out->channelCount, 1);
+  ASSERT_EQ(out->numSamples(), 5);
+  const float *p = out->floatPtr();
+  EXPECT_FLOAT_EQ(p[0], 0.25f);
+  EXPECT_FLOAT_EQ(p[1], 0.0f);
+  EXPECT_FLOAT_EQ(p[2], -1.0f);
+  EXPECT_FLOAT_EQ(p[3], 1.0f);  // part padded with silence
+  EXPECT_FLOAT_EQ(p[4], 0.75f);
+
+  // Longer part: the mix counts as silence past its end; gain scales the part.
+  std::string swappedId;
+  ASSERT_TRUE(
+      pa_create_offline_from_difference(partId, mixId, 0.5f, &swappedId, &errCode, &errMsg))
+      << errMsg;
+  auto swapped = pa_get_offline_entry(swappedId);
+  ASSERT_NE(swapped, nullptr);
+  ASSERT_EQ(swapped->numSamples(), 5);
+  EXPECT_FLOAT_EQ(swapped->floatPtr()[0], 0.0f);
+  EXPECT_FLOAT_EQ(swapped->floatPtr()[2], 0.75f);
+  EXPECT_FLOAT_EQ(swapped->floatPtr()[3], -0.5f);
+  EXPECT_FLOAT_EQ(swapped->floatPtr()[4], -0.375f);
+
+  // Sources stay valid and unchanged.
+  ASSERT_NE(pa_get_offline_entry(mixId), nullptr);
+  EXPECT_FLOAT_EQ(pa_get_offline_entry(mixId)->floatPtr()[0], 0.5f);
+
+  EXPECT_TRUE(pa_release_buffer(outId));
+  EXPECT_TRUE(pa_release_buffer(swappedId));
+  EXPECT_TRUE(pa_release_buffer(mixId));
+  EXPECT_TRUE(pa_release_buffer(partId));
+}
+
+TEST_F(AudioRegistryFixture, Difference_OfSameBufferIsSilence) {
+  const std::string id = CreateOfflineForTest({0.1f, -0.2f, 0.3f}, 22050, 1);
+  std::string outId, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_difference(id, id, 1.0f, &outId, &errCode, &errMsg))
+      << errMsg;
+  auto out = pa_get_offline_entry(outId);
+  ASSERT_NE(out, nullptr);
+  ASSERT_EQ(out->numSamples(), 3);
+  for (int i = 0; i < 3; ++i) EXPECT_FLOAT_EQ(out->floatPtr()[i], 0.0f);
+  EXPECT_TRUE(pa_release_buffer(outId));
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
+TEST_F(AudioRegistryFixture, Difference_EmptyPartCopiesMix) {
+  std::string emptyId, errCode, errMsg;
+  ASSERT_TRUE(pa_create_empty_offline(16000, 1, &emptyId, &errCode, &errMsg)) << errMsg;
+  const std::string mixId = CreateOfflineForTest({0.1f, 0.2f}, 16000, 1);
+  std::string outId;
+  ASSERT_TRUE(pa_create_offline_from_difference(mixId, emptyId, 1.0f, &outId, &errCode, &errMsg))
+      << errMsg;
+  auto out = pa_get_offline_entry(outId);
+  ASSERT_NE(out, nullptr);
+  ASSERT_EQ(out->numSamples(), 2);
+  EXPECT_FLOAT_EQ(out->floatPtr()[1], 0.2f);
+  EXPECT_TRUE(pa_release_buffer(outId));
+  EXPECT_TRUE(pa_release_buffer(mixId));
+  EXPECT_TRUE(pa_release_buffer(emptyId));
+}
+
+TEST_F(AudioRegistryFixture, Difference_RejectsMismatchesAndUnknownIds) {
+  const std::string mono16k = CreateOfflineForTest({0.1f, 0.2f}, 16000, 1);
+  const std::string mono48k = CreateOfflineForTest({0.1f, 0.2f}, 48000, 1);
+  const std::string stereo16k = CreateOfflineForTest({0.1f, 0.2f, 0.3f, 0.4f}, 16000, 2);
+  std::string outId, errCode, errMsg;
+
+  EXPECT_FALSE(
+      pa_create_offline_from_difference(mono16k, mono48k, 1.0f, &outId, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_SAMPLE_RATE_MISMATCH");
+
+  EXPECT_FALSE(
+      pa_create_offline_from_difference(mono16k, stereo16k, 1.0f, &outId, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_CHANNEL_COUNT_MISMATCH");
+
+  EXPECT_FALSE(pa_create_offline_from_difference(mono16k, "off_missing", 1.0f, &outId, &errCode,
+                                                 &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_FOUND");
+
+  EXPECT_FALSE(pa_create_offline_from_difference(mono16k, mono16k, std::nanf(""), &outId,
+                                                 &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_TRUE(outId.empty());
+
+  EXPECT_TRUE(pa_release_buffer(mono16k));
+  EXPECT_TRUE(pa_release_buffer(mono48k));
+  EXPECT_TRUE(pa_release_buffer(stereo16k));
 }
 
 // Listener may remove itself during notify without deadlocking on listener mutex.

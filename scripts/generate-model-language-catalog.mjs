@@ -262,6 +262,49 @@ function validateCatalog(catalog) {
   if (funasr?.entries) {
     validateFunasrPickerVariants(funasr);
   }
+  validateSttPacks(catalog.sttPacks);
+}
+
+/**
+ * STT pack rows matched by name: packs of one model type can cover different
+ * languages (Parakeet v2 English, v3 25 languages), and many types have no
+ * type-wide rows. Each entry needs lowercase name substrings, normalized hints
+ * and the source the languages come from.
+ */
+function validateSttPacks(sttPacks) {
+  if (sttPacks == null) return;
+  if (!Array.isArray(sttPacks.entries)) {
+    throw new Error('sttPacks.entries must be an array');
+  }
+  for (const entry of sttPacks.entries) {
+    const label = JSON.stringify(entry?.modelKeyMatch);
+    if (
+      !Array.isArray(entry?.modelKeyMatch) ||
+      entry.modelKeyMatch.length === 0 ||
+      entry.modelKeyMatch.some(
+        (m) => typeof m !== 'string' || !m || m !== m.toLowerCase()
+      )
+    ) {
+      throw new Error(
+        `sttPacks entry ${label} needs non-empty lowercase modelKeyMatch strings`
+      );
+    }
+    if (!Array.isArray(entry.hints) || entry.hints.length === 0) {
+      throw new Error(`sttPacks entry ${label} requires non-empty hints`);
+    }
+    const seen = new Set();
+    for (const hint of entry.hints) {
+      if (normalizePublicLanguageTag(hint) !== hint || seen.has(hint)) {
+        throw new Error(
+          `sttPacks entry ${label} has an invalid or duplicate hint ${JSON.stringify(hint)}`
+        );
+      }
+      seen.add(hint);
+    }
+    if (typeof entry.source !== 'string' || !entry.source.trim()) {
+      throw new Error(`sttPacks entry ${label} requires a source`);
+    }
+  }
 }
 
 function validateFunasrPickerVariants(spec) {
@@ -406,6 +449,36 @@ function emitCpp(catalog, sttRowsByType, ocrPackLangs) {
   lines.push('    static const std::vector<PublicLanguageRow> kEmpty;');
   lines.push('    const auto it = kMap.find(modelType);');
   lines.push('    return it == kMap.end() ? kEmpty : it->second;');
+  lines.push('}');
+  lines.push('');
+
+  // STT pack rows (name substring match, first entry wins)
+  const sttPackEntries = catalog.sttPacks?.entries ?? [];
+  lines.push('inline const std::vector<PublicLanguageRow>& SttPackRowsForModelKey(');
+  lines.push('    const std::string& modelKey) {');
+  lines.push('    struct Entry {');
+  lines.push('        std::vector<std::string> matches;');
+  lines.push('        std::vector<PublicLanguageRow> rows;');
+  lines.push('    };');
+  lines.push('    static const std::vector<Entry> kEntries = {');
+  for (const entry of sttPackEntries) {
+    lines.push(
+      `        {${cppStringArray(entry.modelKeyMatch)}, ${cppRowArray(rowsFromTtsHints(entry.hints))}},`
+    );
+  }
+  lines.push('    };');
+  lines.push('    static const std::vector<PublicLanguageRow> kEmpty;');
+  lines.push('    if (modelKey.empty()) return kEmpty;');
+  lines.push('    std::string lower = modelKey;');
+  lines.push('    for (char& c : lower) {');
+  lines.push('        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));');
+  lines.push('    }');
+  lines.push('    for (const auto& entry : kEntries) {');
+  lines.push('        for (const auto& match : entry.matches) {');
+  lines.push('            if (lower.find(match) != std::string::npos) return entry.rows;');
+  lines.push('        }');
+  lines.push('    }');
+  lines.push('    return kEmpty;');
   lines.push('}');
   lines.push('');
 

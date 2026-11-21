@@ -23,7 +23,10 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import {
   createEmptyOfflineTextBuffer,
   createOfflineTextBufferFromText,
+  getOfflineTextBufferDurationsSlice,
   getOfflineTextBufferTextSlice,
+  getOfflineTextBufferTimestampsSlice,
+  getOfflineTextBufferTokensSlice,
   getPipelineTextBufferInfo,
   releasePipelineTextBuffer,
 } from '../textbuffer';
@@ -34,6 +37,7 @@ import type {
 } from '../textbuffer/types';
 import type { SegmentLinkMapRef } from '../segment/segment-link';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import type { PartTokenInfo } from './segmentTokens';
 import {
   isOrchestrationCancelledError,
   throwIfOrchestrationAborted,
@@ -186,6 +190,16 @@ export interface AudioToTextSegmentResult {
   speechSegmentId: string;
   /** Text segment id used in `segmentMappings`. */
   textSegmentId: string;
+  /** Tokens the consumer wrote for this segment (omitted when it wrote none). */
+  tokens?: string[];
+  /**
+   * Start time of each token in seconds from the start of the whole input audio
+   * (the consumer's part-relative times plus the segment start). Only set when
+   * there is one per token.
+   */
+  timestamps?: number[];
+  /** Duration of each token in seconds. Only set when there is one per token. */
+  durations?: number[];
 }
 
 /** Config of {@link runOfflineAudioToTextPipeline}. */
@@ -220,6 +234,12 @@ export interface AudioToTextSegmentMapping {
   textSegmentId: string;
   segmentIndex: number;
   text: string;
+  /** Same as {@link AudioToTextSegmentResult.tokens}. */
+  tokens?: string[];
+  /** Same as {@link AudioToTextSegmentResult.timestamps} (whole-input seconds). */
+  timestamps?: number[];
+  /** Same as {@link AudioToTextSegmentResult.durations}. */
+  durations?: number[];
 }
 
 export interface TextToAudioSegmentMapping {
@@ -1894,6 +1914,42 @@ export async function runOfflineTextToAudioPipeline(
 }
 
 /**
+ * Reads the tokens, timestamps and durations a consumer wrote to its part output
+ * and adds `offsetSeconds` (the part start in the input) to every timestamp.
+ * Timestamps and durations are kept only when there is exactly one per token, so
+ * the arrays never disagree in length.
+ */
+async function readPartTokenInfo(
+  bufferId: string,
+  outInfo: OfflineTextBufferInfo,
+  offsetSeconds: number
+): Promise<PartTokenInfo> {
+  const tokenCount = outInfo.tokenCount ?? 0;
+  if (tokenCount <= 0) return {};
+  const tokens = await getOfflineTextBufferTokensSlice(bufferId, 0, tokenCount);
+  const out: PartTokenInfo = { tokens };
+  if (outInfo.timestampCount === tokens.length) {
+    const timestamps = await getOfflineTextBufferTimestampsSlice(
+      bufferId,
+      0,
+      outInfo.timestampCount
+    );
+    if (timestamps.length === tokens.length) {
+      out.timestamps = timestamps.map((t) => t + offsetSeconds);
+    }
+  }
+  if (outInfo.durationCount === tokens.length) {
+    const durations = await getOfflineTextBufferDurationsSlice(
+      bufferId,
+      0,
+      outInfo.durationCount
+    );
+    if (durations.length === tokens.length) out.durations = durations;
+  }
+  return out;
+}
+
+/**
  * Runs `consumer` once per segment of `input` and joins the segment text into one text buffer.
  * `config.onSegment` gets the text of each completed segment as it finishes.
  *
@@ -2008,6 +2064,12 @@ export async function runOfflineAudioToTextPipeline(
                 )
               : '';
 
+          const tokenInfo = await readPartTokenInfo(
+            tempOut.bufferId,
+            outInfo,
+            segRange.startMs / 1000
+          );
+
           const textSegmentId = `txtseg_${session.sessionId}_${seg.segmentIndex}`;
           chunks.push(outText);
           segmentMappings.push({
@@ -2015,6 +2077,7 @@ export async function runOfflineAudioToTextPipeline(
             textSegmentId,
             segmentIndex: seg.segmentIndex,
             text: outText,
+            ...tokenInfo,
           });
           finished = {
             segmentIndex: i,
@@ -2025,6 +2088,7 @@ export async function runOfflineAudioToTextPipeline(
             text: outText,
             speechSegmentId: seg.segmentId,
             textSegmentId,
+            ...tokenInfo,
           };
           session.addCompletedSegment();
           completed = true;

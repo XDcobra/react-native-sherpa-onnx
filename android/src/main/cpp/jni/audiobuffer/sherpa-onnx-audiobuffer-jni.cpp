@@ -327,6 +327,31 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromOffl
   return out;
 }
 
+/** Returns {bufferId, "", ""} on success and {"", errorCode, errorMessage} on failure. */
+JNIEXPORT jobjectArray JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromDifference(
+    JNIEnv *env, jclass, jstring mixBufferId, jstring partBufferId, jfloat gain) {
+  std::string offlineId, errCode, errMsg;
+  if (!pa_create_offline_from_difference(jstringToUtf8(env, mixBufferId),
+                                         jstringToUtf8(env, partBufferId), gain, &offlineId,
+                                         &errCode, &errMsg)) {
+    offlineId.clear();
+    if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
+  }
+  jclass stringClass = env->FindClass("java/lang/String");
+  if (!stringClass) return nullptr;
+  jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
+  env->DeleteLocalRef(stringClass);
+  if (!out) return nullptr;
+  const std::string values[3] = {offlineId, errCode, errMsg};
+  for (jsize i = 0; i < 3; ++i) {
+    jstring value = utf8ToJstring(env, values[i]);
+    env->SetObjectArrayElement(out, i, value);
+    if (value) env->DeleteLocalRef(value);
+  }
+  return out;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendOfflineToLive(
     JNIEnv *env, jclass, jstring liveBufferId, jstring offlineBufferId) {

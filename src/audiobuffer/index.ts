@@ -51,6 +51,7 @@ import type {
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
   AudioTimeRange,
+  OfflineFromDifferenceOptions,
   OfflineTransferFromLiveMode,
   LiveAudioBufferCallbacks,
   LiveAudioBufferFramesAppendedEvent,
@@ -901,6 +902,49 @@ export async function createOfflineAudioBufferFromOffline(
 }
 
 /**
+ * Create a new offline audio buffer holding `mix - gain * part`, sample by sample.
+ *
+ * Typical use: everything except an isolated voice is the original mix minus the
+ * extracted voice. Both sources must have the same sample rate and channel count;
+ * the shorter one counts as silence past its end, so the result has the length of
+ * the longer one. Values are not clamped. Both sources stay valid.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed buffer id or `gain` not a finite number.
+ * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — a source is a live buffer.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — a source buffer was released.
+ * @throws {Error} `AUDIO_SAMPLE_RATE_MISMATCH` — the sources have different sample rates.
+ * @throws {Error} `AUDIO_CHANNEL_COUNT_MISMATCH` — the sources have different channel counts.
+ * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
+ */
+export async function createOfflineAudioBufferFromDifference(
+  mix: OfflineAudioBufferIdSource,
+  part: OfflineAudioBufferIdSource,
+  options?: OfflineFromDifferenceOptions
+): Promise<OfflineAudioBufferRef> {
+  const mixId = resolveOfflineAudioBufferId(mix);
+  const partId = resolveOfflineAudioBufferId(part);
+  for (const id of [mixId, partId]) {
+    if (!id.startsWith('off_')) {
+      throw new Error(
+        `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: createOfflineAudioBufferFromDifference requires offline buffers; received "${id}".`
+      );
+    }
+  }
+  const gain = options?.gain ?? 1;
+  if (typeof gain !== 'number' || !Number.isFinite(gain)) {
+    throw new Error(
+      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: gain must be a finite number`
+    );
+  }
+  const result = await getNative().createOfflineAudioBufferFromDifference(
+    mixId,
+    partId,
+    { gain }
+  );
+  const info = result as unknown as OfflineAudioBufferInfo;
+  return { info, bufferId: info.bufferId as OfflineBufferHandle };
+}
+
+/**
  * Transfer ownership of a finalized live spool into a new offline buffer without copying.
  *
  * On success, the source live buffer becomes invalidated and must no longer be used.
@@ -1467,6 +1511,7 @@ export type {
   OfflineFromLiveMode,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
+  OfflineFromDifferenceOptions,
   OfflineFromRangesOptions,
   OfflineAudioBufferFromRangesRef,
   AudioTimeRange,

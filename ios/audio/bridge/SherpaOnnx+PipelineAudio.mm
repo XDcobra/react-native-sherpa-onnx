@@ -71,6 +71,9 @@ static dispatch_queue_t SherpaAudioSaveQueue(void) {
 static NSString *const kPAErrBufferNotFound   = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAErrInvalidArgument  = @"AUDIO_INVALID_ARGUMENT";
 static NSString *const kPAErrInvalidState     = @"AUDIO_INVALID_STATE";
+// Set by the shared C++ registry (pa_create_offline_from_difference); listed for parity.
+static NSString *const kPAErrSampleRateMismatch = @"AUDIO_SAMPLE_RATE_MISMATCH";
+static NSString *const kPAErrChannelCountMismatch = @"AUDIO_CHANNEL_COUNT_MISMATCH";
 static NSString *const kPAErrFileNotFound     = @"AUDIO_FILE_NOT_FOUND";
 static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_ERROR";
 static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_ERROR";
@@ -1735,6 +1738,41 @@ static std::string pa_tempDir() {
     } else {
       reject(kPAErrInternalError, e.reason, nil);
     }
+  }
+}
+
+// ---- Offline: difference of two offline buffers ----
+- (void)createOfflineAudioBufferFromDifference:(NSString *)mixBufferId
+                                  partBufferId:(NSString *)partBufferId
+                                       options:(NSDictionary *)options
+                                       resolve:(RCTPromiseResolveBlock)resolve
+                                        reject:(RCTPromiseRejectBlock)reject
+{
+  @try {
+    float gain = 1.0f;
+    id rawGain = options[@"gain"];
+    if ([rawGain isKindOfClass:[NSNumber class]]) {
+      gain = [rawGain floatValue];
+    }
+    std::string offlineId, errCode, errMsg;
+    if (!pa_create_offline_from_difference(std::string([mixBufferId UTF8String] ?: ""),
+                                           std::string([partBufferId UTF8String] ?: ""), gain,
+                                           &offlineId, &errCode, &errMsg)) {
+      NSString *nsCode = errCode.empty() ? kPAErrInternalError
+                                         : [NSString stringWithUTF8String:errCode.c_str()];
+      NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from difference"
+                                       : [NSString stringWithUTF8String:errMsg.c_str()];
+      reject(nsCode, nsMsg, nil);
+      return;
+    }
+    auto entry = pa_get_offline_entry(offlineId);
+    if (!entry) {
+      reject(kPAErrInternalError, @"Offline missing after difference", nil);
+      return;
+    }
+    resolve(entry->toDict());
+  } @catch (NSException *e) {
+    reject(kPAErrInternalError, e.reason, nil);
   }
 }
 

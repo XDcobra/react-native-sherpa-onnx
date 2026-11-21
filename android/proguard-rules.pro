@@ -36,3 +36,8 @@
   *** onProgress(...);
   *** onVisualizationProgress(...);
 }
+
+# Room databases are created by reflection (generated *_Impl class and its
+# no-arg constructor), e.g. WorkManager's WorkDatabase_Impl that comes in
+# through Play asset delivery. Keep them whole under R8 full mode.
+-keep class * extends androidx.room.RoomDatabase { *; }

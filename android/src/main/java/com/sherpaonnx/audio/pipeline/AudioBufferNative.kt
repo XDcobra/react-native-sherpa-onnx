@@ -116,6 +116,17 @@ internal object AudioBufferNative {
   ): Array<String>
 
   /**
+   * New offline buffer with `mix - gain * part` (same SR/channels; shorter source padded with
+   * silence). Returns `[bufferId, errorCode, errorMessage]`; bufferId is empty on failure.
+   */
+  @JvmStatic
+  external fun nativeCreateOfflineFromDifference(
+    mixBufferId: String,
+    partBufferId: String,
+    gain: Float,
+  ): Array<String>?
+
+  /**
    * Chunked offline→live append from floatPtr (no full FloatArray materialize).
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
    */

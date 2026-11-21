@@ -63,6 +63,7 @@ import {
 } from '../types/modelDetect';
 import { buildSttInitBridgeOptions } from './sttNativeBridge';
 import { runOfflineAudioToTextPipeline } from '../pipeline/offlineOrchestrator';
+import { joinSegmentTokenInfo } from '../pipeline/segmentTokens';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
@@ -564,6 +565,13 @@ export async function createSTT(
                     text: segment.text,
                     speechSegmentId: segment.speechSegmentId,
                     textSegmentId: `txtseg_${textOutBufferId}_${textIndex}`,
+                    ...(segment.tokens ? { tokens: segment.tokens } : {}),
+                    ...(segment.timestamps
+                      ? { timestamps: segment.timestamps }
+                      : {}),
+                    ...(segment.durations
+                      ? { durations: segment.durations }
+                      : {}),
                   });
                 },
               }
@@ -586,6 +594,21 @@ export async function createSTT(
         });
       }
 
+      // Per-part tokens with whole-input timestamps, in the order of the joined text.
+      const joinedTokens = joinSegmentTokenInfo(orchestrated.segmentMappings);
+      const tokenOptions =
+        joinedTokens.tokens.length > 0
+          ? {
+              tokens: joinedTokens.tokens,
+              ...(joinedTokens.timestamps.length > 0
+                ? { timestamps: joinedTokens.timestamps }
+                : {}),
+              ...(joinedTokens.durations.length > 0
+                ? { durations: joinedTokens.durations }
+                : {}),
+            }
+          : {};
+
       const outputBuffer = orchestrated.outputBuffer;
       let finalText = '';
       if (outputBuffer) {
@@ -604,7 +627,7 @@ export async function createSTT(
           await SherpaOnnx.populateOfflineTextBufferIfEmpty(
             textOutBufferId,
             finalText,
-            {}
+            tokenOptions
           );
         } finally {
           await releasePipelineTextBuffer(outputBuffer.bufferId);
@@ -650,6 +673,8 @@ export async function createSTT(
             segmentIndex: index,
             text: segmentText,
             utf16Length: segmentText.length,
+            ...(mapping.tokens ? { tokens: mapping.tokens } : {}),
+            ...(mapping.timestamps ? { timestamps: mapping.timestamps } : {}),
           };
         }
       );

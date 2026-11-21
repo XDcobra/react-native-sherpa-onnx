@@ -341,6 +341,15 @@ export type OfflineFromOfflineOptions = {
   rangeMs?: AudioTimeRange;
 };
 
+/** Options for {@link createOfflineAudioBufferFromDifference}. */
+export type OfflineFromDifferenceOptions = {
+  /**
+   * Factor applied to `part` before it is subtracted: the result is
+   * `mix - gain * part`. Finite number, default `1`.
+   */
+  gain?: number;
+};
+
 /** A time range in an audio buffer, in ms from its start (`endMs` exclusive). */
 export interface AudioTimeRange {
   startMs: number;
@@ -388,6 +397,8 @@ export const PipelineAudioErrorCode = {
   BUFFER_KIND_MISMATCH: 'AUDIO_BUFFER_KIND_MISMATCH',
   INVALID_ARGUMENT: 'AUDIO_INVALID_ARGUMENT',
   INVALID_STATE: 'AUDIO_INVALID_STATE',
+  SAMPLE_RATE_MISMATCH: 'AUDIO_SAMPLE_RATE_MISMATCH',
+  CHANNEL_COUNT_MISMATCH: 'AUDIO_CHANNEL_COUNT_MISMATCH',
   FILE_NOT_FOUND: 'AUDIO_FILE_NOT_FOUND',
   FILE_READ_ERROR: 'AUDIO_FILE_READ_ERROR',
   FILE_WRITE_ERROR: 'AUDIO_FILE_WRITE_ERROR',

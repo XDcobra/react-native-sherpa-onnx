@@ -214,8 +214,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     try {
       while (running.load()) {
         processCommands();
-        auto segments = input_->drainSegments(cursorId_, 1);
-        if (segments.empty()) {
+        if (!punctuateNextSegment()) {
           if (input_->state == TxtLiveEntry::FINISHED) {
             if (postFinishFlushCompleted_) break;
             std::unique_lock<std::mutex> lock(mutex_);
@@ -225,10 +224,6 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
           std::unique_lock<std::mutex> lock(mutex_);
           cv_.wait_for(lock, std::chrono::milliseconds(50));
           continue;
-        }
-        if (!segments[0].text.empty()) {
-          punctuateSegment(segments[0]);
-          chunksProcessed_++;
         }
       }
     } catch (const std::exception &e) {
@@ -240,11 +235,38 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     failPendingCommands();
   }
 
-  void punctuateSegment(const TextSegment &segment) {
+  /**
+   * Drains and punctuates the next committed segment; false when none was waiting.
+   * The model sees one segment at a time and rarely marks its last word ("... go running",
+   * "... yesterday,"), so a segment the segmentation engine cut at a sentence boundary
+   * (__segmentReason "punctuation") or flushed at the end of the input ("finalize") is
+   * closed with a full stop. Length-limit cuts and segments from other producers (e.g.
+   * streaming STT endpoints) keep the model output as is.
+   */
+  bool punctuateNextSegment() {
+    auto segments = input_->drainSegments(cursorId_, 1);
+    if (segments.empty()) return false;
+    const auto &segment = segments[0];
+    if (!segment.text.empty()) {
+      NSDictionary *srcMeta =
+          segment.metaJson.empty() ? nil : txtMetaDictFromJson(segment.metaJson);
+      punctuateSegment(segment, srcMeta, ClosesSentence(srcMeta));
+      chunksProcessed_++;
+    }
+    return true;
+  }
+
+  static bool ClosesSentence(NSDictionary *meta) {
+    if (![meta[@"__segmentSource"] isEqual:@"segmentation_engine"]) return false;
+    id reason = meta[@"__segmentReason"];
+    return [reason isEqual:@"punctuation"] || [reason isEqual:@"finalize"];
+  }
+
+  void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool closeSentence) {
     const std::string normalized =
         punct_normalize_input_text(segment.text, textInputNormalization_);
     unitsRead_ += (int64_t)normalized.size();
-    const auto result = engine_->addPunctuation(normalized);
+    const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       throw std::runtime_error(
           result.error.empty() ? "Online punctuation failed" : result.error);
@@ -256,11 +278,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       @"__segmentCreatedAtMs": @((double)std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count()),
     }];
-    if (!segment.metaJson.empty()) {
-      NSDictionary *srcMeta = txtMetaDictFromJson(segment.metaJson);
-      if (srcMeta != nil) {
-        [meta addEntriesFromDictionary:srcMeta];
-      }
+    if (srcMeta != nil) {
+      [meta addEntriesFromDictionary:srcMeta];
     }
     output_->commitSegment(outText, {}, {}, "punctuation_stream", txtMetaJsonFromDict(meta));
     unitsWritten_ += (int64_t)outText.size();
@@ -277,13 +296,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
       try {
         if (cmd->type == CommandType::Flush) {
-          while (true) {
-            auto remaining = input_->drainSegments(cursorId_, 1);
-            if (remaining.empty()) break;
-            if (!remaining[0].text.empty()) {
-              punctuateSegment(remaining[0]);
-              chunksProcessed_++;
-            }
+          while (punctuateNextSegment()) {
+            // Drain everything committed so far.
           }
           if (input_->state == TxtLiveEntry::FINISHED) {
             postFinishFlushCompleted_ = true;
