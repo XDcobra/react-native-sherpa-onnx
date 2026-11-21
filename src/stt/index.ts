@@ -63,7 +63,10 @@ import {
 } from '../types/modelDetect';
 import { buildSttInitBridgeOptions } from './sttNativeBridge';
 import { runOfflineAudioToTextPipeline } from '../pipeline/offlineOrchestrator';
-import { joinSegmentTokenInfo } from '../pipeline/segmentTokens';
+import {
+  joinSegmentTokenInfo,
+  pickDominantLabels,
+} from '../pipeline/segmentTokens';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
@@ -572,6 +575,9 @@ export async function createSTT(
                     ...(segment.durations
                       ? { durations: segment.durations }
                       : {}),
+                    ...(segment.lang ? { lang: segment.lang } : {}),
+                    ...(segment.emotion ? { emotion: segment.emotion } : {}),
+                    ...(segment.event ? { event: segment.event } : {}),
                   });
                 },
               }
@@ -608,6 +614,8 @@ export async function createSTT(
                 : {}),
             }
           : {};
+      // Whole-result lang / emotion / event: the value covering the most audio.
+      const labelOptions = pickDominantLabels(orchestrated.segmentMappings);
 
       const outputBuffer = orchestrated.outputBuffer;
       let finalText = '';
@@ -627,7 +635,7 @@ export async function createSTT(
           await SherpaOnnx.populateOfflineTextBufferIfEmpty(
             textOutBufferId,
             finalText,
-            tokenOptions
+            { ...tokenOptions, ...labelOptions }
           );
         } finally {
           await releasePipelineTextBuffer(outputBuffer.bufferId);
@@ -675,6 +683,9 @@ export async function createSTT(
             utf16Length: segmentText.length,
             ...(mapping.tokens ? { tokens: mapping.tokens } : {}),
             ...(mapping.timestamps ? { timestamps: mapping.timestamps } : {}),
+            ...(mapping.lang ? { lang: mapping.lang } : {}),
+            ...(mapping.emotion ? { emotion: mapping.emotion } : {}),
+            ...(mapping.event ? { event: mapping.event } : {}),
           };
         }
       );

@@ -23,6 +23,9 @@ import {
   createEmptyOfflineTextBuffer,
   createOfflineTextBufferFromText,
   getOfflineTextBufferDurationsSlice,
+  getOfflineTextBufferEmotion,
+  getOfflineTextBufferEvent,
+  getOfflineTextBufferLang,
   getOfflineTextBufferTextSlice,
   getOfflineTextBufferTimestampsSlice,
   getOfflineTextBufferTokensSlice,
@@ -36,7 +39,7 @@ import type {
 } from '../textbuffer/types';
 import type { SegmentLinkMapRef } from '../segment/segment-link';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import type { PartTokenInfo } from './segmentTokens';
+import type { PartLabelInfo, PartTokenInfo } from './segmentTokens';
 import {
   isOrchestrationCancelledError,
   throwIfOrchestrationAborted,
@@ -152,6 +155,12 @@ export interface AudioToTextSegmentResult {
   timestamps?: number[];
   /** Duration of each token in seconds. Only set when there is one per token. */
   durations?: number[];
+  /** Language the consumer wrote for this segment (omitted when it wrote none). */
+  lang?: string;
+  /** Emotion the consumer wrote for this segment (omitted when it wrote none). */
+  emotion?: string;
+  /** Audio event the consumer wrote for this segment (omitted when it wrote none). */
+  event?: string;
 }
 
 /** Config of {@link runOfflineAudioToTextPipeline}. */
@@ -192,6 +201,14 @@ export interface AudioToTextSegmentMapping {
   timestamps?: number[];
   /** Same as {@link AudioToTextSegmentResult.durations}. */
   durations?: number[];
+  /** Same as {@link AudioToTextSegmentResult.lang}. */
+  lang?: string;
+  /** Same as {@link AudioToTextSegmentResult.emotion}. */
+  emotion?: string;
+  /** Same as {@link AudioToTextSegmentResult.event}. */
+  event?: string;
+  /** Audio time this segment covers, in ms. */
+  durationMs?: number;
 }
 
 export interface TextToAudioSegmentMapping {
@@ -1009,6 +1026,27 @@ async function cleanupTextTemporaries(
   }
 }
 
+/** Reads the lang / emotion / event a consumer wrote to its part output. */
+async function readPartLabels(
+  bufferId: string,
+  outInfo: OfflineTextBufferInfo
+): Promise<PartLabelInfo> {
+  const out: PartLabelInfo = {};
+  if (outInfo.hasLang) {
+    const lang = await getOfflineTextBufferLang(bufferId);
+    if (lang) out.lang = lang;
+  }
+  if (outInfo.hasEmotion) {
+    const emotion = await getOfflineTextBufferEmotion(bufferId);
+    if (emotion) out.emotion = emotion;
+  }
+  if (outInfo.hasEvent) {
+    const event = await getOfflineTextBufferEvent(bufferId);
+    if (event) out.event = event;
+  }
+  return out;
+}
+
 /**
  * Runs `consumer` once per segment of `input` and joins the segment outputs into one audio buffer.
  *
@@ -1808,6 +1846,7 @@ export async function runOfflineAudioToTextPipeline(
             outInfo,
             segRange.startMs / 1000
           );
+          const labelInfo = await readPartLabels(tempOut.bufferId, outInfo);
 
           const textSegmentId = `txtseg_${session.sessionId}_${seg.segmentIndex}`;
           chunks.push(outText);
@@ -1817,6 +1856,8 @@ export async function runOfflineAudioToTextPipeline(
             segmentIndex: seg.segmentIndex,
             text: outText,
             ...tokenInfo,
+            ...labelInfo,
+            durationMs: segRange.endMs - segRange.startMs,
           });
           finished = {
             segmentIndex: i,
@@ -1828,6 +1869,7 @@ export async function runOfflineAudioToTextPipeline(
             speechSegmentId: seg.segmentId,
             textSegmentId,
             ...tokenInfo,
+            ...labelInfo,
           };
           session.addCompletedSegment();
           completed = true;
