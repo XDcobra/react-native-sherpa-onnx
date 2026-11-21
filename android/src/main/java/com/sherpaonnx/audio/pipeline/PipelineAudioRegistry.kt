@@ -191,6 +191,39 @@ object PipelineAudioRegistry {
     return resampleOfflineEntry(source, effectiveTarget)
   }
 
+  /**
+   * New offline buffer with `mix - gain * part`, sample by sample (shared C++ registry).
+   * @throws PipelineAudioException with the native error code.
+   */
+  fun createOfflineFromDifference(
+    mixBufferId: String,
+    partBufferId: String,
+    gain: Float = 1.0f,
+  ): OfflineEntry {
+    val result =
+      AudioBufferNative.nativeCreateOfflineFromDifference(mixBufferId, partBufferId, gain)
+        ?: throw PipelineAudioException(
+          PipelineAudioErrorCodes.INTERNAL_ERROR,
+          "Failed to create offline buffer from difference",
+        )
+    val id = result.getOrNull(0).orEmpty()
+    if (id.isEmpty()) {
+      throw PipelineAudioException(
+        result.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: PipelineAudioErrorCodes.INTERNAL_ERROR,
+        result.getOrNull(2)?.takeIf { it.isNotEmpty() }
+          ?: "Failed to create offline buffer from difference",
+      )
+    }
+    val wrapped =
+      OfflineEntry.wrap(id)
+        ?: throw PipelineAudioException(
+          PipelineAudioErrorCodes.INTERNAL_ERROR,
+          "Difference offline handle missing: $id",
+        )
+    offlineEntries[id] = wrapped
+    return wrapped
+  }
+
   private fun resolveEffectiveTargetSampleRateHz(target: Int?, sourceRate: Int): Int {
     if (target == null || target <= 0) return sourceRate
     return target
@@ -379,6 +412,12 @@ object PipelineAudioRegistry {
 }
 
 class TransferException(
+  val code: String,
+  message: String,
+) : RuntimeException(message)
+
+/** Pipeline audio failure carrying one of [PipelineAudioErrorCodes]. */
+class PipelineAudioException(
   val code: String,
   message: String,
 ) : RuntimeException(message)

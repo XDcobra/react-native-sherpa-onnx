@@ -749,6 +749,26 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
+   * Create a new offline audio buffer holding `mix - gain * part`, sample by sample.
+   * Both sources stay valid. Same sample rate and channel count required; the shorter
+   * source counts as silence past its end.
+   * @param options.gain - factor applied to `part` before subtracting (default 1).
+   */
+  createOfflineAudioBufferFromDifference(
+    mixBufferId: string,
+    partBufferId: string,
+    options?: Object
+  ): Promise<{
+    bufferId: string;
+    kind: string;
+    state: string;
+    sampleRate: number;
+    channelCount: number;
+    numSamples: number;
+    durationMs: number;
+  }>;
+
+  /**
    * Transfer a finalized live audio buffer spool into an offline buffer without copying.
    * The source live buffer becomes invalidated after successful transfer.
    */

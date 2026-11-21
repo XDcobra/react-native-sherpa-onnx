@@ -37,6 +37,7 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 
 - `createEmptyOfflineAudioBuffer`, `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromOffline`
 - `createOfflineAudioBufferFromRanges` (copy time ranges into a new buffer, with a time mapping)
+- `createOfflineAudioBufferFromDifference` (`mix − part`, sample by sample, into a new buffer)
 - `getOfflineAudioBufferSamplesSlice`
 - `installJSI`, `isJSIAvailable`
 
@@ -407,6 +408,39 @@ function toSourceMs(outputMs: number): number | undefined {
 await releasePipelineAudioBuffer(selected);
 ```
 
+#### `createOfflineAudioBufferFromDifference(mix, part, options?)`
+
+```ts
+function createOfflineAudioBufferFromDifference(
+  mix: OfflineAudioBufferIdSource,
+  part: OfflineAudioBufferIdSource,
+  options?: OfflineFromDifferenceOptions // { gain?: number }
+): Promise<OfflineAudioBufferRef>;
+```
+
+Creates a **new** offline buffer that holds `mix − gain × part`, sample by sample. Both sources stay valid. A typical use: everything except an isolated voice is the original mix minus the extracted voice.
+
+- Both sources must have the same sample rate (`AUDIO_SAMPLE_RATE_MISMATCH` otherwise) and the same channel count (`AUDIO_CHANNEL_COUNT_MISMATCH` otherwise). Resample one of them first with `createOfflineAudioBufferFromOffline` when the rates differ.
+- The shorter source counts as silence past its end, so the result has the length of the longer one.
+- `gain` (default `1`) scales `part` before it is subtracted; it must be a finite number (`AUDIO_INVALID_ARGUMENT` otherwise).
+- Values are not clamped; they can leave `[-1, 1]` when `part` is not a component of `mix`.
+
+The subtraction runs in the shared native audio buffer code in one pass and holds the result in memory once before it is stored like any other offline buffer.
+
+```ts
+import {
+  createOfflineAudioBufferFromDifference,
+  releasePipelineAudioBuffer,
+} from 'react-native-sherpa-onnx/audiobuffer';
+
+// `mix`: the original recording; `voice`: the voice a separation engine extracted from it
+const rest = await createOfflineAudioBufferFromDifference(mix, voice);
+
+// ... play or save `rest` ...
+
+await releasePipelineAudioBuffer(rest);
+```
+
 ### Rate-conversion matrix tests (JVM)
 
 Android unit tests cover the buffer rate matrix with committed mono WAV fixtures
@@ -473,6 +507,7 @@ import type {
   OfflineFromLiveMode, // 'fullIfSpooled' | 'windowSnapshot'
   OfflineFromLiveOptions, // mode + optional targetSampleRateHz
   OfflineFromOfflineOptions, // optional targetSampleRateHz
+  OfflineFromDifferenceOptions, // optional gain for createOfflineAudioBufferFromDifference
   AudioTimeRange, // { startMs, endMs } for createOfflineAudioBufferFromRanges
   OfflineFromRangesOptions, // gapMs, targetSampleRateHz, signal, onProgress
   OfflineAudioBufferFromRangesRef, // OfflineAudioBufferRef + mapping
@@ -498,6 +533,8 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
+| `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
+| `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
 | `AUDIO_SPOOL_NOT_AVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |
 | `DECODE_NOT_FOUND` | Source file not found or not accessible |
