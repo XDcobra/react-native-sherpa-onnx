@@ -372,7 +372,27 @@ static void txt_emit_live_text_segment_event(
         std::string lang;
         std::string emotion;
         std::string event;
+        std::vector<std::string> tokens;
+        std::vector<float> timestamps;
+        std::vector<float> durations;
         if (options != nil) {
+            if ([options[@"tokens"] isKindOfClass:[NSArray class]]) {
+                for (id token in (NSArray *)options[@"tokens"]) {
+                    tokens.push_back([token isKindOfClass:[NSString class]]
+                                         ? std::string([(NSString *)token UTF8String] ?: "")
+                                         : std::string());
+                }
+            }
+            if ([options[@"timestamps"] isKindOfClass:[NSArray class]]) {
+                for (id value in (NSArray *)options[@"timestamps"]) {
+                    timestamps.push_back([value isKindOfClass:[NSNumber class]] ? [value floatValue] : 0.0f);
+                }
+            }
+            if ([options[@"durations"] isKindOfClass:[NSArray class]]) {
+                for (id value in (NSArray *)options[@"durations"]) {
+                    durations.push_back([value isKindOfClass:[NSNumber class]] ? [value floatValue] : 0.0f);
+                }
+            }
             if ([options[@"lang"] isKindOfClass:[NSString class]]) {
                 lang = [options[@"lang"] UTF8String] ?: "";
             }
@@ -388,9 +408,9 @@ static void txt_emit_live_text_segment_event(
         if (!txt_populate_offline_if_empty(
               bid,
               t,
-              {},
-              {},
-              {},
+              tokens,
+              timestamps,
+              durations,
               lang,
               emotion,
               event,

@@ -326,6 +326,15 @@ export interface SttSegmentResult {
    * (segmented runs only; same id as in the link map).
    */
   textSegmentId?: string;
+  /** Tokens of this part (segmented runs; omitted when the model gives none). */
+  tokens?: string[];
+  /**
+   * Start time of each token in seconds from the start of the input audio, not
+   * of the part (segmented runs; only set when the model gives one per token).
+   */
+  timestamps?: number[];
+  /** Duration of each token in seconds (segmented runs; one per token). */
+  durations?: number[];
 }
 
 export interface SttTranscribeResult {

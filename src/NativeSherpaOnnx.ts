@@ -1012,6 +1012,8 @@ export interface Spec extends TurboModule {
   /**
    * Populate an existing empty offline text buffer exactly once.
    * Rejects when the buffer does not exist or was already populated.
+   * @param options - Optional metadata: `lang`, `emotion`, `event` (strings) and
+   *   `tokens` (string[]), `timestamps` / `durations` (number[], seconds).
    */
   populateOfflineTextBufferIfEmpty(
     bufferId: string,

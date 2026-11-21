@@ -1,0 +1,247 @@
+jest.mock('../../audiobuffer', () => ({
+  appendOfflineToLiveAudioBuffer: jest.fn(),
+  appendSamplesToLiveAudioBuffer: jest.fn(),
+  createEmptyLiveAudioBuffer: jest.fn(),
+  createEmptyOfflineAudioBuffer: jest.fn(),
+  createOfflineAudioBufferFromSamples: jest.fn(),
+  finalizeLiveAudioBuffer: jest.fn(),
+  getOfflineAudioBufferSamplesSlice: jest.fn(),
+  getPipelineAudioBufferInfo: jest.fn(),
+  releasePipelineAudioBuffer: jest.fn(),
+  transferOfflineAudioBufferFromLive: jest.fn(),
+}));
+
+jest.mock('../../segment', () => ({
+  getSegments: jest.fn(),
+  segmentOfflineBuffer: jest.fn(),
+}));
+
+jest.mock('../../textbuffer', () => ({
+  createEmptyOfflineTextBuffer: jest.fn(),
+  createOfflineTextBufferFromText: jest.fn(),
+  getOfflineTextBufferTextSlice: jest.fn(),
+  getOfflineTextBufferTokensSlice: jest.fn(),
+  getOfflineTextBufferTimestampsSlice: jest.fn(),
+  getOfflineTextBufferDurationsSlice: jest.fn(),
+  getPipelineTextBufferInfo: jest.fn(),
+  releasePipelineTextBuffer: jest.fn(),
+}));
+
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: { resolveAppBaseDir: jest.fn() },
+}));
+
+import { runOfflineAudioToTextPipeline } from '../offlineOrchestrator';
+import { joinSegmentTokenInfo } from '../segmentTokens';
+import type { AudioToTextSegmentResult } from '../offlineOrchestrator';
+
+type PartOutput = {
+  text: string;
+  tokens: string[];
+  timestamps: number[];
+  durations: number[];
+};
+
+describe('offline audio-to-text orchestration: tokens and timestamps', () => {
+  const audio = jest.requireMock('../../audiobuffer') as any;
+  const segment = jest.requireMock('../../segment') as any;
+  const text = jest.requireMock('../../textbuffer') as any;
+
+  function speechSegment(
+    index: number,
+    startOffset: number,
+    endOffset: number
+  ) {
+    return {
+      segmentId: `sp_${index}`,
+      domain: 'speech',
+      startOffset,
+      endOffset,
+      reason: 'vad_boundary',
+      source: 'segmentation_engine',
+      createdAtMs: 0,
+      segmentIndex: index,
+      sourceAudioBufferId: 'off_input',
+      sampleRate: 16000,
+      durationMs: ((endOffset - startOffset) / 16000) * 1000,
+    };
+  }
+
+  /** Each consumer call writes the next part output to its own temp buffer. */
+  function setUpParts(parts: PartOutput[]) {
+    let created = 0;
+    text.createEmptyOfflineTextBuffer.mockImplementation(async () => {
+      const id = `txt_part_${created++}`;
+      return { bufferId: id, info: { bufferId: id } };
+    });
+    const partOf = (id: string) => parts[Number(id.replace('txt_part_', ''))]!;
+    text.getPipelineTextBufferInfo.mockImplementation(async (id: string) => {
+      const p = partOf(id);
+      return {
+        bufferId: id,
+        kind: 'offlineTextBuffer',
+        state: 'immutable',
+        utf16Length: p.text.length,
+        tokenCount: p.tokens.length,
+        timestampCount: p.timestamps.length,
+        durationCount: p.durations.length,
+        spatialSpanCount: 0,
+        hasLang: false,
+        hasEmotion: false,
+        hasEvent: false,
+        hasSpatialSpans: false,
+      };
+    });
+    text.getOfflineTextBufferTextSlice.mockImplementation(
+      async (id: string) => partOf(id).text
+    );
+    text.getOfflineTextBufferTokensSlice.mockImplementation(
+      async (id: string) => partOf(id).tokens
+    );
+    text.getOfflineTextBufferTimestampsSlice.mockImplementation(
+      async (id: string) => partOf(id).timestamps
+    );
+    text.getOfflineTextBufferDurationsSlice.mockImplementation(
+      async (id: string) => partOf(id).durations
+    );
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    audio.getPipelineAudioBufferInfo.mockResolvedValue({
+      bufferId: 'off_input',
+      kind: 'offlinePcmBuffer',
+      state: 'immutable',
+      sampleRate: 16000,
+      channelCount: 1,
+      numSamples: 80000,
+      durationMs: 5000,
+    });
+    audio.getOfflineAudioBufferSamplesSlice.mockReturnValue(
+      new Float32Array(4)
+    );
+    audio.createOfflineAudioBufferFromSamples.mockReturnValue({
+      bufferId: 'off_tmp_in',
+      info: { bufferId: 'off_tmp_in' },
+    });
+    audio.releasePipelineAudioBuffer.mockResolvedValue(undefined);
+    text.releasePipelineTextBuffer.mockResolvedValue(undefined);
+    text.createOfflineTextBufferFromText.mockResolvedValue({
+      bufferId: 'txt_final',
+      info: { bufferId: 'txt_final' },
+    });
+    segment.segmentOfflineBuffer.mockResolvedValue({
+      segmentBufferId: 'seg_off_derived',
+      domain: 'speech',
+      parentBufferId: 'off_input',
+    });
+    // Parts start at 1 s and 3 s of the input.
+    segment.getSegments.mockResolvedValue([
+      speechSegment(0, 16000, 32000),
+      speechSegment(1, 48000, 64000),
+    ]);
+  });
+
+  it('maps per-part token timestamps to whole-input time', async () => {
+    setUpParts([
+      {
+        text: 'hello world ',
+        tokens: ['hello', ' world'],
+        timestamps: [0.1, 0.5],
+        durations: [0.3, 0.4],
+      },
+      {
+        text: 'again',
+        tokens: ['again'],
+        timestamps: [0.25],
+        durations: [0.5],
+      },
+    ]);
+    const seen: AudioToTextSegmentResult[] = [];
+
+    const result = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockResolvedValue(undefined),
+      { segmentation: { mode: 'auto' }, onSegment: (s) => seen.push(s) }
+    );
+
+    expect(result.status).toBe('complete');
+    expect(result.segmentMappings[0]).toMatchObject({
+      tokens: ['hello', ' world'],
+      durations: [0.3, 0.4],
+    });
+    expect(result.segmentMappings[0]!.timestamps![0]).toBeCloseTo(1.1);
+    expect(result.segmentMappings[0]!.timestamps![1]).toBeCloseTo(1.5);
+    expect(result.segmentMappings[1]!.timestamps![0]).toBeCloseTo(3.25);
+    expect(seen.map((s) => s.tokens)).toEqual([['hello', ' world'], ['again']]);
+    expect(seen[1]!.timestamps![0]).toBeCloseTo(3.25);
+    expect(seen[1]!.startMs).toBe(3000);
+
+    const joined = joinSegmentTokenInfo(result.segmentMappings);
+    expect(joined.tokens).toEqual(['hello', ' world', 'again']);
+    expect(joined.timestamps).toHaveLength(3);
+    expect(joined.timestamps[2]).toBeCloseTo(3.25);
+    expect(joined.durations).toEqual([0.3, 0.4, 0.5]);
+  });
+
+  it('drops timestamps of a part whose count does not match its tokens', async () => {
+    setUpParts([
+      {
+        text: 'a b',
+        tokens: ['a', ' b'],
+        timestamps: [0.1],
+        durations: [],
+      },
+      { text: '', tokens: [], timestamps: [], durations: [] },
+    ]);
+
+    const result = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockResolvedValue(undefined),
+      { segmentation: { mode: 'auto' } }
+    );
+
+    expect(result.segmentMappings[0]!.tokens).toEqual(['a', ' b']);
+    expect(result.segmentMappings[0]!.timestamps).toBeUndefined();
+    expect(result.segmentMappings[0]!.durations).toBeUndefined();
+    expect(result.segmentMappings[1]!.tokens).toBeUndefined();
+    expect(text.getOfflineTextBufferTimestampsSlice).not.toHaveBeenCalled();
+  });
+});
+
+describe('joinSegmentTokenInfo', () => {
+  it('keeps timestamps only when every part with tokens has them', () => {
+    const joined = joinSegmentTokenInfo([
+      { tokens: ['a'], timestamps: [1], durations: [0.2] },
+      { tokens: ['b'] },
+      {},
+    ]);
+    expect(joined).toEqual({
+      tokens: ['a', 'b'],
+      timestamps: [],
+      durations: [],
+    });
+  });
+
+  it('ignores parts without tokens (skipped or silent parts)', () => {
+    const joined = joinSegmentTokenInfo([
+      {},
+      { tokens: [] },
+      { tokens: ['x', 'y'], timestamps: [2, 2.5], durations: [0.1, 0.1] },
+    ]);
+    expect(joined).toEqual({
+      tokens: ['x', 'y'],
+      timestamps: [2, 2.5],
+      durations: [0.1, 0.1],
+    });
+  });
+
+  it('returns empty arrays when no part has tokens', () => {
+    expect(joinSegmentTokenInfo([])).toEqual({
+      tokens: [],
+      timestamps: [],
+      durations: [],
+    });
+  });
+});

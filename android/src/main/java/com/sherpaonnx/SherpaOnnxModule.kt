@@ -3843,6 +3843,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  /** Optional string list in populate options (e.g. STT tokens); empty when absent. */
+  private fun readPopulateStringArray(options: ReadableMap?, key: String): Array<String> {
+    if (options == null || !options.hasKey(key) || options.isNull(key)) return emptyArray()
+    val arr = options.getArray(key) ?: return emptyArray()
+    return Array(arr.size()) { i -> if (arr.isNull(i)) "" else arr.getString(i) ?: "" }
+  }
+
+  /** Optional number list in populate options (e.g. STT timestamps); empty when absent. */
+  private fun readPopulateFloatArray(options: ReadableMap?, key: String): FloatArray {
+    if (options == null || !options.hasKey(key) || options.isNull(key)) return floatArrayOf()
+    val arr = options.getArray(key) ?: return floatArrayOf()
+    return FloatArray(arr.size()) { i -> if (arr.isNull(i)) 0f else arr.getDouble(i).toFloat() }
+  }
+
   override fun populateOfflineTextBufferIfEmpty(
     bufferId: String,
     text: String,
@@ -3860,9 +3874,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
       entry.populate(
         text = text,
-        tokens = emptyArray(),
-        timestamps = floatArrayOf(),
-        durations = floatArrayOf(),
+        tokens = readPopulateStringArray(options, "tokens"),
+        timestamps = readPopulateFloatArray(options, "timestamps"),
+        durations = readPopulateFloatArray(options, "durations"),
         lang = options?.getString("lang") ?: "",
         emotion = options?.getString("emotion") ?: "",
         event = options?.getString("event") ?: "",
