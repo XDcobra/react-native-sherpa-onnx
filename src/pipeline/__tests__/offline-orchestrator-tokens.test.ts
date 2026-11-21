@@ -23,6 +23,9 @@ jest.mock('../../textbuffer', () => ({
   getOfflineTextBufferTokensSlice: jest.fn(),
   getOfflineTextBufferTimestampsSlice: jest.fn(),
   getOfflineTextBufferDurationsSlice: jest.fn(),
+  getOfflineTextBufferLang: jest.fn(),
+  getOfflineTextBufferEmotion: jest.fn(),
+  getOfflineTextBufferEvent: jest.fn(),
   getPipelineTextBufferInfo: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
 }));
@@ -33,7 +36,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 }));
 
 import { runOfflineAudioToTextPipeline } from '../offlineOrchestrator';
-import { joinSegmentTokenInfo } from '../segmentTokens';
+import { joinSegmentTokenInfo, pickDominantLabels } from '../segmentTokens';
 import type { AudioToTextSegmentResult } from '../offlineOrchestrator';
 
 type PartOutput = {
@@ -41,6 +44,9 @@ type PartOutput = {
   tokens: string[];
   timestamps: number[];
   durations: number[];
+  lang?: string;
+  emotion?: string;
+  event?: string;
 };
 
 describe('offline audio-to-text orchestration: tokens and timestamps', () => {
@@ -87,9 +93,9 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
         timestampCount: p.timestamps.length,
         durationCount: p.durations.length,
         spatialSpanCount: 0,
-        hasLang: false,
-        hasEmotion: false,
-        hasEvent: false,
+        hasLang: !!p.lang,
+        hasEmotion: !!p.emotion,
+        hasEvent: !!p.event,
         hasSpatialSpans: false,
       };
     });
@@ -104,6 +110,15 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
     );
     text.getOfflineTextBufferDurationsSlice.mockImplementation(
       async (id: string) => partOf(id).durations
+    );
+    text.getOfflineTextBufferLang.mockImplementation(
+      async (id: string) => partOf(id).lang ?? ''
+    );
+    text.getOfflineTextBufferEmotion.mockImplementation(
+      async (id: string) => partOf(id).emotion ?? ''
+    );
+    text.getOfflineTextBufferEvent.mockImplementation(
+      async (id: string) => partOf(id).event ?? ''
     );
   }
 
@@ -207,6 +222,103 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
     expect(result.segmentMappings[0]!.durations).toBeUndefined();
     expect(result.segmentMappings[1]!.tokens).toBeUndefined();
     expect(text.getOfflineTextBufferTimestampsSlice).not.toHaveBeenCalled();
+  });
+
+  it('keeps lang, emotion and event of each part', async () => {
+    setUpParts([
+      {
+        text: 'hello ',
+        tokens: [],
+        timestamps: [],
+        durations: [],
+        lang: '<|en|>',
+        emotion: '<|HAPPY|>',
+        event: '<|Speech|>',
+      },
+      {
+        text: 'hallo',
+        tokens: [],
+        timestamps: [],
+        durations: [],
+        lang: '<|de|>',
+      },
+    ]);
+    const seen: AudioToTextSegmentResult[] = [];
+
+    const result = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockResolvedValue(undefined),
+      { segmentation: { mode: 'auto' }, onSegment: (s) => seen.push(s) }
+    );
+
+    expect(result.segmentMappings[0]).toMatchObject({
+      lang: '<|en|>',
+      emotion: '<|HAPPY|>',
+      event: '<|Speech|>',
+      durationMs: 1000,
+    });
+    expect(result.segmentMappings[1]!.lang).toBe('<|de|>');
+    expect(result.segmentMappings[1]).not.toHaveProperty('emotion');
+    expect(result.segmentMappings[1]).not.toHaveProperty('event');
+    expect(seen[0]).toMatchObject({ lang: '<|en|>', emotion: '<|HAPPY|>' });
+    expect(seen[1]).not.toHaveProperty('emotion');
+    expect(text.getOfflineTextBufferEmotion).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves lang, emotion and event out when no part has them', async () => {
+    setUpParts([
+      { text: 'a', tokens: [], timestamps: [], durations: [] },
+      { text: 'b', tokens: [], timestamps: [], durations: [] },
+    ]);
+    const result = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockResolvedValue(undefined),
+      { segmentation: { mode: 'auto' } }
+    );
+    expect(result.segmentMappings[0]).not.toHaveProperty('lang');
+    expect(text.getOfflineTextBufferLang).not.toHaveBeenCalled();
+  });
+});
+
+describe('pickDominantLabels', () => {
+  it('takes the value covering the most audio time', () => {
+    expect(
+      pickDominantLabels([
+        { lang: 'en', durationMs: 1000 },
+        { lang: 'de', durationMs: 3000 },
+        { lang: 'en', durationMs: 1500 },
+      ])
+    ).toEqual({ lang: 'de' });
+  });
+
+  it('sums the time of parts that share a value', () => {
+    expect(
+      pickDominantLabels([
+        { emotion: 'a', durationMs: 2000 },
+        { emotion: 'b', durationMs: 3000 },
+        { emotion: 'a', durationMs: 2000 },
+      ])
+    ).toEqual({ emotion: 'a' });
+  });
+
+  it('picks the earliest part on a tie', () => {
+    expect(
+      pickDominantLabels([
+        { event: 'x', durationMs: 1000 },
+        { event: 'y', durationMs: 1000 },
+      ])
+    ).toEqual({ event: 'x' });
+  });
+
+  it('ignores parts without a value and returns {} when none has one', () => {
+    expect(
+      pickDominantLabels([
+        { durationMs: 9000 },
+        { lang: 'fr', durationMs: 100 },
+      ])
+    ).toEqual({ lang: 'fr' });
+    expect(pickDominantLabels([{ durationMs: 1 }, {}])).toEqual({});
+    expect(pickDominantLabels([])).toEqual({});
   });
 });
 

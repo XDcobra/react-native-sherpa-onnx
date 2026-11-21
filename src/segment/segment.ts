@@ -41,6 +41,10 @@ export interface TextSegment extends SegmentBase {
   tokens?: string[];
   timestamps?: number[];
   lang?: string;
+  /** Emotion reported for this segment (offline STT, models that report one). */
+  emotion?: string;
+  /** Audio event reported for this segment (offline STT, models that report one). */
+  event?: string;
   meta?: Record<string, unknown>;
 }
 
