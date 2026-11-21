@@ -155,6 +155,46 @@ INSTANTIATE_TEST_SUITE_P(
             LanguageHintDomain::kTts, "matcha-icefall-zh-en", {"zh", "en"}},
         NameOnlyLanguageHintCase{LanguageHintDomain::kTts, "vits-zh-hf-bronya", {"zh"}},
         NameOnlyLanguageHintCase{LanguageHintDomain::kTts, "sherpa-onnx-vits-zh-ll", {"zh"}},
+        // ll_CC locale wins over the "sv" (speaker verification) false positive
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kTts, "vits-piper-sv_SE-nst-medium", {"sv"}, true},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kTts, "vits-piper-sv_SE-lisa-medium-int8", {"sv"}},
+        // Written-out language names and corpus names
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kTts, "vits-cantonese-hf-xiaomaiiwn", {"yue"}},
+        NameOnlyLanguageHintCase{LanguageHintDomain::kTts, "vits-vctk", {"en"}},
+        NameOnlyLanguageHintCase{LanguageHintDomain::kTts, "vits-ljs", {"en"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-zipformer-korean-2024-06-24", {"ko"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-zipformer-thai-2024-06-20", {"th"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-zipformer-cantonese-2024-03-13", {"yue"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-streaming-t-one-russian-2025-09-08", {"ru"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt,
+            "sherpa-onnx-paraformer-trilingual-zh-cantonese-en",
+            {"zh", "yue", "en"}},
+        // "giga-am" is the GigaAM family, not Amharic
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt,
+            "sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19",
+            {"ru"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt,
+            "icefall-asr-zipformer-wenetspeech-20230615",
+            {"zh"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-zipformer-gigaspeech-2023-12-12", {"en"}},
+        // STT pack rows from the curated catalog (sttPacks)
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", {"en"}},
+        NameOnlyLanguageHintCase{
+            LanguageHintDomain::kStt,
+            "icefall-asr-multidataset-pruned_transducer_stateless7-2023-05-04",
+            {"en"}},
         // TTS curated pocket / legacy supertonic
         NameOnlyLanguageHintCase{
             LanguageHintDomain::kTts, "sherpa-onnx-pocket-tts-2026-01-26", {"en"}},
@@ -314,6 +354,42 @@ TEST(ModelLanguageCatalogHints, WhisperNameOnlyGetsCatalogHints) {
     EXPECT_TRUE(HasHint(r.derivedLanguages, "de"));
     ASSERT_FALSE(r.detectionSources.empty());
     EXPECT_EQ(r.detectionSources.back(), DetectionSource::kCuratedCatalog);
+}
+
+TEST(ModelLanguageCatalogHints, SttPackRowsDifferBetweenPacksOfOneType) {
+    const auto v3 = DetectSttModel(
+        std::nullopt,
+        std::optional<std::string>("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"),
+        "auto",
+        std::nullopt,
+        false);
+    EXPECT_EQ(v3.derivedLanguages.size(), 25u);
+    EXPECT_TRUE(HasHint(v3.derivedLanguages, "de"));
+    EXPECT_TRUE(HasHint(v3.derivedLanguages, "uk"));
+    EXPECT_TRUE(std::find(v3.detectionSources.begin(), v3.detectionSources.end(),
+                          DetectionSource::kCuratedCatalog) != v3.detectionSources.end());
+
+    const auto nemotron = DetectSttModel(
+        std::nullopt,
+        std::optional<std::string>(
+            "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11"),
+        "auto",
+        std::nullopt,
+        false);
+    EXPECT_TRUE(HasHint(nemotron.derivedLanguages, "en"));
+    EXPECT_TRUE(HasHint(nemotron.derivedLanguages, "zh"));
+}
+
+TEST(ModelLanguageCatalogHints, CorpusNameDoesNotHideCuratedWhisperRows) {
+    // A fine-tune named after its corpus keeps the multilingual Whisper rows.
+    const auto r = DetectSttModel(
+        std::nullopt,
+        std::optional<std::string>("sherpa-onnx-whisper-medium-aishell"),
+        "auto",
+        std::nullopt,
+        false);
+    EXPECT_GT(r.derivedLanguages.size(), 50u);
+    EXPECT_TRUE(HasHint(r.derivedLanguages, "en"));
 }
 
 TEST(ModelLanguageCatalogHints, FunAsrNameOnlyGetsChineseModelOptionId) {

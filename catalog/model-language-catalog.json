@@ -1292,6 +1292,30 @@
       ]
     }
   },
+  "sttPacks": {
+    "entries": [
+      {
+        "modelKeyMatch": ["parakeet-tdt-0.6b-v2"],
+        "hints": ["en"],
+        "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2"
+      },
+      {
+        "modelKeyMatch": ["parakeet-tdt-0.6b-v3"],
+        "hints": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"],
+        "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"
+      },
+      {
+        "modelKeyMatch": ["nemotron-3.5-asr"],
+        "hints": ["en", "es", "fr", "it", "pt", "nl", "de", "tr", "ru", "ar", "hi", "ja", "ko", "vi", "uk", "pl", "sv", "cs", "no", "da", "bg", "fi", "hr", "sk", "zh", "hu", "ro", "et"],
+        "source": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b (transcription-ready and broad-coverage locales; adaptation-ready ones are not tuned for transcription)"
+      },
+      {
+        "modelKeyMatch": ["icefall-asr-multidataset"],
+        "hints": ["en"],
+        "source": "https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-transducer/index.html"
+      }
+    ]
+  },
   "alignment": {
     "wav2vec2": {
       "hints": [

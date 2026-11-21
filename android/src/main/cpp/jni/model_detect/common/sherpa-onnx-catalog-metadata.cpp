@@ -8,7 +8,6 @@
 #include "sherpa-onnx-model-detect-helper.h"
 #include <algorithm>
 #include <cctype>
-#include <regex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -38,35 +37,10 @@ static std::vector<std::string> SplitByChar(const std::string& s, char sep) {
     return out;
 }
 
-static std::vector<std::string> SplitDashesUnderscoresCatalog(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (char c : s) {
-        if (c == '-' || c == '_') {
-            if (!cur.empty()) {
-                out.push_back(cur);
-                cur.clear();
-            }
-        } else {
-            cur += c;
-        }
-    }
-    if (!cur.empty()) out.push_back(cur);
-    return out;
-}
-
-static std::string CollapseLocaleLanguageRegionUnderscore(const std::string& id) {
-    try {
-        std::regex re("([a-z]{2})_([A-Z]{2})");
-        return std::regex_replace(id, re, "$1");
-    } catch (...) {
-        return id;
-    }
-}
-
 static bool IsFalsePositiveTwoLetter(const std::string& tok) {
-    // hf/ll: TTS filename noise. sv: "speaker verification" (not Swedish).
-    // cn: region tag from zh-cn splits (keep zh only).
+    // hf/ll: TTS filename noise. sv: "speaker verification" (not Swedish; a real Swedish
+    // locale like sv_SE is taken before this check). cn: region tag from zh-cn splits
+    // (keep zh only).
     return tok == "hf" || tok == "ll" || tok == "sv" || tok == "cn";
 }
 
@@ -76,26 +50,88 @@ static bool AllLowerAscii2(const std::string& t) {
            std::islower(static_cast<unsigned char>(t[0])) && std::islower(static_cast<unsigned char>(t[1]));
 }
 
+static bool AllUpperAscii2(const std::string& t) {
+    return t.size() == 2 && std::isupper(static_cast<unsigned char>(t[0])) &&
+           std::isupper(static_cast<unsigned char>(t[1]));
+}
+
 static bool IsLlCcPattern(const std::string& t) {
     return t.size() == 4 && std::islower(static_cast<unsigned char>(t[0])) && std::islower(static_cast<unsigned char>(t[1])) &&
            std::isupper(static_cast<unsigned char>(t[2])) && std::isupper(static_cast<unsigned char>(t[3]));
-}
-
-static bool IsLlHyphenCcPattern(const std::string& t) {
-    return t.size() == 5 && t[2] == '-' && std::islower(static_cast<unsigned char>(t[0])) &&
-           std::islower(static_cast<unsigned char>(t[1])) && std::isupper(static_cast<unsigned char>(t[3])) &&
-           std::isupper(static_cast<unsigned char>(t[4]));
 }
 
 static void PushUniqueLang(std::vector<std::string>& out, const std::string& lang) {
     if (std::find(out.begin(), out.end(), lang) == out.end()) out.push_back(lang);
 }
 
+/** Language names written out in pack names ("zipformer-korean", "t-one-russian"). */
+static const char* SpelledLanguageName(const std::string& lowerToken) {
+    static const std::unordered_map<std::string, const char*> m = {
+        {"arabic", "ar"},     {"cantonese", "yue"}, {"chinese", "zh"},   {"english", "en"},
+        {"french", "fr"},     {"german", "de"},     {"italian", "it"},   {"japanese", "ja"},
+        {"korean", "ko"},     {"mandarin", "zh"},   {"persian", "fa"},   {"polish", "pl"},
+        {"portuguese", "pt"}, {"russian", "ru"},    {"spanish", "es"},   {"swedish", "sv"},
+        {"thai", "th"},       {"turkish", "tr"},    {"ukrainian", "uk"}, {"vietnamese", "vi"},
+    };
+    auto it = m.find(lowerToken);
+    return it == m.end() ? nullptr : it->second;
+}
+
+/**
+ * Single-language speech corpora a pack is named after when its name has no language
+ * ("zipformer-gigaspeech", "vits-vctk"). See DeriveCorpusLanguagesFromModelId.
+ */
+static const char* CorpusLanguage(const std::string& lowerToken) {
+    static const std::unordered_map<std::string, const char*> m = {
+        {"aishell", "zh"},     {"gigaspeech", "en"}, {"kespeech", "zh"},
+        {"libriheavy", "en"},  {"librispeech", "en"}, {"libritts", "en"},
+        {"ljs", "en"},         {"ljspeech", "en"},   {"reazonspeech", "ja"},
+        {"vctk", "en"},        {"wenetspeech", "zh"},
+    };
+    auto it = m.find(lowerToken);
+    return it == m.end() ? nullptr : it->second;
+}
+
+struct IdToken {
+    std::string text;
+    char sepBefore = '\0';
+};
+
+static std::vector<IdToken> SplitDashesUnderscoresWithSeparators(const std::string& s) {
+    std::vector<IdToken> out;
+    IdToken cur;
+    char pendingSep = '\0';
+    for (char c : s) {
+        if (c == '-' || c == '_') {
+            if (!cur.text.empty()) {
+                out.push_back(cur);
+                cur = IdToken{};
+            }
+            pendingSep = c;
+        } else {
+            if (cur.text.empty()) cur.sepBefore = pendingSep;
+            cur.text += c;
+        }
+    }
+    if (!cur.text.empty()) out.push_back(cur);
+    return out;
+}
+
 static std::vector<std::string> CollectLanguagesFromTokens(const std::string& id) {
-    std::vector<std::string> tokens = SplitDashesUnderscoresCatalog(id);
+    const std::vector<IdToken> tokens = SplitDashesUnderscoresWithSeparators(id);
     std::vector<std::string> out;
-    for (const std::string& token : tokens) {
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const std::string& token = tokens[i].text;
         if (AllLowerAscii2(token)) {
+            // ll_CC locale (sv_SE, en_US): always a language, even for noisy codes like sv.
+            if (i + 1 < tokens.size() && tokens[i + 1].sepBefore == '_' &&
+                AllUpperAscii2(tokens[i + 1].text)) {
+                PushUniqueLang(out, token);
+                ++i;
+                continue;
+            }
+            // "giga-am": the GigaAM model family, not Amharic.
+            if (token == "am" && i > 0 && ToLower(tokens[i - 1].text) == "giga") continue;
             if (!IsFalsePositiveTwoLetter(token)) PushUniqueLang(out, token);
             continue;
         }
@@ -103,8 +139,8 @@ static std::vector<std::string> CollectLanguagesFromTokens(const std::string& id
             PushUniqueLang(out, ToLower(token.substr(0, 2)));
             continue;
         }
-        if (IsLlHyphenCcPattern(token)) {
-            PushUniqueLang(out, ToLower(token.substr(0, 2)));
+        if (const char* spelled = SpelledLanguageName(ToLower(token))) {
+            PushUniqueLang(out, spelled);
         }
     }
     return out;
@@ -181,8 +217,15 @@ std::vector<std::string> DeriveLanguagesFromModelId(const std::string& id) {
         }
     }
 
-    std::string normalized = CollapseLocaleLanguageRegionUnderscore(id);
-    return CollectLanguagesFromTokens(normalized);
+    return CollectLanguagesFromTokens(id);
+}
+
+std::vector<std::string> DeriveCorpusLanguagesFromModelId(const std::string& id) {
+    std::vector<std::string> out;
+    for (const IdToken& token : SplitDashesUnderscoresWithSeparators(BasenameLastPathComponent(id))) {
+        if (const char* lang = CorpusLanguage(ToLower(token.text))) PushUniqueLang(out, lang);
+    }
+    return out;
 }
 
 void FillDerivedCatalogMetadata(
