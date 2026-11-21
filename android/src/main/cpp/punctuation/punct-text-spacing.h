@@ -136,9 +136,10 @@ inline bool IsClosingMark(uint32_t c) {
 }
 
 /**
- * Ends the text with a sentence mark, for the last piece of an input. Streaming models
- * (CNN-BiLSTM) never put a mark after the last word, so the end of the input would stay
- * open ("... go running"). A trailing pause mark becomes a full stop; text that already
+ * Ends the text with a sentence mark, for a piece known to end a sentence. Streaming
+ * models (CNN-BiLSTM) rarely mark the last word of what they get, so the piece would
+ * stay open ("... go running") or end with a comma. A trailing pause mark becomes a full
+ * stop; text that already
  * ends a sentence (also before a closing quote or bracket) is returned unchanged. Chinese
  * and Japanese get "。", everything else ".". Trailing whitespace is kept after the mark.
  */

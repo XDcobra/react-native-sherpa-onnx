@@ -214,7 +214,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     try {
       while (running.load()) {
         processCommands();
-        if (!punctuateNextSegments()) {
+        if (!punctuateNextSegment()) {
           if (input_->state == TxtLiveEntry::FINISHED) {
             if (postFinishFlushCompleted_) break;
             std::unique_lock<std::mutex> lock(mutex_);
@@ -235,52 +235,38 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     failPendingCommands();
   }
 
-  /** Drain size once the input finished: large enough to take every remaining segment. */
-  static constexpr int kMaxDrainAfterFinish = 1 << 20;
-
-  static bool IsSegmentationEngineSegment(NSDictionary *meta) {
-    return [meta[@"__segmentSource"] isEqual:@"segmentation_engine"];
-  }
-
   /**
-   * Drains and punctuates the next committed segments; false when none was waiting.
-   * The last segment of the input ends with a full stop:
-   * - with a segmentation engine: the tail it flushes at the end (__segmentReason
-   *   "finalize"). It commits that tail after the input is marked finished, so the
-   *   drain rule below does not apply to its segments.
-   * - without one: the last segment drained once the input finished (the state is read
-   *   before the drain, so nothing is committed after it).
+   * Drains and punctuates the next committed segment; false when none was waiting.
+   * The model sees one segment at a time and rarely marks its last word ("... go running",
+   * "... yesterday,"), so a segment the segmentation engine cut at a sentence boundary
+   * (__segmentReason "punctuation") or flushed at the end of the input ("finalize") is
+   * closed with a full stop. Length-limit cuts and segments from other producers (e.g.
+   * streaming STT endpoints) keep the model output as is.
    */
-  bool punctuateNextSegments() {
-    const bool finishedBeforeDrain = input_->state == TxtLiveEntry::FINISHED;
-    const int maxCount = finishedBeforeDrain ? kMaxDrainAfterFinish : 1;
-    auto segments = input_->drainSegments(cursorId_, maxCount);
+  bool punctuateNextSegment() {
+    auto segments = input_->drainSegments(cursorId_, 1);
     if (segments.empty()) return false;
-    const bool drainedAll = finishedBeforeDrain && (int)segments.size() < maxCount;
-    int lastText = -1;
-    for (int i = 0; i < (int)segments.size(); ++i) {
-      if (!segments[i].text.empty()) lastText = i;
-    }
-    for (int i = 0; i < (int)segments.size(); ++i) {
-      const auto &segment = segments[i];
-      if (segment.text.empty()) continue;
+    const auto &segment = segments[0];
+    if (!segment.text.empty()) {
       NSDictionary *srcMeta =
           segment.metaJson.empty() ? nil : txtMetaDictFromJson(segment.metaJson);
-      const bool fromEngine = IsSegmentationEngineSegment(srcMeta);
-      const bool endOfInput =
-          (fromEngine && [srcMeta[@"__segmentReason"] isEqual:@"finalize"]) ||
-          (drainedAll && i == lastText && !fromEngine);
-      punctuateSegment(segment, srcMeta, endOfInput);
+      punctuateSegment(segment, srcMeta, ClosesSentence(srcMeta));
       chunksProcessed_++;
     }
     return true;
   }
 
-  void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool endOfInput) {
+  static bool ClosesSentence(NSDictionary *meta) {
+    if (![meta[@"__segmentSource"] isEqual:@"segmentation_engine"]) return false;
+    id reason = meta[@"__segmentReason"];
+    return [reason isEqual:@"punctuation"] || [reason isEqual:@"finalize"];
+  }
+
+  void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool closeSentence) {
     const std::string normalized =
         punct_normalize_input_text(segment.text, textInputNormalization_);
     unitsRead_ += (int64_t)normalized.size();
-    const auto result = engine_->addPunctuation(normalized, endOfInput);
+    const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       throw std::runtime_error(
           result.error.empty() ? "Online punctuation failed" : result.error);
@@ -310,7 +296,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
       try {
         if (cmd->type == CommandType::Flush) {
-          while (punctuateNextSegments()) {
+          while (punctuateNextSegment()) {
             // Drain everything committed so far.
           }
           if (input_->state == TxtLiveEntry::FINISHED) {
