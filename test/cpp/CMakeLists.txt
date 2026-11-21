@@ -153,6 +153,16 @@ if(TARGET PkgConfig::LIBAV)
   target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}")
   target_compile_definitions(audio_f32le_to_format_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_f32le_to_format_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
+
+  # saveAudioAsFile encoder (shared Android / iOS). Point PKG_CONFIG_PATH at a host
+  # FFmpeg from scripts/build-host-ffmpeg-minimal.sh to test the prebuilt muxer list.
+  add_executable(audio_encode_session_host_test
+    "${AUDIO_CONVERSION_TEST_DIR}/audio_encode_session_host_test.cpp"
+    "${AUDIO_JNI_DIR}/AudioEncodeSession.cpp")
+  target_include_directories(audio_encode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_compile_definitions(audio_encode_session_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audio_encode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
+  add_test(NAME audio_encode_session_host_test COMMAND $<TARGET_FILE:audio_encode_session_host_test>)
 else()
   message(STATUS "libav not found via pkg-config; skipping audio host tests (install libavcodec-dev libavformat-dev libavutil-dev libswresample-dev)")
 endif()

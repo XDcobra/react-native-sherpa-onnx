@@ -11,6 +11,7 @@ extern "C" {
 #include <libavutil/opt.h>
 #include <libavutil/error.h>
 #include <libswresample/swresample.h>
+#include "FfmpegAudioMuxer.h"
 }
 #include <cstdio>
 #endif
@@ -88,11 +89,14 @@ static std::string convertToFormat(const char* inputPath, const char* outputPath
     SwrContext* swr = nullptr;
 
     AVFormatContext* outFmt = nullptr;
-    if (avformat_alloc_output_context2(&outFmt, nullptr, nullptr, outputPath) < 0 || !outFmt) {
-        swr_free(&swr);
-        avcodec_free_context(&decCtx);
-        avformat_close_input(&inFmt);
-        return std::string("Failed to allocate output context");
+    {
+        std::string muxErr = sherpa::AllocAudioOutputContext(&outFmt, fmt, outputPath);
+        if (!muxErr.empty()) {
+            swr_free(&swr);
+            avcodec_free_context(&decCtx);
+            avformat_close_input(&inFmt);
+            return muxErr;
+        }
     }
 
     const AVCodec* encoder = nullptr;
@@ -681,8 +685,10 @@ static std::string convertPcmToFormatImpl(
     int totalFrames = numSamples / channelCount;
 
     AVFormatContext* outFmt = nullptr;
-    if (avformat_alloc_output_context2(&outFmt, nullptr, nullptr, outputPath) < 0 || !outFmt)
-        return std::string("Failed to allocate output context");
+    {
+        std::string muxErr = sherpa::AllocAudioOutputContext(&outFmt, fmt, outputPath);
+        if (!muxErr.empty()) return muxErr;
+    }
 
     const AVCodec* encoder = nullptr;
     if (codec_id == AV_CODEC_ID_MP3) {
@@ -720,10 +726,25 @@ static std::string convertPcmToFormatImpl(
     const void *fmt_configs = nullptr; int fmt_num = 0;
     const void *sr_configs = nullptr; int sr_num = 0;
     const void *chl_configs = nullptr; int chl_num = 0;
-#if defined(AV_CODEC_CONFIG_SAMPLE_FORMAT)
+    // AV_CODEC_CONFIG_* are enum values, not macros: gate on the libavcodec
+    // version that added avcodec_get_supported_config (61.13.100).
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &fmt_configs, &fmt_num);
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_SAMPLE_RATE, 0, &sr_configs, &sr_num);
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_CHANNEL_LAYOUT, 0, &chl_configs, &chl_num);
+#else
+    if (encoder->sample_fmts) {
+        fmt_configs = encoder->sample_fmts;
+        while (encoder->sample_fmts[fmt_num] != AV_SAMPLE_FMT_NONE) ++fmt_num;
+    }
+    if (encoder->supported_samplerates) {
+        sr_configs = encoder->supported_samplerates;
+        while (encoder->supported_samplerates[sr_num] != 0) ++sr_num;
+    }
+    if (encoder->ch_layouts) {
+        chl_configs = encoder->ch_layouts;
+        while (encoder->ch_layouts[chl_num].nb_channels != 0) ++chl_num;
+    }
 #endif
 
     if (!isWav) {
