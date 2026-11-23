@@ -2,6 +2,7 @@
 # Build libyuv static XCFramework for iOS (device arm64 + simulator arm64/x86_64).
 # Requires: Xcode, libyuv submodule at third_party/libyuv.
 # Output: third_party/libyuv_prebuilt/libyuv.xcframework
+#   (set LIBYUV_IOS_OUT_DIR to build and write somewhere else)
 
 set -euo pipefail
 
@@ -18,9 +19,10 @@ fi
 export IOS_MIN_VERSION="${IPHONEOS_DEPLOYMENT_TARGET:-12.0}"
 export SIM_MIN_VERSION="${IPHONESIMULATOR_DEPLOYMENT_TARGET:-$IOS_MIN_VERSION}"
 
-BUILD_DIR="$SCRIPT_DIR/build_ios"
-OUTPUT_DIR="$SCRIPT_DIR/ios"
-XCFRAMEWORK_OUT="$SCRIPT_DIR/libyuv.xcframework"
+OUT_ROOT="${LIBYUV_IOS_OUT_DIR:-$SCRIPT_DIR}"
+BUILD_DIR="$OUT_ROOT/build_ios"
+OUTPUT_DIR="$OUT_ROOT/ios"
+XCFRAMEWORK_OUT="$OUT_ROOT/libyuv.xcframework"
 
 rm -rf "$BUILD_DIR" "$OUTPUT_DIR" "$XCFRAMEWORK_OUT"
 mkdir -p "$BUILD_DIR" "$OUTPUT_DIR"
@@ -76,6 +78,15 @@ build_slice() {
     cp -R "$LIBYUV_SRC/include/." "$prefix/include/"
   fi
   cd "$SCRIPT_DIR"
+
+  # arm64 slices (device and simulator) must carry the NEON kernels. Without
+  # them convert_argb.o & co. leave every *_NEON symbol undefined at link time.
+  if [ "$arch" = "arm64" ]; then
+    if ! nm "$prefix/lib/libyuv.a" 2>/dev/null | grep -q ' T _NV12ToARGBRow_NEON$'; then
+      echo "Error: $platform/$arch libyuv.a has no NEON kernels (NV12ToARGBRow_NEON missing)"
+      exit 1
+    fi
+  fi
 }
 
 build_slice iphoneos arm64 iOS
