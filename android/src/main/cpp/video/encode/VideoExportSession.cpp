@@ -47,14 +47,20 @@ void EvenDim(int* v) {
 }
 
 void OutputSize(const VideoTrackInfo& track, int maxSide, int* w, int* h) {
-  int dw = track.displayWidth > 0 ? track.displayWidth : track.codedWidth;
-  int dh = track.displayHeight > 0 ? track.displayHeight : track.codedHeight;
-  int rot = track.transform.rotationDegrees % 360;
-  if (rot < 0) {
-    rot += 360;
-  }
-  if (rot == 90 || rot == 270) {
-    std::swap(dw, dh);
+  // displayWidth/Height are already the upright (post-rotation) size. Only the
+  // coded-size fallback still needs the rotation applied.
+  int dw = track.displayWidth;
+  int dh = track.displayHeight;
+  if (dw <= 0 || dh <= 0) {
+    dw = track.codedWidth;
+    dh = track.codedHeight;
+    int rot = track.transform.rotationDegrees % 360;
+    if (rot < 0) {
+      rot += 360;
+    }
+    if (rot == 90 || rot == 270) {
+      std::swap(dw, dh);
+    }
   }
   if (maxSide > 0) {
     const int longest = std::max(dw, dh);

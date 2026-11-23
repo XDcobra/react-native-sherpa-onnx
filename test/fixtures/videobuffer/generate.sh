@@ -33,10 +33,22 @@ FFMPEG=(ffmpeg -y -hide_banner -loglevel error)
   -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p -movflags +faststart \
   "$OUT/h264_gop15_b.mp4"
 
-# Same with display rotation 90
-"${FFMPEG[@]}" -display_rotation 90 -f yuv4mpegpipe -i "$OUT/identity.y4m" \
-  -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p \
+# Same with display rotation 90. The display matrix is written by a stream
+# copy remux: encoding with -display_rotation makes ffmpeg auto-rotate the
+# pixels and leaves no matrix in the file.
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
+  -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p "$OUT/rot90_plain.mp4"
+"${FFMPEG[@]}" -display_rotation 90 -i "$OUT/rot90_plain.mp4" -c copy \
   "$OUT/h264_rot90.mp4"
+
+# Non-square (32x16 coded) with display rotation 90: upright size is 16x32
+ffmpeg -y -hide_banner -loglevel error -f lavfi \
+  -i "testsrc=size=32x16:rate=30:duration=0.5" -pix_fmt yuv420p "$OUT/wide.y4m"
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/wide.y4m" \
+  -c:v libx264 -g 15 -pix_fmt yuv420p "$OUT/wide_plain.mp4"
+"${FFMPEG[@]}" -display_rotation 90 -i "$OUT/wide_plain.mp4" -c copy \
+  "$OUT/h264_rot90_wide.mp4"
+rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
 
 # VFR (variable fps via vsync)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
@@ -128,6 +140,7 @@ probe() {
 
 probe "$OUT/h264_gop15_b.mp4" h264_gop15_b
 probe "$OUT/h264_rot90.mp4" h264_rot90
+probe "$OUT/h264_rot90_wide.mp4" h264_rot90_wide
 probe "$OUT/hevc_hvc1.mov" hevc_hvc1
 probe "$OUT/h264.mkv" h264_mkv
 probe "$OUT/vp9.webm" vp9
