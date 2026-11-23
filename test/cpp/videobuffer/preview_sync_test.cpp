@@ -179,3 +179,71 @@ TEST(PreviewPlayerSurface, DetachDropsRendererAndFeeder) {
   player.reset();
   VideoRegistry::Instance().Release(entry->id());
 }
+
+namespace {
+
+// Shows its first frame on the first Drain and counts every Drain after that.
+class FirstFrameVideo : public IVideoRenderer {
+ public:
+  explicit FirstFrameVideo(std::shared_ptr<std::atomic<int>> drainsAfterFirst)
+      : drains_(std::move(drainsAfterFirst)) {}
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t gen) override {
+    gen_ = gen;
+    return Status::Ok();
+  }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t gen) override {
+    gen_ = gen;
+    shown_ = false;
+  }
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t, int64_t, int64_t) override {
+    if (shown_) {
+      ++*drains_;
+    } else if (gen_ != 0 && onFirstFrameShown) {
+      shown_ = true;
+      onFirstFrameShown(gen_, 0);
+    }
+  }
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+
+ private:
+  std::shared_ptr<std::atomic<int>> drains_;
+  uint64_t gen_ = 0;
+  bool shown_ = false;
+};
+
+}  // namespace
+
+// A paused picture is not advanced: the frame after it is one frame early on a
+// stopped clock, and the renderer would still show it.
+TEST(PreviewPlayerSurface, PausedPictureIsNotDrainedUntilPlay) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  auto player = std::make_shared<PreviewPlayer>("vprev_pause_test", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+
+  auto drains = std::make_shared<std::atomic<int>>(0);
+  player->TakeVideoRenderer(std::make_unique<FirstFrameVideo>(drains));
+  PreviewInput attached;
+  attached.kind = PreviewInputKind::SurfaceAttached;
+  player->Post(attached, 0);
+  for (int i = 0; i < 20; ++i) player->PumpOnce();
+  ASSERT_EQ(player->state().state, PreviewState::Paused);
+  EXPECT_EQ(drains->load(), 0) << "a frame was drained behind the shown one";
+
+  player->Post({PreviewInputKind::Play}, 0);
+  for (int i = 0; i < 5; ++i) player->PumpOnce();
+  EXPECT_GT(drains->load(), 0);
+
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}
