@@ -16,16 +16,34 @@ namespace preview {
 class VideoFeeder {
  public:
   VideoFeeder(std::shared_ptr<VideoEntry> entry, IVideoRenderer* renderer)
-      : reader_(std::move(entry)), renderer_(renderer) {}
+      : entry_(entry), reader_(std::move(entry)), renderer_(renderer) {}
 
   void Start(int64_t tUs, SeekMode mode, uint64_t gen) {
     gen_ = gen;
     eos_ = false;
     pending_.reset();
-    (void)reader_.SeekToKeyframe(tUs);
     targetUs_ = tUs;
-    preroll_ = mode == SeekMode::Accurate;
+    preroll_ = false;
+    const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
+    if (mode == SeekMode::Accurate && tl != nullptr && tl->frameCount() > 0) {
+      // The frame an exact seek shows is the one nearest to the target (the
+      // same midpoint rule as an exported frame), not the first one that
+      // starts after it. Decoding starts at the keyframe at or before it.
+      int64_t idx = tl->FirstSampleAtOrAfterMid(tUs);
+      if (idx >= tl->frameCount()) idx = tl->frameCount() - 1;
+      SampleEntry s;
+      if (tl->Get(idx, &s).ok) {
+        targetUs_ = s.ptsUs;
+        preroll_ = true;
+        (void)reader_.SeekToKeyframeAtOrBefore(idx);
+        return;
+      }
+    }
+    (void)reader_.SeekToKeyframe(tUs);
   }
+
+  /** Presentation time of the first frame an exact seek shows. */
+  int64_t targetUs() const { return targetUs_; }
 
   /**
    * Offers packets until the renderer stops taking them (its decoder has no
@@ -64,6 +82,8 @@ class VideoFeeder {
       pending_ = std::move(pkt.value);
     }
     const EncodedPacket& pkt = *pending_;
+    // By presentation time, not by position in the stream: a B-frame fed after
+    // the first frame at the target is still before it.
     const bool display = !preroll_ || pkt.ptsUs >= targetUs_;
     auto st = renderer_->Submit(pkt, display, gen_);
     if (!st.ok) {
@@ -77,11 +97,11 @@ class VideoFeeder {
       pending_.reset();
       return false;
     }
-    if (display) preroll_ = false;
     pending_.reset();
     return true;
   }
 
+  std::shared_ptr<VideoEntry> entry_;
   VideoPacketReader reader_;
   IVideoRenderer* renderer_ = nullptr;
   uint64_t gen_ = 0;
