@@ -3,6 +3,7 @@
 #ifdef __ANDROID__
 
 #include "encode/EncoderBackend.h"
+#include "encode/EosDrainWait.h"
 
 #include <string>
 #include <vector>
@@ -26,8 +27,9 @@ class AMediaCodecEncoder : public EncoderBackend {
 
  private:
   void TakeConfigFromOutputFormat();
-  Status DrainOutputs(std::vector<EncodedPacket>* out, int64_t timeoutUs,
-                      bool untilEos);
+  EncoderPoll PollOutput(std::vector<EncodedPacket>* out, int64_t timeoutUs);
+  Status DrainOutputs(std::vector<EncodedPacket>* out);
+  Status DrainUntilEndOfStream(std::vector<EncodedPacket>* out);
 
   /** Free input buffer index; -1 on a stall, -2 when draining failed. */
   ssize_t AcquireInputSlot(std::vector<EncodedPacket>* out, Status* drainStatus);
