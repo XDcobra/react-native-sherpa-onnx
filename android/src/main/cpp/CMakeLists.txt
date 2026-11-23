@@ -393,6 +393,7 @@ set(SOURCES
     video/preview/DisplayDecoderChoice.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
     video/platform/android/FfmpegSurfaceRenderer.cpp
+    video/platform/android/EglWindowGl.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp
@@ -767,7 +768,7 @@ endif()
 if(USE_LEXBOR AND USE_LEXBOR_PREBUILT AND LEXBOR_LIB_DIR)
     target_link_libraries(sherpaonnx PRIVATE lexbor)
 endif()
-target_link_libraries(sherpaonnx PRIVATE log android jnigraphics yuv mediandk z)
+target_link_libraries(sherpaonnx PRIVATE log android jnigraphics yuv mediandk z EGL GLESv2)
 
 # Compiler flags for our library
 target_compile_options(sherpaonnx PRIVATE

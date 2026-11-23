@@ -4,6 +4,7 @@
 
 #include "decode/DecoderBackend.h"
 #include "preview/Renderers.h"
+#include "preview/SurfaceHandOver.h"
 
 #include <android/native_window.h>
 
@@ -22,8 +23,9 @@ namespace preview {
 /**
  * Preview renderer for streams MediaCodec cannot show (10-bit HEVC, clips
  * below the hardware minimum size): the bundled FFmpeg decoder produces NV12
- * frames, they are converted to RGBA on the CPU and posted to the same
- * surface the MediaCodec renderer draws into. Slower than the zero-copy
+ * frames, they are converted to RGBA on the CPU and drawn onto the same
+ * surface the MediaCodec renderer draws into, through EGL (a CPU lock/post
+ * would leave the surface unusable for MediaCodec). Slower than the zero-copy
  * MediaCodec path, so the preview only uses it when MediaCodec cannot.
  */
 class FfmpegSurfaceRenderer : public IVideoRenderer {
@@ -65,8 +67,7 @@ class FfmpegSurfaceRenderer : public IVideoRenderer {
   std::unordered_map<int64_t, bool> displayByPts_;
   std::vector<uint8_t> rgba_;
   std::vector<uint8_t> rotated_;
-  int geometryW_ = 0;
-  int geometryH_ = 0;
+  WindowPresenter presenter_;
 };
 
 }  // namespace preview
