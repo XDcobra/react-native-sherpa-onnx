@@ -106,14 +106,15 @@ RawFrame ViewToRaw(const VideoFrameView& view) {
 
 /**
  * The frames of an export. The first one is decoded ahead of the encoder (see
- * `Run`), so it can be handed out later; every frame comes with the range of
- * the decoder that delivered it, which changes once if the decoder falls back
- * midstream (hardware to FFmpeg).
+ * `Run`), so it can be handed out later. Every frame comes with the range of
+ * the decoder that produced it (`VideoFrameView::encoding`, kept by the frame
+ * cache), which changes once if the decoder falls back midstream (hardware to
+ * FFmpeg) and holds even for a frame that was decoded before the fallback and
+ * is delivered after it.
  */
 class FrameFeed {
  public:
-  FrameFeed(VideoFrameIterator* it, ColorRange fallbackRange)
-      : it_(it), fallback_(fallbackRange), firstRange_(fallbackRange) {}
+  explicit FrameFeed(VideoFrameIterator* it) : it_(it) {}
 
   Status Prefetch() {
     if (it_->done()) {
@@ -125,10 +126,10 @@ class FrameFeed {
     }
     held_ = std::move(r.value);
     held_valid_ = true;
-    firstRange_ = it_->OutputRange(fallback_);
+    firstRange_ = held_.view().encoding.range;
     return Status::Ok();
   }
-  /** Range the first frame was delivered in (the source's if none yet). */
+  /** Range the first frame was delivered in (limited if there is none). */
   ColorRange firstRange() const { return firstRange_; }
   bool done() const { return !held_valid_ && it_->done(); }
   Result<VideoFrameLease> Next(ColorRange* range) {
@@ -140,14 +141,15 @@ class FrameFeed {
       return r;
     }
     auto r = it_->Next();
-    *range = it_->OutputRange(fallback_);
+    if (r.ok()) {
+      *range = r.value.view().encoding.range;
+    }
     return r;
   }
 
  private:
   VideoFrameIterator* it_;
-  ColorRange fallback_;
-  ColorRange firstRange_;
+  ColorRange firstRange_ = ColorRange::Limited;
   VideoFrameLease held_;
   bool held_valid_ = false;
 };
@@ -618,7 +620,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // and that is only known from the decoder that really delivers them (a
   // MediaCodec decoder reports its output `color-range` with its first
   // output). The frame is kept and is the first one the encoder sees.
-  FrameFeed feed(&it, srcTrack.range);
+  FrameFeed feed(&it);
   {
     auto first = feed.Prefetch();
     if (!first.ok) {

@@ -50,8 +50,10 @@ class DecodedFrameCache : public std::enable_shared_from_this<DecodedFrameCache>
 
   Result<VideoFrameLease> Lookup(const CacheKey& key);
   bool Contains(const CacheKey& key) const;
+  /** `encoding`: matrix and range of `src` as the decoder delivered it. */
   Status InsertNv12(const CacheKey& key, const Nv12View& src, int64_t ptsUs,
-                    const VideoTrackInfo& track);
+                    const YuvEncoding& encoding);
+  /** Stores `view.encoding` with the frame (see VideoFrameView::encoding). */
   Status InsertView(const CacheKey& key, const VideoFrameView& view,
                     int64_t ptsUs);
 
@@ -76,6 +78,7 @@ class DecodedFrameCache : public std::enable_shared_from_this<DecodedFrameCache>
     int slot = -1;
     int64_t ptsUs = 0;
     int64_t bytes = 0;
+    YuvEncoding encoding;
     int pins = 0;
     /** Erase when the last lease is released (see Discard). */
     bool discard = false;

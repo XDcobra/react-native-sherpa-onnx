@@ -26,13 +26,10 @@ class VideoFrameIterator {
   int64_t index() const { return index_; }
   int seekCount() const { return seekCount_; }
   /**
-   * Range and HDR-transfer behaviour of the decoder that delivered the last
-   * frame (a midstream fallback replaces it). Before the first frame: the
-   * decoder that will.
+   * Whether the decoder that delivered the last frame keeps an HDR transfer
+   * curve through its 8-bit output (a midstream fallback replaces it). Before
+   * the first frame: the decoder that will deliver it.
    */
-  ColorRange OutputRange(ColorRange fallback) const {
-    return session_ ? session_->OutputRange() : fallback;
-  }
   bool KeepsHdrTransfer() const {
     return session_ ? session_->KeepsHdrTransfer() : true;
   }
