@@ -43,13 +43,6 @@ internal object VideoBufferNative {
     fps1080: Double,
   )
 
-  external fun nativeSetHwCodecs(
-    h264Decoder: String?,
-    hevcDecoder: String?,
-    h264Encoder: String?,
-    hevcEncoder: String?,
-  )
-
   external fun nativeOnTrimMemory(level: Int)
 
   external fun nativeCreateOfflineFromFile(path: String): HashMap<String, Any>?

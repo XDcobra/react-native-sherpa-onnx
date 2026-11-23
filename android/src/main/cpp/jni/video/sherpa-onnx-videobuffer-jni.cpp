@@ -306,23 +306,6 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_video_VideoBufferNative_nativeSetHwCodecs(
-    JNIEnv* env, jclass, jstring h264Dec, jstring hevcDec, jstring h264Enc,
-    jstring hevcEnc) {
-  using sherpa_onnx::video::AMediaCodecDecoder;
-  using sherpa_onnx::video::AMediaCodecEncoder;
-  using sherpa_onnx::video::VideoCodec;
-  AMediaCodecDecoder::SetGlobalHwDecoderName(VideoCodec::H264,
-                                             JstringToStd(env, h264Dec));
-  AMediaCodecDecoder::SetGlobalHwDecoderName(VideoCodec::Hevc,
-                                             JstringToStd(env, hevcDec));
-  AMediaCodecEncoder::SetGlobalHwEncoderName(VideoCodec::H264,
-                                             JstringToStd(env, h264Enc));
-  AMediaCodecEncoder::SetGlobalHwEncoderName(VideoCodec::Hevc,
-                                             JstringToStd(env, hevcEnc));
-}
-
-JNIEXPORT void JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv*, jclass,
                                                               jint level) {
   auto lv = level >= 80 ? MemoryPressureLevel::Critical

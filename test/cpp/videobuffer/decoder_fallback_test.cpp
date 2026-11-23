@@ -374,3 +374,35 @@ TEST_F(DecoderFallbackTest, PreviewPlanTinyClipPicksFfmpegBeforeGoogle) {
 }
 
 #endif  // HAVE_FFMPEG
+
+// Secure codecs need protected surfaces and DRM: registering the codec list of
+// a phone must leave them out, so no decode / encode / display plan lists one.
+TEST(SecureCodecRegistration, SecureCodecsNeverReachTheCatalogOrAPlan) {
+  codec::CodecCatalog::Instance().Clear();
+  const char* const names[] = {"c2.mtk.avc.decoder", "c2.mtk.avc.decoder.secure",
+                               "OMX.MTK.VIDEO.DECODER.AVC.secure"};
+  for (const char* n : names) {
+    RegisterNamedVideoCodec(n, "h264", false, true, 0, 0, 4096, 4096, 2, 2, 0,
+                            16, 16, 4, 0);
+  }
+  RegisterNamedVideoCodec("c2.mtk.avc.encoder.SECURE", "h264", true, true, 0, 0,
+                          4096, 4096, 2, 2, 0, 16, 16, 4, 0);
+  for (const auto& p : codec::CodecCatalog::Instance().All()) {
+    EXPECT_EQ(p.name.find("secure"), std::string::npos) << p.name;
+    EXPECT_EQ(p.name.find("SECURE"), std::string::npos) << p.name;
+  }
+  EXPECT_EQ(codec::CodecCatalog::Instance().All().size(), 1u);
+  codec::Request req;
+  req.media = codec::Media::Video;
+  req.dir = codec::Direction::Decode;
+  req.stream.codec = "h264";
+  req.stream.width = 1280;
+  req.stream.height = 720;
+  req.policy = codec::Policy::PreferHardware;
+  const auto plan = codec::MakePlan(req, codec::CodecCatalog::Instance());
+  ASSERT_FALSE(plan.steps.empty());
+  for (const auto& st : plan.steps) {
+    EXPECT_EQ(st.provider->name.find("secure"), std::string::npos);
+  }
+  codec::CodecCatalog::Instance().Clear();
+}

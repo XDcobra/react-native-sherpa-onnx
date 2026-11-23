@@ -13,9 +13,6 @@ namespace sherpa_onnx {
 namespace video {
 
 namespace {
-std::string gEncH264;
-std::string gEncHevc;
-std::string gEncVp9;
 
 int FpsFromTrack(const VideoTrackInfo& track) {
   if (track.nominalFps.num > 0 && track.nominalFps.den > 0) {
@@ -51,37 +48,13 @@ bool PackNv12Into(const Nv12View& nv12, uint8_t* dst, size_t cap) {
 
 }  // namespace
 
-void AMediaCodecEncoder::SetGlobalHwEncoderName(VideoCodec codec,
-                                                std::string name) {
-  if (codec == VideoCodec::Hevc) {
-    gEncHevc = std::move(name);
-  } else if (codec == VideoCodec::Vp9) {
-    gEncVp9 = std::move(name);
-  } else {
-    gEncH264 = std::move(name);
-  }
-}
-
-std::string AMediaCodecEncoder::GlobalHwEncoderName(VideoCodec codec) {
-  if (codec == VideoCodec::Hevc) {
-    return gEncHevc;
-  }
-  if (codec == VideoCodec::Vp9) {
-    return gEncVp9;
-  }
-  return gEncH264;
-}
-
 AMediaCodecEncoder::AMediaCodecEncoder() = default;
 AMediaCodecEncoder::~AMediaCodecEncoder() { Close(); }
 
 Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   Close();
   if (allowedName_.empty()) {
-    allowedName_ = GlobalHwEncoderName(track.codec);
-  }
-  if (allowedName_.empty()) {
-    return Status::Fail(kErrEncoderUnavailable, "no HW encoder name");
+    return Status::Fail(kErrEncoderUnavailable, "no encoder name");
   }
   if (track.codedWidth <= 0 || track.codedHeight <= 0) {
     return Status::Fail(kErrInvalidArgument, "encoder size");
