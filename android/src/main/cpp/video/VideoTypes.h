@@ -260,6 +260,13 @@ struct VideoFrameView {
   VideoPixelFormat format = VideoPixelFormat::Nv12;
   int64_t ptsUs = 0;
   int64_t frameIndex = -1;
+  /**
+   * How the Y / UV values of an NV12 frame read: the matrix and the range of
+   * the buffer as the decoder that produced it handed it out. Set for every
+   * frame a decoded-frame cache holds, so a frame is converted with its own
+   * encoding even when a later frame came from another decoder.
+   */
+  YuvEncoding encoding;
 };
 
 struct FrameRequest {

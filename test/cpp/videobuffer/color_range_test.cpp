@@ -2,6 +2,9 @@
 #include "VideoFrameAccess.h"
 #include "VideoImageBridge.h"
 #include "VideoRegistry.h"
+#include "codec/CodecArbiter.h"
+#include "codec/CodecCatalog.h"
+#include "codec/CodecRuntime.h"
 #include "core/ColorConvert.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecodeSession.h"
@@ -16,6 +19,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -230,4 +234,119 @@ TEST_F(ColorRangeTest, ConvertUsesTheGivenMatrixAfterScaling) {
   // Bt709 limited golden for YUV(81,90,240): 255, 24, 0 (601 would be 254, 0, 0).
   EXPECT_NEAR(outFull.plane[0][1], 24, 2);
   EXPECT_NEAR(outScaled.plane[0][1], 24, 2);
+}
+
+// ---------------------------------------------------------------------------
+// A frame is read with the encoding of the decoder that produced it.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/** Video-range hardware fake that stops decoding after `limit` packets, like
+ *  a MediaCodec that gives up midstream. */
+class DiesAfterLimitedFake : public VideoRangeFake {
+ public:
+  explicit DiesAfterLimitedFake(int limit) : limit_(limit) {}
+  Status Submit(const EncodedPacket& p) override {
+    if (++submits_ > limit_) {
+      return Status::Fail(kErrDecodeFailed, "decoder gave up");
+    }
+    return FakeDecoderBackend::Submit(p);
+  }
+
+ private:
+  int limit_;
+  int submits_ = 0;
+};
+
+/** Grey level an RGB conversion gives a flat Y with neutral chroma. */
+int ExpectedGrey(int y, ColorRange range) {
+  if (range == ColorRange::Full) {
+    return y;
+  }
+  const int g = static_cast<int>((y - 16) * 255.0 / 219.0 + 0.5);
+  return g < 0 ? 0 : (g > 255 ? 255 : g);
+}
+
+}  // namespace
+
+// The frame cache is shared by the decoders of one buffer. The hardware
+// decoder (video range) caches frames 0..5, gives up, the entry falls back to
+// a pass-through decoder (the stream's full range) and decodes frame 6 on.
+// Asking for RGB afterwards must read each cached frame with the range of the
+// decoder that produced it: converting the early ones with the current
+// decoder's range would stretch their blacks and whites.
+TEST_F(ColorRangeTest, CachedFramesKeepTheRangeOfTheDecoderThatProducedThem) {
+  using sherpa_onnx::codec::CodecCatalog;
+  CodecCatalog::Instance().Clear();
+  RegisterFakeDecoderProvidersForTest();
+  RegisterNamedVideoCodec("mc.sw", "h264", false, false, 0, 0, 4096, 4096, 2, 2,
+                          0, 16, 16, 4, 0);
+  SetNamedDecoderOpener([](const std::string& name)
+                            -> std::unique_ptr<DecoderBackend> {
+    if (name == "mc.sw") {
+      return std::unique_ptr<DecoderBackend>(new FakeDecoderBackend());
+    }
+    return nullptr;
+  });
+  RegisterDecoderFactory([]() {
+    return std::unique_ptr<DecoderBackend>(new DiesAfterLimitedFake(6));
+  });
+  sherpa_onnx::codec::CodecRuntime::Instance().Init(2LL * 1024 * 1024 * 1024);
+  sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 12, 3, false);
+  VideoTrackInfo t = test::DefaultTrack();
+  t.range = ColorRange::Full;  // what the stream says, and the software fake
+  src->SetTrack(t);
+  auto e = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_NE(e, nullptr);
+
+  auto timeOf = [&](int64_t pres) {
+    SampleEntry s;
+    EXPECT_TRUE(e->timeline()->Get(pres, &s).ok);
+    return s.ptsUs;
+  };
+
+  // 1. Frames 0..5 as stored NV12 (hardware, video range), kept in the cache.
+  for (int i = 0; i < 6; ++i) {
+    FrameRequest req;
+    req.ptsUs = timeOf(i);
+    req.applyTransform = false;
+    auto lease = VideoFrameAccess::Acquire(e->id(), req);
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().encoding.range, ColorRange::Limited) << i;
+  }
+  // 2. Frame 8: the hardware decoder gives up, software takes over.
+  {
+    FrameRequest req;
+    req.ptsUs = timeOf(8);
+    req.applyTransform = false;
+    auto lease = VideoFrameAccess::Acquire(e->id(), req);
+    ASSERT_TRUE(lease.ok()) << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().encoding.range, ColorRange::Full);
+  }
+  EXPECT_EQ(e->lastDecoderDecision().tier, sherpa_onnx::codec::Tier::Software)
+      << "the entry fell back";
+
+  // 3. RGB of every frame decoded so far, from the cache or fresh.
+  for (int i = 0; i <= 8; ++i) {
+    FrameRequest req;
+    req.ptsUs = timeOf(i);
+    req.format = VideoPixelFormat::Rgb24;
+    req.packed = true;
+    auto lease = VideoFrameAccess::Acquire(e->id(), req);
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorMessage;
+    const ColorRange producer = i < 6 ? ColorRange::Limited : ColorRange::Full;
+    const int expect = ExpectedGrey(FakeDecoderBackend::IdentityLuma(i), producer);
+    const VideoFrameView& v = lease.value.view();
+    const uint8_t* px = v.plane[0] + (v.height / 2) * v.stride[0] + (v.width / 2) * 3;
+    EXPECT_NEAR(px[0], expect, 3) << "frame " << i << " R";
+    EXPECT_NEAR(px[1], expect, 3) << "frame " << i << " G";
+    EXPECT_NEAR(px[2], expect, 3) << "frame " << i << " B";
+  }
+  VideoRegistry::Instance().Release(e->id());
+  SetNamedDecoderOpener({});
+  CodecCatalog::Instance().Clear();
 }

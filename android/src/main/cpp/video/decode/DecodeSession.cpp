@@ -117,7 +117,12 @@ Status DecodeSession::InsertDecoded(const DecodedRawFrame& raw,
     return Status::Ok();
   }
   CacheKey k = StoredNv12Key(pres);
-  auto st = cache_->InsertNv12(k, raw.view, raw.ptsUs, track_);
+  // The frame is stored with the encoding of the decoder that produced it: a
+  // later decoder (midstream fallback) may deliver another range.
+  YuvEncoding encoding;
+  encoding.matrix = track_.matrix;
+  encoding.range = OutputRange();
+  auto st = cache_->InsertNv12(k, raw.view, raw.ptsUs, encoding);
   if (!st.ok) {
     // A dropped look-ahead frame is decoded again when it is requested.
     return isTarget ? st : Status::Ok();
@@ -519,9 +524,9 @@ Status DecodeSession::MaybeConvert(VideoFrameLease* source,
   VideoTransform xf = req.applyTransform ? track_.transform : VideoTransform{};
   AlignedBuffer storage;
   VideoFrameView view;
-  YuvEncoding encoding;
-  encoding.matrix = track_.matrix;
-  encoding.range = OutputRange();
+  // The frame's own encoding, not the current decoder's: the frame may be a
+  // cached one from a decoder that has since been replaced.
+  const YuvEncoding encoding = nv12.view().encoding;
   auto st = ColorConvert::Convert(src, encoding, req.format, xf, req.maxSide,
                                   req.packed, &storage, &view);
   if (!st.ok) {
@@ -529,6 +534,7 @@ Status DecodeSession::MaybeConvert(VideoFrameLease* source,
   }
   view.ptsUs = nv12.view().ptsUs;
   view.frameIndex = nv12.view().frameIndex;
+  view.encoding = encoding;  // a scaled / rotated copy reads like its source
   CacheKey k;
   k.presentationIndex = nv12.view().frameIndex;
   k.maxSideBucket = AnalysisSizeBucket(req.maxSide);
