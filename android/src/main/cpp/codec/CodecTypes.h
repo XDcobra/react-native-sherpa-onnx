@@ -62,6 +62,10 @@ inline constexpr const char* kErrPreviewDecoderBusy =
     "VIDEO_PREVIEW_DECODER_BUSY";
 
 inline constexpr double kDefaultMeasuredFps1080Low = 45.0;
+
+/** Provider::rank of a platform software codec that ranks behind the bundled
+ *  software decoder (the Google MediaCodec decoders on Android). */
+inline constexpr int kRankLastResort = 100;
 inline constexpr double kSwRealtimeMargin = 1.2;
 inline constexpr int kRefWidth1080 = 1920;
 inline constexpr int kRefHeight1080 = 1080;

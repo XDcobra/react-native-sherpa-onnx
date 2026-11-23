@@ -16,6 +16,7 @@
 #include "codec/CodecTypes.h"
 #include "decode/DecoderPool.h"
 #include "preview/AudioFeeder.h"
+#include "preview/DisplayDecoderChoice.h"
 #include "preview/PlaybackClock.h"
 #include "preview/PlaybackController.h"
 #include "preview/Renderers.h"
@@ -112,6 +113,12 @@ class PreviewPlayer {
   void EmitProgress(bool force);
   void StartFeeds(const PreviewEffect& e);
   int64_t NowNs() const;
+#ifdef __ANDROID__
+  std::unique_ptr<IVideoRenderer> MakeSurfaceRenderer(
+      const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
+      Status* st);
+  void HandleRendererFailure();
+#endif
 
   std::string id_;
   std::shared_ptr<VideoEntry> entry_;
@@ -139,8 +146,16 @@ class PreviewPlayer {
   int64_t lastEmittedPosMs_ = -1;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
+  ANativeWindow* window_ = nullptr;
   sherpa_onnx::codec::Lease displayLease_;
   sherpa_onnx::codec::Decision displayDecision_;
+  sherpa_onnx::codec::Plan displayPlan_;
+  // One switch per preview when the chosen decoder cannot show the stream.
+  DisplayFallback displayFallback_;
+  // The decoder the preview switched to; a re-attached surface starts there.
+  std::string fallbackProvider_;
+  std::atomic<bool> rendererFailPending_{false};
+  Status rendererFail_ = Status::Ok();
 #endif
 };
 

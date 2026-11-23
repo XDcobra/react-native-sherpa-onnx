@@ -1,11 +1,16 @@
 package com.sherpaonnx.segment.pipeline
 
+import com.sherpaonnx.NativeLibrarySupport
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class LiveSegmentEntryCommitListenerTest {
+
+  @Before
+  fun requireNative() = NativeLibrarySupport.assumeNativeLibrary()
 
   private fun newEntry(): LiveSegmentEntry = LiveSegmentEntry(
     bufferId = "seg_live_test",
@@ -36,7 +41,7 @@ class LiveSegmentEntryCommitListenerTest {
       sampleRate = 16000,
       durationMs = 100,
       confidence = null,
-      payloadJson = "{"source":"manual"}",
+      payloadJson = """{"source":"manual"}""",
     )
 
     assertEquals(1, callbacks.get())
@@ -61,7 +66,7 @@ class LiveSegmentEntryCommitListenerTest {
       sampleRate = 16000,
       durationMs = 100,
       confidence = null,
-      payloadJson = "{"source":"manual"}",
+      payloadJson = """{"source":"manual"}""",
     )
     entry.removeCommitListener(token)
     entry.appendSegment(
@@ -72,7 +77,7 @@ class LiveSegmentEntryCommitListenerTest {
       sampleRate = 16000,
       durationMs = 100,
       confidence = null,
-      payloadJson = "{"source":"manual"}",
+      payloadJson = """{"source":"manual"}""",
     )
 
     assertEquals(1, callbacks.get())
@@ -95,7 +100,7 @@ class LiveSegmentEntryCommitListenerTest {
       sampleRate = 16000,
       durationMs = 100,
       confidence = null,
-      payloadJson = "{"source":"manual"}",
+      payloadJson = """{"source":"manual"}""",
     )
     entry.finalize_()
 
@@ -108,7 +113,7 @@ class LiveSegmentEntryCommitListenerTest {
         sampleRate = 16000,
         durationMs = 100,
         confidence = null,
-        payloadJson = "{"source":"manual"}",
+        payloadJson = """{"source":"manual"}""",
       )
     }.isFailure
 

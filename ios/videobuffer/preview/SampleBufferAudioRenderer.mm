@@ -64,22 +64,32 @@ Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
   return Status::Ok();
 }
 
-void SampleBufferAudioRenderer::AttachVideoLayer(void* layer) {
-  auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+// Adds the layer's renderer to `synchronizer` (replacing the one attached
+// before); `attached` holds the retained renderer.
+static bool AttachLayerToSynchronizer(void* synchronizer, void* layer,
+                                      void** attached) {
+  auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer;
   auto* display = (__bridge AVSampleBufferDisplayLayer*)layer;
-  if (sync == nil || display == nil) return;
+  if (sync == nil || display == nil) return false;
   if (@available(iOS 17.0, macOS 14.0, *)) {
     AVSampleBufferVideoRenderer* next = display.sampleBufferRenderer;
-    auto* prev = (__bridge AVSampleBufferVideoRenderer*)attachedVideoRenderer_;
-    if (prev == next) return;
+    auto* prev = (__bridge AVSampleBufferVideoRenderer*)*attached;
+    if (prev == next) return true;
     if (prev != nil) {
       [sync removeRenderer:prev atTime:sync.currentTime completionHandler:nil];
-      CFRelease(attachedVideoRenderer_);
-      attachedVideoRenderer_ = nullptr;
+      CFRelease(*attached);
+      *attached = nullptr;
     }
     [sync addRenderer:next];
-    attachedVideoRenderer_ = (__bridge_retained void*)next;
+    *attached = (__bridge_retained void*)next;
+    return true;
   }
+  return false;
+}
+
+void SampleBufferAudioRenderer::AttachVideoLayer(void* layer) {
+  (void)AttachLayerToSynchronizer(synchronizer_, layer,
+                                  &attachedVideoRenderer_);
 }
 
 void SampleBufferAudioRenderer::Start() {
@@ -167,12 +177,37 @@ void SampleBufferAudioRenderer::Close() {
 // SampleBufferAudioRenderer::Close() released the renderer's reference (e.g. a
 // preview view detaching while playback runs) — a borrowed pointer crashed in
 // objc_retain from NowMediaUs().
-SynchronizerClock::SynchronizerClock(void* synchronizer)
-    : synchronizer_(synchronizer) {
+SynchronizerClock::SynchronizerClock(void* synchronizer, bool audioMastered)
+    : synchronizer_(synchronizer), audioMastered_(audioMastered) {
   if (synchronizer_) CFRetain(synchronizer_);
 }
 
+std::unique_ptr<SynchronizerClock> SynchronizerClock::CreateStandalone() {
+  AVSampleBufferRenderSynchronizer* sync =
+      [[AVSampleBufferRenderSynchronizer alloc] init];
+  if (sync == nil) return nullptr;
+  return std::make_unique<SynchronizerClock>((__bridge void*)sync, false);
+}
+
+bool SynchronizerClock::AttachVideoLayer(void* layer) {
+  return AttachLayerToSynchronizer(synchronizer_, layer,
+                                   &attachedVideoRenderer_);
+}
+
 SynchronizerClock::~SynchronizerClock() {
+  if (attachedVideoRenderer_ && synchronizer_) {
+    auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+    if (@available(iOS 17.0, macOS 14.0, *)) {
+      [sync removeRenderer:(__bridge AVSampleBufferVideoRenderer*)
+                               attachedVideoRenderer_
+                    atTime:sync.currentTime
+         completionHandler:nil];
+    }
+  }
+  if (attachedVideoRenderer_) {
+    CFRelease(attachedVideoRenderer_);
+    attachedVideoRenderer_ = nullptr;
+  }
   if (synchronizer_) {
     CFRelease(synchronizer_);
     synchronizer_ = nullptr;

@@ -22,6 +22,9 @@ struct SlabSlot {
   int64_t bytes = 0;
   int pins = 0;
   bool mmap = false;
+  /** File region backing an mmap slot; reused once the slot is freed. */
+  int64_t fileOffset = -1;
+  int64_t regionBytes = 0;
   std::string path;
   void* mapAddr = nullptr;
   size_t mapLen = 0;
@@ -46,6 +49,8 @@ class FrameSlab {
   void Unpin(int slotIndex);
   SlabSlot* Get(int slotIndex);
   const SlabSlot* Get(int slotIndex) const;
+  /** Frees one slot unless it is pinned. Its index and file region are reused. */
+  void Free(int slotIndex);
   void FreeUnpinned();
   void Reset();
   int64_t residentBytes() const;
@@ -53,11 +58,21 @@ class FrameSlab {
   std::string mmapPath() const { return mmapPath_; }
 
  private:
+  struct FileRegion {
+    int64_t offset = 0;
+    int64_t bytes = 0;
+  };
+
   Status MapFileSlot(int64_t offset, int64_t bytes, SlabSlot* slot);
   void Unmap(SlabSlot* slot);
+  void FreeLocked(size_t slotIndex);
+  /** Best-fit free file region of at least `bytes`, or false. */
+  bool TakeFreeRegion(int64_t bytes, FileRegion* out);
 
   mutable std::mutex mu_;
   std::vector<std::unique_ptr<SlabSlot>> slots_;
+  std::vector<int> freeSlots_;
+  std::vector<FileRegion> freeRegions_;
   std::string cacheDir_;
   std::string mmapKey_;
   std::string mmapPath_;

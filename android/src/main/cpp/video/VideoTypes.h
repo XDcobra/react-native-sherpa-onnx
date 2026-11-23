@@ -154,6 +154,8 @@ struct VideoTrackInfo {
   VideoTransform transform;
   ColorMatrix matrix = ColorMatrix::Bt601;
   ColorRange range = ColorRange::Limited;
+  /** Bits per luma sample of the coded stream (8 or 10). */
+  int bitDepth = 8;
   Rational nominalFps;
   bool variableFrameRate = false;
   std::vector<uint8_t> codecConfig;
@@ -228,6 +230,12 @@ struct FrameRequest {
   int maxSide = 0;
   bool applyTransform = true;
   bool packed = false;
+  /**
+   * False: the caller reads this frame once (forward-only pass such as an
+   * export). The frame leaves the decoded cache when its lease is released
+   * and a converted copy is not cached.
+   */
+  bool retainInCache = true;
 };
 
 struct IterateRequest {
@@ -242,6 +250,8 @@ struct IterateRequest {
   int maxSide = 0;
   bool applyTransform = true;
   bool packed = false;
+  /** See FrameRequest::retainInCache; applied to every frame of the pass. */
+  bool retainInCache = true;
   LagPolicy lagPolicy = LagPolicy::DropToLatestKeyframe;
 };
 

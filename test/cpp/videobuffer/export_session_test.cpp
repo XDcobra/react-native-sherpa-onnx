@@ -1,28 +1,45 @@
+#include "OfflineVideoEntry.h"
+#include "VideoFrameAccess.h"
+#include "VideoPacketReader.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
+#include "decode/FfmpegVideoDecoder.h"
+#include "demux/BitstreamUtil.h"
 #include "demux/FfmpegDemuxer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
-#include "encode/FfmpegVideoEncoder.h"
 #include "encode/VideoExportSession.h"
+#ifdef HAVE_FFMPEG
+#include "encode/FfmpegVideoEncoder.h"
+#endif
 #include "live/LiveVideoEntry.h"
 #include "synth.h"
 
+#include <algorithm>
 #include <atomic>
+#include <climits>
+#include <cstdint>
+#include <fstream>
+#include <functional>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 }
 #endif
@@ -262,22 +279,44 @@ TEST_F(ExportSessionTest, Vp9RequiresWebmOrMkv) {
   VideoRegistry::Instance().Release(e->id());
 }
 
-TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
-  // Skip only when this FFmpeg has no libvpx VP9 encoder at all. It is found
-  // by codec id and wrapper here, so a wrong encoder name in the SDK fails the
-  // test instead of hiding behind the skip.
-  const AVCodec* vpx = nullptr;
-  void* iter = nullptr;
-  while (const AVCodec* c = av_codec_iterate(&iter)) {
-    if (av_codec_is_encoder(c) && c->id == AV_CODEC_ID_VP9 && c->wrapper_name &&
-        std::strcmp(c->wrapper_name, "libvpx") == 0) {
-      vpx = c;
+#ifdef HAVE_FFMPEG
+// Independent of FindSoftwareVp9Encoder: any non-hardware VP9 encoder in the
+// linked FFmpeg (it is libvpx; detected by codec id, not by name).
+static bool HostFfmpegHasSoftwareVp9Encoder() {
+  void* it = nullptr;
+  while (const AVCodec* c = av_codec_iterate(&it)) {
+    if (c->id == AV_CODEC_ID_VP9 && av_codec_is_encoder(c) &&
+        (c->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID)) == 0) {
+      return true;
     }
   }
-  if (vpx == nullptr) {
-    GTEST_SKIP() << "host libav has no libvpx VP9 encoder";
+  return false;
+}
+
+TEST(FfmpegVp9EncoderLookup, FoundByCodecIdWhenFfmpegHasLibvpx) {
+  const AVCodec* c = FindSoftwareVp9Encoder();
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    EXPECT_EQ(c, nullptr);
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
   }
-  EXPECT_STREQ(vpx->name, kFfmpegVp9EncoderName);
+  ASSERT_NE(c, nullptr) << "FFmpeg has a VP9 encoder but the lookup missed it";
+  EXPECT_EQ(c->id, AV_CODEC_ID_VP9);
+  EXPECT_TRUE(av_codec_is_encoder(c));
+  // The hyphenated name is what FFmpeg registers; the configure component
+  // name `libvpx_vp9` is not a lookup key.
+  EXPECT_EQ(avcodec_find_encoder_by_name("libvpx_vp9"), nullptr);
+  EXPECT_EQ(avcodec_find_encoder_by_name("libvpx-vp9"), c);
+}
+#endif
+
+TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
+#ifdef HAVE_FFMPEG
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+#else
+  GTEST_SKIP() << "built without FFmpeg (HAVE_FFMPEG)";
+#endif
   RegisterBundledVideoSwEncoders();
   auto e = MakeClip();
   ASSERT_NE(e, nullptr);
@@ -307,6 +346,1150 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
 
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
+}
+
+
+namespace {
+
+/**
+ * Stands in for a hardware HEVC encoder: codec config is VPS/SPS/PPS in
+ * Annex-B and every packet is an Annex-B access unit. It replays the packets
+ * of a real HEVC clip so the exported file can be decoded again.
+ */
+class AnnexBHevcReplayEncoder : public EncoderBackend {
+ public:
+  /** `lateConfig`: hold the config back until end of stream, like a hardware
+   *  encoder that has not filled its pipeline. */
+  explicit AnnexBHevcReplayEncoder(bool lateConfig = false,
+                                   bool inBandParams = false)
+      : late_(lateConfig), inBand_(inBandParams) {}
+  Status Configure(const VideoTrackInfo&, int) override {
+    auto r = OfflineVideoEntry::OpenFile(
+        "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
+    if (!r.ok()) return r.status;
+    entry_ = r.value;
+    reader_ = std::make_unique<VideoPacketReader>(entry_);
+    auto st = reader_->SeekToKeyframe(0);
+    if (!st.ok) return st;
+    BitstreamUtil::AnnexBCsd csd;
+    st = BitstreamUtil::MakeAnnexBCsd(VideoCodec::Hevc,
+                                      entry_->packets()->track().codecConfig,
+                                      &csd);
+    if (!st.ok) return st;
+    config_ = csd.csd0;
+    return Status::Ok();
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    auto pkt = reader_->Next(0);
+    if (!pkt.ok()) return pkt.status;
+    EncodedPacket p = pkt.value;
+    p.ptsUs = frame.ptsUs;
+    p.dtsUs = frame.ptsUs;
+    std::vector<uint8_t> annexb;
+    auto st = BitstreamUtil::AvccToAnnexB(p.payload.data(), p.payload.size(),
+                                          &annexb);
+    if (!st.ok) return st;
+    if (inBand_ && (p.flags & kSampleKey)) {
+      // Some MediaCodec encoders repeat VPS/SPS/PPS in front of key frames.
+      annexb.insert(annexb.begin(), config_.begin(), config_.end());
+    }
+    p.payload = std::move(annexb);
+    // A late-config encoder also holds its packets until end of stream.
+    (late_ ? held_ : *out).push_back(std::move(p));
+    return Status::Ok();
+  }
+  Status Flush(std::vector<EncodedPacket>* out) override {
+    released_ = true;
+    for (auto& p : held_) out->push_back(std::move(p));
+    held_.clear();
+    return Status::Ok();
+  }
+  void Close() override {}
+  std::vector<uint8_t> CodecConfig() const override {
+    return late_ && !released_ ? std::vector<uint8_t>() : config_;
+  }
+
+ private:
+  bool late_ = false;
+  bool inBand_ = false;
+  bool released_ = false;
+  std::vector<EncodedPacket> held_;
+  std::shared_ptr<OfflineVideoEntry> entry_;
+  std::unique_ptr<VideoPacketReader> reader_;
+  std::vector<uint8_t> config_;
+};
+
+}  // namespace
+
+// MediaCodec encoders hand over Annex-B parameter sets and access units. The
+// muxer must be given a self-consistent HEVC stream, or it rewrites the
+// samples to nothing: the file opens, reports every frame, and decodes none.
+class HevcAnnexBExportTest : public ExportSessionTest,
+                             public ::testing::WithParamInterface<const char*> {
+};
+
+TEST_P(HevcAnnexBExportTest, EncoderOutputDecodesAfterExport) {
+  const std::string format = GetParam();
+  RegisterBundledVideoSwDecoders();
+  {
+    FfmpegVideoDecoder probe;
+    VideoTrackInfo t;
+    t.codec = VideoCodec::Hevc;
+    auto cs = probe.Configure(t);
+    if (!cs.ok && cs.errorCode == kErrSwDecoderDisabled) {
+      GTEST_SKIP() << "host libav has no HEVC decoder";
+    }
+  }
+  if (!std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good()) {
+    GTEST_SKIP() << "missing hevc_basic.mp4";
+  }
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new AnnexBHevcReplayEncoder());
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_annexb." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  FfmpegVideoDecoder dec;
+  ASSERT_TRUE(dec.Configure(r.value->packets()->track()).ok);
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  int frames = 0;
+  int packets = 0;
+  size_t bytes = 0;
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    ++packets;
+    bytes += pkt.value.payload.size();
+    ASSERT_TRUE(dec.Submit(pkt.value).ok);
+    DecodedRawFrame fr;
+    while (dec.Receive(&fr)) ++frames;
+  }
+  (void)dec.SignalEnd();
+  DecodedRawFrame fr;
+  while (dec.Receive(&fr)) ++frames;
+  EXPECT_EQ(packets, kFrames);
+  EXPECT_GT(bytes, static_cast<size_t>(kFrames) * 8) << "samples were emptied";
+  EXPECT_EQ(frames, kFrames);
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(Containers, HevcAnnexBExportTest,
+                         ::testing::Values("mp4", "mov", "mkv"),
+                         [](const ::testing::TestParamInfo<const char*>& info) {
+                           return std::string(info.param);
+                         });
+
+namespace {
+
+/**
+ * Stands in for the VideoToolbox HEVC encoder: codec config is the hvcC record
+ * and every packet is a 4-byte length-prefixed access unit. Each sample leads
+ * with an SEI NAL of `seiLen` payload bytes, so a sample has several NAL units
+ * and, for a payload of 256..511 bytes, its first four bytes read
+ * `00 00 01 xx` (a NAL length that also looks like an Annex-B start code).
+ * With `inBandParams` the sample also carries VPS/SPS/PPS, as some encoders
+ * put in front of every key frame.
+ */
+class LengthPrefixedHevcReplayEncoder : public EncoderBackend {
+ public:
+  LengthPrefixedHevcReplayEncoder(int seiPayload, bool inBandParams)
+      : sei_(seiPayload), inBand_(inBandParams) {}
+  Status Configure(const VideoTrackInfo&, int) override {
+    auto r = OfflineVideoEntry::OpenFile(
+        "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
+    if (!r.ok()) return r.status;
+    entry_ = r.value;
+    reader_ = std::make_unique<VideoPacketReader>(entry_);
+    auto st = reader_->SeekToKeyframe(0);
+    if (!st.ok) return st;
+    config_ = entry_->packets()->track().codecConfig;
+    if (BitstreamUtil::NalLengthSize(VideoCodec::Hevc, config_) != 4) {
+      return Status::Fail(kErrInvalidArgument, "fixture is not 4-byte framed");
+    }
+    return Status::Ok();
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    auto pkt = reader_->Next(0);
+    if (!pkt.ok()) return pkt.status;
+    EncodedPacket p = pkt.value;
+    p.ptsUs = frame.ptsUs;
+    p.dtsUs = frame.ptsUs;
+    std::vector<uint8_t> sample;
+    auto addNal = [&](const std::vector<uint8_t>& nal) {
+      const uint32_t n = static_cast<uint32_t>(nal.size());
+      sample.insert(sample.end(), {static_cast<uint8_t>(n >> 24),
+                                   static_cast<uint8_t>(n >> 16),
+                                   static_cast<uint8_t>(n >> 8),
+                                   static_cast<uint8_t>(n)});
+      sample.insert(sample.end(), nal.begin(), nal.end());
+    };
+    if (inBand_ && (p.flags & kSampleKey)) {
+      std::vector<std::vector<uint8_t>> vps, sps, pps;
+      auto st = BitstreamUtil::ExtractHevcParameterSets(config_, &vps, &sps, &pps);
+      if (!st.ok) return st;
+      for (const auto* set : {&vps, &sps, &pps}) {
+        for (const auto& nal : *set) addNal(nal);
+      }
+    }
+    // Prefix SEI, user_data_unregistered: type 5, size in 0xFF-run form.
+    std::vector<uint8_t> sei = {0x4E, 0x01, 0x05};
+    int left = sei_;
+    while (left >= 255) {
+      sei.push_back(0xFF);
+      left -= 255;
+    }
+    sei.push_back(static_cast<uint8_t>(left));
+    sei.insert(sei.end(), static_cast<size_t>(sei_), 0x55);
+    sei.push_back(0x80);
+    addNal(sei);
+    sample.insert(sample.end(), p.payload.begin(), p.payload.end());
+    p.payload = std::move(sample);
+    out->push_back(std::move(p));
+    return Status::Ok();
+  }
+  Status Flush(std::vector<EncodedPacket>*) override { return Status::Ok(); }
+  void Close() override {}
+  std::vector<uint8_t> CodecConfig() const override { return config_; }
+
+ private:
+  int sei_;
+  bool inBand_;
+  std::shared_ptr<OfflineVideoEntry> entry_;
+  std::unique_ptr<VideoPacketReader> reader_;
+  std::vector<uint8_t> config_;
+};
+
+struct HevcExportResult {
+  int packets = 0;
+  int frames = 0;
+  int inBandParamNals = 0;
+  uint32_t codecTag = 0;
+};
+
+/** Re-opens an exported HEVC file and decodes every sample. */
+void DecodeExportedHevc(const std::string& path, HevcExportResult* res) {
+  AVFormatContext* fmt = nullptr;
+  const int prevLog = av_log_get_level();
+  av_log_set_level(AV_LOG_QUIET);
+  ASSERT_GE(avformat_open_input(&fmt, path.c_str(), nullptr, nullptr), 0);
+  av_log_set_level(prevLog);
+  for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+    if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+      res->codecTag = fmt->streams[i]->codecpar->codec_tag;
+    }
+  }
+  avformat_close_input(&fmt);
+
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  FfmpegVideoDecoder dec;
+  ASSERT_TRUE(dec.Configure(r.value->packets()->track()).ok);
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    ++res->packets;
+    const auto& pl = pkt.value.payload;
+    for (size_t i = 0; i + 4 <= pl.size();) {
+      const uint32_t n = (uint32_t(pl[i]) << 24) | (uint32_t(pl[i + 1]) << 16) |
+                         (uint32_t(pl[i + 2]) << 8) | pl[i + 3];
+      i += 4;
+      if (i + n > pl.size() || n == 0) break;
+      const int type = (pl[i] >> 1) & 0x3f;
+      if (type >= 32 && type <= 34) ++res->inBandParamNals;
+      i += n;
+    }
+    ASSERT_TRUE(dec.Submit(pkt.value).ok);
+    DecodedRawFrame fr;
+    while (dec.Receive(&fr)) ++res->frames;
+  }
+  (void)dec.SignalEnd();
+  DecodedRawFrame fr;
+  while (dec.Receive(&fr)) ++res->frames;
+}
+
+bool HostHasHevcDecoder() {
+  RegisterBundledVideoSwDecoders();
+  FfmpegVideoDecoder probe;
+  VideoTrackInfo t;
+  t.codec = VideoCodec::Hevc;
+  auto cs = probe.Configure(t);
+  return !(!cs.ok && cs.errorCode == kErrSwDecoderDisabled) &&
+         std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good();
+}
+
+}  // namespace
+
+// VideoToolbox emits length-prefixed samples. A NAL of 256..511 bytes starts
+// `00 00 01 xx`, which the framing check used to take for an Annex-B start
+// code, so the sample was "converted" and every NAL came out corrupt.
+class HevcLengthPrefixedExportTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<const char*, int>> {};
+
+TEST_P(HevcLengthPrefixedExportTest, EveryFrameDecodesAfterExport) {
+  const std::string format = std::get<0>(GetParam());
+  const int sei = std::get<1>(GetParam());
+  if (!HostHasHevcDecoder()) GTEST_SKIP() << "no HEVC decoder or fixture";
+  RegisterEncoderFactory([sei]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LengthPrefixedHevcReplayEncoder(sei, false));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_lp." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  HevcExportResult res;
+  DecodeExportedHevc(path, &res);
+  EXPECT_EQ(res.packets, kFrames);
+  EXPECT_EQ(res.frames, kFrames);
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Containers, HevcLengthPrefixedExportTest,
+    ::testing::Combine(::testing::Values("mp4", "mov", "mkv"),
+                       // 20: first NAL length < 256; 300: reads 00 00 01 xx;
+                       // 5 and 2000: other prefix shapes.
+                       ::testing::Values(20, 300, 2000)),
+    [](const ::testing::TestParamInfo<std::tuple<const char*, int>>& info) {
+      return std::string(std::get<0>(info.param)) + "_sei" +
+             std::to_string(std::get<1>(info.param));
+    });
+
+// Apple players need `hvc1`: the parameter sets live in the hvcC box and the
+// samples carry none. The default FFmpeg picks for HEVC is `hev1`.
+class HevcSampleEntryTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<const char*, bool, bool>> {
+};
+
+TEST_P(HevcSampleEntryTest, Mp4AndMovAreTaggedHvc1WithoutInBandParameterSets) {
+  const std::string format = std::get<0>(GetParam());
+  const bool annexB = std::get<1>(GetParam());
+  const bool inBand = std::get<2>(GetParam());
+  if (!HostHasHevcDecoder()) GTEST_SKIP() << "no HEVC decoder or fixture";
+  RegisterEncoderFactory([annexB, inBand]() {
+    if (annexB) {
+      return std::unique_ptr<EncoderBackend>(
+          new AnnexBHevcReplayEncoder(false, inBand));
+    }
+    return std::unique_ptr<EncoderBackend>(
+        new LengthPrefixedHevcReplayEncoder(20, inBand));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_tag." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  HevcExportResult res;
+  DecodeExportedHevc(path, &res);
+  EXPECT_EQ(res.frames, kFrames);
+  if (format == "mkv") {
+    EXPECT_NE(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+  } else {
+    EXPECT_EQ(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+    EXPECT_EQ(res.inBandParamNals, 0) << "hvc1 samples must not carry VPS/SPS/PPS";
+  }
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Containers, HevcSampleEntryTest,
+    ::testing::Combine(::testing::Values("mp4", "mov", "mkv"),
+                       ::testing::Bool(), ::testing::Bool()),
+    [](const ::testing::TestParamInfo<std::tuple<const char*, bool, bool>>& info) {
+      return std::string(std::get<0>(info.param)) +
+             (std::get<1>(info.param) ? "_annexb" : "_lenprefix") +
+             (std::get<2>(info.param) ? "_inband" : "_clean");
+    });
+
+namespace {
+
+/** FakeEncoder that records the configured size and every frame it is fed. */
+struct EncoderLog {
+  int cfgW = 0;
+  int cfgH = 0;
+  std::vector<std::pair<int, int>> frameSizes;
+  std::vector<uint8_t> firstLuma;  // tightly packed
+};
+
+class RecordingEncoder : public FakeEncoder {
+ public:
+  explicit RecordingEncoder(EncoderLog* log) : log_(log) {}
+  Status Configure(const VideoTrackInfo& track, int bitrate) override {
+    log_->cfgW = track.codedWidth;
+    log_->cfgH = track.codedHeight;
+    return FakeEncoder::Configure(track, bitrate);
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    log_->frameSizes.emplace_back(frame.nv12.width, frame.nv12.height);
+    if (log_->firstLuma.empty()) {
+      for (int y = 0; y < frame.nv12.height; ++y) {
+        const uint8_t* row = frame.nv12.y.data + y * frame.nv12.y.stride;
+        log_->firstLuma.insert(log_->firstLuma.end(), row,
+                               row + frame.nv12.width);
+      }
+    }
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  EncoderLog* log_;
+};
+
+}  // namespace
+
+/**
+ * Real FFmpeg H.264 decode of a clip with a display rotation and a non-square
+ * coded size, exported through a recording encoder.
+ */
+class RotatedExportTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ResetDecoderFactoryForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterEncoderFactory([this]() {
+      return std::unique_ptr<EncoderBackend>(new RecordingEncoder(&log_));
+    });
+    RegisterFakeEncoderProvidersForTest();
+    DecoderPool::Instance().CloseAll();
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Cpu, 1);
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Display, 1);
+    VideoRegistry::Instance().SetCacheDir("/tmp");
+    sherpa_onnx::codec::CodecRuntime::Instance().Init(2LL * 1024 * 1024 * 1024);
+  }
+  void TearDown() override {
+    DecoderPool::Instance().CloseAll();
+    ResetDecoderFactoryForTest();
+    ResetEncoderFactoryForTest();
+    MemoryBudget::Instance().ResetUsedForTest();
+    MemoryBudget::Instance().Configure(VideoRamClass::Mid);
+    sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+  }
+
+  void ExportAndVerify(int maxSide, int expectW, int expectH) {
+    const std::string src = "test/fixtures/videobuffer/h264_rot90_wide.mp4";
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    auto entry = opened.value;
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_rot_" + std::to_string(maxSide) +
+                             ".mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = maxSide;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st =
+        VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(entry->id());
+      GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Encoder is configured at the upright size and every frame matches it.
+    EXPECT_EQ(log_.cfgW, expectW);
+    EXPECT_EQ(log_.cfgH, expectH);
+    ASSERT_FALSE(log_.frameSizes.empty());
+    for (const auto& sz : log_.frameSizes) {
+      EXPECT_EQ(sz.first, expectW);
+      EXPECT_EQ(sz.second, expectH);
+    }
+    ProbeContainer(path, "mov", AV_CODEC_ID_H264, expectW, expectH);
+
+    // First exported frame equals the upright source frame (no re-encode loss).
+    IterateRequest ireq;
+    ireq.sampling = SamplingMode::All;
+    ireq.format = VideoPixelFormat::Nv12;
+    ireq.maxSide = maxSide;
+    ireq.applyTransform = true;
+    ireq.packed = true;
+    auto it = VideoFrameAccess::Iterate(entry->id(), ireq);
+    ASSERT_TRUE(it.ok()) << it.status.errorMessage;
+    {
+      auto frame = it.value.Next();
+      ASSERT_TRUE(frame.ok()) << frame.status.errorMessage;
+      const VideoFrameView& v = frame.value.view();
+      ASSERT_EQ(v.width, expectW);
+      ASSERT_EQ(v.height, expectH);
+      ASSERT_EQ(log_.firstLuma.size(), static_cast<size_t>(expectW) * expectH);
+      double sum = 0;
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          sum += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
+                          static_cast<int>(log_.firstLuma[y * v.width + x]));
+        }
+      }
+      EXPECT_LT(sum / (v.width * v.height), 1.0);
+    }
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(entry->id());
+  }
+
+  EncoderLog log_;
+};
+
+TEST_F(RotatedExportTest, ExportsAtUprightSize) { ExportAndVerify(0, 16, 32); }
+
+TEST_F(RotatedExportTest, MaxSideCapsUprightSize) { ExportAndVerify(16, 8, 16); }
+
+namespace {
+
+/** Per exported frame: mean luma and the memory in use while it is encoded. */
+struct FrameAudit {
+  std::vector<double> meanLuma;
+  int64_t peakBudgetBytes = 0;
+  int peakCached = 0;
+  std::function<int()> cachedCount;
+};
+
+class AuditEncoder : public FakeEncoder {
+ public:
+  explicit AuditEncoder(FrameAudit* audit) : audit_(audit) {}
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    const auto& nv = frame.nv12;
+    double sum = 0;
+    int n = 0;
+    for (int y = nv.height / 8; y < nv.height; y += nv.height / 4) {
+      for (int x = nv.width / 8; x < nv.width; x += nv.width / 4) {
+        sum += nv.y.data[static_cast<size_t>(y) * nv.y.stride + x];
+        ++n;
+      }
+    }
+    audit_->meanLuma.push_back(n > 0 ? sum / n : -1);
+    audit_->peakBudgetBytes = std::max(audit_->peakBudgetBytes,
+                                       MemoryBudget::Instance().usedBytes());
+    if (audit_->cachedCount) {
+      audit_->peakCached = std::max(audit_->peakCached, audit_->cachedCount());
+    }
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  FrameAudit* audit_;
+};
+
+/** Video packet count and covered duration (first pts to last pts + 1 frame). */
+void CountVideoPackets(const std::string& path, int* packets,
+                       int64_t* durationUs, int64_t* startUs = nullptr) {
+  *packets = 0;
+  if (startUs) {
+    *startUs = 0;
+  }
+  *durationUs = 0;
+  AVFormatContext* fmt = nullptr;
+  ASSERT_GE(avformat_open_input(&fmt, path.c_str(), nullptr, nullptr), 0);
+  std::unique_ptr<AVFormatContext, void (*)(AVFormatContext*)> hold(
+      fmt, [](AVFormatContext* c) { avformat_close_input(&c); });
+  ASSERT_GE(avformat_find_stream_info(fmt, nullptr), 0);
+  const int vi =
+      av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  ASSERT_GE(vi, 0);
+  const AVRational tb = fmt->streams[vi]->time_base;
+  int64_t minPts = INT64_MAX;
+  int64_t maxEnd = INT64_MIN;
+  AVPacket* pkt = av_packet_alloc();
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == vi) {
+      ++*packets;
+      if (pkt->pts != AV_NOPTS_VALUE) {
+        minPts = std::min<int64_t>(minPts, pkt->pts);
+        maxEnd = std::max<int64_t>(maxEnd, pkt->pts + pkt->duration);
+      }
+    }
+    av_packet_unref(pkt);
+  }
+  av_packet_free(&pkt);
+  if (maxEnd > minPts) {
+    *durationUs = av_rescale_q(maxEnd - minPts, tb, AVRational{1, 1000000});
+  }
+  if (startUs && minPts != INT64_MAX) {
+    *startUs = av_rescale_q(minPts, tb, AVRational{1, 1000000});
+  }
+}
+
+constexpr int kLongClipFrames = 150;
+constexpr int kLongClipW = 1280;
+constexpr int kLongClipH = 720;
+const char* const kLongClip = "test/fixtures/videobuffer/h264_720p_5s_b.mp4";
+
+int64_t LongClipFrameBytes() {
+  return static_cast<int64_t>(AlignUp(kLongClipW)) * kLongClipH +
+         static_cast<int64_t>(AlignUp(kLongClipW)) * (kLongClipH / 2);
+}
+
+struct LongExportCase {
+  const char* name;
+  int64_t budgetBytes;
+  int maxSide;
+  /** False when the budget is below the decoder's look-ahead window. */
+  bool expectSingleDecode;
+};
+
+}  // namespace
+
+/**
+ * Real FFmpeg decode of a 5 s 1280x720 clip with B-frames, exported end to
+ * end. Long enough that the decoded-frame cache must evict while exporting.
+ */
+class ClipExportFixture : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ResetDecoderFactoryForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterEncoderFactory([this]() {
+      return std::unique_ptr<EncoderBackend>(new AuditEncoder(&audit_));
+    });
+    RegisterFakeEncoderProvidersForTest();
+    DecoderPool::Instance().CloseAll();
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Cpu, 1);
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Display, 1);
+    VideoRegistry::Instance().SetCacheDir("/tmp");
+    sherpa_onnx::codec::CodecRuntime::Instance().Init(2LL * 1024 * 1024 * 1024);
+    MemoryBudget::Instance().ResetUsedForTest();
+  }
+  void TearDown() override {
+    DecoderPool::Instance().CloseAll();
+    ResetDecoderFactoryForTest();
+    ResetEncoderFactoryForTest();
+    MemoryBudget::Instance().ResetUsedForTest();
+    MemoryBudget::Instance().Configure(VideoRamClass::Mid);
+    sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+  }
+
+  FrameAudit audit_;
+};
+
+class LongClipExportTest : public ClipExportFixture,
+                           public ::testing::WithParamInterface<LongExportCase> {
+ protected:
+  /** Exports `entry` and checks every frame, the output and the memory. */
+  void ExportAndVerify(const std::shared_ptr<OfflineVideoEntry>& entry,
+                       const LongExportCase& c, const std::string& tag,
+                       int startFrame = 0) {
+    audit_ = FrameAudit{};
+    audit_.cachedCount = [entry]() { return entry->cache()->cachedCount(); };
+    const int insertsBefore = entry->cache()->decodeInserts();
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_long_" + tag + ".mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = c.maxSide;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    // Sample times are rounded to whole microseconds; round up so the range
+    // starts at `startFrame`, not at the frame before it.
+    opts.fromUs = (static_cast<int64_t>(startFrame) * 1000000 + 29) / 30;
+    const int frames = kLongClipFrames - startFrame;
+    auto st =
+        VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Every source frame in range is exported once, in presentation order.
+    ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), frames)
+        << "first luma " << (audit_.meanLuma.empty() ? -1 : audit_.meanLuma[0])
+        << " last luma "
+        << (audit_.meanLuma.empty() ? -1 : audit_.meanLuma.back());
+    for (int i = 0; i < frames; ++i) {
+      const double expected = 16 + ((startFrame + i) * 7) % 220;
+      EXPECT_NEAR(audit_.meanLuma[static_cast<size_t>(i)], expected, 4.0)
+          << "frame " << i;
+    }
+    int packets = 0;
+    int64_t durationUs = 0;
+    CountVideoPackets(path, &packets, &durationUs);
+    EXPECT_EQ(packets, frames);
+    EXPECT_NEAR(static_cast<double>(durationUs), frames * 1'000'000.0 / 30,
+                40'000.0);
+
+    RecordProperty(tag + "_peakCachedFrames", audit_.peakCached);
+    RecordProperty(tag + "_peakBudgetBytes",
+                   std::to_string(audit_.peakBudgetBytes));
+    RecordProperty(tag + "_decodeInserts",
+                   entry->cache()->decodeInserts() - insertsBefore);
+    // Memory follows the decode window, not the clip length.
+    EXPECT_LE(audit_.peakBudgetBytes, MemoryBudget::Instance().limitBytes());
+    EXPECT_LE(audit_.peakBudgetBytes, 24 * LongClipFrameBytes());
+    EXPECT_LE(audit_.peakCached, 24);
+    if (c.expectSingleDecode) {
+      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, frames);
+    }
+    unlink(path.c_str());
+  }
+};
+
+TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  ExportAndVerify(opened.value, c, c.name);
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+// 10-bit HEVC (Main10) exports end to end: the bundled decoder narrows it to
+// 8-bit NV12, so every frame reaches the encoder with the right luma.
+TEST_F(ClipExportFixture, Main10ClipExportsEveryFrameInOrder) {
+  const char* path10 = "test/fixtures/videobuffer/hevc_main10.mp4";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(path10);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const std::string out =
+      std::string(::testing::TempDir()) + "sherpa_export_main10.mp4";
+  unlink(out.c_str());
+  VideoExportOptions opts;
+  opts.bitrate = 500000;
+  opts.audioSource = ExportAudioSource::None;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::PreferHardware;
+  audit_ = FrameAudit{};
+  auto st = VideoExportSession::Run(opened.value->id(), out, "mp4", opts, nullptr,
+                                    nullptr);
+  if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+    GTEST_SKIP() << "host libav has no HEVC decoder: " << st.errorMessage;
+  }
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(audit_.meanLuma.size(), 15u);
+  for (int i = 0; i < 15; ++i) {
+    EXPECT_NEAR(audit_.meanLuma[static_cast<size_t>(i)], 16 + (i * 7) % 220, 3.0)
+        << "frame " << i;
+  }
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(out, &packets, &durationUs);
+  EXPECT_EQ(packets, 15);
+  unlink(out.c_str());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+// The decoded-frame budget is shared by all open buffers. An export must not
+// leave its buffer's cache full, or a second open buffer cannot decode.
+TEST_P(LongClipExportTest, SecondOpenBufferExports) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto a = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(a.ok()) << a.status.errorMessage;
+  auto b = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(b.ok()) << b.status.errorMessage;
+  ExportAndVerify(a.value, c, std::string(c.name) + "_a");
+  ExportAndVerify(b.value, c, std::string(c.name) + "_b");
+  VideoRegistry::Instance().Release(a.value->id());
+  VideoRegistry::Instance().Release(b.value->id());
+}
+
+// A range that starts mid-GOP decodes from the keyframe. The frames before
+// the start are not handed out, so they must not stay in the cache either.
+TEST_P(LongClipExportTest, MidGopStartLeavesNoFramesBehind) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto a = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(a.ok()) << a.status.errorMessage;
+  auto b = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(b.ok()) << b.status.errorMessage;
+  ExportAndVerify(a.value, c, std::string(c.name) + "_trim_a", 50);
+  EXPECT_EQ(a.value->cache()->cachedCount(), 0);
+  ExportAndVerify(b.value, c, std::string(c.name) + "_trim_b", 50);
+  EXPECT_EQ(b.value->cache()->cachedCount(), 0);
+  VideoRegistry::Instance().Release(a.value->id());
+  VideoRegistry::Instance().Release(b.value->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Budgets, LongClipExportTest,
+    ::testing::Values(
+        LongExportCase{"high_full", MemoryBudget::DefaultDecodedLimit(
+                                        VideoRamClass::High),
+                       0, true},
+        LongExportCase{"low_full",
+                       MemoryBudget::DefaultDecodedLimit(VideoRamClass::Low), 0,
+                       true},
+        LongExportCase{"mid_640",
+                       MemoryBudget::DefaultDecodedLimit(VideoRamClass::Mid),
+                       640, true},
+        LongExportCase{"tight_full", 8LL * 1024 * 1024, 0, true},
+        // Below the decoder's look-ahead window: frames ahead of the export
+        // are dropped and decoded again, but the export still completes.
+        LongExportCase{"below_window", 3 * LongClipFrameBytes(), 0, false}),
+    [](const ::testing::TestParamInfo<LongExportCase>& info) {
+      return std::string(info.param.name);
+    });
+
+
+/**
+ * Range rule of exportVideo: a source frame belongs to [fromUs, toUs) when
+ * its midpoint (pts + frame duration / 2) does. Segments that share a boundary
+ * therefore hold every frame exactly once, and the frame count is the range
+ * length rounded to whole frames. The clip has 150 frames at 30 fps; frame i
+ * has pts round(i * 1e6 / 30) and luma 16 + (i * 7) % 220.
+ */
+class RangeExportTest : public ClipExportFixture {
+ protected:
+  struct Out {
+    std::vector<double> luma;
+    int packets = 0;
+    int64_t durationUs = 0;
+    int64_t startUs = 0;
+  };
+
+  Out Export(int64_t fromUs, int64_t toUs) {
+    MemoryBudget::Instance().SetLimitBytes(
+        MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    Out out;
+    if (!opened.ok()) {
+      return out;
+    }
+    audit_ = FrameAudit{};
+    const std::string path =
+        std::string(::testing::TempDir()) + "sherpa_export_range.mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.fromUs = fromUs;
+    opts.toUs = toUs;
+    auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                      nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      skip_ = true;
+    } else {
+      EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+      out.luma = audit_.meanLuma;
+      CountVideoPackets(path, &out.packets, &out.durationUs, &out.startUs);
+    }
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(opened.value->id());
+    return out;
+  }
+
+  /** Frames [first, first + count) in order, as many packets, and the span. */
+  void ExpectFrames(const Out& o, int first, int count) {
+    ASSERT_EQ(static_cast<int>(o.luma.size()), count);
+    EXPECT_EQ(o.packets, count);
+    // The output starts at time 0, where an audio track would start too.
+    EXPECT_EQ(o.startUs, 0);
+    EXPECT_NEAR(static_cast<double>(o.durationUs), count * 1'000'000.0 / 30,
+                40'000.0);
+    for (int i = 0; i < count; ++i) {
+      EXPECT_NEAR(o.luma[static_cast<size_t>(i)],
+                  16 + ((first + i) * 7) % 220, 4.0)
+          << "frame " << first + i;
+    }
+  }
+
+  bool skip_ = false;
+};
+
+// Frame 30 starts at 1 s, frame 60 at 2 s.
+TEST_F(RangeExportTest, FromOnFrameBoundary) {
+  auto o = Export(1'000'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 120);
+}
+
+TEST_F(RangeExportTest, FromInsideFrameFirstHalfKeepsThatFrame) {
+  auto o = Export(1'010'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 120);
+}
+
+TEST_F(RangeExportTest, FromInsideFrameSecondHalfStartsAtNextFrame) {
+  auto o = Export(1'025'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 31, 119);
+}
+
+TEST_F(RangeExportTest, ToOnFrameBoundaryExcludesThatFrame) {
+  auto o = Export(0, 2'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 0, 60);
+}
+
+TEST_F(RangeExportTest, ToInsideFrame) {
+  auto first = Export(0, 2'010'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(first, 0, 60);
+  auto second = Export(0, 2'025'000);
+  ExpectFrames(second, 0, 61);
+}
+
+TEST_F(RangeExportTest, ToPastTheEndKeepsEveryFrame) {
+  auto o = Export(4'000'000, 60'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 120, 30);
+}
+
+TEST_F(RangeExportTest, TwoSegmentsTileTheClip) {
+  auto a = Export(500'000, 1'500'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  auto b = Export(1'500'000, 2'500'000);
+  ExpectFrames(a, 15, 30);
+  ExpectFrames(b, 45, 30);
+  // A boundary inside a frame gives that frame to exactly one segment.
+  auto c = Export(0, 1'510'000);
+  auto d = Export(1'510'000, -1);
+  ExpectFrames(c, 0, 45);
+  ExpectFrames(d, 45, 105);
+}
+
+TEST_F(RangeExportTest, SegmentShorterThanOneFrameKeepsTheCoveringFrame) {
+  auto o = Export(1'005'000, 1'009'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 1);
+  auto p = Export(1'020'000, 1'024'000);
+  ExpectFrames(p, 30, 1);
+}
+
+namespace {
+
+/**
+ * Withholds the codec config the way an Android hardware encoder does: it is
+ * only available once `depth` frames went in, or after end of stream when the
+ * clip is shorter. `Base` is any FakeEncoder.
+ */
+template <class Base>
+class LateConfigEncoder : public Base {
+ public:
+  template <class... A>
+  explicit LateConfigEncoder(int depth, A&&... a)
+      : Base(std::forward<A>(a)...), depth_(depth) {}
+  // Like the hardware encoder, it also holds its packets back until then.
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    ++fed_;
+    auto st = Base::Encode(frame, &held_);
+    if (st.ok && fed_ >= depth_) Release(out);
+    return st;
+  }
+  Status Flush(std::vector<EncodedPacket>* out) override {
+    flushed_ = true;
+    auto st = Base::Flush(&held_);
+    Release(out);
+    return st;
+  }
+  std::vector<uint8_t> CodecConfig() const override {
+    return (flushed_ || fed_ >= depth_) ? Base::CodecConfig()
+                                        : std::vector<uint8_t>();
+  }
+
+ private:
+  void Release(std::vector<EncodedPacket>* out) {
+    for (auto& p : held_) out->push_back(std::move(p));
+    held_.clear();
+  }
+  int depth_;
+  int fed_ = 0;
+  bool flushed_ = false;
+  std::vector<EncodedPacket> held_;
+};
+
+constexpr int kNeverBeforeFlush = 1 << 30;
+
+}  // namespace
+
+// An encoder that only reports its parameter sets after end of stream must not
+// fail a clip shorter than its pipeline.
+class LateConfigExportTest : public ExportSessionTest,
+                             public ::testing::WithParamInterface<int> {
+ protected:
+  int Frames() const { return GetParam(); }
+
+  void RunFake(const char* format, VideoCodec codec) {
+    RegisterEncoderFactory([]() -> std::unique_ptr<EncoderBackend> {
+      return std::make_unique<LateConfigEncoder<FakeEncoder>>(kNeverBeforeFlush);
+    });
+    RegisterFakeEncoderProvidersForTest();
+    auto e = MakeClip(Frames());
+    ASSERT_NE(e, nullptr);
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_late." + format;
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.codec = codec;
+    opts.bitrate = 200000;
+    opts.audioSource = ExportAudioSource::None;
+    auto st =
+        VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    VideoRegistry::Instance().Release(e->id());
+    int packets = 0;
+    int64_t durationUs = 0;
+    CountVideoPackets(path, &packets, &durationUs);
+    EXPECT_EQ(packets, Frames());
+    unlink(path.c_str());
+  }
+};
+
+TEST_P(LateConfigExportTest, H264ConfigAfterEndOfStream) {
+  RunFake("mp4", VideoCodec::H264);
+}
+
+// VP9 has no codec config (libvpx): the session must not wait for one, and
+// the encoder's lagged frames still arrive on flush.
+TEST_P(LateConfigExportTest, Vp9HasNoConfigAndStillExports) {
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+  RegisterBundledVideoSwEncoders();
+  auto e = MakeClip(Frames());
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_late_vp9.webm";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Vp9;
+  opts.bitrate = 200000;
+  opts.audioSource = ExportAudioSource::None;
+  opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st = VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(path, &packets, &durationUs);
+  EXPECT_EQ(packets, Frames());
+  unlink(path.c_str());
+}
+
+TEST_P(LateConfigExportTest, HevcConfigAfterEndOfStream) {
+  RegisterBundledVideoSwDecoders();
+  if (!std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good()) {
+    GTEST_SKIP() << "missing hevc_basic.mp4";
+  }
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new AnnexBHevcReplayEncoder(true));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto e = MakeClip(Frames());
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_late_hevc.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  // Samples keep the framing of the extradata (Annex-B config -> data kept).
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(path, &packets, &durationUs);
+  EXPECT_EQ(packets, Frames());
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  size_t bytes = 0;
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    bytes += pkt.value.payload.size();
+  }
+  EXPECT_GT(bytes, static_cast<size_t>(Frames()) * 8) << "samples were emptied";
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(ShortClips, LateConfigExportTest,
+                         ::testing::Values(1, 3),
+                         [](const ::testing::TestParamInfo<int>& info) {
+                           return std::to_string(info.param) + "frames";
+                         });
+
+// Real decode, range of one frame, config only after end of stream.
+TEST_F(RangeExportTest, OneFrameRangeWithConfigAfterEndOfStream) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(kNeverBeforeFlush, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto o = Export(4'000'000, 4'010'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 120, 1);
+}
+
+// A hardware encoder with a pipeline depth: the config shows up mid-export and
+// the result is the same as for an encoder that has it from the start.
+TEST_F(RangeExportTest, ConfigAfterPipelineDepthKeepsEveryFrame) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(5, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto o = Export(1'000'000, 3'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 60);
+}
+
+// An encoder that never delivers a config must not make the export buffer the
+// whole clip: it fails once the bounded wait is used up.
+TEST_F(RangeExportTest, NoConfigOnALongClipFailsInsteadOfBuffering) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(kNeverBeforeFlush, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  MemoryBudget::Instance().SetLimitBytes(
+      MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_noconfig.mp4";
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                    nullptr, nullptr);
+  if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+    GTEST_SKIP() << "no host H.264 decoder";
+  }
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrEncodeFailed);
+  EXPECT_LE(audit_.meanLuma.size(), 61u);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(opened.value->id());
 }
 
 #endif

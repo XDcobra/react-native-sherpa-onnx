@@ -56,6 +56,8 @@ void FrameSlab::Reset() {
     Unmap(s.get());
   }
   slots_.clear();
+  freeSlots_.clear();
+  freeRegions_.clear();
   ramUsed_ = 0;
   if (mmapFd_ >= 0) {
     DefaultFileIo().Close(mmapFd_);
@@ -142,10 +144,23 @@ Status FrameSlab::Allocate(int width, int height, VideoPixelFormat format,
   std::lock_guard<std::mutex> lock(mu_);
   const bool useMmap = ramUsed_ + bytes > ramThreshold_ && !cacheDir_.empty();
   if (useMmap) {
-    auto st = MapFileSlot(mmapFileSize_, bytes, slot.get());
+    // Reuse a freed region first so the file follows the number of live
+    // slots, not the number of allocations.
+    FileRegion region;
+    const bool reused = TakeFreeRegion(bytes, &region);
+    if (!reused) {
+      region.offset = mmapFileSize_;
+      region.bytes = bytes;
+    }
+    auto st = MapFileSlot(region.offset, bytes, slot.get());
     if (!st.ok) {
+      if (reused) {
+        freeRegions_.push_back(region);
+      }
       return st;
     }
+    slot->fileOffset = region.offset;
+    slot->regionBytes = region.bytes;
     if (format == VideoPixelFormat::Nv12) {
       slot->plane[1] = slot->plane[0] +
                        static_cast<size_t>(slot->stride[0]) * height;
@@ -165,9 +180,34 @@ Status FrameSlab::Allocate(int width, int height, VideoPixelFormat format,
   if (reinterpret_cast<uintptr_t>(slot->plane[0]) % kAlignBytes != 0) {
     VIDEO_LOGW("slab pointer not 64-aligned");
   }
+  if (!freeSlots_.empty()) {
+    const int ix = freeSlots_.back();
+    freeSlots_.pop_back();
+    slots_[static_cast<size_t>(ix)] = std::move(slot);
+    *slotIndex = ix;
+    return Status::Ok();
+  }
   slots_.push_back(std::move(slot));
   *slotIndex = static_cast<int>(slots_.size() - 1);
   return Status::Ok();
+}
+
+bool FrameSlab::TakeFreeRegion(int64_t bytes, FileRegion* out) {
+  size_t best = freeRegions_.size();
+  for (size_t i = 0; i < freeRegions_.size(); ++i) {
+    if (freeRegions_[i].bytes >= bytes &&
+        (best == freeRegions_.size() ||
+         freeRegions_[i].bytes < freeRegions_[best].bytes)) {
+      best = i;
+    }
+  }
+  if (best == freeRegions_.size()) {
+    return false;
+  }
+  *out = freeRegions_[best];
+  freeRegions_[best] = freeRegions_.back();
+  freeRegions_.pop_back();
+  return true;
 }
 
 Status FrameSlab::AllocateSparseForTest(int64_t fileOffset, int64_t bytes,
@@ -219,17 +259,34 @@ const SlabSlot* FrameSlab::Get(int slotIndex) const {
   return slots_[static_cast<size_t>(slotIndex)].get();
 }
 
+void FrameSlab::FreeLocked(size_t slotIndex) {
+  auto& s = slots_[slotIndex];
+  if (!s || s->pins > 0) {
+    return;
+  }
+  if (s->mmap) {
+    if (s->fileOffset >= 0 && s->regionBytes > 0) {
+      freeRegions_.push_back({s->fileOffset, s->regionBytes});
+    }
+  } else {
+    ramUsed_ = std::max<int64_t>(0, ramUsed_ - s->bytes);
+  }
+  Unmap(s.get());
+  s.reset();
+  freeSlots_.push_back(static_cast<int>(slotIndex));
+}
+
+void FrameSlab::Free(int slotIndex) {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (slotIndex >= 0 && static_cast<size_t>(slotIndex) < slots_.size()) {
+    FreeLocked(static_cast<size_t>(slotIndex));
+  }
+}
+
 void FrameSlab::FreeUnpinned() {
   std::lock_guard<std::mutex> lock(mu_);
-  for (auto& s : slots_) {
-    if (!s || s->pins > 0) {
-      continue;
-    }
-    if (!s->mmap) {
-      ramUsed_ = std::max<int64_t>(0, ramUsed_ - s->bytes);
-    }
-    Unmap(s.get());
-    s.reset();
+  for (size_t i = 0; i < slots_.size(); ++i) {
+    FreeLocked(i);
   }
 }
 

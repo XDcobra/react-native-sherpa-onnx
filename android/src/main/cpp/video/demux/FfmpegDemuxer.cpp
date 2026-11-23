@@ -17,6 +17,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
 #include <libavutil/error.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/pixfmt.h>
 }
 #endif
@@ -99,6 +100,39 @@ int64_t TbToUs(AVRational tb, int64_t ts) {
     return 0;
   }
   return av_rescale_q(ts, tb, {1, 1000000});
+}
+
+/** Luma bits per sample of the coded stream: 8 when the container is silent. */
+int StreamBitDepth(const AVCodecParameters* par) {
+  if (par->bits_per_raw_sample > 0) {
+    return par->bits_per_raw_sample;
+  }
+  if (par->format != AV_PIX_FMT_NONE) {
+    const AVPixFmtDescriptor* d =
+        av_pix_fmt_desc_get(static_cast<AVPixelFormat>(par->format));
+    if (d != nullptr && d->comp[0].depth > 0) {
+      return d->comp[0].depth;
+    }
+  }
+  // MP4 / MOV are opened without a codec probe, so the parameters are still
+  // bare. The codec configuration record names the bit depth (hvcC byte 17)
+  // or the profile (avcC byte 1).
+  if (par->codec_id == AV_CODEC_ID_HEVC && par->extradata_size >= 23 &&
+      par->extradata[0] == 1) {
+    return (par->extradata[17] & 7) + 8;
+  }
+  if (par->codec_id == AV_CODEC_ID_H264 && par->extradata_size >= 4 &&
+      par->extradata[0] == 1 && par->extradata[1] == 110 /* High 10 */) {
+    return 10;
+  }
+  // Probed streams (MKV, ...) expose the profile instead.
+  if (par->codec_id == AV_CODEC_ID_HEVC && par->profile == 2 /* Main 10 */) {
+    return 10;
+  }
+  if (par->codec_id == AV_CODEC_ID_H264 && par->profile == 110 /* High 10 */) {
+    return 10;
+  }
+  return 8;
 }
 
 ColorMatrix MapColorSpace(AVColorSpace spc, int height) {
@@ -461,6 +495,7 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   }
   track_.codedWidth = par->width;
   track_.codedHeight = par->height;
+  track_.bitDepth = StreamBitDepth(par);
   track_.displayWidth = par->width;
   track_.displayHeight = par->height;
   track_.transform.rotationDegrees = DisplayRotationDegrees(st);

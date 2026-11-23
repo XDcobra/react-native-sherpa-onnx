@@ -26,7 +26,7 @@ The rule is native first:
 | # | Extension | Status |
 |---|---|---|
 | E1 | `exportVideo` `audio: { buffer }`: an external buffer replaces the source sound | done |
-| E2 | `exportVideo` `segments: [{ fromUs, toUs }]`, any order | done (adopts the midpoint frame rule in P1) |
+| E2 | `exportVideo` `segments: [{ fromUs, toUs }]`, any order | done (midpoint frame rule, whole-frame seams) |
 | E3 | `exportVideo` `overlays: [{ image, fromUs, toUs, x, y, w, h, opacity }]` | done (CPU blend, moves to the compositor) |
 | E4 | `exportVideo` `textTracks` (mov_text, subrip, ass, webvtt); FFmpeg 9.1 | done |
 | E5 | `VideoPreview` playing the same description as the export, with the mixer as sound | open |
@@ -36,7 +36,7 @@ The rule is native first:
 | E9 | Timing-true segmented audio → audio runs (`preserveTiming`, segment map) | done |
 | E10 | Stereo end to end | open |
 | E11 | `computeAudioPeaks` (min/max per bucket) | open |
-| E20 | Blank segments: black picture and silence | done |
+| E20 | Blank segments: black picture and silence | done (whole frames) |
 | G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | open |
 | E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | open |
 | E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | open |

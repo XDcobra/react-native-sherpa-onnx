@@ -130,15 +130,19 @@ TEST(PreviewController, FirstFrameShownClearsStaleEos) {
   s.loop = true;
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
+  s.gen = 3;
   in.tUs = 0;
   auto r = PlaybackController::Handle(s, in, 0);
   EXPECT_EQ(r.state.state, PreviewState::Seeking);
+  const uint64_t seekGen = r.state.gen;
   in.kind = PreviewInputKind::VideoEos;
   r = PlaybackController::Handle(r.state, in, 0);
+  // An audio EOS reported by the feeder of the run before the seek.
   in.kind = PreviewInputKind::AudioEos;
+  in.gen = seekGen - 1;
   r = PlaybackController::Handle(r.state, in, 0);
   EXPECT_TRUE(r.state.videoEos);
-  EXPECT_TRUE(r.state.audioEos);
+  EXPECT_FALSE(r.state.audioEos);
   EXPECT_EQ(r.state.state, PreviewState::Seeking);
   PreviewInput shown;
   shown.kind = PreviewInputKind::FirstFrameShown;
@@ -147,6 +151,45 @@ TEST(PreviewController, FirstFrameShownClearsStaleEos) {
   r = PlaybackController::Handle(r.state, shown, 0);
   EXPECT_EQ(r.state.state, PreviewState::Playing);
   EXPECT_FALSE(r.state.videoEos);
+  EXPECT_FALSE(r.state.audioEos);
+}
+
+// Seeking past the end of the audio track: the audio feeder reaches its end
+// at once, long before the first picture is shown. That EOS belongs to the
+// current seek and has to outlive the first frame; the feeder reports it only
+// once, and without it the position follows an audio estimate that never moves.
+TEST(PreviewController, AudioEosDuringSeekSurvivesFirstFrame) {
+  auto s = Playing();
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.tUs = 4'000'000;
+  auto r = PlaybackController::Handle(s, in, 0);
+  ASSERT_EQ(r.state.state, PreviewState::Seeking);
+  in.kind = PreviewInputKind::AudioEos;
+  in.gen = r.state.gen;
+  r = PlaybackController::Handle(r.state, in, 0);
+  EXPECT_TRUE(r.state.audioEos);
+  PreviewInput shown;
+  shown.kind = PreviewInputKind::FirstFrameShown;
+  shown.gen = r.state.gen;
+  shown.shownPtsUs = 4'000'000;
+  r = PlaybackController::Handle(r.state, shown, 4'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  EXPECT_TRUE(r.state.audioEos);
+  EXPECT_TRUE(Has(r, PreviewEffectKind::ClockSetRate));
+}
+
+TEST(PreviewController, StaleAudioEosIgnored) {
+  auto s = Playing();
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.tUs = 1'000'000;
+  s.gen = 3;
+  auto r = PlaybackController::Handle(s, in, 0);
+  ASSERT_EQ(r.state.state, PreviewState::Seeking);
+  in.kind = PreviewInputKind::AudioEos;
+  in.gen = r.state.gen - 1;
+  r = PlaybackController::Handle(r.state, in, 0);
   EXPECT_FALSE(r.state.audioEos);
 }
 

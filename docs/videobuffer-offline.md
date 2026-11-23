@@ -451,8 +451,8 @@ flowchart LR
 | `format` | required | `'mp4'` \| `'mov'` \| `'mkv'` \| `'webm'`. Default `codec: 'h264'` still writes H.264/HEVC in a Matroska/WebM shell. Real VP9 WebM is `format: 'webm'` + `codec: 'vp9'`. |
 | `codec` | `'h264'` | `'h264'` \| `'hevc'` \| `'vp9'`. `'vp9'` only with `'webm'` or `'mkv'`. |
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
-| `fromUs` / `toUs` | seekable start / end | One range of the clip (µs). `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
-| `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (`[fromUs, toUs)`, µs); any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. |
+| `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
+| `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (µs), with the same rule as `fromUs` / `toUs`; any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. Every segment lasts whole frames, see **Segment seams** below. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio). `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
@@ -471,7 +471,21 @@ Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC su
 | `{ source: 'buffer' }` | The buffer plays on: it already covers the whole output timeline. |
 | `{ source: 'none' }` | No audio stream. |
 
-Overlays and `textTracks` cues are on the output timeline, so they show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank does not have to be a whole number of frames: its last black frame is shorter.
+Overlays and `textTracks` cues are on the output timeline, so they show on the black as on the clip. A blank needs no decoding; an export of blanks only takes no decoder. Progress counts blank time like clip time. A blank is rounded to whole frames at the output frame rate like a range: black frame k is in the blank when its midpoint is before `blankUs`, and a blank holds at least one frame.
+
+**Segment seams.** Each segment is cut in whole frames, and the next one starts where those frames end:
+
+- A range keeps the frames whose midpoint lies in `[fromUs, toUs)`. On the output timeline it lasts from its first kept frame to the end of its last kept frame, so a boundary inside a frame gives that frame to one range only, and the frame is not shortened.
+- Its sound is cut at the same edges, so picture and sound stay aligned at every seam.
+- A blank lasts its whole black frames.
+- The output length is the sum of these lengths. Overlays, `textTracks` cues and a `buffer` sound are timed on this output timeline.
+
+```mermaid
+flowchart LR
+  A["range [0, 1.01 s)<br/>frames 0–29 (frame 30's midpoint is past 1.01 s)"] --> B["output 0 – 1.0 s"]
+  C["range [3.0 s, 3.51 s)<br/>frames 90–104 (frame 105's midpoint is past 3.51 s)"] --> D["output 1.0 – 1.5 s"]
+  E["blank 0.26 s at 30 fps<br/>8 frames (frame 7's midpoint, 0.25 s, is before 0.26 s)"] --> F["output 1.5 – 1.7667 s"]
+```
 
 **Where subtitle tracks show.** AVFoundation (AVPlayer on iOS, QuickTime on macOS) lists mp4 and mov tracks as subtitle options with their language, and iOS Photos shows a Captions button for them. In mp4, AVFoundation also offers a "Forced" variant of each track and starts with forced-only subtitles, so the subtitles appear once the viewer picks a language; in mov the `default` track shows right away. AVFoundation cannot open mkv / webm: those need a Matroska-capable player (e.g. VLC, Media3).
 

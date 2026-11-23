@@ -21,6 +21,11 @@ class DecoderBackend {
  public:
   virtual ~DecoderBackend() = default;
   virtual Status Configure(const VideoTrackInfo& track) = 0;
+  /**
+   * Queue one packet. Answers kErrTryAgain when the decoder's input queue is
+   * full (it frees a slot by emitting a frame); the caller drains output and
+   * submits the same packet again.
+   */
   virtual Status Submit(const EncodedPacket& packet) = 0;
   virtual Status Flush() = 0;
   /**

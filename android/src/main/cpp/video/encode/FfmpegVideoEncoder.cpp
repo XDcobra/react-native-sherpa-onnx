@@ -15,10 +15,23 @@ extern "C" {
 
 #include <algorithm>
 #include <cstring>
-#include <string>
 
 namespace sherpa_onnx {
 namespace video {
+
+const AVCodec* FindSoftwareVp9Encoder() {
+  void* it = nullptr;
+  while (const AVCodec* c = av_codec_iterate(&it)) {
+    if (c->id != AV_CODEC_ID_VP9 || !av_codec_is_encoder(c)) {
+      continue;
+    }
+    if ((c->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID)) != 0) {
+      continue;
+    }
+    return c;
+  }
+  return nullptr;
+}
 
 struct FfmpegVideoEncoder::Impl {
   AVCodecContext* ctx = nullptr;
@@ -44,9 +57,9 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   if (track.codedWidth <= 0 || track.codedHeight <= 0) {
     return Status::Fail(kErrInvalidArgument, "encoder size");
   }
-  const AVCodec* codec = avcodec_find_encoder_by_name(kFfmpegVp9EncoderName);
+  const AVCodec* codec = FindSoftwareVp9Encoder();
   if (codec == nullptr) {
-    return Status::Fail(kErrSwEncoderDisabled, kFfmpegVp9EncoderName);
+    return Status::Fail(kErrSwEncoderDisabled, "no software VP9 encoder (libvpx)");
   }
   impl_->ctx = avcodec_alloc_context3(codec);
   if (impl_->ctx == nullptr) {
@@ -76,8 +89,7 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   const int opened = avcodec_open2(impl_->ctx, codec, nullptr);
   if (opened < 0) {
     Close();
-    return Status::Fail(kErrEncoderUnavailable,
-                        std::string("avcodec_open2 ") + kFfmpegVp9EncoderName);
+    return Status::Fail(kErrEncoderUnavailable, "avcodec_open2 vp9");
   }
   impl_->frame = av_frame_alloc();
   impl_->pkt = av_packet_alloc();

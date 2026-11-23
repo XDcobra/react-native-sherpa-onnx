@@ -35,8 +35,6 @@ class AMediaCodecDecoder : public DecoderBackend {
   bool IsReclaimed() const override { return reclaimed_; }
   void SetAllowedCodecName(std::string name) { allowedName_ = std::move(name); }
 
-  static void SetGlobalHwDecoderName(VideoCodec codec, std::string name);
-  static std::string GlobalHwDecoderName(VideoCodec codec);
   static void ApplyCsd(AMediaFormat* fmt, VideoCodec codec,
                        const std::vector<uint8_t>& config);
 
@@ -61,6 +59,7 @@ class AMediaCodecDecoder : public DecoderBackend {
   bool loggedUvMinlen_ = false;
   bool loggedCopyPath_ = false;
   std::atomic<uint64_t> imageGen_{0};
+  std::atomic<uint64_t> outputsSeen_{0};  // decoder output buffers dequeued
   std::mutex outMu_;
   std::condition_variable outCv_;
   std::deque<int64_t> pendingPtsUs_;

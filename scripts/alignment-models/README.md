@@ -123,7 +123,8 @@ Existing assets are never overwritten by this script. If an archive name already
 Real English forced-alignment is covered by `CtcAlignmentGolden` inside
 `ctc_alignment_host_test` (`test/cpp/alignment/`). CI:
 `.github/workflows/test-alignment-host.yml` (downloads `wav2vec2-base-960h-int8`
-from this release tag).
+from this release tag). Without the pack the golden test is skipped; an
+`ALIGNMENT_MODEL_DIR` that points at a folder without `model.onnx` fails it.
 
 Local:
 

@@ -17,6 +17,14 @@ export const TEST_VIDEO_CODEC_FILES = {
   mkv: 'test_videos/sample.mkv',
   webm: 'test_videos/sample.webm',
   webm_vp9: 'test_videos/sample_vp9.webm',
+  /** 16x16, 0.5 s, display matrix rotation 90. */
+  h264_rot90: 'test_videos/h264_rot90.mp4',
+  /** 32x16 coded with rotation 90, so 16x32 upright. */
+  h264_rot90_wide: 'test_videos/h264_rot90_wide.mp4',
+  /** 1280x720, 5 s, 30 fps, GOP 30 with B-frames, video only. */
+  h264_720p_5s_b: 'test_videos/h264_720p_5s_b.mp4',
+  /** The 5 s clip above, stream-copied with display rotation 90: 720x1280 upright. */
+  h264_720p_5s_rot90: 'test_videos/h264_720p_5s_rot90.mp4',
 } as const;
 
 export type VideoCodecSampleFormat = keyof typeof TEST_VIDEO_CODEC_FILES;
@@ -30,6 +38,10 @@ export const VIDEO_CODEC_ASSET_ENTRIES: {
   { format: 'mkv', label: 'MKV' },
   { format: 'webm', label: 'WebM' },
   { format: 'webm_vp9', label: 'WebM VP9' },
+  { format: 'h264_rot90', label: 'Rot90' },
+  { format: 'h264_rot90_wide', label: 'Rot90 wide' },
+  { format: 'h264_720p_5s_b', label: '720p 5 s B' },
+  { format: 'h264_720p_5s_rot90', label: '720p 5 s rot90' },
 ];
 
 export type VideoFileId =

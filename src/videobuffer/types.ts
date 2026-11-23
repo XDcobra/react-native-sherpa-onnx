@@ -164,7 +164,13 @@ export interface ExportVideoFrameOptions {
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 
-/** A range of the clip, `[fromUs, toUs)` on the clip timeline (µs). */
+/**
+ * A range of the clip, half-open `[fromUs, toUs)` on the clip timeline (µs).
+ * It keeps the frames whose midpoint (`ptsUs` + half a frame) lies in it, so
+ * ranges that share a boundary hold every frame exactly once, also when the
+ * boundary falls inside a frame. A range shorter than one frame keeps the
+ * frame covering `fromUs`. Its sound is cut at the edges of the kept frames.
+ */
 export interface ExportVideoClipSegment {
   fromUs: number;
   toUs: number;
@@ -173,9 +179,11 @@ export interface ExportVideoClipSegment {
 
 /**
  * A gap of `blankUs` (µs, > 0) in the output: black picture at the output
- * size and frame rate. With `audio: { source: 'track' }` the sound is silence
- * there; a `buffer` sound already covers the whole output timeline and plays
- * on. Overlays and other output-timed items show on the black.
+ * size and frame rate, rounded to whole frames like a clip range (frame k is
+ * in the blank when its midpoint is before `blankUs`; at least one). With
+ * `audio: { source: 'track' }` the sound is silence there; a `buffer` sound
+ * already covers the whole output timeline and plays on. Overlays and other
+ * output-timed items show on the black.
  */
 export interface ExportVideoBlankSegment {
   blankUs: number;
@@ -262,14 +270,19 @@ export interface ExportVideoProgress {
 export interface ExportVideoOptions {
   codec?: VideoExportCodec;
   bitrate?: number;
-  /** Single range of the clip. Not allowed together with `segments`. */
+  /**
+   * Single range of the clip, half-open `[fromUs, toUs)`; a frame is kept when
+   * its midpoint is in it. Not allowed together with `segments`.
+   */
   fromUs?: number;
   toUs?: number;
   /**
    * Ranges of the clip and blanks, played back to back in this order (any
    * order, repeats allowed; blanks anywhere, also alone for a black picture).
-   * The output timeline starts at 0. Not allowed together with `fromUs` /
-   * `toUs`.
+   * The output timeline starts at 0. Every entry lasts whole frames: a range
+   * keeps the frames whose midpoint is in it, a blank is rounded to whole
+   * frames the same way, and the next entry starts where those frames end.
+   * Not allowed together with `fromUs` / `toUs`.
    */
   segments?: ExportVideoSegment[];
   maxSide?: number;

@@ -28,6 +28,19 @@ class Timeline {
   Status Get(int64_t presentationIndex, SampleEntry* out) const;
   /** Frame whose [pts_i, pts_{i+1}) contains t. Last frame if t == end. */
   int64_t SampleAtPts(int64_t tUs) const;
+  /**
+   * Range rule: first presentation index whose frame *midpoint*
+   * (pts + duration / 2) is >= tUs; frameCount() when none is.
+   * A time range [fromUs, toUs) holds exactly the frames
+   * [FirstSampleAtOrAfterMid(fromUs), FirstSampleAtOrAfterMid(toUs)), so
+   * adjacent ranges share every boundary without overlap or gap, and the
+   * frame count is (toUs - fromUs) rounded to whole frames. Using the
+   * midpoint keeps a boundary that is a microsecond off a frame start (pts
+   * are rounded to whole microseconds) from adding or dropping a frame.
+   * A frame's duration is the distance to the next pts (the last frame
+   * reuses the previous distance, as endUs() does).
+   */
+  int64_t FirstSampleAtOrAfterMid(int64_t tUs) const;
   /** Presentation index of the next (`dir>0`) or previous (`dir<0`) frame.
    *  Clamps to [0, n-1]. Sets *atEdge when the neighbor does not exist. */
   int64_t NeighborSample(int64_t tUs, int dir, bool* atEdge) const;

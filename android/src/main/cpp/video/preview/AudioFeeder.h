@@ -41,7 +41,8 @@ class AudioFeeder {
     ring_.Clear();
   }
 
-  std::function<void()> onEos;
+  /** Called once per Start/Flush when the track has been fed to its end; carries the generation of that start. */
+  std::function<void(uint64_t gen)> onEos;
 
   void Pump() {
     if (!renderer_) return;
@@ -86,7 +87,7 @@ class AudioFeeder {
     if (packetsEos_ && !eosNotified_ && pendingFrames_ == 0 &&
         ring_.availableRead() == 0 && onEos) {
       eosNotified_ = true;
-      onEos();
+      onEos(gen_);
     }
   }
 

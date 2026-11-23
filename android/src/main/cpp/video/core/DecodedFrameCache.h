@@ -56,6 +56,11 @@ class DecodedFrameCache : public std::enable_shared_from_this<DecodedFrameCache>
                     int64_t ptsUs);
 
   Result<VideoFrameLease> Pin(const CacheKey& key);
+  /**
+   * Drops `key` from the cache: now if no lease holds it, else when its last
+   * lease is released. For frames a forward-only reader will not ask again.
+   */
+  void Discard(const CacheKey& key);
   void ShrinkToPinned();
   void ClearUnpinned();
   int64_t residentBytes() const;
@@ -66,21 +71,26 @@ class DecodedFrameCache : public std::enable_shared_from_this<DecodedFrameCache>
   void UnpinSlot(int slot, int64_t bytes);
 
  private:
-  bool EvictOneUnlocked();
-  Result<VideoFrameLease> MakeLeaseUnlocked(const CacheKey& key);
-
   struct Entry {
     CacheKey key;
     int slot = -1;
     int64_t ptsUs = 0;
     int64_t bytes = 0;
     int pins = 0;
+    /** Erase when the last lease is released (see Discard). */
+    bool discard = false;
     std::list<CacheKey>::iterator lruIt;
   };
+  using EntryMap = std::unordered_map<CacheKey, Entry, CacheKeyHash>;
+
+  bool EvictOneUnlocked();
+  /** Releases the entry's budget and frees exactly its slab slot. */
+  void EraseUnlocked(EntryMap::iterator it);
+  Result<VideoFrameLease> MakeLeaseUnlocked(const CacheKey& key);
 
   mutable std::mutex mu_;
   FrameSlab slab_;
-  std::unordered_map<CacheKey, Entry, CacheKeyHash> map_;
+  EntryMap map_;
   std::list<CacheKey> lru_;
   int decodeInserts_ = 0;
 };

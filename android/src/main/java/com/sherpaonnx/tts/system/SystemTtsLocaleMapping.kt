@@ -124,6 +124,10 @@ object SystemTtsLocaleMapping {
   ): Boolean {
     val normalizedLang = normalizeTtsLanguageCode(lang) ?: return false
     val normalizedCountry = normalizeTtsCountryCode(country, iso3CountryToIso2)
+    // A country that was asked for but cannot be resolved is not "no country".
+    if (!country.isNullOrBlank() && normalizedCountry.isNullOrBlank()) {
+      return false
+    }
     val target = localeForHint(hint, localeTagByHint)
     if (!normalizedLang.equals(target.language, ignoreCase = true)) {
       return false

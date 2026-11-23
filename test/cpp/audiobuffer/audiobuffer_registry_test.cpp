@@ -1118,14 +1118,17 @@ TEST_F(AudioRegistryFixture, OrchestrationSweepCoversTmpSubfolder) {
   const fs::path inTmp = tmpDir / "orch_session_acc.wav";
   const fs::path inRoot = cacheDir_ / "orch_session2_acc.wav";
   const fs::path other = tmpDir / "keep_me.wav";
+  const fs::path fresh = tmpDir / "orch_fresh_acc.wav";
   for (const auto &p : {inTmp, inRoot, other}) {
     std::ofstream(p) << "x";
     fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::hours(2));
   }
+  std::ofstream(fresh) << "x";
   pa_cleanupOrphanedOrchestrationFiles(60);
   EXPECT_FALSE(fs::exists(inTmp));
   EXPECT_FALSE(fs::exists(inRoot));
   EXPECT_TRUE(fs::exists(other));
+  EXPECT_TRUE(fs::exists(fresh));
 }
 
 // Spool keeps full history behind a tiny ring window.

@@ -272,9 +272,13 @@ TEST_F(ExportCompositionTest, BlankSegmentsAreBlackFramesOnTheOutputTimeline) {
     EXPECT_EQ(cap_.probeUV[i], 128) << "frame " << i;
     EXPECT_EQ(cap_.sizes[i], cap_.sizes.front()) << "same size as decoded frames, " << i;
   }
-  EXPECT_EQ(cap_.pts[4], 4 * kFrameUs) << "the clip starts where the blank ends";
-  EXPECT_EQ(cap_.pts[9], 9 * kFrameUs) << "the middle blank starts after the clip";
-  EXPECT_EQ(cap_.pts[15], 15 * kFrameUs);
+  // A blank lasts whole frames on the exact 30 fps grid: 4 frames end at
+  // 133333 us, 3 frames last 100000 us. The source frames are 33333 us apart.
+  EXPECT_EQ(cap_.pts[4], 133333) << "the clip starts where the blank ends";
+  EXPECT_EQ(cap_.pts[9], 133333 + 5 * kFrameUs)
+      << "the middle blank starts after the clip";
+  EXPECT_EQ(cap_.pts[12], 133333 + 5 * kFrameUs + 100000);
+  EXPECT_EQ(cap_.pts[15], 133333 + 8 * kFrameUs + 100000);
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
 }
