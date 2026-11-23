@@ -24,14 +24,28 @@ internal object TextSpoolReplay {
   }
 
   fun extractCheckpointText(payload: String): String {
-    val marker = """"fullText":""""
+    val marker = "\"fullText\":\""
     val idx = payload.indexOf(marker)
     if (idx < 0) return ""
-    val start = payload.indexOf('"', idx + marker.length)
-    if (start < 0) return ""
-    val end = payload.indexOf('"', start + 1)
-    if (end < 0) return ""
-    return payload.substring(start + 1, end).replace("\\\"", "\"").replace("\\\\", "\\")
+    // The marker already ends on the opening quote of the value: scan from the first
+    // character of the text to the closing quote, skipping escaped characters.
+    val out = StringBuilder()
+    var i = idx + marker.length
+    while (i < payload.length) {
+      val c = payload[i]
+      when {
+        c == '\\' && i + 1 < payload.length -> {
+          out.append(payload[i + 1])
+          i += 2
+        }
+        c == '"' -> return out.toString()
+        else -> {
+          out.append(c)
+          i++
+        }
+      }
+    }
+    return ""
   }
 
   /**
