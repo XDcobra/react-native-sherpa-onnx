@@ -1,5 +1,7 @@
 #include "VideoFrameAccess.h"
 
+#include <algorithm>
+
 #include "VideoLog.h"
 #include "VideoRegistry.h"
 #include "decode/ThinningPlanner.h"
@@ -98,8 +100,16 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
       break;
     }
     case SamplingMode::Times:
+      // The frame nearest to each time (the midpoint rule of a range), so a
+      // time rounded to whole milliseconds lands on the frame it names. A
+      // time outside the clip keeps the covering lookup and its range check.
       for (int64_t t : req.timesUs) {
-        pushTimed(timeline.SampleAtPts(t));
+        const int64_t covering = timeline.SampleAtPts(t);
+        if (covering < 0) {
+          pushTimed(covering);
+          continue;
+        }
+        pushTimed(std::min(timeline.FirstSampleAtOrAfterMid(t), n - 1));
       }
       break;
     case SamplingMode::All:
