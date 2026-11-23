@@ -58,11 +58,12 @@ class CodecPlanTest : public ::testing::Test {
                            "h264", 1920, 1088, true, Reason::None, 0));
     catalog_.Register(Make("c2.android.avc.decoder", Tier::Software,
                            Origin::Platform, "h264", 1920, 1088, true,
-                           Reason::None, 0));
+                           Reason::None, kRankLastResort));
     catalog_.Register(Make("ffmpeg.h264", Tier::Software, Origin::Bundled,
                            "h264", 7680, 4320, true, Reason::None, 0));
     catalog_.Register(Make("c2.android.hevc.decoder", Tier::Software,
-                           Origin::Platform, "hevc", 1920, 1088));
+                           Origin::Platform, "hevc", 1920, 1088, true,
+                           Reason::None, kRankLastResort));
     catalog_.Register(Make("ffmpeg.hevc", Tier::Software, Origin::Bundled,
                            "hevc", 7680, 4320, false, Reason::Disabled));
   }
@@ -76,18 +77,56 @@ TEST_F(CodecPlanTest, HardwareOnlyUsesHw) {
   EXPECT_EQ(plan.steps[0].provider->name, "c2.mtk.avc.decoder");
 }
 
-TEST_F(CodecPlanTest, SoftwareOrdersPlatformThenBundled) {
+// Software video decode is the bundled FFmpeg decoder; a platform software
+// codec (Google MediaCodec) is only the last resort behind it.
+TEST_F(CodecPlanTest, SoftwareOrdersBundledThenPlatform) {
   auto plan = MakePlan(Req(Policy::Software, "h264", 1920, 1080), catalog_);
   ASSERT_EQ(StepNames(plan),
-            (std::vector<std::string>{"c2.android.avc.decoder", "ffmpeg.h264"}));
+            (std::vector<std::string>{"ffmpeg.h264", "c2.android.avc.decoder"}));
 }
 
-TEST_F(CodecPlanTest, PreferHardwareIsHwThenSw) {
+TEST_F(CodecPlanTest, PreferHardwareIsHwThenBundledThenPlatformSw) {
   auto plan =
       MakePlan(Req(Policy::PreferHardware, "h264", 1920, 1080), catalog_);
   ASSERT_EQ(StepNames(plan),
-            (std::vector<std::string>{"c2.mtk.avc.decoder",
-                                      "c2.android.avc.decoder", "ffmpeg.h264"}));
+            (std::vector<std::string>{"c2.mtk.avc.decoder", "ffmpeg.h264",
+                                      "c2.android.avc.decoder"}));
+}
+
+// A platform software decoder that is not a last-resort codec (VideoToolbox
+// software on iOS) keeps its place ahead of the bundled decoder.
+TEST_F(CodecPlanTest, PlatformSoftwareWithoutLastResortRankStaysFirst) {
+  CodecCatalog ios;
+  ios.Register(Make("vt.sw", Tier::Software, Origin::Platform, "h264", 8192,
+                    8192));
+  ios.Register(Make("ffmpeg.h264", Tier::Software, Origin::Bundled, "h264", 7680,
+                    4320));
+  auto plan = MakePlan(Req(Policy::Software, "h264", 1920, 1080), ios);
+  ASSERT_EQ(StepNames(plan), (std::vector<std::string>{"vt.sw", "ffmpeg.h264"}));
+}
+
+// 10-bit stream: the 8-bit platform decoders are skipped by capability, the
+// bundled decoder (10-bit capable) is the plan.
+TEST_F(CodecPlanTest, TenBitSkipsEightBitPlatformDecoders) {
+  catalog_.ReplaceAll([&] {
+    auto all = catalog_.All();
+    for (auto& p : all) {
+      if (p.origin == Origin::Bundled) p.caps.maxBitDepth = 10;
+    }
+    return all;
+  }());
+  Request r = Req(Policy::PreferHardware, "h264", 1920, 1080);
+  r.stream.bitDepth = 10;
+  auto plan = MakePlan(r, catalog_);
+  ASSERT_EQ(StepNames(plan), (std::vector<std::string>{"ffmpeg.h264"}));
+  bool sawBitDepth = false;
+  for (const auto& s : plan.skipped) {
+    if (s.provider == "c2.mtk.avc.decoder") {
+      EXPECT_EQ(s.reason, Reason::UnsupportedStream);
+      sawBitDepth = true;
+    }
+  }
+  EXPECT_TRUE(sawBitDepth);
 }
 
 TEST_F(CodecPlanTest, CapsSkipUnsupportedStream) {

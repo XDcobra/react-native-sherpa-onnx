@@ -118,6 +118,8 @@ void EnsureVideoInit() {
         p.name = name;
         p.caps.maxW = 8192;
         p.caps.maxH = 8192;
+        // VideoToolbox decodes 10-bit (HEVC Main10) and hands out 8-bit NV12.
+        p.caps.maxBitDepth = 10;
         p.available = avail;
         p.unavailableReason = reason;
         CodecCatalog::Instance().Register(std::move(p));

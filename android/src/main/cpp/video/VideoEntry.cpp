@@ -47,6 +47,7 @@ sherpa_onnx::codec::Request MakeDecodeRequest(
   req.stream.codec = VideoCodecName(track.codec);
   req.stream.width = track.codedWidth;
   req.stream.height = track.codedHeight;
+  req.stream.bitDepth = track.bitDepth > 0 ? track.bitDepth : 8;
   if (track.nominalFps.num > 0 && track.nominalFps.den > 0) {
     req.stream.fps = static_cast<double>(track.nominalFps.num) /
                      static_cast<double>(track.nominalFps.den);
@@ -138,13 +139,21 @@ std::shared_ptr<DecodeSession> VideoEntry::StickySession(
                                             stickyDecoder_);
   sticky_->SetGenerationSource([this] { return generation_.load(); });
   sticky_->SetTrack(track);
+  sticky_->SetDecoderName(lastDecision_.provider);
   sticky_->MarkConfigured();
   stickyPolicy_ = resolved;
   lastStickyError_ = Status::Ok();
   return sticky_;
 }
 
-bool VideoEntry::TryMidstreamSoftwareFallback() {
+bool VideoEntry::TryMidstreamSoftwareFallback(const Status* cause) {
+  // Only a decoder that failed on this stream warrants a different decoder.
+  // A cancel, a range error or a memory-budget miss would fail the same way.
+  if (cause != nullptr && cause->errorCode != kErrDecodeFailed &&
+      cause->errorCode != kErrCodecUnsupported &&
+      cause->errorCode != kErrDecoderUnavailable) {
+    return false;
+  }
   std::lock_guard<std::mutex> lock(mu_);
   if (midstreamUsed_) {
     return false;
@@ -155,11 +164,11 @@ bool VideoEntry::TryMidstreamSoftwareFallback() {
   if (resolved != sherpa_onnx::codec::Policy::PreferHardware) {
     return false;
   }
-  if (!stickyDecoder_ || !stickyDecoder_->IsReclaimed()) {
-    if (lastStickyError_.errorCode != kErrDecodeFailed &&
-        lastStickyError_.errorCode != kErrDecoderUnavailable) {
-      // allow fallback on first-frame decode failure too
-    }
+  // Software is the end of the line: a session that already runs on the
+  // bundled decoder (or any software tier) has nothing to fall back to.
+  if (!lastDecision_.provider.empty() &&
+      lastDecision_.tier == sherpa_onnx::codec::Tier::Software) {
+    return false;
   }
   midstreamUsed_ = true;
   const std::string from = lastDecision_.provider;
@@ -167,8 +176,11 @@ bool VideoEntry::TryMidstreamSoftwareFallback() {
   stickyDecoder_.reset();
   stickyLease_.Reset();
   decodePolicy_ = sherpa_onnx::codec::Policy::Software;
-  CODEC_LOGI("codec.midstream owner=%s from=%s reopen=software", id_.c_str(),
-             from.c_str());
+  CODEC_LOGW(
+      "codec.midstream owner=%s decoder=%s could not decode this stream "
+      "(%s), reopening with the software (FFmpeg) decoder",
+      id_.c_str(), from.c_str(),
+      cause != nullptr ? cause->errorMessage.c_str() : "no detail");
   return true;
 }
 

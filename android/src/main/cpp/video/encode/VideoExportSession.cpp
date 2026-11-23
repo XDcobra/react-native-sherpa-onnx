@@ -485,6 +485,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   encTrack.displayHeight = outH;
   encTrack.nominalFps = {fps, 1};
   encTrack.transform = {};
+  encTrack.bitDepth = 8;  // the export pipeline is 8-bit NV12
 
   sherpa_onnx::codec::Request creq;
   creq.media = sherpa_onnx::codec::Media::Video;
@@ -898,6 +899,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // Drop the HW decoder (AImageReader) before Opus mux / return-to-JS so Mali
   // is not holding GraphicBuffers while HWUI redraws the File I/O result.
   it = VideoFrameIterator();
+  // A midstream fallback may have changed the decoder since the export began.
+  opts.decoderDecision = entry->lastDecoderDecision();
   entry->DropStickySession();
 
   if (as && aenc && swr && !pcmPath.empty()) {

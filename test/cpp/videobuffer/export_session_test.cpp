@@ -815,6 +815,39 @@ TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
   VideoRegistry::Instance().Release(opened.value->id());
 }
 
+// 10-bit HEVC (Main10) exports end to end: the bundled decoder narrows it to
+// 8-bit NV12, so every frame reaches the encoder with the right luma.
+TEST_F(ClipExportFixture, Main10ClipExportsEveryFrameInOrder) {
+  const char* path10 = "test/fixtures/videobuffer/hevc_main10.mp4";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(path10);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const std::string out =
+      std::string(::testing::TempDir()) + "sherpa_export_main10.mp4";
+  unlink(out.c_str());
+  VideoExportOptions opts;
+  opts.bitrate = 500000;
+  opts.includeAudio = false;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::PreferHardware;
+  audit_ = FrameAudit{};
+  auto st = VideoExportSession::Run(opened.value->id(), out, "mp4", opts, nullptr,
+                                    nullptr);
+  if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+    GTEST_SKIP() << "host libav has no HEVC decoder: " << st.errorMessage;
+  }
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(audit_.meanLuma.size(), 15u);
+  for (int i = 0; i < 15; ++i) {
+    EXPECT_NEAR(audit_.meanLuma[static_cast<size_t>(i)], 16 + (i * 7) % 220, 3.0)
+        << "frame " << i;
+  }
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(out, &packets, &durationUs);
+  EXPECT_EQ(packets, 15);
+  unlink(out.c_str());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
 // The decoded-frame budget is shared by all open buffers. An export must not
 // leave its buffer's cache full, or a second open buffer cannot decode.
 TEST_P(LongClipExportTest, SecondOpenBufferExports) {

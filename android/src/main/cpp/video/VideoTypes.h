@@ -154,6 +154,8 @@ struct VideoTrackInfo {
   VideoTransform transform;
   ColorMatrix matrix = ColorMatrix::Bt601;
   ColorRange range = ColorRange::Limited;
+  /** Bits per luma sample of the coded stream (8 or 10). */
+  int bitDepth = 8;
   Rational nominalFps;
   bool variableFrameRate = false;
   std::vector<uint8_t> codecConfig;
