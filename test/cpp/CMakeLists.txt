@@ -1446,7 +1446,18 @@ if(APPLE)
   add_executable(videobuffer_sb_host_test
     "${VIDEOBUFFER_TEST_DIR}/sb_host_test.mm"
     "${VIDEOBUFFER_TEST_DIR}/sb_silent_clock_test.mm"
+    "${VIDEOBUFFER_TEST_DIR}/sb_layer_lifetime_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  )
+  set_source_files_properties(
+    "${VIDEOBUFFER_TEST_DIR}/sb_layer_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
   )
   target_include_directories(videobuffer_sb_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
@@ -1456,7 +1467,7 @@ if(APPLE)
   target_link_libraries(videobuffer_sb_host_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS}
     "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
-    "-framework QuartzCore"
+    "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
 endif()
