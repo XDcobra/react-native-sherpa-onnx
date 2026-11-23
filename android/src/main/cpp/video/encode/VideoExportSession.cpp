@@ -248,7 +248,7 @@ struct AvFmt {
 
 Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
                         EncodedPacket pkt, int64_t durationUs,
-                        VideoCodec codec) {
+                        VideoCodec codec, int64_t baseUs) {
   if (codec != VideoCodec::Vp9) {
     auto st = PacketToAvcc(&pkt);
     if (!st.ok) {
@@ -264,8 +264,9 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
     return Status::Fail(kErrEncodeFailed, "av_new_packet");
   }
   std::memcpy(avpkt->data, pkt.payload.data(), pkt.payload.size());
-  avpkt->pts = pkt.ptsUs;
-  avpkt->dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
+  // Output time 0 is the first exported frame (the audio track starts there).
+  avpkt->pts = pkt.ptsUs - baseUs;
+  avpkt->dts = (pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs) - baseUs;
   avpkt->duration = durationUs > 0 ? durationUs : 33333;
   avpkt->stream_index = vs->index;
   if (pkt.flags & kSampleKey) {
@@ -524,6 +525,27 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // One forward pass: each frame is encoded once, so the export keeps only
   // the decoder's look-ahead window cached, whatever the clip length.
   ireq.retainInCache = false;
+  // Range rule (see Timeline::FirstSampleAtOrAfterMid): the clip is the whole
+  // frames whose midpoint lies in [fromUs, toUs). Picture and sound are both
+  // cut at the edges of those frames, so the output starts at time 0 with the
+  // first frame and the audio is exactly as long as the picture.
+  int64_t baseUs = fromUs;
+  int64_t audioFromUs = fromUs;
+  int64_t audioToUs = toUs;
+  {
+    const auto picked = SelectPresentationIndices(*entry->timeline(), ireq);
+    SampleEntry firstS;
+    SampleEntry lastS;
+    SampleEntry nextS;
+    if (!picked.empty() && entry->timeline()->Get(picked.front(), &firstS).ok &&
+        entry->timeline()->Get(picked.back(), &lastS).ok) {
+      baseUs = firstS.ptsUs;
+      audioFromUs = baseUs;
+      audioToUs = entry->timeline()->Get(picked.back() + 1, &nextS).ok
+                      ? nextS.ptsUs
+                      : tlEnd;
+    }
+  }
   auto itRes = VideoFrameAccess::Iterate(bufferId, ireq);
   if (!itRes.ok()) {
     encoder->Close();
@@ -660,8 +682,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
 
   if (wantAudio) {
     AudioExtractOptions aopts;
-    aopts.rangeStartUs = fromUs;
-    aopts.rangeEndUs = toUs;
+    aopts.rangeStartUs = audioFromUs;
+    aopts.rangeEndUs = audioToUs;
     aopts.targetSampleRate = entry->audioTrack()->sampleRate > 0
                                  ? entry->audioTrack()->sampleRate
                                  : 48000;
@@ -759,7 +781,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
 
   for (auto& pkt : pending) {
     auto st =
-        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
+        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec,
+                         baseUs);
     if (!st.ok) {
       encoder->Close();
       return st;
@@ -787,7 +810,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     for (auto& pkt : pkts) {
       const int64_t pts = pkt.ptsUs;
       auto wr = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs,
-                                opts.codec);
+                                opts.codec, baseUs);
       if (!wr.ok) {
         encoder->Close();
         return wr;
@@ -808,7 +831,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
   for (auto& pkt : flushed) {
     const int64_t pts = pkt.ptsUs;
     auto wr =
-        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
+        WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec,
+                         baseUs);
     if (!wr.ok) {
       return wr;
     }

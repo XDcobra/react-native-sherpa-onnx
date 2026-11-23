@@ -15,16 +15,36 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
   if (n <= 0) {
     return out;
   }
-  int64_t start = timeline.SampleAtPts(req.startUs);
-  int64_t end = req.endUs < 0 ? n - 1 : timeline.SampleAtPts(req.endUs);
-  if (start < 0) {
-    start = 0;
-  }
-  if (end < start) {
+  // Time range rule: a frame belongs to [startUs, endUs) when its midpoint
+  // does (Timeline::FirstSampleAtOrAfterMid). Neighboring ranges tile the
+  // clip without overlap or gap and the frame count equals the range length
+  // in whole frames. endUs < 0 means "to the last frame". A non-empty range
+  // that holds no midpoint (shorter than a frame) yields the frame covering
+  // startUs, so the iterator is never empty.
+  const int64_t first = timeline.FirstSampleAtOrAfterMid(req.startUs);
+  const int64_t past =
+      req.endUs < 0 ? n : timeline.FirstSampleAtOrAfterMid(req.endUs);
+  int64_t start = first;
+  int64_t end = past - 1;
+  if (end < start || start >= n) {
+    start = timeline.SampleAtPts(req.startUs);
     end = start;
+  }
+  // Samplers that pick a frame per time step (fps, stride, times) pick the
+  // frame covering each time, so they filter against the covering frames of
+  // the two bounds.
+  int64_t timedStart = timeline.SampleAtPts(req.startUs);
+  int64_t timedEnd = req.endUs < 0 ? n - 1 : timeline.SampleAtPts(req.endUs);
+  if (timedEnd < timedStart) {
+    timedEnd = timedStart;
   }
   auto push = [&](int64_t i) {
     if (i >= start && i <= end) {
+      out.push_back(i);
+    }
+  };
+  auto pushTimed = [&](int64_t i) {
+    if (i >= timedStart && i <= timedEnd) {
       out.push_back(i);
     }
   };
@@ -49,7 +69,7 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
       }
       const int64_t tEnd = req.endUs < 0 ? timeline.endUs() : req.endUs;
       while (t <= tEnd) {
-        push(timeline.SampleAtPts(t));
+        pushTimed(timeline.SampleAtPts(t));
         t += strideUs;
       }
       break;
@@ -59,7 +79,7 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
       const int64_t tEnd = req.endUs < 0 ? timeline.endUs() : req.endUs;
       const int64_t stride = req.strideUs > 0 ? req.strideUs : 33333;
       while (t <= tEnd) {
-        push(timeline.SampleAtPts(t));
+        pushTimed(timeline.SampleAtPts(t));
         t += stride;
       }
       break;
@@ -79,7 +99,7 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
     }
     case SamplingMode::Times:
       for (int64_t t : req.timesUs) {
-        push(timeline.SampleAtPts(t));
+        pushTimed(timeline.SampleAtPts(t));
       }
       break;
     case SamplingMode::All:
