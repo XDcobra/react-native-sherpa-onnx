@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -12,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { unlink } from '@dr.pogodin/react-native-fs';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { AudioOutputFormat } from 'react-native-sherpa-onnx/audio';
@@ -35,6 +37,7 @@ import { describeFileSource } from '../../utils/fileSourceFromUri';
 import {
   type AudioSourceChoice,
   type FileioInputChannelId,
+  type FileioDecodedStill,
   type FileioInputSource,
   type FileioOperation,
   type FileioSampleSelection,
@@ -137,6 +140,14 @@ function platformBadgeStyle(platform: 'ios' | 'android' | 'both') {
 
 const DEFAULT_PAD_PACK = 'demo_codec_pack';
 
+/** Longest-side presets for exportVideo / exportVideoFrame; 0 keeps the source size. */
+const MAX_SIDE_PRESETS: { value: number; label: string }[] = [
+  { value: 0, label: 'Off' },
+  { value: 1280, label: '1280' },
+  { value: 640, label: '640' },
+  { value: 360, label: '360' },
+];
+
 export default function FileIOScreen() {
   const [destinationKind, setDestinationKind] =
     useState<FileDestination['kind']>('fs');
@@ -177,6 +188,9 @@ export default function FileIOScreen() {
     useState<VideoExportCodec>('h264');
   const [imageOutputFormat, setImageOutputFormat] =
     useState<ImageExportFormat>('jpeg');
+  const [maxSide, setMaxSide] = useState(0);
+  const [videoStill, setVideoStill] = useState<FileioDecodedStill | null>(null);
+  const videoStillRef = useRef<FileioDecodedStill | null>(null);
 
   const [batchAllAudioSamples, setBatchAllAudioSamples] = useState(false);
   const [batchAllVideoSamples, setBatchAllVideoSamples] = useState(false);
@@ -186,6 +200,26 @@ export default function FileIOScreen() {
   const [busy, setBusy] = useState(false);
   const [resultText, setResultText] = useState(
     'Choose Audio, Video, or Image, a sample and FileSource channel, then run Probe, Decode, or Encode.'
+  );
+
+  const replaceVideoStill = useCallback((next: FileioDecodedStill | null) => {
+    const prev = videoStillRef.current;
+    videoStillRef.current = next;
+    setVideoStill(next);
+    if (prev && prev.path !== next?.path) {
+      unlink(prev.path).catch(() => {});
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      const prev = videoStillRef.current;
+      videoStillRef.current = null;
+      if (prev) {
+        unlink(prev.path).catch(() => {});
+      }
+    },
+    []
   );
 
   const showResult = useCallback((text: string) => {
@@ -399,10 +433,15 @@ export default function FileIOScreen() {
           {
             decodePolicy: codecPolicy,
             encodePolicy: codecPolicy,
+            maxSide,
+            keepStill: mediaMode === 'video',
           },
           mediaMode
         );
         if (result.status === 'success') {
+          if (mediaMode === 'video') {
+            replaceVideoStill(result.still ?? null);
+          }
           showResult(result.detail);
         } else {
           showResult(`Error\n\n${result.message}`);
@@ -417,7 +456,8 @@ export default function FileIOScreen() {
               inputSource: inputSource!.fileSource,
               inputLabel: inputSource!.label,
               outputFormat: videoOutputFormat,
-              codec: videoOutputFormat === 'webm' ? videoExportCodec : 'h264',
+              codec: videoExportCodec,
+              maxSide,
               decodePolicy: codecPolicy,
               encodePolicy: codecPolicy,
             })
@@ -476,6 +516,8 @@ export default function FileIOScreen() {
     mediaMode,
     codecPolicy,
     batchAllImageSamples,
+    maxSide,
+    replaceVideoStill,
   ]);
 
   const batchAllSamples =
@@ -591,7 +633,7 @@ export default function FileIOScreen() {
             {mediaMode === 'audio'
               ? 'Bundled test_codec files (+ Legacy WAV).'
               : mediaMode === 'video'
-              ? '1 s 144p clips under test_videos/ (H.264 + WebM VP9).'
+              ? 'test_videos/ clips: 1 s 144p samples (H.264, WebM VP9) plus rotation and 720p B-frame fixtures.'
               : 'Tiny stills under test_images/ (JPEG, PNG, WebP, HEIC).'}
           </Text>
           <View style={styles.batchToggleRow}>
@@ -607,7 +649,7 @@ export default function FileIOScreen() {
                 {mediaMode === 'audio'
                   ? 'On Run: every audio format chip (+ Legacy)'
                   : mediaMode === 'video'
-                  ? 'On Run: MP4, MOV, MKV, WebM, WebM VP9'
+                  ? 'On Run: every video sample chip (clips and fixtures)'
                   : 'On Run: JPEG, PNG, WebP, HEIC'}
               </Text>
             </View>
@@ -1149,34 +1191,25 @@ export default function FileIOScreen() {
                       {formatLabel(videoOutputFormat)}
                     </Text>
                     <Text style={styles.dropdownHint}>
-                      exportVideo (
-                      {videoOutputFormat === 'webm' ? videoExportCodec : 'h264'}
-                      ), policy {codecPolicy}
+                      exportVideo ({videoExportCodec}), policy {codecPolicy}
                     </Text>
                   </View>
                   <Ionicons name="chevron-down" size={20} color="#007AFF" />
                 </Pressable>
-                {videoOutputFormat === 'webm' && (
-                  <Pressable
-                    style={[
-                      styles.dropdownTrigger,
-                      styles.dropdownTriggerSpaced,
-                    ]}
-                    onPress={() => setVideoCodecMenuOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Choose video export codec"
-                  >
-                    <View style={styles.dropdownTriggerText}>
-                      <Text style={styles.dropdownKind}>
-                        {videoExportCodec}
-                      </Text>
-                      <Text style={styles.dropdownHint}>
-                        h264 or vp9 in this WebM
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-down" size={20} color="#007AFF" />
-                  </Pressable>
-                )}
+                <Pressable
+                  style={[styles.dropdownTrigger, styles.dropdownTriggerSpaced]}
+                  onPress={() => setVideoCodecMenuOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose video export codec"
+                >
+                  <View style={styles.dropdownTriggerText}>
+                    <Text style={styles.dropdownKind}>{videoExportCodec}</Text>
+                    <Text style={styles.dropdownHint}>
+                      h264, hevc or vp9 (vp9 needs WebM or MKV)
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-down" size={20} color="#007AFF" />
+                </Pressable>
               </View>
             )}
             {encodingImage && (
@@ -1203,6 +1236,37 @@ export default function FileIOScreen() {
           </>
         )}
 
+        {mediaMode === 'video' && operation !== 'probe' && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>maxSide</Text>
+            <Text style={styles.sectionHint}>
+              Longest output side for exportVideo (Encode) and exportVideoFrame
+              (Decode). Off keeps the source size.
+            </Text>
+            <View style={styles.chipRow}>
+              {MAX_SIDE_PRESETS.map((preset) => {
+                const active = maxSide === preset.value;
+                return (
+                  <Pressable
+                    key={preset.value}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setMaxSide(preset.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`maxSide ${preset.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Result</Text>
           <View style={styles.resultBox}>
@@ -1211,6 +1275,25 @@ export default function FileIOScreen() {
             </Text>
           </View>
         </View>
+
+        {mediaMode === 'video' && operation === 'decode' && videoStill && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Decoded still</Text>
+            <Text style={styles.sectionHint}>
+              {videoStill.width}×{videoStill.height} {videoStill.format} at{' '}
+              {videoStill.ptsUs} µs. Deleted when a new still is made or this
+              screen closes.
+            </Text>
+            <View style={styles.stillBox}>
+              <Image
+                source={{ uri: `file://${videoStill.path}` }}
+                style={styles.stillImage}
+                resizeMode="contain"
+                accessibilityLabel="Decoded video still"
+              />
+            </View>
+          </View>
+        )}
       </ScrollView>
 
       <Modal
@@ -1352,9 +1435,12 @@ export default function FileIOScreen() {
                     style={[styles.optionRow, active && styles.optionRowActive]}
                     onPress={() => {
                       setVideoOutputFormat(fmt);
-                      if (fmt !== 'webm') {
+                      if (
+                        videoExportCodec === 'vp9' &&
+                        fmt !== 'webm' &&
+                        fmt !== 'mkv'
+                      ) {
                         setVideoExportCodec('h264');
-                        setVideoCodecMenuOpen(false);
                       }
                       setVideoFormatMenuOpen(false);
                     }}
@@ -1579,6 +1665,18 @@ const styles = StyleSheet.create({
   },
   selectionGroupDisabled: {
     opacity: 0.45,
+  },
+  stillBox: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#C7C7CC',
+    backgroundColor: '#F2F2F7',
+    borderRadius: 8,
+    padding: 8,
+    alignItems: 'center',
+  },
+  stillImage: {
+    width: '100%',
+    height: 240,
   },
   chipRow: {
     flexDirection: 'row',
