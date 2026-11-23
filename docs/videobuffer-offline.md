@@ -425,6 +425,8 @@ HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux
 | `onProgress` | — | `{ percent, encodedUs }`. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
+A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
+
 Audio follows the container: **mp4/mov → AAC**, **mkv/webm → Opus**. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
 
 #### `createOfflineAudioBufferFromVideo(video, options?)`

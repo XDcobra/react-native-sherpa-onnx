@@ -29,10 +29,14 @@ class AMediaCodecEncoder : public EncoderBackend {
   Status DrainOutputs(std::vector<EncodedPacket>* out, int64_t timeoutUs,
                       bool untilEos);
 
+  /** Free input buffer index; -1 on a stall, -2 when draining failed. */
+  ssize_t AcquireInputSlot(std::vector<EncodedPacket>* out, Status* drainStatus);
+
   AMediaCodec* codec_ = nullptr;
   std::string allowedName_;
   bool configured_ = false;
   bool sawEos_ = false;
+  int64_t outputsSeen_ = 0;
   int fps_ = 30;
   std::vector<uint8_t> codecConfig_;
 };

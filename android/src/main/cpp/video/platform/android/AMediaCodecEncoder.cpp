@@ -3,10 +3,12 @@
 #include "platform/android/AMediaCodecEncoder.h"
 
 #include "VideoLog.h"
+#include "encode/InputSlotWait.h"
 
 #include "libyuv/planar_functions.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 
 namespace sherpa_onnx {
@@ -86,6 +88,7 @@ Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   AMediaCodec_start(codec_);
   configured_ = true;
   sawEos_ = false;
+  outputsSeen_ = 0;
   codecConfig_.clear();
   VIDEO_LOGI("video.encode amc %s fps=%d %dx%d", allowedName_.c_str(), fps_,
              track.codedWidth, track.codedHeight);
@@ -149,6 +152,7 @@ Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out,
     if (oix < 0) {
       break;
     }
+    ++outputsSeen_;
     size_t osz = 0;
     uint8_t* obuf =
         AMediaCodec_getOutputBuffer(codec_, static_cast<size_t>(oix), &osz);
@@ -180,6 +184,24 @@ Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out,
   return Status::Ok();
 }
 
+ssize_t AMediaCodecEncoder::AcquireInputSlot(std::vector<EncodedPacket>* out,
+                                             Status* drainStatus) {
+  return AcquireEncoderInputSlot(
+      [&] { return AMediaCodec_dequeueInputBuffer(codec_, 10000); },
+      [&] {
+        *drainStatus = DrainOutputs(out, 0, false);
+        return drainStatus->ok;
+      },
+      [&] { return outputsSeen_; },
+      [] {
+        return static_cast<int64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+      },
+      kEncoderInputStallNs);
+}
+
 Status AMediaCodecEncoder::Encode(const RawFrame& frame,
                                   std::vector<EncodedPacket>* out) {
   if (!configured_ || !codec_ || out == nullptr) {
@@ -193,13 +215,10 @@ Status AMediaCodecEncoder::Encode(const RawFrame& frame,
   }
   const size_t need =
       PackedNv12Bytes(frame.nv12.width, frame.nv12.height);
-  ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
-  if (ix < 0) {
-    auto drain = DrainOutputs(out, 0, false);
-    if (!drain.ok) {
-      return drain;
-    }
-    ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
+  Status drainStatus = Status::Ok();
+  const ssize_t ix = AcquireInputSlot(out, &drainStatus);
+  if (ix == -2) {
+    return drainStatus;
   }
   if (ix < 0) {
     return Status::Fail(kErrEncodeFailed, "enc input");
@@ -222,13 +241,10 @@ Status AMediaCodecEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (!configured_ || !codec_ || out == nullptr) {
     return Status::Fail(kErrEncoderUnavailable, "encoder flush");
   }
-  ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
-  if (ix < 0) {
-    auto drain = DrainOutputs(out, 10000, false);
-    if (!drain.ok) {
-      return drain;
-    }
-    ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
+  Status drainStatus = Status::Ok();
+  const ssize_t ix = AcquireInputSlot(out, &drainStatus);
+  if (ix == -2) {
+    return drainStatus;
   }
   if (ix < 0) {
     return Status::Fail(kErrEncodeFailed, "enc eos input");
@@ -250,6 +266,7 @@ void AMediaCodecEncoder::Close() {
   }
   configured_ = false;
   sawEos_ = false;
+  outputsSeen_ = 0;
   codecConfig_.clear();
 }
 

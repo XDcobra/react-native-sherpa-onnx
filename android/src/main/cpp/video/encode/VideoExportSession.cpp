@@ -255,18 +255,40 @@ bool FormatWantsAac(const std::string& format) {
   return format == "mp4" || format == "mov";
 }
 
+/**
+ * Output muxer. The file only counts as an export once Finish() wrote the
+ * trailer. Any other exit (error, cancel) writes no trailer and removes the
+ * partial file, so a failed export never leaves something that plays like a
+ * finished one.
+ */
 struct AvFmt {
   AVFormatContext* fmt = nullptr;
   bool header = false;
+  std::string openedPath;  // set once the output file has been created
+  bool finishedOk = false;  // trailer written and file closed
+
+  bool Finish() {
+    int rc = 0;
+    if (fmt && header) {
+      rc = av_write_trailer(fmt);
+      header = false;
+    }
+    if (fmt && fmt->pb) {
+      const int cl = avio_closep(&fmt->pb);
+      if (rc >= 0) rc = cl;
+    }
+    return rc >= 0;
+  }
+
   ~AvFmt() {
     if (fmt) {
-      if (header) {
-        av_write_trailer(fmt);
-      }
       if (fmt->pb) {
         avio_closep(&fmt->pb);
       }
       avformat_free_context(fmt);
+    }
+    if (!openedPath.empty() && !finishedOk) {
+      unlink(openedPath.c_str());
     }
   }
 };
@@ -855,6 +877,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     encoder->Close();
     return Status::Fail(kErrSpoolIo, "avio_open");
   }
+  av.openedPath = outPath;
   if (avformat_write_header(av.fmt, nullptr) < 0) {
     encoder->Close();
     return Status::Fail(kErrEncodeFailed, "write header");
@@ -937,6 +960,11 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return ast;
     }
   }
+
+  if (!av.Finish()) {
+    return Status::Fail(kErrEncodeFailed, "write trailer");
+  }
+  av.finishedOk = true;
 
   if (progress) {
     progress(100, toUs);
