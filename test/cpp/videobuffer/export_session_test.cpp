@@ -9,6 +9,9 @@
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
 #include "encode/VideoExportSession.h"
+#ifdef HAVE_FFMPEG
+#include "encode/FfmpegVideoEncoder.h"
+#endif
 #include "live/LiveVideoEntry.h"
 #include "synth.h"
 
@@ -26,6 +29,7 @@
 
 #ifdef HAVE_FFMPEG
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 }
 #endif
@@ -265,7 +269,44 @@ TEST_F(ExportSessionTest, Vp9RequiresWebmOrMkv) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+#ifdef HAVE_FFMPEG
+// Independent of FindSoftwareVp9Encoder: any non-hardware VP9 encoder in the
+// linked FFmpeg (it is libvpx; detected by codec id, not by name).
+static bool HostFfmpegHasSoftwareVp9Encoder() {
+  void* it = nullptr;
+  while (const AVCodec* c = av_codec_iterate(&it)) {
+    if (c->id == AV_CODEC_ID_VP9 && av_codec_is_encoder(c) &&
+        (c->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID)) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+TEST(FfmpegVp9EncoderLookup, FoundByCodecIdWhenFfmpegHasLibvpx) {
+  const AVCodec* c = FindSoftwareVp9Encoder();
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    EXPECT_EQ(c, nullptr);
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+  ASSERT_NE(c, nullptr) << "FFmpeg has a VP9 encoder but the lookup missed it";
+  EXPECT_EQ(c->id, AV_CODEC_ID_VP9);
+  EXPECT_TRUE(av_codec_is_encoder(c));
+  // The hyphenated name is what FFmpeg registers; the configure component
+  // name `libvpx_vp9` is not a lookup key.
+  EXPECT_EQ(avcodec_find_encoder_by_name("libvpx_vp9"), nullptr);
+  EXPECT_EQ(avcodec_find_encoder_by_name("libvpx-vp9"), c);
+}
+#endif
+
 TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
+#ifdef HAVE_FFMPEG
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+#else
+  GTEST_SKIP() << "built without FFmpeg (HAVE_FFMPEG)";
+#endif
   RegisterBundledVideoSwEncoders();
   auto e = MakeClip();
   ASSERT_NE(e, nullptr);
@@ -278,11 +319,6 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
   opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
   auto st =
       VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
-  if (!st.ok && (st.errorCode == kErrSwEncoderDisabled ||
-                 st.errorCode == kErrEncoderUnavailable)) {
-    VideoRegistry::Instance().Release(e->id());
-    GTEST_SKIP() << "host libav has no libvpx_vp9: " << st.errorMessage;
-  }
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
 
   ProbeContainer(path, "webm", AV_CODEC_ID_VP9, FakeDecoderBackend::kDefaultWidth,
