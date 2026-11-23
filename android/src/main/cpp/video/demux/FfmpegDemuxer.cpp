@@ -838,6 +838,9 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
               });
     const int frameSize = audio_->frameSize;
     const int sampleRate = audio_->sampleRate;
+    if (!audio.empty()) {
+      audio_->startUs = audio.front().ptsUs;
+    }
     for (size_t i = 0; i < audio.size(); ++i) {
       if (i + 1 < audio.size()) {
         audio[i].durationUs =
@@ -1034,6 +1037,9 @@ Status FfmpegDemuxer::BuildAudioIndex() {
               [](const AudioPacketEntry& a, const AudioPacketEntry& b) {
                 return a.ptsUs < b.ptsUs;
               });
+    if (!entries.empty()) {
+      audio_->startUs = entries.front().ptsUs;
+    }
     for (size_t i = 0; i < entries.size(); ++i) {
       if (i + 1 < entries.size()) {
         entries[i].durationUs = static_cast<int32_t>(

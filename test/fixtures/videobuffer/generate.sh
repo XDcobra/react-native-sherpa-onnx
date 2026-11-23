@@ -187,6 +187,13 @@ CLICK_A="aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
   -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
   -shortest "$OUT/av_clicks_mp3.mkv"
+# AAC from the Apple encoder (what an iPhone writes): priming 2112 samples,
+# two packets and a bit. macOS builds of ffmpeg only.
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q " aac_at "; then
+  "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
+    -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac_at -ac 1 -ar 48000 -b:a 64k \
+    -shortest -movflags +faststart "$OUT/av_clicks_aac_at.mp4"
+fi
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
   -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
   -shortest "$OUT/av_clicks_mp3.mp4"

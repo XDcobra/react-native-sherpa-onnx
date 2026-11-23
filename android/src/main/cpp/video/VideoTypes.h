@@ -133,6 +133,9 @@ struct AudioTrackInfo {
   uint64_t channelLayoutMask = 0;
   int frameSize = 0;
   int64_t initialPaddingSamples = 0;
+  /** pts of the first packet of the stream (the one that carries the priming);
+   *  INT64_MIN when the demuxer did not set it. */
+  int64_t startUs = INT64_MIN;
   Rational timeBase;
   std::vector<uint8_t> extradata;
   bool decodable = false;
