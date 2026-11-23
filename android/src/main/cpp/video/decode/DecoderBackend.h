@@ -48,6 +48,24 @@ class DecoderBackend {
   virtual int submitCount() const = 0;
   virtual int flushCount() const = 0;
   virtual bool IsReclaimed() const { return false; }
+  /**
+   * Range of the NV12 this decoder hands out for `track`. Software decoders
+   * pass the stream's range through; a decoder that rescales to one range
+   * (VideoToolbox is asked for video range) overrides this, so colour
+   * conversion reads the buffer it really gets.
+   */
+  virtual ColorRange OutputRange(const VideoTrackInfo& track) const {
+    return track.range;
+  }
+  /**
+   * False where a 10-bit stream is narrowed to the 8-bit NV12 by a decoder
+   * whose handling of an HDR transfer curve is not under this code's control
+   * (VideoToolbox). An export then does not claim the curve for those pixels.
+   */
+  virtual bool KeepsHdrTransfer(const VideoTrackInfo& track) const {
+    (void)track;
+    return true;
+  }
 };
 
 using DecoderFactory = std::function<std::unique_ptr<DecoderBackend>()>;

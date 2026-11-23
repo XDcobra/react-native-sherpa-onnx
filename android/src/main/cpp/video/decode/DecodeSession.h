@@ -31,6 +31,14 @@ class DecodeSession {
     return decoder_ && decoder_->IsReclaimed();
   }
 
+  /** Range of the NV12 the decoder behind this session hands out. */
+  ColorRange OutputRange() const {
+    return decoder_ ? decoder_->OutputRange(track_) : track_.range;
+  }
+  bool KeepsHdrTransfer() const {
+    return decoder_ ? decoder_->KeepsHdrTransfer(track_) : true;
+  }
+
   Result<VideoFrameLease> SeekAndAcquire(const FrameRequest& req);
 
   Status Flush();

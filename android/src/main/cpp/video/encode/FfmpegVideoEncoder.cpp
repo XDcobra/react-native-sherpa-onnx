@@ -79,6 +79,14 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   impl_->ctx->bit_rate = bitrate > 0 ? bitrate : 2'000'000;
   impl_->ctx->gop_size = std::max(1, fps);
   impl_->ctx->max_b_frames = 0;
+  // libvpx writes the colour space and range into the VP9 bitstream from
+  // these; primaries and transfer travel with the container.
+  impl_->ctx->color_primaries =
+      static_cast<AVColorPrimaries>(track.color.primaries);
+  impl_->ctx->color_trc =
+      static_cast<AVColorTransferCharacteristic>(track.color.transfer);
+  impl_->ctx->colorspace = static_cast<AVColorSpace>(track.color.matrix);
+  impl_->ctx->color_range = static_cast<AVColorRange>(track.color.range);
   impl_->ctx->thread_count = 1;
   av_opt_set(impl_->ctx->priv_data, "deadline", "realtime", 0);
   av_opt_set(impl_->ctx->priv_data, "cpu-used", "8", 0);
@@ -100,6 +108,10 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   impl_->frame->format = AV_PIX_FMT_YUV420P;
   impl_->frame->width = track.codedWidth;
   impl_->frame->height = track.codedHeight;
+  impl_->frame->color_primaries = impl_->ctx->color_primaries;
+  impl_->frame->color_trc = impl_->ctx->color_trc;
+  impl_->frame->colorspace = impl_->ctx->colorspace;
+  impl_->frame->color_range = impl_->ctx->color_range;
   if (av_frame_get_buffer(impl_->frame, 32) < 0) {
     Close();
     return Status::Fail(kErrEncoderUnavailable, "av_frame_get_buffer");
@@ -180,7 +192,10 @@ Status FfmpegVideoEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (!configured_ || impl_->ctx == nullptr) {
     return Status::Fail(kErrEncodeFailed, "ffmpeg encoder");
   }
-  avcodec_send_frame(impl_->ctx, nullptr);
+  const int sent = avcodec_send_frame(impl_->ctx, nullptr);
+  if (sent < 0 && sent != AVERROR_EOF) {
+    return Status::Fail(kErrEncodeFailed, "avcodec_send_frame flush");
+  }
   return Drain(out);
 }
 

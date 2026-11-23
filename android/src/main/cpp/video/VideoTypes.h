@@ -95,6 +95,40 @@ enum class ColorMatrix { Bt601, Bt709, Bt2020 };
 
 enum class ColorRange { Limited, Full };
 
+/**
+ * How the Y/UV values of one NV12 buffer have to be read to get RGB: the
+ * matrix and the range of the buffer as the decoder hands it out, which is not
+ * always the range the stream says (a decoder may have rescaled it).
+ */
+struct YuvEncoding {
+  ColorMatrix matrix = ColorMatrix::Bt601;
+  ColorRange range = ColorRange::Limited;
+};
+
+/**
+ * Colour description as a stream signals it: ITU-T H.273 code points, which
+ * are the same numbers as FFmpeg's `AVCOL_PRI_*`, `AVCOL_TRC_*` and
+ * `AVCOL_SPC_*`. 2 means "unspecified" for primaries, transfer and matrix,
+ * 0 for range. Range uses FFmpeg's numbering: 1 limited (MPEG), 2 full (JPEG).
+ * Unlike `ColorMatrix` / `ColorRange` (what the pipeline assumes when it has
+ * to convert pixels) this records only what the source really said, so an
+ * export never invents a description.
+ */
+struct ColorDescription {
+  int primaries = 2;
+  int transfer = 2;
+  int matrix = 2;
+  int range = 0;
+
+  bool any() const {
+    return primaries != 2 || transfer != 2 || matrix != 2 || range != 0;
+  }
+  bool operator==(const ColorDescription& o) const {
+    return primaries == o.primaries && transfer == o.transfer &&
+           matrix == o.matrix && range == o.range;
+  }
+};
+
 enum class VideoPixelFormat { Nv12, Gray8, Rgb24 };
 
 enum class SeekMode { Keyframe, Accurate, ClosestKeyframe };
@@ -157,6 +191,8 @@ struct VideoTrackInfo {
   VideoTransform transform;
   ColorMatrix matrix = ColorMatrix::Bt601;
   ColorRange range = ColorRange::Limited;
+  /** What the stream (VUI or container) says, without any default filled in. */
+  ColorDescription color;
   /** Bits per luma sample of the coded stream (8 or 10). */
   int bitDepth = 8;
   Rational nominalFps;
@@ -224,6 +260,13 @@ struct VideoFrameView {
   VideoPixelFormat format = VideoPixelFormat::Nv12;
   int64_t ptsUs = 0;
   int64_t frameIndex = -1;
+  /**
+   * How the Y / UV values of an NV12 frame read: the matrix and the range of
+   * the buffer as the decoder that produced it handed it out. Set for every
+   * frame a decoded-frame cache holds, so a frame is converted with its own
+   * encoding even when a later frame came from another decoder.
+   */
+  YuvEncoding encoding;
 };
 
 struct FrameRequest {
@@ -374,6 +417,110 @@ inline bool VideoCodecFromName(const std::string& name, VideoCodec* out) {
     return true;
   }
   return false;
+}
+
+/**
+ * The description an export writes for the pixels it hands to the encoder.
+ * The export path moves NV12 from the decoder to the encoder (scaling,
+ * rotation and 10-bit to 8-bit narrowing included) without changing the YUV
+ * matrix or the transfer curve, so the output keeps the source's description
+ * field by field. What the source left unspecified stays unspecified: nothing
+ * is guessed from the frame size. A 10-bit HDR source narrowed by the FFmpeg
+ * decoder keeps its transfer curve in the 8-bit pixels, so it is still tagged
+ * PQ / HLG.
+ *
+ * Two fields follow the decoder that really delivers the pixels, because a
+ * decoder may not hand over what the stream says:
+ *  - `decoderRange` is `DecoderBackend::OutputRange()`: a decoder that rescales
+ *    (VideoToolbox is asked for video range, the emulator's host decoder gives
+ *    video range, a vendor decoder may report its own `color-range`) makes the
+ *    pixels that range, so a range the source declared is replaced by it. A
+ *    source that declared no range stays untagged.
+ *  - `decoderKeepsHdrTransfer` is false where a 10-bit source is narrowed by a
+ *    decoder whose handling of an HDR curve is not under this code's control
+ *    (VideoToolbox); the transfer of such a source is then left unspecified.
+ * No decoder changes the matrix.
+ */
+inline ColorDescription ExportColorDescription(
+    const VideoTrackInfo& source, ColorRange decoderRange,
+    bool decoderKeepsHdrTransfer = true) {
+  ColorDescription c = source.color;
+  if (c.range != 0) {
+    c.range = decoderRange == ColorRange::Full ? 2 : 1;
+  }
+  if (!decoderKeepsHdrTransfer && source.bitDepth > 8) {
+    c.transfer = 2;
+  }
+  return c;
+}
+
+/**
+ * `MediaFormat` KEY_COLOR_STANDARD value for a description, 0 when none fits.
+ *
+ * The public standards are (primaries, luminance coefficients) pairs: BT709 =
+ * primaries 1 + matrix 1, BT601_PAL = primaries 5 + the BT.601 coefficients
+ * (matrix 5 or 6, identical), BT601_NTSC = primaries 6 + the same
+ * coefficients, BT2020 = primaries 9 + matrix 9 (non-constant luminance). An
+ * encoder that is given a standard writes the whole pair into the stream
+ * (VUI), so the key is set only where that pair is exactly what the source
+ * declared in both fields. Otherwise no key is set, and the stream says
+ * "unspecified" rather than something the source did not say:
+ *  - a matrix without primaries (or primaries without a matrix): any standard
+ *    would add the field the source left out;
+ *  - primaries and matrix that disagree (BT.709 primaries with a BT.601
+ *    matrix, say): the pair would contradict one of them;
+ *  - values outside the four pairs (BT.470M, SMPTE 240M, constant-luminance
+ *    BT.2020 = matrix 10, ...). `MediaFormat` documents no key for them; the
+ *    framework's internal standard list has more, which an app cannot rely
+ *    on.
+ * The container (mp4 / mov `colr`, Matroska / WebM `Colour`) is written from
+ * the description itself and always carries the exact source fields.
+ */
+inline int MediaCodecColorStandard(const ColorDescription& c) {
+  const bool bt601Matrix = c.matrix == 5 || c.matrix == 6;
+  if (c.primaries == 1 && c.matrix == 1) {
+    return 1;  // COLOR_STANDARD_BT709
+  }
+  if (c.primaries == 5 && bt601Matrix) {
+    return 2;  // COLOR_STANDARD_BT601_PAL
+  }
+  if (c.primaries == 6 && bt601Matrix) {
+    return 4;  // COLOR_STANDARD_BT601_NTSC
+  }
+  if (c.primaries == 9 && c.matrix == 9) {
+    return 6;  // COLOR_STANDARD_BT2020
+  }
+  return 0;
+}
+
+/** `MediaFormat` KEY_COLOR_TRANSFER value, 0 when none fits. */
+inline int MediaCodecColorTransfer(const ColorDescription& c) {
+  switch (c.transfer) {
+    case 1:
+    case 6:
+    case 14:
+    case 15:
+      return 3;  // COLOR_TRANSFER_SDR_VIDEO
+    case 8:
+      return 1;  // COLOR_TRANSFER_LINEAR
+    case 16:
+      return 6;  // COLOR_TRANSFER_ST2084
+    case 18:
+      return 7;  // COLOR_TRANSFER_HLG
+    default:
+      return 0;
+  }
+}
+
+/** `MediaFormat` KEY_COLOR_RANGE value, 0 when unspecified. */
+inline int MediaCodecColorRange(const ColorDescription& c) {
+  if (c.range == 2) {
+    return 1;  // COLOR_RANGE_FULL
+  }
+  if (c.range == 1) {
+    return 2;  // COLOR_RANGE_LIMITED
+  }
+  return 0;
 }
 
 inline ColorMatrix InferColorMatrix(int height, ColorMatrix specified,

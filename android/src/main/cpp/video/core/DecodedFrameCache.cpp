@@ -141,9 +141,10 @@ Result<VideoFrameLease> DecodedFrameCache::MakeLeaseUnlocked(
   it->second.lruIt = lru_.begin();
   auto pin = std::make_shared<CacheFramePin>(shared_from_this(),
                                              it->second.slot, it->second.bytes);
-  r.value = VideoFrameLease(
-      ViewFromSlot(slot, it->second.ptsUs, key.presentationIndex),
-      std::move(pin));
+  VideoFrameView view =
+      ViewFromSlot(slot, it->second.ptsUs, key.presentationIndex);
+  view.encoding = it->second.encoding;
+  r.value = VideoFrameLease(view, std::move(pin));
   return r;
 }
 
@@ -239,6 +240,7 @@ Status DecodedFrameCache::InsertView(const CacheKey& key,
   e.slot = slotIx;
   e.ptsUs = ptsUs;
   e.bytes = bytes;
+  e.encoding = view.encoding;
   lru_.push_front(key);
   e.lruIt = lru_.begin();
   map_.emplace(key, e);
@@ -251,7 +253,7 @@ Status DecodedFrameCache::InsertView(const CacheKey& key,
 
 Status DecodedFrameCache::InsertNv12(const CacheKey& key, const Nv12View& src,
                                      int64_t ptsUs,
-                                     const VideoTrackInfo& track) {
+                                     const YuvEncoding& encoding) {
   VideoFrameView v;
   v.plane[0] = src.y.data;
   v.plane[1] = src.uv.data;
@@ -262,7 +264,7 @@ Status DecodedFrameCache::InsertNv12(const CacheKey& key, const Nv12View& src,
   v.format = VideoPixelFormat::Nv12;
   v.ptsUs = ptsUs;
   v.frameIndex = key.presentationIndex;
-  (void)track;
+  v.encoding = encoding;
   return InsertView(key, v, ptsUs);
 }
 

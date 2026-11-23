@@ -6,6 +6,7 @@
 #include "audio/VideoAudioExtractor.h"
 #include "codec/CodecRuntime.h"
 #include "codec/CodecSelector.h"
+#include "core/ColorConvert.h"
 #include "core/Uuid.h"
 #include "demux/BitstreamUtil.h"
 #include "encode/EncoderBackend.h"
@@ -119,6 +120,56 @@ Nv12View FrameToNv12(const VideoFrameView& view) {
   v.uv.stride = view.stride[1];
   return v;
 }
+
+/**
+ * The frames of an export. The first one is decoded ahead of the encoder (see
+ * `Run`), so it can be handed out later. Every frame comes with the range of
+ * the decoder that produced it (`VideoFrameView::encoding`, kept by the frame
+ * cache), which changes once if the decoder falls back midstream (hardware to
+ * FFmpeg) and holds even for a frame that was decoded before the fallback and
+ * is delivered after it.
+ */
+class FrameFeed {
+ public:
+  explicit FrameFeed(VideoFrameIterator* it) : it_(it) {}
+
+  Status Prefetch() {
+    if (it_->done()) {
+      return Status::Ok();
+    }
+    auto r = it_->Next();
+    if (!r.ok()) {
+      return r.status;
+    }
+    held_ = std::move(r.value);
+    held_valid_ = true;
+    firstRange_ = held_.view().encoding.range;
+    return Status::Ok();
+  }
+  /** Range the first frame was delivered in (limited if there is none). */
+  ColorRange firstRange() const { return firstRange_; }
+  bool done() const { return !held_valid_ && it_->done(); }
+  Result<VideoFrameLease> Next(ColorRange* range) {
+    if (held_valid_) {
+      held_valid_ = false;
+      *range = firstRange_;
+      Result<VideoFrameLease> r;
+      r.value = std::move(held_);
+      return r;
+    }
+    auto r = it_->Next();
+    if (r.ok()) {
+      *range = r.value.view().encoding.range;
+    }
+    return r;
+  }
+
+ private:
+  VideoFrameIterator* it_;
+  ColorRange firstRange_ = ColorRange::Limited;
+  VideoFrameLease held_;
+  bool held_valid_ = false;
+};
 
 void ParseAnnexBNals(const uint8_t* data, size_t size,
                      std::vector<std::vector<uint8_t>>* nals) {
@@ -272,19 +323,40 @@ bool FormatWantsAac(const std::string& format) {
   return format == "mp4" || format == "mov";
 }
 
+/**
+ * Output muxer. The file only counts as an export once Finish() wrote the
+ * trailer. Any other exit (error, cancel) writes no trailer and removes the
+ * partial file, so a failed export never leaves something that plays like a
+ * finished one.
+ */
 struct AvFmt {
   AVFormatContext* fmt = nullptr;
   bool header = false;
-  bool trailer = false;
+  std::string openedPath;  // set once the output file has been created
+  bool finishedOk = false;  // trailer written and file closed
+
+  bool Finish() {
+    int rc = 0;
+    if (fmt && header) {
+      rc = av_write_trailer(fmt);
+      header = false;
+    }
+    if (fmt && fmt->pb) {
+      const int cl = avio_closep(&fmt->pb);
+      if (rc >= 0) rc = cl;
+    }
+    return rc >= 0;
+  }
+
   ~AvFmt() {
     if (fmt) {
-      if (header && !trailer) {
-        av_write_trailer(fmt);
-      }
       if (fmt->pb) {
         avio_closep(&fmt->pb);
       }
       avformat_free_context(fmt);
+    }
+    if (!openedPath.empty() && !finishedOk) {
+      unlink(openedPath.c_str());
     }
   }
 };
@@ -457,20 +529,51 @@ void SnapPlanToFrames(const Timeline& tl, int fps, ExportPlan* plan) {
 class PieceFrames {
  public:
   PieceFrames(std::string bufferId, const ExportPlan* plan, IterateRequest base,
-              const BlackFrame* black, int fps)
-      : bufferId_(std::move(bufferId)),
-        plan_(plan),
-        base_(base),
-        black_(black),
-        fps_(fps) {}
+              int fps)
+      : bufferId_(std::move(bufferId)), plan_(plan), base_(base), fps_(fps) {}
+
+  /** Blank pieces are `black` frames, which are in `range`. */
+  void SetBlack(const BlackFrame* black, ColorRange range) {
+    black_ = black;
+    blackRange_ = range;
+  }
+
+  /**
+   * Opens the first source piece and decodes its first frame, which stays
+   * held until the pieces reach it (behind any blank before it). Gives the
+   * range and HDR handling of the decoder that delivers it, before anything
+   * is encoded. Does nothing for a plan of blanks only.
+   */
+  Status Prefetch() {
+    for (size_t i = 0; i < plan_->pieces.size(); ++i) {
+      if (plan_->pieces[i].blank) {
+        continue;
+      }
+      auto st = OpenPiece(i);
+      if (!st.ok) {
+        return st;
+      }
+      hasSource_ = true;
+      firstRange_ = feed_->firstRange();
+      keepsHdr_ = it_.KeepsHdrTransfer();
+      break;
+    }
+    return Status::Ok();
+  }
+  bool hasSource() const { return hasSource_; }
+  /** Range the first source frame was delivered in. */
+  ColorRange firstRange() const { return firstRange_; }
+  bool keepsHdrTransfer() const { return keepsHdr_; }
 
   /**
    * `*frame` is valid until the next call; it points into `*lease` for a
-   * decoded frame (the lease is empty for a black one). `*done` true when
-   * every piece is through.
+   * decoded frame (the lease is empty for a black one). `*range` is the range
+   * of its pixels: that of the decoder that produced a decoded frame, which
+   * changes if the decoder falls back midstream. `*done` true when every
+   * piece is through.
    */
-  Status Next(VideoFrameLease* lease, Nv12View* frame, int64_t* outPtsUs,
-              bool* done) {
+  Status Next(VideoFrameLease* lease, Nv12View* frame, ColorRange* range,
+              int64_t* outPtsUs, bool* done) {
     for (;;) {
       if (piece_ >= plan_->pieces.size()) {
         *done = true;
@@ -488,29 +591,23 @@ class PieceFrames {
         ++blankFrame_;
         *lease = VideoFrameLease();
         *frame = black_->view();
+        *range = blackRange_;
         *outPtsUs = pts;
         *done = false;
         return Status::Ok();
       }
-      if (!open_) {
-        IterateRequest req = base_;
-        // Half-open, midpoint rule: the frames the plan was snapped to.
-        req.startUs = p.srcFromUs;
-        req.endUs = p.srcToUs;
-        auto it = VideoFrameAccess::Iterate(bufferId_, req);
-        if (!it.ok()) {
-          return it.status;
+      if (!open_ || openPiece_ != piece_) {
+        auto st = OpenPiece(piece_);
+        if (!st.ok) {
+          return st;
         }
-        it_ = std::move(it.value);
-        open_ = true;
       }
-      if (it_.done()) {
-        it_ = VideoFrameIterator();
-        open_ = false;
+      if (feed_->done()) {
+        CloseOpen();
         ++piece_;
         continue;
       }
-      auto next = it_.Next();
+      auto next = feed_->Next(range);
       if (!next.ok()) {
         return next.status;
       }
@@ -528,21 +625,51 @@ class PieceFrames {
   }
 
   void Close() {
-    it_ = VideoFrameIterator();
-    open_ = false;
+    CloseOpen();
     piece_ = plan_->pieces.size();
   }
 
  private:
+  /** Opens the iterator of source piece `i` and decodes its first frame. */
+  Status OpenPiece(size_t i) {
+    CloseOpen();
+    const ExportPiece& p = plan_->pieces[i];
+    IterateRequest req = base_;
+    // Half-open, midpoint rule: the frames the plan was snapped to.
+    req.startUs = p.srcFromUs;
+    req.endUs = p.srcToUs;
+    auto it = VideoFrameAccess::Iterate(bufferId_, req);
+    if (!it.ok()) {
+      return it.status;
+    }
+    it_ = std::move(it.value);
+    feed_ = std::make_unique<FrameFeed>(&it_);
+    open_ = true;
+    openPiece_ = i;
+    return feed_->Prefetch();
+  }
+
+  void CloseOpen() {
+    feed_.reset();
+    it_ = VideoFrameIterator();
+    open_ = false;
+  }
+
   std::string bufferId_;
   const ExportPlan* plan_;
   IterateRequest base_;
-  const BlackFrame* black_;
+  const BlackFrame* black_ = nullptr;
+  ColorRange blackRange_ = ColorRange::Limited;
   int fps_;
   size_t piece_ = 0;
   bool open_ = false;
+  size_t openPiece_ = 0;
   int64_t blankFrame_ = 0;
+  bool hasSource_ = false;
+  ColorRange firstRange_ = ColorRange::Limited;
+  bool keepsHdr_ = true;
   VideoFrameIterator it_;
+  std::unique_ptr<FrameFeed> feed_;
 };
 
 int64_t FramesAt(int64_t us, int rate) {
@@ -716,73 +843,6 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // its picture and A/V stays aligned at every seam.
   SnapPlanToFrames(*entry->timeline(), fps, &plan);
 
-  OverlayCompositor overlays;
-  {
-    auto st = overlays.Init(opts.overlays, outW, outH, srcTrack.matrix,
-                            srcTrack.range);
-    if (!st.ok) {
-      return st;
-    }
-  }
-
-  VideoTrackInfo encTrack = srcTrack;
-  encTrack.codec = opts.codec;
-  encTrack.codedWidth = outW;
-  encTrack.codedHeight = outH;
-  encTrack.displayWidth = outW;
-  encTrack.displayHeight = outH;
-  encTrack.nominalFps = {fps, 1};
-  encTrack.transform = {};
-  encTrack.bitDepth = 8;  // the export pipeline is 8-bit NV12
-
-  sherpa_onnx::codec::Request creq;
-  creq.media = sherpa_onnx::codec::Media::Video;
-  creq.dir = sherpa_onnx::codec::Direction::Encode;
-  creq.use = sherpa_onnx::codec::Use::Export;
-  creq.stream.codec = VideoCodecName(opts.codec);
-  creq.stream.width = outW;
-  creq.stream.height = outH;
-  creq.stream.fps = static_cast<double>(fps);
-  creq.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-      sherpa_onnx::codec::Use::Export, opts.encodePolicy, std::nullopt);
-  creq.ownerKey = std::string("export:") + bufferId;
-  auto selected = sherpa_onnx::codec::Select<EncoderBackend>(
-      creq, sherpa_onnx::codec::CodecArbiter::Instance(),
-      [&](const sherpa_onnx::codec::Provider& p) {
-        sherpa_onnx::codec::Result<std::unique_ptr<EncoderBackend>> opened;
-        auto enc = OpenEncoderForProvider(p.name);
-        if (!enc) {
-          opened.status = sherpa_onnx::codec::Status::Fail(
-              kErrEncoderUnavailable, "no encoder factory");
-          return opened;
-        }
-        auto cfg = enc->Configure(encTrack, opts.bitrate);
-        if (!cfg.ok) {
-          enc->Close();
-          opened.status = sherpa_onnx::codec::Status::Fail(
-              cfg.errorCode.c_str(), cfg.errorMessage);
-          return opened;
-        }
-        opened.value = std::move(enc);
-        return opened;
-      });
-  opts.encoderDecision = selected.decision;
-  if (!selected.ok()) {
-    Status fail = Status::Fail(selected.status.errorCode.c_str(),
-                               selected.status.errorMessage);
-    fail.codecReason =
-        sherpa_onnx::codec::ReasonName(selected.decision.fallbackReason);
-    fail.codecTier = sherpa_onnx::codec::TierName(selected.decision.tier);
-    return fail;
-  }
-  auto encoder = std::move(selected.backend);
-  struct EncoderCloser {
-    EncoderBackend* enc;
-    ~EncoderCloser() {
-      if (enc) enc->Close();
-    }
-  } encoderCloser{encoder.get()};
-
   // Sound first: decoding the clip's track for the exported ranges.
   std::shared_ptr<ExportPcmSource> pcm;
   int audioSpan = 0;
@@ -837,11 +897,104 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // One forward pass per piece: each frame is encoded once, so the export
   // keeps only the decoder's look-ahead window cached, whatever the length.
   ireq.retainInCache = false;
+  PieceFrames frames(bufferId, &plan, ireq, fps);
+
+  // The first frame of the first source piece is decoded before the encoder
+  // is opened: the encoder is configured once, with the colour description of
+  // the pixels it will get, and that is only known from the decoder that
+  // really delivers them (a MediaCodec decoder reports its output
+  // `color-range` with its first output). The frame is kept and is handed out
+  // when the pieces reach it, behind any blank that leads the plan. A plan of
+  // blanks only has no decoder; its pixels are black in the source's range.
+  {
+    auto st = frames.Prefetch();
+    if (!st.ok) {
+      return st;
+    }
+  }
+  const ColorRange pixelRange =
+      frames.hasSource() ? frames.firstRange() : srcTrack.range;
+
+  // Blank frames and overlays are made in the range the encoder was told, so
+  // they match the decoded frames whichever decoder produced those.
   std::unique_ptr<BlackFrame> black;
   if (plan.hasBlank()) {
-    black = std::make_unique<BlackFrame>(outW, outH, srcTrack.range);
+    black = std::make_unique<BlackFrame>(outW, outH, pixelRange);
+    frames.SetBlack(black.get(), pixelRange);
   }
-  PieceFrames frames(bufferId, &plan, ireq, black.get(), fps);
+
+  OverlayCompositor overlays;
+  {
+    auto st = overlays.Init(opts.overlays, outW, outH, srcTrack.matrix,
+                            pixelRange);
+    if (!st.ok) {
+      return st;
+    }
+  }
+
+  VideoTrackInfo encTrack = srcTrack;
+  encTrack.codec = opts.codec;
+  encTrack.codedWidth = outW;
+  encTrack.codedHeight = outH;
+  encTrack.displayWidth = outW;
+  encTrack.displayHeight = outH;
+  encTrack.nominalFps = {fps, 1};
+  encTrack.transform = {};
+  encTrack.bitDepth = 8;  // the export pipeline is 8-bit NV12
+  // Pixels reach the encoder with the source's matrix and transfer; their
+  // range is the range the decoder delivered the first frame in.
+  encTrack.color = ExportColorDescription(srcTrack, pixelRange,
+                                          frames.keepsHdrTransfer());
+
+  sherpa_onnx::codec::Request creq;
+  creq.media = sherpa_onnx::codec::Media::Video;
+  creq.dir = sherpa_onnx::codec::Direction::Encode;
+  creq.use = sherpa_onnx::codec::Use::Export;
+  creq.stream.codec = VideoCodecName(opts.codec);
+  creq.stream.width = outW;
+  creq.stream.height = outH;
+  creq.stream.fps = static_cast<double>(fps);
+  creq.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+      sherpa_onnx::codec::Use::Export, opts.encodePolicy, std::nullopt);
+  creq.ownerKey = std::string("export:") + bufferId;
+  auto selected = sherpa_onnx::codec::Select<EncoderBackend>(
+      creq, sherpa_onnx::codec::CodecArbiter::Instance(),
+      [&](const sherpa_onnx::codec::Provider& p) {
+        sherpa_onnx::codec::Result<std::unique_ptr<EncoderBackend>> opened;
+        auto enc = OpenEncoderForProvider(p.name);
+        if (!enc) {
+          opened.status = sherpa_onnx::codec::Status::Fail(
+              kErrEncoderUnavailable, "no encoder factory");
+          return opened;
+        }
+        auto cfg = enc->Configure(encTrack, opts.bitrate);
+        if (!cfg.ok) {
+          enc->Close();
+          opened.status = sherpa_onnx::codec::Status::Fail(
+              cfg.errorCode.c_str(), cfg.errorMessage);
+          return opened;
+        }
+        opened.value = std::move(enc);
+        return opened;
+      });
+  opts.encoderDecision = selected.decision;
+  if (!selected.ok()) {
+    // The decoder was opened first (see above); `frames` and `stickyDropper`
+    // release it on this return.
+    Status fail = Status::Fail(selected.status.errorCode.c_str(),
+                               selected.status.errorMessage);
+    fail.codecReason =
+        sherpa_onnx::codec::ReasonName(selected.decision.fallbackReason);
+    fail.codecTier = sherpa_onnx::codec::TierName(selected.decision.tier);
+    return fail;
+  }
+  auto encoder = std::move(selected.backend);
+  struct EncoderCloser {
+    EncoderBackend* enc;
+    ~EncoderCloser() {
+      if (enc) enc->Close();
+    }
+  } encoderCloser{encoder.get()};
 
   const int64_t totalUs = plan.durationUs;
   auto videoPercent = [&](int64_t outUs) {
@@ -850,14 +1003,41 @@ Status VideoExportSession::Run(const std::string& bufferId,
            static_cast<int>((clamped * (99 - audioSpan)) / std::max<int64_t>(totalUs, 1));
   };
 
+  // The encoder was told the range of the first frame. A frame that arrives
+  // in another range (the decoder fell back midstream, say hardware to FFmpeg,
+  // and the new one does not rescale) is converted to that range, so the
+  // description stays true for every frame: full to limited is what the
+  // first decoder did to the pixels anyway. Blank frames are already in it.
+  AlignedBuffer rangeBuf;
   Nv12View composed;
-  auto encodeFrame = [&](const Nv12View& nv12, int64_t outPts,
+  auto encodeFrame = [&](const Nv12View& nv12, ColorRange range,
+                         int64_t outPts,
                          std::vector<EncodedPacket>* dest) -> Status {
-    auto drawn = overlays.Compose(outPts, nv12, &composed);
+    Nv12View in = nv12;
+    if (range != pixelRange) {
+      const size_t yBytes = static_cast<size_t>(nv12.width) * nv12.height;
+      const size_t uvBytes =
+          static_cast<size_t>(nv12.width) * ((nv12.height + 1) / 2);
+      if (rangeBuf.size() < yBytes + uvBytes) {
+        auto st = rangeBuf.Allocate(yBytes + uvBytes);
+        if (!st.ok) {
+          return st;
+        }
+      }
+      MutableNv12 dst;
+      dst.width = nv12.width;
+      dst.height = nv12.height;
+      dst.y = {rangeBuf.data(), nv12.width};
+      dst.uv = {rangeBuf.data() + yBytes, nv12.width};
+      ColorConvert::ConvertNv12Range(nv12, range, pixelRange, &dst);
+      in.y = {dst.y.data, dst.y.stride};
+      in.uv = {dst.uv.data, dst.uv.stride};
+    }
+    auto drawn = overlays.Compose(outPts, in, &composed);
     if (!drawn.ok()) {
       return drawn.status;
     }
-    return encoder->Encode(ViewToRaw(drawn.value ? composed : nv12, outPts),
+    return encoder->Encode(ViewToRaw(drawn.value ? composed : in, outPts),
                            dest);
   };
 
@@ -887,15 +1067,16 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
     VideoFrameLease lease;
     Nv12View frame;
+    ColorRange range = pixelRange;
     int64_t outPts = 0;
-    auto st = frames.Next(&lease, &frame, &outPts, &framesDone);
+    auto st = frames.Next(&lease, &frame, &range, &outPts, &framesDone);
     if (!st.ok) {
       return st;
     }
     if (framesDone) {
       break;
     }
-    st = encodeFrame(frame, outPts, &pending);
+    st = encodeFrame(frame, range, outPts, &pending);
     if (!st.ok) {
       return st;
     }
@@ -949,6 +1130,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
   vs->codecpar->height = outH;
   vs->codecpar->format = AV_PIX_FMT_YUV420P;
   vs->codecpar->bit_rate = opts.bitrate > 0 ? opts.bitrate : 2'000'000;
+  // Container level (mp4 / mov colr, Matroska / WebM Colour): the same
+  // description the encoder was given.
+  vs->codecpar->color_primaries =
+      static_cast<AVColorPrimaries>(encTrack.color.primaries);
+  vs->codecpar->color_trc =
+      static_cast<AVColorTransferCharacteristic>(encTrack.color.transfer);
+  vs->codecpar->color_space = static_cast<AVColorSpace>(encTrack.color.matrix);
+  vs->codecpar->color_range = static_cast<AVColorRange>(encTrack.color.range);
   std::vector<uint8_t> extradata = encoder->CodecConfig();
   SampleFraming framing;
   framing.encoderAnnexB =
@@ -1007,7 +1196,17 @@ Status VideoExportSession::Run(const std::string& bufferId,
   if (avio_open(&av.fmt->pb, outPath.c_str(), AVIO_FLAG_WRITE) < 0) {
     return Status::Fail(kErrSpoolIo, "avio_open");
   }
-  if (avformat_write_header(av.fmt, nullptr) < 0) {
+  av.openedPath = outPath;
+  // The mp4 / mov muxer writes the `colr` atom only when primaries, transfer
+  // and matrix are all specified. A source that tagged only some of them
+  // (a matrix alone, say) keeps those in the container only if asked to.
+  AVDictionary* muxOpts = nullptr;
+  if ((format == "mp4" || format == "mov") && encTrack.color.any()) {
+    av_dict_set(&muxOpts, "movflags", "+write_colr", 0);
+  }
+  const int headerRc = avformat_write_header(av.fmt, &muxOpts);
+  av_dict_free(&muxOpts);
+  if (headerRc < 0) {
     return Status::Fail(kErrEncodeFailed, "write header");
   }
   av.header = true;
@@ -1051,8 +1250,9 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
     VideoFrameLease lease;
     Nv12View frame;
+    ColorRange range = pixelRange;
     int64_t outPts = 0;
-    auto st = frames.Next(&lease, &frame, &outPts, &framesDone);
+    auto st = frames.Next(&lease, &frame, &range, &outPts, &framesDone);
     if (!st.ok) {
       return st;
     }
@@ -1060,7 +1260,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
       break;
     }
     std::vector<EncodedPacket> pkts;
-    st = encodeFrame(frame, outPts, &pkts);
+    st = encodeFrame(frame, range, outPts, &pkts);
     if (!st.ok) {
       return st;
     }
@@ -1114,10 +1314,10 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return st;
     }
   }
-  av.trailer = true;
-  if (av_write_trailer(av.fmt) < 0) {
+  if (!av.Finish()) {
     return Status::Fail(kErrEncodeFailed, "write trailer");
   }
+  av.finishedOk = true;
 
   progress.Done(totalUs);
   VIDEO_LOGI("video.export ok format=%s muxer=%s codec=%s %dx%d dur=%lld path=%s",

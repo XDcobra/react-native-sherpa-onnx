@@ -94,6 +94,18 @@ set_target_properties(yuv PROPERTIES
 )
 
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _ly_arch)
+# Apple cross builds (CMAKE_SYSTEM_NAME=iOS) leave CMAKE_SYSTEM_PROCESSOR empty,
+# so the arm64 device and simulator slices silently lost the NEON objects.
+# The target architecture lives in CMAKE_OSX_ARCHITECTURES (one arch per slice).
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+  list(LENGTH CMAKE_OSX_ARCHITECTURES _ly_osx_arch_count)
+  if(NOT _ly_osx_arch_count EQUAL 1)
+    message(FATAL_ERROR
+      "libyuv_prebuilt: build one Apple architecture per slice "
+      "(CMAKE_OSX_ARCHITECTURES='${CMAKE_OSX_ARCHITECTURES}')")
+  endif()
+  string(TOLOWER "${CMAKE_OSX_ARCHITECTURES}" _ly_arch)
+endif()
 if(ANDROID AND ANDROID_ABI STREQUAL "armeabi-v7a")
   target_sources(yuv PRIVATE ${LIBYUV_NEON32})
   set_source_files_properties(${LIBYUV_NEON32} PROPERTIES COMPILE_OPTIONS "-mfpu=neon")

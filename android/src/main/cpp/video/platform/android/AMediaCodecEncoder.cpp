@@ -3,10 +3,13 @@
 #include "platform/android/AMediaCodecEncoder.h"
 
 #include "VideoLog.h"
+#include "encode/EosDrainWait.h"
+#include "encode/InputSlotWait.h"
 
 #include "libyuv/planar_functions.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 
 namespace sherpa_onnx {
@@ -70,6 +73,18 @@ Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_FRAME_RATE, fps_);
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1);
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, 21);  // NV12
+  // Colour description, so the encoder writes it into the bitstream (VUI).
+  // String keys: the AMEDIAFORMAT_KEY_COLOR_* constants need API 28, minSdk is
+  // 24; MediaCodec reads these keys on every release that has them.
+  if (const int v = MediaCodecColorStandard(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-standard", v);
+  }
+  if (const int v = MediaCodecColorTransfer(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-transfer", v);
+  }
+  if (const int v = MediaCodecColorRange(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-range", v);
+  }
   codec_ = AMediaCodec_createCodecByName(allowedName_.c_str());
   if (!codec_) {
     AMediaFormat_delete(fmt);
@@ -86,6 +101,7 @@ Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   AMediaCodec_start(codec_);
   configured_ = true;
   sawEos_ = false;
+  outputsSeen_ = 0;
   codecConfig_.clear();
   VIDEO_LOGI("video.encode amc %s fps=%d %dx%d", allowedName_.c_str(), fps_,
              track.codedWidth, track.codedHeight);
@@ -122,62 +138,113 @@ void AMediaCodecEncoder::TakeConfigFromOutputFormat() {
   }
 }
 
-Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out,
-                                        int64_t timeoutUs, bool untilEos) {
+EncoderPoll AMediaCodecEncoder::PollOutput(std::vector<EncodedPacket>* out,
+                                           int64_t timeoutUs) {
+  AMediaCodecBufferInfo info;
+  const ssize_t oix = AMediaCodec_dequeueOutputBuffer(codec_, &info, timeoutUs);
+  if (oix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
+    return EncoderPoll::Idle;
+  }
+  if (oix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+    TakeConfigFromOutputFormat();
+    return EncoderPoll::Progress;
+  }
+  if (oix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+    return EncoderPoll::Progress;
+  }
+  if (oix < 0) {
+    return EncoderPoll::Error;
+  }
+  ++outputsSeen_;
+  size_t osz = 0;
+  uint8_t* obuf =
+      AMediaCodec_getOutputBuffer(codec_, static_cast<size_t>(oix), &osz);
+  const bool eos = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+  const bool csd = (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
+  if (obuf && info.size > 0) {
+    const uint8_t* begin = obuf + info.offset;
+    const uint8_t* end = begin + info.size;
+    if (csd) {
+      codecConfig_.assign(begin, end);
+      VIDEO_LOGI("video.encode amc csd bytes=%d", info.size);
+    } else {
+      EncodedPacket pkt;
+      pkt.ptsUs = static_cast<int64_t>(info.presentationTimeUs);
+      pkt.dtsUs = pkt.ptsUs;
+      if (info.flags & AMEDIACODEC_BUFFER_FLAG_KEY_FRAME) {
+        pkt.flags = kSampleKey;
+      }
+      pkt.payload.assign(begin, end);
+      out->push_back(std::move(pkt));
+    }
+  }
+  AMediaCodec_releaseOutputBuffer(codec_, static_cast<size_t>(oix), false);
+  if (eos) {
+    sawEos_ = true;
+    return EncoderPoll::Eos;
+  }
+  return EncoderPoll::Progress;
+}
+
+/** Takes what the encoder has ready now; never waits (per-frame path). */
+Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out) {
   if (!codec_ || out == nullptr) {
     return Status::Fail(kErrEncodeFailed, "drain");
   }
-  int loops = 0;
-  const int kMaxLoops = untilEos ? 64 : 8;
-  while (loops++ < kMaxLoops) {
-    AMediaCodecBufferInfo info;
-    const ssize_t oix =
-        AMediaCodec_dequeueOutputBuffer(codec_, &info, timeoutUs);
-    if (oix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
-      if (untilEos && !sawEos_) {
-        continue;
-      }
-      break;
-    }
-    if (oix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
-      TakeConfigFromOutputFormat();
-      continue;
-    }
-    if (oix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
-      continue;
-    }
-    if (oix < 0) {
-      break;
-    }
-    size_t osz = 0;
-    uint8_t* obuf =
-        AMediaCodec_getOutputBuffer(codec_, static_cast<size_t>(oix), &osz);
-    const bool eos = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
-    const bool csd = (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
-    if (obuf && info.size > 0) {
-      const uint8_t* begin = obuf + info.offset;
-      const uint8_t* end = begin + info.size;
-      if (csd) {
-        codecConfig_.assign(begin, end);
-        VIDEO_LOGI("video.encode amc csd bytes=%d", info.size);
-      } else {
-        EncodedPacket pkt;
-        pkt.ptsUs = static_cast<int64_t>(info.presentationTimeUs);
-        pkt.dtsUs = pkt.ptsUs;
-        if (info.flags & AMEDIACODEC_BUFFER_FLAG_KEY_FRAME) {
-          pkt.flags = kSampleKey;
-        }
-        pkt.payload.assign(begin, end);
-        out->push_back(std::move(pkt));
-      }
-    }
-    AMediaCodec_releaseOutputBuffer(codec_, static_cast<size_t>(oix), false);
-    if (eos) {
-      sawEos_ = true;
+  // A bounded batch per call: the next frame's call continues, nothing is lost.
+  for (int loops = 0; loops < 8; ++loops) {
+    const EncoderPoll r = PollOutput(out, 0);
+    if (r == EncoderPoll::Idle || r == EncoderPoll::Error ||
+        r == EncoderPoll::Eos) {
       break;
     }
   }
   return Status::Ok();
+}
+
+/** Takes the encoder's last output after end of stream, up to its EOS buffer. */
+Status AMediaCodecEncoder::DrainUntilEndOfStream(
+    std::vector<EncodedPacket>* out) {
+  if (!codec_ || out == nullptr) {
+    return Status::Fail(kErrEncodeFailed, "drain");
+  }
+  if (sawEos_) {
+    return Status::Ok();
+  }
+  const EosDrain r = DrainUntilEos(
+      [&] { return PollOutput(out, 20000); },
+      [] {
+        return static_cast<int64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+      },
+      kEncoderInputStallNs);
+  if (r == EosDrain::Stalled) {
+    return Status::Fail(kErrEncodeFailed, "enc eos not reached (stalled)");
+  }
+  if (r == EosDrain::Error) {
+    return Status::Fail(kErrEncodeFailed, "enc eos drain");
+  }
+  return Status::Ok();
+}
+
+ssize_t AMediaCodecEncoder::AcquireInputSlot(std::vector<EncodedPacket>* out,
+                                             Status* drainStatus) {
+  return AcquireEncoderInputSlot(
+      [&] { return AMediaCodec_dequeueInputBuffer(codec_, 10000); },
+      [&] {
+        *drainStatus = DrainOutputs(out);
+        return drainStatus->ok;
+      },
+      [&] { return outputsSeen_; },
+      [] {
+        return static_cast<int64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+      },
+      kEncoderInputStallNs);
 }
 
 Status AMediaCodecEncoder::Encode(const RawFrame& frame,
@@ -193,13 +260,10 @@ Status AMediaCodecEncoder::Encode(const RawFrame& frame,
   }
   const size_t need =
       PackedNv12Bytes(frame.nv12.width, frame.nv12.height);
-  ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
-  if (ix < 0) {
-    auto drain = DrainOutputs(out, 0, false);
-    if (!drain.ok) {
-      return drain;
-    }
-    ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
+  Status drainStatus = Status::Ok();
+  const ssize_t ix = AcquireInputSlot(out, &drainStatus);
+  if (ix == -2) {
+    return drainStatus;
   }
   if (ix < 0) {
     return Status::Fail(kErrEncodeFailed, "enc input");
@@ -215,20 +279,17 @@ Status AMediaCodecEncoder::Encode(const RawFrame& frame,
   if (q != AMEDIA_OK) {
     return Status::Fail(kErrEncodeFailed, "enc queue");
   }
-  return DrainOutputs(out, 0, false);
+  return DrainOutputs(out);
 }
 
 Status AMediaCodecEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (!configured_ || !codec_ || out == nullptr) {
     return Status::Fail(kErrEncoderUnavailable, "encoder flush");
   }
-  ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
-  if (ix < 0) {
-    auto drain = DrainOutputs(out, 10000, false);
-    if (!drain.ok) {
-      return drain;
-    }
-    ix = AMediaCodec_dequeueInputBuffer(codec_, 20000);
+  Status drainStatus = Status::Ok();
+  const ssize_t ix = AcquireInputSlot(out, &drainStatus);
+  if (ix == -2) {
+    return drainStatus;
   }
   if (ix < 0) {
     return Status::Fail(kErrEncodeFailed, "enc eos input");
@@ -239,7 +300,7 @@ Status AMediaCodecEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (q != AMEDIA_OK) {
     return Status::Fail(kErrEncodeFailed, "enc eos queue");
   }
-  return DrainOutputs(out, 20000, true);
+  return DrainUntilEndOfStream(out);
 }
 
 void AMediaCodecEncoder::Close() {
@@ -250,6 +311,7 @@ void AMediaCodecEncoder::Close() {
   }
   configured_ = false;
   sawEos_ = false;
+  outputsSeen_ = 0;
   codecConfig_.clear();
 }
 

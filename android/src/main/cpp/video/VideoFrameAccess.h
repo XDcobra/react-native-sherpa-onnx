@@ -25,6 +25,14 @@ class VideoFrameIterator {
   int64_t size() const { return static_cast<int64_t>(selected_.size()); }
   int64_t index() const { return index_; }
   int seekCount() const { return seekCount_; }
+  /**
+   * Whether the decoder that delivered the last frame keeps an HDR transfer
+   * curve through its 8-bit output (a midstream fallback replaces it). Before
+   * the first frame: the decoder that will deliver it.
+   */
+  bool KeepsHdrTransfer() const {
+    return session_ ? session_->KeepsHdrTransfer() : true;
+  }
 
  private:
   std::shared_ptr<VideoEntry> entry_;

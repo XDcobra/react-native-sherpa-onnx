@@ -1328,6 +1328,8 @@ set(VIDEOBUFFER_CORE_SOURCES
 add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/aligned_buffer_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/eos_slot_wait_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/encoder_input_slot_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/encoder_eos_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/fileio_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/colorconvert_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"
@@ -1428,6 +1430,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/preview_seek_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
