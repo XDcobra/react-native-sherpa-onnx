@@ -58,6 +58,31 @@ rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
   -c:v libx264 -g 30 -bf 3 -x264-params b-adapt=0:scenecut=0 -crf 30 \
   -pix_fmt yuv420p -movflags +faststart "$OUT/h264_720p_5s_b.mp4"
 
+# Matroska / WebM with B-frames (or VP9 alt-ref frames): 320x180, 30 fps, frame N
+# has flat luma 16 + (N*7)%220 so every exported frame can be checked for
+# identity and order. Matroska stores no dts, so the demuxer gets packets in
+# decode order with pts only.
+MKV_LUMA="color=c=black:s=320x180:r=30:d=%s,format=yuv420p,geq=lum='16+mod(N*7\\,220)':cb=128:cr=128"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 3)" \
+  -c:v libx264 -g 30 -bf 3 -x264-params b-adapt=0:scenecut=0 -crf 30 \
+  -pix_fmt yuv420p "$OUT/mkv_h264_bf_3s.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 10)" \
+  -c:v libx264 -g 30 -bf 3 -x264-params b-adapt=0:scenecut=0 -crf 30 \
+  -pix_fmt yuv420p "$OUT/mkv_h264_bf_10s.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 3)" \
+  -c:v libx265 -g 30 -pix_fmt yuv420p -crf 30 \
+  -x265-params log-level=error:bframes=3:b-adapt=0:scenecut=0:keyint=30:min-keyint=30 \
+  "$OUT/mkv_hevc_bf_3s.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 3)" \
+  -c:v libvpx-vp9 -g 30 -b:v 200k -pix_fmt yuv420p "$OUT/webm_vp9_3s.webm"
+
+# Matroska with one frame, and with five key frames only (every frame is a
+# cue): the index comes from the cues, not from a scan of the packets.
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 0.034 | sed 's/320x180/64x64/')" -frames:v 1 \
+  -c:v libx264 -pix_fmt yuv420p "$OUT/mkv_h264_1frame.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 0.17 | sed 's/320x180/64x64/')" -frames:v 5 \
+  -c:v libx264 -g 1 -pix_fmt yuv420p "$OUT/mkv_h264_allkey.mkv"
+
 # VFR (variable fps via vsync)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx264 -g 15 -pix_fmt yuv420p -fps_mode vfr \
@@ -174,18 +199,16 @@ rm -f "$OUT/identity16x32.y4m"
 # a phone recorder writes AAC. The encoder's own delay stays in the stream, so a
 # player hears the clicks about 21 ms late; an export must keep that. And with
 # Opus (pre-skip 312) and MP3 (priming 1105, not a multiple of the frame size).
-# The Matroska ones have no B-frames: an export of a Matroska clip with
-# B-frames fails to decode its video (separate from the audio position).
 CLICK_V="color=c=black:s=160x120:r=30:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128"
 CLICK_A="aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=3"
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
   -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
   -shortest -use_editlist 0 "$OUT/av_clicks_aac_noedit.mp4"
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
-  -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a libopus -ac 1 -ar 48000 -b:a 48k \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libopus -ac 1 -ar 48000 -b:a 48k \
   -shortest "$OUT/av_clicks_opus.mkv"
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
-  -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
   -shortest "$OUT/av_clicks_mp3.mkv"
 # AAC from the Apple encoder (what an iPhone writes): priming 2112 samples,
 # two packets and a bit. macOS builds of ffmpeg only.
