@@ -209,6 +209,42 @@ Status AMediaCodecDecoder::Flush() {
   return Status::Ok();
 }
 
+void AMediaCodecDecoder::ReadOutputColorRange() {
+  AMediaFormat* out = AMediaCodec_getOutputFormat(codec_);
+  if (out == nullptr) {
+    return;
+  }
+  int32_t range = 0;
+  if (!AMediaFormat_getInt32(out, "color-range", &range)) {
+    range = 0;
+  }
+  outputRange_.store(range);
+  VIDEO_LOGI("video.decode amc output range=%d format=%s", range,
+             AMediaFormat_toString(out));
+  AMediaFormat_delete(out);
+}
+
+ColorRange AMediaCodecDecoder::OutputRange(const VideoTrackInfo& track) const {
+  // The emulator's decoder (c2.goldfish.*) decodes on the host, which hands
+  // over video-range pixels whatever the stream says (a full-range stream
+  // with Y 0 / 32 / 224 / 255 arrives as 16 / 43 / 208 / 235), while its
+  // output format still reports the stream's range. Believing the format
+  // would read those pixels as full range.
+  if (allowedName_.find("goldfish") != std::string::npos) {
+    return ColorRange::Limited;
+  }
+  // Every other decoder: the `color-range` of its output format, else the
+  // stream's range (pass-through).
+  switch (outputRange_.load()) {
+    case 1:
+      return ColorRange::Full;
+    case 2:
+      return ColorRange::Limited;
+    default:
+      return track.range;
+  }
+}
+
 void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
   if (!configured_ || codec_ == nullptr) {
     return;
@@ -220,6 +256,9 @@ void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
         AMediaCodec_dequeueOutputBuffer(codec_, &info, waitUs);
     if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
         ix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+      if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+        ReadOutputColorRange();
+      }
       waitUs = 0;
       continue;
     }

@@ -519,8 +519,12 @@ Status DecodeSession::MaybeConvert(VideoFrameLease* source,
   VideoTransform xf = req.applyTransform ? track_.transform : VideoTransform{};
   AlignedBuffer storage;
   VideoFrameView view;
-  auto st = ColorConvert::Convert(src, req.format, xf, req.maxSide, req.packed,
-                                  &storage, &view);
+  YuvEncoding encoding;
+  encoding.matrix = track_.matrix;
+  encoding.range =
+      decoder_ ? decoder_->OutputRange(track_) : track_.range;
+  auto st = ColorConvert::Convert(src, encoding, req.format, xf, req.maxSide,
+                                  req.packed, &storage, &view);
   if (!st.ok) {
     return st;
   }

@@ -10,8 +10,6 @@ namespace video {
 class ColorConvert {
  public:
   static const char* MatrixName(ColorMatrix m);
-  static ColorMatrix DefaultMatrixForHeight(int height);
-
   static Status Nv12ToRgb24(const Nv12View& src, PackedPlane* dst,
                             ColorMatrix matrix, ColorRange range, bool packed);
 
@@ -28,8 +26,10 @@ class ColorConvert {
   /**
    * Convert NV12 → requested format, applying transform then optional maxSide
    * (longest edge). packed=true forces stride == width * bpp.
+   * `encoding` is the matrix and range of `src` (used for RGB output only).
    */
-  static Status Convert(const Nv12View& src, VideoPixelFormat format,
+  static Status Convert(const Nv12View& src, const YuvEncoding& encoding,
+                        VideoPixelFormat format,
                         const VideoTransform& transform, int maxSide,
                         bool packed, AlignedBuffer* storage,
                         VideoFrameView* out);
