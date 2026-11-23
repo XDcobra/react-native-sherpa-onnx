@@ -3,6 +3,7 @@ package com.xdcobra.sherpaonnxexample
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
+import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
@@ -24,9 +25,10 @@ class MainActivity : ReactActivity() {
   override fun getMainComponentName(): String = "SherpaOnnxExample"
 
   /**
-   * New Architecture / Fabric is enabled via gradle `newArchEnabled` + app load path,
-   * not via constructor flags (RN 0.87 deprecated the flag overload).
+   * The delegate must be told that Fabric is on: the two-argument constructor defaults to false,
+   * which makes ReactActivityDelegate fall back to the legacy ReactNativeHost (e.g. in
+   * onRequestPermissionsResult) and throw under the New Architecture.
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-      DefaultReactActivityDelegate(this, mainComponentName)
+      DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 }
