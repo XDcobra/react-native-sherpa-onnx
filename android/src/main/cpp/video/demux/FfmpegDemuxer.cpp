@@ -555,6 +555,12 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   track_.matrix =
       MapColorSpace(par->color_space, par->height);
   (void)specSet;
+  track_.color.primaries = static_cast<int>(par->color_primaries);
+  track_.color.transfer = static_cast<int>(par->color_trc);
+  track_.color.matrix = static_cast<int>(par->color_space);
+  track_.color.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
+                       : par->color_range == AVCOL_RANGE_JPEG ? 2
+                                                              : 0;
   track_.range = par->color_range == AVCOL_RANGE_JPEG ? ColorRange::Full
                                                       : ColorRange::Limited;
   if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) {

@@ -23,6 +23,13 @@ class VideoToolboxDecoder : public DecoderBackend {
   Mode mode() const { return mode_; }
   bool usedHardware() const { return usedHardware_; }
   Status Configure(const VideoTrackInfo& track) override;
+  /** Asked for video-range NV12 (see Configure); VideoToolbox rescales a
+   *  full-range stream to it, checked on a host VT session. */
+  ColorRange OutputRange(const VideoTrackInfo&) const override {
+    return ColorRange::Limited;
+  }
+  /** The 8-bit output of a 10-bit stream: nothing shows that the curve stays. */
+  bool KeepsHdrTransfer(const VideoTrackInfo&) const override { return false; }
   Status Submit(const EncodedPacket& packet) override;
   Status Flush() override;
   bool Receive(DecodedRawFrame* out) override;

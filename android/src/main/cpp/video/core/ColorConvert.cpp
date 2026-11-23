@@ -166,6 +166,24 @@ Status YPlaneToGray8(const Nv12View& src, const VideoTransform& transform,
   return Status::Ok();
 }
 
+// One output byte per input byte, so a 256-entry table is all a range change
+// needs. Limited -> full clips the footroom / headroom.
+void BuildRangeTables(ColorRange from, ColorRange to, uint8_t* y, uint8_t* c) {
+  for (int v = 0; v < 256; ++v) {
+    double ny = v;
+    double nc = v;
+    if (from == ColorRange::Full && to == ColorRange::Limited) {
+      ny = 16.0 + v * 219.0 / 255.0;
+      nc = 128.0 + (v - 128) * 224.0 / 255.0;
+    } else if (from == ColorRange::Limited && to == ColorRange::Full) {
+      ny = (v - 16) * 255.0 / 219.0;
+      nc = 128.0 + (v - 128) * 255.0 / 224.0;
+    }
+    y[v] = static_cast<uint8_t>(std::min(255.0, std::max(0.0, ny + 0.5)));
+    c[v] = static_cast<uint8_t>(std::min(255.0, std::max(0.0, nc + 0.5)));
+  }
+}
+
 }  // namespace
 
 const char* ColorConvert::MatrixName(ColorMatrix m) {
@@ -178,10 +196,6 @@ const char* ColorConvert::MatrixName(ColorMatrix m) {
     default:
       return "bt601";
   }
-}
-
-ColorMatrix ColorConvert::DefaultMatrixForHeight(int height) {
-  return InferColorMatrix(height, ColorMatrix::Bt601, false);
 }
 
 Status ColorConvert::Nv12ToRgb24(const Nv12View& src, PackedPlane* dst,
@@ -337,7 +351,8 @@ Status ColorConvert::Nv12ToGray8(const Nv12View& src, PackedPlane* dst,
   return YPlaneToGray8(src, transform, dst->data, dst->stride, fw, fh);
 }
 
-Status ColorConvert::Convert(const Nv12View& src, VideoPixelFormat format,
+Status ColorConvert::Convert(const Nv12View& src, const YuvEncoding& encoding,
+                             VideoPixelFormat format,
                              const VideoTransform& transform, int maxSide,
                              bool packed, AlignedBuffer* storage,
                              VideoFrameView* out) {
@@ -498,8 +513,7 @@ Status ColorConvert::Convert(const Nv12View& src, VideoPixelFormat format,
     rgb.stride = stride;
     rgb.width = working.width;
     rgb.height = working.height;
-    const ColorMatrix matrix = DefaultMatrixForHeight(working.height);
-    st = Nv12ToRgb24(working, &rgb, matrix, ColorRange::Limited, packed);
+    st = Nv12ToRgb24(working, &rgb, encoding.matrix, encoding.range, packed);
     if (!st.ok) {
       return st;
     }
@@ -509,6 +523,28 @@ Status ColorConvert::Convert(const Nv12View& src, VideoPixelFormat format,
   }
 
   return Status::Fail(kErrInvalidArgument, "unknown pixel format");
+}
+
+void ColorConvert::ConvertNv12Range(const Nv12View& src, ColorRange from,
+                                    ColorRange to, MutableNv12* dst) {
+  uint8_t ty[256];
+  uint8_t tc[256];
+  BuildRangeTables(from, to, ty, tc);
+  const int chromaRows = (src.height + 1) / 2;
+  for (int row = 0; row < src.height; ++row) {
+    const uint8_t* in = src.y.data + static_cast<size_t>(row) * src.y.stride;
+    uint8_t* out = dst->y.data + static_cast<size_t>(row) * dst->y.stride;
+    for (int x = 0; x < src.width; ++x) {
+      out[x] = ty[in[x]];
+    }
+  }
+  for (int row = 0; row < chromaRows; ++row) {
+    const uint8_t* in = src.uv.data + static_cast<size_t>(row) * src.uv.stride;
+    uint8_t* out = dst->uv.data + static_cast<size_t>(row) * dst->uv.stride;
+    for (int x = 0; x < src.width; ++x) {
+      out[x] = tc[in[x]];
+    }
+  }
 }
 
 }  // namespace video

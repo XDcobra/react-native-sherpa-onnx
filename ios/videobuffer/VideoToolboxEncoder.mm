@@ -28,6 +28,46 @@ int FpsFromTrack(const VideoTrackInfo& track) {
   return 30;
 }
 
+/** CoreVideo constants for an H.273 description. nullptr: nothing fits, leave
+ *  that field unset rather than claim something else. */
+CFStringRef CvPrimaries(int v) {
+  switch (v) {
+    case 1: return kCVImageBufferColorPrimaries_ITU_R_709_2;
+    case 5: return kCVImageBufferColorPrimaries_EBU_3213;
+    case 6: return kCVImageBufferColorPrimaries_SMPTE_C;
+    case 9: return kCVImageBufferColorPrimaries_ITU_R_2020;
+    case 12: return kCVImageBufferColorPrimaries_P3_D65;
+    default: return nullptr;
+  }
+}
+
+CFStringRef CvTransfer(int v) {
+  switch (v) {
+    case 1:
+    case 6:
+    case 14:
+    case 15: return kCVImageBufferTransferFunction_ITU_R_709_2;
+    case 7: return kCVImageBufferTransferFunction_SMPTE_240M_1995;
+    case 8: return kCVImageBufferTransferFunction_Linear;
+    case 13: return kCVImageBufferTransferFunction_sRGB;
+    case 16: return kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ;
+    case 18: return kCVImageBufferTransferFunction_ITU_R_2100_HLG;
+    default: return nullptr;
+  }
+}
+
+CFStringRef CvMatrix(int v) {
+  switch (v) {
+    case 1: return kCVImageBufferYCbCrMatrix_ITU_R_709_2;
+    case 5:
+    case 6: return kCVImageBufferYCbCrMatrix_ITU_R_601_4;
+    case 7: return kCVImageBufferYCbCrMatrix_SMPTE_240M_1995;
+    case 9:
+    case 10: return kCVImageBufferYCbCrMatrix_ITU_R_2020;
+    default: return nullptr;
+  }
+}
+
 std::vector<uint8_t> CopyBlockBuffer(CMSampleBufferRef sample) {
   std::vector<uint8_t> out;
   CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sample);
@@ -110,6 +150,7 @@ struct VideoToolboxEncoder::Impl {
   int height = 0;
   int fps = 30;
   VideoCodec codec = VideoCodec::H264;
+  ColorDescription color;
 
   static void Callback(void* outputCallbackRefCon, void* /*sourceFrameRefCon*/,
                        OSStatus status, VTEncodeInfoFlags /*infoFlags*/,
@@ -167,6 +208,7 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
   impl_->height = track.codedHeight;
   impl_->codec = track.codec;
   impl_->fps = FpsFromTrack(track);
+  impl_->color = track.color;
 
   CMVideoCodecType codecType = track.codec == VideoCodec::Hevc
                                    ? kCMVideoCodecType_HEVC
@@ -230,6 +272,19 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
   VTSessionSetProperty(session, kVTCompressionPropertyKey_MaxKeyFrameInterval,
                        gopNum);
   CFRelease(gopNum);
+  // Colour description: the session properties make VideoToolbox write it into
+  // the bitstream VUI and the format description (colr atom); the same values
+  // are attached to every pixel buffer in Encode(). Range follows the pixel
+  // format of those buffers.
+  if (CFStringRef v = CvPrimaries(track.color.primaries)) {
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, v);
+  }
+  if (CFStringRef v = CvTransfer(track.color.transfer)) {
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, v);
+  }
+  if (CFStringRef v = CvMatrix(track.color.matrix)) {
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, v);
+  }
   VTCompressionSessionPrepareToEncodeFrames(session);
   VIDEO_LOGI("video.encode vt %dx%d fps=%d bitrate=%d", track.codedWidth,
              track.codedHeight, fps, br);
@@ -266,10 +321,23 @@ Status VideoToolboxEncoder::Encode(const RawFrame& frame,
   CVPixelBufferRef pb = nullptr;
   CVReturn cv = CVPixelBufferCreate(
       kCFAllocatorDefault, impl_->width, impl_->height,
-      kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+      impl_->color.range == 2 ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                              : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
       (__bridge CFDictionaryRef)attrs, &pb);
   if (cv != kCVReturnSuccess || pb == nullptr) {
     return Status::Fail(kErrEncodeFailed, "CVPixelBufferCreate");
+  }
+  if (CFStringRef v = CvPrimaries(impl_->color.primaries)) {
+    CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, v,
+                          kCVAttachmentMode_ShouldPropagate);
+  }
+  if (CFStringRef v = CvTransfer(impl_->color.transfer)) {
+    CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, v,
+                          kCVAttachmentMode_ShouldPropagate);
+  }
+  if (CFStringRef v = CvMatrix(impl_->color.matrix)) {
+    CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, v,
+                          kCVAttachmentMode_ShouldPropagate);
   }
   CVPixelBufferLockBaseAddress(pb, 0);
   uint8_t* yDst = static_cast<uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb, 0));
@@ -335,6 +403,11 @@ Status VideoToolboxEncoder::Flush(std::vector<EncodedPacket>* out) {
   });
   if (impl_->failed) {
     return Status::Fail(kErrEncodeFailed, "vt flush callback");
+  }
+  if (impl_->inFlight != 0) {
+    // CompleteFrames returned but frames are still outstanding: returning Ok
+    // would drop them silently.
+    return Status::Fail(kErrEncodeFailed, "vt flush timed out");
   }
   impl_->DrainLocked(out);
   return Status::Ok();

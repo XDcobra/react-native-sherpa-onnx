@@ -262,6 +262,49 @@ probe "$OUT/audio_only.m4a" audio_only
 ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels \
   -of json "$OUT/av_h264_aac.mp4" > "$EXP/av_h264_aac.json" || true
 
+# Colour description fixtures: what a source says about its YUV (VUI + container).
+# Tagged files carry primaries / transfer / matrix / range; the untagged one
+# says nothing. The picture is irrelevant, so keep them tiny.
+colour_clip() { # out pixfmt codec-args... -- setparams
+  local out="$1" pix="$2" sp="$3"; shift 3
+  "${FFMPEG[@]}" -f lavfi -i "color=c=gray:s=160x120:r=30:d=1,format=$pix${sp:+,setparams=$sp}" \
+    -pix_fmt "$pix" -g 15 "$@" "$out"
+}
+colour_clip "$OUT/colour_bt709.mp4" yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264
+colour_clip "$OUT/colour_bt601.mp4" yuv420p \
+  "colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=tv" -c:v libx264
+colour_clip "$OUT/colour_untagged.mp4" yuv420p "" -c:v libx264
+colour_clip "$OUT/colour_hevc10_hlg.mp4" yuv420p10le \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=tv" \
+  -c:v libx265 -tag:v hvc1
+
+# Range fixtures: flat 32x32 luma patches with neutral chroma, so the RGB a
+# frame converts to is exact. range_full.mp4 (yuvj420p, tagged full range) has
+# Y = 0 / 32 / 224 / 255 and must convert to RGB 0 / 32 / 224 / 255;
+# range_limited.mp4 (tagged limited range) has Y = 16 / 32 / 224 / 235 and must
+# convert to RGB 0 / 19 / 242 / 255. The inner patches tell the two ranges apart.
+range_clip() { # out pixfmt range luma-list
+  local out="$1" pix="$2" range="$3" luma="$4"
+  python3 - "$OUT/range.y4m" "$luma" <<'PY'
+import sys
+ys = [int(v) for v in sys.argv[2].split(",")]
+w, h = 32 * len(ys), 32
+with open(sys.argv[1], "wb") as f:
+    f.write(f"YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C420jpeg\n".encode())
+    for _ in range(30):
+        f.write(b"FRAME\n")
+        f.write((b"".join(bytes([y]) * 32 for y in ys)) * h)
+        f.write(bytes([128]) * (w * h // 2))
+PY
+  "${FFMPEG[@]}" -i "$OUT/range.y4m" \
+    -vf "setparams=colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=$range" \
+    -pix_fmt "$pix" -c:v libx264 -crf 8 -g 15 -color_range "$range" "$out"
+  rm -f "$OUT/range.y4m"
+}
+range_clip "$OUT/range_full.mp4" yuvj420p pc 0,32,224,255
+range_clip "$OUT/range_limited.mp4" yuv420p tv 16,32,224,235
+
 rm -f "$OUT/identity.y4m"
 echo "fixtures written under $OUT"
 du -h "$OUT"/* | head

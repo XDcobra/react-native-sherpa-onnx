@@ -57,7 +57,7 @@ TEST_F(DecodedCacheTest, BudgetNeverExceeded) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 64, 64, 40);
-  VideoTrackInfo t;
+  YuvEncoding t;
   for (int i = 0; i < 80; ++i) {
     auto st = cache->InsertNv12(Key(i), nv, i * 33333, t);
     if (!st.ok) {
@@ -74,7 +74,7 @@ TEST_F(DecodedCacheTest, PinnedSurvivesEviction) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 64, 64, 80);
-  VideoTrackInfo t;
+  YuvEncoding t;
   ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, t).ok);
   auto pin = cache->Lookup(Key(0));
   ASSERT_TRUE(pin.ok());
@@ -91,7 +91,7 @@ TEST_F(DecodedCacheTest, PressureShrinksToPinned) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 32, 32, 16);
-  VideoTrackInfo t;
+  YuvEncoding t;
   ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, t).ok);
   ASSERT_TRUE(cache->InsertNv12(Key(1), nv, 33333, t).ok);
   auto pin = cache->Lookup(Key(0));
@@ -108,7 +108,7 @@ TEST_F(DecodedCacheTest, LruOrderEvictsOldestUnpinned) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 64, 64, 20);
-  VideoTrackInfo t;
+  YuvEncoding t;
   ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, t).ok);
   ASSERT_TRUE(cache->InsertNv12(Key(1), nv, 33333, t).ok);
   auto hit = cache->Lookup(Key(0));
@@ -136,7 +136,7 @@ TEST_F(DecodedCacheTest, EvictionFreesOnlyTheEvictedFrame) {
   const int64_t frameBytes = Nv12FrameBytes(64, 64);
   MemoryBudget::Instance().SetLimitBytes(4 * frameBytes);
   auto cache = std::make_shared<DecodedFrameCache>();
-  VideoTrackInfo t;
+  YuvEncoding t;
   for (int i = 0; i < 5; ++i) {
     AlignedBuffer buf;
     auto nv = MakeGrayNv12(&buf, 64, 64, static_cast<uint8_t>(10 + i));
@@ -169,7 +169,7 @@ TEST_F(DecodedCacheTest, SlabFileStaysBoundedUnderChurn) {
     cache->SetRamThreshold(0);
     AlignedBuffer buf;
     auto nv = MakeGrayNv12(&buf, 64, 64, 33);
-    VideoTrackInfo t;
+    YuvEncoding t;
     for (int i = 0; i < 200; ++i) {
       ASSERT_TRUE(cache->InsertNv12(Key(i), nv, i * 33333, t).ok) << i;
       auto lease = cache->Lookup(Key(i));
@@ -191,7 +191,7 @@ TEST_F(DecodedCacheTest, DiscardUnpinnedFreesNow) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 64, 64, 50);
-  VideoTrackInfo t;
+  YuvEncoding t;
   ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, t).ok);
   ASSERT_TRUE(cache->InsertNv12(Key(1), nv, 33333, t).ok);
   cache->Discard(Key(0));
@@ -204,7 +204,7 @@ TEST_F(DecodedCacheTest, DiscardPinnedFreesOnRelease) {
   auto cache = std::make_shared<DecodedFrameCache>();
   AlignedBuffer buf;
   auto nv = MakeGrayNv12(&buf, 64, 64, 60);
-  VideoTrackInfo t;
+  YuvEncoding t;
   ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, t).ok);
   {
     auto lease = cache->Lookup(Key(0));
@@ -217,4 +217,23 @@ TEST_F(DecodedCacheTest, DiscardPinnedFreesOnRelease) {
   EXPECT_FALSE(cache->Contains(Key(0)));
   EXPECT_EQ(cache->cachedCount(), 0);
   EXPECT_EQ(MemoryBudget::Instance().usedBytes(), 0);
+}
+
+// A cached frame comes back with the matrix and range it was stored with.
+TEST_F(DecodedCacheTest, FrameKeepsItsEncoding) {
+  auto cache = std::make_shared<DecodedFrameCache>();
+  AlignedBuffer buf;
+  auto nv = MakeGrayNv12(&buf, 64, 64, 40);
+  const YuvEncoding limited{ColorMatrix::Bt601, ColorRange::Limited};
+  const YuvEncoding full{ColorMatrix::Bt709, ColorRange::Full};
+  ASSERT_TRUE(cache->InsertNv12(Key(0), nv, 0, limited).ok);
+  ASSERT_TRUE(cache->InsertNv12(Key(1), nv, 33333, full).ok);
+  auto a = cache->Lookup(Key(0));
+  auto b = cache->Lookup(Key(1));
+  ASSERT_TRUE(a.ok());
+  ASSERT_TRUE(b.ok());
+  EXPECT_EQ(a.value.view().encoding.range, ColorRange::Limited);
+  EXPECT_EQ(a.value.view().encoding.matrix, ColorMatrix::Bt601);
+  EXPECT_EQ(b.value.view().encoding.range, ColorRange::Full);
+  EXPECT_EQ(b.value.view().encoding.matrix, ColorMatrix::Bt709);
 }
