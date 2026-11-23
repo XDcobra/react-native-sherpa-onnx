@@ -355,6 +355,10 @@ namespace {
  */
 class AnnexBHevcReplayEncoder : public EncoderBackend {
  public:
+  /** `lateConfig`: hold the config back until end of stream, like a hardware
+   *  encoder that has not filled its pipeline. */
+  explicit AnnexBHevcReplayEncoder(bool lateConfig = false)
+      : late_(lateConfig) {}
   Status Configure(const VideoTrackInfo&, int) override {
     auto r = OfflineVideoEntry::OpenFile(
         "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
@@ -382,14 +386,25 @@ class AnnexBHevcReplayEncoder : public EncoderBackend {
                                           &annexb);
     if (!st.ok) return st;
     p.payload = std::move(annexb);
-    out->push_back(std::move(p));
+    // A late-config encoder also holds its packets until end of stream.
+    (late_ ? held_ : *out).push_back(std::move(p));
     return Status::Ok();
   }
-  Status Flush(std::vector<EncodedPacket>*) override { return Status::Ok(); }
+  Status Flush(std::vector<EncodedPacket>* out) override {
+    released_ = true;
+    for (auto& p : held_) out->push_back(std::move(p));
+    held_.clear();
+    return Status::Ok();
+  }
   void Close() override {}
-  std::vector<uint8_t> CodecConfig() const override { return config_; }
+  std::vector<uint8_t> CodecConfig() const override {
+    return late_ && !released_ ? std::vector<uint8_t>() : config_;
+  }
 
  private:
+  bool late_ = false;
+  bool released_ = false;
+  std::vector<EncodedPacket> held_;
   std::shared_ptr<OfflineVideoEntry> entry_;
   std::unique_ptr<VideoPacketReader> reader_;
   std::vector<uint8_t> config_;
@@ -978,6 +993,216 @@ TEST_F(RangeExportTest, SegmentShorterThanOneFrameKeepsTheCoveringFrame) {
   ExpectFrames(o, 30, 1);
   auto p = Export(1'020'000, 1'024'000);
   ExpectFrames(p, 30, 1);
+}
+
+namespace {
+
+/**
+ * Withholds the codec config the way an Android hardware encoder does: it is
+ * only available once `depth` frames went in, or after end of stream when the
+ * clip is shorter. `Base` is any FakeEncoder.
+ */
+template <class Base>
+class LateConfigEncoder : public Base {
+ public:
+  template <class... A>
+  explicit LateConfigEncoder(int depth, A&&... a)
+      : Base(std::forward<A>(a)...), depth_(depth) {}
+  // Like the hardware encoder, it also holds its packets back until then.
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    ++fed_;
+    auto st = Base::Encode(frame, &held_);
+    if (st.ok && fed_ >= depth_) Release(out);
+    return st;
+  }
+  Status Flush(std::vector<EncodedPacket>* out) override {
+    flushed_ = true;
+    auto st = Base::Flush(&held_);
+    Release(out);
+    return st;
+  }
+  std::vector<uint8_t> CodecConfig() const override {
+    return (flushed_ || fed_ >= depth_) ? Base::CodecConfig()
+                                        : std::vector<uint8_t>();
+  }
+
+ private:
+  void Release(std::vector<EncodedPacket>* out) {
+    for (auto& p : held_) out->push_back(std::move(p));
+    held_.clear();
+  }
+  int depth_;
+  int fed_ = 0;
+  bool flushed_ = false;
+  std::vector<EncodedPacket> held_;
+};
+
+constexpr int kNeverBeforeFlush = 1 << 30;
+
+}  // namespace
+
+// An encoder that only reports its parameter sets after end of stream must not
+// fail a clip shorter than its pipeline.
+class LateConfigExportTest : public ExportSessionTest,
+                             public ::testing::WithParamInterface<int> {
+ protected:
+  int Frames() const { return GetParam(); }
+
+  void RunFake(const char* format, VideoCodec codec) {
+    RegisterEncoderFactory([]() -> std::unique_ptr<EncoderBackend> {
+      return std::make_unique<LateConfigEncoder<FakeEncoder>>(kNeverBeforeFlush);
+    });
+    RegisterFakeEncoderProvidersForTest();
+    auto e = MakeClip(Frames());
+    ASSERT_NE(e, nullptr);
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_late." + format;
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.codec = codec;
+    opts.bitrate = 200000;
+    opts.includeAudio = false;
+    auto st =
+        VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    VideoRegistry::Instance().Release(e->id());
+    int packets = 0;
+    int64_t durationUs = 0;
+    CountVideoPackets(path, &packets, &durationUs);
+    EXPECT_EQ(packets, Frames());
+    unlink(path.c_str());
+  }
+};
+
+TEST_P(LateConfigExportTest, H264ConfigAfterEndOfStream) {
+  RunFake("mp4", VideoCodec::H264);
+}
+
+// VP9 has no codec config (libvpx): the session must not wait for one, and
+// the encoder's lagged frames still arrive on flush.
+TEST_P(LateConfigExportTest, Vp9HasNoConfigAndStillExports) {
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+  RegisterBundledVideoSwEncoders();
+  auto e = MakeClip(Frames());
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_late_vp9.webm";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Vp9;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st = VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(path, &packets, &durationUs);
+  EXPECT_EQ(packets, Frames());
+  unlink(path.c_str());
+}
+
+TEST_P(LateConfigExportTest, HevcConfigAfterEndOfStream) {
+  RegisterBundledVideoSwDecoders();
+  if (!std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good()) {
+    GTEST_SKIP() << "missing hevc_basic.mp4";
+  }
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new AnnexBHevcReplayEncoder(true));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto e = MakeClip(Frames());
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_late_hevc.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  // Samples keep the framing of the extradata (Annex-B config -> data kept).
+  int packets = 0;
+  int64_t durationUs = 0;
+  CountVideoPackets(path, &packets, &durationUs);
+  EXPECT_EQ(packets, Frames());
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  size_t bytes = 0;
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    bytes += pkt.value.payload.size();
+  }
+  EXPECT_GT(bytes, static_cast<size_t>(Frames()) * 8) << "samples were emptied";
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(ShortClips, LateConfigExportTest,
+                         ::testing::Values(1, 3),
+                         [](const ::testing::TestParamInfo<int>& info) {
+                           return std::to_string(info.param) + "frames";
+                         });
+
+// Real decode, range of one frame, config only after end of stream.
+TEST_F(RangeExportTest, OneFrameRangeWithConfigAfterEndOfStream) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(kNeverBeforeFlush, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto o = Export(4'000'000, 4'010'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 120, 1);
+}
+
+// A hardware encoder with a pipeline depth: the config shows up mid-export and
+// the result is the same as for an encoder that has it from the start.
+TEST_F(RangeExportTest, ConfigAfterPipelineDepthKeepsEveryFrame) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(5, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  auto o = Export(1'000'000, 3'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 60);
+}
+
+// An encoder that never delivers a config must not make the export buffer the
+// whole clip: it fails once the bounded wait is used up.
+TEST_F(RangeExportTest, NoConfigOnALongClipFailsInsteadOfBuffering) {
+  RegisterEncoderFactory([this]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LateConfigEncoder<AuditEncoder>(kNeverBeforeFlush, &audit_));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  MemoryBudget::Instance().SetLimitBytes(
+      MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_noconfig.mp4";
+  VideoExportOptions opts;
+  opts.includeAudio = false;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                    nullptr, nullptr);
+  if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+    GTEST_SKIP() << "no host H.264 decoder";
+  }
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrEncodeFailed);
+  EXPECT_LE(audit_.meanLuma.size(), 61u);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(opened.value->id());
 }
 
 #endif

@@ -119,6 +119,36 @@ Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   return Status::Ok();
 }
 
+/**
+ * Some encoders never emit a BUFFER_FLAG_CODEC_CONFIG buffer and only carry
+ * their parameter sets as csd-0 / csd-1 of the output format (announced with
+ * INFO_OUTPUT_FORMAT_CHANGED, which a short clip gets only at end of stream).
+ * Both are Annex-B, so csd-0 followed by csd-1 is the same stream a config
+ * buffer would hold.
+ */
+void AMediaCodecEncoder::TakeConfigFromOutputFormat() {
+  if (!codecConfig_.empty() || !codec_) {
+    return;
+  }
+  AMediaFormat* fmt = AMediaCodec_getOutputFormat(codec_);
+  if (!fmt) {
+    return;
+  }
+  for (const char* key : {"csd-0", "csd-1"}) {
+    void* data = nullptr;
+    size_t size = 0;
+    if (AMediaFormat_getBuffer(fmt, key, &data, &size) && data && size > 0) {
+      const auto* b = static_cast<const uint8_t*>(data);
+      codecConfig_.insert(codecConfig_.end(), b, b + size);
+    }
+  }
+  AMediaFormat_delete(fmt);
+  if (!codecConfig_.empty()) {
+    VIDEO_LOGI("video.encode amc csd from output format bytes=%zu",
+               codecConfig_.size());
+  }
+}
+
 Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out,
                                         int64_t timeoutUs, bool untilEos) {
   if (!codec_ || out == nullptr) {
@@ -136,8 +166,11 @@ Status AMediaCodecEncoder::DrainOutputs(std::vector<EncodedPacket>* out,
       }
       break;
     }
-    if (oix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
-        oix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+    if (oix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+      TakeConfigFromOutputFormat();
+      continue;
+    }
+    if (oix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
       continue;
     }
     if (oix < 0) {
