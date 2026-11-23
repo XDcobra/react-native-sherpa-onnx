@@ -67,6 +67,9 @@ class FfmpegDemuxer : public PacketSource {
   IndexState indexState_ = IndexState::Complete;
   int64_t openBytes_ = 0;
   bool usesPread_ = true;
+  /** The timeline came from a scan of every packet, so its sample offsets are
+   *  packet positions (Matroska cue offsets point at clusters, not packets). */
+  bool packetOffsets_ = false;
   std::string path_;
 };
 
