@@ -89,6 +89,8 @@ class SystemTtsVoiceRegistryTest {
     assertEquals("de", registry.synthesisLangForRequest("deu", "DEU"))
     assertEquals("de", registry.synthesisLangForRequest("deu", ""))
     assertNull(registry.synthesisLangForRequest("ita", "ITA"))
+    assertNull(registry.synthesisLangForRequest("deu", "AUT"))
+    assertNull(registry.synthesisLangForRequest("de", "AT"))
   }
 
   @Test
