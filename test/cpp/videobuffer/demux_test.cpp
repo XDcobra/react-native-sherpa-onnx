@@ -58,10 +58,18 @@ TEST(FfmpegDemuxer, Rot90MapsTo270) {
   FfmpegDemuxer d;
   auto st = d.Open(Fixture("h264_rot90.mp4"));
   ASSERT_TRUE(st.ok) << st.errorMessage;
-  EXPECT_TRUE(d.track().transform.rotationDegrees == 270 ||
-              d.track().transform.rotationDegrees == 90 ||
-              d.track().transform.rotationDegrees == 0)
-      << d.track().transform.rotationDegrees;
+  EXPECT_EQ(d.track().transform.rotationDegrees, 270);
+}
+
+TEST(FfmpegDemuxer, Rot90NonSquareDisplaySizeIsUpright) {
+  FfmpegDemuxer d;
+  auto st = d.Open(Fixture("h264_rot90_wide.mp4"));
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  EXPECT_EQ(d.track().transform.rotationDegrees, 270);
+  EXPECT_EQ(d.track().codedWidth, 32);
+  EXPECT_EQ(d.track().codedHeight, 16);
+  EXPECT_EQ(d.track().displayWidth, 16);
+  EXPECT_EQ(d.track().displayHeight, 32);
 }
 
 TEST(FfmpegDemuxer, HevcConfig) {

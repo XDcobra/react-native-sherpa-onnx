@@ -1,3 +1,4 @@
+#include "VideoFrameAccess.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecRuntime.h"
@@ -12,11 +13,14 @@
 #include "synth.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -295,5 +299,138 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
 }
+
+
+namespace {
+
+/** FakeEncoder that records the configured size and every frame it is fed. */
+struct EncoderLog {
+  int cfgW = 0;
+  int cfgH = 0;
+  std::vector<std::pair<int, int>> frameSizes;
+  std::vector<uint8_t> firstLuma;  // tightly packed
+};
+
+class RecordingEncoder : public FakeEncoder {
+ public:
+  explicit RecordingEncoder(EncoderLog* log) : log_(log) {}
+  Status Configure(const VideoTrackInfo& track, int bitrate) override {
+    log_->cfgW = track.codedWidth;
+    log_->cfgH = track.codedHeight;
+    return FakeEncoder::Configure(track, bitrate);
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    log_->frameSizes.emplace_back(frame.nv12.width, frame.nv12.height);
+    if (log_->firstLuma.empty()) {
+      for (int y = 0; y < frame.nv12.height; ++y) {
+        const uint8_t* row = frame.nv12.y.data + y * frame.nv12.y.stride;
+        log_->firstLuma.insert(log_->firstLuma.end(), row,
+                               row + frame.nv12.width);
+      }
+    }
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  EncoderLog* log_;
+};
+
+}  // namespace
+
+/**
+ * Real FFmpeg H.264 decode of a clip with a display rotation and a non-square
+ * coded size, exported through a recording encoder.
+ */
+class RotatedExportTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ResetDecoderFactoryForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterEncoderFactory([this]() {
+      return std::unique_ptr<EncoderBackend>(new RecordingEncoder(&log_));
+    });
+    RegisterFakeEncoderProvidersForTest();
+    DecoderPool::Instance().CloseAll();
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Cpu, 1);
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Display, 1);
+    VideoRegistry::Instance().SetCacheDir("/tmp");
+    sherpa_onnx::codec::CodecRuntime::Instance().Init(2LL * 1024 * 1024 * 1024);
+  }
+  void TearDown() override {
+    DecoderPool::Instance().CloseAll();
+    ResetDecoderFactoryForTest();
+    ResetEncoderFactoryForTest();
+    MemoryBudget::Instance().ResetUsedForTest();
+    MemoryBudget::Instance().Configure(VideoRamClass::Mid);
+    sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+  }
+
+  void ExportAndVerify(int maxSide, int expectW, int expectH) {
+    const std::string src = "test/fixtures/videobuffer/h264_rot90_wide.mp4";
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    auto entry = opened.value;
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_rot_" + std::to_string(maxSide) +
+                             ".mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = maxSide;
+    opts.includeAudio = false;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st =
+        VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(entry->id());
+      GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Encoder is configured at the upright size and every frame matches it.
+    EXPECT_EQ(log_.cfgW, expectW);
+    EXPECT_EQ(log_.cfgH, expectH);
+    ASSERT_FALSE(log_.frameSizes.empty());
+    for (const auto& sz : log_.frameSizes) {
+      EXPECT_EQ(sz.first, expectW);
+      EXPECT_EQ(sz.second, expectH);
+    }
+    ProbeContainer(path, "mov", AV_CODEC_ID_H264, expectW, expectH);
+
+    // First exported frame equals the upright source frame (no re-encode loss).
+    IterateRequest ireq;
+    ireq.sampling = SamplingMode::All;
+    ireq.format = VideoPixelFormat::Nv12;
+    ireq.maxSide = maxSide;
+    ireq.applyTransform = true;
+    ireq.packed = true;
+    auto it = VideoFrameAccess::Iterate(entry->id(), ireq);
+    ASSERT_TRUE(it.ok()) << it.status.errorMessage;
+    {
+      auto frame = it.value.Next();
+      ASSERT_TRUE(frame.ok()) << frame.status.errorMessage;
+      const VideoFrameView& v = frame.value.view();
+      ASSERT_EQ(v.width, expectW);
+      ASSERT_EQ(v.height, expectH);
+      ASSERT_EQ(log_.firstLuma.size(), static_cast<size_t>(expectW) * expectH);
+      double sum = 0;
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          sum += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
+                          static_cast<int>(log_.firstLuma[y * v.width + x]));
+        }
+      }
+      EXPECT_LT(sum / (v.width * v.height), 1.0);
+    }
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(entry->id());
+  }
+
+  EncoderLog log_;
+};
+
+TEST_F(RotatedExportTest, ExportsAtUprightSize) { ExportAndVerify(0, 16, 32); }
+
+TEST_F(RotatedExportTest, MaxSideCapsUprightSize) { ExportAndVerify(16, 8, 16); }
 
 #endif
