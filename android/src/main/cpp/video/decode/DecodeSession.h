@@ -76,6 +76,8 @@ class DecodeSession {
   // is decoded so frames emitted after it cannot evict it before it is read.
   int64_t pinPres_ = -1;
   VideoFrameLease targetPin_;
+  // False during a read-once request: frames behind the target are not cached.
+  bool retainAlong_ = true;
   bool configured_ = false;
   bool sameGopReuse_ = false;
 };

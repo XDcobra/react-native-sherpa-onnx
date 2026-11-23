@@ -109,6 +109,12 @@ Status DecodeSession::InsertDecoded(const DecodedRawFrame& raw,
   if (!isTarget && !cacheAlongWay) {
     return Status::Ok();
   }
+  // A read-once (forward) reader never asks for frames behind its target:
+  // the decode from the keyframe (which a seek only needs emitted) up to a
+  // range start, or the same frames again after a seek.
+  if (!retainAlong_ && pinPres_ >= 0 && pres < pinPres_) {
+    return Status::Ok();
+  }
   CacheKey k = StoredNv12Key(pres);
   auto st = cache_->InsertNv12(k, raw.view, raw.ptsUs, track_);
   if (!st.ok) {
@@ -341,10 +347,12 @@ Result<VideoFrameLease> DecodeSession::SeekAndAcquire(const FrameRequest& req) {
     ~TargetPinScope() {
       s->targetPin_ = VideoFrameLease();
       s->pinPres_ = -1;
+      s->retainAlong_ = true;
     }
   } pinScope{this};
   targetPin_ = VideoFrameLease();
   pinPres_ = pres;
+  retainAlong_ = req.retainInCache;
 
   const int64_t keyPres = timeline_->KeyframeAtOrBefore(pres);
   const int64_t keyDec = timeline_->DecodeIndexOf(keyPres);

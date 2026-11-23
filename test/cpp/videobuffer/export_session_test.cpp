@@ -593,7 +593,8 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
 
   /** Exports `entry` and checks every frame, the output and the memory. */
   void ExportAndVerify(const std::shared_ptr<OfflineVideoEntry>& entry,
-                       const LongExportCase& c, const std::string& tag) {
+                       const LongExportCase& c, const std::string& tag,
+                       int startFrame = 0) {
     audit_ = FrameAudit{};
     audit_.cachedCount = [entry]() { return entry->cache()->cachedCount(); };
     const int insertsBefore = entry->cache()->decodeInserts();
@@ -605,6 +606,10 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
     opts.maxSide = c.maxSide;
     opts.includeAudio = false;
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    // Sample times are rounded to whole microseconds; round up so the range
+    // starts at `startFrame`, not at the frame before it.
+    opts.fromUs = (static_cast<int64_t>(startFrame) * 1000000 + 29) / 30;
+    const int frames = kLongClipFrames - startFrame;
     auto st =
         VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
     if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
@@ -612,18 +617,22 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
     }
     ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
 
-    // Every source frame is exported once, in presentation order.
-    ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), kLongClipFrames);
-    for (int i = 0; i < kLongClipFrames; ++i) {
-      const double expected = 16 + (i * 7) % 220;
+    // Every source frame in range is exported once, in presentation order.
+    ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), frames)
+        << "first luma " << (audit_.meanLuma.empty() ? -1 : audit_.meanLuma[0])
+        << " last luma "
+        << (audit_.meanLuma.empty() ? -1 : audit_.meanLuma.back());
+    for (int i = 0; i < frames; ++i) {
+      const double expected = 16 + ((startFrame + i) * 7) % 220;
       EXPECT_NEAR(audit_.meanLuma[static_cast<size_t>(i)], expected, 4.0)
           << "frame " << i;
     }
     int packets = 0;
     int64_t durationUs = 0;
     CountVideoPackets(path, &packets, &durationUs);
-    EXPECT_EQ(packets, kLongClipFrames);
-    EXPECT_NEAR(static_cast<double>(durationUs), 5'000'000.0, 40'000.0);
+    EXPECT_EQ(packets, frames);
+    EXPECT_NEAR(static_cast<double>(durationUs), frames * 1'000'000.0 / 30,
+                40'000.0);
 
     RecordProperty(tag + "_peakCachedFrames", audit_.peakCached);
     RecordProperty(tag + "_peakBudgetBytes",
@@ -635,8 +644,7 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
     EXPECT_LE(audit_.peakBudgetBytes, 24 * LongClipFrameBytes());
     EXPECT_LE(audit_.peakCached, 24);
     if (c.expectSingleDecode) {
-      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore,
-                kLongClipFrames);
+      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, frames);
     }
     unlink(path.c_str());
   }
@@ -664,6 +672,23 @@ TEST_P(LongClipExportTest, SecondOpenBufferExports) {
   ASSERT_TRUE(b.ok()) << b.status.errorMessage;
   ExportAndVerify(a.value, c, std::string(c.name) + "_a");
   ExportAndVerify(b.value, c, std::string(c.name) + "_b");
+  VideoRegistry::Instance().Release(a.value->id());
+  VideoRegistry::Instance().Release(b.value->id());
+}
+
+// A range that starts mid-GOP decodes from the keyframe. The frames before
+// the start are not handed out, so they must not stay in the cache either.
+TEST_P(LongClipExportTest, MidGopStartLeavesNoFramesBehind) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto a = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(a.ok()) << a.status.errorMessage;
+  auto b = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(b.ok()) << b.status.errorMessage;
+  ExportAndVerify(a.value, c, std::string(c.name) + "_trim_a", 50);
+  EXPECT_EQ(a.value->cache()->cachedCount(), 0);
+  ExportAndVerify(b.value, c, std::string(c.name) + "_trim_b", 50);
+  EXPECT_EQ(b.value->cache()->cachedCount(), 0);
   VideoRegistry::Instance().Release(a.value->id());
   VideoRegistry::Instance().Release(b.value->id());
 }
