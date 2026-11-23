@@ -828,6 +828,7 @@ add_executable(imagebuffer_host_test
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_live_test.cpp"
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_export_test.cpp"
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_encode_select_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
   "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
   "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1207,6 +1208,7 @@ add_executable(codec_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/codec/codec_caps_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/codec/codec_arbiter_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/codec/codec_selector_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${CODEC_SOURCES}
 )
 target_include_directories(codec_host_test PRIVATE
@@ -1316,6 +1318,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}
 )
 set(IMAGE_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/image")
@@ -1378,6 +1381,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
     "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"

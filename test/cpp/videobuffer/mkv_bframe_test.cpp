@@ -2,7 +2,6 @@
 #include "VideoFrameAccess.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
-#include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
@@ -71,10 +70,6 @@ struct ClipCase {
 class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
  protected:
   void SetUp() override {
-    // A decoder found by the default policy must be the real FFmpeg one, not a
-    // fake provider another suite left in the catalog.
-    savedProviders_ = sherpa_onnx::codec::CodecCatalog::Instance().All();
-    sherpa_onnx::codec::CodecCatalog::Instance().Clear();
     ResetDecoderFactoryForTest();
     RegisterBundledVideoSwDecoders();
     RegisterEncoderFactory([this]() {
@@ -96,7 +91,6 @@ class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
     MemoryBudget::Instance().ResetUsedForTest();
     MemoryBudget::Instance().Configure(VideoRamClass::Mid);
     sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
-    sherpa_onnx::codec::CodecCatalog::Instance().ReplaceAll(savedProviders_);
   }
 
   /** Exports [fromUs, toUs) and returns false (skipped) without a decoder. */
@@ -123,7 +117,6 @@ class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
 
   std::vector<double> luma_;
   std::string skip_;
-  std::vector<sherpa_onnx::codec::Provider> savedProviders_;
 };
 
 TEST_P(MkvBFrameTest, IndexIsInPresentationOrderWithEveryFrame) {
