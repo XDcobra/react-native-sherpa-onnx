@@ -1477,6 +1477,39 @@ if(TARGET PkgConfig::LIBAV)
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
 
+# --- GPU compositor core (compose/): scene model, SceneBuilder, colour math ---
+# Host-only, no GPU: the CPU reference (test/cpp/compose) is what the backend
+# golden tests compare against. libyuv only for the rotation cross-check.
+set(COMPOSE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/compose")
+set(COMPOSE_SOURCES
+  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
+  "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
+)
+add_executable(compose_host_test
+  "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
+  "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+  ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+  "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
+  "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+)
+target_include_directories(compose_host_test PRIVATE
+  "${VIDEO_CPP_ROOT}"
+  "${COMPOSE_TEST_DIR}"
+  "${LIBYUV_ROOT}/include"
+)
+target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
+add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)
+set_tests_properties(compose_host_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
+
 if(APPLE)
   enable_language(OBJCXX)
   add_executable(videobuffer_vt_host_test
