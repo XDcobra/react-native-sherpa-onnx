@@ -78,6 +78,13 @@ rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
   -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p -x265-params log-level=error \
   "$OUT/hevc_hvc1.mov"
 
+# HEVC MP4 hvc1, 64x48, 15 frames, no B-frames, low bitrate. Decode-order
+# packets equal presentation order, so tests can replay them through an encoder.
+"${FFMPEG[@]}" -f lavfi -i "testsrc=size=64x48:rate=30:duration=0.5" \
+  -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p -b:v 40k \
+  -x265-params log-level=error:bframes=0:keyint=15:min-keyint=15 \
+  "$OUT/hevc_basic.mp4"
+
 # H.264 MKV
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx264 -g 15 -pix_fmt yuv420p \

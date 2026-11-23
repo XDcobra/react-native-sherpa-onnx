@@ -136,14 +136,16 @@ Status AMediaCodecDecoder::Submit(const EncodedPacket& packet) {
   std::vector<uint8_t> annexb;
   const uint8_t* data = packet.payload.data();
   size_t size = packet.payload.size();
-  // VP9 is raw (vpcC). LooksAvcc can false-positive on the first 4 bytes
-  // and rewrite the bitstream as Annex-B.
-  if (track_.codec != VideoCodec::Vp9 &&
-      BitstreamUtil::LooksAvcc(data, size)) {
-    auto st = BitstreamUtil::AvccToAnnexB(data, size, &annexb);
-    if (!st.ok) {
-      return st;
-    }
+  // MP4/MKV samples carry NAL units behind a length prefix whose width is in
+  // the avcC / hvcC record (usually 4, not always); MediaCodec wants Annex-B.
+  // VP9 is raw (vpcC) and is never rewritten.
+  bool converted = false;
+  auto conv = BitstreamUtil::SampleToAnnexB(track_.codec, track_.codecConfig,
+                                            data, size, &annexb, &converted);
+  if (!conv.ok) {
+    return conv;
+  }
+  if (converted) {
     data = annexb.data();
     size = annexb.size();
   }

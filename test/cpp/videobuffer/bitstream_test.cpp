@@ -64,3 +64,114 @@ TEST(BitstreamUtil, HevcIrapIsKey) {
       BitstreamUtil::InspectHevcAccessUnit(au.data(), au.size(), false);
   EXPECT_TRUE(info.isKey);
 }
+
+namespace {
+
+using sherpa_onnx::video::VideoCodec;
+
+/** hvcC with VPS x1, SPS x2, PPS x2 and a prefix SEI (never copied to csd). */
+std::vector<uint8_t> MakeHvcc(int lengthSizeMinusOne) {
+  std::vector<uint8_t> v(22, 0);
+  v[0] = 1;
+  v[21] = static_cast<uint8_t>(0x08 | (lengthSizeMinusOne & 3));
+  auto array = [&v](uint8_t type, std::vector<std::vector<uint8_t>> nals) {
+    v.push_back(static_cast<uint8_t>(0x80 | type));
+    v.push_back(0);
+    v.push_back(static_cast<uint8_t>(nals.size()));
+    for (const auto& n : nals) {
+      v.push_back(static_cast<uint8_t>(n.size() >> 8));
+      v.push_back(static_cast<uint8_t>(n.size()));
+      v.insert(v.end(), n.begin(), n.end());
+    }
+  };
+  v.push_back(4);  // numOfArrays
+  array(32, {{0x40, 0x01, 0x0c, 0x01}});
+  array(33, {{0x42, 0x01, 0x01}, {0x42, 0x01, 0x02, 0x03}});
+  array(34, {{0x44, 0x01, 0xc1}, {0x44, 0x01}});
+  array(39, {{0x4e, 0x01, 0x99}});
+  return v;
+}
+
+}  // namespace
+
+TEST(BitstreamUtil, HevcCsdIsStartCodedVpsSpsPpsInOneBuffer) {
+  for (int lenMinus1 : {3, 1}) {
+    SCOPED_TRACE(lenMinus1);
+    const auto hvcc = MakeHvcc(lenMinus1);
+    BitstreamUtil::AnnexBCsd csd;
+    ASSERT_TRUE(BitstreamUtil::MakeAnnexBCsd(VideoCodec::Hevc, hvcc, &csd).ok);
+    const std::vector<uint8_t> expected = {
+        0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01,        // VPS
+        0, 0, 0, 1, 0x42, 0x01, 0x01,              // SPS 1
+        0, 0, 0, 1, 0x42, 0x01, 0x02, 0x03,        // SPS 2
+        0, 0, 0, 1, 0x44, 0x01, 0xc1,              // PPS 1
+        0, 0, 0, 1, 0x44, 0x01,                    // PPS 2
+    };
+    EXPECT_EQ(csd.csd0, expected);
+    EXPECT_TRUE(csd.csd1.empty());
+  }
+}
+
+TEST(BitstreamUtil, HevcCsdTruncatedRecordFallsBackToRawConfig) {
+  auto hvcc = MakeHvcc(3);
+  hvcc.resize(hvcc.size() - 2);
+  BitstreamUtil::AnnexBCsd csd;
+  ASSERT_TRUE(BitstreamUtil::MakeAnnexBCsd(VideoCodec::Hevc, hvcc, &csd).ok);
+  EXPECT_EQ(csd.csd0, hvcc);
+}
+
+TEST(BitstreamUtil, NalLengthSizeFromRecord) {
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::Hevc, MakeHvcc(3)), 4);
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::Hevc, MakeHvcc(1)), 2);
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::Hevc, MakeHvcc(0)), 1);
+  // avcC: byte 4 is 0b111111xx.
+  std::vector<uint8_t> avcc = {0x01, 0x64, 0x00, 0x1e, 0xfe, 0xe1, 0x00, 0x00};
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::H264, avcc), 3);
+  // Not a record: default is 4.
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::Hevc, {}), 4);
+  EXPECT_EQ(BitstreamUtil::NalLengthSize(VideoCodec::Hevc, {0, 0, 0, 1, 0x40}), 4);
+}
+
+TEST(BitstreamUtil, SampleToAnnexBHonoursLengthSize) {
+  // Two NALs: IDR slice (type 19) and a trailing SEI.
+  const std::vector<uint8_t> nal1 = {0x26, 0x01, 0xaf, 0x08};
+  const std::vector<uint8_t> nal2 = {0x50, 0x01, 0x07};
+  const std::vector<uint8_t> expected = {0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x08,
+                                         0, 0, 0, 1, 0x50, 0x01, 0x07};
+  for (int lenMinus1 : {3, 1}) {
+    SCOPED_TRACE(lenMinus1);
+    const int w = lenMinus1 + 1;
+    std::vector<uint8_t> sample;
+    for (const auto* n : {&nal1, &nal2}) {
+      for (int b = w - 1; b >= 0; --b) {
+        sample.push_back(static_cast<uint8_t>(n->size() >> (8 * b)));
+      }
+      sample.insert(sample.end(), n->begin(), n->end());
+    }
+    std::vector<uint8_t> out;
+    bool converted = false;
+    ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(VideoCodec::Hevc,
+                                              MakeHvcc(lenMinus1), sample.data(),
+                                              sample.size(), &out, &converted)
+                    .ok);
+    EXPECT_TRUE(converted);
+    EXPECT_EQ(out, expected);
+  }
+}
+
+TEST(BitstreamUtil, SampleToAnnexBLeavesAnnexBAndVp9Alone) {
+  const std::vector<uint8_t> annexb = {0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x08};
+  std::vector<uint8_t> out;
+  bool converted = true;
+  ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(VideoCodec::Hevc, MakeHvcc(3),
+                                            annexb.data(), annexb.size(), &out,
+                                            &converted)
+                  .ok);
+  EXPECT_FALSE(converted);
+  // A VP9 frame whose first bytes look like a length must not be rewritten.
+  const std::vector<uint8_t> vp9 = {0x00, 0x00, 0x00, 0x02, 0x82, 0x49};
+  ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(VideoCodec::Vp9, {}, vp9.data(),
+                                            vp9.size(), &out, &converted)
+                  .ok);
+  EXPECT_FALSE(converted);
+}
