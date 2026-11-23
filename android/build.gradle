@@ -241,6 +241,8 @@ dependencies {
   implementation "com.squareup.okhttp3:okhttp:4.12.0"
 
   testImplementation "junit:junit:4.13.2"
+  // The android.jar stubs of org.json throw "not mocked" on the JVM; use the real implementation.
+  testImplementation "org.json:json:20260814"
 }
 
 // Wire prebuilt tasks: CMake/compile depend on ORT classes + jniLibs (not sherpa Kotlin classes.jar).

@@ -117,13 +117,43 @@ class TextSpoolReplayTest {
     )
 
     val replayed = TextSpoolReplay.replayFullTextFromCheckpointAndJournal(
-      TextSpoolReader.readCheckpoint("$basePath.txtc"),
-      TextSpoolReader.readJournal("$basePath.txtj"),
+      readCheckpoint("$basePath.txtc"),
+      readJournal("$basePath.txtj"),
     )
 
     assertEquals(committed, replayed)
     dir.deleteRecursively()
   }
+
+  // Test-local TXT2 reader: the production reader moved into the shared C++ TextRegistry,
+  // so the on-disk format is parsed here to keep exercising TextSpoolReplay against it.
+  private fun readRecords(path: String): List<Triple<Int, Int, String>> {
+    val f = File(path)
+    if (!f.exists()) return emptyList()
+    val bytes = f.readBytes()
+    var pos = 0
+    val out = ArrayList<Triple<Int, Int, String>>()
+    while (pos < bytes.size) {
+      val bb = ByteBuffer.wrap(bytes, pos, 16).order(ByteOrder.LITTLE_ENDIAN)
+      val magic = bb.int
+      val version = bb.short.toInt()
+      val type = bb.short.toInt()
+      val length = bb.int
+      val checksum = bb.int
+      require(magic == 0x32545854 && version == 2 && length >= 0) { "bad TXT2 record" }
+      val payload = bytes.copyOfRange(pos + 16, pos + 16 + length)
+      require(CRC32().apply { update(payload) }.value.toInt() == checksum) { "bad checksum" }
+      out.add(Triple(type, length, String(payload, StandardCharsets.UTF_8)))
+      pos += 16 + length
+    }
+    return out
+  }
+
+  private fun readCheckpoint(path: String): String? =
+    readRecords(path).firstOrNull { it.first == 4 }?.third
+
+  private fun readJournal(path: String): List<TextSpoolJournalRecord> =
+    readRecords(path).map { TextSpoolJournalRecord(it.first, it.third) }
 
   private fun writeCheckpointFile(path: String, payload: String) {
     val payloadBytes = payload.toByteArray(StandardCharsets.UTF_8)

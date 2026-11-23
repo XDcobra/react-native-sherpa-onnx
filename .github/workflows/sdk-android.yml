@@ -155,6 +155,14 @@ jobs:
           fi
           echo "[OK] Android build completed successfully"
 
+      - name: Run Android JVM unit tests
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          cd example/android
+          ./gradlew :react-native-sherpa-onnx:testDebugUnitTest --stacktrace
+
       - name: Debug CMake build failure
         if: ${{ failure() && steps.build-android.outcome == 'failure' }}
         working-directory: example/android

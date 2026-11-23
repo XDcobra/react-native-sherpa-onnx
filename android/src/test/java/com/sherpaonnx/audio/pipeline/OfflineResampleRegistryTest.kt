@@ -1,6 +1,8 @@
 package com.sherpaonnx.audio.pipeline
 
+import com.sherpaonnx.NativeLibrarySupport
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -60,8 +62,12 @@ class OfflineResampleRegistryTest(
       }
   }
 
+  @Before
+  fun requireNative() = NativeLibrarySupport.assumeNativeLibrary()
+
   @After
   fun tearDown() {
+    if (!NativeLibrarySupport.available) return
     PipelineAudioRegistry.clear()
   }
 
@@ -151,8 +157,12 @@ class OfflineResampleRegistryTest(
 
 class OfflineResampleRegistryNegativeTest {
 
+  @Before
+  fun requireNative() = NativeLibrarySupport.assumeNativeLibrary()
+
   @After
   fun tearDown() {
+    if (!NativeLibrarySupport.available) return
     PipelineAudioRegistry.clear()
   }
 
@@ -183,7 +193,6 @@ class OfflineResampleRegistryNegativeTest {
         bufferId = mono.bufferId,
         sampleRate = 16_000,
         channelCount = 2,
-        samples = floatArrayOf(0.1f, 0.2f, 0.3f, 0.4f),
       ),
     )
     try {
