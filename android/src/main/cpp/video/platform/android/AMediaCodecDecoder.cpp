@@ -3,6 +3,7 @@
 #include "platform/android/AMediaCodecDecoder.h"
 
 #include "VideoLog.h"
+#include "decode/EosSlotWait.h"
 #include "demux/BitstreamUtil.h"
 
 #include "libyuv/convert.h"
@@ -21,33 +22,6 @@
 
 namespace sherpa_onnx {
 namespace video {
-
-namespace {
-std::string gHwH264;
-std::string gHwHevc;
-std::string gHwVp9;
-}  // namespace
-
-void AMediaCodecDecoder::SetGlobalHwDecoderName(VideoCodec codec,
-                                                std::string name) {
-  if (codec == VideoCodec::Hevc) {
-    gHwHevc = std::move(name);
-  } else if (codec == VideoCodec::Vp9) {
-    gHwVp9 = std::move(name);
-  } else {
-    gHwH264 = std::move(name);
-  }
-}
-
-std::string AMediaCodecDecoder::GlobalHwDecoderName(VideoCodec codec) {
-  if (codec == VideoCodec::Hevc) {
-    return gHwHevc;
-  }
-  if (codec == VideoCodec::Vp9) {
-    return gHwVp9;
-  }
-  return gHwH264;
-}
 
 void AMediaCodecDecoder::ApplyCsd(AMediaFormat* fmt, VideoCodec codec,
                                   const std::vector<uint8_t>& config) {
@@ -80,10 +54,7 @@ AMediaCodecDecoder::~AMediaCodecDecoder() { Close(); }
 Status AMediaCodecDecoder::Configure(const VideoTrackInfo& track) {
   Close();
   if (allowedName_.empty()) {
-    allowedName_ = GlobalHwDecoderName(track.codec);
-  }
-  if (allowedName_.empty()) {
-    return Status::Fail(kErrDecoderUnavailable, "no HW decoder name");
+    return Status::Fail(kErrDecoderUnavailable, "no decoder name");
   }
   track_ = track;
   const char* mime = VideoCodecMime(track.codec);
@@ -188,13 +159,21 @@ Status AMediaCodecDecoder::SignalEnd() {
     return Status::Ok();
   }
   // The input queue can be full of the packets fed ahead: emptying it takes
-  // output to be collected, so alternate until a slot frees up.
-  ssize_t ix = -1;
-  for (int i = 0; i < 100 && ix < 0; ++i) {
-    PumpCodec(0);
-    DrainImages();
-    ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
-  }
+  // output to be collected. Keep collecting while the decoder makes progress;
+  // only a decoder that stops producing fails the end of the stream.
+  const ssize_t ix = WaitForEosSlot(
+      [this] {
+        PumpCodec(0);
+        DrainImages();
+      },
+      [this] { return AMediaCodec_dequeueInputBuffer(codec_, 10000); },
+      [this] { return outputsSeen_.load(); },
+      [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+      },
+      kEosSlotStallNs);
   if (ix < 0) {
     return Status::Fail(kErrDecodeFailed, "eos input");
   }
@@ -252,6 +231,7 @@ void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
     if (ix < 0) {
       return;
     }
+    outputsSeen_.fetch_add(1);
     {
       std::lock_guard<std::mutex> lock(outMu_);
       pendingPtsUs_.push_back(static_cast<int64_t>(info.presentationTimeUs));

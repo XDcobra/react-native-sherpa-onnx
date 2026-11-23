@@ -1287,6 +1287,7 @@ set(VIDEOBUFFER_CORE_SOURCES
 
 add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/aligned_buffer_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/eos_slot_wait_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/fileio_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/colorconvert_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"

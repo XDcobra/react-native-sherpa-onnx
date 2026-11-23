@@ -54,6 +54,18 @@ bool IsGoogleSoftwareCodec(const char* name) {
   return n.rfind("c2.android.", 0) == 0 || n.rfind("omx.google.", 0) == 0;
 }
 
+/** `*.secure` codecs decode / encode protected content on protected surfaces only. */
+bool IsSecureCodecName(const char* name) {
+  std::string n(name);
+  static const std::string kSuffix = ".secure";
+  if (n.size() < kSuffix.size()) return false;
+  for (size_t i = 0; i < kSuffix.size(); ++i) {
+    const char c = n[n.size() - kSuffix.size() + i];
+    if (std::tolower(static_cast<unsigned char>(c)) != kSuffix[i]) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void RegisterDecoderFactory(DecoderFactory factory) {
@@ -90,6 +102,10 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   using sherpa_onnx::codec::Provider;
   using sherpa_onnx::codec::Tier;
   if (name == nullptr || codec == nullptr || name[0] == '\0') return;
+  // Secure codecs need protected surfaces and DRM: never a candidate for
+  // ordinary decode or encode (Kotlin filters them too; this keeps any other
+  // registrant out).
+  if (IsSecureCodecName(name)) return;
   Provider p;
   p.media = Media::Video;
   p.dir = encoder ? Direction::Encode : Direction::Decode;

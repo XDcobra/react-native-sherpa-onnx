@@ -99,9 +99,6 @@ MediaCodecSurfaceRenderer::MediaCodecSurfaceRenderer() {
       return nullptr;
     }
     if (allowedName_.empty()) {
-      allowedName_ = AMediaCodecDecoder::GlobalHwDecoderName(track.codec);
-    }
-    if (allowedName_.empty()) {
       *status = Status::Fail(kErrDecoderUnavailable, "no decoder name");
       return nullptr;
     }

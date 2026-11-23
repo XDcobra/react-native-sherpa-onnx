@@ -24,9 +24,6 @@ class AMediaCodecEncoder : public EncoderBackend {
   std::vector<uint8_t> CodecConfig() const override { return codecConfig_; }
   void SetAllowedCodecName(std::string name) { allowedName_ = std::move(name); }
 
-  static void SetGlobalHwEncoderName(VideoCodec codec, std::string name);
-  static std::string GlobalHwEncoderName(VideoCodec codec);
-
  private:
   void TakeConfigFromOutputFormat();
   Status DrainOutputs(std::vector<EncodedPacket>* out, int64_t timeoutUs,
