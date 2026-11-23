@@ -174,6 +174,70 @@ Status BitstreamUtil::SampleToAnnexB(VideoCodec codec,
   return st;
 }
 
+Status BitstreamUtil::StripHevcParameterSets(const uint8_t* data, size_t size,
+                                             bool annexB, int nalLenSize,
+                                             std::vector<uint8_t>* out,
+                                             bool* stripped) {
+  if (stripped != nullptr) {
+    *stripped = false;
+  }
+  if (out == nullptr || data == nullptr) {
+    return Status::Fail(kErrInvalidArgument, "StripHevcParameterSets");
+  }
+  auto isParamSet = [](uint8_t firstNalByte) {
+    const int type = (firstNalByte >> 1) & 0x3f;
+    return type >= 32 && type <= 34;  // VPS, SPS, PPS
+  };
+  std::vector<uint8_t> kept;
+  bool dropped = false;
+  if (annexB) {
+    size_t sc = 0;
+    const uint8_t* start = FindStart(data, size, 0, &sc);
+    if (start == nullptr) {
+      return Status::Ok();
+    }
+    while (start != nullptr) {
+      const size_t begin = static_cast<size_t>(start - data);
+      const size_t nalOff = begin + sc;
+      size_t nextSc = 0;
+      const uint8_t* next = FindStart(data, size, nalOff, &nextSc);
+      const size_t end = next ? static_cast<size_t>(next - data) : size;
+      if (nalOff < end && isParamSet(data[nalOff])) {
+        dropped = true;
+      } else {
+        kept.insert(kept.end(), data + begin, data + end);
+      }
+      start = next;
+      sc = nextSc;
+    }
+  } else {
+    if (!WalksAsLengthPrefixed(data, size, nalLenSize)) {
+      return Status::Ok();
+    }
+    const size_t prefix = static_cast<size_t>(nalLenSize);
+    size_t i = 0;
+    while (i < size) {
+      size_t n = 0;
+      for (size_t b = 0; b < prefix; ++b) {
+        n = (n << 8) | data[i + b];
+      }
+      if (isParamSet(data[i + prefix])) {
+        dropped = true;
+      } else {
+        kept.insert(kept.end(), data + i, data + i + prefix + n);
+      }
+      i += prefix + n;
+    }
+  }
+  if (dropped) {
+    *out = std::move(kept);
+    if (stripped != nullptr) {
+      *stripped = true;
+    }
+  }
+  return Status::Ok();
+}
+
 Status BitstreamUtil::AnnexBToAvcc(const uint8_t* data, size_t size,
                                    std::vector<uint8_t>* out) {
   if (out == nullptr) {

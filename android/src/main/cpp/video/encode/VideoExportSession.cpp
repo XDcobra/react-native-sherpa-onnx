@@ -186,6 +186,8 @@ struct SampleFraming {
   bool streamAnnexB = false;
   /** Byte width of the length prefix of length-prefixed samples. */
   int nalLenSize = 4;
+  /** HEVC `hvc1`: the parameter sets live in the sample entry only. */
+  bool stripHevcParameterSets = false;
 };
 
 /**
@@ -274,6 +276,22 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
                         VideoCodec codec, int64_t baseUs,
                         const SampleFraming& framing) {
   if (codec != VideoCodec::Vp9) {
+    if (framing.stripHevcParameterSets && !pkt.payload.empty()) {
+      std::vector<uint8_t> bare;
+      bool stripped = false;
+      auto sp = BitstreamUtil::StripHevcParameterSets(
+          pkt.payload.data(), pkt.payload.size(), framing.encoderAnnexB,
+          framing.nalLenSize, &bare, &stripped);
+      if (!sp.ok) {
+        return sp;
+      }
+      if (stripped) {
+        if (bare.empty()) {
+          return Status::Ok();  // a sample of parameter sets only
+        }
+        pkt.payload = std::move(bare);
+      }
+    }
     auto st = ConformPacketToExtradata(&pkt, framing);
     if (!st.ok) {
       return st;
@@ -699,6 +717,13 @@ Status VideoExportSession::Run(const std::string& bufferId,
   }
   framing.streamAnnexB =
       BitstreamUtil::LooksAnnexB(extradata.data(), extradata.size());
+  if (opts.codec == VideoCodec::Hevc && (format == "mp4" || format == "mov")) {
+    // `hvc1` (parameter sets only in hvcC) is what Apple players, and many
+    // upload pipelines, accept; FFmpeg's default for HEVC in these containers
+    // is `hev1`. Samples of an `hvc1` track must not repeat the parameter sets.
+    vs->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
+    framing.stripHevcParameterSets = true;
+  }
   if (!extradata.empty()) {
     vs->codecpar->extradata = static_cast<uint8_t*>(
         av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));

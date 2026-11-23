@@ -681,6 +681,62 @@ INSTANTIATE_TEST_SUITE_P(
              std::to_string(std::get<1>(info.param));
     });
 
+// Apple players need `hvc1`: the parameter sets live in the hvcC box and the
+// samples carry none. The default FFmpeg picks for HEVC is `hev1`.
+class HevcSampleEntryTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<const char*, bool, bool>> {
+};
+
+TEST_P(HevcSampleEntryTest, Mp4AndMovAreTaggedHvc1WithoutInBandParameterSets) {
+  const std::string format = std::get<0>(GetParam());
+  const bool annexB = std::get<1>(GetParam());
+  const bool inBand = std::get<2>(GetParam());
+  if (!HostHasHevcDecoder()) GTEST_SKIP() << "no HEVC decoder or fixture";
+  RegisterEncoderFactory([annexB, inBand]() {
+    if (annexB) {
+      return std::unique_ptr<EncoderBackend>(
+          new AnnexBHevcReplayEncoder(false, inBand));
+    }
+    return std::unique_ptr<EncoderBackend>(
+        new LengthPrefixedHevcReplayEncoder(20, inBand));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_tag." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  HevcExportResult res;
+  DecodeExportedHevc(path, &res);
+  EXPECT_EQ(res.frames, kFrames);
+  if (format == "mkv") {
+    EXPECT_NE(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+  } else {
+    EXPECT_EQ(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+    EXPECT_EQ(res.inBandParamNals, 0) << "hvc1 samples must not carry VPS/SPS/PPS";
+  }
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Containers, HevcSampleEntryTest,
+    ::testing::Combine(::testing::Values("mp4", "mov", "mkv"),
+                       ::testing::Bool(), ::testing::Bool()),
+    [](const ::testing::TestParamInfo<std::tuple<const char*, bool, bool>>& info) {
+      return std::string(std::get<0>(info.param)) +
+             (std::get<1>(info.param) ? "_annexb" : "_lenprefix") +
+             (std::get<2>(info.param) ? "_inband" : "_clean");
+    });
+
 namespace {
 
 /** FakeEncoder that records the configured size and every frame it is fed. */

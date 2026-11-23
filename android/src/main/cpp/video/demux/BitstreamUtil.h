@@ -47,6 +47,17 @@ class BitstreamUtil {
                                std::vector<uint8_t>* out, bool* converted);
   static bool LooksAnnexB(const uint8_t* data, size_t size);
 
+  /**
+   * Drops the VPS/SPS/PPS NAL units of one HEVC sample (`annexB` or
+   * `nalLenSize`-byte length-prefixed), keeping the framing of what is left.
+   * `out` is only written, and `*stripped` set, when something was dropped. A
+   * sample that does not parse is left alone.
+   */
+  static Status StripHevcParameterSets(const uint8_t* data, size_t size,
+                                       bool annexB, int nalLenSize,
+                                       std::vector<uint8_t>* out,
+                                       bool* stripped);
+
   static NalInfo InspectH264AccessUnit(const uint8_t* data, size_t size,
                                        bool avcc);
   static NalInfo InspectHevcAccessUnit(const uint8_t* data, size_t size,

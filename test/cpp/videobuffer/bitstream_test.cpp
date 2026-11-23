@@ -206,3 +206,46 @@ TEST(BitstreamUtil, AnnexBSampleIsNotLengthPrefixed) {
   EXPECT_FALSE(BitstreamUtil::LooksLengthPrefixed(annexb.data(), annexb.size(), 4));
   EXPECT_FALSE(BitstreamUtil::LooksAvcc(annexb.data(), annexb.size()));
 }
+
+TEST(BitstreamUtil, StripHevcParameterSetsKeepsTheSlices) {
+  // VPS (32), SPS (33), PPS (34), IDR slice (19), then a prefix SEI (39).
+  const std::vector<std::vector<uint8_t>> nals = {
+      {0x40, 0x01, 0xAA}, {0x42, 0x01, 0xBB, 0xCC}, {0x44, 0x01, 0xDD},
+      {0x26, 0x01, 0x11, 0x22, 0x33}, {0x4E, 0x01, 0x55}};
+  std::vector<uint8_t> annexb, lp, wantAnnexb, wantLp;
+  for (size_t i = 0; i < nals.size(); ++i) {
+    const bool keep = i >= 3;
+    annexb.insert(annexb.end(), {0, 0, 0, 1});
+    annexb.insert(annexb.end(), nals[i].begin(), nals[i].end());
+    lp.insert(lp.end(), {0, 0, 0, static_cast<uint8_t>(nals[i].size())});
+    lp.insert(lp.end(), nals[i].begin(), nals[i].end());
+    if (keep) {
+      wantAnnexb.insert(wantAnnexb.end(), {0, 0, 0, 1});
+      wantAnnexb.insert(wantAnnexb.end(), nals[i].begin(), nals[i].end());
+      wantLp.insert(wantLp.end(), {0, 0, 0, static_cast<uint8_t>(nals[i].size())});
+      wantLp.insert(wantLp.end(), nals[i].begin(), nals[i].end());
+    }
+  }
+  std::vector<uint8_t> out;
+  bool stripped = false;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(annexb.data(), annexb.size(),
+                                                    true, 4, &out, &stripped)
+                  .ok);
+  EXPECT_TRUE(stripped);
+  EXPECT_EQ(out, wantAnnexb);
+  out.clear();
+  stripped = false;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(lp.data(), lp.size(), false,
+                                                    4, &out, &stripped)
+                  .ok);
+  EXPECT_TRUE(stripped);
+  EXPECT_EQ(out, wantLp);
+  // A sample without parameter sets is left alone.
+  out.clear();
+  stripped = true;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(
+                  wantLp.data(), wantLp.size(), false, 4, &out, &stripped)
+                  .ok);
+  EXPECT_FALSE(stripped);
+  EXPECT_TRUE(out.empty());
+}
