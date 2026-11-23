@@ -1420,6 +1420,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_text_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_audio_offset_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
@@ -1935,3 +1936,11 @@ target_include_directories(stt_modeling_unit_host_test PRIVATE
 )
 target_link_libraries(stt_modeling_unit_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_modeling_unit_host_test COMMAND $<TARGET_FILE:stt_modeling_unit_host_test>)
+
+# Which FFmpeg build is linked: a local prebuilt only when its version matches
+# the branch's (Android CMake), and an installed iOS framework only when its
+# stamp agrees with its content (setup-ios-framework.sh).
+add_test(NAME ffmpeg_prebuilt_version_cmake
+  COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ffmpeg_prebuilt_version_test.cmake")
+add_test(NAME ffmpeg_ios_framework_stamp
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/ffmpeg_ios_framework_stamp_test.sh")

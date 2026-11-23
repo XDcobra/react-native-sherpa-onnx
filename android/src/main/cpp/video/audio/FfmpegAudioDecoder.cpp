@@ -145,6 +145,10 @@ Status FfmpegAudioDecoder::Configure(const AudioTrackInfo& info,
   }
   impl_->ctx->sample_rate = info.sampleRate;
   impl_->ctx->pkt_timebase = AVRational{1, 1000000};
+  // Priming is dropped here, from info.initialPaddingSamples, for every codec
+  // alike. Without this flag the Opus decoder also drops its own pre-skip
+  // (read from the stream header), so those samples would go twice.
+  impl_->ctx->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
   if (info.channelLayoutMask != 0) {
     av_channel_layout_from_mask(&impl_->ctx->ch_layout, info.channelLayoutMask);
   } else {
@@ -213,6 +217,12 @@ Status FfmpegAudioDecoder::Submit(const EncodedPacket& pkt) {
     if (!impl_->havePts) {
       impl_->nextPtsUs = pkt.ptsUs;
       impl_->havePts = true;
+      // The priming belongs to the first packet of the stream. A decode that
+      // starts further in (a seek, or one packet of pre-roll before a range)
+      // never sees it, and must not drop real samples in its place.
+      if (impl_->info.startUs != INT64_MIN && pkt.ptsUs > impl_->info.startUs) {
+        impl_->skipRemaining = 0;
+      }
     }
     err = avcodec_send_packet(impl_->ctx, avpkt);
   }
@@ -298,6 +308,13 @@ bool FfmpegAudioDecoder::Receive(PcmChunk* out) {
       skip = static_cast<int>(
           std::min(impl_->skipRemaining, static_cast<int64_t>(srcFrames)));
       impl_->skipRemaining -= skip;
+      // The dropped samples (encoder priming, or the half-decoded frame after
+      // a seek) were the first ones the packets carried, so the sample after
+      // them is that much later than the first packet's pts. Without this the
+      // first chunk would carry the pts of the packet that held the priming,
+      // one priming length (1024 samples for AAC) too early.
+      impl_->nextPtsUs += (static_cast<int64_t>(skip) * 1000000LL) /
+                          std::max(1, impl_->outRate);
     }
     const int keep = srcFrames - skip;
     if (keep <= 0) {
