@@ -8,10 +8,12 @@
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecCatalog.h"
+#include "codec/CodecPolicy.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
+#include "preview/DisplayDecoderChoice.h"
 
 #include <atomic>
 #include <cmath>
@@ -20,6 +22,7 @@
 
 using namespace sherpa_onnx::video;
 namespace codec = sherpa_onnx::codec;
+namespace preview = sherpa_onnx::video::preview;
 
 namespace {
 
@@ -336,6 +339,37 @@ TEST_F(DecoderFallbackTest, Main10FramesConvertToCorrectEightBitValues) {
     EXPECT_NEAR(MeanLuma(lease.value.view()), ExpectedLuma(i), 2.5) << i;
     EXPECT_NEAR(MeanChroma(lease.value.view()), 128.0, 2.5) << i;
   }
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// The preview plans with the real track of the file: the 10-bit stream skips
+// the 8-bit hardware and Google rows and lands on FFmpeg; the 16x32 stream
+// below the hardware minimum puts FFmpeg ahead of the Google decoder.
+TEST_F(DecoderFallbackTest, PreviewPlanMain10PicksFfmpeg) {
+  RegisterHw("hevc", 0, 0);
+  RegisterGoogleSw("hevc");
+  auto e = Open("hevc_main10.mp4", codec::Policy::PreferHardware);
+  ASSERT_NE(e, nullptr);
+  auto req = preview::MakeDisplayRequest(
+      e->packets()->track(), codec::Policy::PreferHardware, "vprev_test");
+  EXPECT_EQ(req.stream.bitDepth, 10);
+  auto plan = codec::MakePlan(req, codec::CodecCatalog::Instance());
+  ASSERT_EQ(plan.steps.size(), 1u);
+  EXPECT_EQ(plan.steps[0].provider->name, "ffmpeg.hevc");
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(DecoderFallbackTest, PreviewPlanTinyClipPicksFfmpegBeforeGoogle) {
+  RegisterHw("h264", 64, 64);
+  RegisterGoogleSw("h264");
+  auto e = Open("h264_16x32.mp4", codec::Policy::PreferHardware);
+  ASSERT_NE(e, nullptr);
+  auto req = preview::MakeDisplayRequest(
+      e->packets()->track(), codec::Policy::PreferHardware, "vprev_test");
+  auto plan = codec::MakePlan(req, codec::CodecCatalog::Instance());
+  ASSERT_EQ(plan.steps.size(), 2u);
+  EXPECT_EQ(plan.steps[0].provider->name, "ffmpeg.h264");
+  EXPECT_EQ(plan.steps[1].provider->name, "OMX.google.h264.decoder");
   VideoRegistry::Instance().Release(e->id());
 }
 

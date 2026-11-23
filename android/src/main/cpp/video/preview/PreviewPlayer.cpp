@@ -8,6 +8,7 @@
 #include "core/Uuid.h"
 
 #ifdef __ANDROID__
+#include "platform/android/FfmpegSurfaceRenderer.h"
 #include "platform/android/MediaCodecSurfaceRenderer.h"
 #include <android/native_window.h>
 #endif
@@ -288,7 +289,18 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       in.kind = PreviewInputKind::VideoEos;
       Post(in, state_.positionUs, NowNs());
     };
-    video_->onFailed = [this](Status) {
+    video_->onFailed = [this](Status st) {
+#ifdef __ANDROID__
+      if (window_ != nullptr) {
+        // Runs on the pump thread: PumpOnce decides between a decoder switch
+        // and the generic renderer failure.
+        rendererFail_ = std::move(st);
+        rendererFailPending_.store(true);
+        return;
+      }
+#else
+      (void)st;
+#endif
       PreviewInput in;
       in.kind = PreviewInputKind::RendererFailed;
       Post(in, state_.positionUs, NowNs());
@@ -450,6 +462,9 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
 
 void PreviewPlayer::PumpOnce() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+#ifdef __ANDROID__
+  if (rendererFailPending_.exchange(false)) HandleRendererFailure();
+#endif
   int64_t clockUs = state_.positionUs;
   if (clock_) clockUs = clock_->NowMediaUs();
   // An audio-mastered clock (iOS synchronizer) already is the audio time. The
@@ -506,6 +521,10 @@ void PreviewPlayer::StopPump() {
 
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+#ifdef __ANDROID__
+  window_ = nullptr;
+  rendererFailPending_.store(false);
+#endif
   if (video_ == nullptr && !ownedVideo_ && !vfeed_) return;
   PreviewInput in;
   in.kind = PreviewInputKind::SurfaceDetached;
@@ -516,41 +535,94 @@ void PreviewPlayer::DetachVideoRenderer() {
 }
 
 #ifdef __ANDROID__
+std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeSurfaceRenderer(
+    const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
+    Status* st) {
+  if (provider != nullptr &&
+      provider->origin == sherpa_onnx::codec::Origin::Bundled) {
+    // The bundled FFmpeg decoder: CPU frames posted to the surface.
+    auto r = std::make_unique<FfmpegSurfaceRenderer>();
+    r->SetWindow(window_);
+    r->SetRefreshHz(refreshHz_);
+    *st = r->Configure(track);
+    if (!st->ok) return nullptr;
+    return r;
+  }
+  auto r = std::make_unique<MediaCodecSurfaceRenderer>();
+  r->SetWindow(window_);
+  r->SetRefreshHz(refreshHz_);
+  if (provider != nullptr) r->SetAllowedCodecName(provider->name);
+  *st = r->Configure(track);
+  if (!st->ok) return nullptr;
+  return r;
+}
+
 Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   refreshHz_ = refreshHz > 1 ? refreshHz : 60.0;
-  auto r = std::make_unique<MediaCodecSurfaceRenderer>();
-  r->SetWindow(window);
-  r->SetRefreshHz(refreshHz_);
+  window_ = window;
+  std::unique_ptr<IVideoRenderer> r;
+  Status failure = Status::Ok();
   if (entry_ && entry_->packets()) {
     const VideoTrackInfo& track = entry_->packets()->track();
-    sherpa_onnx::codec::Request req;
-    req.media = sherpa_onnx::codec::Media::Video;
-    req.dir = sherpa_onnx::codec::Direction::Decode;
-    req.use = sherpa_onnx::codec::Use::Display;
-    req.stream.codec = VideoCodecName(track.codec);
-    req.stream.width = track.codedWidth;
-    req.stream.height = track.codedHeight;
-    req.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-        sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
-        entry_->decodePolicy());
-    req.ownerKey = id_;
-    const auto plan =
-        sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
-    for (const auto& step : plan.steps) {
-      if (!step.provider) continue;
+    const auto req = MakeDisplayRequest(
+        track,
+        sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+            sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
+            entry_->decodePolicy()),
+        id_);
+    displayPlan_ = sherpa_onnx::codec::MakePlan(
+        req, sherpa_onnx::codec::CodecCatalog::Instance());
+    displayLease_.Reset();
+    std::vector<const sherpa_onnx::codec::PlanStep*> order;
+    // A preview that already switched decoders starts on the one that works.
+    for (const auto& step : displayPlan_.steps) {
+      if (step.provider && step.provider->name == fallbackProvider_) {
+        order.push_back(&step);
+      }
+    }
+    for (const auto& step : displayPlan_.steps) {
+      if (step.provider && step.provider->name != fallbackProvider_) {
+        order.push_back(&step);
+      }
+    }
+    for (const auto* step : order) {
       auto lease = sherpa_onnx::codec::CodecArbiter::Instance().TryAcquire(
-          step.resource, id_);
+          step->resource, id_);
       if (!lease.ok()) continue;
+      Status st = Status::Ok();
+      auto made = MakeSurfaceRenderer(step->provider, track, &st);
+      if (!made) {
+        VIDEO_LOGW("video.preview decoder %s cannot open this stream: %s",
+                   step->provider->name.c_str(), st.errorMessage.c_str());
+        failure = st;
+        continue;
+      }
       displayLease_ = std::move(lease.value);
-      displayDecision_.tier = step.provider->tier;
-      displayDecision_.origin = step.provider->origin;
-      displayDecision_.provider = step.provider->name;
-      r->SetAllowedCodecName(step.provider->name);
+      displayDecision_ = sherpa_onnx::codec::Decision();
+      displayDecision_.tier = step->provider->tier;
+      displayDecision_.origin = step->provider->origin;
+      displayDecision_.provider = step->provider->name;
+      displayFallback_.MarkTried(step->provider->name);
+      VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
+                 step->provider->tier == sherpa_onnx::codec::Tier::Hardware
+                     ? "hardware"
+                     : "software");
+      r = std::move(made);
       break;
     }
-    auto st = r->Configure(track);
-    if (!st.ok) return st;
+    if (!r && !order.empty() && !failure.ok) return failure;
+    if (!r) {
+      // No catalog row: MediaCodec's default decoder, as before.
+      Status st = Status::Ok();
+      r = MakeSurfaceRenderer(nullptr, track, &st);
+      if (!r) return st;
+    }
+  } else {
+    auto m = std::make_unique<MediaCodecSurfaceRenderer>();
+    m->SetWindow(window_);
+    m->SetRefreshHz(refreshHz_);
+    r = std::move(m);
   }
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
@@ -558,6 +630,70 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   in.kind = PreviewInputKind::SurfaceAttached;
   Post(in, state_.positionUs, NowNs());
   return Status::Ok();
+}
+
+/**
+ * The renderer reported that its decoder cannot show the stream (a decoder
+ * that never emits a frame, or a CPU render failure). Switch once to the
+ * bundled FFmpeg decoder and resume at the current position; otherwise
+ * report the generic renderer failure.
+ */
+void PreviewPlayer::HandleRendererFailure() {
+  const std::string failed = displayDecision_.provider;
+  const bool decoderProblem =
+      rendererFail_.errorCode == kErrCodecUnsupported ||
+      rendererFail_.errorCode == kErrDecodeFailed ||
+      rendererFail_.errorCode == kErrDecoderUnavailable;
+  const sherpa_onnx::codec::Provider* next = nullptr;
+  if (decoderProblem && window_ != nullptr && entry_ && entry_->packets()) {
+    next = displayFallback_.Next(displayPlan_, failed);
+  }
+  if (next != nullptr) {
+    const VideoTrackInfo& track = entry_->packets()->track();
+    VIDEO_LOGW(
+        "video.preview decoder=%s could not show this stream (%s), switching "
+        "to %s",
+        failed.c_str(), rendererFail_.errorMessage.c_str(), next->name.c_str());
+    // Close the failed decoder before the next one opens (and before the
+    // surface is touched by a different producer).
+    vfeed_.reset();
+    video_ = nullptr;
+    ownedVideo_.reset();
+    displayLease_.Reset();
+    displaySlot_.Reset();
+    const sherpa_onnx::codec::PlanStep* step = nullptr;
+    for (const auto& s : displayPlan_.steps) {
+      if (s.provider == next) step = &s;
+    }
+    if (step != nullptr) {
+      auto lease = sherpa_onnx::codec::CodecArbiter::Instance().TryAcquire(
+          step->resource, id_);
+      if (lease.ok()) {
+        Status st = Status::Ok();
+        auto made = MakeSurfaceRenderer(next, track, &st);
+        if (made) {
+          displayLease_ = std::move(lease.value);
+          displayDecision_ = sherpa_onnx::codec::Decision();
+          displayDecision_.tier = next->tier;
+          displayDecision_.origin = next->origin;
+          displayDecision_.provider = next->name;
+          displayDecision_.fellBack = true;
+          fallbackProvider_ = next->name;
+          ownedVideo_ = std::move(made);
+          video_ = ownedVideo_.get();
+          PreviewInput in;
+          in.kind = PreviewInputKind::SurfaceAttached;
+          Post(in, state_.positionUs, NowNs());
+          return;
+        }
+        VIDEO_LOGW("video.preview fallback decoder %s failed to open: %s",
+                   next->name.c_str(), st.errorMessage.c_str());
+      }
+    }
+  }
+  PreviewInput in;
+  in.kind = PreviewInputKind::RendererFailed;
+  Post(in, state_.positionUs, NowNs());
 }
 
 void PreviewPlayer::DetachSurface() { DetachVideoRenderer(); }

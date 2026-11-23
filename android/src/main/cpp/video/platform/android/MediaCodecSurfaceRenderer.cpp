@@ -7,11 +7,22 @@
 #include "platform/android/AMediaCodecDecoder.h"
 
 #include <cstring>
+#include <time.h>
 #include <functional>
 
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
+
+namespace {
+
+int64_t NowMonotonicNs() {
+  struct timespec ts {};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+}
+
+}  // namespace
 
 MediaCodecSurfaceRenderer::MediaCodecSurfaceRenderer() = default;
 
@@ -74,6 +85,7 @@ Status MediaCodecSurfaceRenderer::Configure(const VideoTrackInfo& track) {
   Close();
   track_ = track;
   firstShown_ = false;
+  watchdog_.Reset();
   return EnsureCodec();
 }
 
@@ -114,6 +126,7 @@ Status MediaCodecSurfaceRenderer::Submit(const EncodedPacket& pkt,
   displayByPts_[pkt.ptsUs] = displayFlag;
   ++inputBusy_;
   queuedSinceStart_ = true;
+  watchdog_.OnInput(NowMonotonicNs());
   return Status::Ok();
 }
 
@@ -137,6 +150,7 @@ void MediaCodecSurfaceRenderer::Flush(uint64_t gen) {
   eosQueued_ = false;
   heldOutput_ = -1;
   inputBusy_ = 0;
+  watchdog_.OnFlush();
   if (!codec_) return;
   // After BUFFER_FLAG_END_OF_STREAM, flush is not enough on some devices —
   // recreate so the next loop/seek can decode from the start again.
@@ -175,6 +189,9 @@ void MediaCodecSurfaceRenderer::Drain(int64_t clockUs, int64_t nowNs,
   bool fireFirst = false;
   bool fireFrame = false;
   bool fireEos = false;
+  bool fireFail = false;
+  std::function<void(Status)> failCb;
+  Status failStatus = Status::Ok();
 
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -235,6 +252,16 @@ void MediaCodecSurfaceRenderer::Drain(int64_t clockUs, int64_t nowNs,
     for (int n = 0; n < 4; ++n) {
       ix = AMediaCodec_dequeueOutputBuffer(codec_, &info, n == 0 ? 5000 : 0);
       if (ix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
+        if (watchdog_.Silent(nowNs)) {
+          fireFail = true;
+          failCb = onFailed;
+          failStatus = Status::Fail(
+              kErrCodecUnsupported,
+              "decoder " + allowedName_ + " produced no frame for this stream");
+          VIDEO_LOGW("video.preview %s emitted no frame after queued input",
+                     allowedName_.c_str());
+          break;
+        }
         return;
       }
       if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
@@ -243,13 +270,17 @@ void MediaCodecSurfaceRenderer::Drain(int64_t clockUs, int64_t nowNs,
       }
       break;
     }
-    if (ix < 0) return;
-      if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) {
+    if (fireFail) {
+      // fall through to the callbacks below, outside the lock
+    } else if (ix < 0) {
+      return;
+    } else if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) {
       AMediaCodec_releaseOutputBuffer(codec_, static_cast<size_t>(ix), false);
       fireEos = true;
       cbGen = gen_;
       eosCb = onEos;
     } else {
+      watchdog_.OnOutput();
       heldOutput_ = static_cast<int>(ix);
       heldPtsUs_ = info.presentationTimeUs;
       heldDisplay_ = true;
@@ -271,6 +302,7 @@ void MediaCodecSurfaceRenderer::Drain(int64_t clockUs, int64_t nowNs,
   }
 
   // Callbacks must run without mu_: loop seek Flushes the codec (same mutex).
+  if (fireFail && failCb) failCb(failStatus);
   if (fireEos && eosCb) eosCb(cbGen);
   if (fireFirst && firstCb) firstCb(cbGen, cbPts);
   if (fireFrame && frameCb) frameCb(cbGen, cbPts);
