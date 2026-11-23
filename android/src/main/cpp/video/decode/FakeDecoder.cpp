@@ -107,6 +107,10 @@ Status FakeDecoderBackend::Submit(const EncodedPacket& packet) {
   if (!ParsePayload(packet, &pl)) {
     return Status::Fail(kErrDecodeFailed, "fake payload");
   }
+  if (inputLimit_ > 0 &&
+      static_cast<int>(delayed_.size() + out_.size()) >= inputLimit_) {
+    return Status::Fail(kErrTryAgain, "fake input full");
+  }
   const bool key = (packet.flags & kSampleKey) != 0;
   const bool nonRef = (packet.flags & kSampleNonRef) != 0;
   if (!started_ && !key) {
@@ -158,6 +162,15 @@ bool FakeDecoderBackend::Receive(DecodedRawFrame* out) {
   *out = std::move(out_.front());
   out_.pop_front();
   return true;
+}
+
+bool FakeDecoderBackend::ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) {
+  (void)timeoutUs;
+  if (Receive(out)) {
+    return true;
+  }
+  ++emptyWaits_;
+  return false;
 }
 
 void FakeDecoderBackend::Close() {

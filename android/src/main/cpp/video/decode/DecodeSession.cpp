@@ -149,6 +149,34 @@ Status DecodeSession::DrainToCache(bool cacheAlongWay, int64_t targetPres) {
   return Status::Ok();
 }
 
+Status DecodeSession::SubmitBlocking(const EncodedPacket& pkt,
+                                     bool cacheAlongWay, int64_t targetPres) {
+  constexpr int64_t kInputWaitUs = 20000;
+  constexpr int kInputWaitTries = 100;
+  for (int i = 0; i < kInputWaitTries; ++i) {
+    auto st = decoder_->Submit(pkt);
+    if (st.ok || st.errorCode != kErrTryAgain) {
+      return st;
+    }
+    // The decoder's input queue is full: it frees a slot by emitting a frame.
+    if (generationFn_ && generationFn_() != generationAtStart_) {
+      return Status::Fail(kErrCancelled, "buffer released mid-decode");
+    }
+    DecodedRawFrame raw;
+    if (decoder_->ReceiveWait(&raw, kInputWaitUs)) {
+      st = InsertDecoded(raw, cacheAlongWay, targetPres);
+      if (!st.ok) {
+        return st;
+      }
+    }
+    st = DrainToCache(cacheAlongWay, targetPres);
+    if (!st.ok) {
+      return st;
+    }
+  }
+  return Status::Fail(kErrDecodeFailed, "decoder input stayed full");
+}
+
 Status DecodeSession::TrySubmitLookahead() {
   if (source_ == nullptr || timeline_ == nullptr || decoder_ == nullptr) {
     return Status::Fail(kErrInvalidArgument, "lookahead");
@@ -183,10 +211,15 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
   }
   constexpr int64_t kOutputWaitUs = 20000;
   constexpr int kOutputWaitTries = 100;
-  // ffmpeg FF_THREAD_FRAME (up to 4 threads) emits nothing after one packet.
-  constexpr int kMaxLookahead = 8;
+  // A decoder with a reorder or thread delay (ffmpeg FF_THREAD_FRAME, a
+  // MediaCodec decoder behind a B-frame stream) emits nothing until it has
+  // been fed several packets past the target. The bound is the decoder's own
+  // input queue (Submit answers kErrTryAgain when it is full); this cap only
+  // stops a decoder that never emits from being fed the whole stream.
+  constexpr int kMaxLookahead = 64;
   int lookaheads = 0;
   bool signaledEnd = false;
+  int waits = 0;
   VIDEO_LOGI(
       "video.decode wait-output target=%lld submits=%d cached=%d",
       static_cast<long long>(targetPres),
@@ -196,19 +229,9 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
     if (generationFn_ && generationFn_() != generationAtStart_) {
       return Status::Fail(kErrCancelled, "buffer released mid-decode");
     }
-    DecodedRawFrame raw;
-    if (decoder_->ReceiveWait(&raw, kOutputWaitUs)) {
-      st = InsertDecoded(raw, cacheAlongWay, targetPres);
-      if (!st.ok) {
-        return st;
-      }
-    }
-    if (Emitted(targetPres)) {
-      VIDEO_LOGI("video.decode wait-output hit target=%lld tries=%d",
-                 static_cast<long long>(targetPres), i + 1);
-      return Status::Ok();
-    }
-    if (lookaheads < kMaxLookahead) {
+    // Feed before waiting: waiting on a decoder that holds frames back only
+    // burns the timeout, the next packet is what makes it emit.
+    while (!signaledEnd && lookaheads < kMaxLookahead && !Emitted(targetPres)) {
       auto look = TrySubmitLookahead();
       if (look.ok) {
         ++lookaheads;
@@ -218,23 +241,42 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
         }
         continue;
       }
+      if (look.errorCode == kErrTryAgain) {
+        break;  // input queue full: wait for output
+      }
       if (look.errorCode != kErrFrameOutOfRange) {
         return look;
       }
-      if (!signaledEnd) {
-        VIDEO_LOGI("video.decode signal-end target=%lld submits=%d",
-                   static_cast<long long>(targetPres),
-                   decoder_ ? decoder_->submitCount() : 0);
-        st = decoder_->SignalEnd();
-        if (!st.ok) {
-          return st;
-        }
-        signaledEnd = true;
-        st = DrainToCache(cacheAlongWay, targetPres);
-        if (!st.ok) {
-          return st;
-        }
+      VIDEO_LOGI("video.decode signal-end target=%lld submits=%d",
+                 static_cast<long long>(targetPres),
+                 decoder_ ? decoder_->submitCount() : 0);
+      st = decoder_->SignalEnd();
+      if (!st.ok) {
+        return st;
       }
+      signaledEnd = true;
+      st = DrainToCache(cacheAlongWay, targetPres);
+      if (!st.ok) {
+        return st;
+      }
+    }
+    if (Emitted(targetPres)) {
+      VIDEO_LOGI("video.decode wait-output hit target=%lld tries=%d waits=%d",
+                 static_cast<long long>(targetPres), i + 1, waits);
+      return Status::Ok();
+    }
+    DecodedRawFrame raw;
+    ++waits;
+    if (decoder_->ReceiveWait(&raw, kOutputWaitUs)) {
+      st = InsertDecoded(raw, cacheAlongWay, targetPres);
+      if (!st.ok) {
+        return st;
+      }
+    }
+    if (Emitted(targetPres)) {
+      VIDEO_LOGI("video.decode wait-output hit target=%lld tries=%d waits=%d",
+                 static_cast<long long>(targetPres), i + 1, waits);
+      return Status::Ok();
     }
   }
   VIDEO_LOGW(
@@ -273,7 +315,7 @@ Status DecodeSession::SeekToKeyframe(int64_t keyPres) {
   if (!st.ok) {
     return st;
   }
-  st = decoder_->Submit(pkt);
+  st = SubmitBlocking(pkt, true, keyPres);
   if (!st.ok) {
     return st;
   }
@@ -292,7 +334,7 @@ Status DecodeSession::DecodeThrough(int64_t targetPres, bool cacheAlongWay) {
     if (!st.ok) {
       return st;
     }
-    st = decoder_->Submit(pkt);
+    st = SubmitBlocking(pkt, cacheAlongWay, targetPres);
     if (!st.ok) {
       return st;
     }

@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace sherpa_onnx {
@@ -153,7 +154,12 @@ Status AMediaCodecDecoder::Submit(const EncodedPacket& packet) {
   // input while its output port is full (see MediaCodec Executing/Running).
   PumpCodec(0);
   DrainImages();
-  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
+  // Never block here: a decoder that reorders emits only after more input, so
+  // the caller decides whether to feed more or to wait for output.
+  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 0);
+  if (ix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
+    return Status::Fail(kErrTryAgain, "input buffer");
+  }
   if (ix < 0) {
     VIDEO_LOGW("video.decode amc input-starved ix=%zd",
                static_cast<ssize_t>(ix));
@@ -181,9 +187,14 @@ Status AMediaCodecDecoder::SignalEnd() {
   if (!configured_ || codec_ == nullptr || sawEos_) {
     return Status::Ok();
   }
-  PumpCodec(0);
-  DrainImages();
-  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
+  // The input queue can be full of the packets fed ahead: emptying it takes
+  // output to be collected, so alternate until a slot frees up.
+  ssize_t ix = -1;
+  for (int i = 0; i < 100 && ix < 0; ++i) {
+    PumpCodec(0);
+    DrainImages();
+    ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
+  }
   if (ix < 0) {
     return Status::Fail(kErrDecodeFailed, "eos input");
   }
@@ -248,13 +259,16 @@ void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
     // Surface/ImageReader mode: render=true delivers the buffer to AImageReader.
     AMediaCodec_releaseOutputBuffer(codec_, static_cast<size_t>(ix), true);
     DrainImages();
-    {
-      std::unique_lock<std::mutex> lock(outMu_);
-      if (pendingPtsUs_.size() > 2) {
-        outCv_.wait_for(lock, std::chrono::milliseconds(50), [this] {
-          return pendingPtsUs_.size() <= 2;
-        });
+    // Keep the ImageReader from filling up: wait for the rendered buffers to
+    // arrive as images. Only this thread acquires images, so poll instead of
+    // sleeping on a condition nobody else signals.
+    for (int i = 0; i < 50; ++i) {
+      {
+        std::lock_guard<std::mutex> lock(outMu_);
+        if (pendingPtsUs_.size() <= 2) break;
       }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      DrainImages();
     }
     return;
   }

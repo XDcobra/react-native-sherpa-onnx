@@ -124,9 +124,35 @@ TEST(SilenceWatchdogTest, FiresOnceWhenInputGetsNoOutput) {
   SilenceWatchdog w(1'000'000'000LL);
   EXPECT_FALSE(w.Silent(5'000'000'000LL));  // no input yet
   w.OnInput(10'000'000'000LL);
+  w.OnInputRefused();  // the decoder stopped taking input
   EXPECT_FALSE(w.Silent(10'500'000'000LL));
   EXPECT_TRUE(w.Silent(11'100'000'000LL));
   EXPECT_FALSE(w.Silent(12'000'000'000LL));  // reported once
+}
+
+// A decoder behind a B-frame stream is silent until it holds enough packets.
+// While it still takes input and few packets went in, silence is not failure.
+TEST(SilenceWatchdogTest, HealthyReorderDelayIsNotSilence) {
+  SilenceWatchdog w(1'000'000'000LL);
+  for (int i = 0; i < 16; ++i) w.OnInput(10'000'000'000LL + i);
+  EXPECT_FALSE(w.Silent(20'000'000'000LL));
+  w.OnOutput();
+  EXPECT_FALSE(w.Silent(30'000'000'000LL));
+}
+
+TEST(SilenceWatchdogTest, ManyPacketsWithoutOutputIsSilence) {
+  SilenceWatchdog w(1'000'000'000LL);
+  for (int i = 0; i < SilenceWatchdog::kMinInputs; ++i) {
+    w.OnInput(10'000'000'000LL + i);
+  }
+  EXPECT_TRUE(w.Silent(11'100'000'000LL));
+}
+
+TEST(SilenceWatchdogTest, EndOfStreamWithoutOutputIsSilence) {
+  SilenceWatchdog w(1'000'000'000LL);
+  w.OnInput(10'000'000'000LL);
+  w.OnNoMoreInput();
+  EXPECT_TRUE(w.Silent(11'100'000'000LL));
 }
 
 TEST(SilenceWatchdogTest, OutputSatisfiesIt) {
@@ -144,5 +170,6 @@ TEST(SilenceWatchdogTest, FlushDisarmsUntilNewInput) {
   w.OnFlush();
   EXPECT_FALSE(w.Silent(5'000'000'000LL));
   w.OnInput(6'000'000'000LL);
+  w.OnInputRefused();
   EXPECT_TRUE(w.Silent(7'500'000'000LL));
 }

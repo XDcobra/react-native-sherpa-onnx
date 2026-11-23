@@ -45,33 +45,54 @@ class DisplayFallback {
 };
 
 /**
- * Detects a decoder that accepts packets but never emits a frame (Google's
- * `OMX.google.h264.decoder` on a 16x32 clip). Armed when input is queued,
- * satisfied by the first output.
+ * Detects a decoder that takes packets and never emits a frame (Google's
+ * `OMX.google.h264.decoder` on a 16x32 clip). Armed when the first packet is
+ * queued, satisfied by the first output.
+ *
+ * A healthy decoder behind a B-frame stream is silent for a while too: it
+ * emits only after several packets (the reorder depth). Silence therefore
+ * counts only once the decoder was given a fair chance: `kMinInputs` packets
+ * went in, or it stopped taking input (all its slots are full), or the
+ * stream ended. Without that, a slow feed of a deep reorder would trip it.
  */
 class SilenceWatchdog {
  public:
   static constexpr int64_t kDefaultTimeoutNs = 2'000'000'000LL;
+  static constexpr int kMinInputs = 32;
 
   explicit SilenceWatchdog(int64_t timeoutNs = kDefaultTimeoutNs)
       : timeoutNs_(timeoutNs) {}
 
   void OnInput(int64_t nowNs) {
-    if (!armed_ && !gotOutput_) {
+    refused_ = false;
+    if (gotOutput_) return;
+    if (!armed_) {
       armed_ = true;
       sinceNs_ = nowNs;
+      inputs_ = 0;
     }
+    ++inputs_;
   }
+  /** The decoder had no free input slot for the packet on offer. */
+  void OnInputRefused() { refused_ = true; }
+  /** The end of the stream was queued: no more input will come. */
+  void OnNoMoreInput() { ended_ = true; }
   void OnOutput() {
     gotOutput_ = true;
     armed_ = false;
   }
   /** Pending input is gone (flush): wait for new input before counting. */
-  void OnFlush() { armed_ = false; }
+  void OnFlush() {
+    armed_ = false;
+    refused_ = false;
+    ended_ = false;
+    inputs_ = 0;
+  }
   /** True once, when input waited `timeoutNs` without any output. */
   bool Silent(int64_t nowNs) {
     if (!armed_ || gotOutput_ || reported_) return false;
     if (nowNs - sinceNs_ < timeoutNs_) return false;
+    if (inputs_ < kMinInputs && !refused_ && !ended_) return false;
     reported_ = true;
     return true;
   }
@@ -82,6 +103,9 @@ class SilenceWatchdog {
   bool armed_ = false;
   bool gotOutput_ = false;
   bool reported_ = false;
+  bool refused_ = false;
+  bool ended_ = false;
+  int inputs_ = 0;
   int64_t sinceNs_ = 0;
 };
 
