@@ -1332,6 +1332,7 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1498,6 +1499,7 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
@@ -1572,11 +1574,29 @@ if(APPLE)
     "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
+
+  # Generated compositor MSL compiles with the system Metal compiler.
+  add_executable(compose_msl_host_test "${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm")
+  set_source_files_properties("${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_msl_host_test PRIVATE "${VIDEO_CPP_ROOT}")
+  target_link_libraries(compose_msl_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework Foundation")
+  add_test(NAME compose_msl_host_test COMMAND $<TARGET_FILE:compose_msl_host_test>)
 endif()
 
 else()
   message(STATUS "videobuffer host tests skipped (git submodule update --init third_party/libyuv)")
 endif()
+
+# Compositor shaders: the checked-in GLSL ES / MSL outputs must match the
+# GLSL 4.50 sources (hashes always; a full rebuild when the pinned glslang /
+# SPIRV-Cross are installed). Regenerate with scripts/shaders/build.sh.
+add_test(NAME compose_shaders_current
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/shaders/check.sh")
+set_tests_properties(compose_shaders_current PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
 
 # --- SLID SpokenLanguageIdWrapper host tests (shared C API) ---
 set(SHERPA_ONNX_HOST_LIBDIR "" CACHE PATH

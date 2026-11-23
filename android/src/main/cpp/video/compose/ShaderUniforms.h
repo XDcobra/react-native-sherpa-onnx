@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstddef>
+
+#include "compose/ColorMath.h"
+#include "compose/ColorStage.h"
+#include "compose/Scene.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace compose {
+
+/**
+ * The std140 uniform blocks of compose/shaders, as C++ structs. Every member
+ * is a vec4, so std140 and C++ agree on the layout; a host test checks the
+ * offsets against the SPIRV-Cross reflection in shaders/generated/layout.txt.
+ * Bindings: 0 = PassUniforms (full-target vertex stage), 1 = the program's
+ * block, 2.. = its textures (layout.txt lists them).
+ */
+
+struct PassUniforms {
+  float target[4];
+};
+
+/** The colour stage part of DrawUniforms / ColourUniforms (colour.glsl). */
+struct ColourStageUniforms {
+  float stage[4];
+  float nits[4];
+  float gamut0[4];
+  float gamut1[4];
+  float gamut2[4];
+  float lut[4];
+};
+
+struct DrawUniforms {
+  float target[4];
+  float box[4];
+  float rot[4];
+  float src[4];
+  float mask[4];
+  float borderColor[4];
+  float border[4];
+  ColourStageUniforms colour;
+};
+
+struct YuvUniforms {
+  float m0[4];
+  float m1[4];
+  float m2[4];
+  float scale[4];
+  float bias[4];
+  float chroma[4];
+  float luma[4];
+};
+
+struct OutputUniforms {
+  float m0[4];
+  float m1[4];
+  float m2[4];
+  float scale[4];
+  float bias[4];
+  float chroma[4];
+};
+
+struct ColourUniforms {
+  ColourStageUniforms colour;
+  float flags[4];
+};
+
+struct BlurUniforms {
+  float dir[4];
+};
+
+/** Shader codes of the mask shapes (MASK_* in draw_uniforms.glsl). */
+int MaskCode(MaskShape shape);
+
+/**
+ * `flipY`: true for a GLES render-to-texture target (texture row 0 is NDC
+ * -1), false for Metal and for window surfaces.
+ */
+PassUniforms PackPass(int width, int height, bool flipY);
+
+ColourStageUniforms PackColourStage(const ColorStageDesc& stage);
+
+/**
+ * One draw on a canvas of `canvasWidth` x `canvasHeight`. The source rect is
+ * normalised by the source size; anti-aliased masks expand the quad by their
+ * feather so the soft edge is rasterised.
+ */
+DrawUniforms PackDraw(const Draw& draw, int canvasWidth, int canvasHeight, bool flipY);
+
+YuvUniforms PackYuvToRgb(const YuvToRgbParams& params, int lumaWidth, int lumaHeight);
+
+/** Y / UV planes of a `canvasWidth` x `canvasHeight` canvas. */
+OutputUniforms PackToOutput(const RgbToYuvParams& params, int canvasWidth,
+                            int canvasHeight);
+
+/** RGBA output; `compensation` pre-corrects a probed codec matrix (G4). */
+OutputUniforms PackToOutputRgba(const Mat3& compensation);
+
+}  // namespace compose
+}  // namespace video
+}  // namespace sherpa_onnx
