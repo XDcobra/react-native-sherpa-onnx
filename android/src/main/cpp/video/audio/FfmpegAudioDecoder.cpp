@@ -217,6 +217,12 @@ Status FfmpegAudioDecoder::Submit(const EncodedPacket& pkt) {
     if (!impl_->havePts) {
       impl_->nextPtsUs = pkt.ptsUs;
       impl_->havePts = true;
+      // The priming belongs to the first packet of the stream. A decode that
+      // starts further in (a seek, or one packet of pre-roll before a range)
+      // never sees it, and must not drop real samples in its place.
+      if (impl_->info.startUs != INT64_MIN && pkt.ptsUs > impl_->info.startUs) {
+        impl_->skipRemaining = 0;
+      }
     }
     err = avcodec_send_packet(impl_->ctx, avpkt);
   }

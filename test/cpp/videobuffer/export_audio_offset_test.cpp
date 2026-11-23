@@ -139,18 +139,16 @@ bool DecodePlaced(const std::string& path, Placed* out) {
   if (frags.empty()) {
     return false;
   }
-  int64_t lo = INT64_MAX;
-  int64_t hi = INT64_MIN;
-  for (const auto& f : frags) {
-    lo = std::min(lo, f.at);
-    hi = std::max(hi, f.at + static_cast<int64_t>(f.s.size()));
-  }
+  // Only the first frame is placed by its pts. The following frames follow it
+  // sample by sample: a Matroska pts is a whole number of milliseconds, and
+  // placing every frame by it would put ±0.5 ms of container rounding into the
+  // measurement of the samples.
+  int64_t at = frags.front().at;
   out->rate = rate;
-  out->firstSample = lo;
-  out->samples.assign(static_cast<size_t>(hi - lo), 0.f);
+  out->firstSample = at;
+  out->samples.clear();
   for (const auto& f : frags) {
-    std::copy(f.s.begin(), f.s.end(),
-              out->samples.begin() + static_cast<ptrdiff_t>(f.at - lo));
+    out->samples.insert(out->samples.end(), f.s.begin(), f.s.end());
   }
   return true;
 }
@@ -262,8 +260,7 @@ class ExportAudioOffsetTest : public ::testing::Test {
    * the source that lies inside the range against the output, absolutely.
    */
   void ExpectClicksAt(const char* fixture, const std::string& format,
-                      int64_t fromUs, int64_t toUs, bool nominal = true,
-                      double tolUs = 1000.0) {
+                      int64_t fromUs, int64_t toUs, bool nominal = true) {
     const std::string src = Fixture(fixture);
     if (!Exists(src)) {
       GTEST_SKIP() << "missing " << fixture;
@@ -325,7 +322,7 @@ class ExportAudioOffsetTest : public ::testing::Test {
           best = o - want;
         }
       }
-      EXPECT_LT(std::fabs(best), tolUs)
+      EXPECT_LT(std::fabs(best), 1000.0)
           << fixture << " -> " << format << " click at source "
           << t / 1000 << " ms expected at " << want / 1000
           << " ms, off by " << best << " us";
@@ -351,6 +348,13 @@ TEST_F(ExportAudioOffsetTest, AacPrimedRangeToMp4) {
 TEST_F(ExportAudioOffsetTest, AacPrimedRangeToMkv) {
   ExpectClicksAt("av_clicks_aac.mp4", "mkv", 1500000, -1);
 }
+// AAC from the Apple encoder (an iPhone): priming 2112 samples = two packets and 64
+TEST_F(ExportAudioOffsetTest, AacAppleWholeClipToMp4) {
+  ExpectClicksAt("av_clicks_aac_at.mp4", "mp4", 0, -1);
+}
+TEST_F(ExportAudioOffsetTest, AacAppleRangeToMkv) {
+  ExpectClicksAt("av_clicks_aac_at.mp4", "mkv", 1000000, 2000000);
+}
 // AAC as a phone records it: no priming metadata, first packet at pts 0. A
 // player hears the clicks about 21 ms after their nominal time; the export
 // keeps the clicks where the source player puts them.
@@ -365,8 +369,7 @@ TEST_F(ExportAudioOffsetTest, OpusWholeClipToMp4) {
   ExpectClicksAt("av_clicks_opus.mkv", "mp4", 0, -1);
 }
 TEST_F(ExportAudioOffsetTest, OpusRangeToMkv) {
-  // Matroska stamps whole milliseconds on both ends: up to 0.5 ms each.
-  ExpectClicksAt("av_clicks_opus.mkv", "mkv", 1000000, 2000000, true, 1500.0);
+  ExpectClicksAt("av_clicks_opus.mkv", "mkv", 1000000, 2000000);
 }
 // MP3 (priming 1105, not a multiple of the frame size)
 TEST_F(ExportAudioOffsetTest, Mp3WholeClipToMp4) {
