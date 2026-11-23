@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "preview/PlaybackClock.h"
 #include "preview/Renderers.h"
 
@@ -44,16 +46,32 @@ class SampleBufferAudioRenderer : public IAudioRenderer {
 class SynchronizerClock : public IPlaybackClock {
  public:
   /** Retains `synchronizer` (it must outlive the audio renderer that created it). */
-  explicit SynchronizerClock(void* synchronizer);
+  explicit SynchronizerClock(void* synchronizer, bool audioMastered = true);
   ~SynchronizerClock() override;
   SynchronizerClock(const SynchronizerClock&) = delete;
   SynchronizerClock& operator=(const SynchronizerClock&) = delete;
+
+  /**
+   * The clock of a preview without audio: a synchronizer with no audio
+   * renderer, so the display layer still has a timebase to follow. Without
+   * it the layer shows every frame as soon as it is enqueued.
+   */
+  static std::unique_ptr<SynchronizerClock> CreateStandalone();
+
+  /**
+   * Drives `layer` (AVSampleBufferDisplayLayer) from this clock. Replaces a
+   * previously attached layer; returns false when there is nothing to attach.
+   */
+  bool AttachVideoLayer(void* layer);
+
   int64_t NowMediaUs() override;
   void SetRate(double rate, int64_t atMediaUs) override;
-  bool audioMastered() const override { return true; }
+  bool audioMastered() const override { return audioMastered_; }
 
  private:
   void* synchronizer_ = nullptr;
+  void* attachedVideoRenderer_ = nullptr;  // retained sampleBufferRenderer
+  bool audioMastered_ = true;
 };
 
 }  // namespace preview
