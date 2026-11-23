@@ -175,3 +175,77 @@ TEST(BitstreamUtil, SampleToAnnexBLeavesAnnexBAndVp9Alone) {
                   .ok);
   EXPECT_FALSE(converted);
 }
+
+// A NAL of 256..511 bytes has a length prefix `00 00 01 xx`, which is also how
+// a 3-byte Annex-B start code begins. A sample that walks exactly as
+// length-prefixed NAL units is length-prefixed.
+TEST(BitstreamUtil, LengthPrefixLookingLikeStartCodeIsStillLengthPrefixed) {
+  std::vector<uint8_t> sample = {0x00, 0x00, 0x01, 0x2C};  // 300-byte NAL
+  sample.push_back(0x4E);
+  sample.push_back(0x01);
+  sample.resize(4 + 300, 0x55);
+  const std::vector<uint8_t> tail = {0x00, 0x00, 0x00, 0x03, 0x02, 0x01, 0x99};
+  sample.insert(sample.end(), tail.begin(), tail.end());
+  ASSERT_TRUE(BitstreamUtil::LooksAnnexB(sample.data(), sample.size()));
+  EXPECT_TRUE(BitstreamUtil::LooksAvcc(sample.data(), sample.size()));
+  EXPECT_TRUE(
+      BitstreamUtil::LooksLengthPrefixed(sample.data(), sample.size(), 4));
+  std::vector<uint8_t> annexb;
+  bool converted = false;
+  ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(
+                  sherpa_onnx::video::VideoCodec::Hevc, {}, sample.data(),
+                  sample.size(), &annexb, &converted)
+                  .ok);
+  EXPECT_TRUE(converted);
+  EXPECT_EQ(annexb.size(), sample.size());  // both NAL prefixes become 4 bytes
+}
+
+TEST(BitstreamUtil, AnnexBSampleIsNotLengthPrefixed) {
+  const std::vector<uint8_t> annexb = {0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x0c,
+                                       0x00, 0x00, 0x01, 0x42, 0x01, 0x01};
+  EXPECT_FALSE(BitstreamUtil::LooksLengthPrefixed(annexb.data(), annexb.size(), 4));
+  EXPECT_FALSE(BitstreamUtil::LooksAvcc(annexb.data(), annexb.size()));
+}
+
+TEST(BitstreamUtil, StripHevcParameterSetsKeepsTheSlices) {
+  // VPS (32), SPS (33), PPS (34), IDR slice (19), then a prefix SEI (39).
+  const std::vector<std::vector<uint8_t>> nals = {
+      {0x40, 0x01, 0xAA}, {0x42, 0x01, 0xBB, 0xCC}, {0x44, 0x01, 0xDD},
+      {0x26, 0x01, 0x11, 0x22, 0x33}, {0x4E, 0x01, 0x55}};
+  std::vector<uint8_t> annexb, lp, wantAnnexb, wantLp;
+  for (size_t i = 0; i < nals.size(); ++i) {
+    const bool keep = i >= 3;
+    annexb.insert(annexb.end(), {0, 0, 0, 1});
+    annexb.insert(annexb.end(), nals[i].begin(), nals[i].end());
+    lp.insert(lp.end(), {0, 0, 0, static_cast<uint8_t>(nals[i].size())});
+    lp.insert(lp.end(), nals[i].begin(), nals[i].end());
+    if (keep) {
+      wantAnnexb.insert(wantAnnexb.end(), {0, 0, 0, 1});
+      wantAnnexb.insert(wantAnnexb.end(), nals[i].begin(), nals[i].end());
+      wantLp.insert(wantLp.end(), {0, 0, 0, static_cast<uint8_t>(nals[i].size())});
+      wantLp.insert(wantLp.end(), nals[i].begin(), nals[i].end());
+    }
+  }
+  std::vector<uint8_t> out;
+  bool stripped = false;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(annexb.data(), annexb.size(),
+                                                    true, 4, &out, &stripped)
+                  .ok);
+  EXPECT_TRUE(stripped);
+  EXPECT_EQ(out, wantAnnexb);
+  out.clear();
+  stripped = false;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(lp.data(), lp.size(), false,
+                                                    4, &out, &stripped)
+                  .ok);
+  EXPECT_TRUE(stripped);
+  EXPECT_EQ(out, wantLp);
+  // A sample without parameter sets is left alone.
+  out.clear();
+  stripped = true;
+  ASSERT_TRUE(BitstreamUtil::StripHevcParameterSets(
+                  wantLp.data(), wantLp.size(), false, 4, &out, &stripped)
+                  .ok);
+  EXPECT_FALSE(stripped);
+  EXPECT_TRUE(out.empty());
+}

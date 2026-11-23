@@ -30,6 +30,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -357,8 +358,9 @@ class AnnexBHevcReplayEncoder : public EncoderBackend {
  public:
   /** `lateConfig`: hold the config back until end of stream, like a hardware
    *  encoder that has not filled its pipeline. */
-  explicit AnnexBHevcReplayEncoder(bool lateConfig = false)
-      : late_(lateConfig) {}
+  explicit AnnexBHevcReplayEncoder(bool lateConfig = false,
+                                   bool inBandParams = false)
+      : late_(lateConfig), inBand_(inBandParams) {}
   Status Configure(const VideoTrackInfo&, int) override {
     auto r = OfflineVideoEntry::OpenFile(
         "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
@@ -385,6 +387,10 @@ class AnnexBHevcReplayEncoder : public EncoderBackend {
     auto st = BitstreamUtil::AvccToAnnexB(p.payload.data(), p.payload.size(),
                                           &annexb);
     if (!st.ok) return st;
+    if (inBand_ && (p.flags & kSampleKey)) {
+      // Some MediaCodec encoders repeat VPS/SPS/PPS in front of key frames.
+      annexb.insert(annexb.begin(), config_.begin(), config_.end());
+    }
     p.payload = std::move(annexb);
     // A late-config encoder also holds its packets until end of stream.
     (late_ ? held_ : *out).push_back(std::move(p));
@@ -403,6 +409,7 @@ class AnnexBHevcReplayEncoder : public EncoderBackend {
 
  private:
   bool late_ = false;
+  bool inBand_ = false;
   bool released_ = false;
   std::vector<EncodedPacket> held_;
   std::shared_ptr<OfflineVideoEntry> entry_;
@@ -484,6 +491,251 @@ INSTANTIATE_TEST_SUITE_P(Containers, HevcAnnexBExportTest,
                          [](const ::testing::TestParamInfo<const char*>& info) {
                            return std::string(info.param);
                          });
+
+namespace {
+
+/**
+ * Stands in for the VideoToolbox HEVC encoder: codec config is the hvcC record
+ * and every packet is a 4-byte length-prefixed access unit. Each sample leads
+ * with an SEI NAL of `seiLen` payload bytes, so a sample has several NAL units
+ * and, for a payload of 256..511 bytes, its first four bytes read
+ * `00 00 01 xx` (a NAL length that also looks like an Annex-B start code).
+ * With `inBandParams` the sample also carries VPS/SPS/PPS, as some encoders
+ * put in front of every key frame.
+ */
+class LengthPrefixedHevcReplayEncoder : public EncoderBackend {
+ public:
+  LengthPrefixedHevcReplayEncoder(int seiPayload, bool inBandParams)
+      : sei_(seiPayload), inBand_(inBandParams) {}
+  Status Configure(const VideoTrackInfo&, int) override {
+    auto r = OfflineVideoEntry::OpenFile(
+        "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
+    if (!r.ok()) return r.status;
+    entry_ = r.value;
+    reader_ = std::make_unique<VideoPacketReader>(entry_);
+    auto st = reader_->SeekToKeyframe(0);
+    if (!st.ok) return st;
+    config_ = entry_->packets()->track().codecConfig;
+    if (BitstreamUtil::NalLengthSize(VideoCodec::Hevc, config_) != 4) {
+      return Status::Fail(kErrInvalidArgument, "fixture is not 4-byte framed");
+    }
+    return Status::Ok();
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    auto pkt = reader_->Next(0);
+    if (!pkt.ok()) return pkt.status;
+    EncodedPacket p = pkt.value;
+    p.ptsUs = frame.ptsUs;
+    p.dtsUs = frame.ptsUs;
+    std::vector<uint8_t> sample;
+    auto addNal = [&](const std::vector<uint8_t>& nal) {
+      const uint32_t n = static_cast<uint32_t>(nal.size());
+      sample.insert(sample.end(), {static_cast<uint8_t>(n >> 24),
+                                   static_cast<uint8_t>(n >> 16),
+                                   static_cast<uint8_t>(n >> 8),
+                                   static_cast<uint8_t>(n)});
+      sample.insert(sample.end(), nal.begin(), nal.end());
+    };
+    if (inBand_ && (p.flags & kSampleKey)) {
+      std::vector<std::vector<uint8_t>> vps, sps, pps;
+      auto st = BitstreamUtil::ExtractHevcParameterSets(config_, &vps, &sps, &pps);
+      if (!st.ok) return st;
+      for (const auto* set : {&vps, &sps, &pps}) {
+        for (const auto& nal : *set) addNal(nal);
+      }
+    }
+    // Prefix SEI, user_data_unregistered: type 5, size in 0xFF-run form.
+    std::vector<uint8_t> sei = {0x4E, 0x01, 0x05};
+    int left = sei_;
+    while (left >= 255) {
+      sei.push_back(0xFF);
+      left -= 255;
+    }
+    sei.push_back(static_cast<uint8_t>(left));
+    sei.insert(sei.end(), static_cast<size_t>(sei_), 0x55);
+    sei.push_back(0x80);
+    addNal(sei);
+    sample.insert(sample.end(), p.payload.begin(), p.payload.end());
+    p.payload = std::move(sample);
+    out->push_back(std::move(p));
+    return Status::Ok();
+  }
+  Status Flush(std::vector<EncodedPacket>*) override { return Status::Ok(); }
+  void Close() override {}
+  std::vector<uint8_t> CodecConfig() const override { return config_; }
+
+ private:
+  int sei_;
+  bool inBand_;
+  std::shared_ptr<OfflineVideoEntry> entry_;
+  std::unique_ptr<VideoPacketReader> reader_;
+  std::vector<uint8_t> config_;
+};
+
+struct HevcExportResult {
+  int packets = 0;
+  int frames = 0;
+  int inBandParamNals = 0;
+  uint32_t codecTag = 0;
+};
+
+/** Re-opens an exported HEVC file and decodes every sample. */
+void DecodeExportedHevc(const std::string& path, HevcExportResult* res) {
+  AVFormatContext* fmt = nullptr;
+  const int prevLog = av_log_get_level();
+  av_log_set_level(AV_LOG_QUIET);
+  ASSERT_GE(avformat_open_input(&fmt, path.c_str(), nullptr, nullptr), 0);
+  av_log_set_level(prevLog);
+  for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+    if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+      res->codecTag = fmt->streams[i]->codecpar->codec_tag;
+    }
+  }
+  avformat_close_input(&fmt);
+
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  FfmpegVideoDecoder dec;
+  ASSERT_TRUE(dec.Configure(r.value->packets()->track()).ok);
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    ++res->packets;
+    const auto& pl = pkt.value.payload;
+    for (size_t i = 0; i + 4 <= pl.size();) {
+      const uint32_t n = (uint32_t(pl[i]) << 24) | (uint32_t(pl[i + 1]) << 16) |
+                         (uint32_t(pl[i + 2]) << 8) | pl[i + 3];
+      i += 4;
+      if (i + n > pl.size() || n == 0) break;
+      const int type = (pl[i] >> 1) & 0x3f;
+      if (type >= 32 && type <= 34) ++res->inBandParamNals;
+      i += n;
+    }
+    ASSERT_TRUE(dec.Submit(pkt.value).ok);
+    DecodedRawFrame fr;
+    while (dec.Receive(&fr)) ++res->frames;
+  }
+  (void)dec.SignalEnd();
+  DecodedRawFrame fr;
+  while (dec.Receive(&fr)) ++res->frames;
+}
+
+bool HostHasHevcDecoder() {
+  RegisterBundledVideoSwDecoders();
+  FfmpegVideoDecoder probe;
+  VideoTrackInfo t;
+  t.codec = VideoCodec::Hevc;
+  auto cs = probe.Configure(t);
+  return !(!cs.ok && cs.errorCode == kErrSwDecoderDisabled) &&
+         std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good();
+}
+
+}  // namespace
+
+// VideoToolbox emits length-prefixed samples. A NAL of 256..511 bytes starts
+// `00 00 01 xx`, which the framing check used to take for an Annex-B start
+// code, so the sample was "converted" and every NAL came out corrupt.
+class HevcLengthPrefixedExportTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<const char*, int>> {};
+
+TEST_P(HevcLengthPrefixedExportTest, EveryFrameDecodesAfterExport) {
+  const std::string format = std::get<0>(GetParam());
+  const int sei = std::get<1>(GetParam());
+  if (!HostHasHevcDecoder()) GTEST_SKIP() << "no HEVC decoder or fixture";
+  RegisterEncoderFactory([sei]() {
+    return std::unique_ptr<EncoderBackend>(
+        new LengthPrefixedHevcReplayEncoder(sei, false));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_lp." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  HevcExportResult res;
+  DecodeExportedHevc(path, &res);
+  EXPECT_EQ(res.packets, kFrames);
+  EXPECT_EQ(res.frames, kFrames);
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Containers, HevcLengthPrefixedExportTest,
+    ::testing::Combine(::testing::Values("mp4", "mov", "mkv"),
+                       // 20: first NAL length < 256; 300: reads 00 00 01 xx;
+                       // 5 and 2000: other prefix shapes.
+                       ::testing::Values(20, 300, 2000)),
+    [](const ::testing::TestParamInfo<std::tuple<const char*, int>>& info) {
+      return std::string(std::get<0>(info.param)) + "_sei" +
+             std::to_string(std::get<1>(info.param));
+    });
+
+// Apple players need `hvc1`: the parameter sets live in the hvcC box and the
+// samples carry none. The default FFmpeg picks for HEVC is `hev1`.
+class HevcSampleEntryTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<const char*, bool, bool>> {
+};
+
+TEST_P(HevcSampleEntryTest, Mp4AndMovAreTaggedHvc1WithoutInBandParameterSets) {
+  const std::string format = std::get<0>(GetParam());
+  const bool annexB = std::get<1>(GetParam());
+  const bool inBand = std::get<2>(GetParam());
+  if (!HostHasHevcDecoder()) GTEST_SKIP() << "no HEVC decoder or fixture";
+  RegisterEncoderFactory([annexB, inBand]() {
+    if (annexB) {
+      return std::unique_ptr<EncoderBackend>(
+          new AnnexBHevcReplayEncoder(false, inBand));
+    }
+    return std::unique_ptr<EncoderBackend>(
+        new LengthPrefixedHevcReplayEncoder(20, inBand));
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_tag." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+  HevcExportResult res;
+  DecodeExportedHevc(path, &res);
+  EXPECT_EQ(res.frames, kFrames);
+  if (format == "mkv") {
+    EXPECT_NE(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+  } else {
+    EXPECT_EQ(res.codecTag, MKTAG('h', 'v', 'c', '1'));
+    EXPECT_EQ(res.inBandParamNals, 0) << "hvc1 samples must not carry VPS/SPS/PPS";
+  }
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Containers, HevcSampleEntryTest,
+    ::testing::Combine(::testing::Values("mp4", "mov", "mkv"),
+                       ::testing::Bool(), ::testing::Bool()),
+    [](const ::testing::TestParamInfo<std::tuple<const char*, bool, bool>>& info) {
+      return std::string(std::get<0>(info.param)) +
+             (std::get<1>(info.param) ? "_annexb" : "_lenprefix") +
+             (std::get<2>(info.param) ? "_inband" : "_clean");
+    });
 
 namespace {
 
