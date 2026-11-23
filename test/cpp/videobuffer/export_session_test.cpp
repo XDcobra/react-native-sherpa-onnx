@@ -3,10 +3,12 @@
 #include "VideoPacketReader.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
+#include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
+#include "decode/FakeDecoder.h"
 #include "decode/FfmpegVideoDecoder.h"
 #include "demux/BitstreamUtil.h"
 #include "demux/FfmpegDemuxer.h"
@@ -1579,40 +1581,57 @@ TEST_F(RangeExportTest, NoConfigOnALongClipFailsInsteadOfBuffering) {
 
 TEST(ExportColorDescription, KeepsTheSourceFieldByFieldAndInventsNothing) {
   VideoTrackInfo src;
-  EXPECT_FALSE(ExportColorDescription(src).any())
+  EXPECT_FALSE(ExportColorDescription(src, ColorRange::Limited).any())
       << "an untagged source must stay untagged, whatever its size";
+  EXPECT_FALSE(ExportColorDescription(src, ColorRange::Full).any())
+      << "even where the decoder reports a range";
   src.codedHeight = 1080;
-  EXPECT_FALSE(ExportColorDescription(src).any());
+  EXPECT_FALSE(ExportColorDescription(src, ColorRange::Limited).any());
 
   src.color = {1, 1, 1, 1};
-  EXPECT_EQ(ExportColorDescription(src), src.color);
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Limited), src.color);
   src.color = {9, 18, 9, 2};  // BT.2020, HLG, full range
-  EXPECT_EQ(ExportColorDescription(src), src.color);
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Full), src.color);
   src.color = {2, 2, 6, 0};  // only the matrix known
-  EXPECT_EQ(ExportColorDescription(src), src.color);
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Limited), src.color);
 }
 
-TEST(ExportColorDescription, VideoToolboxDecodeIsVideoRangeAndDropsAnUnprovenHdrCurve) {
+TEST(ExportColorDescription, RangeIsTheRangeTheDecoderDelivers) {
   VideoTrackInfo src;
-  src.color = {1, 1, 1, 2};  // BT.709, full range
-  const ColorDescription full = ExportColorDescription(src, true);
-  EXPECT_EQ(full.range, 1) << "VideoToolbox hands out video-range pixels";
-  EXPECT_EQ(full.matrix, 1);
-  EXPECT_EQ(full.transfer, 1);
+  src.color = {1, 1, 1, 2};  // BT.709, tagged full
+  ColorDescription c = ExportColorDescription(src, ColorRange::Limited);
+  EXPECT_EQ(c.range, 1) << "a decoder that rescales to video range";
+  EXPECT_EQ(c.matrix, 1);
+  EXPECT_EQ(c.transfer, 1);
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Full).range, 2);
 
-  src.color = {1, 1, 1, 1};
-  EXPECT_EQ(ExportColorDescription(src, true), src.color);
+  src.color = {1, 1, 1, 1};  // tagged limited, decoder reports full
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Full).range, 2)
+      << "the pixels are what the decoder says, not what the stream says";
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Limited).range, 1);
+}
 
+TEST(ExportColorDescription, DropsAnHdrCurveADecoderMayNotKeep) {
+  VideoTrackInfo src;
   src.color = {9, 18, 9, 1};  // HLG
   src.bitDepth = 8;
-  EXPECT_EQ(ExportColorDescription(src, true), src.color);
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Limited, false), src.color);
   src.bitDepth = 10;
-  const ColorDescription hdr = ExportColorDescription(src, true);
+  const ColorDescription hdr =
+      ExportColorDescription(src, ColorRange::Limited, false);
   EXPECT_EQ(hdr.transfer, 2) << "10-bit through VideoToolbox: curve not proven";
   EXPECT_EQ(hdr.primaries, 9);
   EXPECT_EQ(hdr.matrix, 9);
-  EXPECT_EQ(ExportColorDescription(src, false), src.color)
+  EXPECT_EQ(ExportColorDescription(src, ColorRange::Limited, true), src.color)
       << "FFmpeg decode keeps the curve";
+}
+
+TEST(ExportColorDescription, DecoderBackendsDeclareWhatTheyDeliver) {
+  FakeDecoderBackend passthrough;
+  VideoTrackInfo t;
+  t.range = ColorRange::Full;
+  EXPECT_EQ(passthrough.OutputRange(t), ColorRange::Full);
+  EXPECT_TRUE(passthrough.KeepsHdrTransfer(t));
 }
 
 TEST(ExportColorDescription, MediaCodecKeysCoverTheCommonDescriptions) {
@@ -1628,6 +1647,47 @@ TEST(ExportColorDescription, MediaCodecKeysCoverTheCommonDescriptions) {
   EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 1}), 2);      // limited
   EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 2}), 1);      // full
   EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 0}), 0);
+}
+
+// MediaCodec's colour standards are (primaries, matrix) pairs and an encoder
+// writes the whole pair into the stream, so a key must not add a field the
+// source never declared. ColorDescription is {primaries, transfer, matrix,
+// range}.
+TEST(ExportColorDescription, StandardIsSetOnlyWhereThePairIsWhatTheSourceSaid) {
+  EXPECT_EQ(MediaCodecColorStandard({1, 1, 1, 1}), 1);
+  EXPECT_EQ(MediaCodecColorStandard({5, 1, 5, 1}), 2);
+  EXPECT_EQ(MediaCodecColorStandard({5, 1, 6, 1}), 2) << "PAL: 601 matrix";
+  EXPECT_EQ(MediaCodecColorStandard({6, 1, 6, 1}), 4);
+  EXPECT_EQ(MediaCodecColorStandard({6, 1, 5, 1}), 4) << "NTSC: 601 matrix";
+  EXPECT_EQ(MediaCodecColorStandard({9, 16, 9, 1}), 6);
+}
+
+TEST(ExportColorDescription, StandardIsNotSetForAMatrixAloneOrPrimariesAlone) {
+  // The bug: a matrix-only source got matching primaries written into its VUI.
+  EXPECT_EQ(MediaCodecColorStandard({2, 2, 1, 1}), 0) << "bt709 matrix only";
+  EXPECT_EQ(MediaCodecColorStandard({2, 2, 6, 1}), 0) << "601 matrix only";
+  EXPECT_EQ(MediaCodecColorStandard({2, 2, 5, 1}), 0);
+  EXPECT_EQ(MediaCodecColorStandard({2, 2, 9, 1}), 0) << "bt2020 matrix only";
+  // The other way round: primaries without a matrix would make one up.
+  EXPECT_EQ(MediaCodecColorStandard({1, 1, 2, 1}), 0) << "bt709 primaries only";
+  EXPECT_EQ(MediaCodecColorStandard({6, 1, 2, 1}), 0);
+  EXPECT_EQ(MediaCodecColorStandard({9, 16, 2, 1}), 0);
+  // Transfer and range do not choose a standard.
+  EXPECT_EQ(MediaCodecColorStandard({2, 16, 2, 2}), 0);
+}
+
+TEST(ExportColorDescription, StandardIsNotSetWhenPrimariesAndMatrixDisagree) {
+  // A pair would contradict one of the two declared fields.
+  EXPECT_EQ(MediaCodecColorStandard({1, 1, 6, 1}), 0) << "709 primaries, 601";
+  EXPECT_EQ(MediaCodecColorStandard({9, 16, 1, 1}), 0) << "2020 primaries, 709";
+  EXPECT_EQ(MediaCodecColorStandard({6, 1, 9, 1}), 0) << "NTSC primaries, 2020";
+  EXPECT_EQ(MediaCodecColorStandard({5, 1, 1, 1}), 0) << "PAL primaries, 709";
+}
+
+TEST(ExportColorDescription, StandardIsNotSetForValuesWithoutAPublicKey) {
+  EXPECT_EQ(MediaCodecColorStandard({9, 16, 10, 1}), 0) << "BT.2020 constant";
+  EXPECT_EQ(MediaCodecColorStandard({1, 1, 7, 1}), 0) << "SMPTE 240M";
+  EXPECT_EQ(MediaCodecColorStandard({4, 1, 4, 1}), 0) << "BT.470M";
 }
 
 #ifdef HAVE_FFMPEG
@@ -1712,6 +1772,8 @@ class ExportColorTest
     FillIpp(src.get(), 6, 3, false);
     VideoTrackInfo t = sherpa_onnx::video::test::DefaultTrack();
     t.color = c;
+    // What the demuxer derives from the same field.
+    t.range = c.range == 2 ? ColorRange::Full : ColorRange::Limited;
     src->SetTrack(t);
     return VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
   }
@@ -1755,6 +1817,8 @@ INSTANTIATE_TEST_SUITE_P(
             ColorCase{"bt709", {1, 1, 1, 1}},
             ColorCase{"bt601", {6, 6, 6, 1}},
             ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}},
             ColorCase{"untagged", {2, 2, 2, 0}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
@@ -1815,6 +1879,8 @@ INSTANTIATE_TEST_SUITE_P(
             ColorCase{"bt709", {1, 1, 1, 1}},
             ColorCase{"bt601", {6, 6, 6, 1}},
             ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}},
             ColorCase{"untagged", {2, 2, 2, 0}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
@@ -1883,5 +1949,180 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<ColorFileCase>& info) {
       return std::string(info.param.name);
     });
+
+
+// ---------------------------------------------------------------------------
+// The description follows the decoder that delivers the pixels.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/** A decoder that rescales to video range whatever the stream says (the way
+ *  VideoToolbox is configured, or a hardware decoder on the emulator). */
+class RescalingFake : public FakeDecoderBackend {
+ public:
+  ColorRange OutputRange(const VideoTrackInfo&) const override {
+    return ColorRange::Limited;
+  }
+};
+
+/** Hardware fake that reports video range and stops decoding after `limit`
+ *  packets, like a MediaCodec that gives up midstream. */
+class DiesAfterFake : public RescalingFake {
+ public:
+  explicit DiesAfterFake(int limit) : limit_(limit) {}
+  Status Submit(const EncodedPacket& p) override {
+    if (++submits_ > limit_) {
+      return Status::Fail(kErrDecodeFailed, "decoder gave up");
+    }
+    return FakeDecoderBackend::Submit(p);
+  }
+
+ private:
+  int limit_;
+  int submits_ = 0;
+};
+
+/** Pass-through software fake: reports the stream's range (Full here). */
+class PassThroughSoftwareFake : public FakeDecoderBackend {};
+
+/** Records the first luma byte of every frame it is given. */
+class LumaRecordingEncoder : public FakeEncoder {
+ public:
+  explicit LumaRecordingEncoder(std::vector<int>* lumas) : lumas_(lumas) {}
+  Status Encode(const RawFrame& frame,
+                std::vector<EncodedPacket>* out) override {
+    lumas_->push_back(frame.nv12.y.data[0]);
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  std::vector<int>* lumas_;
+};
+
+int FullToLimited(int y) {
+  return static_cast<int>(16.0 + y * 219.0 / 255.0 + 0.5);
+}
+
+}  // namespace
+
+class ExportColorFollowsDecoderTest : public ExportSessionTest {
+ protected:
+  void TearDown() override {
+    // The fallback test leaves a software row and an opener behind.
+    SetNamedDecoderOpener({});
+    sherpa_onnx::codec::CodecCatalog::Instance().Clear();
+    ExportSessionTest::TearDown();
+  }
+
+  std::shared_ptr<OfflineVideoEntry> MakeFullTaggedClip(int frames) {
+    auto src = std::make_unique<MemoryPacketSource>();
+    FillIpp(src.get(), frames, 3, false);
+    VideoTrackInfo t = sherpa_onnx::video::test::DefaultTrack();
+    t.range = ColorRange::Full;
+    t.color = {1, 1, 1, 2};  // BT.709, tagged full range
+    src->SetTrack(t);
+    return VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  }
+};
+
+// A decoder that hands out video-range pixels for a full-range stream (the
+// emulator's goldfish decoder, VideoToolbox): the export is tagged limited.
+TEST_F(ExportColorFollowsDecoderTest, RescalingDecoderGivesALimitedTag) {
+  RegisterDecoderFactory([]() {
+    return std::unique_ptr<DecoderBackend>(new RescalingFake());
+  });
+  auto e = MakeFullTaggedClip(6);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_rescaled.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.includeAudio = false;
+  opts.bitrate = 500000;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  const ColorDescription got = ProbedColor(path);
+  EXPECT_EQ(got.range, AVCOL_RANGE_MPEG) << "pixels are video range";
+  EXPECT_EQ(got.matrix, 1) << "matrix still the source's";
+  EXPECT_EQ(got.primaries, 1);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A pass-through decoder keeps the source's range.
+TEST_F(ExportColorFollowsDecoderTest, PassThroughDecoderKeepsTheFullTag) {
+  auto e = MakeFullTaggedClip(6);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_passthrough.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.includeAudio = false;
+  opts.bitrate = 500000;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(ProbedColor(path).range, AVCOL_RANGE_JPEG);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// Hardware (reports video range) gives up after a few packets and the entry
+// falls back to a pass-through software decoder (full range). The encoder was
+// configured once, as limited: the later frames are converted to limited.
+TEST_F(ExportColorFollowsDecoderTest, FallbackFramesAreConvertedToTheConfiguredRange) {
+  using sherpa_onnx::codec::CodecCatalog;
+  CodecCatalog::Instance().Clear();
+  RegisterFakeDecoderProvidersForTest();
+  RegisterFakeEncoderProvidersForTest();
+  RegisterNamedVideoCodec("mc.sw", "h264", false, false, 0, 0, 4096, 4096, 2, 2,
+                          0, 16, 16, 4, 0);
+  SetNamedDecoderOpener([](const std::string& name)
+                            -> std::unique_ptr<DecoderBackend> {
+    if (name == "mc.sw") {
+      return std::unique_ptr<DecoderBackend>(new PassThroughSoftwareFake());
+    }
+    return nullptr;
+  });
+  RegisterDecoderFactory([]() {
+    return std::unique_ptr<DecoderBackend>(new DiesAfterFake(4));
+  });
+  std::vector<int> lumas;
+  RegisterEncoderFactory([&lumas]() {
+    return std::unique_ptr<EncoderBackend>(new LumaRecordingEncoder(&lumas));
+  });
+
+  const int frames = 10;
+  auto e = MakeFullTaggedClip(frames);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_fallback.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.includeAudio = false;
+  opts.bitrate = 500000;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  SetNamedDecoderOpener({});
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+  EXPECT_EQ(ProbedColor(path).range, AVCOL_RANGE_MPEG)
+      << "the first decoder delivered video range";
+  ASSERT_EQ(static_cast<int>(lumas.size()), frames);
+  int firstConverted = -1;
+  for (int i = 0; i < frames; ++i) {
+    const int raw = FakeDecoderBackend::IdentityLuma(i);
+    if (lumas[i] != raw && firstConverted < 0) {
+      firstConverted = i;
+    }
+  }
+  ASSERT_GT(firstConverted, 0) << "the hardware decoder delivered some frames";
+  for (int i = 0; i < frames; ++i) {
+    const int raw = FakeDecoderBackend::IdentityLuma(i);
+    EXPECT_EQ(lumas[i], i < firstConverted ? raw : FullToLimited(raw))
+        << "frame " << i;
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
 
 #endif  // HAVE_FFMPEG

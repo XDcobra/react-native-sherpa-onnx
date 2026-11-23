@@ -1,9 +1,5 @@
 #pragma once
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -417,66 +413,77 @@ inline bool VideoCodecFromName(const std::string& name, VideoCodec* out) {
 }
 
 /**
- * True where the only video decoder is VideoToolbox, which the pipeline asks
- * for 8-bit video-range NV12 (`VideoToolboxDecoder`). A full-range source then
- * reaches the encoder rescaled to video range, and a 10-bit source is
- * narrowed by VideoToolbox, whose handling of an HDR transfer curve is not
- * under this code's control. A VideoToolbox session asked for video-range NV12
- * does rescale a full-range stream (Y 0 / 128 / 255 arrives as 16 / 125 / 235;
- * checked on a macOS and an iOS simulator session).
- */
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-constexpr bool kDecoderOutputsVideoRangeOnly = true;
-#else
-constexpr bool kDecoderOutputsVideoRangeOnly = false;
-#endif
-
-/**
  * The description an export writes for the pixels it hands to the encoder.
  * The export path moves NV12 from the decoder to the encoder (scaling,
  * rotation and 10-bit to 8-bit narrowing included) without changing the YUV
- * matrix, the transfer curve or the range, so the pixels are exactly what the
- * source described and the output keeps the source's description field by
- * field. What the source left unspecified stays unspecified: nothing is
- * guessed from the frame size. A 10-bit HDR source narrowed by the FFmpeg
+ * matrix or the transfer curve, so the output keeps the source's description
+ * field by field. What the source left unspecified stays unspecified: nothing
+ * is guessed from the frame size. A 10-bit HDR source narrowed by the FFmpeg
  * decoder keeps its transfer curve in the 8-bit pixels, so it is still tagged
  * PQ / HLG.
  *
- * Where the decoder is VideoToolbox (`decoderVideoRangeOnly`) the pixels are
- * video range whatever the source said, so a full-range source is described
- * as limited; and the transfer of a 10-bit source is left unspecified, as
- * nothing here shows that VideoToolbox kept the curve in its 8-bit output.
+ * Two fields follow the decoder that really delivers the pixels, because a
+ * decoder may not hand over what the stream says:
+ *  - `decoderRange` is `DecoderBackend::OutputRange()`: a decoder that rescales
+ *    (VideoToolbox is asked for video range, the emulator's host decoder gives
+ *    video range, a vendor decoder may report its own `color-range`) makes the
+ *    pixels that range, so a range the source declared is replaced by it. A
+ *    source that declared no range stays untagged.
+ *  - `decoderKeepsHdrTransfer` is false where a 10-bit source is narrowed by a
+ *    decoder whose handling of an HDR curve is not under this code's control
+ *    (VideoToolbox); the transfer of such a source is then left unspecified.
+ * No decoder changes the matrix.
  */
 inline ColorDescription ExportColorDescription(
-    const VideoTrackInfo& source,
-    bool decoderVideoRangeOnly = kDecoderOutputsVideoRangeOnly) {
+    const VideoTrackInfo& source, ColorRange decoderRange,
+    bool decoderKeepsHdrTransfer = true) {
   ColorDescription c = source.color;
-  if (decoderVideoRangeOnly) {
-    if (c.range == 2) {
-      c.range = 1;
-    }
-    if (source.bitDepth > 8) {
-      c.transfer = 2;
-    }
+  if (c.range != 0) {
+    c.range = decoderRange == ColorRange::Full ? 2 : 1;
+  }
+  if (!decoderKeepsHdrTransfer && source.bitDepth > 8) {
+    c.transfer = 2;
   }
   return c;
 }
 
-/** `MediaFormat` KEY_COLOR_STANDARD value for a description, 0 when none fits. */
+/**
+ * `MediaFormat` KEY_COLOR_STANDARD value for a description, 0 when none fits.
+ *
+ * The public standards are (primaries, luminance coefficients) pairs: BT709 =
+ * primaries 1 + matrix 1, BT601_PAL = primaries 5 + the BT.601 coefficients
+ * (matrix 5 or 6, identical), BT601_NTSC = primaries 6 + the same
+ * coefficients, BT2020 = primaries 9 + matrix 9 (non-constant luminance). An
+ * encoder that is given a standard writes the whole pair into the stream
+ * (VUI), so the key is set only where that pair is exactly what the source
+ * declared in both fields. Otherwise no key is set, and the stream says
+ * "unspecified" rather than something the source did not say:
+ *  - a matrix without primaries (or primaries without a matrix): any standard
+ *    would add the field the source left out;
+ *  - primaries and matrix that disagree (BT.709 primaries with a BT.601
+ *    matrix, say): the pair would contradict one of them;
+ *  - values outside the four pairs (BT.470M, SMPTE 240M, constant-luminance
+ *    BT.2020 = matrix 10, ...). `MediaFormat` documents no key for them; the
+ *    framework's internal standard list has more, which an app cannot rely
+ *    on.
+ * The container (mp4 / mov `colr`, Matroska / WebM `Colour`) is written from
+ * the description itself and always carries the exact source fields.
+ */
 inline int MediaCodecColorStandard(const ColorDescription& c) {
-  switch (c.matrix) {
-    case 1:
-      return 1;  // COLOR_STANDARD_BT709
-    case 5:
-      return 2;  // COLOR_STANDARD_BT601_PAL
-    case 6:
-      return 4;  // COLOR_STANDARD_BT601_NTSC
-    case 9:
-    case 10:
-      return 6;  // COLOR_STANDARD_BT2020
-    default:
-      return 0;
+  const bool bt601Matrix = c.matrix == 5 || c.matrix == 6;
+  if (c.primaries == 1 && c.matrix == 1) {
+    return 1;  // COLOR_STANDARD_BT709
   }
+  if (c.primaries == 5 && bt601Matrix) {
+    return 2;  // COLOR_STANDARD_BT601_PAL
+  }
+  if (c.primaries == 6 && bt601Matrix) {
+    return 4;  // COLOR_STANDARD_BT601_NTSC
+  }
+  if (c.primaries == 9 && c.matrix == 9) {
+    return 6;  // COLOR_STANDARD_BT2020
+  }
+  return 0;
 }
 
 /** `MediaFormat` KEY_COLOR_TRANSFER value, 0 when none fits. */
