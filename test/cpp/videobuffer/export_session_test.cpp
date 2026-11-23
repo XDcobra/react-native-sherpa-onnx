@@ -15,7 +15,11 @@
 #include "live/LiveVideoEntry.h"
 #include "synth.h"
 
+#include <algorithm>
 #include <atomic>
+#include <climits>
+#include <cstdint>
+#include <functional>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -468,5 +472,220 @@ class RotatedExportTest : public ::testing::Test {
 TEST_F(RotatedExportTest, ExportsAtUprightSize) { ExportAndVerify(0, 16, 32); }
 
 TEST_F(RotatedExportTest, MaxSideCapsUprightSize) { ExportAndVerify(16, 8, 16); }
+
+namespace {
+
+/** Per exported frame: mean luma and the memory in use while it is encoded. */
+struct FrameAudit {
+  std::vector<double> meanLuma;
+  int64_t peakBudgetBytes = 0;
+  int peakCached = 0;
+  std::function<int()> cachedCount;
+};
+
+class AuditEncoder : public FakeEncoder {
+ public:
+  explicit AuditEncoder(FrameAudit* audit) : audit_(audit) {}
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    const auto& nv = frame.nv12;
+    double sum = 0;
+    int n = 0;
+    for (int y = nv.height / 8; y < nv.height; y += nv.height / 4) {
+      for (int x = nv.width / 8; x < nv.width; x += nv.width / 4) {
+        sum += nv.y.data[static_cast<size_t>(y) * nv.y.stride + x];
+        ++n;
+      }
+    }
+    audit_->meanLuma.push_back(n > 0 ? sum / n : -1);
+    audit_->peakBudgetBytes = std::max(audit_->peakBudgetBytes,
+                                       MemoryBudget::Instance().usedBytes());
+    if (audit_->cachedCount) {
+      audit_->peakCached = std::max(audit_->peakCached, audit_->cachedCount());
+    }
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  FrameAudit* audit_;
+};
+
+/** Video packet count and covered duration (first pts to last pts + 1 frame). */
+void CountVideoPackets(const std::string& path, int* packets,
+                       int64_t* durationUs) {
+  *packets = 0;
+  *durationUs = 0;
+  AVFormatContext* fmt = nullptr;
+  ASSERT_GE(avformat_open_input(&fmt, path.c_str(), nullptr, nullptr), 0);
+  std::unique_ptr<AVFormatContext, void (*)(AVFormatContext*)> hold(
+      fmt, [](AVFormatContext* c) { avformat_close_input(&c); });
+  ASSERT_GE(avformat_find_stream_info(fmt, nullptr), 0);
+  const int vi =
+      av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  ASSERT_GE(vi, 0);
+  const AVRational tb = fmt->streams[vi]->time_base;
+  int64_t minPts = INT64_MAX;
+  int64_t maxEnd = INT64_MIN;
+  AVPacket* pkt = av_packet_alloc();
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == vi) {
+      ++*packets;
+      if (pkt->pts != AV_NOPTS_VALUE) {
+        minPts = std::min<int64_t>(minPts, pkt->pts);
+        maxEnd = std::max<int64_t>(maxEnd, pkt->pts + pkt->duration);
+      }
+    }
+    av_packet_unref(pkt);
+  }
+  av_packet_free(&pkt);
+  if (maxEnd > minPts) {
+    *durationUs = av_rescale_q(maxEnd - minPts, tb, AVRational{1, 1000000});
+  }
+}
+
+constexpr int kLongClipFrames = 150;
+constexpr int kLongClipW = 1280;
+constexpr int kLongClipH = 720;
+const char* const kLongClip = "test/fixtures/videobuffer/h264_720p_5s_b.mp4";
+
+int64_t LongClipFrameBytes() {
+  return static_cast<int64_t>(AlignUp(kLongClipW)) * kLongClipH +
+         static_cast<int64_t>(AlignUp(kLongClipW)) * (kLongClipH / 2);
+}
+
+struct LongExportCase {
+  const char* name;
+  int64_t budgetBytes;
+  int maxSide;
+  /** False when the budget is below the decoder's look-ahead window. */
+  bool expectSingleDecode;
+};
+
+}  // namespace
+
+/**
+ * Real FFmpeg decode of a 5 s 1280x720 clip with B-frames, exported end to
+ * end. Long enough that the decoded-frame cache must evict while exporting.
+ */
+class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
+ protected:
+  void SetUp() override {
+    ResetDecoderFactoryForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterEncoderFactory([this]() {
+      return std::unique_ptr<EncoderBackend>(new AuditEncoder(&audit_));
+    });
+    RegisterFakeEncoderProvidersForTest();
+    DecoderPool::Instance().CloseAll();
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Cpu, 1);
+    DecoderPool::Instance().SetMaxSessions(DecoderClass::Display, 1);
+    VideoRegistry::Instance().SetCacheDir("/tmp");
+    sherpa_onnx::codec::CodecRuntime::Instance().Init(2LL * 1024 * 1024 * 1024);
+    MemoryBudget::Instance().ResetUsedForTest();
+  }
+  void TearDown() override {
+    DecoderPool::Instance().CloseAll();
+    ResetDecoderFactoryForTest();
+    ResetEncoderFactoryForTest();
+    MemoryBudget::Instance().ResetUsedForTest();
+    MemoryBudget::Instance().Configure(VideoRamClass::Mid);
+    sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+  }
+
+  /** Exports `entry` and checks every frame, the output and the memory. */
+  void ExportAndVerify(const std::shared_ptr<OfflineVideoEntry>& entry,
+                       const LongExportCase& c, const std::string& tag) {
+    audit_ = FrameAudit{};
+    audit_.cachedCount = [entry]() { return entry->cache()->cachedCount(); };
+    const int insertsBefore = entry->cache()->decodeInserts();
+    const std::string path = std::string(::testing::TempDir()) +
+                             "sherpa_export_long_" + tag + ".mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = c.maxSide;
+    opts.includeAudio = false;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st =
+        VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Every source frame is exported once, in presentation order.
+    ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), kLongClipFrames);
+    for (int i = 0; i < kLongClipFrames; ++i) {
+      const double expected = 16 + (i * 7) % 220;
+      EXPECT_NEAR(audit_.meanLuma[static_cast<size_t>(i)], expected, 4.0)
+          << "frame " << i;
+    }
+    int packets = 0;
+    int64_t durationUs = 0;
+    CountVideoPackets(path, &packets, &durationUs);
+    EXPECT_EQ(packets, kLongClipFrames);
+    EXPECT_NEAR(static_cast<double>(durationUs), 5'000'000.0, 40'000.0);
+
+    RecordProperty(tag + "_peakCachedFrames", audit_.peakCached);
+    RecordProperty(tag + "_peakBudgetBytes",
+                   std::to_string(audit_.peakBudgetBytes));
+    RecordProperty(tag + "_decodeInserts",
+                   entry->cache()->decodeInserts() - insertsBefore);
+    // Memory follows the decode window, not the clip length.
+    EXPECT_LE(audit_.peakBudgetBytes, MemoryBudget::Instance().limitBytes());
+    EXPECT_LE(audit_.peakBudgetBytes, 24 * LongClipFrameBytes());
+    EXPECT_LE(audit_.peakCached, 24);
+    if (c.expectSingleDecode) {
+      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore,
+                kLongClipFrames);
+    }
+    unlink(path.c_str());
+  }
+
+  FrameAudit audit_;
+};
+
+TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  ExportAndVerify(opened.value, c, c.name);
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+// The decoded-frame budget is shared by all open buffers. An export must not
+// leave its buffer's cache full, or a second open buffer cannot decode.
+TEST_P(LongClipExportTest, SecondOpenBufferExports) {
+  const LongExportCase c = GetParam();
+  MemoryBudget::Instance().SetLimitBytes(c.budgetBytes);
+  auto a = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(a.ok()) << a.status.errorMessage;
+  auto b = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+  ASSERT_TRUE(b.ok()) << b.status.errorMessage;
+  ExportAndVerify(a.value, c, std::string(c.name) + "_a");
+  ExportAndVerify(b.value, c, std::string(c.name) + "_b");
+  VideoRegistry::Instance().Release(a.value->id());
+  VideoRegistry::Instance().Release(b.value->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Budgets, LongClipExportTest,
+    ::testing::Values(
+        LongExportCase{"high_full", MemoryBudget::DefaultDecodedLimit(
+                                        VideoRamClass::High),
+                       0, true},
+        LongExportCase{"low_full",
+                       MemoryBudget::DefaultDecodedLimit(VideoRamClass::Low), 0,
+                       true},
+        LongExportCase{"mid_640",
+                       MemoryBudget::DefaultDecodedLimit(VideoRamClass::Mid),
+                       640, true},
+        LongExportCase{"tight_full", 8LL * 1024 * 1024, 0, true},
+        // Below the decoder's look-ahead window: frames ahead of the export
+        // are dropped and decoded again, but the export still completes.
+        LongExportCase{"below_window", 3 * LongClipFrameBytes(), 0, false}),
+    [](const ::testing::TestParamInfo<LongExportCase>& info) {
+      return std::string(info.param.name);
+    });
 
 #endif
