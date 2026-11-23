@@ -54,12 +54,23 @@ void DecodeCallback(void* refcon, void* /*sourceFrameRefCon*/, OSStatus status,
   fr.view.uv.stride = duv;
   fr.view.width = w;
   fr.view.height = h;
-  fr.ptsUs = CMTIME_IS_VALID(pts) ? (int64_t)(CMTimeGetSeconds(pts) * 1e6) : 0;
+  fr.ptsUs = MicrosFromCMTime(pts);
   self->PushDecoded(std::move(fr));
   CVPixelBufferUnlockBaseAddress(pix, kCVPixelBufferLock_ReadOnly);
 }
 
 }  // namespace
+
+int64_t MicrosFromCMTime(CMTime t) {
+  if (!CMTIME_IS_VALID(t) || CMTIME_IS_INDEFINITE(t)) {
+    return 0;
+  }
+  // Rescale in integers: CMTimeGetSeconds() * 1e6 truncates values such as
+  // 2033333 us (submitted at timescale 1e6) to 2033332, and the timeline then
+  // maps the frame to its predecessor.
+  return CMTimeConvertScale(t, 1000000, kCMTimeRoundingMethod_RoundHalfAwayFromZero)
+      .value;
+}
 
 VideoToolboxDecoder::VideoToolboxDecoder() : VideoToolboxDecoder(Mode::Hardware) {}
 VideoToolboxDecoder::VideoToolboxDecoder(Mode mode) : mode_(mode) {}
