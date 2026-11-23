@@ -131,6 +131,13 @@ internal class SystemTtsVoiceRegistry(
       return TextToSpeech.LANG_NOT_SUPPORTED
     }
 
+    // A country that was asked for but cannot be resolved (e.g. an ISO-3 code of a country
+    // none of the supported locales uses) is not "no country": treating it as blank would
+    // report the bare language as available for a region the engine does not serve.
+    if (!country.isNullOrBlank() && normalizedCountry.isNullOrBlank()) {
+      return TextToSpeech.LANG_NOT_SUPPORTED
+    }
+
     val countrySupported =
       hints.any { hint ->
         languageMatchesHint(normalizedLang, hint) &&
