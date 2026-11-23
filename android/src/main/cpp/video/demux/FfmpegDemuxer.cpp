@@ -878,8 +878,10 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
               });
     VIDEO_LOGI("video.demux scan packets=%zu had=%lld", video.size(),
                static_cast<long long>(timeline_.frameCount()));
-    if (video.size() > static_cast<size_t>(std::max<int64_t>(0, timeline_.frameCount()))) {
+    if (!video.empty() &&
+        video.size() >= static_cast<size_t>(std::max<int64_t>(0, timeline_.frameCount()))) {
       timeline_.AssignImmutable(std::move(video));
+      packetOffsets_ = true;
       frameCountExact_ = true;
       indexState_ = IndexState::Complete;
     } else if (timeline_.empty()) {
@@ -991,15 +993,18 @@ Status FfmpegDemuxer::ReadMatroska(int64_t decodeIndex, EncodedPacket* out) {
     // Packets come in decode order, which differs from presentation order
     // with B-frames: the first packet at or after the target's pts is not
     // necessarily the target. Identify it by where it sits in the file (the
-    // scan recorded the same offset); without offsets, by its exact pts.
+    // scan recorded the same offset). A timeline built from the cues alone
+    // (keyframes only, offsets point at clusters) has no packet offsets and
+    // keeps matching by pts.
+    const bool byOffset = packetOffsets_ && s.fileOffset >= 0;
     const bool isTarget =
-        s.fileOffset >= 0
+        byOffset
             ? pkt->pos == s.fileOffset
             : TbToUs(st->time_base, pkt->pts != AV_NOPTS_VALUE ? pkt->pts
-                                                                : pkt->dts) ==
+                                                                : pkt->dts) >=
                   s.ptsUs;
     if (!isTarget) {
-      if (s.fileOffset >= 0 && pkt->pos > s.fileOffset) {
+      if (byOffset && pkt->pos > s.fileOffset) {
         av_packet_free(&pkt);
         return Status::Fail(kErrFileCorrupt, "packet offset passed");
       }

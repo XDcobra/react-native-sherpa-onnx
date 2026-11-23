@@ -228,3 +228,46 @@ INSTANTIATE_TEST_SUITE_P(
                       ClipCase{"Hevc_3s", "mkv_hevc_bf_3s.mkv", 90, "HEVC"},
                       ClipCase{"Vp9WebM_3s", "webm_vp9_3s.webm", 90, "VP9"}),
     [](const ::testing::TestParamInfo<ClipCase>& i) { return std::string(i.param.name); });
+
+// A clip whose index comes from the cues alone (one frame, or key frames only,
+// so every frame is a cue): every frame is still found in the file.
+class MkvCueOnlyTest : public MkvBFrameTest {};
+
+TEST_P(MkvCueOnlyTest, EveryFrameIsDecodedAndExported) {
+  const ClipCase c = GetParam();
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(c.file));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  ASSERT_EQ(opened.value->timeline()->frameCount(), c.frames);
+  for (int frame = 0; frame < c.frames; ++frame) {
+    FrameRequest req;
+    req.ptsUs = (static_cast<int64_t>(frame) * 2 + 1) * 1000000 / 60;
+    req.mode = SeekMode::Accurate;
+    auto lease = VideoFrameAccess::Acquire(opened.value->id(), req);
+    if (!lease.ok() && lease.status.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(opened.value->id());
+      GTEST_SKIP() << c.codec << " decoder missing";
+    }
+    ASSERT_TRUE(lease.ok()) << "frame " << frame << " " << lease.status.errorCode
+                            << " " << lease.status.errorMessage;
+    const auto& v = lease.value.view();
+    EXPECT_EQ(v.frameIndex, frame);
+    EXPECT_NEAR(v.plane[0][static_cast<size_t>(v.height / 2) * v.stride[0] +
+                           v.width / 2],
+                ExpectedLuma(frame), 4.0)
+        << "frame " << frame;
+  }
+  if (Export(opened.value->id(), 0, -1)) {
+    ASSERT_EQ(static_cast<int>(luma_.size()), c.frames);
+    for (int i = 0; i < c.frames; ++i) {
+      EXPECT_NEAR(luma_[static_cast<size_t>(i)], ExpectedLuma(i), 4.0)
+          << "frame " << i;
+    }
+  }
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Clips, MkvCueOnlyTest,
+    ::testing::Values(ClipCase{"OneFrame", "mkv_h264_1frame.mkv", 1, "H.264"},
+                      ClipCase{"AllKeyFrames", "mkv_h264_allkey.mkv", 5, "H.264"}),
+    [](const ::testing::TestParamInfo<ClipCase>& i) { return std::string(i.param.name); });

@@ -76,6 +76,13 @@ MKV_LUMA="color=c=black:s=320x180:r=30:d=%s,format=yuv420p,geq=lum='16+mod(N*7\\
 "${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 3)" \
   -c:v libvpx-vp9 -g 30 -b:v 200k -pix_fmt yuv420p "$OUT/webm_vp9_3s.webm"
 
+# Matroska with one frame, and with five key frames only (every frame is a
+# cue): the index comes from the cues, not from a scan of the packets.
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 0.034 | sed 's/320x180/64x64/')" -frames:v 1 \
+  -c:v libx264 -pix_fmt yuv420p "$OUT/mkv_h264_1frame.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$(printf "$MKV_LUMA" 0.17 | sed 's/320x180/64x64/')" -frames:v 5 \
+  -c:v libx264 -g 1 -pix_fmt yuv420p "$OUT/mkv_h264_allkey.mkv"
+
 # VFR (variable fps via vsync)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx264 -g 15 -pix_fmt yuv420p -fps_mode vfr \
