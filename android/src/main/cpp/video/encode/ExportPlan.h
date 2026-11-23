@@ -43,6 +43,12 @@ struct ExportPiece {
   int64_t outEndUs() const { return outStartUs + durationUs(); }
 };
 
+/**
+ * The export puts the plan on whole frames before it encodes: a source piece
+ * becomes the edges of the frames whose midpoint lies in its range, a blank
+ * whole frames on the output fps grid, and the pieces are laid out again from
+ * 0. Output times (overlays, text, sound) are on that snapped timeline.
+ */
 struct ExportPlan {
   std::vector<ExportPiece> pieces;
   /** Sum of all piece durations: the length of the exported file. */

@@ -12,11 +12,40 @@ const OrtApi* ResolveApi() {
   return base->GetApi(ORT_API_VERSION);
 }
 
+// Appending an execution provider logs through ORT's default logger, which
+// only exists while an OrtEnv is alive. Every SDK caller creates its env before
+// it builds session options (SharedOrtEnv() in the OCR backends, the cached env
+// in the alignment code); the tests do the same so they also pass on their own
+// and in any order, not only after another test left an env behind.
+class ScopedOrtEnv {
+ public:
+  explicit ScopedOrtEnv(const OrtApi* api) : api_(api) {
+    OrtStatus* st = api_->CreateEnv(ORT_LOGGING_LEVEL_WARNING,
+                                    "apply-ort-provider-test", &env_);
+    if (st != nullptr) {
+      api_->ReleaseStatus(st);
+      env_ = nullptr;
+    }
+  }
+  ~ScopedOrtEnv() {
+    if (env_ != nullptr) api_->ReleaseEnv(env_);
+  }
+  ScopedOrtEnv(const ScopedOrtEnv&) = delete;
+  ScopedOrtEnv& operator=(const ScopedOrtEnv&) = delete;
+  bool ok() const { return env_ != nullptr; }
+
+ private:
+  const OrtApi* api_;
+  OrtEnv* env_ = nullptr;
+};
+
 }  // namespace
 
 TEST(ApplyOrtProvider, CpuEmptyAndUnknownDoNotThrow) {
   const OrtApi* api = ResolveApi();
   ASSERT_NE(api, nullptr);
+  ScopedOrtEnv env(api);
+  ASSERT_TRUE(env.ok());
   ASSERT_NE(api->CreateSessionOptions, nullptr);
   ASSERT_NE(api->ReleaseSessionOptions, nullptr);
 
@@ -38,6 +67,8 @@ TEST(ApplyOrtProvider, CpuEmptyAndUnknownDoNotThrow) {
 TEST(ApplyOrtProvider, WrongPlatformDoesNotThrow) {
   const OrtApi* api = ResolveApi();
   ASSERT_NE(api, nullptr);
+  ScopedOrtEnv env(api);
+  ASSERT_TRUE(env.ok());
   OrtSessionOptions* opts = nullptr;
   ASSERT_EQ(api->CreateSessionOptions(&opts), nullptr);
   ASSERT_NE(opts, nullptr);

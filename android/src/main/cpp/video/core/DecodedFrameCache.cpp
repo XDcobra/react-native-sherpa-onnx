@@ -76,12 +76,23 @@ void DecodedFrameCache::UnpinSlot(int slot, int64_t bytes) {
   std::lock_guard<std::mutex> lock(mu_);
   slab_.Unpin(slot);
   (void)bytes;
-  for (auto& kv : map_) {
-    if (kv.second.slot == slot && kv.second.pins > 0) {
-      kv.second.pins--;
+  for (auto it = map_.begin(); it != map_.end(); ++it) {
+    if (it->second.slot == slot && it->second.pins > 0) {
+      it->second.pins--;
+      if (it->second.pins == 0 && it->second.discard) {
+        EraseUnlocked(it);
+      }
       break;
     }
   }
+}
+
+void DecodedFrameCache::EraseUnlocked(EntryMap::iterator it) {
+  MemoryBudget::Instance().Release(it->second.bytes);
+  lru_.erase(it->second.lruIt);
+  // Free only this entry's slot: the other cached frames keep their memory.
+  slab_.Free(it->second.slot);
+  map_.erase(it);
 }
 
 bool DecodedFrameCache::EvictOneUnlocked() {
@@ -91,13 +102,23 @@ bool DecodedFrameCache::EvictOneUnlocked() {
     if (mit == map_.end() || mit->second.pins > 0) {
       continue;
     }
-    MemoryBudget::Instance().Release(mit->second.bytes);
-    map_.erase(mit);
-    it = lru_.erase(it);
-    slab_.FreeUnpinned();
+    EraseUnlocked(mit);
     return true;
   }
   return false;
+}
+
+void DecodedFrameCache::Discard(const CacheKey& key) {
+  std::lock_guard<std::mutex> lock(mu_);
+  auto it = map_.find(key);
+  if (it == map_.end()) {
+    return;
+  }
+  if (it->second.pins > 0) {
+    it->second.discard = true;
+    return;
+  }
+  EraseUnlocked(it);
 }
 
 Result<VideoFrameLease> DecodedFrameCache::MakeLeaseUnlocked(

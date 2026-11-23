@@ -1,6 +1,8 @@
 #include "codec/CodecPolicy.h"
 
 #include <algorithm>
+#include <cctype>
+#include <string>
 #include <sstream>
 
 #include "codec/CodecCaps.h"
@@ -13,11 +15,70 @@ namespace {
 bool IsHw(const Provider& p) { return p.tier == Tier::Hardware; }
 bool IsSw(const Provider& p) { return p.tier == Tier::Software; }
 
-bool Prefer(const Provider* a, const Provider* b) {
-  if (a->origin != b->origin) {
-    return a->origin == Origin::Platform;
+/**
+ * Order within one tier. Platform providers come first, except a platform
+ * software codec ranked `kRankLastResort` (the Google MediaCodec decoders on
+ * Android) when `demoteLastResort` is set: software video decode means the
+ * bundled FFmpeg decoder, and those codecs only come behind it. They reject
+ * streams FFmpeg handles (10-bit HEVC, tiny frames) and may accept packets
+ * without ever emitting a frame. The preview (Use::Display) follows the same
+ * order: its renderer can draw bundled-decoder frames, so it has no reason to
+ * keep the Google codecs ahead of FFmpeg.
+ */
+int Group(const Provider* p, bool demoteLastResort) {
+  if (demoteLastResort && p->tier == Tier::Software &&
+      p->rank >= kRankLastResort) {
+    return 2;
   }
+  return p->origin == Origin::Platform ? 0 : 1;
+}
+
+bool StartsWithNoCase(const std::string& s, const char* prefix) {
+  const size_t n = std::char_traits<char>::length(prefix);
+  if (s.size() < n) return false;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[i])) != prefix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool EndsWithNoCase(const std::string& s, const char* suffix) {
+  const size_t n = std::char_traits<char>::length(suffix);
+  if (s.size() < n) return false;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[s.size() - n + i])) !=
+        suffix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Tie-break between platform codecs of the same tier, origin and rank. Codec2
+ * (`c2.*`) comes before the legacy OMX names (`OMX.*`): Google recommends
+ * Codec2 and vendors are free to drop OMX. On many devices both names are the
+ * same component (MediaTek lists `c2.mtk.avc.decoder` and
+ * `OMX.MTK.VIDEO.DECODER.AVC`), so the second one stays as the next candidate
+ * for a device where only the first fails to open. The secure variants
+ * (`*.secure`, protected content) come after both: they are limited in size
+ * and instances and are not meant for plain decode.
+ */
+int NameClass(const Provider* p) {
+  const int secure = EndsWithNoCase(p->name, ".secure") ? 2 : 0;
+  return secure + (StartsWithNoCase(p->name, "c2.") ? 0 : 1);
+}
+
+bool Prefer(const Provider* a, const Provider* b, bool demoteLastResort) {
+  const int ga = Group(a, demoteLastResort);
+  const int gb = Group(b, demoteLastResort);
+  if (ga != gb) return ga < gb;
   if (a->rank != b->rank) return a->rank < b->rank;
+  const int ca = NameClass(a);
+  const int cb = NameClass(b);
+  if (ca != cb) return ca < cb;
   return a->name < b->name;
 }
 
@@ -69,7 +130,12 @@ void AppendTier(std::vector<const Provider*> candidates, bool wantHw,
     }
     picked.push_back(p);
   }
-  std::sort(picked.begin(), picked.end(), Prefer);
+  const bool demoteLastResort =
+      req.media == Media::Video && req.dir == Direction::Decode;
+  std::sort(picked.begin(), picked.end(),
+            [demoteLastResort](const Provider* a, const Provider* b) {
+              return Prefer(a, b, demoteLastResort);
+            });
   for (const Provider* p : picked) {
     PlanStep step;
     step.provider = p;

@@ -6,17 +6,19 @@
 
 #include <memory>
 
+struct AVCodec;
+
 namespace sherpa_onnx {
 namespace video {
 
-/**
- * FFmpeg's name of the libvpx VP9 encoder. `libvpx_vp9` is only its configure
- * component; `avcodec_find_encoder_by_name` needs this name.
- */
-inline constexpr const char* kFfmpegVp9EncoderName = "libvpx-vp9";
+/** Software VP9 encoder registered in the linked FFmpeg, or nullptr when it
+ *  was built without libvpx. Looked up by codec id (`AV_CODEC_ID_VP9`), never
+ *  by name: FFmpeg registers it as `libvpx-vp9`, not the configure component
+ *  name `libvpx_vp9`. Hardware / hybrid VP9 encoders are skipped. */
+const AVCodec* FindSoftwareVp9Encoder();
 
-/** Bundled VP9 encoder via FFmpeg libvpx. Available when FFmpeg was built
- *  with libvpx (runtime `avcodec_find_encoder_by_name`). */
+/** Bundled VP9 encoder via FFmpeg (libvpx). Available when FFmpeg was built
+ *  with libvpx; see `FindSoftwareVp9Encoder`. */
 class FfmpegVideoEncoder : public EncoderBackend {
  public:
   FfmpegVideoEncoder();

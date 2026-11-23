@@ -78,6 +78,24 @@ TEST(FfmpegVideoDecode, HevcSkippedUnlessFixturePresent) {
     GTEST_SKIP() << "host libav has no HEVC decoder";
   }
   ASSERT_TRUE(st.ok) << st.errorMessage;
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  int frames = 0;
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    ASSERT_TRUE(dec.Submit(pkt.value).ok) << pkt.status.errorMessage;
+    DecodedRawFrame fr;
+    while (dec.Receive(&fr)) {
+      EXPECT_EQ(fr.view.width, 64);
+      EXPECT_EQ(fr.view.height, 48);
+      ++frames;
+    }
+  }
+  (void)dec.SignalEnd();
+  DecodedRawFrame fr;
+  while (dec.Receive(&fr)) ++frames;
+  EXPECT_EQ(frames, 15);
 }
 
 TEST(FfmpegVideoDecode, Vp9DecodesAtLeastOneFrame) {

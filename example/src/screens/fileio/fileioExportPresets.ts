@@ -1,0 +1,174 @@
+import { Platform } from 'react-native';
+import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import {
+  createOfflineAudioBufferFromFile,
+  releasePipelineAudioBuffer,
+} from 'react-native-sherpa-onnx/audiobuffer';
+import type {
+  ExportVideoOptions,
+  VideoExportContainer,
+} from 'react-native-sherpa-onnx/videobuffer';
+
+/**
+ * Fixed exportVideo compositions for the File I/O Encode step. Each preset
+ * exercises one export option on the selected clip; `all` combines them.
+ */
+export type FileioExportPresetId =
+  | 'plain'
+  | 'segments'
+  | 'overlay'
+  | 'text'
+  | 'bufferAudio'
+  | 'all';
+
+export const FILEIO_EXPORT_PRESETS: {
+  id: FileioExportPresetId;
+  label: string;
+  hint: string;
+}[] = [
+  { id: 'plain', label: 'Plain', hint: 'The whole clip, its own sound.' },
+  {
+    id: 'segments',
+    label: 'Segments + blank',
+    hint: 'Reordered ranges with seams inside frames, a 0.26 s blank, a range shorter than a frame.',
+  },
+  {
+    id: 'overlay',
+    label: 'Overlay PNG',
+    hint: 'test_images/overlay_badge.png (alpha) top right, output 0–1.5 s.',
+  },
+  {
+    id: 'text',
+    label: 'Text tracks',
+    hint: 'eng (default) and deu, two cues each; codec by container.',
+  },
+  {
+    id: 'bufferAudio',
+    label: 'Buffer audio',
+    hint: 'Sound from an AudioBuffer of test_wavs/0-en.wav instead of the clip.',
+  },
+  {
+    id: 'all',
+    label: 'All',
+    hint: 'Segments + blank, overlay, text tracks and buffer audio together.',
+  },
+];
+
+export type FileioExportPreset = {
+  options: Pick<
+    ExportVideoOptions,
+    'segments' | 'overlays' | 'textTracks' | 'audio'
+  >;
+  /** Readout lines describing what the preset asked for. */
+  summary: string[];
+  /** Frees what the preset created (the audio buffer). */
+  release: () => Promise<void>;
+};
+
+function bundled(path: string): FileSource {
+  return Platform.OS === 'android'
+    ? { kind: 'app', base: 'apkAsset', path }
+    : { kind: 'app', base: 'appBundle', path };
+}
+
+const TEXT_CODEC_BY_CONTAINER: Record<VideoExportContainer, string> = {
+  mp4: 'mov_text',
+  mov: 'mov_text',
+  mkv: 'subrip',
+  webm: 'webvtt',
+};
+
+/** `clipStartUs` / `clipEndUs`: the clip's seekable range. */
+export async function buildFileioExportPreset(
+  id: FileioExportPresetId,
+  clipStartUs: number,
+  clipEndUs: number,
+  container: VideoExportContainer
+): Promise<FileioExportPreset> {
+  const options: FileioExportPreset['options'] = {};
+  const summary: string[] = [
+    `preset: ${FILEIO_EXPORT_PRESETS.find((p) => p.id === id)?.label ?? id}`,
+  ];
+  let audioBuffer: Awaited<
+    ReturnType<typeof createOfflineAudioBufferFromFile>
+  > | null = null;
+  const all = id === 'all';
+
+  if (id === 'segments' || all) {
+    const d = clipEndUs - clipStartUs;
+    const at = (fraction: number, extraUs: number) =>
+      clipStartUs + Math.round(fraction * d) + extraUs;
+    options.segments = [
+      { fromUs: at(0.55, 10_000), toUs: at(0.75, 10_000) },
+      { blankUs: 260_000 },
+      { fromUs: at(0.1, 10_000), toUs: at(0.3, 25_000) },
+      { fromUs: at(0.4, 5_000), toUs: at(0.4, 9_000) },
+      { fromUs: at(0.85, 0), toUs: clipEndUs },
+    ];
+    summary.push(
+      `segments: ${options.segments
+        .map((s) =>
+          s.blankUs !== undefined
+            ? `blank ${s.blankUs}`
+            : `[${s.fromUs}, ${s.toUs})`
+        )
+        .join(' · ')} µs`
+    );
+  }
+  if (id === 'overlay' || all) {
+    options.overlays = [
+      {
+        image: bundled('test_images/overlay_badge.png'),
+        fromUs: 0,
+        toUs: 1_500_000,
+        x: 0.6,
+        y: 0.05,
+        w: 0.35,
+        h: 0.2,
+      },
+    ];
+    summary.push('overlay: overlay_badge.png, output [0, 1500000) µs');
+  }
+  if (id === 'text' || all) {
+    options.textTracks = [
+      {
+        language: 'eng',
+        title: 'English',
+        default: true,
+        cues: [
+          { fromUs: 0, toUs: 1_000_000, text: 'One' },
+          { fromUs: 1_000_000, toUs: 2_000_000, text: 'Two' },
+        ],
+      },
+      {
+        language: 'deu',
+        title: 'Deutsch',
+        cues: [
+          { fromUs: 0, toUs: 1_000_000, text: 'Eins' },
+          { fromUs: 1_000_000, toUs: 2_000_000, text: 'Zwei' },
+        ],
+      },
+    ];
+    summary.push(
+      `text tracks: eng (default), deu as ${TEXT_CODEC_BY_CONTAINER[container]}`
+    );
+  }
+  if (id === 'bufferAudio' || all) {
+    audioBuffer = await createOfflineAudioBufferFromFile(
+      bundled('test_wavs/0-en.wav'),
+      { forceMono: true }
+    );
+    options.audio = { source: 'buffer', buffer: audioBuffer };
+    summary.push('audio: buffer from test_wavs/0-en.wav (mono)');
+  }
+
+  return {
+    options,
+    summary,
+    release: async () => {
+      if (audioBuffer) {
+        await releasePipelineAudioBuffer(audioBuffer).catch(() => {});
+      }
+    },
+  };
+}

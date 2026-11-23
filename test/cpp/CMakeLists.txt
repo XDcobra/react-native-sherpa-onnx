@@ -1319,10 +1319,13 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PlaybackClock.cpp"
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
+  "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
 )
 
 add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/aligned_buffer_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/eos_slot_wait_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/fileio_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/colorconvert_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"
@@ -1346,6 +1349,9 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_sync_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_fallback_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_surface_handover_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_reorder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
@@ -1416,6 +1422,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_text_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
@@ -1491,11 +1498,29 @@ if(APPLE)
 
   add_executable(videobuffer_sb_host_test
     "${VIDEOBUFFER_TEST_DIR}/sb_host_test.mm"
+    "${VIDEOBUFFER_TEST_DIR}/sb_silent_clock_test.mm"
+    "${VIDEOBUFFER_TEST_DIR}/sb_layer_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  )
+  set_source_files_properties(
+    "${VIDEOBUFFER_TEST_DIR}/sb_layer_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+  )
+  target_include_directories(videobuffer_sb_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   )
   target_link_libraries(videobuffer_sb_host_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS}
     "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
-    "-framework QuartzCore"
+    "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
 endif()

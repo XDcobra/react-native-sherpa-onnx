@@ -91,6 +91,37 @@ class SystemTtsLocaleMappingTest {
   }
 
   @Test
+  fun requestMatchesHint_rejectsUnresolvableCountry() {
+    val iso3CountryToIso2 = SystemTtsLocaleMapping.buildIso3CountryToIso2(localeTagByHint)
+    // ISO-3 country that no supported locale uses.
+    assertFalse(
+      SystemTtsLocaleMapping.requestMatchesHint("deu", "AUT", "de", localeTagByHint, iso3CountryToIso2),
+    )
+    // Malformed country (neither 2 nor 3 letters).
+    assertFalse(
+      SystemTtsLocaleMapping.requestMatchesHint("deu", "A", "de", localeTagByHint, iso3CountryToIso2),
+    )
+    // Resolvable two-letter country of another region stays a mismatch.
+    assertFalse(
+      SystemTtsLocaleMapping.requestMatchesHint("de", "AT", "de", localeTagByHint, iso3CountryToIso2),
+    )
+  }
+
+  @Test
+  fun requestMatchesHint_keepsRequestsWithoutCountry() {
+    val iso3CountryToIso2 = SystemTtsLocaleMapping.buildIso3CountryToIso2(localeTagByHint)
+    assertTrue(
+      SystemTtsLocaleMapping.requestMatchesHint("deu", "", "de", localeTagByHint, iso3CountryToIso2),
+    )
+    assertTrue(
+      SystemTtsLocaleMapping.requestMatchesHint("de", null, "de", localeTagByHint, iso3CountryToIso2),
+    )
+    assertTrue(
+      SystemTtsLocaleMapping.requestMatchesHint("de", "  ", "de", localeTagByHint, iso3CountryToIso2),
+    )
+  }
+
+  @Test
   fun ttsLanguageTripleForHint_usesIso3Codes() {
     val triple = SystemTtsLocaleMapping.ttsLanguageTripleForHint("de", localeTagByHint)
     assertEquals("deu", triple[0])

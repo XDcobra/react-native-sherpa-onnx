@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Image, Platform } from 'react-native';
 import {
   pick,
   pickDirectory,
@@ -49,11 +49,17 @@ import {
   releaseVideoBuffer,
   type VideoExportContainer,
   type VideoExportCodec,
+  type ExportVideoProgress,
 } from 'react-native-sherpa-onnx/videobuffer';
 
 import { formatResolvedLocation } from '../../components/audioSaveUtils';
 import { describeFileSource } from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
+import {
+  buildFileioExportPreset,
+  type FileioExportPreset,
+  type FileioExportPresetId,
+} from './fileioExportPresets';
 
 export type { FileioInputSource } from './fileioInputChannels';
 export {
@@ -154,6 +160,7 @@ export type FileioDecodeResult =
       decodeElapsedMs: number;
       detail: string;
       summary: string;
+      still?: FileioDecodedStill;
     }
   | { status: 'error'; message: string };
 
@@ -163,8 +170,12 @@ export type FileioVideoEncodeInput = {
   inputLabel: string;
   outputFormat: VideoExportContainer;
   codec?: VideoExportCodec;
+  /** Longest output side in pixels; 0 or undefined keeps the source size. */
+  maxSide?: number;
   decodePolicy?: CodecPolicy;
   encodePolicy?: CodecPolicy;
+  /** exportVideo composition (segments, overlay, text, buffer audio). */
+  preset?: FileioExportPresetId;
 };
 
 export type FileioImageEncodeInput = {
@@ -179,6 +190,19 @@ export type FileioImageEncodeInput = {
 export type FileioDecodeOptions = {
   decodePolicy?: CodecPolicy;
   encodePolicy?: CodecPolicy;
+  /** Longest side of the decoded video still; 0 or undefined keeps the source size. */
+  maxSide?: number;
+  /** Keep the video still on disk and return it. The caller must unlink it. */
+  keepStill?: boolean;
+};
+
+/** Video still kept after a decode when `keepStill` is set. */
+export type FileioDecodedStill = {
+  path: string;
+  width: number;
+  height: number;
+  format: string;
+  ptsUs: number;
 };
 
 export type FileioMedia = 'audio' | 'video' | 'image';
@@ -707,6 +731,26 @@ async function runAudioDecode(
   };
 }
 
+function imageSize(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    Image.getSize(
+      uri,
+      (width, height) => resolve({ width, height }),
+      (err) => reject(err instanceof Error ? err : new Error(String(err)))
+    );
+  });
+}
+
+function localFileUri(path: string): string {
+  return path.startsWith('file://') ? path : `file://${path}`;
+}
+
+function resolvedToFileSource(ref: ResolvedFileRef): FileSource {
+  return ref.kind === 'fs'
+    ? { kind: 'fs', path: ref.path }
+    : { kind: 'contentUri', uri: ref.uri };
+}
+
 async function runVideoDecode(
   input: FileioInputSource,
   options?: FileioDecodeOptions
@@ -716,6 +760,10 @@ async function runVideoDecode(
     decodePolicy: options?.decodePolicy,
   });
   const frameRel = `SherpaOnnxFileIO/decode-frame-${Date.now()}.jpg`;
+  // Batch runs only need a thumbnail; the screen asks for the full size.
+  const maxSide = options?.maxSide ?? (options?.keepStill ? 0 : 256);
+  let stillPath: string | undefined;
+  let keep = false;
   try {
     const ptsUs = video.info.seekableStartUs ?? 0;
     const still = await exportVideoFrame(
@@ -724,13 +772,27 @@ async function runVideoDecode(
       { kind: 'app', base: 'cache', path: frameRel },
       {
         format: 'jpeg',
-        maxSide: 256,
+        maxSide: maxSide > 0 ? maxSide : undefined,
         encodePolicy: options?.encodePolicy,
       }
     );
     const decodeElapsedMs = performance.now() - startedAt;
     if (still.kind === 'fs') {
-      await unlink(still.path).catch(() => {});
+      stillPath = still.path;
+    }
+    let decodedStill: FileioDecodedStill | undefined;
+    let stillLine = `decoded frame at ${ptsUs} µs (jpeg, discarded)`;
+    if (stillPath && options?.keepStill) {
+      const size = await imageSize(localFileUri(stillPath));
+      decodedStill = {
+        path: stillPath,
+        width: size.width,
+        height: size.height,
+        format: 'jpeg',
+        ptsUs,
+      };
+      keep = true;
+      stillLine = `still at ${ptsUs} µs: ${size.width}×${size.height} jpeg (kept)`;
     }
     const durationUs =
       (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0);
@@ -744,7 +806,8 @@ async function runVideoDecode(
         video.info.seekableEndUs ?? 0
       } µs`,
       `audio: ${video.info.audio?.codec ?? 'none'}`,
-      `decoded frame at ${ptsUs} µs (jpeg, discarded)`,
+      stillLine,
+      `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
       `decodePolicy: ${options?.decodePolicy ?? 'preferHardware'}`,
       `encodePolicy: ${options?.encodePolicy ?? 'preferHardware'}`,
       `Input: ${input.label}`,
@@ -761,8 +824,12 @@ async function runVideoDecode(
       summary: `decode ${formatElapsedMs(decodeElapsedMs)}, ${
         video.info.frameCount
       } frames`,
+      still: decodedStill,
     };
   } finally {
+    if (stillPath && !keep) {
+      await unlink(stillPath).catch(() => {});
+    }
     await releaseVideoBuffer(video).catch(() => {});
   }
 }
@@ -944,6 +1011,104 @@ export async function runFileioCopy(
   }
 }
 
+type VideoProgressLog = {
+  events: number;
+  firstPercent?: number;
+  lastPercent?: number;
+  lastEncodedUs?: number;
+  /** Phases in the order they were reported. */
+  phases: string[];
+};
+
+function describeProgress(log: VideoProgressLog): string {
+  if (log.events === 0) {
+    return 'progress events: none';
+  }
+  return `progress events: ${log.events} (first ${log.firstPercent}%, last ${
+    log.lastPercent
+  }%, encoded ${log.lastEncodedUs ?? 0} µs)\nprogress phases: ${
+    log.phases.join(' → ') || 'none'
+  }`;
+}
+
+/** Re-open an exported clip and report what the SDK reads back from it. */
+async function describeVideoOutput(
+  ref: ResolvedFileRef,
+  decodePolicy?: CodecPolicy
+): Promise<string[]> {
+  const source = resolvedToFileSource(ref);
+  const lines: string[] = [];
+  const step = async (label: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (e) {
+      lines.push(`${label}: failed (${e instanceof Error ? e.message : e})`);
+    }
+  };
+  await step('out container', async () => {
+    const container = await probeVideoFileContainer(source);
+    lines.push(
+      container
+        ? `out codec: ${container.codecName} (${container.inputFormatName})`
+        : 'out codec: unknown',
+      container
+        ? `out coded size: ${container.codedWidth}×${container.codedHeight}`
+        : 'out coded size: unknown'
+    );
+  });
+  await step('out duration', async () => {
+    const duration = await probeVideoFileDuration(source);
+    lines.push(
+      duration
+        ? `out duration: ${(duration.durationUs / 1000).toFixed(1)} ms${
+            duration.isExact ? '' : ' (estimated)'
+          }`
+        : 'out duration: unknown'
+    );
+  });
+  let video: Awaited<
+    ReturnType<typeof createOfflineVideoBufferFromFile>
+  > | null = null;
+  await step('out open', async () => {
+    video = await createOfflineVideoBufferFromFile(source, { decodePolicy });
+    lines.push(`out frames: ${video.info.frameCount}`);
+  });
+  if (video) {
+    const opened = video as Awaited<
+      ReturnType<typeof createOfflineVideoBufferFromFile>
+    >;
+    const probeRel = `SherpaOnnxFileIO/out-probe-${Date.now()}.png`;
+    let probePath: string | undefined;
+    await step('out upright size', async () => {
+      const still = await exportVideoFrame(
+        opened,
+        opened.info.seekableStartUs ?? 0,
+        { kind: 'app', base: 'cache', path: probeRel },
+        { format: 'png' }
+      );
+      if (still.kind === 'fs') {
+        probePath = still.path;
+        const size = await imageSize(localFileUri(still.path));
+        lines.push(`out upright size: ${size.width}×${size.height}`);
+      }
+    });
+    if (probePath) {
+      await unlink(probePath).catch(() => {});
+    }
+    await releaseVideoBuffer(opened).catch(() => {});
+  }
+  return lines;
+}
+
+async function readoutLines(
+  ref: ResolvedFileRef,
+  progress: VideoProgressLog,
+  decodePolicy?: CodecPolicy
+): Promise<string[]> {
+  const out = await describeVideoOutput(ref, decodePolicy);
+  return [...out, describeProgress(progress)];
+}
+
 export async function runFileioVideoEncode(
   input: FileioVideoEncodeInput
 ): Promise<FileioCopyResult> {
@@ -952,10 +1117,37 @@ export async function runFileioVideoEncode(
   > | null = null;
   const filename = exportFilename(input.outputFormat, 'fileio-video');
   const mime = mimeTypeForVideoFormat(input.outputFormat);
+  const maxSide = input.maxSide ?? 0;
+  const progress: VideoProgressLog = { events: 0, phases: [] };
+  let preset: FileioExportPreset | null = null;
   try {
     video = await createOfflineVideoBufferFromFile(input.inputSource, {
       decodePolicy: input.decodePolicy,
     });
+    const clipStartUs = video.info.seekableStartUs ?? 0;
+    preset = await buildFileioExportPreset(
+      input.preset ?? 'plain',
+      clipStartUs,
+      video.info.seekableEndUs ?? clipStartUs,
+      input.outputFormat
+    );
+    const presetLines = preset.summary;
+    const exportOptions = {
+      ...preset.options,
+      codec: input.codec ?? 'h264',
+      maxSide: maxSide > 0 ? maxSide : undefined,
+      decodePolicy: input.decodePolicy,
+      encodePolicy: input.encodePolicy,
+      onProgress: (e: ExportVideoProgress) => {
+        progress.events += 1;
+        progress.firstPercent ??= e.percent;
+        progress.lastPercent = e.percent;
+        progress.lastEncodedUs = e.encodedUs;
+        if (progress.phases[progress.phases.length - 1] !== e.phase) {
+          progress.phases.push(e.phase);
+        }
+      },
+    };
 
     let dest: FileDestination;
     switch (input.destinationKind) {
@@ -977,11 +1169,12 @@ export async function runFileioVideoEncode(
           path: `SherpaOnnxFileIO/staging/${filename}`,
         };
         const encodeStartedAt = performance.now();
-        const staged = await exportVideo(video, dest, input.outputFormat, {
-          codec: input.codec ?? 'h264',
-          decodePolicy: input.decodePolicy,
-          encodePolicy: input.encodePolicy,
-        });
+        const staged = await exportVideo(
+          video,
+          dest,
+          input.outputFormat,
+          exportOptions
+        );
         const encodeElapsedMs = performance.now() - encodeStartedAt;
         if (staged.kind !== 'fs') {
           throw new Error(
@@ -1019,6 +1212,9 @@ export async function runFileioVideoEncode(
               `Output: ${formatResolvedLocation(resolved)}`,
               `Format: ${input.outputFormat}`,
               `Video encode: exportVideo (${input.codec ?? 'h264'})`,
+              ...presetLines,
+              `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
+              ...(await readoutLines(staged, progress, input.decodePolicy)),
               `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
               `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,
               `File input: ${input.inputLabel}`,
@@ -1035,11 +1231,12 @@ export async function runFileioVideoEncode(
     }
 
     const encodeStartedAt = performance.now();
-    const resolved = await exportVideo(video, dest, input.outputFormat, {
-      codec: input.codec ?? 'h264',
-      decodePolicy: input.decodePolicy,
-      encodePolicy: input.encodePolicy,
-    });
+    const resolved = await exportVideo(
+      video,
+      dest,
+      input.outputFormat,
+      exportOptions
+    );
     const encodeElapsedMs = performance.now() - encodeStartedAt;
     return {
       status: 'success',
@@ -1050,6 +1247,9 @@ export async function runFileioVideoEncode(
         `Output: ${formatResolvedLocation(resolved)}`,
         `Format: ${input.outputFormat}`,
         `Video encode: exportVideo (${input.codec ?? 'h264'})`,
+        ...presetLines,
+        `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
+        ...(await readoutLines(resolved, progress, input.decodePolicy)),
         `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
         `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,
         `File input: ${input.inputLabel}`,
@@ -1072,6 +1272,7 @@ export async function runFileioVideoEncode(
     if (video) {
       await releaseVideoBuffer(video).catch(() => {});
     }
+    await preset?.release();
   }
 }
 

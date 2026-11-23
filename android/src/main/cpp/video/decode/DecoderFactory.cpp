@@ -14,7 +14,9 @@ extern "C" {
 #include "platform/android/AMediaCodecDecoder.h"
 #endif
 
+#include <cctype>
 #include <mutex>
+#include <string>
 
 namespace sherpa_onnx {
 namespace video {
@@ -43,6 +45,25 @@ void RegisterFakeDecoderProviders() {
     p.caps.maxH = 4320;
     CodecCatalog::Instance().Register(p);
   }
+}
+
+/** The AOSP software MediaCodec decoders (`c2.android.*`, `OMX.google.*`). */
+bool IsGoogleSoftwareCodec(const char* name) {
+  std::string n(name);
+  for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return n.rfind("c2.android.", 0) == 0 || n.rfind("omx.google.", 0) == 0;
+}
+
+/** `*.secure` codecs decode / encode protected content on protected surfaces only. */
+bool IsSecureCodecName(const char* name) {
+  std::string n(name);
+  static const std::string kSuffix = ".secure";
+  if (n.size() < kSuffix.size()) return false;
+  for (size_t i = 0; i < kSuffix.size(); ++i) {
+    const char c = n[n.size() - kSuffix.size() + i];
+    if (std::tolower(static_cast<unsigned char>(c)) != kSuffix[i]) return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -81,6 +102,10 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   using sherpa_onnx::codec::Provider;
   using sherpa_onnx::codec::Tier;
   if (name == nullptr || codec == nullptr || name[0] == '\0') return;
+  // Secure codecs need protected surfaces and DRM: never a candidate for
+  // ordinary decode or encode (Kotlin filters them too; this keeps any other
+  // registrant out).
+  if (IsSecureCodecName(name)) return;
   Provider p;
   p.media = Media::Video;
   p.dir = encoder ? Direction::Encode : Direction::Decode;
@@ -98,6 +123,9 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   p.caps.blockW = blockW > 0 ? blockW : 16;
   p.caps.blockH = blockH > 0 ? blockH : 16;
   p.caps.maxInstancesHint = maxInstances;
+  if (!encoder && !hardware && IsGoogleSoftwareCodec(name)) {
+    p.rank = sherpa_onnx::codec::kRankLastResort;
+  }
   p.caps.measuredFps1080Low =
       fps1080Low > 0 ? fps1080Low
                      : (hardware ? 0.0 : sherpa_onnx::codec::kDefaultMeasuredFps1080Low);
@@ -156,6 +184,8 @@ void RegisterBundledVideoSwDecoders() {
     p.name = name;
     p.caps.maxW = 7680;
     p.caps.maxH = 4320;
+    // Decodes 10-bit 4:2:0 (HEVC Main10, ...) and narrows it to 8-bit NV12.
+    p.caps.maxBitDepth = 10;
     p.available = found != nullptr;
     p.unavailableReason = found ? Reason::None : Reason::Disabled;
     VIDEO_LOGI("video.decode ffmpeg register %s found=%d", name,

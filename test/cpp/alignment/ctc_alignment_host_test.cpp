@@ -4,8 +4,10 @@
  *
  * - OrtSmoke / WavFixture / CtcAlignmentCore (tiny stub) / VocabProfile: no real pack.
  * - CtcAlignmentGolden: real wav2vec2-base-960h-int8 E2E on 0-en.wav (ALIGNMENT_MODEL_DIR).
- *   Missing pack → hard FAIL with unpack hint. Audio-host CI filters this suite out;
- *   test-alignment-host.yml downloads the pack and runs the full binary.
+ *   No ALIGNMENT_MODEL_DIR and no unpacked pack under build/ or dist/ → SKIPPED with an
+ *   unpack hint. An ALIGNMENT_MODEL_DIR that is set but has no model.onnx → hard FAIL, so
+ *   a CI job that provides the pack cannot silently skip. Audio-host CI filters this suite
+ *   out; test-alignment-host.yml downloads the pack and runs the full binary.
  */
 
 #include <gtest/gtest.h>
@@ -401,11 +403,16 @@ TEST(VocabProfile, DefaultBakedEnglishUppercase) {
 // Real EN golden (wav2vec2-base-960h-int8)
 // ---------------------------------------------------------------------------
 
+/** ALIGNMENT_MODEL_DIR as given (set but possibly unusable), or "" when unset. */
+std::string ExplicitAlignmentModelDir() {
+  const char* env = std::getenv("ALIGNMENT_MODEL_DIR");
+  return (env != nullptr && env[0] != '\0') ? std::string(env) : std::string();
+}
+
 std::string ResolveAlignmentModelDir() {
-  if (const char* env = std::getenv("ALIGNMENT_MODEL_DIR")) {
-    if (env[0] != '\0' && fs::is_directory(env)) {
-      return env;
-    }
+  const std::string explicit_dir = ExplicitAlignmentModelDir();
+  if (!explicit_dir.empty()) {
+    return explicit_dir;
   }
   const char* candidates[] = {
       "build/alignment-models/wav2vec2-base-960h-int8",
@@ -504,8 +511,12 @@ TEST(CtcAlignmentGolden, ZeroEnMatchesExpectedWords) {
   using namespace sherpa_onnx::ctc_alignment;
 
   const std::string model_dir = ResolveAlignmentModelDir();
+  if (!ExplicitAlignmentModelDir().empty() && !AlignmentPackLooksValid(model_dir)) {
+    FAIL() << "ALIGNMENT_MODEL_DIR is set to '" << model_dir
+           << "' but it has no model.onnx.";
+  }
   if (model_dir.empty() || !AlignmentPackLooksValid(model_dir)) {
-    FAIL() << "wav2vec2-base-960h-int8 pack not found. Set ALIGNMENT_MODEL_DIR or unpack:\n"
+    GTEST_SKIP() << "wav2vec2-base-960h-int8 pack not found. Set ALIGNMENT_MODEL_DIR or unpack:\n"
               "  tar xjf dist/alignment-models/wav2vec2-base-960h-int8.tar.bz2 "
               "-C build/alignment-models\n"
               "  # or download:\n"

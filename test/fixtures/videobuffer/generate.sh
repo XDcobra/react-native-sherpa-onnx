@@ -33,10 +33,30 @@ FFMPEG=(ffmpeg -y -hide_banner -loglevel error)
   -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p -movflags +faststart \
   "$OUT/h264_gop15_b.mp4"
 
-# Same with display rotation 90
-"${FFMPEG[@]}" -display_rotation 90 -f yuv4mpegpipe -i "$OUT/identity.y4m" \
-  -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p \
+# Same with display rotation 90. The display matrix is written by a stream
+# copy remux: encoding with -display_rotation makes ffmpeg auto-rotate the
+# pixels and leaves no matrix in the file.
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
+  -c:v libx264 -g 15 -bf 2 -pix_fmt yuv420p "$OUT/rot90_plain.mp4"
+"${FFMPEG[@]}" -display_rotation 90 -i "$OUT/rot90_plain.mp4" -c copy \
   "$OUT/h264_rot90.mp4"
+
+# Non-square (32x16 coded) with display rotation 90: upright size is 16x32
+ffmpeg -y -hide_banner -loglevel error -f lavfi \
+  -i "testsrc=size=32x16:rate=30:duration=0.5" -pix_fmt yuv420p "$OUT/wide.y4m"
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/wide.y4m" \
+  -c:v libx264 -g 15 -pix_fmt yuv420p "$OUT/wide_plain.mp4"
+"${FFMPEG[@]}" -display_rotation 90 -i "$OUT/wide_plain.mp4" -c copy \
+  "$OUT/h264_rot90_wide.mp4"
+rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
+
+# 1280x720, 5 s, GOP 30 with 3 B-frames (pyramid): long enough that an
+# export has to evict decoded frames. Frame N has flat luma 16 + (N*7)%220,
+# so every exported frame can be checked for identity and order.
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=1280x720:r=30:d=5,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -c:v libx264 -g 30 -bf 3 -x264-params b-adapt=0:scenecut=0 -crf 30 \
+  -pix_fmt yuv420p -movflags +faststart "$OUT/h264_720p_5s_b.mp4"
 
 # VFR (variable fps via vsync)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
@@ -57,6 +77,51 @@ FFMPEG=(ffmpeg -y -hide_banner -loglevel error)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p -x265-params log-level=error \
   "$OUT/hevc_hvc1.mov"
+
+# HEVC MP4 hvc1, 64x48, 15 frames, no B-frames, low bitrate. Decode-order
+# packets equal presentation order, so tests can replay them through an encoder.
+"${FFMPEG[@]}" -f lavfi -i "testsrc=size=64x48:rate=30:duration=0.5" \
+  -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p -b:v 40k \
+  -x265-params log-level=error:bframes=0:keyint=15:min-keyint=15 \
+  "$OUT/hevc_basic.mp4"
+
+# HEVC Main10 (10-bit 4:2:0), 64x48, 15 frames, no B-frames. Frame N has flat
+# luma 16 + (N*7)%220 (8-bit scale; the encoder carries it as 10-bit), the
+# same ramp as identity.y4m, so a decode to 8-bit can be checked per frame.
+python3 - "$OUT/identity64.y4m" <<'PY'
+import sys
+w, h, n = 64, 48, 15
+with open(sys.argv[1], "wb") as f:
+    f.write(f"YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C420jpeg\n".encode())
+    for i in range(n):
+        y = 16 + (i * 7) % 220
+        f.write(b"FRAME\n")
+        f.write(bytes([y]) * (w * h))
+        f.write(bytes([128]) * (w * h // 2))
+PY
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity64.y4m" \
+  -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p10le \
+  -x265-params log-level=error:bframes=0:keyint=15:min-keyint=15:crf=12 \
+  "$OUT/hevc_main10.mp4"
+rm -f "$OUT/identity64.y4m"
+
+# Tiny H.264 (16x32): below the minimum size of most hardware decoders.
+# Same identity luma ramp as identity.y4m, 15 frames.
+python3 - "$OUT/identity16x32.y4m" <<'PY'
+import sys
+w, h, n = 16, 32, 15
+with open(sys.argv[1], "wb") as f:
+    f.write(f"YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C420jpeg\n".encode())
+    for i in range(n):
+        y = 16 + (i * 7) % 220
+        f.write(b"FRAME\n")
+        f.write(bytes([y]) * (w * h))
+        f.write(bytes([128]) * (w * h // 2))
+PY
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity16x32.y4m" \
+  -c:v libx264 -g 15 -bf 0 -pix_fmt yuv420p -movflags +faststart \
+  "$OUT/h264_16x32.mp4"
+rm -f "$OUT/identity16x32.y4m"
 
 # H.264 MKV
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
@@ -96,6 +161,14 @@ FFMPEG=(ffmpeg -y -hide_banner -loglevel error)
   -c:v libx264 -g 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 \
   -shortest "$OUT/av_ramp_aac.mp4" || true
 
+# Clicks for A/V seam tests: 3 s, 30 fps, frame luma 16 + (N*7)%220, a 2 ms
+# 4 kHz click at every multiple of 100 ms of source time (48 kHz mono AAC)
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=160x120:r=30:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=3" \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -movflags +faststart "$OUT/av_clicks_aac.mp4"
+
 # AC-3 audio (unsupported in shipped FFmpeg) — skip if encoder missing
 "${FFMPEG[@]}" -f lavfi -i "color=c=black:s=160x120:r=30:d=1" \
   -f lavfi -i "sine=frequency=440:duration=1" \
@@ -128,6 +201,8 @@ probe() {
 
 probe "$OUT/h264_gop15_b.mp4" h264_gop15_b
 probe "$OUT/h264_rot90.mp4" h264_rot90
+probe "$OUT/h264_rot90_wide.mp4" h264_rot90_wide
+probe "$OUT/h264_720p_5s_b.mp4" h264_720p_5s_b
 probe "$OUT/hevc_hvc1.mov" hevc_hvc1
 probe "$OUT/h264.mkv" h264_mkv
 probe "$OUT/vp9.webm" vp9

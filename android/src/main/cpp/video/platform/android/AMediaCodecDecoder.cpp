@@ -3,6 +3,7 @@
 #include "platform/android/AMediaCodecDecoder.h"
 
 #include "VideoLog.h"
+#include "decode/EosSlotWait.h"
 #include "demux/BitstreamUtil.h"
 
 #include "libyuv/convert.h"
@@ -16,37 +17,11 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace sherpa_onnx {
 namespace video {
-
-namespace {
-std::string gHwH264;
-std::string gHwHevc;
-std::string gHwVp9;
-}  // namespace
-
-void AMediaCodecDecoder::SetGlobalHwDecoderName(VideoCodec codec,
-                                                std::string name) {
-  if (codec == VideoCodec::Hevc) {
-    gHwHevc = std::move(name);
-  } else if (codec == VideoCodec::Vp9) {
-    gHwVp9 = std::move(name);
-  } else {
-    gHwH264 = std::move(name);
-  }
-}
-
-std::string AMediaCodecDecoder::GlobalHwDecoderName(VideoCodec codec) {
-  if (codec == VideoCodec::Hevc) {
-    return gHwHevc;
-  }
-  if (codec == VideoCodec::Vp9) {
-    return gHwVp9;
-  }
-  return gHwH264;
-}
 
 void AMediaCodecDecoder::ApplyCsd(AMediaFormat* fmt, VideoCodec codec,
                                   const std::vector<uint8_t>& config) {
@@ -79,10 +54,7 @@ AMediaCodecDecoder::~AMediaCodecDecoder() { Close(); }
 Status AMediaCodecDecoder::Configure(const VideoTrackInfo& track) {
   Close();
   if (allowedName_.empty()) {
-    allowedName_ = GlobalHwDecoderName(track.codec);
-  }
-  if (allowedName_.empty()) {
-    return Status::Fail(kErrDecoderUnavailable, "no HW decoder name");
+    return Status::Fail(kErrDecoderUnavailable, "no decoder name");
   }
   track_ = track;
   const char* mime = VideoCodecMime(track.codec);
@@ -136,14 +108,16 @@ Status AMediaCodecDecoder::Submit(const EncodedPacket& packet) {
   std::vector<uint8_t> annexb;
   const uint8_t* data = packet.payload.data();
   size_t size = packet.payload.size();
-  // VP9 is raw (vpcC). LooksAvcc can false-positive on the first 4 bytes
-  // and rewrite the bitstream as Annex-B.
-  if (track_.codec != VideoCodec::Vp9 &&
-      BitstreamUtil::LooksAvcc(data, size)) {
-    auto st = BitstreamUtil::AvccToAnnexB(data, size, &annexb);
-    if (!st.ok) {
-      return st;
-    }
+  // MP4/MKV samples carry NAL units behind a length prefix whose width is in
+  // the avcC / hvcC record (usually 4, not always); MediaCodec wants Annex-B.
+  // VP9 is raw (vpcC) and is never rewritten.
+  bool converted = false;
+  auto conv = BitstreamUtil::SampleToAnnexB(track_.codec, track_.codecConfig,
+                                            data, size, &annexb, &converted);
+  if (!conv.ok) {
+    return conv;
+  }
+  if (converted) {
     data = annexb.data();
     size = annexb.size();
   }
@@ -151,7 +125,12 @@ Status AMediaCodecDecoder::Submit(const EncodedPacket& packet) {
   // input while its output port is full (see MediaCodec Executing/Running).
   PumpCodec(0);
   DrainImages();
-  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
+  // Never block here: a decoder that reorders emits only after more input, so
+  // the caller decides whether to feed more or to wait for output.
+  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 0);
+  if (ix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
+    return Status::Fail(kErrTryAgain, "input buffer");
+  }
   if (ix < 0) {
     VIDEO_LOGW("video.decode amc input-starved ix=%zd",
                static_cast<ssize_t>(ix));
@@ -179,9 +158,22 @@ Status AMediaCodecDecoder::SignalEnd() {
   if (!configured_ || codec_ == nullptr || sawEos_) {
     return Status::Ok();
   }
-  PumpCodec(0);
-  DrainImages();
-  const ssize_t ix = AMediaCodec_dequeueInputBuffer(codec_, 10000);
+  // The input queue can be full of the packets fed ahead: emptying it takes
+  // output to be collected. Keep collecting while the decoder makes progress;
+  // only a decoder that stops producing fails the end of the stream.
+  const ssize_t ix = WaitForEosSlot(
+      [this] {
+        PumpCodec(0);
+        DrainImages();
+      },
+      [this] { return AMediaCodec_dequeueInputBuffer(codec_, 10000); },
+      [this] { return outputsSeen_.load(); },
+      [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+      },
+      kEosSlotStallNs);
   if (ix < 0) {
     return Status::Fail(kErrDecodeFailed, "eos input");
   }
@@ -239,6 +231,7 @@ void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
     if (ix < 0) {
       return;
     }
+    outputsSeen_.fetch_add(1);
     {
       std::lock_guard<std::mutex> lock(outMu_);
       pendingPtsUs_.push_back(static_cast<int64_t>(info.presentationTimeUs));
@@ -246,13 +239,16 @@ void AMediaCodecDecoder::PumpCodec(int64_t timeoutUs) {
     // Surface/ImageReader mode: render=true delivers the buffer to AImageReader.
     AMediaCodec_releaseOutputBuffer(codec_, static_cast<size_t>(ix), true);
     DrainImages();
-    {
-      std::unique_lock<std::mutex> lock(outMu_);
-      if (pendingPtsUs_.size() > 2) {
-        outCv_.wait_for(lock, std::chrono::milliseconds(50), [this] {
-          return pendingPtsUs_.size() <= 2;
-        });
+    // Keep the ImageReader from filling up: wait for the rendered buffers to
+    // arrive as images. Only this thread acquires images, so poll instead of
+    // sleeping on a condition nobody else signals.
+    for (int i = 0; i < 50; ++i) {
+      {
+        std::lock_guard<std::mutex> lock(outMu_);
+        if (pendingPtsUs_.size() <= 2) break;
       }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      DrainImages();
     }
     return;
   }

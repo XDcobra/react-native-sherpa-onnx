@@ -13,6 +13,11 @@ Runtime access: `createOfflineVideoBufferFromFile({ kind: 'app', base: 'apkAsset
 | `sample.mkv` | H.264 Baseline + Opus | File I/O: 1 s, 256×144, 15 fps. |
 | `sample.webm` | H.264 Baseline + Opus | File I/O: 1 s, 256×144. H.264 in a WebM/Matroska shell (same as default `exportVideo(..., 'webm')`). |
 | `sample_vp9.webm` | VP9 + Opus | File I/O: 1 s, 256×144, 15 fps. Real VP9 WebM for probe / open / decode. |
+| `h264_rot90.mp4` | H.264, display rotation 90 | File I/O: 16x16, 0.5 s, 15 frames. Copy of `test/fixtures/videobuffer/h264_rot90.mp4`. |
+| `h264_rot90_wide.mp4` | H.264, display rotation 90 | File I/O: 32x16 coded, 16x32 upright. Copy of `test/fixtures/videobuffer/h264_rot90_wide.mp4`. |
+| `h264_720p_5s_b.mp4` | H.264 with B-frames | File I/O: 1280x720, 5 s, 30 fps, 150 frames, no audio. Copy of `test/fixtures/videobuffer/h264_720p_5s_b.mp4`. |
+| `h264_720p_5s_rot90.mp4` | H.264 with B-frames, display rotation 90 | File I/O: the 720p clip above remuxed with `ffmpeg -display_rotation 90 -i h264_720p_5s_b.mp4 -c copy`; 1280x720 coded, 720x1280 upright. |
+| `av_clicks_counter.mp4` | H.264 High (B-frames) + AAC | File I/O export checks: 320×240, 6 s, 30 fps, 180 frames, mono 48 kHz. Frame i has luma 16 + (i·7) % 220; white blocks count the elapsed seconds and the frame within the second. A 2 ms 4 kHz click every 100 ms of source time, a 10 ms one at every whole second, for A/V offsets at segment seams. |
 
 Regenerate the OCR clip (Homebrew `ffmpeg` without `drawtext`; stills via Pillow):
 
@@ -20,6 +25,22 @@ Regenerate the OCR clip (Homebrew `ffmpeg` without `drawtext`; stills via Pillow
 python3 -c 'from PIL import Image, ImageDraw, ImageFont; ...'  # 640×360 RGB stills
 ffmpeg -loop 1 -t 2 -i 01.png ... -filter_complex "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,fps=30,format=yuv420p[v]" \
   -c:v libx264 -profile:v baseline -pix_fmt yuv420p -c:a aac -ac 2 -ar 48000
+```
+
+Regenerate `av_clicks_counter.mp4` (Homebrew `ffmpeg`):
+
+```bash
+ffmpeg -f lavfi -i "color=c=black:s=320x240:r=30:d=6,format=yuv420p,geq=lum='if(between(Y\,196\,211)*between(X\,mod(N\,30)*10+6\,mod(N\,30)*10+13)\,235\,if(between(Y\,220\,231)*gte(X\,8)*lt(mod(X-8\,20)\,14)*lt(floor((X-8)/20)\,floor(N/30)+1)\,235\,16+mod(N*7\,220)))':cb=128:cr=128" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t\,0.1)\,0.002)+lt(mod(t\,1)\,0.01)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=6" \
+  -c:v libx264 -profile:v high -g 30 -bf 2 -crf 28 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -movflags +faststart av_clicks_counter.mp4
+```
+
+The File I/O overlay preset uses `test_images/overlay_badge.png` (128×64 RGBA, an orange box with alpha 200 and a transparent border):
+
+```bash
+ffmpeg -f lavfi -i "color=c=0xFF8000@0.6:s=128x64,format=rgba,geq=r='255':g='128':b='0':a='if(lt(abs(X-64)\,56)*lt(abs(Y-32)\,24)\,200\,0)'" \
+  -frames:v 1 overlay_badge.png
 ```
 
 Android: `assets/test_videos/`. iOS: `sherpa_models/test_videos/` (copied into the app bundle at build time).

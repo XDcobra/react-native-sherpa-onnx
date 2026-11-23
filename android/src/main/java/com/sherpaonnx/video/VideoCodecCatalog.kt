@@ -6,15 +6,15 @@ import android.os.Build
 import android.util.Log
 
 /**
- * Video codec listing for VideoBuffer.
+ * Video codec listing for VideoBuffer: [listVideoCodecs] feeds the shared codec
+ * catalog, [dumpAll] logs every AVC/HEVC/VP9 codec when debug is on.
  *
- * [find] stays HW-only (Phase 0 / current decode path). [dumpAll] logs every
- * AVC/HEVC/VP9 codec when debug is on — evidence for the shared codec layer.
+ * Secure codecs (`*.secure`, or ones that require the secure-playback feature)
+ * only work with protected surfaces and DRM. They are never listed, so no plan
+ * can pick them for ordinary decode or encode.
  */
 internal object VideoCodecCatalog {
   private const val TAG = "SherpaOnnxCodec"
-
-  data class Names(val decoder: String?, val encoder: String?)
 
   data class Entry(
     val name: String,
@@ -34,28 +34,13 @@ internal object VideoCodecCatalog {
     val fps1080: Double,
   )
 
-  fun find(mime: String): Names {
-    var decoder: String? = null
-    var encoder: String? = null
-    val list = MediaCodecList(MediaCodecList.ALL_CODECS)
-    for (info in list.codecInfos) {
-      if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
-      if (!isHardware(info)) continue
-      if (info.isEncoder) {
-        if (encoder == null) encoder = info.name
-      } else if (decoder == null) {
-        decoder = info.name
-      }
-    }
-    return Names(decoder, encoder)
-  }
-
   fun listVideoCodecs(): List<Entry> {
     val out = ArrayList<Entry>()
     val list = MediaCodecList(MediaCodecList.ALL_CODECS)
     for (mime in arrayOf("video/avc", "video/hevc", "video/x-vnd.on2.vp9")) {
       for (info in list.codecInfos) {
         if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
+        if (isSecure(info, mime)) continue
         out.add(toEntry(info, mime))
       }
     }
@@ -164,6 +149,16 @@ internal object VideoCodecCatalog {
     return nums.getOrNull(index) ?: 0
   }
 
+  private fun isSecure(info: MediaCodecInfo, mime: String): Boolean {
+    val required = try {
+      info.getCapabilitiesForType(mime)
+        .isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)
+    } catch (_: Exception) {
+      false
+    }
+    return isSecureCodec(info.name, required)
+  }
+
   private fun isHardware(info: MediaCodecInfo): Boolean {
     val name = info.name.lowercase()
     if (name.startsWith("c2.android.") || name.startsWith("omx.google.")) {
@@ -175,3 +170,11 @@ internal object VideoCodecCatalog {
     return !name.contains("sw") && !name.contains("software")
   }
 }
+
+/**
+ * A secure decoder/encoder: the platform marks it by requiring
+ * `FEATURE_SecurePlayback`; the `.secure` name suffix is the fallback for
+ * vendors that only use the name.
+ */
+internal fun isSecureCodec(name: String, secureFeatureRequired: Boolean): Boolean =
+  secureFeatureRequired || name.endsWith(".secure", ignoreCase = true)

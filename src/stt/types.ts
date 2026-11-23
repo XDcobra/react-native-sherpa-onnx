@@ -335,6 +335,12 @@ export interface SttSegmentResult {
   timestamps?: number[];
   /** Duration of each token in seconds (segmented runs; one per token). */
   durations?: number[];
+  /** Language of this part (segmented runs; omitted when the model gives none). */
+  lang?: string;
+  /** Emotion of this part (segmented runs; omitted when the model gives none). */
+  emotion?: string;
+  /** Audio event of this part (segmented runs; omitted when the model gives none). */
+  event?: string;
 }
 
 export interface SttTranscribeResult {

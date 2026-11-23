@@ -14,8 +14,38 @@ bool ReadU16(const uint8_t* p, size_t n, size_t off, uint16_t* out) {
   return true;
 }
 
-Status LengthPrefixedToAnnexB(const uint8_t* data, size_t size, int nalLenSize,
-                              std::vector<uint8_t>* out) {
+/**
+ * True when `data` is, end to end, a run of `nalLenSize`-byte length-prefixed
+ * NAL units: every length stays inside the buffer, no NAL is shorter than its
+ * two header bytes, and the last NAL ends on the last byte. A NAL of 256..511
+ * bytes has a prefix that reads `00 00 01 xx`, so the first bytes alone cannot
+ * tell this framing from Annex-B; the whole-buffer walk can.
+ */
+bool WalksAsLengthPrefixed(const uint8_t* data, size_t size, int nalLenSize) {
+  if (data == nullptr || nalLenSize < 1 || nalLenSize > 4 || size == 0) {
+    return false;
+  }
+  const size_t prefix = static_cast<size_t>(nalLenSize);
+  size_t i = 0;
+  while (i < size) {
+    if (i + prefix > size) {
+      return false;
+    }
+    size_t n = 0;
+    for (size_t b = 0; b < prefix; ++b) {
+      n = (n << 8) | data[i + b];
+    }
+    i += prefix;
+    if (n < 2 || n > size - i) {
+      return false;
+    }
+    i += n;
+  }
+  return true;
+}
+
+Status LengthPrefixedToAnnexBImpl(const uint8_t* data, size_t size,
+                                  int nalLenSize, std::vector<uint8_t>* out) {
   if (out == nullptr || nalLenSize < 1 || nalLenSize > 4) {
     return Status::Fail(kErrInvalidArgument, "nal length size");
   }
@@ -65,7 +95,13 @@ bool BitstreamUtil::LooksAnnexB(const uint8_t* data, size_t size) {
 }
 
 bool BitstreamUtil::LooksAvcc(const uint8_t* data, size_t size) {
-  if (size < 5 || LooksAnnexB(data, size)) {
+  if (size < 5) {
+    return false;
+  }
+  if (WalksAsLengthPrefixed(data, size, 4)) {
+    return true;
+  }
+  if (LooksAnnexB(data, size)) {
     return false;
   }
   uint32_t n = (static_cast<uint32_t>(data[0]) << 24) |
@@ -76,7 +112,130 @@ bool BitstreamUtil::LooksAvcc(const uint8_t* data, size_t size) {
 
 Status BitstreamUtil::AvccToAnnexB(const uint8_t* data, size_t size,
                                    std::vector<uint8_t>* out) {
-  return LengthPrefixedToAnnexB(data, size, 4, out);
+  return LengthPrefixedToAnnexBImpl(data, size, 4, out);
+}
+
+Status BitstreamUtil::LengthPrefixedToAnnexB(const uint8_t* data, size_t size,
+                                             int nalLenSize,
+                                             std::vector<uint8_t>* out) {
+  return LengthPrefixedToAnnexBImpl(data, size, nalLenSize, out);
+}
+
+int BitstreamUtil::NalLengthSize(VideoCodec codec,
+                                 const std::vector<uint8_t>& config) {
+  // avcC: [4] = 0b111111xx ; hvcC: [21] = ... 0b000000xx (lengthSizeMinusOne).
+  if (codec == VideoCodec::H264 && config.size() >= 7 && config[0] == 1) {
+    return (config[4] & 0x03) + 1;
+  }
+  if (codec == VideoCodec::Hevc && config.size() >= 23 && config[0] == 1) {
+    return (config[21] & 0x03) + 1;
+  }
+  return 4;
+}
+
+bool BitstreamUtil::LooksLengthPrefixed(const uint8_t* data, size_t size,
+                                        int nalLenSize) {
+  if (nalLenSize < 1 || nalLenSize > 4 ||
+      size <= static_cast<size_t>(nalLenSize)) {
+    return false;
+  }
+  if (WalksAsLengthPrefixed(data, size, nalLenSize)) {
+    return true;
+  }
+  if (LooksAnnexB(data, size)) {
+    return false;
+  }
+  uint32_t n = 0;
+  for (int b = 0; b < nalLenSize; ++b) {
+    n = (n << 8) | data[b];
+  }
+  return n > 0 && static_cast<size_t>(n) + static_cast<size_t>(nalLenSize) <= size;
+}
+
+Status BitstreamUtil::SampleToAnnexB(VideoCodec codec,
+                                     const std::vector<uint8_t>& config,
+                                     const uint8_t* data, size_t size,
+                                     std::vector<uint8_t>* out,
+                                     bool* converted) {
+  if (converted != nullptr) {
+    *converted = false;
+  }
+  if (out == nullptr || codec == VideoCodec::Vp9) {
+    return Status::Ok();
+  }
+  const int nalLen = NalLengthSize(codec, config);
+  if (!LooksLengthPrefixed(data, size, nalLen)) {
+    return Status::Ok();
+  }
+  auto st = LengthPrefixedToAnnexBImpl(data, size, nalLen, out);
+  if (st.ok && converted != nullptr) {
+    *converted = true;
+  }
+  return st;
+}
+
+Status BitstreamUtil::StripHevcParameterSets(const uint8_t* data, size_t size,
+                                             bool annexB, int nalLenSize,
+                                             std::vector<uint8_t>* out,
+                                             bool* stripped) {
+  if (stripped != nullptr) {
+    *stripped = false;
+  }
+  if (out == nullptr || data == nullptr) {
+    return Status::Fail(kErrInvalidArgument, "StripHevcParameterSets");
+  }
+  auto isParamSet = [](uint8_t firstNalByte) {
+    const int type = (firstNalByte >> 1) & 0x3f;
+    return type >= 32 && type <= 34;  // VPS, SPS, PPS
+  };
+  std::vector<uint8_t> kept;
+  bool dropped = false;
+  if (annexB) {
+    size_t sc = 0;
+    const uint8_t* start = FindStart(data, size, 0, &sc);
+    if (start == nullptr) {
+      return Status::Ok();
+    }
+    while (start != nullptr) {
+      const size_t begin = static_cast<size_t>(start - data);
+      const size_t nalOff = begin + sc;
+      size_t nextSc = 0;
+      const uint8_t* next = FindStart(data, size, nalOff, &nextSc);
+      const size_t end = next ? static_cast<size_t>(next - data) : size;
+      if (nalOff < end && isParamSet(data[nalOff])) {
+        dropped = true;
+      } else {
+        kept.insert(kept.end(), data + begin, data + end);
+      }
+      start = next;
+      sc = nextSc;
+    }
+  } else {
+    if (!WalksAsLengthPrefixed(data, size, nalLenSize)) {
+      return Status::Ok();
+    }
+    const size_t prefix = static_cast<size_t>(nalLenSize);
+    size_t i = 0;
+    while (i < size) {
+      size_t n = 0;
+      for (size_t b = 0; b < prefix; ++b) {
+        n = (n << 8) | data[i + b];
+      }
+      if (isParamSet(data[i + prefix])) {
+        dropped = true;
+      } else {
+        kept.insert(kept.end(), data + i, data + i + prefix + n);
+      }
+      i += prefix + n;
+    }
+  }
+  if (dropped) {
+    *out = std::move(kept);
+    if (stripped != nullptr) {
+      *stripped = true;
+    }
+  }
+  return Status::Ok();
 }
 
 Status BitstreamUtil::AnnexBToAvcc(const uint8_t* data, size_t size,

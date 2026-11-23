@@ -58,14 +58,20 @@ void EvenDim(int* v) {
 }
 
 void OutputSize(const VideoTrackInfo& track, int maxSide, int* w, int* h) {
-  int dw = track.displayWidth > 0 ? track.displayWidth : track.codedWidth;
-  int dh = track.displayHeight > 0 ? track.displayHeight : track.codedHeight;
-  int rot = track.transform.rotationDegrees % 360;
-  if (rot < 0) {
-    rot += 360;
-  }
-  if (rot == 90 || rot == 270) {
-    std::swap(dw, dh);
+  // displayWidth/Height are already the upright (post-rotation) size. Only the
+  // coded-size fallback still needs the rotation applied.
+  int dw = track.displayWidth;
+  int dh = track.displayHeight;
+  if (dw <= 0 || dh <= 0) {
+    dw = track.codedWidth;
+    dh = track.codedHeight;
+    int rot = track.transform.rotationDegrees % 360;
+    if (rot < 0) {
+      rot += 360;
+    }
+    if (rot == 90 || rot == 270) {
+      std::swap(dw, dh);
+    }
   }
   if (maxSide > 0) {
     const int longest = std::max(dw, dh);
@@ -189,23 +195,48 @@ std::vector<uint8_t> MakeAvcc(const std::vector<uint8_t>& csd) {
   return avcc;
 }
 
-Status PacketToAvcc(EncodedPacket* pkt) {
-  if (pkt->payload.empty()) {
+/** What the encoder's samples look like and what the muxer must be given. */
+struct SampleFraming {
+  /** Framing of the encoder's own samples, which is that of its own config. */
+  bool encoderAnnexB = false;
+  /** Framing the muxer expects, read from the extradata it is given. */
+  bool streamAnnexB = false;
+  /** Byte width of the length prefix of length-prefixed samples. */
+  int nalLenSize = 4;
+  /** HEVC `hvc1`: the parameter sets live in the sample entry only. */
+  bool stripHevcParameterSets = false;
+};
+
+/**
+ * Makes a sample use the same framing as the extradata the muxer was given.
+ * FFmpeg's mov and matroska muxers read the extradata to decide what the
+ * samples look like: Annex-B extradata means "the samples are Annex-B too" and
+ * they are rewritten to length-prefixed on the way out. Handing them
+ * length-prefixed samples next to Annex-B extradata (what a MediaCodec HEVC
+ * encoder produces) makes that rewrite discard every NAL, so the file keeps its
+ * sample table and loses all of the data.
+ *
+ * An encoder's samples always have the framing of its own codec config
+ * (MediaCodec and FFmpeg: Annex-B; VideoToolbox: avcC/hvcC with length
+ * prefixes), so the framing is known per stream. It is not sniffed per sample:
+ * a length-prefixed NAL of 256..511 bytes starts `00 00 01 xx`, which reads as
+ * an Annex-B start code.
+ */
+Status ConformPacketToExtradata(EncodedPacket* pkt, const SampleFraming& f) {
+  if (pkt->payload.empty() || f.encoderAnnexB == f.streamAnnexB) {
     return Status::Ok();
   }
-  if (BitstreamUtil::LooksAvcc(pkt->payload.data(), pkt->payload.size())) {
-    return Status::Ok();
-  }
-  if (!BitstreamUtil::LooksAnnexB(pkt->payload.data(), pkt->payload.size())) {
-    return Status::Ok();
-  }
-  std::vector<uint8_t> avcc;
-  auto st = BitstreamUtil::AnnexBToAvcc(pkt->payload.data(), pkt->payload.size(),
-                                        &avcc);
+  const uint8_t* d = pkt->payload.data();
+  const size_t n = pkt->payload.size();
+  std::vector<uint8_t> converted;
+  auto st = f.encoderAnnexB
+                ? BitstreamUtil::AnnexBToAvcc(d, n, &converted)
+                : BitstreamUtil::LengthPrefixedToAnnexB(d, n, f.nalLenSize,
+                                                        &converted);
   if (!st.ok) {
     return st;
   }
-  pkt->payload = std::move(avcc);
+  pkt->payload = std::move(converted);
   return Status::Ok();
 }
 
@@ -260,9 +291,25 @@ struct AvFmt {
 
 Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
                         EncodedPacket pkt, int64_t durationUs,
-                        VideoCodec codec) {
+                        VideoCodec codec, const SampleFraming& framing) {
   if (codec != VideoCodec::Vp9) {
-    auto st = PacketToAvcc(&pkt);
+    if (framing.stripHevcParameterSets && !pkt.payload.empty()) {
+      std::vector<uint8_t> bare;
+      bool stripped = false;
+      auto sp = BitstreamUtil::StripHevcParameterSets(
+          pkt.payload.data(), pkt.payload.size(), framing.encoderAnnexB,
+          framing.nalLenSize, &bare, &stripped);
+      if (!sp.ok) {
+        return sp;
+      }
+      if (stripped) {
+        if (bare.empty()) {
+          return Status::Ok();  // a sample of parameter sets only
+        }
+        pkt.payload = std::move(bare);
+      }
+    }
+    auto st = ConformPacketToExtradata(&pkt, framing);
     if (!st.ok) {
       return st;
     }
@@ -276,6 +323,7 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
     return Status::Fail(kErrEncodeFailed, "av_new_packet");
   }
   std::memcpy(avpkt->data, pkt.payload.data(), pkt.payload.size());
+  // Output time already: PieceFrames numbers the frames from 0.
   avpkt->pts = pkt.ptsUs;
   avpkt->dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
   avpkt->duration = durationUs > 0 ? durationUs : 33333;
@@ -345,9 +393,66 @@ class BlackFrame {
   Nv12View view_;
 };
 
+int64_t FrameGridUs(int64_t frame, int fps) {
+  return static_cast<int64_t>(
+      std::llround(static_cast<double>(frame) * 1000000.0 / fps));
+}
+
+/**
+ * Frames a blank of `blankUs` holds on the `fps` grid, by the rule source
+ * frames follow: frame k belongs to the blank when its midpoint
+ * (k + 1/2) / fps lies in [0, blankUs). A blank shorter than half a frame
+ * still holds one frame.
+ */
+int64_t BlankFrameCount(int64_t blankUs, int fps) {
+  // (2k + 1) * 1e6 < 2 * blankUs * fps
+  const int64_t num = 2 * blankUs * fps - 1000000;
+  const int64_t count = num <= 0 ? 0 : (num + 1999999) / 2000000;
+  return std::max<int64_t>(1, count);
+}
+
+/**
+ * Puts every piece on whole frames, the unit the picture is cut in, so the
+ * sound (cut at the same edges), overlays, text cues and the file length all
+ * follow the frames that are encoded:
+ * - a source piece keeps the frames whose midpoint lies in
+ *   [srcFromUs, srcToUs) (SelectPresentationIndices; a piece shorter than a
+ *   frame keeps the frame covering its start) and becomes
+ *   [first kept pts, end of the last kept frame). Selecting that range again
+ *   gives the same frames.
+ * - a blank becomes whole frames on the fps grid (BlankFrameCount).
+ * The pieces are then laid out back to back from 0 again.
+ */
+void SnapPlanToFrames(const Timeline& tl, int fps, ExportPlan* plan) {
+  const int64_t tlEnd = tl.endUs();
+  IterateRequest req;
+  req.sampling = SamplingMode::All;
+  int64_t cursor = 0;
+  for (ExportPiece& p : plan->pieces) {
+    p.outStartUs = cursor;
+    if (p.blank) {
+      p.blankUs = FrameGridUs(BlankFrameCount(p.blankUs, fps), fps);
+    } else {
+      req.startUs = p.srcFromUs;
+      req.endUs = p.srcToUs;
+      const std::vector<int64_t> kept = SelectPresentationIndices(tl, req);
+      SampleEntry first;
+      SampleEntry next;
+      if (!kept.empty() && tl.Get(kept.front(), &first).ok) {
+        p.srcFromUs = first.ptsUs;
+        p.srcToUs = tl.Get(kept.back() + 1, &next).ok ? next.ptsUs : tlEnd;
+      }
+    }
+    cursor += p.durationUs();
+  }
+  plan->durationUs = cursor;
+}
+
 /**
  * Frames of every piece in output order, with their output time: decoded
- * frames of source pieces, `black` at `fps` for blank pieces.
+ * frames of source pieces, `black` at `fps` for blank pieces. The plan must be
+ * snapped (SnapPlanToFrames): a source piece's `srcFromUs` is then the pts of
+ * its first kept frame, so frame pts map to `outStartUs + (pts - srcFromUs)`.
  */
 class PieceFrames {
  public:
@@ -374,10 +479,7 @@ class PieceFrames {
       const ExportPiece& p = plan_->pieces[piece_];
       if (p.blank) {
         // Frame k on the exact fps grid from the start of the blank.
-        const int64_t pts =
-            p.outStartUs +
-            static_cast<int64_t>(std::llround(static_cast<double>(blankFrame_) *
-                                              1000000.0 / fps_));
+        const int64_t pts = p.outStartUs + FrameGridUs(blankFrame_, fps_);
         if (pts >= p.outEndUs() || black_ == nullptr) {
           blankFrame_ = 0;
           ++piece_;
@@ -392,9 +494,9 @@ class PieceFrames {
       }
       if (!open_) {
         IterateRequest req = base_;
+        // Half-open, midpoint rule: the frames the plan was snapped to.
         req.startUs = p.srcFromUs;
-        // Exclusive end: the frame shown at `srcToUs` belongs to what follows.
-        req.endUs = p.srcToUs - 1;
+        req.endUs = p.srcToUs;
         auto it = VideoFrameAccess::Iterate(bufferId_, req);
         if (!it.ok()) {
           return it.status;
@@ -412,17 +514,12 @@ class PieceFrames {
       if (!next.ok()) {
         return next.status;
       }
-      const int64_t src = next.value.view().ptsUs;
-      if (src >= p.srcToUs) {
-        continue;
-      }
       const VideoFrameView& view = next.value.view();
       if (view.format != VideoPixelFormat::Nv12 || view.plane[0] == nullptr ||
           view.plane[1] == nullptr) {
         return Status::Fail(kErrDecodeFailed, "export nv12");
       }
-      // A frame that starts before the piece covers its start.
-      *outPtsUs = p.outStartUs + std::max<int64_t>(0, src - p.srcFromUs);
+      *outPtsUs = p.outStartUs + (view.ptsUs - p.srcFromUs);
       *lease = std::move(next.value);
       *frame = FrameToNv12(lease->view());
       *done = false;
@@ -613,6 +710,11 @@ Status VideoExportSession::Run(const std::string& bufferId,
   OutputSize(srcTrack, opts.maxSide, &outW, &outH);
   const int fps = FpsFrom(entry->timeline(), srcTrack);
   const int64_t frameDurUs = std::max(1, 1000000 / fps);
+  // Range rule (see Timeline::FirstSampleAtOrAfterMid): a piece is the whole
+  // frames whose midpoint lies in its range. Picture and sound are both cut
+  // at the edges of those frames, so every piece's audio is exactly as long as
+  // its picture and A/V stays aligned at every seam.
+  SnapPlanToFrames(*entry->timeline(), fps, &plan);
 
   OverlayCompositor overlays;
   {
@@ -631,6 +733,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   encTrack.displayHeight = outH;
   encTrack.nominalFps = {fps, 1};
   encTrack.transform = {};
+  encTrack.bitDepth = 8;  // the export pipeline is 8-bit NV12
 
   sherpa_onnx::codec::Request creq;
   creq.media = sherpa_onnx::codec::Media::Video;
@@ -731,6 +834,9 @@ Status VideoExportSession::Run(const std::string& bufferId,
   ireq.maxSide = opts.maxSide;
   ireq.applyTransform = true;
   ireq.packed = true;
+  // One forward pass per piece: each frame is encoded once, so the export
+  // keeps only the decoder's look-ahead window cached, whatever the length.
+  ireq.retainInCache = false;
   std::unique_ptr<BlackFrame> black;
   if (plan.hasBlank()) {
     black = std::make_unique<BlackFrame>(outW, outH, srcTrack.range);
@@ -755,11 +861,27 @@ Status VideoExportSession::Run(const std::string& bufferId,
                            dest);
   };
 
-  // Prime the encoder until codec-config is available (or a few frames are encoded).
+  // H.264 / HEVC need their parameter sets before the muxer header. VP9 has no
+  // codec-config (WebM / MKV carry none for it), so there is nothing to wait
+  // for; the encoder may also buffer frames (libvpx lag) and emit them on flush.
+  const bool needsConfig = opts.codec != VideoCodec::Vp9;
+  // An encoder hands over its parameter sets when it likes: some with the
+  // first buffer, a hardware encoder only once it has seen as many frames as
+  // its pipeline is deep, or after end of stream when the clip is shorter.
+  // Packets are held back until the header can be written, so keep encoding
+  // until the config shows up. That wait is bounded: past these limits the
+  // encoder is considered broken instead of buffering the clip in memory.
+  constexpr int kMaxPrimeFrames = 60;
+  constexpr size_t kMaxPrimeBytes = 32u * 1024u * 1024u;
   std::vector<EncodedPacket> pending;
+  size_t pendingBytes = 0;
+  bool flushed = false;
   int primed = 0;
   bool framesDone = false;
-  while (encoder->CodecConfig().empty() && !framesDone && primed < 8) {
+  while (needsConfig && encoder->CodecConfig().empty() && !framesDone) {
+    if (primed >= kMaxPrimeFrames || pendingBytes > kMaxPrimeBytes) {
+      return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+    }
     if (Cancelled(cancel)) {
       return Status::Fail(kErrCancelled, "export");
     }
@@ -778,9 +900,22 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return st;
     }
     ++primed;
+    pendingBytes = 0;
+    for (const auto& p : pending) {
+      pendingBytes += p.payload.size();
+    }
   }
-  if (encoder->CodecConfig().empty() && pending.empty()) {
-    return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+  if (needsConfig && encoder->CodecConfig().empty()) {
+    // Every frame is in. Ending the stream is what makes such an encoder
+    // release its config (and the frames it still holds).
+    auto fl = encoder->Flush(&pending);
+    flushed = true;
+    if (!fl.ok) {
+      return fl;
+    }
+    if (encoder->CodecConfig().empty()) {
+      return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+    }
   }
 
   const char* muxer = MuxerName(format, opts.codec);
@@ -815,8 +950,21 @@ Status VideoExportSession::Run(const std::string& bufferId,
   vs->codecpar->format = AV_PIX_FMT_YUV420P;
   vs->codecpar->bit_rate = opts.bitrate > 0 ? opts.bitrate : 2'000'000;
   std::vector<uint8_t> extradata = encoder->CodecConfig();
+  SampleFraming framing;
+  framing.encoderAnnexB =
+      BitstreamUtil::LooksAnnexB(extradata.data(), extradata.size());
+  framing.nalLenSize = BitstreamUtil::NalLengthSize(opts.codec, extradata);
   if (opts.codec == VideoCodec::H264) {
     extradata = MakeAvcc(extradata);
+  }
+  framing.streamAnnexB =
+      BitstreamUtil::LooksAnnexB(extradata.data(), extradata.size());
+  if (opts.codec == VideoCodec::Hevc && (format == "mp4" || format == "mov")) {
+    // `hvc1` (parameter sets only in hvcC) is what Apple players, and many
+    // upload pipelines, accept; FFmpeg's default for HEVC in these containers
+    // is `hev1`. Samples of an `hvc1` track must not repeat the parameter sets.
+    vs->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
+    framing.stripHevcParameterSets = true;
   }
   if (!extradata.empty()) {
     vs->codecpar->extradata = static_cast<uint8_t*>(
@@ -880,7 +1028,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
       }
     }
     encodedUs = std::max(encodedUs, pkt.ptsUs);
-    auto st = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec);
+    auto st = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs,
+                               opts.codec, framing);
     if (!st.ok) {
       return st;
     }
@@ -926,12 +1075,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
   }
 
-  std::vector<EncodedPacket> flushed;
-  auto fl = encoder->Flush(&flushed);
-  if (!fl.ok) {
-    return fl;
+  std::vector<EncodedPacket> tail;
+  if (!flushed) {
+    auto fl = encoder->Flush(&tail);
+    if (!fl.ok) {
+      return fl;
+    }
   }
-  for (auto& pkt : flushed) {
+  for (auto& pkt : tail) {
     auto wr = writePacket(std::move(pkt));
     if (!wr.ok) {
       return wr;
@@ -944,6 +1095,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // so Mali is not holding GraphicBuffers while HWUI redraws the File I/O result.
   frames.Close();
   if (stickyDropper.e != nullptr) {
+    // A midstream fallback may have changed the decoder since the export began.
+    opts.decoderDecision = entry->lastDecoderDecision();
     entry->DropStickySession();
     stickyDropper.e = nullptr;
   }

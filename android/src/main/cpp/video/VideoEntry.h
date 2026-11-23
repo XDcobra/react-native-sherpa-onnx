@@ -47,7 +47,13 @@ class VideoEntry {
 
   std::shared_ptr<DecodeSession> StickySession(
       std::optional<sherpa_onnx::codec::Policy> operation = std::nullopt);
-  bool TryMidstreamSoftwareFallback();
+  /**
+   * Switch this buffer to the software (FFmpeg) decoder, once, after `cause`
+   * showed the current decoder cannot decode the stream. Returns false when
+   * the policy forbids it, the switch was already used, the session already
+   * runs in software, or `cause` is not a decoder failure (cancel, range, ...).
+   */
+  bool TryMidstreamSoftwareFallback(const Status* cause = nullptr);
   void DropStickySession();
   void OnMemoryPressure(MemoryPressureLevel level);
   void FillCodecInfo(VideoBufferInfo* info) const;
