@@ -553,9 +553,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
     return encoder->Encode(ViewToRaw(view), dest);
   };
 
+  // H.264 / HEVC need their parameter sets before the muxer header. VP9 has no
+  // codec-config (WebM / MKV carry none for it), so there is nothing to wait
+  // for; the encoder may also buffer frames (libvpx lag) and emit them on flush.
+  const bool needsConfig = opts.codec != VideoCodec::Vp9;
   // Prime encoder until codec-config is available (or a few frames are encoded).
   int primed = 0;
-  while (encoder->CodecConfig().empty() && !it.done() && primed < 8) {
+  while (needsConfig && encoder->CodecConfig().empty() && !it.done() &&
+         primed < 8) {
     if (Cancelled(cancel)) {
       encoder->Close();
       return Status::Fail(kErrCancelled, "export");
@@ -572,7 +577,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
     ++primed;
   }
-  if (encoder->CodecConfig().empty() && pending.empty()) {
+  if (needsConfig && encoder->CodecConfig().empty() && pending.empty()) {
     encoder->Close();
     return Status::Fail(kErrEncodeFailed, "encoder produced no config");
   }
