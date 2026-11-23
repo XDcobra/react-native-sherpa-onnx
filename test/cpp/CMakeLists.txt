@@ -1331,6 +1331,7 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1496,6 +1497,7 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
