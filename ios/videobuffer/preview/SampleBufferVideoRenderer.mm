@@ -12,9 +12,21 @@ namespace video {
 namespace preview {
 
 SampleBufferVideoRenderer::SampleBufferVideoRenderer() = default;
-SampleBufferVideoRenderer::~SampleBufferVideoRenderer() { Close(); }
+SampleBufferVideoRenderer::~SampleBufferVideoRenderer() {
+  Close();
+  SetLayer(nullptr);
+}
 
-void SampleBufferVideoRenderer::SetLayer(void* layer) { layer_ = layer; }
+// The renderer holds its own reference: the view that owns the layer can go
+// away (main thread) while a release posts a flush from another thread, and a
+// bare pointer then retained freed memory. Configure() calls Close(), so the
+// layer is let go in the destructor, not in Close().
+void SampleBufferVideoRenderer::SetLayer(void* layer) {
+  void* next = layer ? (void*)CFRetain((CFTypeRef)layer) : nullptr;
+  void* prev = layer_;
+  layer_ = next;
+  if (prev) CFRelease((CFTypeRef)prev);
+}
 
 Status SampleBufferVideoRenderer::Configure(const VideoTrackInfo& track) {
   Close();

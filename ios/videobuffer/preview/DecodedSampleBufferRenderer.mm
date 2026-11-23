@@ -14,7 +14,15 @@ namespace preview {
 DecodedSampleBufferRenderer::DecodedSampleBufferRenderer() = default;
 DecodedSampleBufferRenderer::~DecodedSampleBufferRenderer() { Close(); }
 
-void DecodedSampleBufferRenderer::SetLayer(void* layer) { layer_ = layer; }
+// The renderer holds its own reference: the view that owns the layer can go
+// away (main thread) while a release posts a flush from another thread, and a
+// bare pointer then retained freed memory in Flush.
+void DecodedSampleBufferRenderer::SetLayer(void* layer) {
+  void* next = layer ? (void*)CFRetain((CFTypeRef)layer) : nullptr;
+  void* prev = layer_;
+  layer_ = next;
+  if (prev) CFRelease((CFTypeRef)prev);
+}
 
 void DecodedSampleBufferRenderer::SetDecoder(
     std::shared_ptr<DecoderBackend> decoder) {
@@ -173,7 +181,7 @@ void DecodedSampleBufferRenderer::Close() {
     pool_ = nullptr;
   }
   if (decoder_) decoder_->Close();
-  layer_ = nullptr;
+  SetLayer(nullptr);
 }
 
 }  // namespace preview
