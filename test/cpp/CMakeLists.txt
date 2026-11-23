@@ -1325,6 +1325,14 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
 )
 
+# GPU compositor core (compose/): host-only, no GPU.
+set(COMPOSE_SOURCES
+  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
+  "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
+)
+
 add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/aligned_buffer_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/eos_slot_wait_test.cpp"
@@ -1433,8 +1441,10 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
+    ${COMPOSE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
     "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
     "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1481,12 +1491,6 @@ endif()
 # Host-only, no GPU: the CPU reference (test/cpp/compose) is what the backend
 # golden tests compare against. libyuv only for the rotation cross-check.
 set(COMPOSE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/compose")
-set(COMPOSE_SOURCES
-  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
-  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
-  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
-  "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
-)
 add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
