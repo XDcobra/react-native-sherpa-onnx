@@ -219,6 +219,83 @@ TEST_F(ExportSessionTest, Cancelled) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+namespace {
+/** Encodes like FakeEncoder, then fails or raises the cancel flag at frame N. */
+class StoppingEncoder : public FakeEncoder {
+ public:
+  StoppingEncoder(int stopAt, std::atomic<bool>* cancel)
+      : stopAt_(stopAt), cancel_(cancel) {}
+  Status Encode(const RawFrame& frame,
+                std::vector<EncodedPacket>* out) override {
+    if (++calls_ == stopAt_) {
+      if (cancel_ != nullptr) {
+        cancel_->store(true);
+      } else {
+        return Status::Fail(kErrEncodeFailed, "enc input");
+      }
+    }
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  int stopAt_;
+  std::atomic<bool>* cancel_;
+  int calls_ = 0;
+};
+
+bool FileExists(const std::string& path) {
+  return access(path.c_str(), F_OK) == 0;
+}
+}  // namespace
+
+// A failure after the header was written must not leave a playable partial
+// file at the output path.
+TEST_F(ExportSessionTest, EncoderFailureMidwayLeavesNoFile) {
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new StoppingEncoder(5, nullptr));
+  });
+  auto e = MakeClip(12);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_fail_midway.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrEncodeFailed);
+  EXPECT_FALSE(FileExists(path));
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportSessionTest, CancelMidwayLeavesNoFile) {
+  std::atomic<bool> cancel{false};
+  RegisterEncoderFactory([&cancel]() {
+    return std::unique_ptr<EncoderBackend>(new StoppingEncoder(5, &cancel));
+  });
+  auto e = MakeClip(12);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_cancel_midway.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, &cancel, nullptr);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrCancelled);
+  EXPECT_FALSE(FileExists(path));
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportSessionTest, SuccessKeepsTheFile) {
+  auto e = MakeClip(12);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_keeps.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  EXPECT_TRUE(st.ok) << st.errorCode;
+  EXPECT_TRUE(FileExists(path));
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
 class ExportFormatReopenTest
     : public ExportSessionTest,
       public ::testing::WithParamInterface<ExportFormatCase> {};
