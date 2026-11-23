@@ -29,7 +29,7 @@ These extensions let an app build a multi-track editor: one video, several audio
 
 **Fixed on the refactor branch along the way:**
 - Rotated clips exported at their coded instead of their upright size (`fix/video-export-rotation`).
-- The VP9 encoder lookup is in progress (`fix/vp9-encoder-name`).
+- The software VP9 encoder was never found (it was looked up by the configure name `libvpx_vp9` instead of the registered `libvpx-vp9`), and short VP9 exports waited for a codec-config that VP9 does not have (`fix/vp9-encoder-name`).
 
 **Known preview gaps, part of E23:**
 - Android `VideoPreviewView` assumes a fixed 16:9 (`videoW/H`).
