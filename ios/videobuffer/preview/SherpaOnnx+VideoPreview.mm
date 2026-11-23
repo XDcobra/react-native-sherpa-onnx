@@ -116,6 +116,11 @@ void InstallPreviewSink(SherpaOnnx *mod) {
                                                    needsInput:NO
                                                   needsOutput:YES]];
     player->TakeAudioRenderer(std::move(ar));
+  } else if (info.kind != VideoKind::Live) {
+    // No audio to master the clock: the display layer still needs a timebase,
+    // or it shows every frame as soon as it is enqueued (picture ahead of the
+    // position, then frozen).
+    player->SetClock(SynchronizerClock::CreateStandalone());
   }
   PreviewInput prep;
   prep.kind = PreviewInputKind::Prepare;

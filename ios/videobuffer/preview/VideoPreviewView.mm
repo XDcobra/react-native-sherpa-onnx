@@ -134,10 +134,13 @@ using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
     }
     p->TakeVideoRenderer(std::move(r));
   }
-  // Pace the display layer by the audio clock (no-op for silent clips).
+  // Pace the display layer by the player's clock: the audio clock, or the
+  // standalone clock of a clip without audio.
   if (auto* audio =
           dynamic_cast<SampleBufferAudioRenderer*>(p->audioRenderer())) {
     audio->AttachVideoLayer((__bridge void *)self.displayLayer);
+  } else if (auto* clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
+    clock->AttachVideoLayer((__bridge void *)self.displayLayer);
   }
   PreviewInput in;
   in.kind = PreviewInputKind::SurfaceAttached;

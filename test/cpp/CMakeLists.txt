@@ -1443,6 +1443,13 @@ if(APPLE)
 
   add_executable(videobuffer_sb_host_test
     "${VIDEOBUFFER_TEST_DIR}/sb_host_test.mm"
+    "${VIDEOBUFFER_TEST_DIR}/sb_silent_clock_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+  )
+  target_include_directories(videobuffer_sb_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   )
   target_link_libraries(videobuffer_sb_host_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS}
