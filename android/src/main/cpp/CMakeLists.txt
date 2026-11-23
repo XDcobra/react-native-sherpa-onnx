@@ -390,7 +390,9 @@ set(SOURCES
     video/preview/PlaybackClock.cpp
     video/preview/FrameScheduler.cpp
     video/preview/PreviewPlayer.cpp
+    video/preview/DisplayDecoderChoice.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
+    video/platform/android/FfmpegSurfaceRenderer.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp

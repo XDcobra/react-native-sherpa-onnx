@@ -19,7 +19,9 @@ bool IsSw(const Provider& p) { return p.tier == Tier::Software; }
  * Android) when `demoteLastResort` is set: software video decode means the
  * bundled FFmpeg decoder, and those codecs only come behind it. They reject
  * streams FFmpeg handles (10-bit HEVC, tiny frames) and may accept packets
- * without ever emitting a frame. The preview keeps platform software first.
+ * without ever emitting a frame. The preview (Use::Display) follows the same
+ * order: its renderer can draw bundled-decoder frames, so it has no reason to
+ * keep the Google codecs ahead of FFmpeg.
  */
 int Group(const Provider* p, bool demoteLastResort) {
   if (demoteLastResort && p->tier == Tier::Software &&
@@ -85,9 +87,8 @@ void AppendTier(std::vector<const Provider*> candidates, bool wantHw,
     }
     picked.push_back(p);
   }
-  const bool demoteLastResort = req.media == Media::Video &&
-                                req.dir == Direction::Decode &&
-                                req.use != Use::Display;
+  const bool demoteLastResort =
+      req.media == Media::Video && req.dir == Direction::Decode;
   std::sort(picked.begin(), picked.end(),
             [demoteLastResort](const Provider* a, const Provider* b) {
               return Prefer(a, b, demoteLastResort);

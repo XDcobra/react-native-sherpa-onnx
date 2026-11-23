@@ -2,6 +2,7 @@
 
 #ifdef __ANDROID__
 
+#include "preview/DisplayDecoderChoice.h"
 #include "preview/FrameScheduler.h"
 #include "preview/Renderers.h"
 
@@ -61,6 +62,9 @@ class MediaCodecSurfaceRenderer : public IVideoRenderer {
   int64_t prerollUntilUs_ = 0;
   std::unordered_map<int64_t, bool> displayByPts_;
   int inputBusy_ = 0;
+  // A decoder that takes packets and never emits a frame is reported through
+  // onFailed (VIDEO_CODEC_UNSUPPORTED) so the preview can switch decoder.
+  SilenceWatchdog watchdog_;
 };
 
 }  // namespace preview

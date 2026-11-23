@@ -129,6 +129,52 @@ TEST_F(CodecPlanTest, TenBitSkipsEightBitPlatformDecoders) {
   EXPECT_TRUE(sawBitDepth);
 }
 
+// The preview plans with Use::Display and follows the same order as decode:
+// hardware, then the bundled decoder, the Google software codecs last.
+TEST_F(CodecPlanTest, DisplayOrdersHwThenBundledThenPlatformSw) {
+  auto plan = MakePlan(
+      Req(Policy::PreferHardware, "h264", 1920, 1080, Use::Display), catalog_);
+  ASSERT_EQ(StepNames(plan),
+            (std::vector<std::string>{"c2.mtk.avc.decoder", "ffmpeg.h264",
+                                      "c2.android.avc.decoder"}));
+}
+
+// 10-bit HEVC (Main10) in the preview: the 8-bit hardware and Google rows are
+// skipped by capability and the bundled decoder is the only step.
+TEST_F(CodecPlanTest, DisplayTenBitSkipsEightBitRowsAndPicksFfmpeg) {
+  catalog_.Register(Make("c2.mtk.hevc.decoder", Tier::Hardware,
+                         Origin::Platform, "hevc", 3840, 2160));
+  auto all = catalog_.All();
+  for (auto& p : all) {
+    if (p.name == "ffmpeg.hevc") {
+      p.available = true;
+      p.unavailableReason = Reason::None;
+      p.caps.maxBitDepth = 10;
+    }
+  }
+  catalog_.ReplaceAll(all);
+  Request r = Req(Policy::PreferHardware, "hevc", 1280, 720, Use::Display);
+  r.stream.bitDepth = 10;
+  auto plan = MakePlan(r, catalog_);
+  ASSERT_EQ(StepNames(plan), (std::vector<std::string>{"ffmpeg.hevc"}));
+}
+
+// A stream below the hardware decoder's minimum size: Google's software
+// decoder accepts packets but never emits frame 0, so the bundled decoder
+// must come first.
+TEST_F(CodecPlanTest, DisplayTinyStreamPicksFfmpegNotGoogleDecoder) {
+  auto all = catalog_.All();
+  for (auto& p : all) {
+    if (p.name == "c2.mtk.avc.decoder") p.caps.minW = 64;
+  }
+  catalog_.ReplaceAll(all);
+  auto plan = MakePlan(
+      Req(Policy::PreferHardware, "h264", 16, 32, Use::Display), catalog_);
+  ASSERT_GE(plan.steps.size(), 1u);
+  EXPECT_EQ(plan.steps[0].provider->name, "ffmpeg.h264");
+  EXPECT_EQ(plan.steps.back().provider->name, "c2.android.avc.decoder");
+}
+
 TEST_F(CodecPlanTest, CapsSkipUnsupportedStream) {
   auto plan = MakePlan(Req(Policy::Software, "h264", 3840, 2160), catalog_);
   ASSERT_EQ(StepNames(plan), (std::vector<std::string>{"ffmpeg.h264"}));
@@ -167,7 +213,8 @@ TEST_F(CodecPlanTest, DisplaySwAllowedAt1080p30) {
   auto plan =
       MakePlan(Req(Policy::Software, "h264", 1920, 1080, Use::Display), catalog_);
   ASSERT_FALSE(plan.steps.empty());
-  EXPECT_EQ(plan.steps[0].provider->name, "c2.android.avc.decoder");
+  // The bundled decoder leads; the Google codec is the last resort.
+  EXPECT_EQ(plan.steps[0].provider->name, "ffmpeg.h264");
 }
 
 TEST_F(CodecPlanTest, Ios16SoftwareUnavailable) {

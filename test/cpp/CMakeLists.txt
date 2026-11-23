@@ -1281,6 +1281,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PlaybackClock.cpp"
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1306,6 +1307,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_sync_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_fallback_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
