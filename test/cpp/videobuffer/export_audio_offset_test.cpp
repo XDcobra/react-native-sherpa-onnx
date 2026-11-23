@@ -284,7 +284,7 @@ class ExportAudioOffsetTest : public ::testing::Test {
     unlink(path.c_str());
     VideoExportOptions opts;
     opts.bitrate = 500000;
-    opts.includeAudio = true;
+    // The clip's own sound is exported by default.
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     opts.fromUs = fromUs;
     opts.toUs = toUs;
