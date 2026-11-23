@@ -95,6 +95,54 @@ int64_t AvioSeek(void* opaque, int64_t offset, int whence) {
   return np;
 }
 
+/** Marks a packet that came out of the demuxer without a dts. */
+constexpr int64_t kNoDts = INT64_MIN;
+
+/**
+ * `packets` are in file (decode) order. Gives every one a dts that increases
+ * strictly along that order, which is what the timeline sorts by to recover
+ * decode order. Packets without a dts (the first ones of a stream with
+ * B-frames in Matroska, which stores presentation times only) take the
+ * spacing of the stream backwards from the first packet that has one; a dts
+ * that does not advance is nudged by one microsecond.
+ */
+void RepairDecodeOrderDts(std::vector<SampleEntry>* packets) {
+  const size_t n = packets->size();
+  size_t firstValid = 0;
+  while (firstValid < n && (*packets)[firstValid].dtsUs == kNoDts) {
+    ++firstValid;
+  }
+  if (firstValid == n) {
+    for (size_t i = 0; i < n; ++i) {
+      (*packets)[i].dtsUs = static_cast<int64_t>(i);
+    }
+    return;
+  }
+  if (firstValid > 0) {
+    int64_t step = 1;
+    for (size_t i = firstValid + 1; i < n; ++i) {
+      if ((*packets)[i].dtsUs != kNoDts &&
+          (*packets)[i].dtsUs > (*packets)[firstValid].dtsUs) {
+        step = std::max<int64_t>(1, (*packets)[i].dtsUs -
+                                        (*packets)[firstValid].dtsUs);
+        step /= static_cast<int64_t>(i - firstValid);
+        step = std::max<int64_t>(1, step);
+        break;
+      }
+    }
+    for (size_t i = firstValid; i-- > 0;) {
+      (*packets)[i].dtsUs =
+          (*packets)[i + 1].dtsUs - step;
+    }
+  }
+  for (size_t i = firstValid + 1; i < n; ++i) {
+    auto& d = (*packets)[i].dtsUs;
+    if (d == kNoDts || d <= (*packets)[i - 1].dtsUs) {
+      d = (*packets)[i - 1].dtsUs + 1;
+    }
+  }
+}
+
 int64_t TbToUs(AVRational tb, int64_t ts) {
   if (ts == AV_NOPTS_VALUE) {
     return 0;
@@ -764,7 +812,11 @@ Status FfmpegDemuxer::ScanContainerPackets(std::vector<SampleEntry>* video,
           pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
       SampleEntry s;
       s.ptsUs = TbToUs(vst->time_base, ts);
-      s.dtsUs = TbToUs(vst->time_base, pkt->dts);
+      // Matroska stores no dts, and the first packets of a reordered stream
+      // have none at all: leave a marker, RepairDecodeOrderDts fills it.
+      s.dtsUs = pkt->dts != AV_NOPTS_VALUE
+                    ? TbToUs(vst->time_base, pkt->dts)
+                    : kNoDts;
       s.fileOffset = pkt->pos;
       s.size = static_cast<uint32_t>(pkt->size > 0 ? pkt->size : 0);
       if (pkt->flags & AV_PKT_FLAG_KEY) {
@@ -785,6 +837,9 @@ Status FfmpegDemuxer::ScanContainerPackets(std::vector<SampleEntry>* video,
   av_packet_free(&pkt);
   if (audio && ast) {
     ast->discard = prevAudioDiscard;
+  }
+  if (video) {
+    RepairDecodeOrderDts(video);
   }
   (void)av_seek_frame(impl_->fmt, impl_->videoStream, INT64_MIN,
                       AVSEEK_FLAG_BACKWARD);
@@ -823,8 +878,10 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
               });
     VIDEO_LOGI("video.demux scan packets=%zu had=%lld", video.size(),
                static_cast<long long>(timeline_.frameCount()));
-    if (video.size() > static_cast<size_t>(std::max<int64_t>(0, timeline_.frameCount()))) {
+    if (!video.empty() &&
+        video.size() >= static_cast<size_t>(std::max<int64_t>(0, timeline_.frameCount()))) {
       timeline_.AssignImmutable(std::move(video));
+      packetOffsets_ = true;
       frameCountExact_ = true;
       indexState_ = IndexState::Complete;
     } else if (timeline_.empty()) {
@@ -933,14 +990,30 @@ Status FfmpegDemuxer::ReadMatroska(int64_t decodeIndex, EncodedPacket* out) {
       av_packet_unref(pkt);
       continue;
     }
-    const int64_t pts = TbToUs(st->time_base, pkt->pts);
-    if (pts < s.ptsUs) {
+    // Packets come in decode order, which differs from presentation order
+    // with B-frames: the first packet at or after the target's pts is not
+    // necessarily the target. Identify it by where it sits in the file (the
+    // scan recorded the same offset). A timeline built from the cues alone
+    // (keyframes only, offsets point at clusters) has no packet offsets and
+    // keeps matching by pts.
+    const bool byOffset = packetOffsets_ && s.fileOffset >= 0;
+    const bool isTarget =
+        byOffset
+            ? pkt->pos == s.fileOffset
+            : TbToUs(st->time_base, pkt->pts != AV_NOPTS_VALUE ? pkt->pts
+                                                                : pkt->dts) >=
+                  s.ptsUs;
+    if (!isTarget) {
+      if (byOffset && pkt->pos > s.fileOffset) {
+        av_packet_free(&pkt);
+        return Status::Fail(kErrFileCorrupt, "packet offset passed");
+      }
       av_packet_unref(pkt);
       continue;
     }
     EncodedPacket ep;
-    ep.ptsUs = pts;
-    ep.dtsUs = TbToUs(st->time_base, pkt->dts);
+    ep.ptsUs = s.ptsUs;
+    ep.dtsUs = s.dtsUs;
     ep.flags = s.flags;
     ep.payload.assign(pkt->data, pkt->data + pkt->size);
     *out = std::move(ep);
