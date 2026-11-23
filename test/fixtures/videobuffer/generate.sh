@@ -85,6 +85,44 @@ rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
   -x265-params log-level=error:bframes=0:keyint=15:min-keyint=15 \
   "$OUT/hevc_basic.mp4"
 
+# HEVC Main10 (10-bit 4:2:0), 64x48, 15 frames, no B-frames. Frame N has flat
+# luma 16 + (N*7)%220 (8-bit scale; the encoder carries it as 10-bit), the
+# same ramp as identity.y4m, so a decode to 8-bit can be checked per frame.
+python3 - "$OUT/identity64.y4m" <<'PY'
+import sys
+w, h, n = 64, 48, 15
+with open(sys.argv[1], "wb") as f:
+    f.write(f"YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C420jpeg\n".encode())
+    for i in range(n):
+        y = 16 + (i * 7) % 220
+        f.write(b"FRAME\n")
+        f.write(bytes([y]) * (w * h))
+        f.write(bytes([128]) * (w * h // 2))
+PY
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity64.y4m" \
+  -c:v libx265 -tag:v hvc1 -g 15 -pix_fmt yuv420p10le \
+  -x265-params log-level=error:bframes=0:keyint=15:min-keyint=15:crf=12 \
+  "$OUT/hevc_main10.mp4"
+rm -f "$OUT/identity64.y4m"
+
+# Tiny H.264 (16x32): below the minimum size of most hardware decoders.
+# Same identity luma ramp as identity.y4m, 15 frames.
+python3 - "$OUT/identity16x32.y4m" <<'PY'
+import sys
+w, h, n = 16, 32, 15
+with open(sys.argv[1], "wb") as f:
+    f.write(f"YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C420jpeg\n".encode())
+    for i in range(n):
+        y = 16 + (i * 7) % 220
+        f.write(b"FRAME\n")
+        f.write(bytes([y]) * (w * h))
+        f.write(bytes([128]) * (w * h // 2))
+PY
+"${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity16x32.y4m" \
+  -c:v libx264 -g 15 -bf 0 -pix_fmt yuv420p -movflags +faststart \
+  "$OUT/h264_16x32.mp4"
+rm -f "$OUT/identity16x32.y4m"
+
 # H.264 MKV
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx264 -g 15 -pix_fmt yuv420p \

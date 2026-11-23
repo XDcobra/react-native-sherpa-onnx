@@ -158,7 +158,7 @@ Result<VideoFrameLease> VideoFrameIterator::Next() {
   fr.retainInCache = req_.retainInCache;
   const int flushesBefore = session_->flushCount();
   auto lease = session_->SeekAndAcquire(fr);
-  if (!lease.ok() && entry_->TryMidstreamSoftwareFallback()) {
+  if (!lease.ok() && entry_->TryMidstreamSoftwareFallback(&lease.status)) {
     session_ = entry_->StickySession();
     if (session_) {
       lease = session_->SeekAndAcquire(fr);
@@ -194,7 +194,7 @@ Result<VideoFrameLease> VideoFrameAccess::Acquire(const std::string& bufferId,
     return r;
   }
   auto lease = sess->SeekAndAcquire(req);
-  if (!lease.ok() && e->TryMidstreamSoftwareFallback()) {
+  if (!lease.ok() && e->TryMidstreamSoftwareFallback(&lease.status)) {
     sess = e->StickySession();
     if (sess) {
       lease = sess->SeekAndAcquire(req);

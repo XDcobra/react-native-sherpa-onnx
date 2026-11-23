@@ -91,6 +91,7 @@ int64_t DecodeSession::PresentationOf(const DecodedRawFrame& raw) const {
 
 Status DecodeSession::InsertDecoded(const DecodedRawFrame& raw,
                                     bool cacheAlongWay, int64_t targetPres) {
+  ++framesProduced_;
   const int64_t pres = PresentationOf(raw);
   const bool isTarget = pres == targetPres || pres == pinPres_;
   VIDEO_LOGI(
@@ -242,7 +243,19 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
       static_cast<long long>(targetPres),
       cache_ ? cache_->cachedCount() : 0,
       decoder_ ? decoder_->submitCount() : 0, lookaheads);
-  return Status::Fail(kErrDecodeFailed, "decoder produced no target frame");
+  const std::string who =
+      decoderName_.empty() ? std::string("decoder") : "decoder " + decoderName_;
+  if (framesProduced_ == 0) {
+    // Not one frame out of a stream the decoder accepted: it cannot decode
+    // this stream (profile, bit depth or size outside what it supports).
+    return Status::Fail(
+        kErrCodecUnsupported,
+        who + " cannot decode this stream: no frame after " +
+            std::to_string(decoder_ ? decoder_->submitCount() : 0) +
+            " packets");
+  }
+  return Status::Fail(kErrDecodeFailed,
+                      who + " produced no frame for the requested time");
 }
 
 Status DecodeSession::SeekToKeyframe(int64_t keyPres) {

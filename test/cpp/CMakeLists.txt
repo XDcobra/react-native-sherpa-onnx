@@ -1368,6 +1368,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"

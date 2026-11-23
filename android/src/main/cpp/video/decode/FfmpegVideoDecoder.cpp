@@ -8,11 +8,13 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
 }
 
 #include "libyuv/convert.h"
 
 #include <cstring>
+#include <string>
 
 namespace sherpa_onnx {
 namespace video {
@@ -118,11 +120,16 @@ Status FfmpegVideoDecoder::DrainReceived(int* gotOut) {
   AVFrame* fr = impl_->frame;
   while (fr && avcodec_receive_frame(impl_->ctx, fr) == 0) {
     ++got;
-    if (fr->format != AV_PIX_FMT_YUV420P && fr->format != AV_PIX_FMT_YUVJ420P) {
+    const bool tenBit = fr->format == AV_PIX_FMT_YUV420P10LE;
+    if (!tenBit && fr->format != AV_PIX_FMT_YUV420P &&
+        fr->format != AV_PIX_FMT_YUVJ420P) {
       VIDEO_LOGW("video.decode ffmpeg pix_fmt=%d %dx%d", fr->format, fr->width,
                  fr->height);
+      const char* name = av_get_pix_fmt_name(static_cast<AVPixelFormat>(fr->format));
       av_frame_unref(fr);
-      return Status::Fail(kErrCodecUnsupported, "ffmpeg pix_fmt");
+      return Status::Fail(kErrCodecUnsupported,
+                          std::string("pixel format not supported: ") +
+                              (name ? name : "unknown"));
     }
     const int w = fr->width;
     const int h = fr->height;
@@ -140,12 +147,25 @@ Status FfmpegVideoDecoder::DrainReceived(int* gotOut) {
     }
     uint8_t* dstY = out.storage.data();
     uint8_t* dstUv = dstY + static_cast<size_t>(yStride) * static_cast<size_t>(h);
-    const int rc = libyuv::I420ToNV12(
-        fr->data[0], fr->linesize[0], fr->data[1], fr->linesize[1], fr->data[2],
-        fr->linesize[2], dstY, yStride, dstUv, uvStride, w, h);
+    // 10-bit (HEVC Main10, ...) is narrowed to 8-bit NV12, the format the
+    // rest of the pipeline works in. libyuv scales 10 -> 8 bit exactly
+    // (limited-range 64..940 lands on 16..235). The transfer function is not
+    // touched: HDR (PQ / HLG) sources keep their HDR curve in 8 bits.
+    const int rc =
+        tenBit
+            ? libyuv::I010ToNV12(
+                  reinterpret_cast<const uint16_t*>(fr->data[0]),
+                  fr->linesize[0] / 2,
+                  reinterpret_cast<const uint16_t*>(fr->data[1]),
+                  fr->linesize[1] / 2,
+                  reinterpret_cast<const uint16_t*>(fr->data[2]),
+                  fr->linesize[2] / 2, dstY, yStride, dstUv, uvStride, w, h)
+            : libyuv::I420ToNV12(fr->data[0], fr->linesize[0], fr->data[1],
+                                 fr->linesize[1], fr->data[2], fr->linesize[2],
+                                 dstY, yStride, dstUv, uvStride, w, h);
     av_frame_unref(fr);
     if (rc != 0) {
-      return Status::Fail(kErrDecodeFailed, "I420ToNV12");
+      return Status::Fail(kErrDecodeFailed, "YUV to NV12");
     }
     out.view.y.data = dstY;
     out.view.y.stride = yStride;

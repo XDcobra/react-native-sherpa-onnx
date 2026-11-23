@@ -25,6 +25,8 @@ class DecodeSession {
   void SetGenerationSource(std::function<uint64_t()> fn);
   void SetTrack(const VideoTrackInfo& track) { track_ = track; }
   void MarkConfigured() { configured_ = true; }
+  /** Name of the decoder behind this session; used in error messages. */
+  void SetDecoderName(std::string name) { decoderName_ = std::move(name); }
   bool IsReclaimed() const {
     return decoder_ && decoder_->IsReclaimed();
   }
@@ -80,6 +82,9 @@ class DecodeSession {
   bool retainAlong_ = true;
   bool configured_ = false;
   bool sameGopReuse_ = false;
+  std::string decoderName_;
+  // Frames the decoder handed out over the whole session (not reset by seeks).
+  int64_t framesProduced_ = 0;
 };
 
 }  // namespace video
