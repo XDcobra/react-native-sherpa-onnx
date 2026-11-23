@@ -88,8 +88,15 @@ make_prebuilt("${WORK}/unreadable" "")
 sherpa_ffmpeg_prebuilt_usable("${WORK}/unreadable" "9.1" "" use msg)
 expect_equal("prebuilt of unknown version is ignored" "${use}" "FALSE")
 
-sherpa_ffmpeg_prebuilt_usable("${WORK}/match" "9.1" ON use msg)
+# The case that broke an app: a video-SW build (Gradle takes FFmpeg from the
+# release) while an older local audio-only build sat in third_party.
+sherpa_ffmpeg_prebuilt_usable("${WORK}/old" "9.1" ON use msg)
 expect_equal("audio-only prebuilt is ignored for the vsw build" "${use}" "FALSE")
+if(NOT msg MATCHES "FFmpeg 8\\.1\\.3" OR NOT msg MATCHES "FFmpeg 9\\.1")
+    message(SEND_ERROR "FAIL vsw message must name both versions: '${msg}'")
+else()
+    message(STATUS "ok   vsw message names both versions: ${msg}")
+endif()
 
 sherpa_ffmpeg_prebuilt_usable("${WORK}/absent" "9.1" "" use msg)
 expect_equal("no local prebuilt" "${use}" "FALSE")

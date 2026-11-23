@@ -65,9 +65,13 @@ function(sherpa_ffmpeg_prebuilt_usable base expected video_sw out_use out_messag
         # Nothing local to use or to reject.
         set(use FALSE)
     elseif(video_sw)
+        sherpa_ffmpeg_prebuilt_version("${base}" local)
+        if(NOT local)
+            set(local "of unknown version")
+        endif()
         set(use FALSE)
-        set(reason "the local prebuilt in ${base} is the audio-only FFmpeg build, "
-                    "but sherpaOnnxEnableVideoSwDecoders=true needs the ffmpeg-vsw build")
+        set(reason "the local prebuilt in ${base} is the audio-only FFmpeg ${local}, "
+                   "but sherpaOnnxEnableVideoSwDecoders=true needs the video-SW build of FFmpeg ${expected}")
     elseif(expected)
         sherpa_ffmpeg_prebuilt_version("${base}" local)
         if(NOT local)
