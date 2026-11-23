@@ -67,6 +67,7 @@ class OfflineResampleRegistryTest(
 
   @After
   fun tearDown() {
+    if (!NativeLibrarySupport.available) return
     PipelineAudioRegistry.clear()
   }
 
@@ -161,6 +162,7 @@ class OfflineResampleRegistryNegativeTest {
 
   @After
   fun tearDown() {
+    if (!NativeLibrarySupport.available) return
     PipelineAudioRegistry.clear()
   }
 

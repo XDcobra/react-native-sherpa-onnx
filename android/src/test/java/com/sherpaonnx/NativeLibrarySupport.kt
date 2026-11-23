@@ -8,7 +8,7 @@ import org.junit.Assume.assumeTrue
  * the same registry behavior is covered by the host C++ tests under `test/cpp`.
  */
 object NativeLibrarySupport {
-  private val available: Boolean by lazy {
+  val available: Boolean by lazy {
     try {
       System.loadLibrary("sherpaonnx")
       true
