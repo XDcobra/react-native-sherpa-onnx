@@ -64,3 +64,4 @@ Retention:
 - `videobuffer_demux_host_test` — system libav; fixtures under `test/fixtures/videobuffer/`.
 - Sanitizers: `-DVIDEOBUFFER_SANITIZE=address` (ASan+UBSan) or `=thread` (TSan) on the core executable.
 - Optional `videobuffer_vt_host_test` on macOS.
+- `compose_host_test`, `compose_shaders_current`, `compose_msl_host_test` — the GPU compositor core; see [compose-internal.md](./compose-internal.md).
