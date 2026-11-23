@@ -95,6 +95,20 @@ def hasFfmpegHeaders = {
   return new File(project.projectDir, "src/main/cpp/include/ffmpeg/libavcodec/avcodec.h").exists()
 }
 
+/** "n8.1.3", "8.1.3-2", "9.1-2-vsw" -> "8.1.3", "8.1.3", "9.1" (the trailing -N is the rebuild counter). */
+def ffmpegVersionCore = { String text ->
+  def m = (text =~ /\d+(\.\d+)*/)
+  return m.find() ? m.group() : null
+}
+
+/** FFmpeg version of a header tree (include/libavutil/ffversion.h), or null when it cannot be read. */
+def ffmpegHeaderVersion = { File includeDir ->
+  def f = new File(includeDir, "libavutil/ffversion.h")
+  if (!f.exists()) return null
+  def m = (f.text =~ /(?m)^#define FFMPEG_VERSION\s+"([^"]*)"/)
+  return m.find() ? ffmpegVersionCore(m.group(1)) : null
+}
+
 def hasLibarchiveHeaders = {
   return new File(project.projectDir, "src/main/cpp/include/libarchive/archive.h").exists()
 }
@@ -329,7 +343,12 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     def storedFfmpegVersion = (ffmpegVersionFile.exists() ? ffmpegVersionFile.text.trim() : null)
     def ffmpegLibsOk = hasAllFfmpegLibs()
     def ffmpegHdrsOk = hasFfmpegHeaders()
-    def ffmpegNeedsUpdate = !ffmpegLibsOk || !ffmpegHdrsOk || storedFfmpegVersion == null || storedFfmpegVersion != currentFfmpegStamp
+    // The stamp only says what was resolved last. The headers say what is really there:
+    // a stale local build once copied under a newer stamp left headers (and libs) of the wrong version.
+    def expectedFfmpegCore = ffmpegVersionCore(currentFfmpegVersion)
+    def installedFfmpegCore = ffmpegHdrsOk ? ffmpegHeaderVersion(file("${project.projectDir}/src/main/cpp/include/ffmpeg")) : null
+    def ffmpegHdrsStale = installedFfmpegCore != null && expectedFfmpegCore != null && installedFfmpegCore != expectedFfmpegCore
+    def ffmpegNeedsUpdate = !ffmpegLibsOk || !ffmpegHdrsOk || ffmpegHdrsStale || storedFfmpegVersion == null || storedFfmpegVersion != currentFfmpegStamp
 
     def currentLibarchiveVersion = project.ext.libarchiveVersion
     def libarchiveVersionFile = new File(downloadDir, "libarchive-version.txt")
@@ -444,6 +463,18 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
       // variant is Maven/GitHub only (sherpaOnnxEnableVideoSwDecoders=true).
       def tpJni = !sherpaOnnxEnableVideoSwDecoders && hasFfmpegThirdPartyLibs()
       def tpHdr = new File(thirdPartyFfmpegDir, "include/libavcodec/avcodec.h").exists()
+      // A local build is used only when it is the FFmpeg this branch expects (the release tag
+      // file, FFMPEG_VERSION or the ffmpegVersion property). third_party/ffmpeg_prebuilt is
+      // git-ignored and survives a branch switch; a build of another version links but fails at load.
+      if (tpJni && tpHdr) {
+        def localFfmpegCore = ffmpegHeaderVersion(new File(thirdPartyFfmpegDir, "include"))
+        if (localFfmpegCore != expectedFfmpegCore) {
+          println "[FFmpeg] WARNING: ignoring the local build in ${thirdPartyFfmpegDir}: it is FFmpeg ${localFfmpegCore ?: 'of unknown version'}, " +
+            "this build expects FFmpeg ${expectedFfmpegCore} (${currentFfmpegVersion}). Using MAVEN_AAR / GITHUB_RELEASE instead. " +
+            "To use the local build, rebuild it as FFmpeg ${expectedFfmpegCore} or set FFMPEG_VERSION to its version."
+          tpJni = false
+        }
+      }
       if (tpJni && tpHdr) {
         copyFfmpegThirdPartyLibsToJniLibs()
         def ffmpegIncludeDir = file("${project.projectDir}/src/main/cpp/include/ffmpeg")

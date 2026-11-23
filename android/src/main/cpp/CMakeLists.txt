@@ -43,13 +43,26 @@ endif()
 
 if(USE_FFMPEG)
 # FFmpeg: libs and headers from (1) third_party/ffmpeg_prebuilt/android (local build) or (2) jniLibs + cpp/include/ffmpeg (GitHub release zip).
+# The local build wins only when its FFmpeg version is the one this build expects
+# (see cmake/FfmpegPrebuiltVersion.cmake); otherwise it is ignored with a warning.
 # PROJECT_ROOT = android/; repo root = PROJECT_ROOT/..
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FfmpegPrebuiltVersion.cmake")
 set(FFMPEG_PREBUILT_BASE "${PROJECT_ROOT}/../third_party/ffmpeg_prebuilt/android")
 set(FFMPEG_PREBUILT_LIB "${FFMPEG_PREBUILT_BASE}/${ANDROID_ABI}/lib")
 set(FFMPEG_JNILIBS "${PROJECT_ROOT}/src/main/jniLibs/${ANDROID_ABI}")
 set(FFMPEG_INCLUDE_CPP "${PROJECT_ROOT}/src/main/cpp/include/ffmpeg")
+sherpa_ffmpeg_expected_version("${PROJECT_ROOT}/.." "${SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS}" FFMPEG_EXPECTED_VERSION)
+sherpa_ffmpeg_prebuilt_usable("${FFMPEG_PREBUILT_BASE}" "${FFMPEG_EXPECTED_VERSION}"
+                              "${SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS}"
+                              FFMPEG_USE_LOCAL_PREBUILT FFMPEG_LOCAL_PREBUILT_REJECTED)
+if(FFMPEG_LOCAL_PREBUILT_REJECTED)
+    message(WARNING "Ignoring the local FFmpeg build: ${FFMPEG_LOCAL_PREBUILT_REJECTED}. "
+                    "Using the FFmpeg that Gradle put in jniLibs and cpp/include/ffmpeg instead. "
+                    "To use the local build, rebuild it as FFmpeg ${FFMPEG_EXPECTED_VERSION} "
+                    "or set the FFMPEG_VERSION environment variable to its version.")
+endif()
 # Require a real header — an empty third_party/.../include/ dir must not win over Gradle-populated cpp/include/ffmpeg.
-if(EXISTS "${FFMPEG_PREBUILT_BASE}/include/libavcodec/avcodec.h")
+if(FFMPEG_USE_LOCAL_PREBUILT)
     set(FFMPEG_INCLUDE_DIR "${FFMPEG_PREBUILT_BASE}/include")
     message(STATUS "FFmpeg headers: prebuilts ${FFMPEG_INCLUDE_DIR}")
 elseif(EXISTS "${FFMPEG_INCLUDE_CPP}/libavcodec/avcodec.h")
@@ -63,10 +76,10 @@ endif()
 # Prebuilts may be either legacy layout android/<abi>/lib/ (build_ffmpeg.sh) or
 # android/jni/<abi>/ (same as Gradle THIRD_PARTY in docs/PREBUILT_RESOLUTION.md).
 set(FFMPEG_PREBUILT_JNI_ABI "${FFMPEG_PREBUILT_BASE}/jni/${ANDROID_ABI}")
-if(EXISTS "${FFMPEG_PREBUILT_LIB}/libavcodec.so")
+if(FFMPEG_USE_LOCAL_PREBUILT AND EXISTS "${FFMPEG_PREBUILT_LIB}/libavcodec.so")
     set(FFMPEG_LIB_DIR "${FFMPEG_PREBUILT_LIB}")
     message(STATUS "FFmpeg libs: prebuilts ${FFMPEG_LIB_DIR}")
-elseif(EXISTS "${FFMPEG_PREBUILT_JNI_ABI}/libavcodec.so")
+elseif(FFMPEG_USE_LOCAL_PREBUILT AND EXISTS "${FFMPEG_PREBUILT_JNI_ABI}/libavcodec.so")
     set(FFMPEG_LIB_DIR "${FFMPEG_PREBUILT_JNI_ABI}")
     message(STATUS "FFmpeg libs: prebuilts (jni/<abi>) ${FFMPEG_LIB_DIR}")
 elseif(EXISTS "${FFMPEG_JNILIBS}/libavcodec.so")

@@ -248,12 +248,47 @@ post_process_ios_frameworks() {
   fi
 }
 
+# FFmpeg is one directory (FFmpeg.xcframework) for two flavors (audio-only and
+# video-SW), but each flavor keeps its own version stamp. A stamp therefore
+# outlives the other flavor's install and claims a version the directory no
+# longer holds, so a build would keep an FFmpeg of the wrong version or flavor.
+# The VERSION.txt inside the installed xcframework says what is really there.
+# Usage: ffmpeg_stamp_trustworthy   (after get_framework_config ffmpeg)
+# Returns 1 when VERSION.txt shows the other flavor, or another FFmpeg version
+# than the stamp (compared as x.y.z, so the "-N" rebuild counter and a leading
+# "v" or "n" do not matter). Returns 0 when it agrees or there is nothing to compare.
+ffmpeg_stamp_trustworthy() {
+  local vfile="$FRAMEWORKS_DIR/FFmpeg.xcframework/VERSION.txt"
+  [ -f "$vfile" ] || return 0
+  local is_vsw=0 want_vsw=0
+  if grep -qiE 'vsw|VIDEO_SW_DECODERS=1' "$vfile" 2>/dev/null; then
+    is_vsw=1
+  fi
+  if [ "${SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS:-0}" = "1" ] || \
+     [ "${SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS:-false}" = "true" ]; then
+    want_vsw=1
+  fi
+  [ "$is_vsw" = "$want_vsw" ] || return 1
+  [ -f "$VERSION_FILE" ] || return 0
+  local content stamp
+  content=$(grep -Eo '([0-9]+\.)+[0-9]+' "$vfile" | head -n1 || true)
+  stamp=$(grep -Eo '([0-9]+\.)+[0-9]+' "$VERSION_FILE" | head -n1 || true)
+  if [ -n "$content" ] && [ -n "$stamp" ] && [ "$content" != "$stamp" ]; then
+    return 1
+  fi
+  return 0
+}
+
 # Helper: get installed framework version (from version file or xcframework VERSION.txt)
 # Usage: get_installed_version <slug>
 # Prefer slug-specific VERSION_FILE so build numbers (e.g. 1.12.28-1) match; fall back to legacy .framework-version for sherpa-onnx.
 get_installed_version() {
   local slug="$1"
   get_framework_config "$slug" || return 1
+  if [ "$slug" = "ffmpeg" ] && ! ffmpeg_stamp_trustworthy; then
+    echo ""
+    return 0
+  fi
   if [ -f "$VERSION_FILE" ]; then
     cat "$VERSION_FILE" 2>/dev/null | tr -d '\r\n'
     return 0
@@ -391,6 +426,10 @@ fi
 get_local_framework_version() {
   local slug="$1"
   get_framework_config "$slug" || return 1
+  if [ "$slug" = "ffmpeg" ] && ! ffmpeg_stamp_trustworthy; then
+    echo ""
+    return 0
+  fi
   if [ -f "$VERSION_FILE" ]; then
     cat "$VERSION_FILE"
     return 0
@@ -516,6 +555,10 @@ download_and_extract_framework() {
     return 1
   fi
   rm -rf "$backup" "$work_dir"
+  if [ "$slug" = "ffmpeg" ]; then
+    # The directory now holds this flavor only; the other flavor's stamp is stale.
+    rm -f "$FRAMEWORKS_DIR/.framework-version-ffmpeg" "$FRAMEWORKS_DIR/.framework-version-ffmpeg-vsw"
+  fi
   echo "$version" > "$VERSION_FILE"
   echo -e "${GREEN}[$DISPLAY_NAME] Framework v$version downloaded and extracted successfully${NC}" >&2
   return 0
