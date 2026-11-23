@@ -233,7 +233,8 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       }
       s.state = s.resumeAfter ? PreviewState::Playing : PreviewState::Paused;
       s.videoEos = false;
-      s.audioEos = false;
+      // audioEos stays: seeking past the end of the audio track makes the
+      // feeder report EOS before the first picture, and it reports it only once.
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
       clk.rate = s.resumeAfter ? 1 : 0;
       clk.tUs = s.positionUs;
@@ -275,6 +276,13 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       s.videoEos = true;
       break;
     case PreviewInputKind::AudioEos:
+      // The feeder reports its end once per start. An EOS of an earlier run
+      // (older generation) says nothing about the current one.
+      if (input.gen != 0 && input.gen != s.gen) {
+        HandleResult stale;
+        stale.state = s;
+        return stale;
+      }
       s.audioEos = true;
       break;
     case PreviewInputKind::StepFrame: {

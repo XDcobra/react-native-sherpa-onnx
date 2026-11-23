@@ -326,9 +326,10 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
     }
     afeed_->Start(e.tUs, e.gen);
-    afeed_->onEos = [this]() {
+    afeed_->onEos = [this](uint64_t g) {
       PreviewInput in;
       in.kind = PreviewInputKind::AudioEos;
+      in.gen = g;
       Post(in, state_.positionUs, NowNs());
     };
     audio_->SetVolume(muted_ ? 0.f : volume_);
