@@ -14,6 +14,36 @@ bool ReadU16(const uint8_t* p, size_t n, size_t off, uint16_t* out) {
   return true;
 }
 
+/**
+ * True when `data` is, end to end, a run of `nalLenSize`-byte length-prefixed
+ * NAL units: every length stays inside the buffer, no NAL is shorter than its
+ * two header bytes, and the last NAL ends on the last byte. A NAL of 256..511
+ * bytes has a prefix that reads `00 00 01 xx`, so the first bytes alone cannot
+ * tell this framing from Annex-B; the whole-buffer walk can.
+ */
+bool WalksAsLengthPrefixed(const uint8_t* data, size_t size, int nalLenSize) {
+  if (data == nullptr || nalLenSize < 1 || nalLenSize > 4 || size == 0) {
+    return false;
+  }
+  const size_t prefix = static_cast<size_t>(nalLenSize);
+  size_t i = 0;
+  while (i < size) {
+    if (i + prefix > size) {
+      return false;
+    }
+    size_t n = 0;
+    for (size_t b = 0; b < prefix; ++b) {
+      n = (n << 8) | data[i + b];
+    }
+    i += prefix;
+    if (n < 2 || n > size - i) {
+      return false;
+    }
+    i += n;
+  }
+  return true;
+}
+
 Status LengthPrefixedToAnnexBImpl(const uint8_t* data, size_t size,
                                   int nalLenSize, std::vector<uint8_t>* out) {
   if (out == nullptr || nalLenSize < 1 || nalLenSize > 4) {
@@ -65,7 +95,13 @@ bool BitstreamUtil::LooksAnnexB(const uint8_t* data, size_t size) {
 }
 
 bool BitstreamUtil::LooksAvcc(const uint8_t* data, size_t size) {
-  if (size < 5 || LooksAnnexB(data, size)) {
+  if (size < 5) {
+    return false;
+  }
+  if (WalksAsLengthPrefixed(data, size, 4)) {
+    return true;
+  }
+  if (LooksAnnexB(data, size)) {
     return false;
   }
   uint32_t n = (static_cast<uint32_t>(data[0]) << 24) |
@@ -100,7 +136,13 @@ int BitstreamUtil::NalLengthSize(VideoCodec codec,
 bool BitstreamUtil::LooksLengthPrefixed(const uint8_t* data, size_t size,
                                         int nalLenSize) {
   if (nalLenSize < 1 || nalLenSize > 4 ||
-      size <= static_cast<size_t>(nalLenSize) || LooksAnnexB(data, size)) {
+      size <= static_cast<size_t>(nalLenSize)) {
+    return false;
+  }
+  if (WalksAsLengthPrefixed(data, size, nalLenSize)) {
+    return true;
+  }
+  if (LooksAnnexB(data, size)) {
     return false;
   }
   uint32_t n = 0;

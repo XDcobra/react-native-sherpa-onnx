@@ -178,6 +178,16 @@ std::vector<uint8_t> MakeAvcc(const std::vector<uint8_t>& csd) {
   return avcc;
 }
 
+/** What the encoder's samples look like and what the muxer must be given. */
+struct SampleFraming {
+  /** Framing of the encoder's own samples, which is that of its own config. */
+  bool encoderAnnexB = false;
+  /** Framing the muxer expects, read from the extradata it is given. */
+  bool streamAnnexB = false;
+  /** Byte width of the length prefix of length-prefixed samples. */
+  int nalLenSize = 4;
+};
+
 /**
  * Makes a sample use the same framing as the extradata the muxer was given.
  * FFmpeg's mov and matroska muxers read the extradata to decide what the
@@ -186,37 +196,28 @@ std::vector<uint8_t> MakeAvcc(const std::vector<uint8_t>& csd) {
  * length-prefixed samples next to Annex-B extradata (what a MediaCodec HEVC
  * encoder produces) makes that rewrite discard every NAL, so the file keeps its
  * sample table and loses all of the data.
+ *
+ * An encoder's samples always have the framing of its own codec config
+ * (MediaCodec and FFmpeg: Annex-B; VideoToolbox: avcC/hvcC with length
+ * prefixes), so the framing is known per stream. It is not sniffed per sample:
+ * a length-prefixed NAL of 256..511 bytes starts `00 00 01 xx`, which reads as
+ * an Annex-B start code.
  */
-Status ConformPacketToExtradata(EncodedPacket* pkt, bool annexBStream) {
-  if (pkt->payload.empty()) {
+Status ConformPacketToExtradata(EncodedPacket* pkt, const SampleFraming& f) {
+  if (pkt->payload.empty() || f.encoderAnnexB == f.streamAnnexB) {
     return Status::Ok();
   }
   const uint8_t* d = pkt->payload.data();
   const size_t n = pkt->payload.size();
-  if (annexBStream) {
-    if (BitstreamUtil::LooksAnnexB(d, n) || !BitstreamUtil::LooksAvcc(d, n)) {
-      return Status::Ok();
-    }
-    std::vector<uint8_t> annexb;
-    auto st = BitstreamUtil::AvccToAnnexB(d, n, &annexb);
-    if (!st.ok) {
-      return st;
-    }
-    pkt->payload = std::move(annexb);
-    return Status::Ok();
-  }
-  if (BitstreamUtil::LooksAvcc(d, n)) {
-    return Status::Ok();
-  }
-  if (!BitstreamUtil::LooksAnnexB(d, n)) {
-    return Status::Ok();
-  }
-  std::vector<uint8_t> avcc;
-  auto st = BitstreamUtil::AnnexBToAvcc(d, n, &avcc);
+  std::vector<uint8_t> converted;
+  auto st = f.encoderAnnexB
+                ? BitstreamUtil::AnnexBToAvcc(d, n, &converted)
+                : BitstreamUtil::LengthPrefixedToAnnexB(d, n, f.nalLenSize,
+                                                        &converted);
   if (!st.ok) {
     return st;
   }
-  pkt->payload = std::move(avcc);
+  pkt->payload = std::move(converted);
   return Status::Ok();
 }
 
@@ -270,14 +271,10 @@ struct AvFmt {
 
 Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
                         EncodedPacket pkt, int64_t durationUs,
-                        VideoCodec codec, int64_t baseUs) {
+                        VideoCodec codec, int64_t baseUs,
+                        const SampleFraming& framing) {
   if (codec != VideoCodec::Vp9) {
-    const AVCodecParameters* par = vs->codecpar;
-    const bool annexBStream =
-        par->extradata != nullptr && par->extradata_size > 0 &&
-        BitstreamUtil::LooksAnnexB(par->extradata,
-                                   static_cast<size_t>(par->extradata_size));
-    auto st = ConformPacketToExtradata(&pkt, annexBStream);
+    auto st = ConformPacketToExtradata(&pkt, framing);
     if (!st.ok) {
       return st;
     }
@@ -693,9 +690,15 @@ Status VideoExportSession::Run(const std::string& bufferId,
   vs->codecpar->format = AV_PIX_FMT_YUV420P;
   vs->codecpar->bit_rate = opts.bitrate > 0 ? opts.bitrate : 2'000'000;
   std::vector<uint8_t> extradata = encoder->CodecConfig();
+  SampleFraming framing;
+  framing.encoderAnnexB =
+      BitstreamUtil::LooksAnnexB(extradata.data(), extradata.size());
+  framing.nalLenSize = BitstreamUtil::NalLengthSize(opts.codec, extradata);
   if (opts.codec == VideoCodec::H264) {
     extradata = MakeAvcc(extradata);
   }
+  framing.streamAnnexB =
+      BitstreamUtil::LooksAnnexB(extradata.data(), extradata.size());
   if (!extradata.empty()) {
     vs->codecpar->extradata = static_cast<uint8_t*>(
         av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
@@ -836,7 +839,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   for (auto& pkt : pending) {
     auto st =
         WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec,
-                         baseUs);
+                         baseUs, framing);
     if (!st.ok) {
       encoder->Close();
       return st;
@@ -864,7 +867,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     for (auto& pkt : pkts) {
       const int64_t pts = pkt.ptsUs;
       auto wr = WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs,
-                                opts.codec, baseUs);
+                                opts.codec, baseUs, framing);
       if (!wr.ok) {
         encoder->Close();
         return wr;
@@ -889,7 +892,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     const int64_t pts = pkt.ptsUs;
     auto wr =
         WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec,
-                         baseUs);
+                         baseUs, framing);
     if (!wr.ok) {
       return wr;
     }

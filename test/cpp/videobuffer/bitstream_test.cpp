@@ -175,3 +175,34 @@ TEST(BitstreamUtil, SampleToAnnexBLeavesAnnexBAndVp9Alone) {
                   .ok);
   EXPECT_FALSE(converted);
 }
+
+// A NAL of 256..511 bytes has a length prefix `00 00 01 xx`, which is also how
+// a 3-byte Annex-B start code begins. A sample that walks exactly as
+// length-prefixed NAL units is length-prefixed.
+TEST(BitstreamUtil, LengthPrefixLookingLikeStartCodeIsStillLengthPrefixed) {
+  std::vector<uint8_t> sample = {0x00, 0x00, 0x01, 0x2C};  // 300-byte NAL
+  sample.push_back(0x4E);
+  sample.push_back(0x01);
+  sample.resize(4 + 300, 0x55);
+  const std::vector<uint8_t> tail = {0x00, 0x00, 0x00, 0x03, 0x02, 0x01, 0x99};
+  sample.insert(sample.end(), tail.begin(), tail.end());
+  ASSERT_TRUE(BitstreamUtil::LooksAnnexB(sample.data(), sample.size()));
+  EXPECT_TRUE(BitstreamUtil::LooksAvcc(sample.data(), sample.size()));
+  EXPECT_TRUE(
+      BitstreamUtil::LooksLengthPrefixed(sample.data(), sample.size(), 4));
+  std::vector<uint8_t> annexb;
+  bool converted = false;
+  ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(
+                  sherpa_onnx::video::VideoCodec::Hevc, {}, sample.data(),
+                  sample.size(), &annexb, &converted)
+                  .ok);
+  EXPECT_TRUE(converted);
+  EXPECT_EQ(annexb.size(), sample.size());  // both NAL prefixes become 4 bytes
+}
+
+TEST(BitstreamUtil, AnnexBSampleIsNotLengthPrefixed) {
+  const std::vector<uint8_t> annexb = {0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x0c,
+                                       0x00, 0x00, 0x01, 0x42, 0x01, 0x01};
+  EXPECT_FALSE(BitstreamUtil::LooksLengthPrefixed(annexb.data(), annexb.size(), 4));
+  EXPECT_FALSE(BitstreamUtil::LooksAvcc(annexb.data(), annexb.size()));
+}
