@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -95,6 +99,30 @@ enum class ColorMatrix { Bt601, Bt709, Bt2020 };
 
 enum class ColorRange { Limited, Full };
 
+/**
+ * Colour description as a stream signals it: ITU-T H.273 code points, which
+ * are the same numbers as FFmpeg's `AVCOL_PRI_*`, `AVCOL_TRC_*` and
+ * `AVCOL_SPC_*`. 2 means "unspecified" for primaries, transfer and matrix,
+ * 0 for range. Range uses FFmpeg's numbering: 1 limited (MPEG), 2 full (JPEG).
+ * Unlike `ColorMatrix` / `ColorRange` (what the pipeline assumes when it has
+ * to convert pixels) this records only what the source really said, so an
+ * export never invents a description.
+ */
+struct ColorDescription {
+  int primaries = 2;
+  int transfer = 2;
+  int matrix = 2;
+  int range = 0;
+
+  bool any() const {
+    return primaries != 2 || transfer != 2 || matrix != 2 || range != 0;
+  }
+  bool operator==(const ColorDescription& o) const {
+    return primaries == o.primaries && transfer == o.transfer &&
+           matrix == o.matrix && range == o.range;
+  }
+};
+
 enum class VideoPixelFormat { Nv12, Gray8, Rgb24 };
 
 enum class SeekMode { Keyframe, Accurate, ClosestKeyframe };
@@ -157,6 +185,8 @@ struct VideoTrackInfo {
   VideoTransform transform;
   ColorMatrix matrix = ColorMatrix::Bt601;
   ColorRange range = ColorRange::Limited;
+  /** What the stream (VUI or container) says, without any default filled in. */
+  ColorDescription color;
   /** Bits per luma sample of the coded stream (8 or 10). */
   int bitDepth = 8;
   Rational nominalFps;
@@ -374,6 +404,97 @@ inline bool VideoCodecFromName(const std::string& name, VideoCodec* out) {
     return true;
   }
   return false;
+}
+
+/**
+ * True where the only video decoder is VideoToolbox, which the pipeline asks
+ * for 8-bit video-range NV12 (`VideoToolboxDecoder`). A full-range source then
+ * reaches the encoder rescaled to video range, and a 10-bit source is
+ * narrowed by VideoToolbox, whose handling of an HDR transfer curve is not
+ * under this code's control.
+ */
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+constexpr bool kDecoderOutputsVideoRangeOnly = true;
+#else
+constexpr bool kDecoderOutputsVideoRangeOnly = false;
+#endif
+
+/**
+ * The description an export writes for the pixels it hands to the encoder.
+ * The export path moves NV12 from the decoder to the encoder (scaling,
+ * rotation and 10-bit to 8-bit narrowing included) without changing the YUV
+ * matrix, the transfer curve or the range, so the pixels are exactly what the
+ * source described and the output keeps the source's description field by
+ * field. What the source left unspecified stays unspecified: nothing is
+ * guessed from the frame size. A 10-bit HDR source narrowed by the FFmpeg
+ * decoder keeps its transfer curve in the 8-bit pixels, so it is still tagged
+ * PQ / HLG.
+ *
+ * Where the decoder is VideoToolbox (`decoderVideoRangeOnly`) the pixels are
+ * video range whatever the source said, so a full-range source is described
+ * as limited; and the transfer of a 10-bit source is left unspecified, as
+ * nothing here shows that VideoToolbox kept the curve in its 8-bit output.
+ */
+inline ColorDescription ExportColorDescription(
+    const VideoTrackInfo& source,
+    bool decoderVideoRangeOnly = kDecoderOutputsVideoRangeOnly) {
+  ColorDescription c = source.color;
+  if (decoderVideoRangeOnly) {
+    if (c.range == 2) {
+      c.range = 1;
+    }
+    if (source.bitDepth > 8) {
+      c.transfer = 2;
+    }
+  }
+  return c;
+}
+
+/** `MediaFormat` KEY_COLOR_STANDARD value for a description, 0 when none fits. */
+inline int MediaCodecColorStandard(const ColorDescription& c) {
+  switch (c.matrix) {
+    case 1:
+      return 1;  // COLOR_STANDARD_BT709
+    case 5:
+      return 2;  // COLOR_STANDARD_BT601_PAL
+    case 6:
+      return 4;  // COLOR_STANDARD_BT601_NTSC
+    case 9:
+    case 10:
+      return 6;  // COLOR_STANDARD_BT2020
+    default:
+      return 0;
+  }
+}
+
+/** `MediaFormat` KEY_COLOR_TRANSFER value, 0 when none fits. */
+inline int MediaCodecColorTransfer(const ColorDescription& c) {
+  switch (c.transfer) {
+    case 1:
+    case 6:
+    case 14:
+    case 15:
+      return 3;  // COLOR_TRANSFER_SDR_VIDEO
+    case 8:
+      return 1;  // COLOR_TRANSFER_LINEAR
+    case 16:
+      return 6;  // COLOR_TRANSFER_ST2084
+    case 18:
+      return 7;  // COLOR_TRANSFER_HLG
+    default:
+      return 0;
+  }
+}
+
+/** `MediaFormat` KEY_COLOR_RANGE value, 0 when unspecified. */
+inline int MediaCodecColorRange(const ColorDescription& c) {
+  if (c.range == 2) {
+    return 1;  // COLOR_RANGE_FULL
+  }
+  if (c.range == 1) {
+    return 2;  // COLOR_RANGE_LIMITED
+  }
+  return 0;
 }
 
 inline ColorMatrix InferColorMatrix(int height, ColorMatrix specified,
