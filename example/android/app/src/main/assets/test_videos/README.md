@@ -13,6 +13,10 @@ Runtime access: `createOfflineVideoBufferFromFile({ kind: 'app', base: 'apkAsset
 | `sample.mkv` | H.264 Baseline + Opus | File I/O: 1 s, 256×144, 15 fps. |
 | `sample.webm` | H.264 Baseline + Opus | File I/O: 1 s, 256×144. H.264 in a WebM/Matroska shell (same as default `exportVideo(..., 'webm')`). |
 | `sample_vp9.webm` | VP9 + Opus | File I/O: 1 s, 256×144, 15 fps. Real VP9 WebM for probe / open / decode. |
+| `h264_rot90.mp4` | H.264, display rotation 90 | File I/O: 16x16, 0.5 s, 15 frames. Copy of `test/fixtures/videobuffer/h264_rot90.mp4`. |
+| `h264_rot90_wide.mp4` | H.264, display rotation 90 | File I/O: 32x16 coded, 16x32 upright. Copy of `test/fixtures/videobuffer/h264_rot90_wide.mp4`. |
+| `h264_720p_5s_b.mp4` | H.264 with B-frames | File I/O: 1280x720, 5 s, 30 fps, 150 frames, no audio. Copy of `test/fixtures/videobuffer/h264_720p_5s_b.mp4`. |
+| `h264_720p_5s_rot90.mp4` | H.264 with B-frames, display rotation 90 | File I/O: the 720p clip above remuxed with `ffmpeg -display_rotation 90 -i h264_720p_5s_b.mp4 -c copy`; 1280x720 coded, 720x1280 upright. |
 
 Regenerate the OCR clip (Homebrew `ffmpeg` without `drawtext`; stills via Pillow):
 
