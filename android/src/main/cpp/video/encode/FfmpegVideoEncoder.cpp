@@ -176,7 +176,10 @@ Status FfmpegVideoEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (!configured_ || impl_->ctx == nullptr) {
     return Status::Fail(kErrEncodeFailed, "ffmpeg encoder");
   }
-  avcodec_send_frame(impl_->ctx, nullptr);
+  const int sent = avcodec_send_frame(impl_->ctx, nullptr);
+  if (sent < 0 && sent != AVERROR_EOF) {
+    return Status::Fail(kErrEncodeFailed, "avcodec_send_frame flush");
+  }
   return Drain(out);
 }
 

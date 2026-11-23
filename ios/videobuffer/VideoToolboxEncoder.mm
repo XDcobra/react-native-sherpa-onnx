@@ -336,6 +336,11 @@ Status VideoToolboxEncoder::Flush(std::vector<EncodedPacket>* out) {
   if (impl_->failed) {
     return Status::Fail(kErrEncodeFailed, "vt flush callback");
   }
+  if (impl_->inFlight != 0) {
+    // CompleteFrames returned but frames are still outstanding: returning Ok
+    // would drop them silently.
+    return Status::Fail(kErrEncodeFailed, "vt flush timed out");
+  }
   impl_->DrainLocked(out);
   return Status::Ok();
 }
