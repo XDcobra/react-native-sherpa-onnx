@@ -161,6 +161,36 @@ rm -f "$OUT/identity16x32.y4m"
   -c:v libx264 -g 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 \
   -shortest "$OUT/av_ramp_aac.mp4" || true
 
+# Clicks for A/V seam tests: 3 s, 30 fps, frame luma 16 + (N*7)%220, a 2 ms
+# 4 kHz click at every multiple of 100 ms of source time (48 kHz mono AAC)
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=160x120:r=30:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=3" \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -movflags +faststart "$OUT/av_clicks_aac.mp4"
+
+# The same clicks without encoder priming metadata (first packet at pts 0, no
+# edit list, initial_padding 0, no B-frames so the picture starts at 0 too), as
+# a phone recorder writes AAC. The encoder's own delay stays in the stream, so a
+# player hears the clicks about 21 ms late; an export must keep that. And with
+# Opus (pre-skip 312) and MP3 (priming 1105, not a multiple of the frame size).
+# The Matroska ones have no B-frames: an export of a Matroska clip with
+# B-frames fails to decode its video (separate from the audio position).
+CLICK_V="color=c=black:s=160x120:r=30:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128"
+CLICK_A="aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=3"
+"${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -use_editlist 0 "$OUT/av_clicks_aac_noedit.mp4"
+"${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a libopus -ac 1 -ar 48000 -b:a 48k \
+  -shortest "$OUT/av_clicks_opus.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 30 -bf 0 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
+  -shortest "$OUT/av_clicks_mp3.mkv"
+"${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
+  -shortest "$OUT/av_clicks_mp3.mp4"
+
 # AC-3 audio (unsupported in shipped FFmpeg) — skip if encoder missing
 "${FFMPEG[@]}" -f lavfi -i "color=c=black:s=160x120:r=30:d=1" \
   -f lavfi -i "sine=frequency=440:duration=1" \
