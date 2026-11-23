@@ -4,6 +4,7 @@
 
 #include "VideoLog.h"
 #include "decode/FfmpegVideoDecoder.h"
+#include "platform/android/EglWindowGl.h"
 #include "preview/FrameScheduler.h"
 
 #include "libyuv/convert_argb.h"
@@ -38,7 +39,8 @@ const libyuv::YuvConstants* VuConstants(ColorMatrix matrix, ColorRange range) {
 
 }  // namespace
 
-FfmpegSurfaceRenderer::FfmpegSurfaceRenderer() = default;
+FfmpegSurfaceRenderer::FfmpegSurfaceRenderer()
+    : presenter_(std::make_unique<EglWindowGl>()) {}
 
 FfmpegSurfaceRenderer::~FfmpegSurfaceRenderer() { Close(); }
 
@@ -66,7 +68,7 @@ Status FfmpegSurfaceRenderer::Configure(const VideoTrackInfo& track) {
   eosQueued_ = false;
   eosFired_ = false;
   failedReported_ = false;
-  geometryW_ = geometryH_ = 0;
+  presenter_.Release();
   auto dec = std::make_unique<FfmpegVideoDecoder>();
   auto st = dec->Configure(track);
   if (!st.ok) return st;
@@ -181,29 +183,10 @@ Status FfmpegSurfaceRenderer::Render(const DecodedRawFrame& frame) {
     src = rotated_.data();
     srcStride = rw * 4;
   }
-  if (geometryW_ != rw || geometryH_ != rh) {
-    if (ANativeWindow_setBuffersGeometry(window_, rw, rh,
-                                         WINDOW_FORMAT_RGBA_8888) != 0) {
-      return Status::Fail(kErrPreviewRenderFailed, "surface geometry");
-    }
-    geometryW_ = rw;
-    geometryH_ = rh;
-  }
-  ANativeWindow_Buffer buf;
-  if (ANativeWindow_lock(window_, &buf, nullptr) != 0 || buf.bits == nullptr) {
-    return Status::Fail(kErrPreviewRenderFailed, "surface lock");
-  }
-  const int cw = std::min(rw, buf.width);
-  const int ch = std::min(rh, buf.height);
-  uint8_t* dst = static_cast<uint8_t*>(buf.bits);
-  const int dstStride = buf.stride * 4;
-  if (track_.transform.mirrorHorizontal) {
-    libyuv::ARGBMirror(src, srcStride, dst, dstStride, cw, ch);
-  } else {
-    libyuv::ARGBCopy(src, srcStride, dst, dstStride, cw, ch);
-  }
-  ANativeWindow_unlockAndPost(window_);
-  return Status::Ok();
+  // Through GL, not ANativeWindow_lock: a CPU producer would keep the window
+  // connected and MediaCodec could not configure on it afterwards.
+  return presenter_.Present(window_, src, rw, rh,
+                            track_.transform.mirrorHorizontal);
 }
 
 void FfmpegSurfaceRenderer::Drain(int64_t clockUs, int64_t nowNs,
@@ -296,6 +279,9 @@ void FfmpegSurfaceRenderer::Close() {
     decoder_->Close();
     decoder_.reset();
   }
+  // Give the window back: MediaCodec can only configure on it once this
+  // producer has disconnected.
+  presenter_.Release();
 }
 
 }  // namespace preview

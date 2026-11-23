@@ -10,6 +10,7 @@
 #ifdef __ANDROID__
 #include "platform/android/FfmpegSurfaceRenderer.h"
 #include "platform/android/MediaCodecSurfaceRenderer.h"
+#include "preview/SurfaceHandOver.h"
 #include <android/native_window.h>
 #endif
 
@@ -115,7 +116,19 @@ PreviewPlayer::PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
   clock_ = std::make_unique<MonotonicClock>();
 }
 
-PreviewPlayer::~PreviewPlayer() { StopPump(); }
+PreviewPlayer::~PreviewPlayer() {
+  StopPump();
+#ifdef __ANDROID__
+  // Close the renderer before the window goes: its producer must disconnect.
+  vfeed_.reset();
+  video_ = nullptr;
+  ownedVideo_.reset();
+  if (window_ != nullptr) {
+    ANativeWindow_release(window_);
+    window_ = nullptr;
+  }
+#endif
+}
 
 int64_t PreviewPlayer::NowNs() const { return HostNowNs(); }
 
@@ -522,16 +535,23 @@ void PreviewPlayer::StopPump() {
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
 #ifdef __ANDROID__
-  window_ = nullptr;
   rendererFailPending_.store(false);
 #endif
-  if (video_ == nullptr && !ownedVideo_ && !vfeed_) return;
-  PreviewInput in;
-  in.kind = PreviewInputKind::SurfaceDetached;
-  Post(in, state_.positionUs, NowNs());
-  vfeed_.reset();
-  video_ = nullptr;
-  ownedVideo_.reset();
+  if (video_ != nullptr || ownedVideo_ || vfeed_) {
+    PreviewInput in;
+    in.kind = PreviewInputKind::SurfaceDetached;
+    Post(in, state_.positionUs, NowNs());
+    vfeed_.reset();
+    video_ = nullptr;
+    ownedVideo_.reset();
+  }
+#ifdef __ANDROID__
+  // The window reference from nativeAttachSurface ends with the renderer.
+  if (window_ != nullptr) {
+    ANativeWindow_release(window_);
+    window_ = nullptr;
+  }
+#endif
 }
 
 #ifdef __ANDROID__
@@ -560,6 +580,12 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeSurfaceRenderer(
 Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   refreshHz_ = refreshHz > 1 ? refreshHz : 60.0;
+  // A renderer still holding the previous window lets go of it first: the
+  // next decoder can only connect to a window nothing else produces to.
+  vfeed_.reset();
+  video_ = nullptr;
+  CloseHeld(ownedVideo_);
+  if (window_ != nullptr && window_ != window) ANativeWindow_release(window_);
   window_ = window;
   std::unique_ptr<IVideoRenderer> r;
   Status failure = Status::Ok();
@@ -658,7 +684,7 @@ void PreviewPlayer::HandleRendererFailure() {
     // surface is touched by a different producer).
     vfeed_.reset();
     video_ = nullptr;
-    ownedVideo_.reset();
+    CloseHeld(ownedVideo_);
     displayLease_.Reset();
     displaySlot_.Reset();
     const sherpa_onnx::codec::PlanStep* step = nullptr;
