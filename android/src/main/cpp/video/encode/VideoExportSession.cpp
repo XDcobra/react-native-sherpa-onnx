@@ -521,6 +521,9 @@ Status VideoExportSession::Run(const std::string& bufferId,
   ireq.maxSide = opts.maxSide;
   ireq.applyTransform = true;
   ireq.packed = true;
+  // One forward pass: each frame is encoded once, so the export keeps only
+  // the decoder's look-ahead window cached, whatever the clip length.
+  ireq.retainInCache = false;
   auto itRes = VideoFrameAccess::Iterate(bufferId, ireq);
   if (!itRes.ok()) {
     encoder->Close();

@@ -122,3 +122,58 @@ TEST(FrameSlab, SparseOffsetOver4GiB) {
   slab.Reset();
   rmdir(dir.c_str());
 }
+
+TEST(FrameSlab, FreeReleasesOnlyThatSlot) {
+  FrameSlab slab;
+  slab.SetRamThreshold(32 * 1024 * 1024);
+  int a = -1;
+  int b = -1;
+  int c = -1;
+  ASSERT_TRUE(slab.Allocate(32, 32, VideoPixelFormat::Gray8, &a).ok);
+  ASSERT_TRUE(slab.Allocate(32, 32, VideoPixelFormat::Gray8, &b).ok);
+  ASSERT_TRUE(slab.Allocate(32, 32, VideoPixelFormat::Gray8, &c).ok);
+  slab.Pin(c);
+  slab.Free(a);
+  slab.Free(c);  // pinned: kept
+  EXPECT_EQ(slab.Get(a), nullptr);
+  ASSERT_NE(slab.Get(b), nullptr);
+  EXPECT_NE(slab.Get(b)->plane[0], nullptr);
+  ASSERT_NE(slab.Get(c), nullptr);
+  EXPECT_NE(slab.Get(c)->plane[0], nullptr);
+  // The freed index is handed out again.
+  int d = -1;
+  ASSERT_TRUE(slab.Allocate(32, 32, VideoPixelFormat::Gray8, &d).ok);
+  EXPECT_EQ(d, a);
+}
+
+TEST(FrameSlab, MmapRegionReused) {
+  auto dir = MakeTmpDir();
+  ASSERT_FALSE(dir.empty());
+  FrameSlab slab;
+  slab.SetCacheDir(dir);
+  slab.SetRamThreshold(0);
+  int first = -1;
+  ASSERT_TRUE(slab.Allocate(64, 64, VideoPixelFormat::Rgb24, &first).ok);
+  ASSERT_TRUE(slab.slotIsMmap(first));
+  const int64_t offset = slab.Get(first)->fileOffset;
+  for (int i = 0; i < 50; ++i) {
+    int ix = -1;
+    slab.Free(first);
+    ASSERT_TRUE(slab.Allocate(64, 64, VideoPixelFormat::Rgb24, &ix).ok);
+    ASSERT_TRUE(slab.slotIsMmap(ix));
+    EXPECT_EQ(slab.Get(ix)->fileOffset, offset);
+    std::memset(slab.Get(ix)->plane[0], i, 16);
+    EXPECT_EQ(slab.Get(ix)->plane[0][15], static_cast<uint8_t>(i));
+    first = ix;
+  }
+  // A smaller frame fits the freed region; a second live slot grows the file.
+  slab.Free(first);
+  int small = -1;
+  int other = -1;
+  ASSERT_TRUE(slab.Allocate(32, 32, VideoPixelFormat::Rgb24, &small).ok);
+  EXPECT_EQ(slab.Get(small)->fileOffset, offset);
+  ASSERT_TRUE(slab.Allocate(64, 64, VideoPixelFormat::Rgb24, &other).ok);
+  EXPECT_GT(slab.Get(other)->fileOffset, offset);
+  slab.Reset();
+  rmdir(dir.c_str());
+}

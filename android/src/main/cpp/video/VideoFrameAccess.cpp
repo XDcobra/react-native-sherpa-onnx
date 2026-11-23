@@ -135,6 +135,7 @@ Result<VideoFrameLease> VideoFrameIterator::Next() {
   fr.maxSide = req_.maxSide;
   fr.applyTransform = req_.applyTransform;
   fr.packed = req_.packed;
+  fr.retainInCache = req_.retainInCache;
   const int flushesBefore = session_->flushCount();
   auto lease = session_->SeekAndAcquire(fr);
   if (!lease.ok() && entry_->TryMidstreamSoftwareFallback()) {

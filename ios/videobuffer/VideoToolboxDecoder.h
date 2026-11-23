@@ -1,5 +1,7 @@
 #pragma once
 
+#include <CoreMedia/CoreMedia.h>
+
 #include <deque>
 #include <mutex>
 
@@ -7,6 +9,9 @@
 
 namespace sherpa_onnx {
 namespace video {
+
+/** Exact microseconds of `t` (rounded, no float round trip); 0 if invalid. */
+int64_t MicrosFromCMTime(CMTime t);
 
 class VideoToolboxDecoder : public DecoderBackend {
  public:

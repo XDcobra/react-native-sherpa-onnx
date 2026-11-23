@@ -49,6 +49,7 @@ Status DecodeSession::Flush() {
   sameGopReuse_ = false;
   lastDecodeIndex_ = -1;
   lastKeyframePres_ = -1;
+  emitted_.clear();
   if (decoder_) {
     return decoder_->Flush();
   }
@@ -63,6 +64,21 @@ CacheKey DecodeSession::StoredNv12Key(int64_t pres) {
   return k;
 }
 
+bool DecodeSession::Emitted(int64_t pres) const {
+  return pres >= 0 && static_cast<size_t>(pres) < emitted_.size() &&
+         emitted_[static_cast<size_t>(pres)];
+}
+
+void DecodeSession::MarkEmitted(int64_t pres) {
+  if (pres < 0) {
+    return;
+  }
+  if (static_cast<size_t>(pres) >= emitted_.size()) {
+    emitted_.resize(static_cast<size_t>(pres) + 1, false);
+  }
+  emitted_[static_cast<size_t>(pres)] = true;
+}
+
 int64_t DecodeSession::PresentationOf(const DecodedRawFrame& raw) const {
   if (raw.presentationIndex >= 0) {
     return raw.presentationIndex;
@@ -73,14 +89,10 @@ int64_t DecodeSession::PresentationOf(const DecodedRawFrame& raw) const {
   return timeline_->SampleAtPts(raw.ptsUs);
 }
 
-bool DecodeSession::CacheHasNv12(int64_t pres) const {
-  return cache_ && cache_->Contains(StoredNv12Key(pres));
-}
-
 Status DecodeSession::InsertDecoded(const DecodedRawFrame& raw,
                                     bool cacheAlongWay, int64_t targetPres) {
   const int64_t pres = PresentationOf(raw);
-  const bool isTarget = pres == targetPres;
+  const bool isTarget = pres == targetPres || pres == pinPres_;
   VIDEO_LOGI(
       "video.decode drain rawPres=%lld ptsUs=%lld mapped=%lld target=%lld "
       "along=%d",
@@ -93,13 +105,28 @@ Status DecodeSession::InsertDecoded(const DecodedRawFrame& raw,
                static_cast<long long>(targetPres));
     return Status::Ok();
   }
+  MarkEmitted(pres);
   if (!isTarget && !cacheAlongWay) {
+    return Status::Ok();
+  }
+  // A read-once (forward) reader never asks for frames behind its target:
+  // the decode from the keyframe (which a seek only needs emitted) up to a
+  // range start, or the same frames again after a seek.
+  if (!retainAlong_ && pinPres_ >= 0 && pres < pinPres_) {
     return Status::Ok();
   }
   CacheKey k = StoredNv12Key(pres);
   auto st = cache_->InsertNv12(k, raw.view, raw.ptsUs, track_);
-  if (!st.ok && isTarget) {
-    return st;
+  if (!st.ok) {
+    // A dropped look-ahead frame is decoded again when it is requested.
+    return isTarget ? st : Status::Ok();
+  }
+  if (pres == pinPres_) {
+    auto pinned = cache_->Lookup(k);
+    if (!pinned.ok()) {
+      return pinned.status;
+    }
+    targetPin_ = std::move(pinned.value);
   }
   return Status::Ok();
 }
@@ -150,7 +177,7 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
   if (!st.ok) {
     return st;
   }
-  if (CacheHasNv12(targetPres)) {
+  if (Emitted(targetPres)) {
     return Status::Ok();
   }
   constexpr int64_t kOutputWaitUs = 20000;
@@ -175,7 +202,7 @@ Status DecodeSession::DrainUntilCached(int64_t targetPres, bool cacheAlongWay) {
         return st;
       }
     }
-    if (CacheHasNv12(targetPres)) {
+    if (Emitted(targetPres)) {
       VIDEO_LOGI("video.decode wait-output hit target=%lld tries=%d",
                  static_cast<long long>(targetPres), i + 1);
       return Status::Ok();
@@ -227,6 +254,7 @@ Status DecodeSession::SeekToKeyframe(int64_t keyPres) {
   }
   lastDecodeIndex_ = -1;
   lastKeyframePres_ = keyPres;
+  emitted_.clear();
   EncodedPacket pkt;
   st = source_->ReadPacket(keyDec, &pkt);
   if (!st.ok) {
@@ -310,46 +338,54 @@ Result<VideoFrameLease> DecodeSession::SeekAndAcquire(const FrameRequest& req) {
   if (hit.ok() && hit.value.valid()) {
     VIDEO_LOGI("video.decode cache hit idx=%lld",
                static_cast<long long>(pres));
-    if (req.format == VideoPixelFormat::Nv12 && req.maxSide <= 0 &&
-        !req.applyTransform) {
-      return hit;
-    }
-    VideoFrameLease converted;
-    st = MaybeConvert(hit.value, req, &converted);
-    if (!st.ok) {
-      r.status = st;
-      return r;
-    }
-    r.value = std::move(converted);
-    return r;
+    return Deliver(std::move(hit.value), stored, req);
   }
+
+  // Pin the target the moment it is decoded; released on every return.
+  struct TargetPinScope {
+    DecodeSession* s;
+    ~TargetPinScope() {
+      s->targetPin_ = VideoFrameLease();
+      s->pinPres_ = -1;
+      s->retainAlong_ = true;
+    }
+  } pinScope{this};
+  targetPin_ = VideoFrameLease();
+  pinPres_ = pres;
+  retainAlong_ = req.retainInCache;
 
   const int64_t keyPres = timeline_->KeyframeAtOrBefore(pres);
   const int64_t keyDec = timeline_->DecodeIndexOf(keyPres);
-  // Lookahead can leave lastDecodeIndex_ past this presentation target.
-  // That is still the same GOP — DecodeThrough then only drains. Do not
-  // require lastDecodeIndex_ < DecodeIndexOf(pres): that forced a
-  // Flush+resubmit every frame and starved SW MediaCodec input.
-  const bool sameGop =
-      lastDecodeIndex_ >= keyDec && lastKeyframePres_ == keyPres;
-  if (!sameGop) {
-    VIDEO_LOGI("video.decode seek mode=%d target=%lld key=%lld",
+  // Keep feeding the decoder when it is positioned before the target: it has
+  // been fed contiguously from lastKeyframePres_ and the next packet is at or
+  // past the target's keyframe. Lookahead can leave lastDecodeIndex_ past the
+  // target (DecodeThrough then only drains), and the pass may cross into the
+  // next GOP without a flush. A target the decoder already emitted is not
+  // emitted again, so if it is not cached any more the session seeks.
+  const bool forward = lastKeyframePres_ >= 0 && lastDecodeIndex_ >= 0 &&
+                       keyPres >= lastKeyframePres_ &&
+                       keyDec <= lastDecodeIndex_ + 1 && !Emitted(pres);
+  bool seeked = false;
+  if (!forward) {
+    VIDEO_LOGI("video.decode seek mode=%d target=%lld key=%lld emitted=%d",
                static_cast<int>(req.mode), static_cast<long long>(pres),
-               static_cast<long long>(keyPres));
+               static_cast<long long>(keyPres), Emitted(pres) ? 1 : 0);
     st = SeekToKeyframe(keyPres);
     if (!st.ok) {
       r.status = st;
       return r;
     }
     sameGopReuse_ = false;
+    seeked = true;
   } else {
     sameGopReuse_ = true;
+    lastKeyframePres_ = keyPres;
     VIDEO_LOGI("video.decode same-GOP forward idx=%lld",
                static_cast<long long>(pres));
   }
 
   const bool cacheAlong = true;
-  if (req.mode == SeekMode::Keyframe) {
+  if (req.mode == SeekMode::Keyframe && seeked) {
     // SeekToKeyframe already submitted the one key packet.
   } else {
     st = DecodeThrough(pres, cacheAlong);
@@ -359,14 +395,20 @@ Result<VideoFrameLease> DecodeSession::SeekAndAcquire(const FrameRequest& req) {
     }
   }
 
-  hit = cache_->Lookup(stored);
+  if (targetPin_.valid()) {
+    hit.value = std::move(targetPin_);
+    hit.status = Status::Ok();
+  } else {
+    hit = cache_->Lookup(stored);
+  }
   if (!hit.ok() || !hit.value.valid()) {
     VIDEO_LOGE(
         "video.decode acquire miss idx=%lld ptsUs=%lld cached=%d submits=%d "
-        "code=%s msg=%s",
+        "emitted=%d code=%s msg=%s",
         static_cast<long long>(pres), static_cast<long long>(req.ptsUs),
         cache_->cachedCount(), decoder_->submitCount(),
-        hit.status.errorCode.c_str(), hit.status.errorMessage.c_str());
+        Emitted(pres) ? 1 : 0, hit.status.errorCode.c_str(),
+        hit.status.errorMessage.c_str());
     r.status = Status::Fail(kErrDecodeFailed, "decoded frame missing");
     return r;
   }
@@ -378,12 +420,24 @@ Result<VideoFrameLease> DecodeSession::SeekAndAcquire(const FrameRequest& req) {
       return r;
     }
   }
+  return Deliver(std::move(hit.value), stored, req);
+}
+
+Result<VideoFrameLease> DecodeSession::Deliver(VideoFrameLease nv12,
+                                               const CacheKey& stored,
+                                               const FrameRequest& req) {
+  Result<VideoFrameLease> r;
+  if (!req.retainInCache) {
+    // Freed once `nv12` (or the caller's lease over it) is released.
+    cache_->Discard(stored);
+  }
   if (req.format == VideoPixelFormat::Nv12 && req.maxSide <= 0 &&
       !req.applyTransform) {
-    return hit;
+    r.value = std::move(nv12);
+    return r;
   }
   VideoFrameLease converted;
-  st = MaybeConvert(hit.value, req, &converted);
+  auto st = MaybeConvert(&nv12, req, &converted);
   if (!st.ok) {
     r.status = st;
     return r;
@@ -392,12 +446,13 @@ Result<VideoFrameLease> DecodeSession::SeekAndAcquire(const FrameRequest& req) {
   return r;
 }
 
-Status DecodeSession::MaybeConvert(const VideoFrameLease& nv12,
+Status DecodeSession::MaybeConvert(VideoFrameLease* source,
                                    const FrameRequest& req,
                                    VideoFrameLease* out) {
-  if (out == nullptr) {
+  if (source == nullptr || out == nullptr) {
     return Status::Fail(kErrInvalidArgument, "MaybeConvert");
   }
+  const VideoFrameLease& nv12 = *source;
   Nv12View src;
   src.y.data = nv12.view().plane[0];
   src.y.stride = nv12.view().stride[0];
@@ -422,15 +477,24 @@ Status DecodeSession::MaybeConvert(const VideoFrameLease& nv12,
   k.format = req.format;
   k.applyTransform = req.applyTransform;
   k.packed = req.packed;
-  st = cache_->InsertView(k, view, view.ptsUs);
-  if (st.ok) {
-    auto leased = cache_->Lookup(k);
-    if (leased.ok()) {
-      *out = std::move(leased.value);
-      return Status::Ok();
+  if (req.retainInCache) {
+    st = cache_->InsertView(k, view, view.ptsUs);
+    if (st.ok) {
+      auto leased = cache_->Lookup(k);
+      if (leased.ok()) {
+        *out = std::move(leased.value);
+        return Status::Ok();
+      }
     }
   }
-  // Budget refused derived cache — still return a lease over the temp buffer.
+  if (storage.data() == nullptr) {
+    // Nothing to rotate, scale or repack: the view is the source frame, so
+    // the source lease is the result.
+    *out = std::move(*source);
+    return Status::Ok();
+  }
+  // Not cached (read-once request, or the budget refused the derived copy):
+  // return a lease over the temp buffer.
   struct TempPin : FramePin {
     AlignedBuffer buf;
   };

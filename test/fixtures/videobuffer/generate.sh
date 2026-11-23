@@ -50,6 +50,14 @@ ffmpeg -y -hide_banner -loglevel error -f lavfi \
   "$OUT/h264_rot90_wide.mp4"
 rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
 
+# 1280x720, 5 s, GOP 30 with 3 B-frames (pyramid): long enough that an
+# export has to evict decoded frames. Frame N has flat luma 16 + (N*7)%220,
+# so every exported frame can be checked for identity and order.
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=1280x720:r=30:d=5,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -c:v libx264 -g 30 -bf 3 -x264-params b-adapt=0:scenecut=0 -crf 30 \
+  -pix_fmt yuv420p -movflags +faststart "$OUT/h264_720p_5s_b.mp4"
+
 # VFR (variable fps via vsync)
 "${FFMPEG[@]}" -f yuv4mpegpipe -i "$OUT/identity.y4m" \
   -c:v libx264 -g 15 -pix_fmt yuv420p -fps_mode vfr \
@@ -141,6 +149,7 @@ probe() {
 probe "$OUT/h264_gop15_b.mp4" h264_gop15_b
 probe "$OUT/h264_rot90.mp4" h264_rot90
 probe "$OUT/h264_rot90_wide.mp4" h264_rot90_wide
+probe "$OUT/h264_720p_5s_b.mp4" h264_720p_5s_b
 probe "$OUT/hevc_hvc1.mov" hevc_hvc1
 probe "$OUT/h264.mkv" h264_mkv
 probe "$OUT/vp9.webm" vp9

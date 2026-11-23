@@ -6,7 +6,9 @@
 #include "synth.h"
 
 #include <atomic>
+#include <algorithm>
 #include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -30,6 +32,12 @@ struct SessionBundle {
                                              decoder);
   }
 };
+
+CacheKey StoredKeyForTest(int64_t index) {
+  CacheKey k;
+  k.presentationIndex = index;
+  return k;
+}
 
 FrameRequest Acc(int64_t ptsUs) {
   FrameRequest r;
@@ -151,4 +159,137 @@ TEST_F(DecodeSessionTest, GopReuseDecodedCountEqualsUniqueFrames) {
   EXPECT_EQ(b.decoder->submitCount(), first);
   ASSERT_TRUE(b.session->SeekAndAcquire(Acc(3 * 33333)).ok());
   EXPECT_EQ(b.decoder->submitCount(), first);
+}
+
+namespace {
+
+int64_t FakeFrameBytes() {
+  const int w = FakeDecoderBackend::kDefaultWidth;
+  const int h = FakeDecoderBackend::kDefaultHeight;
+  return static_cast<int64_t>(AlignUp(w)) * h +
+         static_cast<int64_t>(AlignUp(w)) * ((h + 1) / 2);
+}
+
+FrameRequest AccNv12(int64_t index) {
+  FrameRequest r = Acc(index * 33333);
+  r.applyTransform = false;
+  return r;
+}
+
+}  // namespace
+
+// At end of stream the decoder flushes its delayed frames in one burst. The
+// frames emitted after the target must not evict it before it is acquired.
+TEST_F(DecodeSessionTest, TargetPinnedAgainstBurstOutput) {
+  MemoryBudget::Instance().SetLimitBytes(2 * FakeFrameBytes());
+  SessionBundle b;
+  b.decoder->setEmitDelay(4);
+  for (int64_t i = 0; i < 45; ++i) {
+    auto lease = b.session->SeekAndAcquire(AccNv12(i));
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorCode << " "
+                            << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().frameIndex, i);
+    EXPECT_EQ(lease.value.view().plane[0][0],
+              FakeDecoderBackend::IdentityLuma(i));
+  }
+  EXPECT_LE(MemoryBudget::Instance().usedBytes(),
+            MemoryBudget::Instance().limitBytes());
+}
+
+// A frame the decoder already emitted can leave the cache before it is
+// requested (eviction, memory pressure). The decoder will not emit it again,
+// so the session has to decode it again instead of waiting for it.
+TEST_F(DecodeSessionTest, EmittedThenEvictedFrameIsDecodedAgain) {
+  SessionBundle b;
+  b.decoder->setEmitDelay(4);
+  {
+    auto lease = b.session->SeekAndAcquire(AccNv12(41));
+    ASSERT_TRUE(lease.ok()) << lease.status.errorMessage;
+  }
+  ASSERT_TRUE(b.cache->Contains(StoredKeyForTest(42)));
+  b.cache->ShrinkToPinned();
+  ASSERT_FALSE(b.cache->Contains(StoredKeyForTest(42)));
+  auto lease = b.session->SeekAndAcquire(AccNv12(42));
+  ASSERT_TRUE(lease.ok()) << lease.status.errorCode << " "
+                          << lease.status.errorMessage;
+  EXPECT_EQ(lease.value.view().frameIndex, 42);
+  EXPECT_EQ(lease.value.view().plane[0][0], FakeDecoderBackend::IdentityLuma(42));
+}
+
+// A forward pass over several GOPs keeps feeding the decoder: no flush at a
+// GOP boundary and every packet is submitted once.
+TEST_F(DecodeSessionTest, SequentialPassDoesNotFlushAtGopBoundary) {
+  SessionBundle b;
+  b.decoder->setEmitDelay(4);
+  for (int64_t i = 0; i < 45; ++i) {
+    auto lease = b.session->SeekAndAcquire(AccNv12(i));
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().frameIndex, i);
+  }
+  EXPECT_EQ(b.decoder->flushCount(), 1);
+  EXPECT_EQ(b.decoder->submitCount(), 45);
+}
+
+namespace {
+
+/**
+ * IBBP stream whose decoder emits in decode order, like VideoToolbox without
+ * temporal reordering: I0 P3 B1 B2 P6 B4 B5 ... per GOP.
+ */
+void FillIbbpDecodeOrderOutput(MemoryPacketSource* src, int frames, int gop) {
+  src->SetTrack(test::DefaultTrack());
+  std::vector<int64_t> decodeOrder;
+  for (int g = 0; g < frames; g += gop) {
+    const int end = std::min(frames, g + gop);
+    decodeOrder.push_back(g);
+    int p = g;
+    while (p + 1 < end) {
+      const int next = std::min(p + 3, end - 1);
+      decodeOrder.push_back(next);
+      for (int b = p + 1; b < next; ++b) {
+        decodeOrder.push_back(b);
+      }
+      p = next;
+    }
+  }
+  std::vector<SampleEntry> samples(static_cast<size_t>(frames));
+  std::vector<EncodedPacket> packets;
+  for (size_t d = 0; d < decodeOrder.size(); ++d) {
+    const int64_t pres = decodeOrder[d];
+    SampleEntry& s = samples[static_cast<size_t>(pres)];
+    s.ptsUs = pres * 33333;
+    s.dtsUs = static_cast<int64_t>(d) * 33333 - 66666;
+    const bool key = pres % gop == 0;
+    const bool bFrame = !key && d > 0 && pres < decodeOrder[d - 1];
+    s.flags = key ? kSampleKey : (bFrame ? kSampleNonRef : 0);
+    packets.push_back(
+        FakeDecoderBackend::MakePacket(pres, s.ptsUs, s.dtsUs, s.flags));
+  }
+  src->mutableTimeline()->AssignImmutable(std::move(samples));
+  src->SetPackets(std::move(packets));
+}
+
+}  // namespace
+
+// The session must not assume presentation-ordered output: a frame below the
+// newest emitted one may still be on its way, so it is not decoded again.
+TEST_F(DecodeSessionTest, DecodeOrderOutputDoesNotReseek) {
+  MemoryPacketSource source;
+  FillIbbpDecodeOrderOutput(&source, 45, 15);
+  auto cache = std::make_shared<DecodedFrameCache>();
+  auto decoder = std::make_shared<FakeDecoderBackend>();
+  DecodeSession session("vid_off_test", &source, &source.timeline(), cache,
+                        decoder);
+  for (int64_t i = 0; i < 45; ++i) {
+    FrameRequest r = AccNv12(i);
+    r.retainInCache = false;
+    auto lease = session.SeekAndAcquire(r);
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().frameIndex, i);
+    EXPECT_EQ(lease.value.view().plane[0][0],
+              FakeDecoderBackend::IdentityLuma(i));
+  }
+  EXPECT_EQ(decoder->flushCount(), 1);
+  EXPECT_EQ(decoder->submitCount(), 45);
+  EXPECT_EQ(cache->cachedCount(), 0);
 }
