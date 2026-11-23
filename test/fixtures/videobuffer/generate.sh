@@ -161,6 +161,14 @@ rm -f "$OUT/identity16x32.y4m"
   -c:v libx264 -g 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 \
   -shortest "$OUT/av_ramp_aac.mp4" || true
 
+# Clicks for A/V seam tests: 3 s, 30 fps, frame luma 16 + (N*7)%220, a 2 ms
+# 4 kHz click at every multiple of 100 ms of source time (48 kHz mono AAC)
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=160x120:r=30:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:d=3" \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -movflags +faststart "$OUT/av_clicks_aac.mp4"
+
 # AC-3 audio (unsupported in shipped FFmpeg) — skip if encoder missing
 "${FFMPEG[@]}" -f lavfi -i "color=c=black:s=160x120:r=30:d=1" \
   -f lavfi -i "sine=frequency=440:duration=1" \

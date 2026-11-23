@@ -876,6 +876,8 @@ namespace {
 /** Per exported frame: mean luma and the memory in use while it is encoded. */
 struct FrameAudit {
   std::vector<double> meanLuma;
+  /** Output pts of every encoded frame. */
+  std::vector<int64_t> pts;
   int64_t peakBudgetBytes = 0;
   int peakCached = 0;
   std::function<int()> cachedCount;
@@ -895,6 +897,7 @@ class AuditEncoder : public FakeEncoder {
       }
     }
     audit_->meanLuma.push_back(n > 0 ? sum / n : -1);
+    audit_->pts.push_back(frame.ptsUs);
     audit_->peakBudgetBytes = std::max(audit_->peakBudgetBytes,
                                        MemoryBudget::Instance().usedBytes());
     if (audit_->cachedCount) {
@@ -1280,6 +1283,147 @@ TEST_F(RangeExportTest, SegmentShorterThanOneFrameKeepsTheCoveringFrame) {
   ExpectFrames(o, 30, 1);
   auto p = Export(1'020'000, 1'024'000);
   ExpectFrames(p, 30, 1);
+}
+
+/**
+ * Segments follow the range rule piece by piece: each keeps the frames whose
+ * midpoint lies in its range, lasts from its first kept frame to the end of
+ * its last one on the output, and the next piece starts there. Same clip as
+ * RangeExportTest (frame i: pts round(i * 1e6 / 30), luma 16 + (i * 7) % 220).
+ */
+class SegmentExportTest : public ClipExportFixture {
+ protected:
+  /** One output piece: source frames [first, first + count), or black. */
+  struct Piece {
+    int first;
+    int count;
+    bool black = false;
+  };
+
+  static int64_t FramePts(int i) {
+    return (static_cast<int64_t>(i) * 1000000 + 15) / 30;
+  }
+
+  /** Exports `segments` and checks every frame, its output pts and the file. */
+  void ExportAndExpect(const std::vector<ExportRange>& segments,
+                       const std::vector<Piece>& pieces,
+                       int64_t budgetBytes =
+                           MemoryBudget::DefaultDecodedLimit(VideoRamClass::High)) {
+    MemoryBudget::Instance().SetLimitBytes(budgetBytes);
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    audit_ = FrameAudit{};
+    const std::string path =
+        std::string(::testing::TempDir()) + "sherpa_export_segments.mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.segments = segments;
+    auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                      nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(opened.value->id());
+      GTEST_SKIP() << "no host H.264 decoder";
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Expected luma and output pts per frame; pieces laid back to back.
+    std::vector<double> luma;
+    std::vector<int64_t> pts;
+    int64_t outStart = 0;
+    for (const Piece& p : pieces) {
+      for (int k = 0; k < p.count; ++k) {
+        if (p.black) {
+          luma.push_back(16);
+          pts.push_back(outStart + FramePts(k));
+        } else {
+          luma.push_back(16 + ((p.first + k) * 7) % 220);
+          pts.push_back(outStart + FramePts(p.first + k) - FramePts(p.first));
+        }
+      }
+      outStart += p.black ? FramePts(p.count)
+                          : FramePts(p.first + p.count) - FramePts(p.first);
+    }
+    ASSERT_EQ(audit_.meanLuma.size(), luma.size());
+    ASSERT_EQ(audit_.pts.size(), pts.size());
+    for (size_t i = 0; i < luma.size(); ++i) {
+      EXPECT_NEAR(audit_.meanLuma[i], luma[i], 4.0) << "output frame " << i;
+      EXPECT_EQ(audit_.pts[i], pts[i]) << "output frame " << i;
+    }
+    int packets = 0;
+    int64_t durationUs = 0;
+    int64_t startUs = -1;
+    CountVideoPackets(path, &packets, &durationUs, &startUs);
+    EXPECT_EQ(packets, static_cast<int>(luma.size()));
+    EXPECT_EQ(startUs, 0);
+    // The file is as long as its frames (the last packet lasts one frame).
+    EXPECT_NEAR(static_cast<double>(durationUs), static_cast<double>(outStart),
+                1'000.0);
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(opened.value->id());
+  }
+};
+
+// Frame 30 starts at 1 s; its midpoint is 1.0167 s.
+TEST_F(SegmentExportTest, SeamInsideAFrameGivesItToOnePiece) {
+  // Seam in the first half of frame 30: frame 30 goes to the second piece.
+  ExportAndExpect({{0, 1'010'000}, {1'010'000, 2'000'000}},
+                  {{0, 30}, {30, 30}});
+  // Seam in the second half: frame 30 stays with the first piece.
+  ExportAndExpect({{0, 1'025'000}, {1'025'000, 2'000'000}},
+                  {{0, 31}, {31, 29}});
+}
+
+TEST_F(SegmentExportTest, ReorderedSeamInsideAFrameKeepsEachFrameOnce) {
+  // Played back in reverse order: the seam frame is in the first piece only,
+  // and the second piece starts where the first one's last frame ends (1 s).
+  ExportAndExpect({{1'010'000, 2'000'000}, {0, 1'010'000}},
+                  {{30, 30}, {0, 30}});
+}
+
+TEST_F(SegmentExportTest, ThreeReorderedPiecesWithABlank) {
+  // [3.01, 3.52): frames 90..105 (105's midpoint 3.5167 s is inside).
+  // 0.26 s blank: 8 frames at 30 fps (frame 7's midpoint 0.25 s is inside).
+  // [0.49, 1.01): frames 15..29 (14's midpoint 0.4833 s is before 0.49 s).
+  // [2.0, 2.04): frame 60 only, a whole frame on the output.
+  ExportAndExpect({{3'010'000, 3'520'000},
+                   ExportRange::Blank(260'000),
+                   {490'000, 1'010'000},
+                   {2'000'000, 2'040'000}},
+                  {{90, 16}, {0, 8, true}, {15, 15}, {60, 1}});
+}
+
+TEST_F(SegmentExportTest, OneFramePieceBetweenLongerPieces) {
+  // [1.005, 1.009) holds no midpoint: it keeps frame 30, which covers its
+  // start, for one whole frame; the next piece starts after it.
+  ExportAndExpect({{0, 500'000}, {1'005'000, 1'009'000}, {2'000'000, 2'500'000}},
+                  {{0, 15}, {30, 1}, {60, 15}});
+}
+
+TEST_F(SegmentExportTest, SubFramePieceRepeatsTheFrameJustExported) {
+  // [0.5, 1.02) ends with frame 30; the next piece is that frame again. The
+  // export reads frames once (not cached), so it is decoded again.
+  ExportAndExpect({{500'000, 1'020'000}, {1'005'000, 1'009'000}},
+                  {{15, 16}, {30, 1}});
+}
+
+// Reordered, repeated and sub-frame pieces under budgets that make the
+// decoded-frame cache evict while exporting (one below the look-ahead window).
+TEST_F(SegmentExportTest, ReorderedPiecesUnderTightBudgets) {
+  for (const int64_t budget : {8LL * 1024 * 1024, 3 * LongClipFrameBytes()}) {
+    SCOPED_TRACE(budget);
+    ExportAndExpect({{3'010'000, 3'520'000},
+                     {490'000, 1'010'000},
+                     {3'010'000, 3'520'000},
+                     {3'505'000, 3'510'000},
+                     ExportRange::Blank(100'000),
+                     {4'500'000, 60'000'000}},
+                    {{90, 16}, {15, 15}, {90, 16}, {105, 1}, {0, 3, true},
+                     {135, 15}},
+                    budget);
+  }
 }
 
 namespace {

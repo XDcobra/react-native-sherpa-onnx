@@ -19,9 +19,12 @@
 
 #include "image/decode/vendor/stb_image_write.h"
 
+#include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <unistd.h>
@@ -678,6 +681,248 @@ TEST_F(ExportCompositionTest, BufferAudioRunsThroughABlank) {
   EXPECT_TRUE(f.hasAudio);
   EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 30.0 * kFrameUs, 25'000.0);
   EXPECT_GT(AudioLevel(path, 600'000, 950'000), 0.05) << "the buffer plays on black";
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+namespace {
+
+/** First channel of the first audio stream, decoded, with its sample rate. */
+std::vector<float> DecodeAudio(const std::string& path, int* rate) {
+  std::vector<float> out;
+  *rate = 0;
+  AVFormatContext* fmt = nullptr;
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) return out;
+  avformat_find_stream_info(fmt, nullptr);
+  const int si = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+  if (si < 0) {
+    avformat_close_input(&fmt);
+    return out;
+  }
+  AVStream* st = fmt->streams[si];
+  const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+  AVCodecContext* dec = avcodec_alloc_context3(codec);
+  avcodec_parameters_to_context(dec, st->codecpar);
+  avcodec_open2(dec, codec, nullptr);
+  *rate = dec->sample_rate;
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* fr = av_frame_alloc();
+  auto take = [&]() {
+    while (avcodec_receive_frame(dec, fr) == 0) {
+      if (fr->format != AV_SAMPLE_FMT_FLTP) continue;
+      const float* d = reinterpret_cast<const float*>(fr->data[0]);
+      out.insert(out.end(), d, d + fr->nb_samples);
+    }
+  };
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == si) {
+      avcodec_send_packet(dec, pkt);
+      take();
+    }
+    av_packet_unref(pkt);
+  }
+  avcodec_send_packet(dec, nullptr);
+  take();
+  av_frame_free(&fr);
+  av_packet_free(&pkt);
+  avcodec_free_context(&dec);
+  avformat_close_input(&fmt);
+  return out;
+}
+
+}  // namespace
+
+/** Times (µs) where a click starts: |sample| above 0.2 after 50 ms of quiet. */
+std::vector<int64_t> ClickOnsets(const std::vector<float>& pcm, int rate) {
+  std::vector<int64_t> on;
+  int64_t last = -1'000'000;
+  for (size_t i = 0; i < pcm.size(); ++i) {
+    if (std::fabs(pcm[i]) <= 0.2f) continue;
+    const int64_t at = static_cast<int64_t>(i);
+    if (at - last > rate / 20) {
+      on.push_back(at * 1'000'000 / rate);
+    }
+    last = at;
+  }
+  return on;
+}
+
+// av_clicks_aac.mp4: 3 s at 30 fps, a click every 100 ms of source time.
+// In every piece a click must play where the picture shows its source time:
+// at piece start + (click - first kept frame pts). The offset of each click
+// from there must be the same in every piece as in an export of the whole
+// clip, i.e. no seam moves the sound against the picture.
+TEST_F(ExportCompositionTest, TrackAudioStartsAndEndsWithEachPiecePicture) {
+  RegisterBundledVideoSwDecoders();
+  if (access(Fixture("av_clicks_aac.mp4").c_str(), F_OK) != 0) {
+    GTEST_SKIP() << "fixture missing";
+  }
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(
+      Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto e = opened.value;
+  auto exportSegments = [&](const std::vector<ExportRange>& segments,
+                            const std::string& name, int* rate) {
+    cap_ = Captured{};
+    VideoExportOptions opts;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.segments = segments;
+    const std::string path = TempPath(name);
+    unlink(path.c_str());
+    auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+    std::vector<float> pcm;
+    if (!st.ok && (st.errorCode == kErrSwDecoderDisabled ||
+                   st.errorCode == kErrDecoderUnavailable)) {
+      return pcm;
+    }
+    EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    pcm = DecodeAudio(path, rate);
+    unlink(path.c_str());
+    return pcm;
+  };
+
+  // Reference: the whole clip, where nothing is cut.
+  int rate = 0;
+  const std::vector<float> whole = exportSegments({{0, 3'000'000}}, "av_whole.mp4", &rate);
+  if (whole.empty()) {
+    VideoRegistry::Instance().Release(e->id());
+    GTEST_SKIP() << "host libav has no H.264 / AAC decoder";
+  }
+  ASSERT_GT(rate, 0);
+  const double audioFrameUs = 1024.0 * 1e6 / rate;  // one AAC frame
+  std::vector<int64_t> wholeOffsets;
+  for (int64_t o : ClickOnsets(whole, rate)) {
+    const int64_t nearest = (o + 50'000) / 100'000 * 100'000;
+    wholeOffsets.push_back(o - nearest);
+  }
+  ASSERT_GE(wholeOffsets.size(), 28u);
+  // The whole clip's offset is the reference: it is not checked here, only
+  // that cutting into pieces does not change it.
+  const int64_t refUs = wholeOffsets[wholeOffsets.size() / 2];
+  RecordProperty("whole_clip_click_offset_us", std::to_string(refUs));
+  for (int64_t off : wholeOffsets) {
+    EXPECT_NEAR(static_cast<double>(off), static_cast<double>(refUs), 200.0);
+  }
+
+  // Seams inside frames, out of order, a blank and a sub-frame piece:
+  // [1.51, 2.01) → frames 45..59 · [0.11, 0.405) → 3..11 · blank 0.1 s → 3
+  // frames · [0.70, 0.95) → 21..27 · [1.005, 1.009) → 30 · [2.5, 3.0) → 75..89.
+  struct PieceAv {
+    int64_t srcStartUs;  // pts of the first kept frame; < 0: blank
+    int64_t outStartUs;
+    int64_t durUs;
+  };
+  const std::vector<PieceAv> pieces = {{1'500'000, 0, 500'000},
+                                       {100'000, 500'000, 300'000},
+                                       {-1, 800'000, 100'000},
+                                       {700'000, 900'000, 233'333},
+                                       {1'000'000, 1'133'333, 33'333},
+                                       {2'500'000, 1'166'666, 500'000}};
+  const int64_t totalUs = 1'666'666;
+  const std::vector<float> pcm = exportSegments(
+      {{1'510'000, 2'010'000},
+       {110'000, 405'000},
+       ExportRange::Blank(100'000),
+       {700'000, 950'000},
+       {1'005'000, 1'009'000},
+       {2'500'000, 3'000'000}},
+      "av_seams.mp4", &rate);
+  ASSERT_FALSE(pcm.empty());
+  ASSERT_EQ(cap_.pts.size(), 50u);
+  EXPECT_EQ(cap_.pts[15], 500'000);
+  EXPECT_EQ(cap_.pts[24], 800'000);
+  EXPECT_EQ(cap_.pts[27], 900'000);
+  EXPECT_EQ(cap_.pts[34], 1'133'333);
+  EXPECT_EQ(cap_.pts[35], 1'166'666);
+  EXPECT_NEAR(static_cast<double>(pcm.size()) * 1e6 / rate, totalUs, audioFrameUs)
+      << "the sound is as long as the picture";
+
+  const std::vector<int64_t> onsets = ClickOnsets(pcm, rate);
+  for (size_t i = 0; i < pieces.size(); ++i) {
+    const PieceAv& p = pieces[i];
+    // Clicks clear of the seams (the reference offset may move one across).
+    const int64_t lo = p.outStartUs + 30'000;
+    const int64_t hi = p.outStartUs + p.durUs - 30'000;
+    if (p.srcStartUs < 0) {
+      // Silence for the blank's length, offset like the rest of the sound.
+      for (int64_t o : onsets) {
+        EXPECT_FALSE(o >= p.outStartUs + refUs + 5'000 &&
+                     o < p.outStartUs + p.durUs + refUs - 5'000)
+            << "click at " << o << " in blank " << i;
+      }
+      continue;
+    }
+    int checked = 0;
+    for (int64_t c = (p.srcStartUs / 100'000) * 100'000; c < p.srcStartUs + p.durUs;
+         c += 100'000) {
+      const int64_t expected = p.outStartUs + (c - p.srcStartUs) + refUs;
+      if (c < p.srcStartUs || expected < lo || expected >= hi) continue;
+      int64_t nearest = INT64_MAX;
+      for (int64_t o : onsets) {
+        if (std::llabs(o - expected) < std::llabs(nearest - expected)) nearest = o;
+      }
+      ASSERT_NE(nearest, INT64_MAX) << "piece " << i;
+      // The sound is where its picture is: the same offset as the whole clip,
+      // to within a millisecond (well inside one audio frame).
+      EXPECT_NEAR(static_cast<double>(nearest), static_cast<double>(expected), 1'000.0)
+          << "piece " << i << " click at source " << c;
+      ++checked;
+    }
+    if (p.durUs >= 200'000) {
+      EXPECT_GE(checked, 1) << "piece " << i;
+    }
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// Overlays are timed on the whole-frame output timeline. An overlay that
+// spans exactly one piece (here the output times of its seams) is on every
+// frame of that piece and on no frame next to it, also when the seam lies
+// inside a source frame and after a blank.
+TEST_F(ExportCompositionTest, OverlayFollowsTheSeamsOfTheOutputTimeline) {
+  auto e = MakeClip(30);
+  ASSERT_NE(e, nullptr);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  // Frame i at i·33333 µs, midpoint 16666 µs later.
+  // [0, 10f + 20000): frames 0..10, output [0, 11f).
+  // [20f + 20000, 26f): frames 21..25, output [11f, 16f).
+  // blank 2f + 5000: 2 frames at 30 fps, output [16f, 16f + 66667).
+  // [5f, 8f): frames 5..7.
+  opts.segments = {{0, 10 * kFrameUs + 20000},
+                   {20 * kFrameUs + 20000, 26 * kFrameUs},
+                   ExportRange::Blank(2 * kFrameUs + 5000),
+                   {5 * kFrameUs, 8 * kFrameUs}};
+  const int64_t seam1 = 11 * kFrameUs;
+  const int64_t seam2 = 16 * kFrameUs;
+  const int64_t seam3 = seam2 + 66667;
+  ExportOverlaySpec onPiece;
+  onPiece.imagePath = WritePng("ov_seam.png", 8, 8, 255, 255, 255, 255);
+  onPiece.fromUs = seam1;
+  onPiece.toUs = seam2;
+  onPiece.x = 0.25;
+  onPiece.y = 0.25;
+  onPiece.w = 0.5;
+  onPiece.h = 0.5;
+  ExportOverlaySpec onBlank = onPiece;
+  onBlank.fromUs = seam2;
+  onBlank.toUs = seam3;
+  opts.overlays = {onPiece, onBlank};
+  const std::string path = TempPath("compose_overlay_seams.mp4");
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  // Source index per output frame; -1 = black.
+  const std::vector<int> src = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10,
+                                21, 22, 23, 24, 25, -1, -1, 5,  6,  7};
+  ASSERT_EQ(cap_.pts.size(), src.size());
+  EXPECT_EQ(cap_.pts[11], seam1);
+  EXPECT_EQ(cap_.pts[16], seam2);
+  EXPECT_EQ(cap_.pts[18], seam3);
+  for (size_t i = 0; i < src.size(); ++i) {
+    const bool covered = i >= 11 && i < 18;
+    const int frameY = src[i] < 0 ? 16 : FakeDecoderBackend::IdentityLuma(src[i]);
+    EXPECT_EQ(cap_.probeY[i], covered ? 235 : frameY) << "output frame " << i;
+  }
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
 }
