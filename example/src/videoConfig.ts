@@ -25,6 +25,8 @@ export const TEST_VIDEO_CODEC_FILES = {
   h264_720p_5s_b: 'test_videos/h264_720p_5s_b.mp4',
   /** The 5 s clip above, stream-copied with display rotation 90: 720x1280 upright. */
   h264_720p_5s_rot90: 'test_videos/h264_720p_5s_rot90.mp4',
+  /** 320x240, 6 s, 30 fps, B-frames, a click every 100 ms: A/V at seams. */
+  av_clicks_counter: 'test_videos/av_clicks_counter.mp4',
 } as const;
 
 export type VideoCodecSampleFormat = keyof typeof TEST_VIDEO_CODEC_FILES;
@@ -42,6 +44,7 @@ export const VIDEO_CODEC_ASSET_ENTRIES: {
   { format: 'h264_rot90_wide', label: 'Rot90 wide' },
   { format: 'h264_720p_5s_b', label: '720p 5 s B' },
   { format: 'h264_720p_5s_rot90', label: '720p 5 s rot90' },
+  { format: 'av_clicks_counter', label: 'Clicks A/V 6 s' },
 ];
 
 export type VideoFileId =

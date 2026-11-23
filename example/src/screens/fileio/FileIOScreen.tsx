@@ -60,6 +60,10 @@ import {
   describeFileioActiveInputSummary,
   runFileioBatch,
 } from './fileioBatch';
+import {
+  FILEIO_EXPORT_PRESETS,
+  type FileioExportPresetId,
+} from './fileioExportPresets';
 
 const FILE_DESTINATION_OPTIONS: {
   kind: FileDestination['kind'];
@@ -189,6 +193,8 @@ export default function FileIOScreen() {
   const [imageOutputFormat, setImageOutputFormat] =
     useState<ImageExportFormat>('jpeg');
   const [maxSide, setMaxSide] = useState(0);
+  const [exportPreset, setExportPreset] =
+    useState<FileioExportPresetId>('plain');
   const [videoStill, setVideoStill] = useState<FileioDecodedStill | null>(null);
   const videoStillRef = useRef<FileioDecodedStill | null>(null);
 
@@ -460,6 +466,7 @@ export default function FileIOScreen() {
               maxSide,
               decodePolicy: codecPolicy,
               encodePolicy: codecPolicy,
+              preset: exportPreset,
             })
           : mediaMode === 'image'
           ? await runFileioImageEncode({
@@ -517,6 +524,7 @@ export default function FileIOScreen() {
     codecPolicy,
     batchAllImageSamples,
     maxSide,
+    exportPreset,
     replaceVideoStill,
   ]);
 
@@ -1253,6 +1261,36 @@ export default function FileIOScreen() {
                     onPress={() => setMaxSide(preset.value)}
                     accessibilityRole="button"
                     accessibilityLabel={`maxSide ${preset.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {encodingVideo && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Export preset</Text>
+            <Text style={styles.sectionHint}>
+              {FILEIO_EXPORT_PRESETS.find((p) => p.id === exportPreset)?.hint}
+            </Text>
+            <View style={styles.chipRow}>
+              {FILEIO_EXPORT_PRESETS.map((preset) => {
+                const active = exportPreset === preset.id;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setExportPreset(preset.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Export preset ${preset.label}`}
                     accessibilityState={{ selected: active }}
                   >
                     <Text

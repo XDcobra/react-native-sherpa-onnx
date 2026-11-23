@@ -49,11 +49,17 @@ import {
   releaseVideoBuffer,
   type VideoExportContainer,
   type VideoExportCodec,
+  type ExportVideoProgress,
 } from 'react-native-sherpa-onnx/videobuffer';
 
 import { formatResolvedLocation } from '../../components/audioSaveUtils';
 import { describeFileSource } from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
+import {
+  buildFileioExportPreset,
+  type FileioExportPreset,
+  type FileioExportPresetId,
+} from './fileioExportPresets';
 
 export type { FileioInputSource } from './fileioInputChannels';
 export {
@@ -168,6 +174,8 @@ export type FileioVideoEncodeInput = {
   maxSide?: number;
   decodePolicy?: CodecPolicy;
   encodePolicy?: CodecPolicy;
+  /** exportVideo composition (segments, overlay, text, buffer audio). */
+  preset?: FileioExportPresetId;
 };
 
 export type FileioImageEncodeInput = {
@@ -1008,6 +1016,8 @@ type VideoProgressLog = {
   firstPercent?: number;
   lastPercent?: number;
   lastEncodedUs?: number;
+  /** Phases in the order they were reported. */
+  phases: string[];
 };
 
 function describeProgress(log: VideoProgressLog): string {
@@ -1016,7 +1026,9 @@ function describeProgress(log: VideoProgressLog): string {
   }
   return `progress events: ${log.events} (first ${log.firstPercent}%, last ${
     log.lastPercent
-  }%, encoded ${log.lastEncodedUs ?? 0} µs)`;
+  }%, encoded ${log.lastEncodedUs ?? 0} µs)\nprogress phases: ${
+    log.phases.join(' → ') || 'none'
+  }`;
 }
 
 /** Re-open an exported clip and report what the SDK reads back from it. */
@@ -1106,23 +1118,36 @@ export async function runFileioVideoEncode(
   const filename = exportFilename(input.outputFormat, 'fileio-video');
   const mime = mimeTypeForVideoFormat(input.outputFormat);
   const maxSide = input.maxSide ?? 0;
-  const progress: VideoProgressLog = { events: 0 };
-  const exportOptions = {
-    codec: input.codec ?? 'h264',
-    maxSide: maxSide > 0 ? maxSide : undefined,
-    decodePolicy: input.decodePolicy,
-    encodePolicy: input.encodePolicy,
-    onProgress: (e: { percent: number; encodedUs: number }) => {
-      progress.events += 1;
-      progress.firstPercent ??= e.percent;
-      progress.lastPercent = e.percent;
-      progress.lastEncodedUs = e.encodedUs;
-    },
-  };
+  const progress: VideoProgressLog = { events: 0, phases: [] };
+  let preset: FileioExportPreset | null = null;
   try {
     video = await createOfflineVideoBufferFromFile(input.inputSource, {
       decodePolicy: input.decodePolicy,
     });
+    const clipStartUs = video.info.seekableStartUs ?? 0;
+    preset = await buildFileioExportPreset(
+      input.preset ?? 'plain',
+      clipStartUs,
+      video.info.seekableEndUs ?? clipStartUs,
+      input.outputFormat
+    );
+    const presetLines = preset.summary;
+    const exportOptions = {
+      ...preset.options,
+      codec: input.codec ?? 'h264',
+      maxSide: maxSide > 0 ? maxSide : undefined,
+      decodePolicy: input.decodePolicy,
+      encodePolicy: input.encodePolicy,
+      onProgress: (e: ExportVideoProgress) => {
+        progress.events += 1;
+        progress.firstPercent ??= e.percent;
+        progress.lastPercent = e.percent;
+        progress.lastEncodedUs = e.encodedUs;
+        if (progress.phases[progress.phases.length - 1] !== e.phase) {
+          progress.phases.push(e.phase);
+        }
+      },
+    };
 
     let dest: FileDestination;
     switch (input.destinationKind) {
@@ -1187,6 +1212,7 @@ export async function runFileioVideoEncode(
               `Output: ${formatResolvedLocation(resolved)}`,
               `Format: ${input.outputFormat}`,
               `Video encode: exportVideo (${input.codec ?? 'h264'})`,
+              ...presetLines,
               `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
               ...(await readoutLines(staged, progress, input.decodePolicy)),
               `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
@@ -1221,6 +1247,7 @@ export async function runFileioVideoEncode(
         `Output: ${formatResolvedLocation(resolved)}`,
         `Format: ${input.outputFormat}`,
         `Video encode: exportVideo (${input.codec ?? 'h264'})`,
+        ...presetLines,
         `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
         ...(await readoutLines(resolved, progress, input.decodePolicy)),
         `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
@@ -1245,6 +1272,7 @@ export async function runFileioVideoEncode(
     if (video) {
       await releaseVideoBuffer(video).catch(() => {});
     }
+    await preset?.release();
   }
 }
 
