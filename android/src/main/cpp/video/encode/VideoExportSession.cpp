@@ -178,19 +178,41 @@ std::vector<uint8_t> MakeAvcc(const std::vector<uint8_t>& csd) {
   return avcc;
 }
 
-Status PacketToAvcc(EncodedPacket* pkt) {
+/**
+ * Makes a sample use the same framing as the extradata the muxer was given.
+ * FFmpeg's mov and matroska muxers read the extradata to decide what the
+ * samples look like: Annex-B extradata means "the samples are Annex-B too" and
+ * they are rewritten to length-prefixed on the way out. Handing them
+ * length-prefixed samples next to Annex-B extradata (what a MediaCodec HEVC
+ * encoder produces) makes that rewrite discard every NAL, so the file keeps its
+ * sample table and loses all of the data.
+ */
+Status ConformPacketToExtradata(EncodedPacket* pkt, bool annexBStream) {
   if (pkt->payload.empty()) {
     return Status::Ok();
   }
-  if (BitstreamUtil::LooksAvcc(pkt->payload.data(), pkt->payload.size())) {
+  const uint8_t* d = pkt->payload.data();
+  const size_t n = pkt->payload.size();
+  if (annexBStream) {
+    if (BitstreamUtil::LooksAnnexB(d, n) || !BitstreamUtil::LooksAvcc(d, n)) {
+      return Status::Ok();
+    }
+    std::vector<uint8_t> annexb;
+    auto st = BitstreamUtil::AvccToAnnexB(d, n, &annexb);
+    if (!st.ok) {
+      return st;
+    }
+    pkt->payload = std::move(annexb);
     return Status::Ok();
   }
-  if (!BitstreamUtil::LooksAnnexB(pkt->payload.data(), pkt->payload.size())) {
+  if (BitstreamUtil::LooksAvcc(d, n)) {
+    return Status::Ok();
+  }
+  if (!BitstreamUtil::LooksAnnexB(d, n)) {
     return Status::Ok();
   }
   std::vector<uint8_t> avcc;
-  auto st = BitstreamUtil::AnnexBToAvcc(pkt->payload.data(), pkt->payload.size(),
-                                        &avcc);
+  auto st = BitstreamUtil::AnnexBToAvcc(d, n, &avcc);
   if (!st.ok) {
     return st;
   }
@@ -250,7 +272,12 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
                         EncodedPacket pkt, int64_t durationUs,
                         VideoCodec codec, int64_t baseUs) {
   if (codec != VideoCodec::Vp9) {
-    auto st = PacketToAvcc(&pkt);
+    const AVCodecParameters* par = vs->codecpar;
+    const bool annexBStream =
+        par->extradata != nullptr && par->extradata_size > 0 &&
+        BitstreamUtil::LooksAnnexB(par->extradata,
+                                   static_cast<size_t>(par->extradata_size));
+    auto st = ConformPacketToExtradata(&pkt, annexBStream);
     if (!st.ok) {
       return st;
     }

@@ -1,10 +1,14 @@
+#include "OfflineVideoEntry.h"
 #include "VideoFrameAccess.h"
+#include "VideoPacketReader.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
+#include "decode/FfmpegVideoDecoder.h"
+#include "demux/BitstreamUtil.h"
 #include "demux/FfmpegDemuxer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
@@ -19,6 +23,7 @@
 #include <atomic>
 #include <climits>
 #include <cstdint>
+#include <fstream>
 #include <functional>
 #include <cstdlib>
 #include <cstdio>
@@ -340,6 +345,130 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+
+namespace {
+
+/**
+ * Stands in for a hardware HEVC encoder: codec config is VPS/SPS/PPS in
+ * Annex-B and every packet is an Annex-B access unit. It replays the packets
+ * of a real HEVC clip so the exported file can be decoded again.
+ */
+class AnnexBHevcReplayEncoder : public EncoderBackend {
+ public:
+  Status Configure(const VideoTrackInfo&, int) override {
+    auto r = OfflineVideoEntry::OpenFile(
+        "test/fixtures/videobuffer/hevc_basic.mp4", "/tmp");
+    if (!r.ok()) return r.status;
+    entry_ = r.value;
+    reader_ = std::make_unique<VideoPacketReader>(entry_);
+    auto st = reader_->SeekToKeyframe(0);
+    if (!st.ok) return st;
+    BitstreamUtil::AnnexBCsd csd;
+    st = BitstreamUtil::MakeAnnexBCsd(VideoCodec::Hevc,
+                                      entry_->packets()->track().codecConfig,
+                                      &csd);
+    if (!st.ok) return st;
+    config_ = csd.csd0;
+    return Status::Ok();
+  }
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    auto pkt = reader_->Next(0);
+    if (!pkt.ok()) return pkt.status;
+    EncodedPacket p = pkt.value;
+    p.ptsUs = frame.ptsUs;
+    p.dtsUs = frame.ptsUs;
+    std::vector<uint8_t> annexb;
+    auto st = BitstreamUtil::AvccToAnnexB(p.payload.data(), p.payload.size(),
+                                          &annexb);
+    if (!st.ok) return st;
+    p.payload = std::move(annexb);
+    out->push_back(std::move(p));
+    return Status::Ok();
+  }
+  Status Flush(std::vector<EncodedPacket>*) override { return Status::Ok(); }
+  void Close() override {}
+  std::vector<uint8_t> CodecConfig() const override { return config_; }
+
+ private:
+  std::shared_ptr<OfflineVideoEntry> entry_;
+  std::unique_ptr<VideoPacketReader> reader_;
+  std::vector<uint8_t> config_;
+};
+
+}  // namespace
+
+// MediaCodec encoders hand over Annex-B parameter sets and access units. The
+// muxer must be given a self-consistent HEVC stream, or it rewrites the
+// samples to nothing: the file opens, reports every frame, and decodes none.
+class HevcAnnexBExportTest : public ExportSessionTest,
+                             public ::testing::WithParamInterface<const char*> {
+};
+
+TEST_P(HevcAnnexBExportTest, EncoderOutputDecodesAfterExport) {
+  const std::string format = GetParam();
+  RegisterBundledVideoSwDecoders();
+  {
+    FfmpegVideoDecoder probe;
+    VideoTrackInfo t;
+    t.codec = VideoCodec::Hevc;
+    auto cs = probe.Configure(t);
+    if (!cs.ok && cs.errorCode == kErrSwDecoderDisabled) {
+      GTEST_SKIP() << "host libav has no HEVC decoder";
+    }
+  }
+  if (!std::ifstream("test/fixtures/videobuffer/hevc_basic.mp4").good()) {
+    GTEST_SKIP() << "missing hevc_basic.mp4";
+  }
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new AnnexBHevcReplayEncoder());
+  });
+  RegisterFakeEncoderProvidersForTest();
+  constexpr int kFrames = 6;
+  auto e = MakeClip(kFrames);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_hevc_annexb." + format;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Hevc;
+  opts.bitrate = 200000;
+  opts.includeAudio = false;
+  auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  VideoRegistry::Instance().Release(e->id());
+
+  auto r = OfflineVideoEntry::OpenFile(path, "/tmp");
+  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
+  FfmpegVideoDecoder dec;
+  ASSERT_TRUE(dec.Configure(r.value->packets()->track()).ok);
+  VideoPacketReader reader(r.value);
+  ASSERT_TRUE(reader.SeekToKeyframe(0).ok);
+  int frames = 0;
+  int packets = 0;
+  size_t bytes = 0;
+  for (;;) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    ++packets;
+    bytes += pkt.value.payload.size();
+    ASSERT_TRUE(dec.Submit(pkt.value).ok);
+    DecodedRawFrame fr;
+    while (dec.Receive(&fr)) ++frames;
+  }
+  (void)dec.SignalEnd();
+  DecodedRawFrame fr;
+  while (dec.Receive(&fr)) ++frames;
+  EXPECT_EQ(packets, kFrames);
+  EXPECT_GT(bytes, static_cast<size_t>(kFrames) * 8) << "samples were emptied";
+  EXPECT_EQ(frames, kFrames);
+  unlink(path.c_str());
+}
+
+INSTANTIATE_TEST_SUITE_P(Containers, HevcAnnexBExportTest,
+                         ::testing::Values("mp4", "mov", "mkv"),
+                         [](const ::testing::TestParamInfo<const char*>& info) {
+                           return std::string(info.param);
+                         });
 
 namespace {
 
