@@ -728,11 +728,18 @@ Status FfmpegDemuxer::ScanContainerPackets(std::vector<SampleEntry>* video,
     ast->discard = AVDISCARD_DEFAULT;
   }
   // After find_stream_info the demuxer is often at EOF. Seek by timestamp
-  // (not byte 0 — that rewinds past the EBML header).
+  // (not byte 0 — that rewinds past the EBML header). When audio is scanned
+  // the seek goes through the audio stream: Matroska drops every block before
+  // the seek target, and a video seek to 0 lands on the first video cue at 0,
+  // which left out the first audio packet (an Opus or MP3 stream starts with
+  // a negative-pts packet that carries the priming). The audio stream has no
+  // cues, so its seek starts at the first cluster and keeps every packet.
+  const int seekStream =
+      (audio && ast) ? impl_->audioStream : impl_->videoStream;
   const int seekErr =
-      av_seek_frame(impl_->fmt, impl_->videoStream, 0, AVSEEK_FLAG_BACKWARD);
-  VIDEO_LOGI("video.demux scan seek err=%d stream=%d", seekErr,
-             impl_->videoStream);
+      av_seek_frame(impl_->fmt, seekStream, (audio && ast) ? INT64_MIN : 0,
+                    AVSEEK_FLAG_BACKWARD);
+  VIDEO_LOGI("video.demux scan seek err=%d stream=%d", seekErr, seekStream);
   AVPacket* pkt = av_packet_alloc();
   if (pkt == nullptr) {
     if (audio && ast) {
@@ -831,6 +838,9 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
               });
     const int frameSize = audio_->frameSize;
     const int sampleRate = audio_->sampleRate;
+    if (!audio.empty()) {
+      audio_->startUs = audio.front().ptsUs;
+    }
     for (size_t i = 0; i < audio.size(); ++i) {
       if (i + 1 < audio.size()) {
         audio[i].durationUs =
@@ -1027,6 +1037,9 @@ Status FfmpegDemuxer::BuildAudioIndex() {
               [](const AudioPacketEntry& a, const AudioPacketEntry& b) {
                 return a.ptsUs < b.ptsUs;
               });
+    if (!entries.empty()) {
+      audio_->startUs = entries.front().ptsUs;
+    }
     for (size_t i = 0; i < entries.size(); ++i) {
       if (i + 1 < entries.size()) {
         entries[i].durationUs = static_cast<int32_t>(
