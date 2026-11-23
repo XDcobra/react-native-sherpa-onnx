@@ -84,6 +84,10 @@ android {
             "-DANDROID_WEAK_API_DEFS=ON",
         ]
         if (sherpaOnnxDisableFfmpeg) cmakeArgList.add("-DSHERPA_ONNX_DISABLE_FFMPEG=ON")
+        // The FFmpeg version Gradle resolved (env, tag file or property): CMake links
+        // third_party/ffmpeg_prebuilt only when that build has this version.
+        cmakeArgList.add("-DSHERPA_ONNX_FFMPEG_VERSION=${project.ext.ffmpegVersion}")
+        if (sherpaOnnxEnableVideoSwDecoders) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS=ON")
         if (sherpaOnnxDisableLibarchive) cmakeArgList.add("-DSHERPA_ONNX_DISABLE_LIBARCHIVE=ON")
         if (sherpaOnnxEnableLibwebp) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_LIBWEBP=ON")
         if (sherpaOnnxEnablePdfium) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_PDFIUM=ON")
