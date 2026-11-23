@@ -73,6 +73,18 @@ Status AMediaCodecEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_FRAME_RATE, fps_);
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1);
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, 21);  // NV12
+  // Colour description, so the encoder writes it into the bitstream (VUI).
+  // String keys: the AMEDIAFORMAT_KEY_COLOR_* constants need API 28, minSdk is
+  // 24; MediaCodec reads these keys on every release that has them.
+  if (const int v = MediaCodecColorStandard(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-standard", v);
+  }
+  if (const int v = MediaCodecColorTransfer(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-transfer", v);
+  }
+  if (const int v = MediaCodecColorRange(track.color)) {
+    AMediaFormat_setInt32(fmt, "color-range", v);
+  }
   codec_ = AMediaCodec_createCodecByName(allowedName_.c_str());
   if (!codec_) {
     AMediaFormat_delete(fmt);

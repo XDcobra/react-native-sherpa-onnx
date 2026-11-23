@@ -262,6 +262,23 @@ probe "$OUT/audio_only.m4a" audio_only
 ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels \
   -of json "$OUT/av_h264_aac.mp4" > "$EXP/av_h264_aac.json" || true
 
+# Colour description fixtures: what a source says about its YUV (VUI + container).
+# Tagged files carry primaries / transfer / matrix / range; the untagged one
+# says nothing. The picture is irrelevant, so keep them tiny.
+colour_clip() { # out pixfmt codec-args... -- setparams
+  local out="$1" pix="$2" sp="$3"; shift 3
+  "${FFMPEG[@]}" -f lavfi -i "color=c=gray:s=160x120:r=30:d=1,format=$pix${sp:+,setparams=$sp}" \
+    -pix_fmt "$pix" -g 15 "$@" "$out"
+}
+colour_clip "$OUT/colour_bt709.mp4" yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264
+colour_clip "$OUT/colour_bt601.mp4" yuv420p \
+  "colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=tv" -c:v libx264
+colour_clip "$OUT/colour_untagged.mp4" yuv420p "" -c:v libx264
+colour_clip "$OUT/colour_hevc10_hlg.mp4" yuv420p10le \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=tv" \
+  -c:v libx265 -tag:v hvc1
+
 rm -f "$OUT/identity.y4m"
 echo "fixtures written under $OUT"
 du -h "$OUT"/* | head

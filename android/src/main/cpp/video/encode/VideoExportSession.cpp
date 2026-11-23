@@ -523,6 +523,8 @@ Status VideoExportSession::Run(const std::string& bufferId,
   encTrack.nominalFps = {fps, 1};
   encTrack.transform = {};
   encTrack.bitDepth = 8;  // the export pipeline is 8-bit NV12
+  // Pixels reach the encoder with the source's matrix, transfer and range.
+  encTrack.color = ExportColorDescription(srcTrack);
 
   sherpa_onnx::codec::Request creq;
   creq.media = sherpa_onnx::codec::Media::Video;
@@ -729,6 +731,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
   vs->codecpar->height = outH;
   vs->codecpar->format = AV_PIX_FMT_YUV420P;
   vs->codecpar->bit_rate = opts.bitrate > 0 ? opts.bitrate : 2'000'000;
+  // Container level (mp4 / mov colr, Matroska / WebM Colour): the same
+  // description the encoder was given.
+  vs->codecpar->color_primaries =
+      static_cast<AVColorPrimaries>(encTrack.color.primaries);
+  vs->codecpar->color_trc =
+      static_cast<AVColorTransferCharacteristic>(encTrack.color.transfer);
+  vs->codecpar->color_space = static_cast<AVColorSpace>(encTrack.color.matrix);
+  vs->codecpar->color_range = static_cast<AVColorRange>(encTrack.color.range);
   std::vector<uint8_t> extradata = encoder->CodecConfig();
   SampleFraming framing;
   framing.encoderAnnexB =

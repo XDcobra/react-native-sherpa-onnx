@@ -1568,3 +1568,320 @@ TEST_F(RangeExportTest, NoConfigOnALongClipFailsInsteadOfBuffering) {
 }
 
 #endif
+
+// ---------------------------------------------------------------------------
+// Colour description of an export.
+//
+// The pixels of an export leave the pipeline with the source's matrix,
+// transfer and range, so the output must say what the source said, and say
+// nothing where the source said nothing.
+// ---------------------------------------------------------------------------
+
+TEST(ExportColorDescription, KeepsTheSourceFieldByFieldAndInventsNothing) {
+  VideoTrackInfo src;
+  EXPECT_FALSE(ExportColorDescription(src).any())
+      << "an untagged source must stay untagged, whatever its size";
+  src.codedHeight = 1080;
+  EXPECT_FALSE(ExportColorDescription(src).any());
+
+  src.color = {1, 1, 1, 1};
+  EXPECT_EQ(ExportColorDescription(src), src.color);
+  src.color = {9, 18, 9, 2};  // BT.2020, HLG, full range
+  EXPECT_EQ(ExportColorDescription(src), src.color);
+  src.color = {2, 2, 6, 0};  // only the matrix known
+  EXPECT_EQ(ExportColorDescription(src), src.color);
+}
+
+TEST(ExportColorDescription, VideoToolboxDecodeIsVideoRangeAndDropsAnUnprovenHdrCurve) {
+  VideoTrackInfo src;
+  src.color = {1, 1, 1, 2};  // BT.709, full range
+  const ColorDescription full = ExportColorDescription(src, true);
+  EXPECT_EQ(full.range, 1) << "VideoToolbox hands out video-range pixels";
+  EXPECT_EQ(full.matrix, 1);
+  EXPECT_EQ(full.transfer, 1);
+
+  src.color = {1, 1, 1, 1};
+  EXPECT_EQ(ExportColorDescription(src, true), src.color);
+
+  src.color = {9, 18, 9, 1};  // HLG
+  src.bitDepth = 8;
+  EXPECT_EQ(ExportColorDescription(src, true), src.color);
+  src.bitDepth = 10;
+  const ColorDescription hdr = ExportColorDescription(src, true);
+  EXPECT_EQ(hdr.transfer, 2) << "10-bit through VideoToolbox: curve not proven";
+  EXPECT_EQ(hdr.primaries, 9);
+  EXPECT_EQ(hdr.matrix, 9);
+  EXPECT_EQ(ExportColorDescription(src, false), src.color)
+      << "FFmpeg decode keeps the curve";
+}
+
+TEST(ExportColorDescription, MediaCodecKeysCoverTheCommonDescriptions) {
+  EXPECT_EQ(MediaCodecColorStandard({1, 1, 1, 1}), 1);   // BT.709
+  EXPECT_EQ(MediaCodecColorStandard({5, 6, 5, 1}), 2);   // BT.601 PAL
+  EXPECT_EQ(MediaCodecColorStandard({6, 6, 6, 1}), 4);   // BT.601 NTSC
+  EXPECT_EQ(MediaCodecColorStandard({9, 16, 9, 1}), 6);  // BT.2020
+  EXPECT_EQ(MediaCodecColorStandard({2, 2, 2, 0}), 0);
+  EXPECT_EQ(MediaCodecColorTransfer({1, 1, 1, 1}), 3);   // SDR video
+  EXPECT_EQ(MediaCodecColorTransfer({9, 16, 9, 1}), 6);  // PQ
+  EXPECT_EQ(MediaCodecColorTransfer({9, 18, 9, 1}), 7);  // HLG
+  EXPECT_EQ(MediaCodecColorTransfer({2, 2, 2, 0}), 0);
+  EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 1}), 2);      // limited
+  EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 2}), 1);      // full
+  EXPECT_EQ(MediaCodecColorRange({2, 2, 2, 0}), 0);
+}
+
+#ifdef HAVE_FFMPEG
+
+namespace {
+
+struct ColorCase {
+  const char* name;
+  ColorDescription color;
+};
+
+ColorDescription ProbedColor(const std::string& path) {
+  ColorDescription out;
+  const int prevLog = av_log_get_level();
+  av_log_set_level(AV_LOG_QUIET);
+  AVFormatContext* fmt = nullptr;
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) {
+    av_log_set_level(prevLog);
+    ADD_FAILURE() << "open " << path;
+    return out;
+  }
+  avformat_find_stream_info(fmt, nullptr);
+  av_log_set_level(prevLog);
+  for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+    const AVCodecParameters* par = fmt->streams[i]->codecpar;
+    if (par->codec_type == AVMEDIA_TYPE_VIDEO) {
+      out.primaries = par->color_primaries;
+      out.transfer = par->color_trc;
+      out.matrix = par->color_space;
+      out.range = par->color_range;
+    }
+  }
+  avformat_close_input(&fmt);
+  return out;
+}
+
+/** Colour fields the VP9 decoder reads from the bitstream of the first
+ *  packet (a bare context: nothing is copied over from the container). */
+bool BitstreamColor(const std::string& path, int* matrix, int* range) {
+  AVFormatContext* fmt = nullptr;
+  const int prevLog = av_log_get_level();
+  av_log_set_level(AV_LOG_QUIET);
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) {
+    av_log_set_level(prevLog);
+    return false;
+  }
+  avformat_find_stream_info(fmt, nullptr);
+  av_log_set_level(prevLog);
+  bool ok = false;
+  const AVCodec* dec = avcodec_find_decoder(AV_CODEC_ID_VP9);
+  AVCodecContext* ctx = dec ? avcodec_alloc_context3(dec) : nullptr;
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* fr = av_frame_alloc();
+  if (ctx && avcodec_open2(ctx, dec, nullptr) >= 0) {
+    while (!ok && av_read_frame(fmt, pkt) >= 0) {
+      if (fmt->streams[pkt->stream_index]->codecpar->codec_type ==
+              AVMEDIA_TYPE_VIDEO &&
+          avcodec_send_packet(ctx, pkt) >= 0 &&
+          avcodec_receive_frame(ctx, fr) >= 0) {
+        *matrix = fr->colorspace;
+        *range = fr->color_range;
+        ok = true;
+      }
+      av_packet_unref(pkt);
+    }
+  }
+  av_frame_free(&fr);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  return ok;
+}
+
+}  // namespace
+
+class ExportColorTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<std::tuple<ExportFormatCase, ColorCase>> {
+ protected:
+  std::shared_ptr<OfflineVideoEntry> MakeTaggedClip(const ColorDescription& c) {
+    auto src = std::make_unique<MemoryPacketSource>();
+    FillIpp(src.get(), 6, 3, false);
+    VideoTrackInfo t = sherpa_onnx::video::test::DefaultTrack();
+    t.color = c;
+    src->SetTrack(t);
+    return VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  }
+};
+
+TEST_P(ExportColorTest, ContainerCarriesTheSourceDescription) {
+  const ExportFormatCase fc = std::get<0>(GetParam());
+  const ColorCase cc = std::get<1>(GetParam());
+  auto e = MakeTaggedClip(cc.color);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_color_" + fc.format + "_" + cc.name +
+                           "." + fc.ext;
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::H264;
+  opts.bitrate = 500000;
+  auto st =
+      VideoExportSession::Run(e->id(), path, fc.format, opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  const ColorDescription got = ProbedColor(path);
+  EXPECT_EQ(got.primaries, cc.color.primaries) << fc.format;
+  EXPECT_EQ(got.transfer, cc.color.transfer) << fc.format;
+  EXPECT_EQ(got.matrix, cc.color.matrix) << fc.format;
+  // The mov muxer writes a QuickTime `nclc` colr atom, which has no range
+  // field; mp4 and mkv carry it.
+  if (std::string(fc.format) != "mov") {
+    EXPECT_EQ(got.range, cc.color.range) << fc.format;
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ContainersAndSources, ExportColorTest,
+    ::testing::Combine(
+        ::testing::Values(ExportFormatCase{"mp4", "mp4", "mov"},
+                          ExportFormatCase{"mov", "mov", "mov"},
+                          ExportFormatCase{"mkv", "mkv", "matroska"}),
+        ::testing::Values(
+            ColorCase{"bt709", {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
+            ColorCase{"untagged", {2, 2, 2, 0}})),
+    [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
+           info) {
+      return std::string(std::get<0>(info.param).format) + "_" +
+             std::get<1>(info.param).name;
+    });
+
+class ExportColorVp9Test : public ExportColorTest {};
+
+TEST_P(ExportColorVp9Test, WebmAndBitstreamCarryTheSourceDescription) {
+  if (!HostFfmpegHasSoftwareVp9Encoder()) {
+    GTEST_SKIP() << "FFmpeg in use has no software VP9 encoder (no libvpx)";
+  }
+  RegisterBundledVideoSwEncoders();
+  const ColorCase cc = std::get<1>(GetParam());
+  auto e = MakeTaggedClip(cc.color);
+  ASSERT_NE(e, nullptr);
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_color_vp9_" + cc.name + ".webm";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.codec = VideoCodec::Vp9;
+  opts.bitrate = 200000;
+  opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st =
+      VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+  // Container (WebM Colour element).
+  const ColorDescription got = ProbedColor(path);
+  EXPECT_EQ(got.primaries, cc.color.primaries);
+  EXPECT_EQ(got.transfer, cc.color.transfer);
+  EXPECT_EQ(got.matrix, cc.color.matrix);
+
+  // Bitstream (VP9 colour config): matrix and range only. The VP9 sequence
+  // header always has a range bit and its default is limited, so an untagged
+  // source reads back as limited, never as full (the probe above sees it too:
+  // the decoder fills what the container leaves out).
+  const int expectedRange = cc.color.range == 0 ? 1 : cc.color.range;
+  EXPECT_EQ(got.range, expectedRange);
+  int matrix = -1;
+  int range = -1;
+  if (BitstreamColor(path, &matrix, &range)) {
+    EXPECT_EQ(matrix, cc.color.matrix) << "VP9 bitstream colour space";
+    EXPECT_EQ(range, expectedRange) << "VP9 bitstream colour range";
+  } else {
+    ADD_FAILURE() << "could not decode the first VP9 frame";
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Sources, ExportColorVp9Test,
+    ::testing::Combine(
+        ::testing::Values(ExportFormatCase{"webm", "webm", "matroska"}),
+        ::testing::Values(
+            ColorCase{"bt709", {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
+            ColorCase{"untagged", {2, 2, 2, 0}})),
+    [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
+           info) {
+      return std::string(std::get<1>(info.param).name);
+    });
+
+
+// End to end from real files: demux, software decode, export.
+struct ColorFileCase {
+  const char* name;
+  const char* file;
+  ColorDescription expected;
+};
+
+class ExportColorFileTest
+    : public ExportSessionTest,
+      public ::testing::WithParamInterface<ColorFileCase> {};
+
+TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
+  const ColorFileCase c = GetParam();
+  const std::string src = std::string("test/fixtures/videobuffer/") + c.file;
+  if (!std::ifstream(src).good()) {
+    GTEST_SKIP() << "missing " << c.file;
+  }
+  {
+    FfmpegDemuxer demux;
+    const int prevLog = av_log_get_level();
+    av_log_set_level(AV_LOG_QUIET);
+    auto open = demux.Open(src);
+    av_log_set_level(prevLog);
+    ASSERT_TRUE(open.ok) << open.errorMessage;
+    EXPECT_EQ(demux.track().color, c.expected) << "demuxer";
+  }
+  // Real software decode (the fixture's SetUp registered fake providers).
+  ResetDecoderFactoryForTest();
+  RegisterBundledVideoSwDecoders();
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const std::string path = std::string(::testing::TempDir()) +
+                           "sherpa_export_colorfile_" + c.name + ".mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.includeAudio = false;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                    nullptr, nullptr);
+  if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+    VideoRegistry::Instance().Release(opened.value->id());
+    GTEST_SKIP() << "no host decoder for " << c.file;
+  }
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(ProbedColor(path), c.expected) << "exported mp4";
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Files, ExportColorFileTest,
+    ::testing::Values(
+        ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}},
+        ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}},
+        ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}},
+        // 10-bit HLG: decoded and narrowed to 8 bit without tone mapping, so
+        // the pixels still carry the HLG curve and the output still says so.
+        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}}),
+    [](const ::testing::TestParamInfo<ColorFileCase>& info) {
+      return std::string(info.param.name);
+    });
+
+#endif  // HAVE_FFMPEG
