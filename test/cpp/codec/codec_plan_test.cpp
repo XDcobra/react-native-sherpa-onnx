@@ -3,6 +3,10 @@
 #include "codec/CodecRuntime.h"
 #include "codec/CodecTypes.h"
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 using namespace sherpa_onnx::codec;
@@ -301,4 +305,113 @@ TEST_F(CodecPlanTest, ImageHeicApi26NoSteps) {
   EXPECT_TRUE(plan.steps.empty());
   ASSERT_FALSE(plan.skipped.empty());
   EXPECT_EQ(plan.skipped[0].reason, Reason::OsTooOld);
+}
+
+namespace {
+
+// The codec list of a MediaTek phone (Android 16): every hardware codec twice,
+// as a Codec2 name and as the legacy OMX name of the same component, plus the
+// secure variants and the Google software codecs.
+std::vector<Provider> PhoneCodecs(Direction dir) {
+  std::vector<Provider> out;
+  auto add = [&](const char* name, Tier tier, Origin origin, int maxW, int maxH,
+                 int rank = 0) {
+    Provider p;
+    p.media = Media::Video;
+    p.dir = dir;
+    p.codec = "h264";
+    p.tier = tier;
+    p.origin = origin;
+    p.name = name;
+    p.caps.maxW = maxW;
+    p.caps.maxH = maxH;
+    p.caps.measuredFps1080Low = kDefaultMeasuredFps1080Low;
+    p.rank = rank;
+    out.push_back(p);
+  };
+  const bool dec = dir == Direction::Decode;
+  const int sw = dec ? kRankLastResort : 0;
+  if (dec) {
+    // Listed the way MediaCodecList returns them, Codec2 first. The planner
+    // must not depend on this order.
+    add("c2.mtk.avc.decoder", Tier::Hardware, Origin::Platform, 4096, 2176);
+    add("OMX.MTK.VIDEO.DECODER.AVC", Tier::Hardware, Origin::Platform, 4096, 2176);
+    add("c2.mtk.avc.decoder.secure", Tier::Hardware, Origin::Platform, 1920, 1088);
+    add("OMX.MTK.VIDEO.DECODER.AVC.secure", Tier::Hardware, Origin::Platform, 1920, 1088);
+    add("c2.android.avc.decoder", Tier::Software, Origin::Platform, 1920, 1088, sw);
+    add("OMX.google.h264.decoder", Tier::Software, Origin::Platform, 1920, 1088, sw);
+    add("ffmpeg.h264", Tier::Software, Origin::Bundled, 7680, 4320);
+  } else {
+    add("c2.mtk.avc.encoder", Tier::Hardware, Origin::Platform, 3840, 2176);
+    add("OMX.MTK.VIDEO.ENCODER.AVC", Tier::Hardware, Origin::Platform, 3840, 2176);
+    add("c2.mtk.avc.encoder.secure", Tier::Hardware, Origin::Platform, 3840, 2176);
+    add("c2.android.avc.encoder", Tier::Software, Origin::Platform, 1808, 1808);
+    add("OMX.google.h264.encoder", Tier::Software, Origin::Platform, 1808, 1808);
+  }
+  return out;
+}
+
+Request ReqDir(Direction dir, Policy policy) {
+  Request r = Req(policy, "h264", 1280, 720);
+  r.dir = dir;
+  return r;
+}
+
+void Fill(CodecCatalog* c, std::vector<Provider> list, size_t rotate,
+          bool reverse) {
+  if (reverse) std::reverse(list.begin(), list.end());
+  if (!list.empty()) {
+    std::rotate(list.begin(), list.begin() + rotate % list.size(), list.end());
+  }
+  for (auto& p : list) c->Register(std::move(p));
+}
+
+}  // namespace
+
+// Codec2 before the legacy OMX name of the same codec, whatever order the
+// platform listed them in (the order used to be the byte order of the names,
+// where "OMX" sorts before "c2"). OMX stays as the next candidate.
+TEST(CodecPlanOrderTest, DecodeHardwarePrefersCodec2ThenOmx) {
+  const std::vector<std::string> want = {
+      "c2.mtk.avc.decoder",           "OMX.MTK.VIDEO.DECODER.AVC",
+      "c2.mtk.avc.decoder.secure",    "OMX.MTK.VIDEO.DECODER.AVC.secure",
+      "ffmpeg.h264",                  "c2.android.avc.decoder",
+      "OMX.google.h264.decoder"};
+  for (bool reverse : {false, true}) {
+    for (size_t rot = 0; rot < 7; ++rot) {
+      CodecCatalog cat;
+      Fill(&cat, PhoneCodecs(Direction::Decode), rot, reverse);
+      auto plan = MakePlan(ReqDir(Direction::Decode, Policy::PreferHardware), cat);
+      EXPECT_EQ(StepNames(plan), want) << "rotate=" << rot << " reverse=" << reverse;
+    }
+  }
+}
+
+TEST(CodecPlanOrderTest, EncodeHardwarePrefersCodec2ThenOmx) {
+  const std::vector<std::string> want = {
+      "c2.mtk.avc.encoder", "OMX.MTK.VIDEO.ENCODER.AVC",
+      "c2.mtk.avc.encoder.secure", "c2.android.avc.encoder",
+      "OMX.google.h264.encoder"};
+  for (bool reverse : {false, true}) {
+    for (size_t rot = 0; rot < 5; ++rot) {
+      CodecCatalog cat;
+      Fill(&cat, PhoneCodecs(Direction::Encode), rot, reverse);
+      auto plan = MakePlan(ReqDir(Direction::Encode, Policy::PreferHardware), cat);
+      EXPECT_EQ(StepNames(plan), want) << "rotate=" << rot << " reverse=" << reverse;
+    }
+  }
+}
+
+// A secure codec never leads, and a device with only OMX names still gets them.
+TEST(CodecPlanOrderTest, SecureNeverFirstAndOmxOnlyDeviceStillWorks) {
+  std::vector<Provider> omxOnly;
+  for (auto& p : PhoneCodecs(Direction::Decode)) {
+    if (p.name.rfind("c2.mtk", 0) != 0) omxOnly.push_back(p);
+  }
+  CodecCatalog cat;
+  Fill(&cat, omxOnly, 0, true);
+  auto plan = MakePlan(ReqDir(Direction::Decode, Policy::Hardware), cat);
+  EXPECT_EQ(StepNames(plan),
+            (std::vector<std::string>{"OMX.MTK.VIDEO.DECODER.AVC",
+                                      "OMX.MTK.VIDEO.DECODER.AVC.secure"}));
 }
