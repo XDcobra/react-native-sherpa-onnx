@@ -282,7 +282,9 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
   if (video_ && entry_) {
     vfeed_ = std::make_unique<VideoFeeder>(entry_, video_);
     vfeed_->Start(e.tUs, e.mode, e.gen);
-    video_->SetPrerollUntil(e.tUs);
+    video_->SetPrerollUntil(e.mode == ::sherpa_onnx::video::SeekMode::Accurate
+                                ? vfeed_->targetUs()
+                                : e.tUs);
     video_->onFirstFrameShown = [this](uint64_t g, int64_t pts) {
       PreviewInput in;
       in.kind = PreviewInputKind::FirstFrameShown;
@@ -506,7 +508,12 @@ void PreviewPlayer::PumpOnce() {
   }
   if (vfeed_) vfeed_->Pump();
   if (afeed_) afeed_->Pump();
-  if (video_) {
+  // A paused picture stays: the clock stands still, so the frame after it
+  // would be one frame early and still be shown. Decoded frames wait in the
+  // renderer until playback resumes or the next seek flushes them.
+  const bool holdPicture = state_.state == PreviewState::Paused ||
+                           state_.state == PreviewState::Ready;
+  if (video_ && !holdPicture) {
 #ifdef __ANDROID__
     const int64_t vs =
         static_cast<int64_t>(1e9 / (refreshHz_ > 1 ? refreshHz_ : 60.0));

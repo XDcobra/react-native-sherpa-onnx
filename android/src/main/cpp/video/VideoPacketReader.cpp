@@ -26,6 +26,16 @@ Status VideoPacketReader::SeekToKeyframe(int64_t tUs) {
   return Status::Ok();
 }
 
+Status VideoPacketReader::SeekToKeyframeAtOrBefore(int64_t sampleIdx) {
+  if (!entry_ || !entry_->timeline()) {
+    return Status::Fail(kErrBufferNotFound, "reader");
+  }
+  const int64_t pres = entry_->timeline()->KeyframeAtOrBefore(sampleIdx);
+  decodeIndex_ = entry_->timeline()->DecodeIndexOf(pres);
+  eos_ = false;
+  return Status::Ok();
+}
+
 Result<EncodedPacket> VideoPacketReader::Next(int timeoutMs) {
   Result<EncodedPacket> r;
   if (!entry_ || !entry_->packets()) {

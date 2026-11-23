@@ -2,7 +2,6 @@
 #include "VideoFrameAccess.h"
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
-#include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
@@ -71,10 +70,6 @@ struct ClipCase {
 class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
  protected:
   void SetUp() override {
-    // A decoder found by the default policy must be the real FFmpeg one, not a
-    // fake provider another suite left in the catalog.
-    savedProviders_ = sherpa_onnx::codec::CodecCatalog::Instance().All();
-    sherpa_onnx::codec::CodecCatalog::Instance().Clear();
     ResetDecoderFactoryForTest();
     RegisterBundledVideoSwDecoders();
     RegisterEncoderFactory([this]() {
@@ -96,7 +91,6 @@ class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
     MemoryBudget::Instance().ResetUsedForTest();
     MemoryBudget::Instance().Configure(VideoRamClass::Mid);
     sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
-    sherpa_onnx::codec::CodecCatalog::Instance().ReplaceAll(savedProviders_);
   }
 
   /** Exports [fromUs, toUs) and returns false (skipped) without a decoder. */
@@ -123,7 +117,6 @@ class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
 
   std::vector<double> luma_;
   std::string skip_;
-  std::vector<sherpa_onnx::codec::Provider> savedProviders_;
 };
 
 TEST_P(MkvBFrameTest, IndexIsInPresentationOrderWithEveryFrame) {
@@ -271,3 +264,32 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(ClipCase{"OneFrame", "mkv_h264_1frame.mkv", 1, "H.264"},
                       ClipCase{"AllKeyFrames", "mkv_h264_allkey.mkv", 5, "H.264"}),
     [](const ::testing::TestParamInfo<ClipCase>& i) { return std::string(i.param.name); });
+
+// A still at a time is the frame nearest to it (the midpoint rule of a range),
+// so a time rounded to whole milliseconds, which is usually a little before the
+// frame it names, still lands on that frame.
+TEST(NearestFrameAtTime, TimesSamplingPicksTheNearestFrame) {
+  for (const char* file : {"av_clicks_aac.mp4", "mkv_h264_bf_3s.mkv"}) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(file));
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    const Timeline* tl = opened.value->timeline();
+    struct Pick {
+      int64_t tUs;
+      int frame;
+    };
+    const Pick picks[] = {
+        {0, 0},          {100000, 3},     {1016000, 30}, {1017000, 31},
+        {1033000, 31},   {1233000, 37},   {1567000, 47}, {2500000, 75},
+        {2990000, 89},   // the last frame
+    };
+    for (const auto& p : picks) {
+      IterateRequest req;
+      req.sampling = SamplingMode::Times;
+      req.timesUs = {p.tUs};
+      const auto sel = SelectPresentationIndices(*tl, req);
+      ASSERT_EQ(sel.size(), 1u) << file << " t=" << p.tUs;
+      EXPECT_EQ(sel[0], p.frame) << file << " t=" << p.tUs;
+    }
+    VideoRegistry::Instance().Release(opened.value->id());
+  }
+}
