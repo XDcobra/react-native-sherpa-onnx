@@ -508,6 +508,8 @@ FFmpeg demuxes the container. Pixels use the shared codec layer ([codecs.md](./c
 
 Extract → `OfflineAudioBuffer` float32. Image bridge / `exportVideoFrame`: RGB stills `jpeg` \| `png` \| `webp` \| `heic` (encode policy in [imagebuffer-offline.md](imagebuffer-offline.md)). Clip export: `exportVideo` (HW encode + FFmpeg mux). Internal decode planes: NV12 / Gray8 / RGB24.
 
+**RGB conversion.** Frames are decoded to NV12 and converted to RGB with the stream's matrix and the range of the buffer the decoder hands out. FFmpeg passes the stream's range through, so a full-range source (`yuvj420p`) keeps its black and white. VideoToolbox (iOS) is asked for video-range NV12 and rescales a full-range stream to it, so the buffer is limited whatever the source said. MediaCodec reports the range of its output (`color-range`); a stream that does not say is read with its own range.
+
 Out of scope: AVI, MPEG-TS, FLV, AV1 / VP8 decode or encode, bundled SW H.264/HEVC **encoders**, packet-copy remux. Bundled SW H.264/HEVC **decode** is the opt-in `ffmpeg-vsw` variant. VP9 SW decode (`ffmpeg.vp9`) is in **default** FFmpeg; VP9 SW encode (`libvpx-vp9`) is registered when that encoder is present.
 
 ## JS Events

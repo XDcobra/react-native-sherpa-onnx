@@ -33,6 +33,7 @@ class AMediaCodecDecoder : public DecoderBackend {
   int submitCount() const override { return submitCount_; }
   int flushCount() const override { return flushCount_; }
   bool IsReclaimed() const override { return reclaimed_; }
+  ColorRange OutputRange(const VideoTrackInfo& track) const override;
   void SetAllowedCodecName(std::string name) { allowedName_ = std::move(name); }
 
   static void ApplyCsd(AMediaFormat* fmt, VideoCodec codec,
@@ -58,6 +59,10 @@ class AMediaCodecDecoder : public DecoderBackend {
   bool reclaimed_ = false;
   bool loggedUvMinlen_ = false;
   bool loggedCopyPath_ = false;
+  void ReadOutputColorRange();
+  /** `color-range` of the codec's output format: 0 not reported, 1 full,
+   *  2 limited (MediaFormat.COLOR_RANGE_*). */
+  std::atomic<int> outputRange_{0};
   std::atomic<uint64_t> imageGen_{0};
   std::atomic<uint64_t> outputsSeen_{0};  // decoder output buffers dequeued
   std::mutex outMu_;

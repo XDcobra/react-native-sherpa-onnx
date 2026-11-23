@@ -100,6 +100,16 @@ enum class ColorMatrix { Bt601, Bt709, Bt2020 };
 enum class ColorRange { Limited, Full };
 
 /**
+ * How the Y/UV values of one NV12 buffer have to be read to get RGB: the
+ * matrix and the range of the buffer as the decoder hands it out, which is not
+ * always the range the stream says (a decoder may have rescaled it).
+ */
+struct YuvEncoding {
+  ColorMatrix matrix = ColorMatrix::Bt601;
+  ColorRange range = ColorRange::Limited;
+};
+
+/**
  * Colour description as a stream signals it: ITU-T H.273 code points, which
  * are the same numbers as FFmpeg's `AVCOL_PRI_*`, `AVCOL_TRC_*` and
  * `AVCOL_SPC_*`. 2 means "unspecified" for primaries, transfer and matrix,
@@ -411,7 +421,9 @@ inline bool VideoCodecFromName(const std::string& name, VideoCodec* out) {
  * for 8-bit video-range NV12 (`VideoToolboxDecoder`). A full-range source then
  * reaches the encoder rescaled to video range, and a 10-bit source is
  * narrowed by VideoToolbox, whose handling of an HDR transfer curve is not
- * under this code's control.
+ * under this code's control. A VideoToolbox session asked for video-range NV12
+ * does rescale a full-range stream (Y 0 / 128 / 255 arrives as 16 / 125 / 235;
+ * checked on a macOS and an iOS simulator session).
  */
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 constexpr bool kDecoderOutputsVideoRangeOnly = true;

@@ -180,10 +180,6 @@ const char* ColorConvert::MatrixName(ColorMatrix m) {
   }
 }
 
-ColorMatrix ColorConvert::DefaultMatrixForHeight(int height) {
-  return InferColorMatrix(height, ColorMatrix::Bt601, false);
-}
-
 Status ColorConvert::Nv12ToRgb24(const Nv12View& src, PackedPlane* dst,
                                  ColorMatrix matrix, ColorRange range,
                                  bool packed) {
@@ -337,7 +333,8 @@ Status ColorConvert::Nv12ToGray8(const Nv12View& src, PackedPlane* dst,
   return YPlaneToGray8(src, transform, dst->data, dst->stride, fw, fh);
 }
 
-Status ColorConvert::Convert(const Nv12View& src, VideoPixelFormat format,
+Status ColorConvert::Convert(const Nv12View& src, const YuvEncoding& encoding,
+                             VideoPixelFormat format,
                              const VideoTransform& transform, int maxSide,
                              bool packed, AlignedBuffer* storage,
                              VideoFrameView* out) {
@@ -498,8 +495,7 @@ Status ColorConvert::Convert(const Nv12View& src, VideoPixelFormat format,
     rgb.stride = stride;
     rgb.width = working.width;
     rgb.height = working.height;
-    const ColorMatrix matrix = DefaultMatrixForHeight(working.height);
-    st = Nv12ToRgb24(working, &rgb, matrix, ColorRange::Limited, packed);
+    st = Nv12ToRgb24(working, &rgb, encoding.matrix, encoding.range, packed);
     if (!st.ok) {
       return st;
     }

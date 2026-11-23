@@ -13,12 +13,15 @@ using sherpa_onnx::video::ColorConvert;
 using sherpa_onnx::video::ColorMatrix;
 using sherpa_onnx::video::ColorRange;
 using sherpa_onnx::video::Nv12View;
+using sherpa_onnx::video::YuvEncoding;
 using sherpa_onnx::video::PackedPlane;
 using sherpa_onnx::video::VideoFrameView;
 using sherpa_onnx::video::VideoPixelFormat;
 using sherpa_onnx::video::VideoTransform;
 
 namespace {
+
+const YuvEncoding kEnc601Limited{ColorMatrix::Bt601, ColorRange::Limited};
 
 struct Nv12Image {
   int w = 0;
@@ -151,7 +154,7 @@ TEST(ColorConvert, Gray8EqualsYPlane) {
   AlignedBuffer storage;
   VideoFrameView view;
   VideoTransform id;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Gray8, id, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Gray8, id, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   ASSERT_EQ(view.width, 12);
@@ -165,7 +168,7 @@ TEST(ColorConvert, PackedRgbStride) {
   AlignedBuffer storage;
   VideoFrameView view;
   VideoTransform id;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Rgb24, id, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Rgb24, id, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.stride[0], 10 * 3);
@@ -177,7 +180,7 @@ TEST(ColorConvert, Rotate90SwapsDims) {
   VideoFrameView view;
   VideoTransform t;
   t.rotationDegrees = 90;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Gray8, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Gray8, t, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.width, 16);
@@ -190,7 +193,7 @@ TEST(ColorConvert, Rotate180KeepsDims) {
   VideoFrameView view;
   VideoTransform t;
   t.rotationDegrees = 180;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Gray8, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Gray8, t, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.width, 16);
@@ -203,7 +206,7 @@ TEST(ColorConvert, Rotate270SwapsDims) {
   VideoFrameView view;
   VideoTransform t;
   t.rotationDegrees = 270;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Gray8, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Gray8, t, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.width, 10);
@@ -218,7 +221,7 @@ TEST(ColorConvert, MirrorHorizontal) {
   VideoFrameView view;
   VideoTransform t;
   t.mirrorHorizontal = true;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Gray8, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Gray8, t, 0,
                                   true, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.plane[0][0], 250);
@@ -231,7 +234,7 @@ TEST(ColorConvert, Rotate90Nv12SwapsDims) {
   VideoFrameView view;
   VideoTransform t;
   t.rotationDegrees = 90;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Nv12, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Nv12, t, 0,
                                   false, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.width, 16);
@@ -247,7 +250,7 @@ TEST(ColorConvert, MirrorHorizontalNv12) {
   VideoFrameView view;
   VideoTransform t;
   t.mirrorHorizontal = true;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Nv12, t, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Nv12, t, 0,
                                   false, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.plane[0][0], 250);
@@ -259,7 +262,7 @@ TEST(ColorConvert, ScaleMaxSide) {
   AlignedBuffer storage;
   VideoFrameView view;
   VideoTransform id;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Nv12, id, 32,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Nv12, id, 32,
                                   false, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.width, 32);
@@ -271,7 +274,7 @@ TEST(ColorConvert, AlignedRgbStrideNotPacked) {
   AlignedBuffer storage;
   VideoFrameView view;
   VideoTransform id;
-  auto st = ColorConvert::Convert(img.view(), VideoPixelFormat::Rgb24, id, 0,
+  auto st = ColorConvert::Convert(img.view(), kEnc601Limited, VideoPixelFormat::Rgb24, id, 0,
                                   false, &storage, &view);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(view.stride[0] % 64, 0);
