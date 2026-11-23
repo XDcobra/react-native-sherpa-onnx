@@ -91,6 +91,14 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
 - **Timeline strip** with keyframe thumbnails and E11 peaks, with an fps meter (S3).
 - **Long-run drift readout** (S1).
 
+**This screen and Audio mix are test harnesses, not editors.** They show that the APIs work together and nothing more. On purpose they have:
+- **Fixed presets.** A preset picks a built-in composition and a few plain controls (a picker, a slider, a switch) change its parameters. There is no free arrangement of clips.
+- **A read-only timeline strip.** No drag, trim, split, move, snapping or multi-select.
+- **No authoring:** no project files, save or undo, caption or text editing, styling, AI tools, track management or media library.
+- **A plain debug look:** lists, readouts and buttons, no polished editing UI.
+
+A feature that needs more than that to be tested gets another preset, not an editing control.
+
 ### Fixtures
 
 The existing `test/fixtures/videobuffer` files include `h264_rot90.mp4` and `h264_rot90_wide.mp4`. The example screens also need:
