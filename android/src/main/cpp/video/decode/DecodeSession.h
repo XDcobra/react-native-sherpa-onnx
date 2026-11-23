@@ -46,6 +46,9 @@ class DecodeSession {
   Status DrainToCache(bool cacheAlongWay, int64_t targetPres);
   Status DrainUntilCached(int64_t targetPres, bool cacheAlongWay);
   Status TrySubmitLookahead();
+  /** Submit that waits (draining output) while the decoder's input is full. */
+  Status SubmitBlocking(const EncodedPacket& pkt, bool cacheAlongWay,
+                        int64_t targetPres);
   Status InsertDecoded(const DecodedRawFrame& raw, bool cacheAlongWay,
                        int64_t targetPres);
   int64_t PresentationOf(const DecodedRawFrame& raw) const;

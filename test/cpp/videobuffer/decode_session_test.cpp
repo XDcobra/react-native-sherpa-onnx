@@ -293,3 +293,55 @@ TEST_F(DecodeSessionTest, DecodeOrderOutputDoesNotReseek) {
   EXPECT_EQ(decoder->submitCount(), 45);
   EXPECT_EQ(cache->cachedCount(), 0);
 }
+
+// A decoder that reorders emits its first frame only after it has been fed
+// `delay` more packets. The session has to keep feeding it instead of waiting
+// on output that cannot come (MediaCodec behind a B-frame stream held back 8+
+// packets before the first frame).
+class DecodeSessionReorderDepthTest
+    : public DecodeSessionTest,
+      public ::testing::WithParamInterface<int> {};
+
+TEST_P(DecodeSessionReorderDepthTest, FirstFrameArrivesWithoutTimeouts) {
+  SessionBundle b;
+  b.decoder->setEmitDelay(GetParam());
+  auto lease = b.session->SeekAndAcquire(Acc(0));
+  ASSERT_TRUE(lease.ok()) << lease.status.errorCode << " "
+                          << lease.status.errorMessage;
+  EXPECT_EQ(lease.value.view().frameIndex, 0);
+  EXPECT_EQ(b.decoder->emptyWaits(), 0);
+}
+
+TEST_P(DecodeSessionReorderDepthTest, SequentialPassNeverWaitsOnOutput) {
+  SessionBundle b;
+  b.decoder->setEmitDelay(GetParam());
+  for (int64_t i = 0; i < 45; ++i) {
+    auto lease = b.session->SeekAndAcquire(AccNv12(i));
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorCode << " "
+                            << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().frameIndex, i);
+  }
+  // Each empty wait costs a real decoder its poll timeout (20 ms): ~2 per
+  // frame was the 16 fps hardware export of a B-frame clip.
+  EXPECT_EQ(b.decoder->emptyWaits(), 0);
+  EXPECT_EQ(b.decoder->flushCount(), 1);
+  EXPECT_EQ(b.decoder->submitCount(), 45);
+}
+
+INSTANTIATE_TEST_SUITE_P(Depth, DecodeSessionReorderDepthTest,
+                         ::testing::Values(2, 4, 8, 16));
+
+// The decoder's input queue is the bound on feeding: a full queue answers
+// kErrTryAgain, the session collects output and offers the packet again.
+TEST_F(DecodeSessionTest, FullDecoderInputQueueIsDrainedNotFatal) {
+  SessionBundle b;
+  b.decoder->setEmitDelay(6);
+  b.decoder->setInputLimit(8);
+  for (int64_t i = 0; i < 45; ++i) {
+    auto lease = b.session->SeekAndAcquire(AccNv12(i));
+    ASSERT_TRUE(lease.ok()) << i << " " << lease.status.errorCode << " "
+                            << lease.status.errorMessage;
+    EXPECT_EQ(lease.value.view().frameIndex, i);
+  }
+  EXPECT_EQ(b.decoder->submitCount(), 45);
+}

@@ -25,6 +25,7 @@ class FakeDecoderBackend : public DecoderBackend {
   Status Flush() override;
   Status SignalEnd() override;
   bool Receive(DecodedRawFrame* out) override;
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override;
   void Close() override;
   int submitCount() const override { return submitCount_; }
   int flushCount() const override { return flushCount_; }
@@ -32,6 +33,14 @@ class FakeDecoderBackend : public DecoderBackend {
   void setOmitPresentationIndex(bool omit) { omitPresentationIndex_ = omit; }
   /** Hold this many packets before emitting (ffmpeg FF_THREAD_FRAME delay). */
   void setEmitDelay(int packets) { emitDelay_ = packets < 0 ? 0 : packets; }
+  /**
+   * Input queue size: Submit answers kErrTryAgain while this many packets sit
+   * in the decoder (held or emitted but not yet received). 0 = unlimited.
+   */
+  void setInputLimit(int packets) { inputLimit_ = packets < 0 ? 0 : packets; }
+  /** ReceiveWait calls that returned without a frame (a real decoder would
+   *  have burned the timeout). */
+  int emptyWaits() const { return emptyWaits_; }
 
  private:
   Status Emit(int64_t presentationIndex, int64_t ptsUs, int width, int height);
@@ -51,6 +60,8 @@ class FakeDecoderBackend : public DecoderBackend {
   int submitCount_ = 0;
   int flushCount_ = 0;
   int emitDelay_ = 0;
+  int inputLimit_ = 0;
+  int emptyWaits_ = 0;
   bool omitPresentationIndex_ = false;
   std::deque<DecodedRawFrame> out_;
   std::deque<DelayedPacket> delayed_;

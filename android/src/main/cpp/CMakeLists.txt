@@ -391,6 +391,7 @@ set(SOURCES
     video/preview/FrameScheduler.cpp
     video/preview/PreviewPlayer.cpp
     video/preview/DisplayDecoderChoice.cpp
+    video/preview/SurfaceCodecRenderer.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
     video/platform/android/FfmpegSurfaceRenderer.cpp
     video/platform/android/EglWindowGl.cpp
