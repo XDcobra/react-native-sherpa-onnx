@@ -28,6 +28,7 @@ class AMediaCodecEncoder : public EncoderBackend {
   static std::string GlobalHwEncoderName(VideoCodec codec);
 
  private:
+  void TakeConfigFromOutputFormat();
   Status DrainOutputs(std::vector<EncodedPacket>* out, int64_t timeoutUs,
                       bool untilEos);
 

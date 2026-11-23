@@ -609,10 +609,22 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // codec-config (WebM / MKV carry none for it), so there is nothing to wait
   // for; the encoder may also buffer frames (libvpx lag) and emit them on flush.
   const bool needsConfig = opts.codec != VideoCodec::Vp9;
-  // Prime encoder until codec-config is available (or a few frames are encoded).
+  // An encoder hands over its parameter sets when it likes: some with the
+  // first buffer, a hardware encoder only once it has seen as many frames as
+  // its pipeline is deep, or after end of stream when the clip is shorter.
+  // Packets are held back until the header can be written, so keep encoding
+  // until the config shows up. That wait is bounded: past these limits the
+  // encoder is considered broken instead of buffering the clip in memory.
+  constexpr int kMaxPrimeFrames = 60;
+  constexpr size_t kMaxPrimeBytes = 32u * 1024u * 1024u;
+  size_t pendingBytes = 0;
+  bool flushed = false;
   int primed = 0;
-  while (needsConfig && encoder->CodecConfig().empty() && !it.done() &&
-         primed < 8) {
+  while (needsConfig && encoder->CodecConfig().empty() && !it.done()) {
+    if (primed >= kMaxPrimeFrames || pendingBytes > kMaxPrimeBytes) {
+      encoder->Close();
+      return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+    }
     if (Cancelled(cancel)) {
       encoder->Close();
       return Status::Fail(kErrCancelled, "export");
@@ -628,10 +640,24 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return st;
     }
     ++primed;
+    pendingBytes = 0;
+    for (const auto& p : pending) {
+      pendingBytes += p.payload.size();
+    }
   }
-  if (needsConfig && encoder->CodecConfig().empty() && pending.empty()) {
-    encoder->Close();
-    return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+  if (needsConfig && encoder->CodecConfig().empty()) {
+    // Every frame is in. Ending the stream is what makes such an encoder
+    // release its config (and the frames it still holds).
+    auto fl = encoder->Flush(&pending);
+    flushed = true;
+    if (!fl.ok) {
+      encoder->Close();
+      return fl;
+    }
+    if (encoder->CodecConfig().empty()) {
+      encoder->Close();
+      return Status::Fail(kErrEncodeFailed, "encoder produced no config");
+    }
   }
 
   const char* muxer = MuxerName(format, opts.codec);
@@ -849,13 +875,16 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
   }
 
-  std::vector<EncodedPacket> flushed;
-  auto fl = encoder->Flush(&flushed);
-  encoder->Close();
-  if (!fl.ok) {
-    return fl;
+  std::vector<EncodedPacket> tail;
+  if (!flushed) {
+    auto fl = encoder->Flush(&tail);
+    if (!fl.ok) {
+      encoder->Close();
+      return fl;
+    }
   }
-  for (auto& pkt : flushed) {
+  encoder->Close();
+  for (auto& pkt : tail) {
     const int64_t pts = pkt.ptsUs;
     auto wr =
         WriteVideoPacket(av.fmt, vs, std::move(pkt), frameDurUs, opts.codec,
