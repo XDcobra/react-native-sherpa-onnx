@@ -57,6 +57,15 @@ class DecoderBackend {
   virtual ColorRange OutputRange(const VideoTrackInfo& track) const {
     return track.range;
   }
+  /**
+   * False where a 10-bit stream is narrowed to the 8-bit NV12 by a decoder
+   * whose handling of an HDR transfer curve is not under this code's control
+   * (VideoToolbox). An export then does not claim the curve for those pixels.
+   */
+  virtual bool KeepsHdrTransfer(const VideoTrackInfo& track) const {
+    (void)track;
+    return true;
+  }
 };
 
 using DecoderFactory = std::function<std::unique_ptr<DecoderBackend>()>;

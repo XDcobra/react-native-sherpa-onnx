@@ -28,6 +28,8 @@ class VideoToolboxDecoder : public DecoderBackend {
   ColorRange OutputRange(const VideoTrackInfo&) const override {
     return ColorRange::Limited;
   }
+  /** The 8-bit output of a 10-bit stream: nothing shows that the curve stays. */
+  bool KeepsHdrTransfer(const VideoTrackInfo&) const override { return false; }
   Status Submit(const EncodedPacket& packet) override;
   Status Flush() override;
   bool Receive(DecodedRawFrame* out) override;
