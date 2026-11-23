@@ -23,6 +23,28 @@ class BitstreamUtil {
                              std::vector<uint8_t>* out);
 
   static bool LooksAvcc(const uint8_t* data, size_t size);
+
+  /**
+   * Byte width of the NAL length prefix a sample uses, from the avcC / hvcC
+   * `lengthSizeMinusOne` field. 4 when `config` is not a parsable record.
+   */
+  static int NalLengthSize(VideoCodec codec, const std::vector<uint8_t>& config);
+  /** `nalLenSize`-byte length-prefixed NAL units → Annex-B start codes. */
+  static Status LengthPrefixedToAnnexB(const uint8_t* data, size_t size,
+                                       int nalLenSize,
+                                       std::vector<uint8_t>* out);
+  /** True when `data` parses as one or more `nalLenSize` length-prefixed NALs. */
+  static bool LooksLengthPrefixed(const uint8_t* data, size_t size,
+                                  int nalLenSize);
+  /**
+   * Sample as MediaCodec wants it: Annex-B. Length-prefixed samples are
+   * converted with the width named by `config`; Annex-B samples and VP9 pass
+   * through (`*converted` false, `out` untouched).
+   */
+  static Status SampleToAnnexB(VideoCodec codec,
+                               const std::vector<uint8_t>& config,
+                               const uint8_t* data, size_t size,
+                               std::vector<uint8_t>* out, bool* converted);
   static bool LooksAnnexB(const uint8_t* data, size_t size);
 
   static NalInfo InspectH264AccessUnit(const uint8_t* data, size_t size,

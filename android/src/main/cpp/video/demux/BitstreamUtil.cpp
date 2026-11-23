@@ -14,8 +14,8 @@ bool ReadU16(const uint8_t* p, size_t n, size_t off, uint16_t* out) {
   return true;
 }
 
-Status LengthPrefixedToAnnexB(const uint8_t* data, size_t size, int nalLenSize,
-                              std::vector<uint8_t>* out) {
+Status LengthPrefixedToAnnexBImpl(const uint8_t* data, size_t size,
+                                  int nalLenSize, std::vector<uint8_t>* out) {
   if (out == nullptr || nalLenSize < 1 || nalLenSize > 4) {
     return Status::Fail(kErrInvalidArgument, "nal length size");
   }
@@ -76,7 +76,60 @@ bool BitstreamUtil::LooksAvcc(const uint8_t* data, size_t size) {
 
 Status BitstreamUtil::AvccToAnnexB(const uint8_t* data, size_t size,
                                    std::vector<uint8_t>* out) {
-  return LengthPrefixedToAnnexB(data, size, 4, out);
+  return LengthPrefixedToAnnexBImpl(data, size, 4, out);
+}
+
+Status BitstreamUtil::LengthPrefixedToAnnexB(const uint8_t* data, size_t size,
+                                             int nalLenSize,
+                                             std::vector<uint8_t>* out) {
+  return LengthPrefixedToAnnexBImpl(data, size, nalLenSize, out);
+}
+
+int BitstreamUtil::NalLengthSize(VideoCodec codec,
+                                 const std::vector<uint8_t>& config) {
+  // avcC: [4] = 0b111111xx ; hvcC: [21] = ... 0b000000xx (lengthSizeMinusOne).
+  if (codec == VideoCodec::H264 && config.size() >= 7 && config[0] == 1) {
+    return (config[4] & 0x03) + 1;
+  }
+  if (codec == VideoCodec::Hevc && config.size() >= 23 && config[0] == 1) {
+    return (config[21] & 0x03) + 1;
+  }
+  return 4;
+}
+
+bool BitstreamUtil::LooksLengthPrefixed(const uint8_t* data, size_t size,
+                                        int nalLenSize) {
+  if (nalLenSize < 1 || nalLenSize > 4 ||
+      size <= static_cast<size_t>(nalLenSize) || LooksAnnexB(data, size)) {
+    return false;
+  }
+  uint32_t n = 0;
+  for (int b = 0; b < nalLenSize; ++b) {
+    n = (n << 8) | data[b];
+  }
+  return n > 0 && static_cast<size_t>(n) + static_cast<size_t>(nalLenSize) <= size;
+}
+
+Status BitstreamUtil::SampleToAnnexB(VideoCodec codec,
+                                     const std::vector<uint8_t>& config,
+                                     const uint8_t* data, size_t size,
+                                     std::vector<uint8_t>* out,
+                                     bool* converted) {
+  if (converted != nullptr) {
+    *converted = false;
+  }
+  if (out == nullptr || codec == VideoCodec::Vp9) {
+    return Status::Ok();
+  }
+  const int nalLen = NalLengthSize(codec, config);
+  if (!LooksLengthPrefixed(data, size, nalLen)) {
+    return Status::Ok();
+  }
+  auto st = LengthPrefixedToAnnexBImpl(data, size, nalLen, out);
+  if (st.ok && converted != nullptr) {
+    *converted = true;
+  }
+  return st;
 }
 
 Status BitstreamUtil::AnnexBToAvcc(const uint8_t* data, size_t size,

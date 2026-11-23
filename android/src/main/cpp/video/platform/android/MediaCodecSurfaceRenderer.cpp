@@ -86,10 +86,11 @@ Status MediaCodecSurfaceRenderer::Submit(const EncodedPacket& pkt,
   std::vector<uint8_t> annexb;
   const uint8_t* data = pkt.payload.data();
   size_t size = pkt.payload.size();
-  if (track_.codec != VideoCodec::Vp9 &&
-      BitstreamUtil::LooksAvcc(data, size)) {
-    st = BitstreamUtil::AvccToAnnexB(data, size, &annexb);
-    if (!st.ok) return st;
+  bool converted = false;
+  st = BitstreamUtil::SampleToAnnexB(track_.codec, track_.codecConfig, data,
+                                     size, &annexb, &converted);
+  if (!st.ok) return st;
+  if (converted) {
     data = annexb.data();
     size = annexb.size();
   }
