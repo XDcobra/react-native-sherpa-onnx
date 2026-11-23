@@ -511,8 +511,11 @@ class AuditEncoder : public FakeEncoder {
 
 /** Video packet count and covered duration (first pts to last pts + 1 frame). */
 void CountVideoPackets(const std::string& path, int* packets,
-                       int64_t* durationUs) {
+                       int64_t* durationUs, int64_t* startUs = nullptr) {
   *packets = 0;
+  if (startUs) {
+    *startUs = 0;
+  }
   *durationUs = 0;
   AVFormatContext* fmt = nullptr;
   ASSERT_GE(avformat_open_input(&fmt, path.c_str(), nullptr, nullptr), 0);
@@ -540,6 +543,9 @@ void CountVideoPackets(const std::string& path, int* packets,
   if (maxEnd > minPts) {
     *durationUs = av_rescale_q(maxEnd - minPts, tb, AVRational{1, 1000000});
   }
+  if (startUs && minPts != INT64_MAX) {
+    *startUs = av_rescale_q(minPts, tb, AVRational{1, 1000000});
+  }
 }
 
 constexpr int kLongClipFrames = 150;
@@ -566,7 +572,7 @@ struct LongExportCase {
  * Real FFmpeg decode of a 5 s 1280x720 clip with B-frames, exported end to
  * end. Long enough that the decoded-frame cache must evict while exporting.
  */
-class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
+class ClipExportFixture : public ::testing::Test {
  protected:
   void SetUp() override {
     ResetDecoderFactoryForTest();
@@ -591,6 +597,12 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
     sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
   }
 
+  FrameAudit audit_;
+};
+
+class LongClipExportTest : public ClipExportFixture,
+                           public ::testing::WithParamInterface<LongExportCase> {
+ protected:
   /** Exports `entry` and checks every frame, the output and the memory. */
   void ExportAndVerify(const std::shared_ptr<OfflineVideoEntry>& entry,
                        const LongExportCase& c, const std::string& tag,
@@ -648,8 +660,6 @@ class LongClipExportTest : public ::testing::TestWithParam<LongExportCase> {
     }
     unlink(path.c_str());
   }
-
-  FrameAudit audit_;
 };
 
 TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
@@ -712,5 +722,133 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<LongExportCase>& info) {
       return std::string(info.param.name);
     });
+
+
+/**
+ * Range rule of exportVideo: a source frame belongs to [fromUs, toUs) when
+ * its midpoint (pts + frame duration / 2) does. Segments that share a boundary
+ * therefore hold every frame exactly once, and the frame count is the range
+ * length rounded to whole frames. The clip has 150 frames at 30 fps; frame i
+ * has pts round(i * 1e6 / 30) and luma 16 + (i * 7) % 220.
+ */
+class RangeExportTest : public ClipExportFixture {
+ protected:
+  struct Out {
+    std::vector<double> luma;
+    int packets = 0;
+    int64_t durationUs = 0;
+    int64_t startUs = 0;
+  };
+
+  Out Export(int64_t fromUs, int64_t toUs) {
+    MemoryBudget::Instance().SetLimitBytes(
+        MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    Out out;
+    if (!opened.ok()) {
+      return out;
+    }
+    audit_ = FrameAudit{};
+    const std::string path =
+        std::string(::testing::TempDir()) + "sherpa_export_range.mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.includeAudio = false;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.fromUs = fromUs;
+    opts.toUs = toUs;
+    auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                      nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      skip_ = true;
+    } else {
+      EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+      out.luma = audit_.meanLuma;
+      CountVideoPackets(path, &out.packets, &out.durationUs, &out.startUs);
+    }
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(opened.value->id());
+    return out;
+  }
+
+  /** Frames [first, first + count) in order, as many packets, and the span. */
+  void ExpectFrames(const Out& o, int first, int count) {
+    ASSERT_EQ(static_cast<int>(o.luma.size()), count);
+    EXPECT_EQ(o.packets, count);
+    // The output starts at time 0, where an audio track would start too.
+    EXPECT_EQ(o.startUs, 0);
+    EXPECT_NEAR(static_cast<double>(o.durationUs), count * 1'000'000.0 / 30,
+                40'000.0);
+    for (int i = 0; i < count; ++i) {
+      EXPECT_NEAR(o.luma[static_cast<size_t>(i)],
+                  16 + ((first + i) * 7) % 220, 4.0)
+          << "frame " << first + i;
+    }
+  }
+
+  bool skip_ = false;
+};
+
+// Frame 30 starts at 1 s, frame 60 at 2 s.
+TEST_F(RangeExportTest, FromOnFrameBoundary) {
+  auto o = Export(1'000'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 120);
+}
+
+TEST_F(RangeExportTest, FromInsideFrameFirstHalfKeepsThatFrame) {
+  auto o = Export(1'010'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 120);
+}
+
+TEST_F(RangeExportTest, FromInsideFrameSecondHalfStartsAtNextFrame) {
+  auto o = Export(1'025'000, -1);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 31, 119);
+}
+
+TEST_F(RangeExportTest, ToOnFrameBoundaryExcludesThatFrame) {
+  auto o = Export(0, 2'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 0, 60);
+}
+
+TEST_F(RangeExportTest, ToInsideFrame) {
+  auto first = Export(0, 2'010'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(first, 0, 60);
+  auto second = Export(0, 2'025'000);
+  ExpectFrames(second, 0, 61);
+}
+
+TEST_F(RangeExportTest, ToPastTheEndKeepsEveryFrame) {
+  auto o = Export(4'000'000, 60'000'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 120, 30);
+}
+
+TEST_F(RangeExportTest, TwoSegmentsTileTheClip) {
+  auto a = Export(500'000, 1'500'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  auto b = Export(1'500'000, 2'500'000);
+  ExpectFrames(a, 15, 30);
+  ExpectFrames(b, 45, 30);
+  // A boundary inside a frame gives that frame to exactly one segment.
+  auto c = Export(0, 1'510'000);
+  auto d = Export(1'510'000, -1);
+  ExpectFrames(c, 0, 45);
+  ExpectFrames(d, 45, 105);
+}
+
+TEST_F(RangeExportTest, SegmentShorterThanOneFrameKeepsTheCoveringFrame) {
+  auto o = Export(1'005'000, 1'009'000);
+  if (skip_) GTEST_SKIP() << "no host H.264 decoder";
+  ExpectFrames(o, 30, 1);
+  auto p = Export(1'020'000, 1'024'000);
+  ExpectFrames(p, 30, 1);
+}
 
 #endif

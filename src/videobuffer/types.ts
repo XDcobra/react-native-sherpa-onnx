@@ -167,6 +167,7 @@ export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 export interface ExportVideoOptions {
   codec?: VideoExportCodec;
   bitrate?: number;
+  /** Half-open range `[fromUs, toUs)`; a frame is kept when its midpoint is in it. */
   fromUs?: number;
   toUs?: number;
   maxSide?: number;

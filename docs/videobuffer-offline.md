@@ -420,7 +420,7 @@ HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux
 | `format` | required | `'mp4'` \| `'mov'` \| `'mkv'` \| `'webm'`. Default `codec: 'h264'` still writes H.264/HEVC in a Matroska/WebM shell. Real VP9 WebM is `format: 'webm'` + `codec: 'vp9'`. |
 | `codec` | `'h264'` | `'h264'` \| `'hevc'` \| `'vp9'`. `'vp9'` only with `'webm'` or `'mkv'`. |
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
-| `fromUs` / `toUs` | seekable start / end | Inclusive range on the video timeline (µs). `toUs` must be `> fromUs` when both are set. |
+| `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
 | `onProgress` | — | `{ percent, encodedUs }`. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |

@@ -111,6 +111,43 @@ int64_t Timeline::SampleAtPts(int64_t tUs) const {
   return lo;
 }
 
+int64_t Timeline::FirstSampleAtOrAfterMid(int64_t tUs) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  auto snap = Snap();
+  const int64_t n = static_cast<int64_t>(snap.total);
+  if (n == 0) {
+    return 0;
+  }
+  auto ptsAt = [&](int64_t i) {
+    SampleEntry s;
+    GetAt(snap, i, &s);
+    return s.ptsUs;
+  };
+  int64_t lastDur = 33333;
+  if (n >= 2) {
+    const int64_t d = ptsAt(n - 1) - ptsAt(n - 2);
+    if (d > 0) {
+      lastDur = d;
+    }
+  }
+  // Midpoint doubled, so odd durations need no rounding.
+  auto mid2 = [&](int64_t i) {
+    const int64_t dur = i + 1 < n ? ptsAt(i + 1) - ptsAt(i) : lastDur;
+    return 2 * ptsAt(i) + dur;
+  };
+  int64_t lo = 0;
+  int64_t hi = n;
+  while (lo < hi) {
+    const int64_t mid = lo + (hi - lo) / 2;
+    if (mid2(mid) >= 2 * tUs) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+
 int64_t Timeline::NeighborSample(int64_t tUs, int dir, bool* atEdge) const {
   if (atEdge) {
     *atEdge = false;
