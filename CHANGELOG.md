@@ -88,6 +88,7 @@
 
 ### Bug Fixes
 
+* **image:** Decoding an image buffer could fail with `pool-full` while a lazy buffer's neighbour prefetch was decoding, because every image buffer shares the same decoder slots and the slot was taken fail-fast (one slot on low-RAM devices). A decode now waits up to two seconds for a busy slot before it fails.
 * **audiobuffer:** A stereo offline buffer was handled as mono. `createOfflineAudioBufferFromFile(…, { forceMono: false })` reported `channelCount: 1` on Android and iOS, and a stereo buffer made in native code was wrapped as mono on Android (`getPipelineAudioBufferInfo` reported one channel and `saveAudioAsFile` wrote a mono file of double length). `channelCount` now reports the real count (samples stay interleaved) and `durationMs` counts frames instead of interleaved samples on both platforms.
 * **android:** Video export and decode found no codec for sizes that are not a multiple of the codec's alignment: a 16-aligned hardware HEVC encoder was skipped at 640x360 and 1920x1080, so `exportVideo` failed with `VIDEO_SW_ENCODER_DISABLED` (`unsupported-stream`). A stream now fits a codec when its size padded up to the alignment is inside the codec's limits, which is what the codecs do with such frames.
 * **ios:** `saveAudioAsFile` and `saveFileAsAudioFile` failed with `ENCODE_FILE_OPEN_FAILED` when the destination's folder did not exist yet (for example `{ kind: 'app', base: 'cache', path: 'exports/out.wav' }`). iOS now creates the parent folders, as Android already did.
