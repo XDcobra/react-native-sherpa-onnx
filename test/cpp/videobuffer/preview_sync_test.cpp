@@ -5,6 +5,7 @@
 #include "preview/Renderers.h"
 #include "preview/PreviewPlayer.h"
 #include "VideoRegistry.h"
+#include "codec/CodecArbiter.h"
 #include "synth.h"
 
 #include <atomic>
@@ -178,6 +179,48 @@ TEST(PreviewPlayerSurface, DetachDropsRendererAndFeeder) {
   player->Post({PreviewInputKind::Release}, 0);
   player.reset();
   VideoRegistry::Instance().Release(entry->id());
+}
+
+TEST(PreviewPlayerSurface, DetachReleasesDisplayLeaseSoASecondPreviewGetsIt) {
+  using sherpa_onnx::codec::CodecArbiter;
+  using sherpa_onnx::codec::ResourceClass;
+  CodecArbiter::Instance().ResetForTest();
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  auto player = std::make_shared<PreviewPlayer>("vprev_lease", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  player->TakeVideoRenderer(std::make_unique<FakeVideo>());
+  PreviewInput attached;
+  attached.kind = PreviewInputKind::SurfaceAttached;
+  player->Post(attached, 0);
+
+  // What AttachSurface does once a hardware decoder opened for the surface.
+  auto lease = CodecArbiter::Instance().TryAcquire(
+      ResourceClass::HwVideoDecodeDisplay, "vprev_lease");
+  ASSERT_TRUE(lease.ok());
+  player->SetDisplayLease(std::move(lease.value));
+  EXPECT_TRUE(player->HoldsDisplayLease());
+  EXPECT_EQ(CodecArbiter::Instance().InUse(ResourceClass::HwVideoDecodeDisplay),
+            1);
+
+  // The view goes away: the decoder is closed, so its pool slot is free.
+  player->DetachVideoRenderer();
+  EXPECT_FALSE(player->HoldsDisplayLease());
+  EXPECT_EQ(CodecArbiter::Instance().InUse(ResourceClass::HwVideoDecodeDisplay),
+            0);
+  auto second = CodecArbiter::Instance().TryAcquire(
+      ResourceClass::HwVideoDecodeDisplay, "vprev_second");
+  EXPECT_TRUE(second.ok()) << "a second preview could not take the decoder";
+
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+  CodecArbiter::Instance().ResetForTest();
 }
 
 namespace {
