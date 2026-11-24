@@ -19,10 +19,12 @@
 
 #include "image/decode/vendor/stb_image_write.h"
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>

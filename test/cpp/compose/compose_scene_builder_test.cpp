@@ -578,6 +578,9 @@ TEST(ComposeSceneBuilder, LaterFeaturesAreRejectedUntilTheirPhase) {
     EXPECT_EQ(c.status.errorCode, kErrInvalidArgument);
   };
   rejects([](CompositionInput* in) { in->layers.push_back({}); });
+  rejects([](CompositionInput* in) { in->sources.push_back({}); });
+  rejects([](CompositionInput* in) { in->main.image = SourceRef{}; });
+  rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].sourceIndex = 1; });
   rejects([](CompositionInput* in) { in->texts.push_back({}); });
   rejects([](CompositionInput* in) { in->canvas.width = 1080; in->canvas.height = 1920; });
   rejects([](CompositionInput* in) { in->canvas.background = BackgroundKind::Blur; });

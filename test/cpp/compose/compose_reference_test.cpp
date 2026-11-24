@@ -9,6 +9,7 @@
 #include "compose/SceneBuilder.h"
 #include "core/ColorConvert.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 

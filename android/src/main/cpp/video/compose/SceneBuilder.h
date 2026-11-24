@@ -38,7 +38,10 @@ namespace compose {
  * and checks frame for frame that both agree. G5 deletes the export's copies.
  */
 
-/** A video source of the composition (today: the clip of the export). */
+/**
+ * A source of the composition: a video (today: the clip of the export), or
+ * with `image` set a still (E24 image segments and layers, declared).
+ */
 struct VideoSourceInfo {
   /** Presentation-ordered samples; required when the plan has a source piece. */
   const Timeline* timeline = nullptr;
@@ -51,6 +54,8 @@ struct VideoSourceInfo {
   VideoTransform transform;
   Rational nominalFps;
   SourceColor color;
+  /** E24: an uploaded image instead of a timeline (still segment / layer). */
+  std::optional<SourceRef> image;
 };
 
 /** E23 per-piece framing. */
@@ -70,8 +75,10 @@ struct CropSpec {
   double zoom = 1.0;
 };
 
-/** Per-piece look (E23 framing, E25 colour). Defaults are today's export. */
+/** Per-piece look (E23 framing, E24 source, E25 colour). Defaults are today's export. */
 struct PieceLook {
+  /** E24 `segments[].source`: 0 = the main source, k >= 1 = `sources[k - 1]`. */
+  int sourceIndex = 0;
   Fit fit = Fit::Stretch;
   std::optional<CropSpec> crop;
   ColorOps colour;
@@ -125,6 +132,12 @@ struct CompositionInput {
   /** As `BuildExportPlan` made it; `Composition::Prepare` puts it on frames. */
   ExportPlan plan;
   VideoSourceInfo main;
+  /**
+   * E24: further sources (videos or stills), named by `sourceIndex` k >= 1 of
+   * layers and piece looks as `sources[k - 1]`. Each video gets its own decode
+   * session. Declared; rejected until P7.
+   */
+  std::vector<VideoSourceInfo> sources;
   /** Output frame rate of blanks; 0 = derived like the export. */
   int fps = 0;
   int maxSide = 0;
@@ -190,8 +203,8 @@ class Composition {
    * Validates `input` and snaps its plan. Fails with `VIDEO_INVALID_ARGUMENT`
    * on a missing timeline, an empty plan, `looks` of the wrong length, an
    * invalid overlay, or a feature that is declared but not implemented yet
-   * (layers, texts, canvas size / blur, framing other than `Stretch`, colour
-   * operations).
+   * (further sources, stills, layers, texts, canvas size / blur, framing
+   * other than `Stretch`, colour operations).
    */
   static Result<Composition> Prepare(CompositionInput input);
 

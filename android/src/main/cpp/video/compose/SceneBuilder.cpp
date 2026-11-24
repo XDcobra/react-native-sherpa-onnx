@@ -152,6 +152,9 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   if (!input.layers.empty()) {
     return fail(NotYet("layers", "E24"));
   }
+  if (!input.sources.empty() || input.main.image.has_value()) {
+    return fail(NotYet("further sources and stills", "E24"));
+  }
   if (!input.texts.empty()) {
     return fail(NotYet("texts", "E26"));
   }
@@ -163,6 +166,9 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     return fail(Invalid("composition: looks must have one entry per piece"));
   }
   for (const PieceLook& look : input.looks) {
+    if (look.sourceIndex != 0) {
+      return fail(NotYet("a per-piece source", "E24"));
+    }
     if (look.fit != Fit::Stretch || look.crop.has_value()) {
       return fail(NotYet("per-piece fit or crop", "E23"));
     }
