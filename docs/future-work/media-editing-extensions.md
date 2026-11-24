@@ -37,7 +37,7 @@ The rule is native first:
 | E10 | Stereo end to end | open |
 | E11 | `computeAudioPeaks` (min/max per bucket) | open |
 | E20 | Blank segments: black picture and silence | done (whole frames) |
-| G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) built host-only on `feature/gpu-compositor`, merged together with G2 ([internals](../internal/videobuffer/compose-internal.md)) |
+| G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) and G2 backends (renderer, GLES 3.0 and Metal `GpuDevice`, golden tests on both) done; not yet driving export or preview (G3–G6) ([internals](../internal/videobuffer/compose-internal.md)) |
 | E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | open |
 | E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | open |
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | open |

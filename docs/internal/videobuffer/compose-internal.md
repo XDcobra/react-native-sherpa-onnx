@@ -1,10 +1,10 @@
 # GPU compositor core (`video/compose`) — internal notes
 
-The compositor draws every picture the user sees: export frames, the preview, stills and timeline thumbnails. This folder holds its shared C++ core: the scene model, the `SceneBuilder`, the colour and blend model, the `GpuDevice` interface and the shaders. The GLES 3.0 (Android) and Metal (iOS) backends implement `GpuDevice` on top of it.
+The compositor draws every picture the user sees: export frames, the preview, stills and timeline thumbnails. This folder holds its shared C++ core: the scene model, the `SceneBuilder`, the colour and blend model, the `GpuDevice` interface, the renderer and the shaders. The GLES 3.0 (Android) and Metal (iOS, macOS host) backends implement `GpuDevice`.
 
 Roadmap and status: [media-editing-extensions.md](../../future-work/media-editing-extensions.md), row G.
 
-**Status:** the core is host-only so far. No backend renders it yet, and today's export still uses the CPU path (`VideoExportSession`, `OverlayCompositor`).
+**Status:** the core, the renderer and both backends exist and pass the golden tests on Metal and GLES. Nothing in the SDK drives them yet: today's export and preview still use the CPU path (`VideoExportSession`, `OverlayCompositor`) until G3 to G6 move them over.
 
 ## Pipeline
 
@@ -13,7 +13,7 @@ flowchart LR
   plan["ExportPlan + output time"] --> builder["SceneBuilder<br/>(Composition)"]
   builder --> scene["Scene<br/>canvas + draws"]
   dec["Decoded frame<br/>(leased)"] --> bind["FrameBinding"]
-  scene --> render["Renderer (G2)"]
+  scene --> render["Renderer"]
   bind --> render
   render --> input["Input stage<br/>yuv_to_rgb / external"]
   input --> draw["draw<br/>colour stage + blend"]
@@ -34,7 +34,12 @@ flowchart LR
 | `FrameLifetime.h` | `InFlightFrames`: decoder leases held until their submission's fence completes |
 | `CanvasFormat.{h,cpp}` | Canvas and plane texture formats from the probed capabilities |
 | `ShaderUniforms.{h,cpp}` | The std140 uniform blocks as C++ structs, and their packing |
+| `Renderer.{h,cpp}` | `Scene` → input passes → canvas pass → `to_output`, over `GpuDevice` only |
+| `ShaderPrograms.h` | Which generated vertex / fragment stage each `ShaderProgram` uses |
+| `HalfFloat.h` | Half ↔ float (RGBA16F readback, LUT uploads) |
 | `shaders/` | The GLSL 4.50 sources, `external/` (hand-written GLES input stage), `generated/` |
+| `platform/android/GlesGpuDevice.{h,cpp}` | The GLES 3.0 backend (EGL context, pbuffer) |
+| `ios/videobuffer/compose/MetalGpuDevice.{h,mm}` | The Metal backend (iOS and the macOS host) |
 
 ## Scene model
 
@@ -123,7 +128,7 @@ The BT.2390 EETF and the tetrahedral LUT already exist as reference math and in 
 - RGBA8 for 8-bit output;
 - for 10-bit output, RGBA16F where it is renderable (Metal; ES 3.2; ES 3.0 with `EXT_color_buffer_half_float` / `_float`), else RGB10_A2.
 
-Plane textures are R8 / RG8, or R16 / RG16 for 10-bit (Metal, or GLES with `EXT_texture_norm16`). Without norm16, a 10-bit upload fails; G3 adds the fallback.
+Plane textures are R8 / RG8, or R16 / RG16 for 10-bit (Metal, or GLES with `EXT_texture_norm16`). Without norm16 (the emulator), the same 16-bit samples go into R16UI / RG16UI textures. `yuv_to_rgb_uint` reads them with `texelFetch` and filters the chroma itself, because integer textures do not filter. Both variants see the same sample values (integer / 65535), so the uniforms are the same.
 
 **Input and output stages:**
 - `yuv_to_rgb` reads planes as `code = sample · scale`. That is 255 for 8-bit, 65535/64 for MSB-aligned 10-bit (x420, P010) and 65535 for LSB-aligned uploads.
@@ -155,7 +160,9 @@ There is one GLSL 4.50 source per stage under `compose/shaders/`. `colour.glsl` 
 - 1: the program's block;
 - 2 and up: its textures.
 
-`generated/layout.txt` lists every block, member offset and texture binding from the SPIR-V reflection.
+`generated/layout.txt` lists every block, member offset and texture binding from the SPIR-V reflection. `ShaderSources.h` carries the same per stage as a table (`ShaderBinding`): GLSL ES 3.00 has no binding qualifiers, so the GLES backend assigns them by name after linking.
+
+**Draw position.** `draw.frag` computes the box-local position of each fragment from `gl_FragCoord`, by inverting the box transform, as the CPU reference does. It does not use an interpolated varying: rasterisers snap vertices to a subpixel grid, and on a rotated quad an interpolated position follows the snapped corners. On the emulator's software renderer that put a 30° draw up to 1/30 px off, 13.7 codes at 10-bit. `DrawUniforms.target.w` says whether `gl_FragCoord.y` runs bottom-up, which is the case for a GLES window surface.
 
 **Build.** `scripts/shaders/build.sh` does the following:
 1. compiles each source with glslang to SPIR-V (Vulkan 1.0 rules);
@@ -174,6 +181,58 @@ The outputs are checked in, so app builds need no shader tools. The tools are pi
   - the generated source table.
 - `compose_msl_host_test` (macOS): the generated MSL compiles with the system Metal compiler.
 
+## Renderer
+
+`Renderer::Render(scene, frames, canvas)` records, and never submits:
+1. **Input passes.** There is one per distinct decoded frame. The renderer gets the frame from `frames(draw)`, a `FrameBinding`. Planes go through `yuv_to_rgb` (`yuv_to_rgb_uint` for integer planes), an OES texture through the external stage. The output is an RGB intermediate at the source's size, in the canvas format. A 10-bit source on an RGBA8 canvas keeps RGBA16F where that is renderable. Intermediates are pooled across frames; the pool drops a size or format that a frame did not use.
+2. **The canvas pass.** It clears to the premultiplied background, then runs every draw with the `draw` program, blended `ONE, ONE_MINUS_SRC_ALPHA`.
+
+`ToOutputPlanes` writes Y (R8 / R16) and CbCr (RG8 / RG16, half size) in the output's matrix, range, bit depth and siting. `ToOutputRgba` writes RGBA with an optional compensation matrix. Pipelines are cached by program, target format and blend.
+
+These fail instead of drawing something else:
+- a video draw without a frame;
+- a blur background (E23);
+- a text draw without a texture (E26);
+- a canvas target of the wrong size.
+
+The caller submits the work and holds the frame leases in `InFlightFrames` with the fence.
+
+## Backends
+
+**The `DrawQuad` contract.** Both backends implement it the same way:
+- **Geometry:** a 4-vertex triangle strip with no vertex buffers.
+- **Binding 0** (`PassUniforms`): written by the backend from the pass's target.
+- **Binding 1:** the command's uniform block, for both stages.
+- **Bindings 2 and up:** `textures[i]` goes to binding 2 + i. A slot the program declares but the command leaves 0 gets a dummy of the declared type (2D, 3D or integer). The LUT of a draw without one is the common case.
+- **Sampler state per binding:** clamp to edge on every axis; linear without mipmaps for filterable formats, nearest for integer formats and the LUT (which `texelFetch` reads).
+- **No other state:** no depth, stencil, scissor, culling or dithering.
+- **Uploads** are refused inside a pass.
+- **Fences** grow with every `Submit`.
+- **Readbacks** complete with the next submission's fence. `ReadPixels` returns `VIDEO_TRY_AGAIN` until that fence completes.
+
+**Y orientation.** Row 0 is the top row everywhere. GLES render-to-texture puts NDC y = −1 at row 0, so `GpuCaps::renderTargetFlipY` is true there and the vertex stages flip (`target.z = −1`). Uploads, sampling and `glReadPixels` then need no flip. Metal needs none at all.
+
+**GLES 3.0** (`GlesGpuDevice`):
+- **Context:** one EGL context per device (shareable with a given context), plus a 1×1 pbuffer, or no surface with `EGL_KHR_surfaceless_context`. All calls come from one thread; the context is made current when another one was.
+- **No ES 3:** without an ES 3 config, context or driver version, `Create` fails with `VIDEO_GPU_UNAVAILABLE`.
+- **Probes:** `EXT_color_buffer_half_float` / `_float` (confirmed by a framebuffer completeness check), `EXT_texture_norm16`, `EXT_YUV_target`, `OES_EGL_image_external_essl3`, the maximum texture size.
+- **Textures** have immutable storage. Uploads use `UNPACK_ROW_LENGTH` for strides.
+- **Uniforms:** one buffer per binding, orphaned per draw.
+- **Fences** are `glFenceSync` + `glFlush`.
+- **Readback** goes through a pixel pack buffer, mapped once its fence completed. It reads RGBA / `UNSIGNED_BYTE` for 8-bit targets, `UNSIGNED_INT_2_10_10_10_REV` for RGB10_A2, half float or float for RGBA16F, `UNSIGNED_SHORT` for norm16 and `RGBA_INTEGER` for integer targets, then repacks to the target format.
+- **External images:** `ImportExternal` binds an `EGLImageKHR` to a `GL_TEXTURE_EXTERNAL_OES` texture. With a null image it creates a bare OES texture for a SurfaceTexture to attach to (G3; `GlName` hands out its name).
+- **The external stage** is the hand-written `external_to_rgb.es.frag`, either driver-converted with an undo matrix or with `GL_EXT_YUV_target`. G2 binds it with an identity undo; G3 adds the probed driver matrix.
+
+**Metal** (`MetalGpuDevice`):
+- **Setup:** the system default device, one command queue and a `CVMetalTextureCache`. No device gives `VIDEO_GPU_UNAVAILABLE`.
+- **Pipelines** come from the generated MSL, compiled at runtime with strict IEEE maths.
+- **Textures** are private. Uploads are staged through a blit in the command stream, so they stay ordered with the draws.
+- **Submissions:** a `Submit` commits the command buffer, and its completion handler completes the fence.
+- **Readback** is a blit into a shared buffer.
+- **External images:** `ImportExternal` takes a `CVPixelBufferRef` plane (R8 / RG8, R16 / RG16 for x420, BGRA as RGBA8). The size comes from the buffer; non-planar buffers report 0 for the plane size. Every command buffer that samples or renders into such a texture retains its `CVMetalTexture` until it completes. The texture can be a render target, which G4 uses for encoder pools.
+
+**Android build.** The library compiles `compose/` and `GlesGpuDevice` and links `GLESv3`. The preview's `EglWindowGl` (the FFmpeg display path) now opens an ES 3 context. It falls back to ES 2 where the driver has no ES 3 config, so that legacy path keeps working on every device. Its shaders are ESSL 1.00, which both versions run.
+
 ## CPU reference and host tests
 
 `test/cpp/compose/reference_renderer.{h,cpp}` evaluates the shaders on the CPU in double precision: `yuv_to_rgb`, the `draw` blend, `to_output`. The backend golden tests compare GPU readbacks against it. `fake_gpu_device.h` is a recording `GpuDevice` that checks handle lifetimes.
@@ -185,5 +244,32 @@ The outputs are checked in, so app builds need no shader tools. The tools are pi
 | `compose_scene_builder_test` | Segments, seams inside frames, sub-frame pieces, blanks, rotation, mirror, `maxSide`, overlay windows, the frame rule |
 | `compose_reference_test` | Chroma weights, premultiplied blend order, masks, border, opacity; rotated scenes equal libyuv's rotation pixel for pixel |
 | `compose_gpu_device_test` | Format selection, frame lifetime against the fake device |
-| `compose_shader_contract_test` | Uniform layout, shared constants, source table, uniform packing |
+| `compose_shader_contract_test` | Uniform layout, shared constants, source table and binding convention, uniform packing |
+| `compose_renderer_test` | Renderer pass structure against the fake device: one input pass per frame, cached pipelines, pooled intermediates, the integer-plane program, failures |
 | `compose_export_parity_test` (in `videobuffer_demux_host_test`) | `SceneBuilder` against the real export, frame for frame |
+
+## GPU golden tests
+
+The same suite (`test/cpp/compose/golden/compose_golden_test.cpp`) runs on both backends:
+- **Metal:** `compose_metal_golden_test` in `ctest` on the macOS host. Its main file adds the `CVPixelBuffer` imports.
+- **Metal in the iOS simulator:** `scripts/compose/run_metal_goldens_ios_sim.sh` builds the same binary for the simulator and runs it with `simctl spawn` in the booted simulator.
+- **GLES:** an Android executable, run with `scripts/compose/run_gles_goldens.sh <serial>`. The script builds it with the NDK for the device's ABI, pushes it to `/data/local/tmp`, runs it, and removes it again. It needs no app and no Metro, and it refuses to run on a locked device. On a device with norm16 it runs a second time with `GOLDEN_NO_NORM16=1`, so both 10-bit plane paths run. It records the probed capabilities in `caps.txt`. The GLES main file adds the external stage on an `EGLImage` and the `EglWindowGl` present-and-hand-over check.
+
+Every case renders known planes or images as a `Scene`, reads it back and compares it with the CPU reference. The reference models the pipeline as built: the intermediate and the canvas are rounded to their texture formats after every pass.
+
+**Cases:**
+- NV12 and P010 in BT.601 / 709 / 2020, limited and full range, with norm16 and integer planes;
+- the draw blend: premultiplied images; rect, rounded and circle masks with anti-aliasing; border; opacity; rotation and mirror inside the box;
+- through the real `SceneBuilder`: rotation 0 / 90 / 180 / 270 with mirror, `maxSide`, an E3 overlay and a blank;
+- `to_output` Y / CbCr planes at 8-bit (BT.709, BT.601 full, BT.2020) and 10-bit, and RGBA;
+- RGBA16F and RGB10_A2 canvases;
+- a non-identity colour stage (SDR video and graphics on PQ BT.2020);
+- readback fences, and row 0 on top.
+
+**Tolerances:**
+- **8-bit targets:** 1 code; PSNR ≥ 48 dB.
+- **10-bit targets:** 1 code (10-bit); PSNR ≥ 58 dB.
+- **Draws that resample onto a 10-bit target:** 2 codes. Apple GPUs resolve bilinear filtering in fixed point, which shows on a few dozen high-contrast samples. No rounding of the reference weights reproduces it, so it is a bound, not a model.
+
+Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
+
