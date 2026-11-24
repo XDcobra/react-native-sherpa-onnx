@@ -107,7 +107,7 @@ def probe_frames(path):
 def frame(path, index, w=W, h=H):
     """RGB bytes of output frame `index` (0-based)."""
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"select=eq(n\\,{index})",
-                          "-vsync", "0", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                          "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True, check=True).stdout
     if len(raw) != w * h * 3:
         raise RuntimeError(f"{path}: frame {index} has {len(raw)} bytes")
@@ -219,7 +219,7 @@ def verify(d, outdir, preview=None):
     print("t_word: the highlight follows the words")
     centres = []
     for f in range(0, 90):
-        t = f * F
+        t = round(f * 1_000_000 / 30)
         k = (t - 200_000) // 400_000 if 200_000 <= t < 3_000_000 else -1
         if f not in (0, 6, 7, 12, 13, 19, 20, 27, 33, 40, 53, 66, 80, 89):
             continue
@@ -263,9 +263,10 @@ def verify(d, outdir, preview=None):
 
     print("stills match the video frames")
     for name, f, t in (("t_box", 45, 1_500_000), ("t_word", 30, 1_000_000), ("t_stroke", 45, 1_500_000)):
-        still = os.path.join(outdir, name + ".still.png")
-        if not os.path.exists(still):
-            rep.check(False, f"{name}.still.png exists")
+        still = next((p for p in (os.path.join(outdir, name + ".still.png"),
+                                  os.path.join(outdir, name + ".still.ppm")) if os.path.exists(p)), None)
+        if still is None:
+            rep.check(False, f"{name}.still.png / .ppm exists")
             continue
         s = png_rgb(still)
         v = fr(name, f)

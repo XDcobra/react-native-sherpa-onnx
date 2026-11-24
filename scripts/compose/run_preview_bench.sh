@@ -10,6 +10,8 @@
 # It waits on the app's log markers (`[G6-PREVIEW] measure <case>` /
 # `measured <case>` / `finished`) with `logcat -m`, never by polling.
 #
+# Cases with `texts` (E26) also write <name>.preview.png / <name>.export.png, pulled to <out-dir>/out.
+#
 # usage: scripts/compose/run_preview_bench.sh <adb-serial> <apk> <out-dir> <request.json> [skip-install]
 #   request.json: {"cases": [{"name", "clip", "renderer", "playMs", "startMs"?,
 #                 "parityAtMs"?, "thumbnails"?: {"count", "maxSide"}}]};
@@ -65,5 +67,6 @@ done
 waitlog "G6-PREVIEW\\] finished" 300 || log "no finished marker"
 kill $LC 2>/dev/null
 $A pull $DEV/result.json $OUT/result.json >/dev/null
+$A pull $DEV/out $OUT/ >/dev/null 2>&1 || true   # E26: the preview / export pictures of cases with texts
 $A shell rm -rf $DEV
 log "session end"
