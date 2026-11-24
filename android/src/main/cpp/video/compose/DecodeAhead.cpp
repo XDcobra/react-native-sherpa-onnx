@@ -48,6 +48,12 @@ void DecodeAhead::Run() {
       std::unique_lock<std::mutex> lock(mu_);
       cv_.wait(lock, [&] { return stop_ || ready_.size() < options_.depth; });
       if (stop_) break;
+      if (session.NeedsSeek(sequence_[i]) && bound_ < produced_) {
+        // A flush would take back the buffers of frames not bound yet.
+        ++seekWaits_;
+        cv_.wait(lock, [&] { return stop_ || bound_ >= produced_; });
+        if (stop_) break;
+      }
     }
     auto b = session.Acquire(sequence_[i]);
     std::lock_guard<std::mutex> lock(mu_);
@@ -97,6 +103,17 @@ Status DecodeAhead::Take(int64_t* pres, DecodedRawFrame* out, int64_t timeoutUs)
     return error_;
   }
   return Status::Fail(kErrFrameOutOfRange, "decode-ahead: past the end of its sequence");
+}
+
+void DecodeAhead::Bound() {
+  std::lock_guard<std::mutex> lock(mu_);
+  ++bound_;
+  cv_.notify_all();
+}
+
+int64_t DecodeAhead::seekWaits() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return seekWaits_;
 }
 
 void DecodeAhead::Stop() {

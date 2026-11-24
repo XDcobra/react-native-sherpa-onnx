@@ -62,6 +62,12 @@ class GpuDecodeSession {
 
   /** The frame at presentation index `pres`, bound for the renderer. */
   Result<FrameBinding> Acquire(int64_t pres);
+  /**
+   * True when `Acquire(pres)` would seek (flush the decoder). A flush takes
+   * back every output buffer the decoder handed out, so frames decoded before
+   * it and still unbound elsewhere (a decode-ahead queue) become stale.
+   */
+  bool NeedsSeek(int64_t pres) const;
 
   /** Seeks (flush + keyframe) so far. */
   int seeks() const { return seeks_; }

@@ -64,6 +64,13 @@ class DecodeAhead {
    * `Stop`, `VIDEO_DECODE_FAILED` on a timeout.
    */
   Status Take(int64_t* pres, DecodedRawFrame* out, int64_t timeoutUs);
+  /**
+   * The export thread bound (or dropped) the frame it took last. A seek
+   * (decoder flush) waits until every frame handed out was bound: a flush
+   * takes back the decoder's output buffers, which would make those frames
+   * stale (a MediaCodec buffer not yet rendered into its SurfaceTexture).
+   */
+  void Bound();
   /** Stops the thread and drops the frames it held (their buffers go back). */
   void Stop();
 
@@ -78,6 +85,8 @@ class DecodeAhead {
   int seeks() const;
   /** Frames the decoder produced (bound or dropped behind a target). */
   int64_t decoded() const;
+  /** Seeks that waited for the export thread to bind what came before. */
+  int64_t seekWaits() const;
 
  private:
   struct Ready {
@@ -98,6 +107,7 @@ class DecodeAhead {
   std::deque<Ready> ready_;
   size_t produced_ = 0;  // sequence positions decoded (from start_)
   size_t taken_ = 0;     // positions handed out (from start_)
+  size_t bound_ = 0;     // positions the export thread bound (from start_)
   bool stop_ = false;
   bool finished_ = false;
   Status error_;
@@ -106,6 +116,7 @@ class DecodeAhead {
   int64_t starved_ = 0;
   int seeks_ = 0;
   int64_t decoded_ = 0;
+  int64_t seekWaits_ = 0;
   std::thread thread_;
 };
 

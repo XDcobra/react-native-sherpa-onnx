@@ -1,6 +1,7 @@
 // G5 host tests (no GPU): the export's decode-ahead and its output colour
 // description.
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -56,6 +57,7 @@ std::vector<int64_t> TakeAll(DecodeAhead* ahead, size_t n) {
     EXPECT_EQ(f.presentationIndex, pres);
     EXPECT_EQ(f.view.y.data[0], FakeDecoderBackend::IdentityLuma(pres)) << "frame " << pres;
     got.push_back(pres);
+    ahead->Bound();
   }
   return got;
 }
@@ -123,6 +125,7 @@ TEST(ComposeDecodeAhead, FramesBeforeADecoderFailureStillComeOut) {
     st = ahead.Take(&pres, &f, 2'000'000);
     if (!st.ok) break;
     got.push_back(pres);
+    ahead.Bound();
   }
   EXPECT_EQ(st.errorCode, kErrDecodeFailed);
   ASSERT_GE(ahead.failedAt(), 0);
@@ -199,4 +202,57 @@ TEST(ComposeExportColour, EveryFieldIsSpecified) {
       EXPECT_NE(t.range, 0);
     }
   }
+}
+
+namespace {
+
+/**
+ * Frames carry the flush generation they were decoded in, like MediaCodec
+ * output buffers: a flush takes every buffer back, so a frame from before it
+ * cannot be rendered any more.
+ */
+class FlushTracking : public FakeDecoderBackend {
+ public:
+  Status Flush() override {
+    ++generation_;
+    return FakeDecoderBackend::Flush();
+  }
+  bool Receive(DecodedRawFrame* out) override {
+    if (!FakeDecoderBackend::Receive(out)) return false;
+    out->gpuImage = std::make_shared<int>(generation_.load());
+    return true;
+  }
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override {
+    if (!FakeDecoderBackend::ReceiveWait(out, timeoutUs)) return false;
+    out->gpuImage = std::make_shared<int>(generation_.load());
+    return true;
+  }
+  int generation() const { return generation_.load(); }
+
+ private:
+  std::atomic<int> generation_{0};
+};
+
+}  // namespace
+
+TEST(ComposeDecodeAhead, ASeekWaitsUntilEveryFrameHandedOutWasBound) {
+  auto src = Clip(30, 3);
+  auto dec = std::make_shared<FlushTracking>();
+  ASSERT_TRUE(dec->Configure(src->track()).ok);
+  // Jumps back and forth: every new piece seeks (flushes).
+  const std::vector<int64_t> seq = {20, 21, 22, 0, 1, 2, 12, 13, 3, 4};
+  DecodeAhead ahead(src.get(), &src->timeline(), dec, seq);
+  ahead.Start();
+  for (size_t i = 0; i < seq.size(); ++i) {
+    int64_t pres = -1;
+    DecodedRawFrame f;
+    ASSERT_TRUE(ahead.Take(&pres, &f, 2'000'000).ok);
+    // A slow bind (a SurfaceTexture latch): the decoder may not flush meanwhile.
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    ASSERT_TRUE(f.gpuImage) << "frame " << pres;
+    EXPECT_EQ(*std::static_pointer_cast<int>(f.gpuImage), dec->generation())
+        << "frame " << pres << " went stale before it was bound";
+    ahead.Bound();
+  }
+  EXPECT_GT(ahead.seekWaits(), 0);
 }
