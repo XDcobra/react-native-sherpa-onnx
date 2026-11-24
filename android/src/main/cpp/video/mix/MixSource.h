@@ -92,6 +92,14 @@ class SourceStore {
    */
   Result<SourcePtr> Acquire(const SourceNeed& need, std::atomic<bool>* cancel);
 
+  /**
+   * Decode every video range exactly as asked instead of reusing a decoded
+   * range that contains it (a decode that starts elsewhere differs in the
+   * first samples). The export's track sound uses it to stay sample for
+   * sample what a per-segment extraction gives.
+   */
+  void SetExactVideoRanges(bool exact) { exactVideo_ = exact; }
+
   /** Native memory of the sources still alive. */
   void Memory(size_t* ramBytes, size_t* mappedBytes);
 
@@ -99,7 +107,7 @@ class SourceStore {
 
  private:
   Result<SourcePtr> FromBuffer(const std::string& id);
-  Result<SourcePtr> FromFile(const std::string& path, std::atomic<bool>* cancel);
+  Result<SourcePtr> FromFile(const std::string& ref, std::atomic<bool>* cancel);
   Result<SourcePtr> FromVideo(const std::string& id, int64_t fromUs, int64_t toUs,
                               std::atomic<bool>* cancel);
 
@@ -112,6 +120,7 @@ class SourceStore {
   const int rate_;
   const int maxChannels_;
   const std::string spoolDir_;
+  bool exactVideo_ = false;
   std::mutex mu_;
   std::map<std::string, std::weak_ptr<const SourceData>> whole_;
   std::map<std::string, std::vector<VideoPiece>> video_;

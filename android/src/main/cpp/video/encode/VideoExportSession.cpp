@@ -691,6 +691,7 @@ Status TrackMixSource(const std::string& bufferId,
     return st;
   }
   mix::SourceStore store(rate, mp.channels, VideoRegistry::Instance().cacheDir());
+  store.SetExactVideoRanges(true);
   const auto needs = mix::SourceNeeds(mp);
   std::vector<mix::SourcePtr> sources;
   for (size_t i = 0; i < needs.size(); ++i) {

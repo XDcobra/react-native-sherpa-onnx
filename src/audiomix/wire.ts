@@ -12,9 +12,12 @@
  *           per ducking: targetCount, triggerCount, amountDb, attackMs,
  *             releaseMs, targets…, triggers… (clip indices),
  *           per crossfade: from, to, durationUs, curve]
- * strings: clip ids (one per clip), then one source string per clip.
- * A file source's string is resolved to a path by the platform:
- * `files[k]` goes into `strings[fileStringIndices[k]]`.
+ * strings: clip ids (one per clip), then the source strings (clips that use
+ * the same file share one). A file source's string is its identity
+ * (`file:` + the FileSource as JSON); the platform appends `\n` and the path
+ * it resolved `files[k]` to, at `strings[fileStringIndices[k]]`. The mixer
+ * keys its decoded files on the identity, so a plan update reuses a file
+ * even when the platform resolved it to a new temp copy.
  */
 import type { FileSource } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
@@ -66,10 +69,21 @@ function curve(c: unknown, what: string): number {
   return v;
 }
 
+/** JSON with sorted keys: the same FileSource always gives the same identity. */
+function stableJson(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
+    .join(',')}}`;
+}
+
 function source(
   clip: MixClip,
-  at: string,
-  files: FileSource[]
+  at: string
 ): { kind: number; ref: string; track: number; file?: FileSource } {
   const s = clip.source as Record<string, unknown> | undefined;
   if (!s || typeof s !== 'object') throw invalid(`${at}.source is missing`);
@@ -77,8 +91,12 @@ function source(
     if (!s.file || typeof s.file !== 'object') {
       throw invalid(`${at}.source.file must be a FileSource`);
     }
-    files.push(s.file as FileSource);
-    return { kind: 1, ref: '', track: 0, file: s.file as FileSource };
+    return {
+      kind: 1,
+      ref: `file:${stableJson(s.file)}`,
+      track: 0,
+      file: s.file as FileSource,
+    };
   }
   if ('buffer' in s) {
     const id = resolvePipelineAudioBufferId(s.buffer as never);
@@ -148,13 +166,25 @@ export function encodeMixPlan(plan: MixPlan): MixPlanWire {
   const strings: string[] = plan.clips.map((c) => c.id);
   const files: FileSource[] = [];
   const fileStringIndices: number[] = [];
+  const fileIndex = new Map<string, number>();
 
   plan.clips.forEach((c, i) => {
     const at = `clips[${i}] ('${c.id}')`;
-    const src = source(c, at, files);
-    const stringIndex = strings.length;
-    strings.push(src.ref);
-    if (src.file) fileStringIndices.push(stringIndex);
+    const src = source(c, at);
+    let stringIndex = strings.length;
+    if (src.file) {
+      const known = fileIndex.get(src.ref);
+      if (known !== undefined) {
+        stringIndex = known;
+      } else {
+        fileIndex.set(src.ref, stringIndex);
+        strings.push(src.ref);
+        files.push(src.file);
+        fileStringIndices.push(stringIndex);
+      }
+    } else {
+      strings.push(src.ref);
+    }
     const sourceInUs = wholeUs(c.sourceInUs ?? 0, `${at}.sourceInUs`);
     const sourceOutUs =
       c.sourceOutUs === undefined

@@ -173,10 +173,16 @@ Result<SourcePtr> SourceStore::FromBuffer(const std::string& id) {
   return r;
 }
 
-Result<SourcePtr> SourceStore::FromFile(const std::string& path,
+Result<SourcePtr> SourceStore::FromFile(const std::string& ref,
                                         std::atomic<bool>* cancel) {
   Result<SourcePtr> r;
-  const std::string key = "f:" + path + RateKey(rate_);
+  // "<identity>\n<path>" from the bridges (a bare path keys on itself): the
+  // same file is reused even when the platform resolved it to a new path, and
+  // two files behind the same path string (a reused fd) are told apart.
+  const size_t nl = ref.find('\n');
+  const std::string identity = nl == std::string::npos ? ref : ref.substr(0, nl);
+  const std::string path = nl == std::string::npos ? ref : ref.substr(nl + 1);
+  const std::string key = "f:" + identity + RateKey(rate_);
   {
     std::lock_guard<std::mutex> lock(mu_);
     auto it = whole_.find(key);
@@ -245,7 +251,8 @@ Result<SourcePtr> SourceStore::FromVideo(const std::string& id, int64_t fromUs,
                                 [](const VideoPiece& p) { return p.data.expired(); }),
                  pieces.end());
     for (const VideoPiece& p : pieces) {
-      if (p.fromUs <= from && p.toUs >= to) {
+      if (exactVideo_ ? (p.fromUs == from && p.toUs == to)
+                      : (p.fromUs <= from && p.toUs >= to)) {
         if (auto alive = p.data.lock()) {
           r.value = std::move(alive);
           return r;

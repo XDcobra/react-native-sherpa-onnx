@@ -100,7 +100,8 @@ bool ReadPlan(NSDictionary *plan, WirePlan *out, NSString **code, NSString **mes
       out->temps.push_back([path UTF8String]);
     }
     [h cleanup];
-    out->strings[(size_t)idx] = [path UTF8String];
+    // "<identity>\n<path>": the mixer caches on the identity, opens the path.
+    out->strings[(size_t)idx] = out->strings[(size_t)idx] + "\n" + [path UTF8String];
   }
   return true;
 }

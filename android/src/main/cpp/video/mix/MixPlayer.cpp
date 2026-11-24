@@ -165,6 +165,7 @@ void MixPlayer::Fill() {
   MixEngine& engine = mixer->engine();
   const int64_t aheadMax = static_cast<int64_t>(rate_) * kAheadMs / 1000;
   bool atEnd = false;
+  bool refused = false;
   for (int guard = 0; guard < 64; ++guard) {
     if (pendingFrames_ == 0) {
       const int64_t at = engine.cursor();
@@ -191,7 +192,10 @@ void MixPlayer::Fill() {
     const int64_t ptsUs = (pendingFrame_ + pendingOffset_) * 1000000LL / rate_;
     const int w = out_->Write(pending_.data() + static_cast<size_t>(pendingOffset_) * channels_,
                               left, ptsUs);
-    if (w <= 0) break;
+    if (w <= 0) {
+      refused = true;
+      break;
+    }
     pendingOffset_ += w;
     written_ += w;
     if (pendingOffset_ >= pendingFrames_) {
@@ -200,7 +204,9 @@ void MixPlayer::Fill() {
     }
   }
   const int64_t startAt = static_cast<int64_t>(rate_) * kStartMs / 1000;
-  if (!started_ && (written_ >= startAt || (atEnd && written_ > 0))) {
+  // Start once enough is queued, or when the output takes no more before it
+  // plays (the sample buffer renderer holds back until its clock runs).
+  if (!started_ && written_ > 0 && (written_ >= startAt || atEnd || refused)) {
     started_ = true;
     if (clock_) {
       clock_->SetRate(1, baseFrame_ * 1000000LL / rate_);

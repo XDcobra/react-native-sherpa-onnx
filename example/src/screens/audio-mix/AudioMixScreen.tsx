@@ -430,8 +430,10 @@ export default function AudioMixScreen() {
                   const out = await mixer!.renderToFile(
                     {
                       kind: 'app',
-                      base: 'cache',
-                      path: `SherpaOnnxAudioMix/${presetId}-${Date.now()}.wav`,
+                      // Android: readable with adb for checks (Android/data/<app>/files).
+                      base:
+                        Platform.OS === 'android' ? 'externalFiles' : 'cache',
+                      path: `SherpaOnnxAudioMix/${presetId}.wav`,
                     },
                     'wav'
                   );

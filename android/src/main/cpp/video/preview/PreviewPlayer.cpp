@@ -539,6 +539,10 @@ Status PreviewPlayer::SetAudioProvider(std::shared_ptr<IPcmProvider> provider) {
                         "this preview has no audio output (the clip has no playable "
                         "audio track)");
   }
+  // The old feeder stops now (it may hold the previous provider): whatever
+  // the seek below does, nothing renders the old sound after this returns.
+  afeed_.reset();
+  if (audio_) audio_->Flush(gen_.load());
   audioProvider_ = std::move(provider);
   // Restart the feeds where the preview is, with the new sound.
   PreviewInput in;

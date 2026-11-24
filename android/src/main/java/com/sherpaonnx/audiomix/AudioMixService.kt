@@ -42,7 +42,8 @@ internal object AudioMixService {
           val src = files.getMap(k) ?: continue
           val resolved = resolveFile(src)
           cleanups.add(resolved.cleanup)
-          strings[idx] = resolved.path
+          // "<identity>\n<path>": the mixer caches on the identity, opens the path.
+          strings[idx] = strings[idx] + "\n" + resolved.path
         }
       } catch (e: Exception) {
         cleanups.forEach { runCatching { it() } }

@@ -1556,6 +1556,17 @@ set_tests_properties(compose_host_test PROPERTIES
 
 if(APPLE)
   enable_language(OBJCXX)
+  # The mixer's live output on the sample buffer renderer + synchronizer clock (iOS path).
+  target_sources(videobuffer_core_host_test PRIVATE
+    "${VIDEOBUFFER_TEST_DIR}/audio_mix_sb_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+  )
+  target_include_directories(videobuffer_core_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+  )
+  target_link_libraries(videobuffer_core_host_test PRIVATE
+    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
+  )
   add_executable(videobuffer_vt_host_test
     "${VIDEOBUFFER_TEST_DIR}/vt_host_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"

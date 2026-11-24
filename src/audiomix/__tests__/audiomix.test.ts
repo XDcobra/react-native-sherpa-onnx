@@ -100,7 +100,14 @@ describe('encodeMixPlan', () => {
   it('lays the plan out in the documented wire order', () => {
     const w = encodeMixPlan(plan);
     expect(w.numbers.slice(0, 7)).toEqual([1, 48000, 2, -1, 3, 1, 1]);
-    expect(w.strings).toEqual(['music', 'voice', 'track', MUSIC, '', VIDEO]);
+    expect(w.strings).toEqual([
+      'music',
+      'voice',
+      'track',
+      MUSIC,
+      'file:{"kind":"fs","path":"/tmp/voice.wav"}',
+      VIDEO,
+    ]);
     expect(w.files).toEqual([{ kind: 'fs', path: '/tmp/voice.wav' }]);
     expect(w.fileStringIndices).toEqual([4]);
     // music: buffer, string 3, track 0, in 0, out -1, start 0, gain, pan,
@@ -120,6 +127,34 @@ describe('encodeMixPlan', () => {
     expect(w.numbers.slice(61, 68)).toEqual([1, 1, -9, 50, 300, 0, 1]);
     // crossfade voice -> track, 200 ms, equal power.
     expect(w.numbers.slice(68)).toEqual([1, 2, 200_000, 1]);
+  });
+
+  it('sends a file once and keys it on the source, whatever its key order', () => {
+    const w = encodeMixPlan({
+      clips: [
+        {
+          id: 'a',
+          source: { file: { kind: 'fs', path: '/x.wav' } },
+          startUs: 0,
+        },
+        {
+          id: 'b',
+          source: { file: { path: '/x.wav', kind: 'fs' } as never },
+          startUs: 1,
+        },
+        {
+          id: 'c',
+          source: { file: { kind: 'fs', path: '/y.wav' } },
+          startUs: 2,
+        },
+      ],
+    });
+    expect(w.files).toHaveLength(2);
+    expect(w.fileStringIndices).toEqual([3, 4]);
+    // Clips a and b share string 3.
+    expect(w.numbers[7 + 1]).toBe(3);
+    expect(w.numbers[23 + 1]).toBe(3);
+    expect(w.numbers[39 + 1]).toBe(4);
   });
 
   it('rejects malformed plans with AUDIO_MIX_INVALID_PLAN', () => {

@@ -39,7 +39,10 @@ enum class SourceKind : int {
 
 struct SourceRef {
   SourceKind kind = SourceKind::Buffer;
-  /** Buffer id, file path or video buffer id. */
+  /**
+   * Buffer id, video buffer id, or for a file `<identity>\n<path>` (the
+   * identity keys the decoded file; a bare path is its own identity).
+   */
   std::string ref;
   /** Audio track of a video source; only 0 (the clip's audio track) exists. */
   int track = 0;
