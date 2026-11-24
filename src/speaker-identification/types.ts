@@ -37,6 +37,19 @@ export type SpeakerIdentificationThresholdOptions = {
   threshold?: number;
 };
 
+/** Options of `identify`: the threshold and a cancel. */
+export type SpeakerIdentificationIdentifyOptions =
+  SpeakerIdentificationThresholdOptions & {
+    /**
+     * Stops the call. It rejects with `name: 'AbortError'` and code
+     * `SPEAKER_EMBEDDING_CANCELLED`. Native code stops while it waits for the
+     * extractor, between one-second chunks of the audio and right after the
+     * model run, which cannot itself be interrupted: a cancel that lands in
+     * the run rejects when the run ends and its result is dropped.
+     */
+    signal?: AbortSignal;
+  };
+
 /** Shared by enroll / label / verify offline segment loops (progress). */
 export type SpeakerIdentificationSegmentOptions =
   SpeakerIdentificationThresholdOptions & {
@@ -204,10 +217,11 @@ export interface SpeakerIdentificationEngine {
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` — buffer is not offline audio.
    * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native search failed.
    * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `SPEAKER_EMBEDDING_CANCELLED` — `options.signal` aborted; `name` is `'AbortError'`.
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options?: SpeakerIdentificationThresholdOptions
+    options?: SpeakerIdentificationIdentifyOptions
   ): Promise<IdentifyResult>;
 
   /**

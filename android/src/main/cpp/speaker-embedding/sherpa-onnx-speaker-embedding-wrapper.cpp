@@ -167,7 +167,8 @@ SpeakerEmbeddingExtractorWrapper::initializeCustom(
 }
 
 std::vector<float> SpeakerEmbeddingExtractorWrapper::computeFromSamples(
-    const float* samples, int32_t numSamples, int32_t sampleRate) {
+    const float* samples, int32_t numSamples, int32_t sampleRate,
+    const speaker_embedding::CancelToken* cancel) {
   pImpl->ClearError();
   if (!pImpl->initialized || !pImpl->runner.isReady()) {
     pImpl->SetError(speaker_embedding::kErrNotInitialized,
@@ -181,7 +182,8 @@ std::vector<float> SpeakerEmbeddingExtractorWrapper::computeFromSamples(
   }
 
   std::vector<float> embedding;
-  auto st = pImpl->runner.ComputeFull(samples, numSamples, sampleRate, &embedding);
+  auto st = pImpl->runner.ComputeFull(samples, numSamples, sampleRate, &embedding,
+                                       cancel);
   if (!st.ok) {
     pImpl->SetError(st.code.empty() ? speaker_embedding::kErrCompute : st.code,
                     st.message);

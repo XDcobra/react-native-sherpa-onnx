@@ -52,6 +52,16 @@ export type SpeakerEmbeddingExtractRange = {
   endSample: number;
 };
 
+export type SpeakerEmbeddingExtractOptions = {
+  /**
+   * Stops the extraction. The call rejects with `name: 'AbortError'` and code
+   * `SPEAKER_EMBEDDING_CANCELLED`. Native code stops while it waits for the
+   * extractor, between one-second chunks of the audio and before the model
+   * run; a model run that has already started finishes first.
+   */
+  signal?: AbortSignal;
+};
+
 export interface SpeakerEmbeddingEngine {
   readonly instanceId: string;
   readonly dim: number;
@@ -63,10 +73,12 @@ export interface SpeakerEmbeddingEngine {
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` — buffer is not offline audio.
    * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `SPEAKER_EMBEDDING_CANCELLED` — `options.signal` aborted; `name` is `'AbortError'`.
    */
   extractFromOfflineAudio(
     audio: OfflineAudioBufferIdSource,
-    range?: SpeakerEmbeddingExtractRange
+    range?: SpeakerEmbeddingExtractRange,
+    options?: SpeakerEmbeddingExtractOptions
   ): Promise<Float32Array>;
   destroy(): Promise<void>;
 }

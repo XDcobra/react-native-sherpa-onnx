@@ -24,12 +24,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   ) -> HashMap<String, Any>?,
 ) {
   private val executor = Executors.newSingleThreadExecutor()
+
+  // Standalone embedding calls run here so the module thread stays free to
+  // deliver a cancel while one is computing.
+  private val computeExecutor = Executors.newCachedThreadPool()
   private val activeExtractorIds = ConcurrentHashMap.newKeySet<String>()
 
   private fun extractorGateKey(instanceId: String): String = "speaker-emb:$instanceId"
 
   fun shutdown() {
     executor.shutdownNow()
+    computeExecutor.shutdownNow()
     val ids = activeExtractorIds.toList()
     activeExtractorIds.clear()
     for (id in ids) {
@@ -186,6 +191,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     audioBufferId: String,
     startSample: Double?,
     endSample: Double?,
+    operationId: String?,
     promise: Promise,
   ) {
     if (!audioBufferId.startsWith("off_")) {
@@ -215,31 +221,53 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
-    try {
-      val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
-      if (start >= 0 && end <= start) {
-        val out = Arguments.createMap()
-        out.putArray("embedding", Arguments.createArray())
-        promise.resolve(out)
-        return
-      }
-
-      val embedding = computeEmbeddingFromBuffer(
-        instanceId,
-        audioBufferId,
-        start,
-        end,
-      )
-      val arr = Arguments.createArray()
-      for (v in embedding) {
-        arr.pushDouble(v.toDouble())
-      }
+    val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
+    if (start >= 0 && end <= start) {
       val out = Arguments.createMap()
-      out.putArray("embedding", arr)
+      out.putArray("embedding", Arguments.createArray())
       promise.resolve(out)
+      return
+    }
+
+    // A cancel that reaches native code before the compute starts is kept by
+    // the native registry and applied when the compute registers its id.
+    try {
+      computeExecutor.execute {
+        try {
+          val embedding = computeEmbeddingFromBuffer(
+            instanceId,
+            audioBufferId,
+            start,
+            end,
+            operationId,
+          )
+          val arr = Arguments.createArray()
+          for (v in embedding) {
+            arr.pushDouble(v.toDouble())
+          }
+          val out = Arguments.createMap()
+          out.putArray("embedding", arr)
+          promise.resolve(out)
+        } catch (e: Exception) {
+          if (e.message?.startsWith(CANCELLED) == true) {
+            promise.reject(CANCELLED, "Speaker embedding cancelled", e)
+          } else {
+            Log.e(TAG, "Speaker embedding compute failed", e)
+            promise.reject(COMPUTE_ERROR, "Speaker embedding compute failed: ${e.message}", e)
+          }
+        }
+      }
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      promise.reject(COMPUTE_ERROR, "Speaker embedding module is shutting down", e)
+    }
+  }
+
+  fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
+    try {
+      nativeCancelCompute(operationId)
+      promise.resolve(null)
     } catch (e: Exception) {
-      Log.e(TAG, "Speaker embedding compute failed", e)
-      promise.reject(COMPUTE_ERROR, "Speaker embedding compute failed: ${e.message}", e)
+      promise.reject(COMPUTE_ERROR, e.message, e)
     }
   }
 
@@ -250,6 +278,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     threshold: Double,
     startSample: Double?,
     endSample: Double?,
+    operationId: String?,
     promise: Promise,
   ) {
     if (!audioBufferId.startsWith("off_")) {
@@ -279,42 +308,50 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
+    // Off the module thread so a cancel can be delivered while it computes.
     try {
-      val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
-      if (start >= 0 && end <= start) {
-        val out = Arguments.createMap()
-        out.putString("name", "")
-        promise.resolve(out)
-        return
-      }
+      computeExecutor.execute {
+      try {
+        val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
+        if (start >= 0 && end <= start) {
+          val out = Arguments.createMap()
+          out.putString("name", "")
+          promise.resolve(out)
+          return@execute
+        }
 
-      val embedding =
-        computeEmbeddingFromBuffer(
-          instanceId,
-          audioBufferId,
-          start,
-          end,
-        )
-      val name = searchSpeaker(managerId, embedding, threshold.toFloat())
-      val out = Arguments.createMap()
-      out.putString("name", name)
-      promise.resolve(out)
-    } catch (e: Exception) {
-      Log.e(TAG, "Speaker identify offline failed", e)
-      val message = e.message.orEmpty()
-      val code =
-        when {
-          message.startsWith("SPEAKER_EMBEDDING_") ->
-            message.substringBefore(':').trim().ifBlank { COMPUTE_ERROR }
-          else -> COMPUTE_ERROR
-        }
-      val detail =
-        when {
-          message.contains(':') -> message.substringAfter(':').trim()
-          message.isNotBlank() -> message
-          else -> "Speaker identify offline failed"
-        }
-      promise.reject(code, detail, e)
+        val embedding =
+          computeEmbeddingFromBuffer(
+            instanceId,
+            audioBufferId,
+            start,
+            end,
+            operationId,
+          )
+        val name = searchSpeaker(managerId, embedding, threshold.toFloat())
+        val out = Arguments.createMap()
+        out.putString("name", name)
+        promise.resolve(out)
+      } catch (e: Exception) {
+        Log.e(TAG, "Speaker identify offline failed", e)
+        val message = e.message.orEmpty()
+        val code =
+          when {
+            message.startsWith("SPEAKER_EMBEDDING_") ->
+              message.substringBefore(':').trim().ifBlank { COMPUTE_ERROR }
+            else -> COMPUTE_ERROR
+          }
+        val detail =
+          when {
+            message.contains(':') -> message.substringAfter(':').trim()
+            message.isNotBlank() -> message
+            else -> "Speaker identify offline failed"
+          }
+        promise.reject(code, detail, e)
+      }
+      }
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      promise.reject(COMPUTE_ERROR, "Speaker embedding module is shutting down", e)
     }
   }
 
@@ -916,6 +953,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     bufferId: String,
     startSample: Int,
     endSampleExclusive: Int,
+    operationId: String? = null,
   ): FloatArray {
     val gateKey = extractorGateKey(instanceId)
     if (!NativeInstanceGate.beginUse(gateKey)) {
@@ -927,6 +965,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         bufferId,
         startSample,
         endSampleExclusive,
+        operationId,
       ) ?: throw IllegalStateException("Speaker embedding compute returned null")
       if (result["success"] as? Boolean != true) {
         val code =
@@ -1073,6 +1112,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     private const val BUFFER_NOT_FOUND = "SPEAKER_EMBEDDING_BUFFER_NOT_FOUND"
     private const val BUFFER_EMPTY = "SPEAKER_EMBEDDING_BUFFER_EMPTY"
     private const val INVALID_ARGUMENT = "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
+    private const val CANCELLED = "SPEAKER_EMBEDDING_CANCELLED"
     private const val OFFLINE_OOM = "OFFLINE_OOM"
     private val SUPPORTED_TYPES = setOf("wespeaker", "3d-speaker", "nemo")
 
@@ -1109,7 +1149,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       bufferId: String,
       startSample: Int,
       endSampleExclusive: Int,
+      operationId: String?,
     ): HashMap<String, Any>?
+
+    @JvmStatic
+    private external fun nativeCancelCompute(operationId: String)
 
     @JvmStatic
     private external fun nativeUnloadExtractor(instanceId: String)

@@ -195,16 +195,23 @@ void VideoEntry::DropStickySession() {
   stickyLease_.Reset();
 }
 
-void VideoEntry::OnMemoryPressure(MemoryPressureLevel level) {
+MemoryPressureReport VideoEntry::OnMemoryPressure(MemoryPressureLevel level) {
   VIDEO_LOGI("video.cache pressure level=%d id=%s", static_cast<int>(level),
              id_.c_str());
+  MemoryPressureReport report;
+  report.videoBuffers = 1;
   if (cache_) {
+    report.frameCacheBytesBefore = cache_->residentBytes();
     cache_->ShrinkToPinned();
+    report.frameCacheBytesAfter = cache_->residentBytes();
   }
   if (level == MemoryPressureLevel::Critical) {
+    report.decodeSessionsDropped = sticky_ != nullptr ? 1 : 0;
     DropStickySession();
     DecoderPool::Instance().CloseIdle();
+    report.idleDecodersClosed = true;
   }
+  return report;
 }
 
 }  // namespace video

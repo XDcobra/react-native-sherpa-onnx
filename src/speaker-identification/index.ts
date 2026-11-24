@@ -24,6 +24,7 @@ import {
   buildSpeakerEmbeddingInitBridgeOptions,
   speakerEmbeddingEngineCacheKeyFromBridgeOptions,
 } from '../speaker-embedding/speakerEmbeddingNativeBridge';
+import { runWithSpeakerEmbeddingCancel } from '../speaker-embedding/cancel';
 import {
   isOrchestrationCancelledError,
   throwIfOrchestrationAborted,
@@ -41,6 +42,7 @@ import type {
   SpeakerIdentificationLiveLabelOptions,
   SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
+  SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
   VerifyOfflineSegmentsResult,
@@ -62,6 +64,7 @@ export type {
   SpeakerIdentificationLiveLabelOptions,
   SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
+  SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
   VerifyOfflineSegmentsResult,
@@ -449,17 +452,36 @@ export async function createSpeakerIdentification(
     },
     async identify(
       audio: OfflineAudioBufferIdSource,
-      thresholdOptions?: SpeakerIdentificationThresholdOptions
+      thresholdOptions?: SpeakerIdentificationIdentifyOptions
     ): Promise<IdentifyResult> {
       guard();
-      const result = await SherpaOnnx.identifySpeakerOffline(
-        engine.instanceId,
-        manager.managerId,
-        resolvePipelineAudioBufferId(audio),
-        resolveThreshold(thresholdOptions),
-        null,
-        null
-      );
+      const bufferId = resolvePipelineAudioBufferId(audio);
+      const threshold = resolveThreshold(thresholdOptions);
+      const signal = thresholdOptions?.signal;
+      const result =
+        signal == null
+          ? await SherpaOnnx.identifySpeakerOffline(
+              engine.instanceId,
+              manager.managerId,
+              bufferId,
+              threshold,
+              null,
+              null
+            )
+          : await runWithSpeakerEmbeddingCancel(
+              engine.instanceId,
+              signal,
+              (operationId) =>
+                SherpaOnnx.identifySpeakerOffline(
+                  engine.instanceId,
+                  manager.managerId,
+                  bufferId,
+                  threshold,
+                  null,
+                  null,
+                  operationId
+                )
+            );
       const trimmed = result.name.trim();
       return { name: trimmed.length > 0 ? trimmed : null };
     },
