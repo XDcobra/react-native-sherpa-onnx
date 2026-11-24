@@ -51,9 +51,9 @@ LC=$!
 log "run"
 $A shell am start -n $PKG/.MainActivity >/dev/null
 for name in $(cases names); do
-  waitlog "G6-PREVIEW. measure $name\$" 120 || { log "no measure marker for $name"; continue; }
+  waitlog "G6-PREVIEW\\] measure $name\$" 120 || { log "no measure marker for $name"; continue; }
   $A shell dumpsys SurfaceFlinger --latency-clear >/dev/null 2>&1
-  waitlog "G6-PREVIEW. measured $name\$" 120 || { log "no measured marker for $name"; continue; }
+  waitlog "G6-PREVIEW\\] measured $name\$" 120 || { log "no measured marker for $name"; continue; }
   $A shell dumpsys SurfaceFlinger --list > $OUT/layers_$name.txt 2>&1
   : > $OUT/latency_$name.txt
   grep -E "SurfaceView\[$PKG" $OUT/layers_$name.txt | tr -d '\r' | while IFS= read -r layer; do
@@ -62,7 +62,7 @@ for name in $(cases names); do
   done
   log "measured $name"
 done
-waitlog "G6-PREVIEW. finished" 300 || log "no finished marker"
+waitlog "G6-PREVIEW\\] finished" 300 || log "no finished marker"
 kill $LC 2>/dev/null
 $A pull $DEV/result.json $OUT/result.json >/dev/null
 $A shell rm -rf $DEV
