@@ -160,6 +160,8 @@ struct Attempt {
   Origin origin = Origin::Platform;
   Reason reason = Reason::None;
   std::string code;
+  /** Which limit rejected the stream, e.g. `max-width 640>512`; may be empty. */
+  std::string detail;
 };
 
 struct Decision {
@@ -179,6 +181,8 @@ struct Request {
   StreamCaps stream;
   Policy policy = Policy::PreferHardware;
   std::string ownerKey;
+  /** > 0: wait up to this many ms for a busy pool slot (default fail-fast). */
+  int waitMs = 0;
 };
 
 struct PlanStep {

@@ -19,6 +19,14 @@ int ClampBudget(int n);
 bool StreamFits(const ProviderCaps& caps, const StreamCaps& stream,
                 std::string* why = nullptr);
 
+/**
+ * The limit `why` (from StreamFits) names, with the numbers: `max-width
+ * 640>512` (the size is padded to the codec's alignment first).
+ */
+std::string DescribeStreamMisfit(const ProviderCaps& caps,
+                                 const StreamCaps& stream,
+                                 const std::string& why);
+
 class CodecCaps {
  public:
   static CodecCaps& Instance();

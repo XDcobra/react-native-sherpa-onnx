@@ -1248,6 +1248,15 @@ int ImageRegistry::LiveDecodeCount(const std::string& bufferId) const {
   return it->second->DecodeCount();
 }
 
+int ImageRegistry::HotFrameCount(const std::string& bufferId) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  auto it = entries_.find(bufferId);
+  if (it == entries_.end() || it->second.state != ImageBufferState::Lazy) {
+    return -1;
+  }
+  return it->second.hotCount();
+}
+
 void ImageRegistry::MaybeUpgradeToMmap(const std::string& bufferId,
                                        ImageThresholdPathType pathType) {
   std::lock_guard<std::mutex> lock(mu_);
