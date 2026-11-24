@@ -2094,7 +2094,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           wantFrames,
         )
 
-        val written = fileIOHelper.saveBytes(bytes, destination, overwrite)
+        val written = fileIOHelper.saveBytes(bytes, destination, overwrite, createParentDirectories = true)
         val result = Arguments.createMap()
         result.putString("format", "sherpa_viz_v1")
         result.putString("kind", "spectrum_bars")

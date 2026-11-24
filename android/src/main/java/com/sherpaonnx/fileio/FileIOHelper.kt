@@ -140,7 +140,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
       val writeHandle = resolver.resolveDestination(
         destination = destination,
         overwrite = overwrite,
-        createParentDirectories = false,
+        createParentDirectories = true,
       )
       writeHandle.use { wh ->
         val outputKind: String
