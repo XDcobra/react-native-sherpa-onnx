@@ -410,7 +410,11 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware,
+  // Only the compositor draws texts (E26): Auto must not hand the view to a legacy renderer.
+  const RendererMode requested =
+      opts_.renderer == RendererMode::Auto && !opts_.textsJson.empty() ? RendererMode::Compositor
+                                                                         : opts_.renderer;
+  return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
                              state_.isLive, pixelsPerSecond);
 }
 
@@ -419,7 +423,8 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.textsJson.empty();
+  b.textsJson = opts_.textsJson;
   b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
       sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
       entry_ ? entry_->decodePolicy() : std::nullopt);
@@ -948,6 +953,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.timeline = base.timeline;
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
+      o.textsJson = base.textsJson;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

@@ -171,6 +171,15 @@ int main(int argc, char** argv) {
           opts.textTracks.push_back(spec);
         }
       }
+      // E26: the case's texts, as the JSON file `texts/<name>.json` (scripts/compose/text_matrix.py).
+      {
+        std::ifstream tf(dir + "/texts/" + name + ".json");
+        if (tf) {
+          std::ostringstream ts;
+          ts << tf.rdbuf();
+          opts.textsJson = ts.str();
+        }
+      }
       opts.audioSource = v[10] == "track" ? ExportAudioSource::Track : ExportAudioSource::None;
       const std::string still = v[11];
       setenv("SHERPA_ONNX_EXPORT_PATH", v[12].c_str(), 1);

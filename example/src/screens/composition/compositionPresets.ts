@@ -1,11 +1,18 @@
 import type {
   ExportVideoOptions,
   ExportVideoSegment,
+  VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import { TEST_VIDEO_CODEC_FILES } from '../../videoConfig';
 
-export type CompositionPresetId = 'segmentsBlank' | 'overlay' | 'rotated';
+export type CompositionPresetId =
+  | 'segmentsBlank'
+  | 'overlay'
+  | 'rotated'
+  | 'captionsBox'
+  | 'wordHighlight'
+  | 'textStroke';
 
 export const COMPOSITION_PRESETS: {
   id: CompositionPresetId;
@@ -31,10 +38,105 @@ export const COMPOSITION_PRESETS: {
     hint: 'The whole 720p clip with display rotation 90 (720×1280 upright).',
     clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_rot90,
   },
+  {
+    id: 'captionsBox',
+    label: 'Captions box',
+    hint: 'E26: 0–3 s of the 720p clip with a bold white caption on a rounded translucent box (0.3–2.7 s), wrapped at 80 % of the width. Native text, same in the preview and the export.',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'wordHighlight',
+    label: 'Word highlight',
+    hint: 'E26: 0–3 s with a caption whose spoken word gets a green box and dark text, one word every 0.4 s from 0.2 s.',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'textStroke',
+    label: 'Text with stroke',
+    hint: 'E26: 0–3 s with a large stroked, shadowed title, and a second text with emoji and right-to-left script (font fallback, bidi).',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
 ];
 
+/** The E26 texts of the text presets (output time = clip time here: the range starts at the clip start). */
+function presetTexts(id: CompositionPresetId): VideoText[] | undefined {
+  if (id === 'captionsBox') {
+    return [
+      {
+        text: 'Captions can sit on a rounded box that wraps with the text',
+        fromUs: 300_000,
+        toUs: 2_700_000,
+        style: {
+          size: 0.055,
+          weight: 700,
+          color: '#ffffff',
+          box: { color: '#0000009e', padding: 0.45, radius: 0.3 },
+        },
+        position: { x: 0.5, y: 0.86 },
+        maxWidth: 0.8,
+      },
+    ];
+  }
+  if (id === 'wordHighlight') {
+    const words = ['Every', 'spoken', 'word', 'lights', 'up', 'in', 'turn'];
+    return [
+      {
+        text: words.join(' '),
+        fromUs: 200_000,
+        toUs: 3_000_000,
+        style: {
+          size: 0.06,
+          weight: 700,
+          color: '#ffffff',
+          shadow: { dy: 0.05, blur: 0.05, color: '#000000d9' },
+        },
+        position: { x: 0.5, y: 0.8 },
+        maxWidth: 0.7,
+        words: words.map((_, i) => ({
+          fromUs: 200_000 + i * 400_000,
+          toUs: 200_000 + (i + 1) * 400_000,
+        })),
+        highlight: {
+          color: '#0a0a0a',
+          box: { color: '#30d158', padding: 0.12, radius: 0.2 },
+        },
+      },
+    ];
+  }
+  if (id === 'textStroke') {
+    return [
+      {
+        text: 'Stroked title',
+        fromUs: 0,
+        toUs: 3_000_000,
+        style: {
+          size: 0.11,
+          weight: 900,
+          color: '#ffffff',
+          stroke: { width: 0.09, color: '#000000' },
+          shadow: { dy: 0.06, blur: 0.04, color: '#000000a6' },
+        },
+        position: { x: 0.5, y: 0.45 },
+      },
+      {
+        text: 'Hello \u{1F600} \u05e9\u05dc\u05d5\u05dd',
+        fromUs: 500_000,
+        toUs: 3_000_000,
+        style: {
+          size: 0.07,
+          weight: 700,
+          color: '#ffe066',
+          stroke: { width: 0.07, color: '#202020' },
+        },
+        position: { x: 0.5, y: 0.2 },
+      },
+    ];
+  }
+  return undefined;
+}
+
 export type CompositionBuilt = {
-  options: Pick<ExportVideoOptions, 'segments' | 'overlays'>;
+  options: Pick<ExportVideoOptions, 'segments' | 'overlays' | 'texts'>;
   /** Length of the output timeline (µs), without the rounding to frames. */
   outputUs: number;
   summary: string[];
@@ -74,6 +176,10 @@ export function buildCompositionPreset(
       },
     ];
   }
+  if (id === 'captionsBox' || id === 'wordHighlight' || id === 'textStroke') {
+    options.segments = [{ fromUs: at(0), toUs: at(3) }];
+    options.texts = presetTexts(id);
+  }
   const outputUs = options.segments
     ? options.segments.reduce((sum, s) => sum + segmentUs(s), 0)
     : clipEndUs - clipStartUs;
@@ -92,6 +198,11 @@ export function buildCompositionPreset(
           options.overlays[0]!.toUs
         }) µs`
       : 'overlay: none',
+    options.texts
+      ? `texts: ${options.texts
+          .map((t) => `"${t.text}" [${t.fromUs}, ${t.toUs}) µs`)
+          .join(' · ')}`
+      : 'texts: none',
   ];
   return { options, outputUs, summary };
 }

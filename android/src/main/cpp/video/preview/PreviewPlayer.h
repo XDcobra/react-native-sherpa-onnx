@@ -43,6 +43,12 @@ struct PreviewPlayerOptions {
   int progressIntervalMs = 250;
   /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
+  /**
+   * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
+   * (empty = none), timed on the clip's own timeline (0 = its first frame).
+   * Only the compositor draws them: `Auto` then resolves to the compositor.
+   */
+  std::string textsJson;
 };
 
 class CompositorRenderer;
@@ -138,6 +144,8 @@ class PreviewPlayer {
     std::shared_ptr<VsyncGrid> vsync;
     /** `renderer: auto`: the compositor only on a zero-copy decode path. */
     bool zeroCopyOnly = false;
+    /** E26 texts (JSON), drawn by the compositor. */
+    std::string textsJson;
   };
   CompositorBase compositorBase() const;
   /**

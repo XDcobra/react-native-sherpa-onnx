@@ -10,11 +10,14 @@ import {
 import { unlink } from '@dr.pogodin/react-native-fs';
 import {
   createOfflineVideoBufferFromFile,
+  exportVideoFrame,
   releaseVideoBuffer,
   renderVideoThumbnails,
   type OfflineVideoBufferRef,
+  type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
+  createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
   releaseOfflineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
@@ -52,8 +55,14 @@ async function toPng(
  * The preview shows whole clips until compositions reach it (P5), so the
  * check runs on the preset's clip at the clip time.
  */
-export function PreviewParity(props: { clip: string; timeUs: number }) {
-  const { clip, timeUs } = props;
+export function PreviewParity(props: {
+  clip: string;
+  timeUs: number;
+  /** E26: the texts the preview draws and the reference still burns in (clip time = output time here). */
+  texts?: VideoText[];
+}) {
+  const { clip, timeUs, texts } = props;
+  const textsKey = texts ? JSON.stringify(texts) : '';
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([
@@ -65,6 +74,7 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
   // GPU, which an export (the automated matrix) running here must not share.
   const opened = useRef<{
     clip: string;
+    textsKey: string;
     video: OfflineVideoBufferRef;
     player: VideoPreviewPlayer;
   } | null>(null);
@@ -80,19 +90,22 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
         })();
       }
     },
-    [clip]
+    [clip, textsKey]
   );
 
   const open = useCallback(async () => {
-    if (opened.current?.clip === clip) return opened.current;
+    if (opened.current?.clip === clip && opened.current.textsKey === textsKey) {
+      return opened.current;
+    }
     const v = await createOfflineVideoBufferFromFile(
       fileSourceFromBundledPath(clip)
     );
     const p = await createVideoPreviewPlayer(v, {
       renderer: 'compositor',
       audio: { source: 'none' },
+      texts,
     });
-    opened.current = { clip, video: v, player: p };
+    opened.current = { clip, textsKey, video: v, player: p };
     setPlayer(p);
     // The view attaches; the first frame shows.
     for (let i = 0; i < 50; i += 1) {
@@ -101,7 +114,9 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
       await sleep(100);
     }
     return opened.current;
-  }, [clip]);
+    // `texts` is keyed by `textsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip, textsKey]);
 
   const onCompare = useCallback(async () => {
     setBusy(true);
@@ -121,9 +136,43 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
         await sleep(100);
       }
       await sleep(200);
-      const still = await renderVideoThumbnails(o.video, [atUs], {
-        maxSide: 0,
-      });
+      // Without texts the reference is the export's frame (thumbnail path);
+      // with texts it is exportVideoFrame's composited still (the thumbnails
+      // draw no texts), read back as an image buffer.
+      let refPng: string | null = null;
+      let still: Awaited<ReturnType<typeof renderVideoThumbnails>>;
+      if (texts && texts.length > 0) {
+        refPng = `${Date.now()}`;
+        const dest = {
+          kind: 'app' as const,
+          base: 'cache' as const,
+          path: `SherpaOnnxComposition/parity-ref-${refPng}.png`,
+        };
+        const ref = await exportVideoFrame(o.video, atUs, dest, {
+          format: 'png',
+          maxSide: 0,
+          texts,
+        });
+        const image = await createOfflineImageBufferFromFiles(ref);
+        still = {
+          image,
+          frames: [
+            {
+              timeUs: atUs,
+              outPtsUs: atUs,
+              sourceFrameIndex: -1,
+              sourcePtsUs: atUs,
+            },
+          ],
+          renderer: 'exportVideoFrame',
+          decodePath: 'composited still',
+        } as unknown as typeof still;
+        refPng = ref.kind === 'fs' ? ref.path : null;
+      } else {
+        still = await renderVideoThumbnails(o.video, [atUs], {
+          maxSide: 0,
+        });
+      }
       try {
         const cap = await o.player.captureFrame({ compareTo: still.image });
         try {
@@ -132,13 +181,15 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
           const snap = await o.player.getSnapshot();
           const r = snap.stats.renderer;
           setLines([
-            `clip time ${atUs} µs`,
+            `clip time ${atUs} µs${texts ? ` · ${texts.length} text(s)` : ''}`,
             `preview frame ${cap.sourceFrameIndex} (${cap.sourcePtsMs.toFixed(
               1
             )} ms) · export frame ${ef.sourceFrameIndex} (${(
               ef.sourcePtsUs / 1000
             ).toFixed(1)} ms) · ${
-              cap.sourceFrameIndex === ef.sourceFrameIndex
+              ef.sourceFrameIndex < 0
+                ? 'frame index not compared (texts)'
+                : cap.sourceFrameIndex === ef.sourceFrameIndex
                 ? 'same frame'
                 : 'DIFFERENT FRAME'
             }`,
@@ -170,13 +221,14 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
         }
       } finally {
         await releaseOfflineImageBuffer(still.image).catch(() => {});
+        if (refPng && texts) unlink(refPng).catch(() => {});
       }
     } catch (e) {
       setLines([`Error: ${e instanceof Error ? e.message : String(e)}`]);
     } finally {
       setBusy(false);
     }
-  }, [open, timeUs]);
+  }, [open, timeUs, texts]);
 
   return (
     <View style={styles.box}>

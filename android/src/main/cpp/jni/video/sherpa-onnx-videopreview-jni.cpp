@@ -2,6 +2,8 @@
 #include "jni/jni_utf8.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "compose/text/MiniJson.h"
+#include "compose/text/TextSpec.h"
 #include "preview/PreviewPlayer.h"
 
 #ifdef __ANDROID__
@@ -189,6 +191,26 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     popts.renderer = sherpa_onnx::video::preview::RendererMode::Compositor;
   } else if (opt.find("\"renderer\":\"legacy\"") != std::string::npos) {
     popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
+  }
+  {
+    // E26 texts: one JSON string inside the options (`textsJson`).
+    auto parsed = sherpa_onnx::video::compose::text::ParseJson(opt);
+    if (parsed.ok()) {
+      const auto* t = parsed.value.find("textsJson");
+      if (t != nullptr && t->isString() && !t->string.empty()) {
+        auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);
+        if (!texts.ok()) {
+          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
+        }
+        if (!texts.value.empty()) {
+          if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+            return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT",
+                            "texts are drawn by the compositor renderer, not renderer: 'legacy'");
+          }
+          popts.textsJson = t->string;
+        }
+      }
+    }
   }
   {
     const auto pos = opt.find("\"decodePolicy\"");
