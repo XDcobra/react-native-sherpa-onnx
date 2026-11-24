@@ -210,11 +210,7 @@ function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
     gpuMs: r?.gpuMsPerFrame ?? null,
     decoders: (r?.decoders ?? []).map(
       (d) =>
-        `${(d as { source?: number }).source ?? 0}:${d.provider}/${d.path}${
-          (d as { tier?: string }).tier
-            ? `/${(d as { tier?: string }).tier}`
-            : ''
-        }`
+        `${d.source ?? 0}:${d.provider}/${d.path}${d.tier ? `/${d.tier}` : ''}`
     ),
   };
 }

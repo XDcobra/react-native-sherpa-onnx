@@ -21,10 +21,8 @@ constexpr int kBindTries = 2500;  // x 200 us
 
 // --- Render thread ---------------------------------------------------------------
 
-Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComposition& loaded,
-                          const compose::Composition& comp, const std::string& owner,
-                          codec::Policy policy) {
-  Close();
+std::vector<compose::SourceUse> LayerSources::Uses(const LoadedComposition& loaded,
+                                                   const compose::Composition& comp) {
   // The preview keeps every video source open for the whole composition, the
   // clip's decoder included (the player always opens it).
   std::vector<compose::SourceUse> uses;
@@ -39,6 +37,21 @@ Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComp
     u.past = std::max<int64_t>(1, comp.frameCount());
     uses.push_back(u);
   }
+  return uses;
+}
+
+Status LayerSources::Check(const LoadedComposition& loaded, const compose::Composition& comp) {
+  const auto uses = Uses(loaded, comp);
+  if (uses.size() <= 1) return Status::Ok();
+  compose::DecoderPlan plan;
+  return compose::DecoderBudget::Instance().Plan(uses, &plan);
+}
+
+Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComposition& loaded,
+                          const compose::Composition& comp, const std::string& owner,
+                          codec::Policy policy) {
+  Close();
+  const std::vector<compose::SourceUse> uses = Uses(loaded, comp);
   if (uses.size() <= 1) return Status::Ok();
   compose::DecoderPlan plan;
   Status st = compose::DecoderBudget::Instance().Plan(uses, &plan);

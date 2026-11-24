@@ -163,6 +163,8 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
     ? (r.decoders as Array<Record<string, unknown>>).map((d) => ({
         provider: String(d.provider ?? ''),
         path: String(d.path ?? ''),
+        ...(typeof d.source === 'number' ? { source: d.source } : {}),
+        ...(typeof d.tier === 'string' ? { tier: d.tier } : {}),
       }))
     : [];
   const requested = String(r.requested ?? 'auto');

@@ -60,6 +60,11 @@ class LayerSources {
    */
   Status Open(compose::GpuExportPlatform* platform, const LoadedComposition& loaded,
               const compose::Composition& comp, const std::string& owner, codec::Policy policy);
+  /** The decoders a preview of `comp` keeps open (the clip's and every used video source). */
+  static std::vector<compose::SourceUse> Uses(const LoadedComposition& loaded,
+                                              const compose::Composition& comp);
+  /** Plans them against the decoder budget without opening anything (`VIDEO_DECODER_BUDGET_EXCEEDED`). */
+  static Status Check(const LoadedComposition& loaded, const compose::Composition& comp);
   /** Closes the decoders (the pump stopped first); drops the bindings. */
   void Close();
   /** The buffers the open decoders read (to tell a changed composition). */

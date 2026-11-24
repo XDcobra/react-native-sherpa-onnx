@@ -309,6 +309,10 @@ export interface VideoPreviewRendererDecoder {
   provider: string;
   /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the legacy MediaCodec renderer. */
   path: string;
+  /** E24: the composition source it decodes (0 = the clip; a layer or a segment of another video). */
+  source?: number;
+  /** E24: `'hardware'` or `'software'`, as the decoder budget opened it (further sources). */
+  tier?: string;
 }
 
 /** Readouts of the renderer in use (`snapshot.stats.renderer`). */

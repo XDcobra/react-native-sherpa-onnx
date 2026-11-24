@@ -10,6 +10,7 @@
 #include "compose/GpuExportPlatform.h"
 #include "compose/SceneBuilder.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/LayerSources.h"
 #include "preview/SurfaceHandOver.h"
 #include "mix/AudioMixer.h"
 #include "mix/MixBridge.h"
@@ -1108,6 +1109,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
                         timing.status.errorMessage);
   }
   if (loaded) {
+    // E24: over the decoder budget the composition is refused here, not by the view.
+    Status bst = LayerSources::Check(*loaded, timing.value);
+    if (!bst.ok) return bst;
     // The images are decoded now, while their files are open (as the overlays).
     Status ist = DecodeLoadedImages(loaded.get(), timing.value.width(), timing.value.height());
     if (!ist.ok) return Status::Fail(kErrPreviewInvalidArgument, ist.errorMessage);

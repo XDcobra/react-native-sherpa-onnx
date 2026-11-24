@@ -1853,3 +1853,35 @@ TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
   ReleaseLayerSpec(&ls);
 }
 #endif
+
+// Over the decoder budget a composition is refused by `SetComposition` (with
+// the limit), not later by the view; under it, it is taken.
+TEST(PreviewLayers, OverTheBudgetSetCompositionRefusesWithTheLimit) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  LayerSpec ls = MakeLayerSpec();
+  auto spec = std::make_shared<PreviewCompositionSpec>(*ls.spec);
+  spec->loaded.reset();  // loaded by SetComposition from the JSON
+  {
+    compose::DecoderBudget::Instance().ResetForTest();
+    compose::DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+    compose::DecoderBudget::Instance().SetDevice(8LL << 30, 4);  // one software decoder
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_budget", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    ASSERT_FALSE(st.ok);
+    EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+    EXPECT_NE(st.errorMessage.find("decodes 2 videos at once"), std::string::npos)
+        << st.errorMessage;
+  }
+  {
+    compose::DecoderBudget::Instance().SetDevice(8LL << 30, 16);  // four software decoders
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_budget_ok", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  }
+  compose::DecoderBudget::Instance().ResetForTest();
+  ReleaseLayerSpec(&ls);
+}
