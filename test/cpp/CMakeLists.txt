@@ -1418,6 +1418,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/display_layer_geometry_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_sync_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_fallback_test.cpp"

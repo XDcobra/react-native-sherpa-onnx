@@ -15,6 +15,7 @@ import {
 import {
   createVideoPreviewPlayer,
   useVideoPreviewStatus,
+  VideoPreviewView,
   type VideoPreviewAudioStatus,
   type VideoPreviewAudioUnavailableEvent,
   type VideoPreviewError,
@@ -315,6 +316,20 @@ export default function VideoPreviewScreen({ route }: Props) {
       void onBench();
     }
   }, [route?.params?.autoBench, onBench]);
+
+  // While a bench case plays the view fills the screen on black (no intro modal,
+  // no scrolling), so a screenshot shows the picture the preview draws.
+  if (benchRunning) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#000000' }}>
+        <VideoPreviewView
+          player={shown}
+          style={{ flex: 1 }}
+          resizeMode="contain"
+        />
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
