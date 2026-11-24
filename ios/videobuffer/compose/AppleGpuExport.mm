@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "CoreTextRasterizer.h"
 #include "MetalGpuDevice.h"
 #include "PixelBufferFrames.h"
 #include "PixelBufferSink.h"
@@ -20,6 +21,9 @@ class AppleGpuExportPlatform final : public GpuExportPlatform {
   explicit AppleGpuExportPlatform(std::unique_ptr<GpuDevice> device) : device_(std::move(device)) {}
 
   GpuDevice* device() override { return device_.get(); }
+  std::unique_ptr<text::TextRasterizer> CreateTextRasterizer() override {
+    return text::CreateCoreTextRasterizer();
+  }
   std::string description() const override { return "metal " + device_->caps().renderer; }
 
   Result<GpuSourceDecoder> OpenDecoder(const std::string& provider,

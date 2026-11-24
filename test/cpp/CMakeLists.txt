@@ -1383,6 +1383,11 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/ReadbackSink.cpp"
   "${VIDEO_CPP_ROOT}/compose/StillReadback.cpp"
   "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextAtlas.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextStage.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1579,6 +1584,7 @@ if(TARGET PkgConfig::LIBAV)
     enable_language(OBJCXX)
     set(GPU_EXPORT_APPLE_SOURCES
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/AppleGpuExport.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
@@ -1590,12 +1596,14 @@ if(TARGET PkgConfig::LIBAV)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
       PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_include_directories(videobuffer_demux_host_test PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
     )
     target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework CoreText" "-framework CoreGraphics"
       "-framework Metal" "-framework CoreVideo" "-framework Foundation"
       "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
 
@@ -1642,6 +1650,7 @@ if(TARGET PkgConfig::LIBAV)
     target_compile_definitions(export_matrix_host PRIVATE HAVE_FFMPEG=1)
     target_link_libraries(export_matrix_host PRIVATE
       PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads "-framework Accelerate"
+      "-framework CoreText" "-framework CoreGraphics"
       "-framework Metal" "-framework CoreVideo" "-framework Foundation"
       "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
     add_test(NAME export_matrix_host_test
@@ -1669,6 +1678,7 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_external_colour_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_encode_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_text_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
@@ -1772,6 +1782,26 @@ if(APPLE)
   target_link_libraries(compose_msl_host_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework Foundation")
   add_test(NAME compose_msl_host_test COMMAND $<TARGET_FILE:compose_msl_host_test>)
+
+  # E26: the Apple text engine (CoreText + CoreGraphics) on the host.
+  add_executable(compose_text_host_test
+    "${COMPOSE_TEST_DIR}/compose_text_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+    "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+    "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
+    "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/compose_text_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_text_host_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose")
+  target_link_libraries(compose_text_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework CoreText" "-framework CoreGraphics"
+    "-framework CoreFoundation" "-framework Foundation")
+  add_test(NAME compose_text_host_test COMMAND $<TARGET_FILE:compose_text_host_test>)
 
   # Compositor golden tests on the real GPU (Metal backend): scenes rendered
   # and read back, compared with the CPU reference. The same suite runs on

@@ -240,6 +240,59 @@ void BindVideoModule(SherpaOnnx *mod) {
   EnsureVideoInit();
 }
 
+/**
+ * E26 `texts[]` of exportVideo / exportVideoFrame as the JSON string the native
+ * text stage parses. A `style.fontFile` `FileSource` is resolved to a path; its
+ * read handle goes to `handles` (the caller cleans up after the export). Returns
+ * nil with `code` / `message` set on a bad description; an empty string means
+ * no texts.
+ */
+static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle *> *handles,
+                                NSString **code, NSString **message) {
+  if (![texts isKindOfClass:[NSArray class]] || texts.count == 0) return @"";
+  NSMutableArray *out = [NSMutableArray arrayWithCapacity:texts.count];
+  for (NSUInteger i = 0; i < texts.count; ++i) {
+    NSDictionary *t = [texts[i] isKindOfClass:[NSDictionary class]] ? texts[i] : nil;
+    if (t == nil) {
+      *code = @"VIDEO_INVALID_ARGUMENT";
+      *message = [NSString stringWithFormat:@"texts[%lu] must be an object", (unsigned long)i];
+      return nil;
+    }
+    NSMutableDictionary *copy = [t mutableCopy];
+    NSDictionary *style = [t[@"style"] isKindOfClass:[NSDictionary class]] ? t[@"style"] : nil;
+    NSDictionary *font = [style[@"fontFile"] isKindOfClass:[NSDictionary class]] ? style[@"fontFile"] : nil;
+    if (font != nil) {
+      NSString *c = nil;
+      NSString *m = nil;
+      FileIOReadHandle *rh = [FileIOResolver resolveSource:font error:&c message:&m];
+      NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                                 source:font
+                                                                  error:&c
+                                                                message:&m]
+                          : nil;
+      if (path.length == 0) {
+        [rh cleanup];
+        *code = c ?: @"VIDEO_INVALID_ARGUMENT";
+        *message = m ?: [NSString stringWithFormat:@"texts[%lu].style.fontFile", (unsigned long)i];
+        return nil;
+      }
+      [handles addObject:rh];
+      NSMutableDictionary *styleCopy = [style mutableCopy];
+      styleCopy[@"fontFile"] = path;
+      copy[@"style"] = styleCopy;
+    }
+    [out addObject:copy];
+  }
+  NSError *err = nil;
+  NSData *data = [NSJSONSerialization dataWithJSONObject:out options:0 error:&err];
+  if (data == nil) {
+    *code = @"VIDEO_INVALID_ARGUMENT";
+    *message = [NSString stringWithFormat:@"texts: %@", err.localizedDescription];
+    return nil;
+  }
+  return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
 @implementation SherpaOnnx (VideoBuffer)
 
 - (void)runVideoFileProbe:(NSDictionary *)source
@@ -976,6 +1029,19 @@ void BindVideoModule(SherpaOnnx *mod) {
     spec.opacity = num(@"opacity", 1);
     opts.overlays.push_back(std::move(spec));
   }
+  {
+    NSString *tCode = nil;
+    NSString *tMsg = nil;
+    NSString *json = VideoTextsJson(options[@"texts"], overlayHandles, &tCode, &tMsg);
+    if (json == nil) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(tCode, tMsg, nil);
+      return;
+    }
+    opts.textsJson = [json UTF8String];
+  }
 
   NSArray *textTracks = [options[@"textTracks"] isKindOfClass:[NSArray class]]
                             ? options[@"textTracks"]
@@ -1144,6 +1210,17 @@ void BindVideoModule(SherpaOnnx *mod) {
     spec.h = num(o, @"h", 1);
     spec.opacity = num(o, @"opacity", 1);
     opts.overlays.push_back(std::move(spec));
+  }
+  {
+    NSString *tCode = nil;
+    NSString *tMsg = nil;
+    NSString *json = VideoTextsJson(options[@"texts"], overlayHandles, &tCode, &tMsg);
+    if (json == nil) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      reject(tCode, tMsg, nil);
+      return;
+    }
+    opts.textsJson = [json UTF8String];
   }
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   const int64_t pts = static_cast<int64_t>(ptsUs);

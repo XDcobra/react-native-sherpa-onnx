@@ -129,9 +129,13 @@ struct Border {
   Rgba color{0, 0, 0, 0};
 };
 
-/** E26 placeholder: which shaped text run a `Text` draw shows. */
-struct TextRun {
+/**
+ * E26: which text a `Text` draw shows and which of its layers (`TextLayer`):
+ * the renderer asks its `TextTextureProvider` for the bitmap.
+ */
+struct TextRef {
   uint64_t runId = 0;
+  int layer = 0;
 };
 
 struct Draw {
@@ -147,7 +151,7 @@ struct Draw {
   int z = 0;
   /** Which layer / overlay of the input produced this draw (-1: main track). */
   int layer = -1;
-  TextRun text;
+  TextRef text;
 };
 
 enum class BackgroundKind {

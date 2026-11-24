@@ -4860,6 +4860,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val paths = ArrayList<String>()
     val times = ArrayList<Long>()
     val rects = ArrayList<Double>()
+    val textsJson: String?
     try {
       val arr = if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
         options.getArray("overlays")
@@ -4888,6 +4889,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           rects.add(onum("opacity", 1.0))
         }
       }
+      textsJson = com.sherpaonnx.video.VideoExportTexts.toJson(
+        if (options != null && options.hasKey("texts") && !options.isNull("texts")) {
+          options.getArray("texts")
+        } else {
+          null
+        },
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       overlaySources.forEach { runCatching { it.close() } }
       promise.reject(e.code, e.message, e)
@@ -4912,6 +4922,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (paths.isEmpty()) null else paths.toTypedArray(),
           if (times.isEmpty()) null else times.toLongArray(),
           if (rects.isEmpty()) null else rects.toDoubleArray(),
+          textsJson,
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
@@ -5149,6 +5160,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "overlay image", e)
       return
     }
+    // E26 texts: one JSON string for the native text stage; font files resolved to paths.
+    val textsJson: String?
+    try {
+      textsJson = com.sherpaonnx.video.VideoExportTexts.toJson(
+        if (options != null && options.hasKey("texts") && !options.isNull("texts")) {
+          options.getArray("texts")
+        } else {
+          null
+        },
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "texts", e)
+      return
+    }
     val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     decodeCancelFlags[operationId] = cancelFlag
     decodeExecutor.execute {
@@ -5188,6 +5222,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           overlayTimes,
           overlayRects,
           textTracks,
+          textsJson,
         ) as? HashMap<String, Any>
         if (raw == null) {
           cleanupOutputFile(dest.outputPath)

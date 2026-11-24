@@ -11,11 +11,17 @@ import {
 } from '@dr.pogodin/react-native-fs';
 import {
   createOfflineVideoBufferFromFile,
+  exportVideoFrame,
   releaseVideoBuffer,
   renderVideoThumbnails,
   type OfflineVideoBufferRef,
+  type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import {
+  createOfflineImageBufferFromFiles,
+  exportOfflineImageBufferFrame,
+  releaseOfflineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import { getCodecInfo } from 'react-native-sherpa-onnx/codec';
 import {
   createVideoPreviewPlayer,
@@ -59,6 +65,12 @@ export type BenchCase = {
   parityAtMs?: number;
   /** Timeline thumbnails of the clip (count, longest side). */
   thumbnails?: { count: number; maxSide: number };
+  /**
+   * E26: texts the preview draws; with `parityAtMs` the reference is the
+   * export's composited still with the same texts, and both pictures are
+   * written to `g6-preview/out/<name>.preview.png` / `.export.png`.
+   */
+  texts?: VideoText[];
 };
 
 export type BenchCaseResult = {
@@ -128,6 +140,7 @@ async function runCase(
       renderer: c.renderer,
       audio: { source: 'track', required: false },
       progressIntervalMs: 250,
+      texts: c.texts,
     });
     show(player);
     // The view attaches and the first frame shows.
@@ -169,17 +182,52 @@ async function runCase(
       await player.seekTo(atUs / 1000, { mode: 'exact' });
       await waitFor(player, (s) => s.state === 'paused', 3000);
       await sleep(300);
-      // The export's frame at that time, full size (the still's rule).
-      const still = await renderVideoThumbnails(video, [atUs], { maxSide: 0 });
+      // The export's frame at that time, full size (the still's rule). With
+      // texts: the composited still of exportVideoFrame (thumbnails draw no texts).
+      let still: {
+        image: Awaited<ReturnType<typeof createOfflineImageBufferFromFiles>>;
+        frame: number;
+      };
+      if (c.texts && c.texts.length > 0) {
+        await mkdir(`${dir}/out`);
+        const exportPng = `${dir}/out/${c.name}.export.png`;
+        await unlink(exportPng).catch(() => {});
+        const ref = await exportVideoFrame(
+          video,
+          atUs,
+          { kind: 'fs', path: exportPng },
+          { format: 'png', maxSide: 0, texts: c.texts }
+        );
+        still = {
+          image: await createOfflineImageBufferFromFiles(ref),
+          frame: -1,
+        };
+      } else {
+        const th = await renderVideoThumbnails(video, [atUs], { maxSide: 0 });
+        still = {
+          image: th.image,
+          frame: th.frames[0]?.sourceFrameIndex ?? -1,
+        };
+      }
       try {
         const cap = await player.captureFrame({ compareTo: still.image });
         result.parity = {
           previewFrame: cap.sourceFrameIndex,
-          exportFrame: still.frames[0]?.sourceFrameIndex ?? -1,
+          exportFrame: still.frame,
           psnrDb: cap.difference?.psnrDb ?? 0,
           maxError: cap.difference?.maxError ?? 0,
           meanError: cap.difference?.meanError ?? 0,
         };
+        if (c.texts && c.texts.length > 0) {
+          const previewPng = `${dir}/out/${c.name}.preview.png`;
+          await unlink(previewPng).catch(() => {});
+          await exportOfflineImageBufferFrame(
+            cap.image,
+            0,
+            { kind: 'fs', path: previewPng },
+            { format: 'png' }
+          );
+        }
         await releaseOfflineImageBuffer(cap.image).catch(() => {});
       } finally {
         await releaseOfflineImageBuffer(still.image).catch(() => {});

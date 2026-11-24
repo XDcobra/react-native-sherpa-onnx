@@ -84,7 +84,7 @@ A video draw names its frame (`frameIndex`, `framePtsUs`), and the renderer bind
 | E23 canvas | `CanvasSpec` (size, colour or blur background), `PieceLook` (fit, crop), `BackgroundKind::Blur` with its source, rect and transform |
 | E24 layers | `CompositionInput::sources` (further videos and stills, `VideoSourceInfo::image`); `PieceLook::sourceIndex` (a source per main-track piece); `LayerInput` (source, timing, box, crop, mask, border, opacity, z); draws sorted by `z`; `sourceIndex` per draw |
 | E25 colour | `ColorOps` (tone map, Log decode, 3D LUT with strength, input space and domain); `SourceColor::log`; HDR output transfers |
-| E26 text | `DrawKind::Text` with a `TextRun`; `TextInput` |
+| E26 text | done (P8): see **Text (E26)** below |
 
 ## SceneBuilder
 
@@ -325,7 +325,7 @@ The outputs are checked in, so app builds need no shader tools. The tools are pi
 These fail instead of drawing something else:
 - a video draw without a frame;
 - a blur background (E23);
-- a text draw without a texture (E26);
+- a text draw without a text provider (E26);
 - a canvas target of the wrong size.
 
 The caller submits the work and holds the frame leases in `InFlightFrames` with the fence.
@@ -547,3 +547,25 @@ FFmpeg streams stay on the legacy renderer although the one 4K case was better o
 **Removal gate.** `MediaCodecSurfaceRenderer` and `FfmpegSurfaceRenderer` (and the iOS sample buffer renderers) are deleted only once the compositor shows at least their frame rate with no more dropped frames at 1080p and 4K on the reference phones. Not met: 1080p at 60 fps drops on the low-end phone, 4K plays in real time on neither renderer there, and the mid-range phone and a real iPhone are not measured. Until then they are `renderer: 'legacy'` and `Auto`'s fallback.
 
 **Tests** (`preview_compositor_test.cpp` in `videobuffer_demux_host_test`): over a recording GPU device and the real FFmpeg decoder with the plane upload, fed by the real `VideoFeeder`: in order from the seek target to the end (EOS after the last frame), the first frame under a frozen clock, late frames dropped, the silence watchdog, a flush that never shows an older frame, `Close` giving the view back before it returns, presentation times on the vsync grid, the capture, the decoded-frame bound inside a CPU decoder, a decoder in decode order (presentation order after an exact and a keyframe seek, a frame that comes out after a later one dropped); the vsync grid; the `Auto` rule, and at player level the software switch, `Auto`'s hand-over when the GPU fails and when the decoder takes the upload path. On Apple the parity gate runs on Metal: the preview's frame at t (exact seek, capture) is the export still's frame at t (same source frame, then at most 1 code apart). `export_gpu_pause_test.cpp` covers the thumbnails. The example app's Video preview screen runs `g6-preview/request.json` cases (renderer comparisons, parity, thumbnails) on devices; the session script reads the display's own frame timing (`dumpsys SurfaceFlinger --latency`) for the measured span.
+
+## Text (E26)
+
+`compose/text/` holds the platform-neutral part; the engines are `ios/videobuffer/compose/CoreTextRasterizer.mm` (CoreText + CoreGraphics) and `video/platform/android/TextRasterizerAndroid.cpp` + `com.sherpaonnx.video.text.TextRaster` (`StaticLayout` + `Canvas` through JNI).
+
+```mermaid
+flowchart LR
+  J[texts JSON from the bridge] --> P[ParseTexts: validate, UTF-16, word ranges]
+  P --> R[PrepareTextRuns: TextRequest in canvas pixels,<br/>Layout by the engine, block on whole pixels]
+  R --> B[SceneBuilder: draws per frame<br/>box, word box, text, highlight]
+  B --> RN[Renderer: text provider]
+  RN --> A[TextAtlas: Render once per cache key,<br/>RGBA8 premultiplied textures, LRU]
+```
+
+- **Engine choice.** minikin (the engine behind `StaticLayout`) has no NDK API; the NDK has no text layout API at all. `StaticLayout` through JNI gives the platform's shaping, bidi, line breaking, font fallback and colour emoji, and the same engine as the system's own text. The cost is a JNI call per rasterised text (never per frame: the atlas caches), and the call needs the app class loader, so the bridge class is resolved at init like `DecoderSurfaceTexture`.
+- **Layers.** One text renders to up to four same-sized premultiplied bitmaps (`TextLayer`): `Back` (the caption box, only when a highlight box has to sit between it and the text), `WordBox` (the highlight box of every word), `Text` (shadow, stroke, fill, and the caption box when `Back` is unused), `Highlight` (every word in the highlight colour). The active word is a crop (`srcRect`) of `WordBox` / `Highlight` drawn over / under the whole text, so a highlight is a draw with no new bitmap. Crops are whole pixels and never reach the neighbouring word's glyph cells (horizontal inflate at most 0.12 em).
+- **Units.** Everything in `TextSpec` is a fraction; `BuildTextRequest` turns it into canvas pixels (size = fraction of the short side x `scale`). The layers have `bleedPx` of transparent border (stroke, shadow reach 3 sigma, highlight box padding beyond the caption box); the outer block starts at (`bleedPx`, `bleedPx`).
+- **Placement.** `position` (and `anchor`) are resolved at `Prepare`, on whole pixels, so the layers draw 1:1 and stay sharp. Word rectangles come from the engine's own line geometry (`CTLineGetOffsetForStringIndex`, `getPrimaryHorizontal`); a word that wraps has one rectangle per line.
+- **Colour.** Text draws use `ImageSourceColor()` (sRGB, `graphics = true`): SDR output literal, HDR output at graphics white (203 cd/m2) through the same colour stage as images. P9 only has to turn the HDR output on.
+- **Cache.** `TextAtlas` keys bitmaps by the request (text, font, size, colours, widths, words), not by position or opacity. Eviction runs at the start of a scene and spares what the previous scene drew; `GpuDevice::ReleaseTexture` defers the release of anything a submitted command reads.
+- **Preview.** `CompositorRenderer` builds a `TextStage` for the clip's composition; the texts ride the player options (`textsJson`) and `Auto` resolves to the compositor when there are texts.
+- **Tests.** `compose_text_test.cpp` (fake engine: description, request, placement, draws, word timing, atlas), `compose_text_apple_test.mm` (CoreText: wrapping, alignment, box, word rectangles, stroke, shadow, RTL, emoji, font fallback), the Composition screen's presets and `PreviewParity` on devices.

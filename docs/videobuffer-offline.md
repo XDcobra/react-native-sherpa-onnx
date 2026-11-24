@@ -387,7 +387,7 @@ const file = await exportVideoFrame(video, 0, { kind: 'fs', path: '/tmp/frame.jp
 Renders the frame at `ptsUs` on the GPU compositor and writes it via [fileio](fileio.md). Accepts **offline** and **finished live**.
 
 - **Without a composition**, `ptsUs` is a time of the clip and the still is its nearest frame (the midpoint rule), upright (display rotation and mirror applied) and at `maxSide`. `ptsUs` outside the clip → `VIDEO_FRAME_OUT_OF_RANGE`.
-- **With a composition** (`segments` or `fromUs` / `toUs`, `overlays`), `ptsUs` is a time on its **output** timeline and the still is the frame an `exportVideo` of the same options shows there: a blank is black, overlays are drawn on top. Outside the output → `VIDEO_FRAME_OUT_OF_RANGE`.
+- **With a composition** (`segments` or `fromUs` / `toUs`, `overlays`), `ptsUs` is a time on its **output** timeline and the still is the frame an `exportVideo` of the same options shows there: a blank is black, overlays and texts are drawn on top. Outside the output → `VIDEO_FRAME_OUT_OF_RANGE`.
 
 ```ts
 // The frame at 1.2 s of the cut, with its caption.
@@ -407,7 +407,7 @@ Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAIL
 | `format` | `'jpeg'` | `'jpeg'` \| `'png'` \| `'webp'` \| `'heic'`. WebP/HEIC follow [imagebuffer-offline.md](imagebuffer-offline.md) encode rules. |
 | `quality` | encoder default | JPEG/WebP/HEIC quality. |
 | `maxSide` | no cap | Longest side of the still; it is rendered at that size. |
-| `segments`, `fromUs` / `toUs`, `overlays` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
+| `segments`, `fromUs` / `toUs`, `overlays`, `texts` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
 
@@ -428,7 +428,7 @@ const strip = await renderVideoThumbnails(video, [0, 2_000_000, 4_000_000, 6_000
 await releaseOfflineImageBuffer(strip.image);
 ```
 
-Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder).
+Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -502,6 +502,7 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio), mono or stereo like the track. `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono or stereo offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. `{ mix }` (or `{ source: 'mix', mix }`): a `MixPlan` or an `AudioMixer` from `react-native-sherpa-onnx/audiomix` ([audiomix.md](./audiomix.md)), time 0 = output time 0, cut or padded like a buffer; a plan gets a mixer for this export only. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
+| `texts` | — | `[VideoText]`: burned-in text and captions drawn natively on the compositor, see **Texts and captions** below. Times are on the **output** timeline. |
 | `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders (the SDK prebuilts have them from `9.1-1` on), else `VIDEO_ENCODER_UNAVAILABLE`. |
 | `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
 | `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
@@ -543,6 +544,46 @@ flowchart LR
 ```
 
 **Where subtitle tracks show.** AVFoundation (AVPlayer on iOS, QuickTime on macOS) lists mp4 and mov tracks as subtitle options with their language, and iOS Photos shows a Captions button for them. In mp4, AVFoundation also offers a "Forced" variant of each track and starts with forced-only subtitles, so the subtitles appear once the viewer picks a language; in mov the `default` track shows right away. AVFoundation cannot open mkv / webm: those need a Matroska-capable player (e.g. VLC, Media3).
+
+**Texts and captions.** `texts` draws text and captions into the picture on the GPU compositor: laid out and rasterised by the platform's text engine (CoreText on iOS, `StaticLayout` on Android), never in JS. The same description goes to `createVideoPreview` (`texts`) and `exportVideoFrame`, so the preview shows the picture the export burns in.
+
+```ts
+await exportVideo(video, dest, 'mp4', {
+  texts: [
+    {
+      text: 'Every spoken word lights up',
+      fromUs: 1_000_000,
+      toUs: 4_000_000,
+      style: {
+        size: 0.06,              // of the frame's short side
+        weight: 700,
+        color: '#ffffff',
+        shadow: { dy: 0.05, blur: 0.05 },
+        box: { color: '#0000009e', padding: 0.4, radius: 0.25 },
+      },
+      position: { x: 0.5, y: 0.85 },   // fractions of the frame; the block's centre
+      maxWidth: 0.8,
+      words: [ // one entry per whitespace-separated word, on the output timeline
+        { fromUs: 1_000_000, toUs: 1_600_000 }, /* … */
+      ],
+      highlight: { color: '#0a0a0a', box: { color: '#30d158' } },
+    },
+  ],
+});
+```
+
+| Field | Meaning |
+| --- | --- |
+| `text`, `fromUs`, `toUs` | UTF-8 text (`\n` breaks a line; emoji, right-to-left and mixed scripts work), visible for `fromUs <= t < toUs`. |
+| `style.fontFamily` / `fontFile` | An installed family (an unknown name falls back to the system font), or a font file (TTF / OTF, any local `FileSource` in an export; `{ kind: 'fs', path }` in a preview). Missing glyphs come from the system's font fallback. |
+| `style.weight`, `italic`, `size`, `color`, `align` | CSS weight 100..900; `size` is a fraction of the frame's **short side**; `align` is `left` / `center` / `right` and is absolute, also for right-to-left text. Defaults: 400, upright, 0.05, `#ffffff`, `center`. |
+| `style.stroke` | `{ width, color }`: an outline, `width` is the thickness outside the glyph, a fraction of the font size. |
+| `style.shadow` | `{ dx, dy, blur, color }` as fractions of the font size; one shadow for the whole text (stroke included). |
+| `style.box` | `{ color, padding, radius }`: a box behind the text block, padding and radius as fractions of the font size. |
+| `position`, `anchor`, `maxWidth`, `scale`, `opacity` | `position` is where the block's `anchor` (default its centre) sits, fractions of the frame (default `{ x: 0.5, y: 0.85 }`); `maxWidth` is the widest block (box included) as a fraction of the frame width (0.9); `scale` multiplies size, padding and width; `opacity` multiplies the alpha. |
+| `words`, `highlight` | `words[i] = { fromUs, toUs }` times the i-th whitespace-separated word (or give `start` / `end` UTF-16 offsets on every word); `highlight = { color?, box? }` paints the word active at time `t` (`fromUs <= t < toUs`) in `color` and/or on a box. |
+
+Colours are CSS hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB. Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine → `VIDEO_BUFFER_INVALID_STATE`.
 
 **Overlays.** Every overlay image is decoded and premultiplied once at the start (an image more than twice its box is box-filtered down to it first) and drawn by the GPU with its opacity. The decoded frame cache is not used by the export.
 
@@ -686,12 +727,13 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
 | `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
-| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `onProgress`, `signal`. |
+| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `onProgress`, `signal`. |
 | `ExportVideoSegment` | `ExportVideoClipSegment` \| `ExportVideoBlankSegment`. |
 | `ExportVideoClipSegment` | `{ fromUs, toUs }` range of the clip. |
 | `ExportVideoBlankSegment` | `{ blankUs }`: black picture (silent clip sound) for `blankUs` µs. |
 | `ExportVideoAudio` | `{ source: 'track' }` \| `{ source: 'none' }` \| `{ source: 'buffer', buffer }`. |
 | `ExportVideoOverlay` | `{ image, fromUs, toUs, x, y, w, h, opacity? }`. |
+| `VideoText` / `VideoTextStyle` / `VideoTextWord` / `VideoTextHighlight` | E26 text: `{ text, fromUs, toUs, style?, position?, anchor?, maxWidth?, scale?, opacity?, words?, highlight? }`; `style` = `{ fontFamily?, fontFile?, weight?, italic?, size?, color?, stroke?, shadow?, box?, align? }`; `{ fromUs, toUs, start?, end? }`; `{ color?, box? }`. |
 | `ExportVideoTextTrack` / `ExportVideoTextCue` / `ExportVideoTextCodec` | `{ cues, language?, title?, default?, codec? }` / `{ fromUs, toUs, text }` / `'mov_text'` \| `'subrip'` \| `'ass'` \| `'webvtt'`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
 | `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |

@@ -24,6 +24,9 @@
 # methods (live video / preview events, image events, OCR progress, segment
 # events). Renamed or removed classes make those calls fail at runtime.
 -keep class com.sherpaonnx.video.VideoBufferService { *; }
+# JNI: the compositor's text stage calls TextRaster.run and reads TextRaster$Out's fields (E26).
+-keep class com.sherpaonnx.video.text.TextRaster { *; }
+-keep class com.sherpaonnx.video.text.TextRaster$Out { *; }
 -keep class com.sherpaonnx.image.ImageBufferService { *; }
 -keep class com.sherpaonnx.ocr.OcrNative { *; }
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge { *; }

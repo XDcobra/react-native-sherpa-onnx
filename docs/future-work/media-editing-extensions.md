@@ -43,7 +43,7 @@ The rule is native first:
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | open |
 | E24 | **Layers**: several videos and images at once (box, rotation, crop, shape, border, opacity, z); image and video sources per main-track segment; `getMaxConcurrentVideoDecoders` | open (absorbs E12, E15, E16) |
 | E25 | **Colour**: HDR→SDR tone mapping, keep HDR (10-bit, HLG/PQ), Log footage, `.cube` LUTs from a FileSource with strength, `getHdrExportSupport` | open |
-| E26 | **Text in the compositor**: captions and texts rendered natively (styles, box, stroke, word highlighting), identical in preview and export | open |
+| E26 | **Text in the compositor**: captions and texts rendered natively (styles, box, stroke, word highlighting), identical in preview and export | done: `texts` in `exportVideo`, `exportVideoFrame` and the preview (CoreText on iOS, `StaticLayout` on Android, one atlas cache per text and style, words highlighted by time; HDR placement at graphics white is prepared, P9 turns it on) ([guide](../videobuffer-offline.md)) |
 | E14 | Memory-pressure event: Android `onTrimMemory`, iOS memory warning and dispatch-source levels, with the SDK dropping its unpinned decoded frames, decode sessions and idle decoders first | done: `react-native-sherpa-onnx/memory` ([guide](../memory-pressure.md)) |
 | E13 | Word times kept in segmented STT | deferred: the editor design lists it for its second stage; nothing in the first stage needs it |
 | E17 | Stream copy without re-encoding when nothing is drawn | deferred: a speed and quality optimisation; every export re-encodes today and is correct |
