@@ -11,6 +11,7 @@
 // and RGB10_A2 canvases; a non-identity colour stage (SDR on PQ). Blur waits for
 // P6 (the reference has none yet).
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -569,6 +570,26 @@ TEST(ComposeGolden, ToOutputPlanesAndRgba) {
     want[i] = 1.0;  // to_output RGBA is opaque
   }
   Expect("to_output rgba identity", Compare(grgba, want, 255, true), kMaxCodes8, kMinPsnr8);
+
+  // G4: the probed encoder compensation, rgb' = m * rgb + bias, clamped by the target.
+  const Mat3 m = {0.92, 0.05, 0.03, -0.04, 1.02, 0.02, 0.01, -0.06, 1.05};
+  const Vec3 bias = {0.03, -0.02, 0.01};
+  auto comp = renderer.CreateTarget(s.canvas.width, s.canvas.height, TextureFormat::Rgba8);
+  ASSERT_TRUE(comp.ok());
+  ASSERT_TRUE(renderer.ToOutputRgba(canvas, m, bias, comp.value).ok);
+  Readout gcomp;
+  ASSERT_TRUE(ReadTarget(dev, comp.value, &gcomp).ok);
+  renderer.ReleaseTarget(&comp.value);
+  std::vector<double> wantComp = canvasRead.v;
+  for (size_t i = 0; i + 3 < wantComp.size(); i += 4) {
+    const Vec3 rgb = {std::clamp(canvasRead.v[i], 0.0, 1.0), std::clamp(canvasRead.v[i + 1], 0.0, 1.0),
+                      std::clamp(canvasRead.v[i + 2], 0.0, 1.0)};
+    const Vec3 o = Multiply(m, rgb);
+    for (int k = 0; k < 3; ++k) wantComp[i + k] = std::clamp(o[k] + bias[k], 0.0, 1.0);
+    wantComp[i + 3] = 1.0;
+  }
+  Expect("to_output rgba compensated", Compare(gcomp, wantComp, 255, true), kMaxCodes8,
+         kMinPsnr8);
   renderer.ReleaseTarget(&canvas);
   dev.ReleaseTexture(tex);
 }

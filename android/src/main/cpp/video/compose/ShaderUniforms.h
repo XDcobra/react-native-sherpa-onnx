@@ -113,8 +113,11 @@ YuvUniforms PackYuvToRgb(const YuvToRgbParams& params, int lumaWidth, int lumaHe
 OutputUniforms PackToOutput(const RgbToYuvParams& params, int canvasWidth,
                             int canvasHeight);
 
-/** RGBA output; `compensation` pre-corrects a probed codec matrix (G4). */
-OutputUniforms PackToOutputRgba(const Mat3& compensation);
+/**
+ * RGBA output; `compensation` and `bias` pre-correct a probed codec
+ * conversion (G4: `rgb' = compensation * rgb + bias`).
+ */
+OutputUniforms PackToOutputRgba(const Mat3& compensation, const Vec3& bias = {0, 0, 0});
 
 /**
  * External stage, driver-converted variant: `undo` / `undoBias` re-express the

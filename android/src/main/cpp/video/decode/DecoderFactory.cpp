@@ -96,7 +96,7 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
                              int maxInstances, double fps1080Low,
-                             const std::vector<int>& profiles) {
+                             const std::vector<int>& profiles, bool hdrEditing) {
   using sherpa_onnx::codec::CodecCatalog;
   using sherpa_onnx::codec::Direction;
   using sherpa_onnx::codec::Media;
@@ -125,11 +125,12 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   p.caps.blockW = blockW > 0 ? blockW : 16;
   p.caps.blockH = blockH > 0 ? blockH : 16;
   p.caps.maxInstancesHint = maxInstances;
-  if (!encoder) {
-    // The CPU sink keeps maxBitDepth 8 (an 8-bit AImageReader); the GPU
-    // input path takes the depth the decoder's profiles promise.
-    p.caps.maxBitDepthGpu = sherpa_onnx::codec::MaxBitDepthForProfiles(codec, profiles);
-  }
+  // The CPU sink keeps maxBitDepth 8 (an 8-bit AImageReader, byte-buffer
+  // encoders); the GPU path (decoder input, G3; encoder output, G4) takes the
+  // depth the codec's profiles promise. Nothing requests it for encoders yet,
+  // so today's encoder choice is unchanged.
+  p.caps.maxBitDepthGpu = sherpa_onnx::codec::MaxBitDepthForProfiles(codec, profiles);
+  p.caps.hdrEditing = encoder && hdrEditing;
   if (!encoder && !hardware && IsGoogleSoftwareCodec(name)) {
     p.rank = sherpa_onnx::codec::kRankLastResort;
   }

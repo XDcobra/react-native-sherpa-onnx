@@ -98,7 +98,8 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
                              int maxInstances, double fps1080Low,
-                             const std::vector<int>& profiles = {});
+                             const std::vector<int>& profiles = {},
+                             bool hdrEditing = false);
 
 /** Open a decoder for a catalog provider (fake / ffmpeg / MediaCodec / VT). */
 std::unique_ptr<DecoderBackend> OpenDecoderForProvider(

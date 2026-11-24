@@ -42,6 +42,7 @@ internal object VideoBufferService : ComponentCallbacks2 {
           e.name, codec, e.encoder, e.hardware,
           e.minW, e.minH, e.maxW, e.maxH, e.alignW, e.alignH,
           e.maxBlocks, e.blockW, e.blockH, e.maxInstances, e.fps1080, e.profiles,
+          e.hdrEditing,
         )
       }
       if (debug) {

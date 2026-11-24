@@ -88,3 +88,43 @@ target_compile_options(compose_st_golden PRIVATE -Wall -Wextra -Wno-unused-param
 target_link_libraries(compose_st_golden PRIVATE
   gtest EGL GLESv3 android mediandk log yuv_prebuilt)
 
+
+# G4: the encoder-output harness (decoder -> SurfaceTexture -> compositor ->
+# encoder Surface or readback -> file), loaded by EncGoldenMain into
+# app_process, scripts/compose/run_encode_goldens.sh.
+add_library(compose_enc_golden SHARED
+  "${COMPOSE_TEST_DIR}/golden/enc_golden_android.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/GlesGpuDevice.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/SurfaceTextureBridge.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/SurfaceTextureDecoder.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/SurfaceTextureInput.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/AMediaCodecDecoder.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/AMediaCodecEncoder.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/SurfaceEncodeSink.cpp"
+  "${VIDEO_CPP_ROOT}/platform/android/EncoderColourProbe.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuDecodeSession.cpp"
+  "${VIDEO_CPP_ROOT}/compose/FrameUpload.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncodePipeline.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ReadbackSink.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
+  "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
+  "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
+  "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+  "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+  "${CPP_ROOT}/codec/CodecProfiles.cpp"
+)
+target_include_directories(compose_enc_golden PRIVATE
+  "${VIDEO_CPP_ROOT}" "${CPP_ROOT}" "${COMPOSE_TEST_DIR}" "${COMPOSE_TEST_DIR}/golden"
+  "${CPP_ROOT}/include")
+target_compile_options(compose_enc_golden PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(compose_enc_golden PRIVATE
+  gtest EGL GLESv3 android mediandk log yuv_prebuilt)
