@@ -388,7 +388,13 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
   const PreviewHost host = PreviewHost::Other;
 #endif
   bool hardware = false;
+  double pixelsPerSecond = 0;
   if (entry_ && entry_->packets()) {
+    const VideoTrackInfo& t = entry_->packets()->track();
+    if (t.nominalFps.num > 0 && t.nominalFps.den > 0) {
+      pixelsPerSecond = static_cast<double>(t.codedWidth) * t.codedHeight * t.nominalFps.num /
+                        t.nominalFps.den;
+    }
     // Would the GPU path decode this stream in hardware (the Auto rule)?
     auto req = MakeDisplayRequest(
         entry_->packets()->track(),
@@ -405,7 +411,7 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
     }
   }
   return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware,
-                             state_.isLive);
+                             state_.isLive, pixelsPerSecond);
 }
 
 PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {

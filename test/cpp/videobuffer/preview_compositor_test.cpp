@@ -736,6 +736,23 @@ TEST(RendererChoice, AutoRule) {
   EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, true, true), M::Legacy);
   EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Apple, true, true, true),
             M::Compositor);
+  // Android Auto up to 1080p at 30 fps (29.97 and 30 in, 60 out); an explicit
+  // choice and Apple are not capped.
+  const double p1080 = 1920.0 * 1080.0;
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false, p1080 * 30),
+            M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false,
+                                p1080 * 30000 / 1001),
+            M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false, p1080 * 60),
+            M::Legacy);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false,
+                                3840.0 * 2160 * 30),
+            M::Legacy);
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, true, true, false, p1080 * 60),
+            M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, true, false, p1080 * 60),
+            M::Compositor);
 }
 
 namespace {

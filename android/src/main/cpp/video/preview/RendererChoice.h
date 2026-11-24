@@ -40,6 +40,9 @@ inline const char* RendererModeName(RendererMode m) {
 /** Where the preview runs, for the `Auto` rule. */
 enum class PreviewHost : uint8_t { Android, Apple, Other };
 
+/** 1080p at 30 fps, with room for 30.x fps streams. */
+inline constexpr double kAutoMaxPixelsPerSecond = 1920.0 * 1080.0 * 30.0 * 1.02;
+
 /**
  * The renderer `Auto` resolves to. The compositor needs a GPU platform
  * (`compose::HasGpuExportPlatform`); without one every mode is `Legacy`.
@@ -49,8 +52,11 @@ enum class PreviewHost : uint8_t { Android, Apple, Other };
  * the GPU without a CPU copy:
  *  - Apple: the compositor (VideoToolbox pixel buffers).
  *  - Android: the compositor where the GPU path has the stream on a hardware
- *    decoder; the legacy renderer for streams whose GPU decode would be the
- *    bundled FFmpeg (`gpuHardwareDecode` false).
+ *    decoder, up to 1080p at 30 fps (`kAutoMaxPixelsPerSecond`); the legacy
+ *    renderer for streams whose GPU decode would be the bundled FFmpeg
+ *    (`gpuHardwareDecode` false) and above that rate (on the low-end
+ *    reference phone the compositor's frame took longer than a 60 fps frame
+ *    interval at 1080p and dropped frames the legacy renderer showed).
  *  - Live (recording) buffers: the legacy renderer.
  * Decided before the decoder opens. After it opened, `Auto`'s compositor
  * still gives way when the decoder's frames would take the plane upload (a
@@ -58,10 +64,11 @@ enum class PreviewHost : uint8_t { Android, Apple, Other };
  * a decoder switch): `CompositorOptions::zeroCopyOnly`. A compositor that
  * fails to start in `Auto` hands over to the legacy renderer (once per
  * preview); an explicit `Compositor` reports the failure instead.
+ * `pixelsPerSecond`: width x height x frame rate of the stream; 0 = unknown.
  */
 inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
                                         bool gpuAvailable, bool gpuHardwareDecode,
-                                        bool live = false) {
+                                        bool live = false, double pixelsPerSecond = 0) {
   if (!gpuAvailable) return RendererMode::Legacy;
   if (requested != RendererMode::Auto) return requested;
   // A live (recording) buffer grows under the compositor's composition,
@@ -71,6 +78,7 @@ inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host
     case PreviewHost::Apple:
       return RendererMode::Compositor;
     case PreviewHost::Android:
+      if (pixelsPerSecond > kAutoMaxPixelsPerSecond) return RendererMode::Legacy;
       return gpuHardwareDecode ? RendererMode::Compositor : RendererMode::Legacy;
     case PreviewHost::Other:
       return RendererMode::Legacy;
