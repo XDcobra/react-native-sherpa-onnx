@@ -144,6 +144,24 @@ TEST_F(AudioRegistryFixture, CreateOfflineFromSamples_ReadSlice) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
+TEST_F(AudioRegistryFixture, StereoOffline_DurationCountsFramesNotSamples) {
+  // 1 s of 16 kHz stereo = 16000 frames = 32000 interleaved samples.
+  std::vector<float> samples(32000, 0.1f);
+  std::string json;
+  std::string errCode;
+  std::string errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 2, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  EXPECT_NE(json.find("\"channelCount\":2"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"numSamples\":32000"), std::string::npos) << json;
+  auto pos = json.find("\"durationMs\":");
+  ASSERT_NE(pos, std::string::npos);
+  EXPECT_NEAR(std::stod(json.substr(pos + 13)), 1000.0, 0.5) << json;
+  pos = json.find("\"bufferId\":\"") + 12;
+  EXPECT_TRUE(pa_release_buffer(json.substr(pos, json.find('"', pos) - pos)));
+}
+
 TEST_F(AudioRegistryFixture, LiveAppendDrainCursor) {
   std::string id;
   std::string errCode;
