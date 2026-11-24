@@ -4,7 +4,7 @@ The compositor draws every picture the user sees: export frames, the preview, st
 
 Roadmap and status: [media-editing-extensions.md](../../future-work/media-editing-extensions.md), row G.
 
-**Status:** the core, the renderer, both backends, the GPU inputs (G3), the GPU outputs (G4) and the export on top of them (G5: `exportVideo` and `exportVideoFrame` render here) exist and pass their tests on Metal, GLES and real encoders. The preview still uses its own renderers until G6.
+**Status:** the core, the renderer, both backends, the GPU inputs (G3), the GPU outputs (G4), the export on top of them (G5: `exportVideo` and `exportVideoFrame` render here) and the preview (G6: `renderer: 'compositor'`, timeline thumbnails) exist and pass their tests on Metal, GLES and real encoders. The preview's legacy renderers stay selectable until the removal gate (see "The preview on the compositor").
 
 ## Pipeline
 
@@ -55,6 +55,8 @@ flowchart LR
 | `platform/android/SurfaceTexture{Bridge,Decoder,Input}.{h,cpp}` | SurfaceTexture through JNI, the MediaCodec decoder rendering into it, the binder and the probe |
 | `android/.../video/gpu/DecoderSurfaceTexture.java` | The Java side: a SurfaceTexture with its own `onFrameAvailable` looper |
 | `ios/videobuffer/compose/PixelBufferFrames.{h,mm}` | VideoToolbox pixel buffers → plane textures through `CVMetalTextureCache` |
+| `preview/CompositorRenderer.{h,cpp}`, `preview/VsyncGrid.h`, `preview/RendererChoice.h` | G6: the preview's renderer on the compositor, the display's vsync grid, the `renderer` option and its `Auto` rule |
+| `platform/android/EglPreviewPresenter.{h,cpp}`, `ios/videobuffer/preview/MetalLayerPresenter.{h,mm}` | G6: the preview's output into the view (EGL window surface + Choreographer; `CAMetalLayer` + `CADisplayLink`) |
 | `shaders/` | The GLSL 4.50 sources, `external/` (hand-written GLES input stage), `generated/` |
 | `platform/android/GlesGpuDevice.{h,cpp}` | The GLES 3.0 backend (EGL context, pbuffer) |
 | `ios/videobuffer/compose/MetalGpuDevice.{h,mm}` | The Metal backend (iOS and the macOS host) |
@@ -98,7 +100,7 @@ Then:
 
 **One frame rule.** A time shows the first output frame whose midpoint is at or after it. This is `Timeline::FirstSampleAtOrAfterMid` applied to the output frames. Within a piece the source frames' own midpoints decide, so a seam inside a frame switches to the next piece and never shows a source frame outside the piece.
 
-**Not switched yet.** `IterateRequest` fps / strideUs sampling and `DecodeSession::Acquire` still pick the covering frame (`Timeline::SampleAtPts`). They move to this rule when stills and the preview render through the compositor (G5 / G6).
+**Who uses it.** The export, `exportVideoFrame` (G5), the preview's exact seek (`VideoFeeder`: the frame nearest to the target, decoded from the keyframe before it) and the timeline thumbnails (G6) all use this rule. `IterateRequest` fps / strideUs sampling and `DecodeSession::Acquire` keep the covering frame (`Timeline::SampleAtPts`): they serve the CPU path only (ML inputs, background work), which no picture the user sees goes through.
 
 **Parity with today's export:**
 - segments in any order (repeated, backwards);
@@ -225,6 +227,8 @@ Streams without a probe clip, a failed probe and any check over its bound take t
 | `Buffers` | today's export; the bundled libvpx VP9; MediaCodec on API 24–25 | `ToOutputPlanes` → readback → NV12 `RawFrame` → `Encode` | `Encode` |
 | `Surface` | MediaCodec on API 26+ | `ToOutputRgba` into the codec's input Surface, presented with the frame's timestamp | `inputWindow()`, `DrainAvailable`, `Flush` = `signalEndOfInputStream` |
 | `PixelBufferPool` | VideoToolbox | `ToOutputPlanes` into buffers of the session's pool, handed over after their fence | `pixelBufferPool()`, `EncodePixelBuffer`, `DrainAvailable` |
+
+A **platform software encoder** (Codec2 `c2.android.*`, `OMX.google.*`; the catalog's software tier) takes NV12 buffers by readback, not its Surface (G6). Its input Surface hands RGBA to the codec, which converts it to Y′CbCr on the CPU, frame by frame, before it encodes; the readback hands it planes our `to_output` already converted on the GPU. Measured with the encoder harness on one device, the same 1080p H.264 clip through the same software encoder: the readback ran 72 % faster than the Surface (the Surface run spent its time waiting for the next input buffer in `to_output`, which is how the export saw it). Hardware encoders keep their Surface: there the Surface was faster than the readback.
 
 `ChooseEncoderInput` is the rule, and `OpenEncoderForOutput` applies it to one codec-selector candidate: it sets the mode before `Configure`, so every candidate the selector configures is switched. An 8-bit candidate that refuses its mode is configured for buffers instead (fed by readback); a 10-bit one fails. The bounded config wait is the shared template `PrimeEncoderConfig` (60 frames / 32 MiB, then flush-for-config), the same rule `VideoExportSession` applies inline today. With Surface input the config comes a few presented frames late, and for 1–3-frame clips only after end of input.
 
@@ -473,3 +477,58 @@ flowchart LR
 **Colour description** (`CompleteOutputTag`): tagged fields stay; an unspecified matrix is the one the source was read with, primaries and transfer pair with it as MediaCodec's `color-standard` does (BT.601 → SMPTE 170M), the range is the output range. VUI and container always carry all four.
 
 **Tests.** `videobuffer_demux_host_test` runs every export test on Metal (`gpu_export_host.cpp` registers the Apple platform; other hosts filter the export suites out); `export_gpu_pause_test.cpp` covers the pause, the start-over and the stills; `compose_gpu_export_test.cpp` the decode-ahead and the colour tag; `export_matrix_host_test` runs `scripts/compose/export_matrix.py`'s cases through the real export with VideoToolbox and libvpx and checks the files with ffprobe / ffmpeg (frame count, pts, per-frame content, the full colour description, sound and text tracks). The example app's Composition screen runs the same cases on devices (`g5-matrix/request.json`).
+
+## The preview on the compositor (G6)
+
+`renderer: 'compositor'` (and `'auto'` where its rule picks it) shows the preview through the compositor: the picture the export makes, on the export's frame rule.
+
+```mermaid
+flowchart LR
+  feeder["VideoFeeder<br/>(pump thread)"] -->|packets| dec["decoder<br/>(GPU output mode)"]
+  dec -->|unbound frames, 3| decide["Drain: FrameScheduler<br/>drop / wait / due"]
+  clock["player clock<br/>audio / synchronizer"] --> decide
+  vsync["VsyncGrid<br/>Choreographer / CADisplayLink"] --> decide
+  decide -->|frame + present time| rt["render thread<br/>bind → scene → canvas"]
+  rt --> out["to_output RGBA<br/>into the view"]
+  out --> present["eglPresentationTimeANDROID + swap<br/>presentDrawable:atTime:"]
+  rt -.->|events| decide
+```
+
+**Threads.** Each preview has one compositor and three threads with one job each:
+- The player's **pump thread** (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds the decoder from the `VideoFeeder`, collects its frames unbound (a MediaCodec output buffer, a `CVPixelBuffer`, CPU planes; at most 3) and decides per frame with the legacy renderers' rules (`FrameScheduler`): late frames are dropped, early ones wait, the first frame after a flush goes at once (a seek freezes the clock). A due frame goes to the render thread with the time it is presented at.
+- The **render thread** owns the GPU. It creates the export platform (`CreateGpuExportPlatform`: the device and `OpenDecoder`, the SurfaceTexture / pixel buffer / upload paths with their colour probes), opens the decoder through the codec selector with a GPU-input display request (`MakeDisplayRequest` + `gpuInput`), and the presenter. Per frame it binds the frame, builds its scene through `Composition` (the clip as one piece, so rotation, mirror and the output size are the export's), renders the canvas at the export's size, scales it into the view with `to_output` RGBA and presents it.
+- The platform's **vsync source** only writes the `VsyncGrid`.
+
+The decoder runs on the pump thread and its binder on the render thread, as G5's decode-ahead and export thread do. The render thread never takes the player's lock or calls back: what it did (frames presented, a failure) is queued, and `Drain` fires the callbacks on the pump thread. The player holds its lock while it closes a renderer; a callback that waited for that lock from the render thread would deadlock against `Close`.
+
+**Opening.** `Configure` only starts the render thread: the first probe of a decoder takes a while, and the view attaches from the UI thread. Until the decoder is open, `ReadyForMore` is false and the feeder keeps its packet. A failure to open arrives through `onFailed`.
+
+**Presentation time.** A frame due at `t` is presented with the timestamp half a vsync period before the vsync nearest to `t` (`VsyncGrid::PresentTimeFor`), so the display takes it on exactly that vsync. MediaCodec's `releaseOutputBufferAtTime` snaps the same way, so the compositor paces at least as evenly as the legacy renderer. Android: `AChoreographer` frame callbacks on a looper thread of the presenter (`postFrameCallback64` on API 29+), `eglPresentationTimeANDROID` (CLOCK_MONOTONIC, the clock the player's `nowNs` and Choreographer use). iOS: a `CADisplayLink` on a run loop of its own (stopping it never needs the main thread, which closes the preview), `presentDrawable:atTime:` in host time (`CACurrentMediaTime`, the player's clock base). The audio stays where it was: Android's AudioTrack clock, iOS's `AVSampleBufferAudioRenderer` and synchronizer; the compositor reads that clock through `Drain`. A clip without sound has the standalone clock (Android `MonotonicClock`, iOS a synchronizer without renderers).
+
+**Kept from the legacy renderers:**
+
+| Fix | In the compositor |
+| --- | --- |
+| Silence watchdog | `SilenceWatchdog` on the compositor's decoder: a decoder that takes packets and emits nothing fails with `VIDEO_CODEC_UNSUPPORTED` |
+| FFmpeg fallback | `HandleCompositorFailure`: a decoder failure reopens the compositor once with software decoders only (FFmpeg through the upload), at the current position |
+| Surface hand-over | `Close` stops the render thread, which destroys the EGL window surface (`ReleaseRenderTarget`), before it returns; the next producer (a legacy decoder, the next compositor) connects to the same window |
+| Exact-seek preroll | the feeder's display flags and `SetPrerollUntil`: frames before the target are never shown (`prerollSkipped`) |
+| End after the last frame | EOS fires once every frame fed came out and was shown; `SignalEnd` waits until no frame of the compositor holds a decoder buffer, so the decoder gets an input slot at once |
+| Seek past the audio end, silent clip clock | unchanged: they live in the controller and the clocks, which the compositor only reads |
+| Mixer as the sound (`attachToPreview`) | unchanged: the audio feeder's `IPcmProvider` |
+
+A flush (seek, loop) drops the unbound frames and the frames handed to the render thread but not started, and waits for the one being bound (G5's stale-frame lesson); after the end of stream the decoder is reopened instead of flushed. In `Auto`, a compositor that cannot start on the GPU (no device, no window config) hands the view to the legacy renderer once; an explicit `compositor` reports the failure.
+
+**Presenters.** Android (`EglPreviewPresenter`): the view's `Surface` (SurfaceView or TextureView) as an EGL window surface of the device's context (RGBA8888), its size read every frame (`RefreshWindowSize`: the view resizes), unflipped passes. iOS (`MetalLayerPresenter`): a `CAMetalLayer` sublayer of the view (RGBA16Float, since a layer takes no RGBA8; its `contentsGravity` follows `resizeMode`), the drawable sized to the picture fitted into the layer, presented from the command buffer; the legacy `AVSampleBufferDisplayLayer` stays the view's own layer. While the app is not active the iOS presenter refuses frames (dropped, not a failure): Metal does not run in the background.
+
+**Readouts** (`snapshot.stats.renderer`): the renderer in use and the one asked for, frames shown per second over the last second, presented / dropped / preroll counts, GPU time per frame (submission to its fence, which the render thread waits for after the present), render-thread time per frame and its bind share, the GPU, the decoders and their paths, the canvas and view sizes, whether the decoder fell back. The legacy renderers report kind, fps, released / dropped and their decoder.
+
+**Capture** (`player.captureFrame`): the render thread reads back the canvas of the frame presented last (the export's picture of it, before the scale into the view) with its frame index and pts, into an image buffer; with `compareTo` the difference to that image (PSNR, max and mean error) is measured natively. The Composition screen compares it with the export's frame at the same time (`renderVideoThumbnails` at full size, the still's rule).
+
+**Thumbnails** (`renderVideoThumbnails`, `RenderGpuThumbnails`): the composition's frames at a list of output times, rendered at `maxSide` and read back into one image buffer, for a timeline strip (P10). One device and one decode-ahead session for the batch: the source frames are decoded in the order asked, forward, seeking only where the times jump back or past a GOP. Each still is read before the next frame binds (a SurfaceTexture holds one image). Overlays are not drawn.
+
+**Renderer choice** (`RendererChoice.h`): `Auto` is the compositor on Apple, and on Android where the GPU path has the stream on a hardware decoder; streams whose GPU decode would be FFmpeg with plane uploads keep the legacy renderer. Without a GPU platform every mode is legacy.
+
+**Removal gate.** `MediaCodecSurfaceRenderer` and `FfmpegSurfaceRenderer` (and the iOS sample buffer renderers) are deleted only once the compositor shows at least their frame rate with no more dropped frames at 1080p and 4K on the reference phone. Until then they are `renderer: 'legacy'` and `Auto`'s fallback.
+
+**Tests** (`preview_compositor_test.cpp` in `videobuffer_demux_host_test`): over a recording GPU device and the real FFmpeg decoder with the plane upload, fed by the real `VideoFeeder`: in order from the seek target to the end (EOS after the last frame), the first frame under a frozen clock, late frames dropped, the silence watchdog, a flush that never shows an older frame, `Close` giving the view back before it returns, presentation times on the vsync grid, the capture; the vsync grid; the `Auto` rule. On Apple the parity gate runs on Metal: the preview's frame at t (exact seek, capture) is the export still's frame at t (same source frame, then at most 1 code apart). `export_gpu_pause_test.cpp` covers the thumbnails. The example app's Video preview screen runs `g6-preview/request.json` cases (renderer comparisons, parity, thumbnails) on devices; the session script reads the display's own frame timing (`dumpsys SurfaceFlinger --latency`) for the measured span.

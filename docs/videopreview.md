@@ -67,6 +67,33 @@ Strict mode: `audio: { source: 'track', required: true }` rejects create instead
 
 `androidViewType: 'textureView'` is for overlays, animations, and rounded corners. iOS ignores it.
 
+## Renderer
+
+The picture goes through one of two renderers, chosen with `renderer` at create:
+
+| `renderer` | What draws the picture |
+| --- | --- |
+| `'compositor'` | The GPU compositor: the same picture `exportVideo` makes (rotation, mirror, the export's frame rule). Android draws into the view's surface with GLES, iOS into a `CAMetalLayer` with Metal. Frames are presented at the player's clock, on the display's vsync. |
+| `'legacy'` | The renderers from before the compositor: Android decodes straight to the surface (or draws FFmpeg frames), iOS uses `AVSampleBufferDisplayLayer`. |
+| `'auto'` (default) | The compositor on iOS, and on Android for streams a hardware decoder takes; the legacy renderer for streams only FFmpeg decodes there, and whenever the compositor cannot start on the device's GPU. |
+
+`snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
+
+```ts
+const player = await createVideoPreviewPlayer(video, { renderer: 'compositor' });
+const { stats } = await player.getSnapshot();
+console.log(stats.renderer?.fps, stats.renderer?.gpuMsPerFrame, stats.renderer?.decoders);
+```
+
+`player.captureFrame()` reads back what the compositor presented last, at the export's size, into an offline image buffer. With `compareTo` it measures the difference to another image natively, for example the export's frame at the same time:
+
+```ts
+await player.seekTo(1200, { mode: 'exact' });
+const still = await renderVideoThumbnails(video, [1_200_000], { maxSide: 0 });
+const cap = await player.captureFrame({ compareTo: still.image });
+// cap.sourceFrameIndex === still.frames[0].sourceFrameIndex; cap.difference.psnrDb
+```
+
 ## Export audio into AudioBuffer
 
 Use `createOfflineAudioBufferFromVideo` / `createLiveAudioBufferFromLiveVideo` from `react-native-sherpa-onnx/videobuffer` for STT and other pipeline features ([offline](videobuffer-offline.md), [live](videobuffer-streaming.md)). Preview does not play through an AudioBuffer.
@@ -86,7 +113,7 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder.
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)).
 
 ### `useVideoPreviewPlayer(source, options?)`
 
@@ -269,6 +296,20 @@ const snap = await player.getSnapshot();
 ```
 
 Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
+
+### `player.captureFrame(options?)`
+
+```ts
+captureFrame(options?: { compareTo?: OfflineImageBufferRef }): Promise<VideoPreviewFrameCapture>;
+```
+
+```ts
+const cap = await player.captureFrame({ compareTo: exportFrame });
+// { image, width, height, sourcePtsMs, sourceFrameIndex, difference?: { psnrDb, maxError, meanError } }
+await releaseOfflineImageBuffer(cap.image);
+```
+
+The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the source frame it shows. With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer or before the first frame; `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
 
 ### `player.addListener(type, listener)`
 

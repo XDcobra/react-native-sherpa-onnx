@@ -411,6 +411,31 @@ Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAIL
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
 
+#### `renderVideoThumbnails(video, timesUs, options?)`
+
+```ts
+function renderVideoThumbnails(
+  video: OfflineVideoBufferIdSource,
+  timesUs: number[],
+  options?: RenderVideoThumbnailsOptions
+): Promise<RenderVideoThumbnailsResult>;
+```
+
+```ts
+const strip = await renderVideoThumbnails(video, [0, 2_000_000, 4_000_000, 6_000_000], { maxSide: 120 });
+// strip.image: one offline image buffer, frame i = the thumbnail of timesUs[i]
+// <OfflineImageBufferFrameView buffer={strip.image} frameIndex={i} />
+await releaseOfflineImageBuffer(strip.image);
+```
+
+Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `maxSide` | `160` | Longest side of each thumbnail; `0` renders at the export's size. |
+| `segments`, `fromUs` / `toUs` | — | The composition, as for `exportVideo`; the times are then output times. |
+| `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
+
 #### `exportVideo(video, output, format, options?)`
 
 ```ts
