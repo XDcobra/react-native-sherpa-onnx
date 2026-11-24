@@ -5,7 +5,8 @@
 //               bilinear taps around the luma position it is sited at (left
 //               siting: [1 2 1] / 4 around column 2j, rows 2k and 2k + 1)
 //   PLANE_RGBA: RGBA for a Surface / pool where the codec converts; m0..m2
-//               then pre-compensate a probed codec matrix (identity default)
+//               and bias.xyz then pre-compensate a probed codec conversion,
+//               rgb' = m * rgb + bias (identity and 0 by default)
 // CPU reference: ColorMath MakeRgbToYuv, reference_renderer.cpp ToOutput.
 //   m0..m2: RGB -> YCbCr rows; scale / bias: -> target samples;
 //   chroma: xy siting offset in chroma texels, zw canvas size.
@@ -49,6 +50,7 @@ void main() {
 layout(location = 0) out vec4 oColor;
 void main() {
   vec3 rgb = canvasAt(vUv);
-  oColor = vec4(dot(u.m0.xyz, rgb), dot(u.m1.xyz, rgb), dot(u.m2.xyz, rgb), 1.0);
+  oColor = vec4(dot(u.m0.xyz, rgb) + u.bias.x, dot(u.m1.xyz, rgb) + u.bias.y,
+                dot(u.m2.xyz, rgb) + u.bias.z, 1.0);
 }
 #endif

@@ -427,6 +427,10 @@ set(SOURCES
     video/compose/ExternalColour.cpp
     video/compose/GpuDecodeSession.cpp
     video/compose/FrameUpload.cpp
+    video/compose/EncodePipeline.cpp
+    video/compose/ReadbackSink.cpp
+    video/compose/StillReadback.cpp
+    video/compose/EncoderColour.cpp
     video/compose/probe/ProbeClips.cpp
     video/compose/probe/ProbeClipData.cpp
     video/platform/android/SurfaceTextureBridge.cpp

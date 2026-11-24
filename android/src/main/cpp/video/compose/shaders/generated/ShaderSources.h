@@ -1966,7 +1966,7 @@ void main()
 {
     highp vec2 param = vUv;
     highp vec3 rgb = canvasAt(param);
-    oColor = vec4(dot(u.m0.xyz, rgb), dot(u.m1.xyz, rgb), dot(u.m2.xyz, rgb), 1.0);
+    oColor = vec4(dot(u.m0.xyz, rgb) + u.bias.x, dot(u.m1.xyz, rgb) + u.bias.y, dot(u.m2.xyz, rgb) + u.bias.z, 1.0);
 }
 
 )shader",
@@ -2013,7 +2013,7 @@ fragment to_output_rgba_fs_out to_output_rgba_fs(to_output_rgba_fs_in in [[stage
     to_output_rgba_fs_out out = {};
     float2 param = in.vUv;
     float3 rgb = canvasAt(param, uCanvas, uCanvasSmplr);
-    out.oColor = float4(dot(u.m0.xyz, rgb), dot(u.m1.xyz, rgb), dot(u.m2.xyz, rgb), 1.0);
+    out.oColor = float4(dot(u.m0.xyz, rgb) + u.bias0.x, dot(u.m1.xyz, rgb) + u.bias0.y, dot(u.m2.xyz, rgb) + u.bias0.z, 1.0);
     return out;
 }
 

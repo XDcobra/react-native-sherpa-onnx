@@ -2,7 +2,8 @@
 
 // A recording GpuDevice for host tests: checks handle lifetimes, records the
 // command stream, completes fences only when the test says so, and reads back
-// the clear colour of a target (as RGBA8). No pixels are rendered.
+// the clear colour of a target (its RGBA8 bytes, as many per pixel as the
+// target's format has). No pixels are rendered.
 
 #include <algorithm>
 #include <cstring>
@@ -130,6 +131,7 @@ class FakeGpuDevice : public GpuDevice {
     if (fence > submitted_) {
       return Fail("wait for a fence never submitted");
     }
+    ++waits;
     completed_ = std::max(completed_, fence);
     return Status::Ok();
   }
@@ -141,7 +143,10 @@ class FakeGpuDevice : public GpuDevice {
       return r;
     }
     r.value = ++next_;
-    readbacks_[r.value] = Readback{0, rect, it->second.clear};
+    const auto tex = textures_.find(it->second.texture);
+    const int bpp = tex == textures_.end() ? 4 : BytesPerPixel(tex->second.format);
+    readbacks_[r.value] = Readback{0, rect, it->second.clear, bpp};
+    log.push_back("readback " + std::to_string(target));
     return r;
   }
   Status ReadPixels(uint32_t readback, void* dst, size_t stride) override {
@@ -155,9 +160,12 @@ class FakeGpuDevice : public GpuDevice {
     const ClearColor& c = it->second.clear;
     const uint8_t px[4] = {To8(c.r), To8(c.g), To8(c.b), To8(c.a)};
     auto* out = static_cast<uint8_t*>(dst);
+    const int bpp = it->second.bpp;
     for (int y = 0; y < it->second.rect.height; ++y) {
       for (int x = 0; x < it->second.rect.width; ++x) {
-        std::memcpy(out + y * stride + x * 4, px, 4);
+        for (int b = 0; b < bpp; ++b) {
+          out[y * stride + x * bpp + b] = px[b % 4];
+        }
       }
     }
     readbacks_.erase(it);
@@ -175,6 +183,10 @@ class FakeGpuDevice : public GpuDevice {
   std::vector<std::string> log;
   std::vector<std::string> errors;
   std::vector<uint32_t> released;
+  /** Blocking `Wait` calls. */
+  int waits = 0;
+  FenceValue submitted() const { return submitted_; }
+  size_t pendingReadbacks() const { return readbacks_.size(); }
 
  private:
   struct Target {
@@ -185,6 +197,7 @@ class FakeGpuDevice : public GpuDevice {
     FenceValue fence = 0;
     RectI rect;
     ClearColor clear;
+    int bpp = 4;
   };
   static uint8_t To8(float v) {
     return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);

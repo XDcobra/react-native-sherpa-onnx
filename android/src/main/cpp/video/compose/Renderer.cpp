@@ -318,10 +318,15 @@ Status Renderer::ToOutputPlanes(const TargetTexture& canvas, const OutputColor& 
 
 Status Renderer::ToOutputRgba(const TargetTexture& canvas, const Mat3& compensation,
                               const TargetTexture& rgba) {
+  return ToOutputRgba(canvas, compensation, Vec3{0, 0, 0}, rgba);
+}
+
+Status Renderer::ToOutputRgba(const TargetTexture& canvas, const Mat3& compensation,
+                              const Vec3& bias, const TargetTexture& rgba) {
   if (rgba.width != canvas.width || rgba.height != canvas.height) {
     return Invalid("RGBA output does not match the canvas size");
   }
-  const OutputUniforms u = PackToOutputRgba(compensation);
+  const OutputUniforms u = PackToOutputRgba(compensation, bias);
   return FullTargetPass(rgba, ShaderProgram::ToOutputRgba, &u, sizeof(u), canvas.texture);
 }
 

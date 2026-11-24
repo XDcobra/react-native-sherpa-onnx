@@ -1339,6 +1339,10 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
   "${VIDEO_CPP_ROOT}/compose/GpuDecodeSession.cpp"
   "${VIDEO_CPP_ROOT}/compose/FrameUpload.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncodePipeline.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ReadbackSink.cpp"
+  "${VIDEO_CPP_ROOT}/compose/StillReadback.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1513,8 +1517,10 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_renderer_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_external_colour_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_encode_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
   "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
   "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
