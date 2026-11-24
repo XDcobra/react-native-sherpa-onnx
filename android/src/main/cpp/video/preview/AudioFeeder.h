@@ -113,8 +113,11 @@ class AudioFeeder {
     while (decoder_.Receive(&chunk)) {
       int begin = 0;
       if (chunk.ptsUs < targetUs_ && chunk.sampleRate > 0) {
-        const int64_t skip = ((targetUs_ - chunk.ptsUs) * chunk.sampleRate) /
-                             1000000;
+        // Rounded, like the frame index of a time elsewhere: truncating kept the
+        // last frame of the AAC priming (-21333 us is 1023.98 frames, not 1023)
+        // as the first sample of a preview that starts at 0.
+        const int64_t skip =
+            ((targetUs_ - chunk.ptsUs) * chunk.sampleRate + 500000) / 1000000;
         begin = static_cast<int>(
             std::min<int64_t>(std::max<int64_t>(skip, 0), chunk.frames));
       }
