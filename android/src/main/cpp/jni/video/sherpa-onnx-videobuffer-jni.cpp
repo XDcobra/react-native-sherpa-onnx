@@ -325,12 +325,33 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
       blockH, maxInstances, fps1080, listed, hdrEditing == JNI_TRUE);
 }
 
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv*, jclass,
+/**
+ * Applies the trim level and returns what the SDK dropped:
+ * [critical (0/1), frameCacheBytesBefore, frameCacheBytesAfter, videoBuffers,
+ *  decodeSessionsDropped, idleDecodersClosed (0/1), budgetUsedBytes,
+ *  budgetLimitBytes].
+ */
+JNIEXPORT jlongArray JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv* env,
+                                                              jclass,
                                                               jint level) {
-  auto lv = level >= 80 ? MemoryPressureLevel::Critical
-                        : MemoryPressureLevel::Moderate;
-  VideoRegistry::Instance().OnMemoryPressure(lv);
+  const auto lv = sherpa_onnx::video::MemoryPressureLevelFromAndroidTrim(level);
+  const auto r = VideoRegistry::Instance().OnMemoryPressure(lv);
+  const jlong values[8] = {
+      lv == MemoryPressureLevel::Critical ? 1 : 0,
+      static_cast<jlong>(r.frameCacheBytesBefore),
+      static_cast<jlong>(r.frameCacheBytesAfter),
+      static_cast<jlong>(r.videoBuffers),
+      static_cast<jlong>(r.decodeSessionsDropped),
+      r.idleDecodersClosed ? 1 : 0,
+      static_cast<jlong>(r.budgetUsedBytes),
+      static_cast<jlong>(r.budgetLimitBytes),
+  };
+  jlongArray out = env->NewLongArray(8);
+  if (out != nullptr) {
+    env->SetLongArrayRegion(out, 0, 8, values);
+  }
+  return out;
 }
 
 JNIEXPORT jobject JNICALL

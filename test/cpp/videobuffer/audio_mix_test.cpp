@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <random>
@@ -138,7 +139,7 @@ TEST(AudioMixPlan, WireRoundTripKeepsEveryField) {
   EXPECT_EQ(q.crossfades[0].curve, FadeCurve::Linear);
 }
 
-TEST(AudioMixPlan, RejectsMalformedPlansAndSpeedUntilStretchExists) {
+TEST(AudioMixPlan, RejectsMalformedPlans) {
   MixPlan p;
   p.clips = {BufferClip("a", "off_a", 0)};
   std::vector<double> nums;
@@ -153,12 +154,6 @@ TEST(AudioMixPlan, RejectsMalformedPlansAndSpeedUntilStretchExists) {
   EXPECT_EQ(DecodeMixPlanWire(badVersion, strs, &q).errorCode, kErrMixInvalidPlan);
 
   MixPlan s = p;
-  s.clips[0].speed = 0.5;
-  EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixUnsupported);
-  s = p;
-  s.clips[0].keepPitch = false;
-  EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixUnsupported);
-  s = p;
   s.channels = 3;
   EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixInvalidPlan);
   s = p;
@@ -590,17 +585,27 @@ TEST(AudioMixLive, PublishingWhileRenderingIsSafe) {
   MixEngine engine(kRate, 2);
   engine.Publish(plans[0]);
   std::atomic<bool> stop{false};
+  std::atomic<int> blocks{0};
   std::thread render([&] {
     std::vector<float> buf(480 * 2);
     while (!stop.load()) {
       engine.Render(buf.data(), 480);
+      blocks.fetch_add(1);
       if (engine.cursor() > 40000) engine.RequestSeek(0);
     }
   });
-  for (int i = 0; i < 2000; ++i) engine.Publish(plans[static_cast<size_t>(i % 8)]);
+  // Publish for as long as it takes the render thread to run (a loaded machine can start
+  // it late): at least 2000 publishes, and until it has rendered 200 blocks.
+  const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  for (int i = 0;
+       (i < 2000 || blocks.load() < 200) && std::chrono::steady_clock::now() < giveUp; ++i) {
+    engine.Publish(plans[static_cast<size_t>(i % 8)]);
+    if (i >= 2000) std::this_thread::yield();
+  }
   stop.store(true);
   render.join();
   engine.Collect();
+  EXPECT_GE(blocks.load(), 200) << "the render thread never ran";
   EXPECT_GT(engine.swaps(), 0u);
   pa_release_buffer(a);
 }

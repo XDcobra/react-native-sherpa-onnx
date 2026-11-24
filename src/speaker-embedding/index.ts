@@ -21,6 +21,7 @@ export type {
   SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingDetectResult,
   SpeakerEmbeddingEngine,
+  SpeakerEmbeddingExtractOptions,
   SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
   SpeakerEmbeddingManager,

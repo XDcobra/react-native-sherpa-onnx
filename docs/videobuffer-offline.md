@@ -730,6 +730,8 @@ Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips
 
 Live recording uses a separate per-buffer ring (`ringSeconds`) — see [videobuffer-streaming.md](videobuffer-streaming.md).
 
+When the OS signals memory pressure, the SDK drops the decoded frames no lease holds (on a critical signal also the decode sessions and idle decoders) and reports it with `onMemoryPressure` from `react-native-sherpa-onnx/memory` — see [memory-pressure.md](memory-pressure.md).
+
 ### Codec slots
 
 How many decode / preview / encode sessions may run at once. Defaults follow the same RAM class:

@@ -4,9 +4,14 @@ import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { buildSpeakerEmbeddingInitBridgeOptions } from './speakerEmbeddingNativeBridge';
 import type {
   SpeakerEmbeddingEngine,
+  SpeakerEmbeddingExtractOptions,
   SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
 } from './types';
+import {
+  runWithSpeakerEmbeddingCancel,
+  speakerEmbeddingAbortError,
+} from './cancel';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -70,28 +75,51 @@ export async function createSpeakerEmbeddingEngine(
     },
     async extractFromOfflineAudio(
       audio: OfflineAudioBufferIdSource,
-      range?: SpeakerEmbeddingExtractRange
+      range?: SpeakerEmbeddingExtractRange,
+      extractOptions?: SpeakerEmbeddingExtractOptions
     ): Promise<Float32Array> {
       guard();
       const bufferId = resolvePipelineAudioBufferId(audio);
+      const signal = extractOptions?.signal;
+      if (signal?.aborted) throw speakerEmbeddingAbortError();
 
-      if (range == null) {
-        const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
-          instanceId,
-          bufferId
-        );
+      let start: number | null = null;
+      let end: number | null = null;
+      if (range != null) {
+        start = Math.max(0, Math.floor(range.startSample));
+        end = Math.max(start, Math.floor(range.endSample));
+      }
+
+      if (signal == null) {
+        const result =
+          start == null
+            ? await SherpaOnnx.computeSpeakerEmbeddingOffline(
+                instanceId,
+                bufferId
+              )
+            : await SherpaOnnx.computeSpeakerEmbeddingOffline(
+                instanceId,
+                bufferId,
+                start,
+                end
+              );
         return embeddingArrayToFloat32(result.embedding ?? []);
       }
 
-      const start = Math.max(0, Math.floor(range.startSample));
-      const end = Math.max(start, Math.floor(range.endSample));
-      const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
+      return runWithSpeakerEmbeddingCancel(
         instanceId,
-        bufferId,
-        start,
-        end
+        signal,
+        async (operationId) => {
+          const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
+            instanceId,
+            bufferId,
+            start,
+            end,
+            operationId
+          );
+          return embeddingArrayToFloat32(result.embedding ?? []);
+        }
       );
-      return embeddingArrayToFloat32(result.embedding ?? []);
     },
     async destroy(): Promise<void> {
       if (destroyed) return;

@@ -165,6 +165,11 @@
       "types": "./lib/typescript/src/codec/index.d.ts",
       "default": "./lib/module/codec/index.js"
     },
+    "./memory": {
+      "source": "./src/memory/index.ts",
+      "types": "./lib/typescript/src/memory/index.d.ts",
+      "default": "./lib/module/memory/index.js"
+    },
     "./audiomix": {
       "source": "./src/audiomix/index.ts",
       "types": "./lib/typescript/src/audiomix/index.d.ts",

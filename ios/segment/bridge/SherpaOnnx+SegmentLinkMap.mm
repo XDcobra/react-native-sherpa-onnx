@@ -268,16 +268,21 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 }
 
 - (void)getAllSegmentLinks:(NSString *)linkMapId
-                startIndex:(double)startIndex
-                  maxCount:(double)maxCount
+                startIndex:(NSNumber *)startIndex
+                  maxCount:(NSNumber *)maxCount
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
   @try {
+    // Optional spec parameters: codegen passes NSNumber* (nil when omitted). A
+    // scalar here would be read from the wrong argument slot and corrupt
+    // resolve/reject (crash).
+    const int start = startIndex != nil ? (int)startIndex.doubleValue : 0;
+    const int count = maxCount != nil ? (int)maxCount.doubleValue : 4096;
     std::string err;
-    auto links = slm_get_all(linkMapId.UTF8String ?: "", (int)startIndex, (int)maxCount, &err);
-    if (!err.empty() && links.empty() && startIndex == 0) {
+    auto links = slm_get_all(linkMapId.UTF8String ?: "", start, count, &err);
+    if (!err.empty() && links.empty() && start == 0) {
       slmRejectFromError(reject, err);
       return;
     }
@@ -286,6 +291,27 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
       [arr addObject:slmLinkToDict(l)];
     }
     resolve(@{ @"links": arr });
+  } @catch (NSException *exception) {
+    reject(@"SEGMENT_LINK_INTERNAL_ERROR", exception.reason, nil);
+  }
+#else
+  reject(@"SEGMENT_LINK_INTERNAL_ERROR", @"SegmentLinkMap unavailable", nil);
+#endif
+}
+
+- (void)getSegmentLinkCount:(NSString *)linkMapId
+                    resolve:(RCTPromiseResolveBlock)resolve
+                     reject:(RCTPromiseRejectBlock)reject
+{
+#ifdef __cplusplus
+  @try {
+    PaSegmentLinkMapInfo info;
+    std::string err;
+    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err)) {
+      slmRejectFromError(reject, err);
+      return;
+    }
+    resolve(@(info.linkCount));
   } @catch (NSException *exception) {
     reject(@"SEGMENT_LINK_INTERNAL_ERROR", exception.reason, nil);
   }

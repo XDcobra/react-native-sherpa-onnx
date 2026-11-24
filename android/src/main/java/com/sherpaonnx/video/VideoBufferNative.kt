@@ -45,7 +45,11 @@ internal object VideoBufferNative {
     hdrEditing: Boolean,
   )
 
-  external fun nativeOnTrimMemory(level: Int)
+  /**
+   * Applies an Android trim level; returns [critical, cacheBefore, cacheAfter,
+   * videoBuffers, sessionsDropped, idleDecodersClosed, budgetUsed, budgetLimit].
+   */
+  external fun nativeOnTrimMemory(level: Int): LongArray?
 
   external fun nativeCreateOfflineFromFile(path: String): HashMap<String, Any>?
 

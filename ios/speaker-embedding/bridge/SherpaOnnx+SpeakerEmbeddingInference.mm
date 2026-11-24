@@ -204,6 +204,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                         audioBufferId:(NSString *)audioBufferId
                           startSample:(NSNumber *)startSample
                             endSample:(NSNumber *)endSample
+                          operationId:(NSString *)operationId
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
@@ -251,6 +252,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
+  // Runs off the method queue so a cancel can be delivered while it computes.
+  // The operation registers inside the block; a cancel that arrives first is
+  // kept by the registry and applied here.
+  const std::string operationIdStr =
+      operationId != nil ? std::string([operationId UTF8String]) : std::string();
+  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -295,7 +303,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       return;
     }
     std::vector<float> embedding = extractor->computeFromSamples(
-        pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
+        pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
+        operation.token());
     if (embedding.empty()) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
@@ -315,6 +324,18 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker embedding compute failed: %@", exception.reason],
            nil);
   }
+  });
+}
+
+- (void)cancelSpeakerEmbedding:(NSString *)operationId
+                       resolve:(RCTPromiseResolveBlock)resolve
+                        reject:(RCTPromiseRejectBlock)reject
+{
+  if (operationId != nil && [operationId length] > 0) {
+    sherpaonnx::speaker_embedding::CancelRegistry::Instance().Cancel(
+        std::string([operationId UTF8String]));
+  }
+  resolve(nil);
 }
 
 - (void)identifySpeakerOffline:(NSString *)instanceId
@@ -323,6 +344,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                      threshold:(double)threshold
                    startSample:(NSNumber *)startSample
                      endSample:(NSNumber *)endSample
+                   operationId:(NSString *)operationId
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
@@ -375,6 +397,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
+  // Off the method queue so a cancel can be delivered while it computes.
+  const std::string operationIdStr =
+      operationId != nil ? std::string([operationId UTF8String]) : std::string();
+  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -428,7 +455,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
     std::vector<float> embedding =
         extractor->computeFromSamples(
-            pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
+            pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
+            operation.token());
     if (embedding.empty()) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
@@ -452,6 +480,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker identify offline failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 - (void)verifySpeakerOffline:(NSString *)instanceId

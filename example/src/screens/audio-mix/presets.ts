@@ -165,13 +165,73 @@ export const PRESETS: MixPreset[] = [
     ],
     knob: { label: 'voice pan', values: [-1, 0, 1], initial: 0 },
   },
+  {
+    id: 'halfSpeed',
+    title: 'Half speed, keep pitch',
+    description:
+      'Two-speaker speech [2, 10) s at 0.5× from 1 s (it covers 16 s), over the music bed at 0.4. The pitch stays; the live control changes the speed while playing.',
+    build: (s, speed) => ({
+      clips: [
+        {
+          id: 'music',
+          source: { file: s.music },
+          startUs: 0,
+          sourceOutUs: 12 * S,
+          gain: 0.4,
+        },
+        {
+          id: 'speech',
+          source: { file: s.speech },
+          startUs: 1 * S,
+          sourceInUs: 2 * S,
+          sourceOutUs: 10 * S,
+          speed,
+          keepPitch: true,
+        },
+      ],
+    }),
+    regions: [
+      { label: 'music alone', fromUs: 0.2 * S, toUs: 0.9 * S },
+      { label: 'speech + music', fromUs: 2 * S, toUs: 8 * S },
+    ],
+    knob: { label: 'speed', values: [0.5, 0.75, 1, 1.5], initial: 0.5 },
+  },
+  {
+    id: 'doubleSpeed',
+    title: 'Double speed, no pitch keep',
+    description:
+      'The same speech at 2× with keepPitch false: it is resampled, so the voice is an octave higher and it covers 4 s. The live control changes the speed while playing.',
+    build: (s, speed) => ({
+      clips: [
+        {
+          id: 'speech',
+          source: { file: s.speech },
+          startUs: 1 * S,
+          sourceInUs: 2 * S,
+          sourceOutUs: 10 * S,
+          speed,
+          keepPitch: false,
+        },
+      ],
+    }),
+    regions: [{ label: 'speech', fromUs: 1.2 * S, toUs: 4.8 * S }],
+    knob: { label: 'speed', values: [1.25, 1.5, 2, 3], initial: 2 },
+  },
 ];
+
+const LANE_SPEEDS = [0.5, 0.75, 1.25, 1.5, 0.6, 0.9, 1.1, 1.8];
 
 /**
  * A load test: `count` clips of the music staggered by 1.5 s over 10 minutes,
  * each with a fade, a pan, automation and a mute, the speech ducking the rest.
+ * `stretched`: each lane plays its music clips at its own speed (0.5×–1.8×)
+ * with the pitch kept, so every lane is a distinct time-stretch.
  */
-export function loadPlan(s: MixSources, count: number): MixPlan {
+export function loadPlan(
+  s: MixSources,
+  count: number,
+  stretched = false
+): MixPlan {
   const clips: MixClip[] = [];
   const total = 600 * S;
   for (let i = 0; i < count; ++i) {
@@ -184,15 +244,22 @@ export function loadPlan(s: MixSources, count: number): MixPlan {
         source: { file: s.music },
         startUs,
         sourceOutUs: 12 * S,
+        ...(stretched
+          ? { speed: LANE_SPEEDS[i % LANE_SPEEDS.length]!, keepPitch: true }
+          : {}),
         gain: 0.8 / count,
         pan: (i % 3) - 1,
         fadeIn: { durationUs: 0.5 * S, curve: 'equalPower' },
         fadeOut: { durationUs: 1 * S },
         gainPoints: [
           { timeUs: 0, gain: 1 },
-          { timeUs: 6 * S, gain: 0.5 },
+          { timeUs: (stretched ? 4 : 6) * S, gain: 0.5 },
         ],
-        muteRanges: [{ fromUs: 8 * S, toUs: 8.5 * S }],
+        muteRanges: [
+          stretched
+            ? { fromUs: 5 * S, toUs: 5.5 * S }
+            : { fromUs: 8 * S, toUs: 8.5 * S },
+        ],
       });
     }
   }

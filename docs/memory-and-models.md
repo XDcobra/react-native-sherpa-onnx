@@ -133,7 +133,7 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 ### iOS
 
-- The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones).
+- The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones). Subscribe with `onMemoryPressure` from `react-native-sherpa-onnx/memory` to react to them — see [memory-pressure.md](memory-pressure.md).
 - Catchable C++ allocation failures (`std::bad_alloc`) on some offline paths (e.g. STT, alignment, separation) reject with **`OFFLINE_OOM`**. OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
 - Recommendation: test on the lowest-tier device you intend to support.
 
@@ -141,6 +141,7 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 - The JVM + native heap share a per-process limit. Large models loaded via JNI count against native heap.
 - JVM `OutOfMemoryError` and catchable native `std::bad_alloc` on some offline paths (e.g. STT, alignment, separation) surface as **`OFFLINE_OOM`**. That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
+- The OS reports memory pressure through `onTrimMemory` / `onLowMemory`; `onMemoryPressure` delivers these to JS (see [memory-pressure.md](memory-pressure.md)). Test with `adb shell am send-trim-memory <package> RUNNING_CRITICAL`.
 - Use `adb shell dumpsys meminfo <package>` during testing to monitor native heap usage.
 - Devices with ≤ 2 GB RAM should use only small/int8 models and a single engine at a time.
 

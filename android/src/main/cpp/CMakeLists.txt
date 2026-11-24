@@ -394,6 +394,7 @@ set(SOURCES
     video/mix/MixPlan.cpp
     video/mix/MixSource.cpp
     video/mix/MixRender.cpp
+    video/mix/MixStretch.cpp
     video/mix/MixEngine.cpp
     video/mix/MixPlayer.cpp
     video/mix/AudioMixer.cpp

@@ -87,7 +87,7 @@ Checks the plan, prepares its sources and returns a mixer. `mixer.info` has the 
 | `gainPoints` | — | `[{ timeUs, gain }]`, clip-local, in time order; linear between points, the first and last values hold. |
 | `muteRanges` | — | `[{ fromUs, toUs }]`, clip-local: silent inside, with a 5 ms linear ramp outside each edge. |
 | `pan` | `0` | −1 (left) … 1 (right), see **Pan and channels**. |
-| `speed`, `keepPitch` | `1`, `true` | Reserved for time-stretch: other values → `AUDIO_MIX_UNSUPPORTED` for now. |
+| `speed`, `keepPitch` | `1`, `true` | `speed` 0.25–4: the clip covers `(out − in) / speed` of the timeline. `keepPitch: true` time-stretches (the pitch stays); `false` resamples (the pitch follows the speed). See **Speed and pitch**. |
 
 **Fade curves** (`t` from 0 = silent to 1 = full): `linear` `t`; `equalPower` `sin(t·π/2)`; `sCurve` `t²(3 − 2t)`; `exponential` linear in dB from −60 dB to 0 dB (exactly 0 at `t = 0`). A fade-out is the mirror of the fade-in.
 
@@ -103,6 +103,15 @@ Checks the plan, prepares its sources and returns a mixer. `mixer.info` has the 
 | stereo | stereo | Balance: `pan < 0` lowers the right channel, `pan > 0` the left. Centred, the clip is unchanged. |
 | mono | mono | Unchanged (pan ignored). |
 | stereo | mono | The two channels averaged. |
+
+**Speed and pitch**
+
+A clip with `speed` `s` covers `(sourceOutUs − sourceInUs) / s` of the timeline: at `startUs` it begins, and it ends sample-exact where that length says (a 4 s range at 0.5× is 8 s, at 2× 2 s). Fades, `gainPoints`, `muteRanges`, ducking and crossfades are all on the timeline, so they do not move with the speed. A crossfade handle of `d` on the timeline is `d · s` of source.
+
+- `keepPitch: true` (default): time-stretch (signalsmith-stretch, MIT, vendored). The pitch stays; speech and music hold up well between 0.5× and 2×, further out the sound smears more and transients lose their edge.
+- `keepPitch: false`: the clip is resampled with the band-limited resampler, so the pitch moves with the speed (2× = one octave up, 0.5× = one octave down).
+- The stretch is computed once when the plan is prepared (`createAudioMixer`, `updatePlan`, the export), over the part of the source the clip plays, plus its crossfade handles and 150 ms of context at each edge so the clip starts warm. The result is native memory like any source (written to a memory-mapped spool file as it is produced above 8 MB). The render itself is as cheap as an unstretched clip; its cost is in preparing the plan, which grows with the clip's length. A clip that stays unchanged in `updatePlan` is not stretched again; a changed `speed` / `keepPitch` / range of a clip stretches that clip again (a live change takes effect when the new plan is ready, crossfaded over 10 ms like any plan change).
+- The stretcher's latency is compensated inside the stretch, so nothing is shifted: the audio at timeline position `t` is the source around `in + t · s`, also after a seek.
 
 There is no limiter: a mix above full scale is not clipped in the buffer (players and encoders clip it).
 
@@ -142,8 +151,7 @@ There is no limiter: a mix above full scale is not clipped in the buffer (player
 
 | Code | When |
 | --- | --- |
-| `AUDIO_MIX_INVALID_PLAN` | Malformed plan: unknown or duplicate ids, bad ranges, gains or pan out of range, crossfade clips that do not meet, a changed rate or channel count in `updatePlan`. |
-| `AUDIO_MIX_UNSUPPORTED` | `speed` other than 1 or `keepPitch: false`. |
+| `AUDIO_MIX_INVALID_PLAN` | Malformed plan: unknown or duplicate ids, bad ranges, gains or pan out of range, crossfade clips that do not meet, a changed rate or channel count in `updatePlan`, a `speed` outside 0.25–4. |
 | `AUDIO_MIX_SOURCE_FAILED` | A source cannot be read: missing or undecodable file, a buffer that is not mono or stereo, a video without a decodable audio track. |
 | `AUDIO_MIX_NOT_FOUND` | The mixer was released. |
 | `AUDIO_MIX_OUTPUT_FAILED` | The audio output cannot be opened, or the mixer plays in a preview (use the preview's controls). |

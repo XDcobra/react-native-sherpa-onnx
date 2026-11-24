@@ -214,11 +214,13 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
 - (void)diarizeOffline:(NSString *)instanceId
        audioInBufferId:(NSString *)audioInBufferId
   segmentsOutBufferId:(NSString *)segmentsOutBufferId
-        includeOverlap:(BOOL)includeOverlap
+        includeOverlap:(NSNumber *)includeOverlap
            operationId:(NSString * _Nullable)operationId
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject
 {
+  // Optional spec parameter: codegen passes NSNumber* (nil when omitted).
+  const bool includeOverlapValue = includeOverlap != nil && includeOverlap.boolValue;
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
     return;
@@ -334,7 +336,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       }
       sherpaonnx::DiarizationProcessResult result =
           wrapper->processMonoSamples(pcmView.data, static_cast<int32_t>(pcmView.count),
-                                       pcmView.sampleRate, includeOverlap ? true : false,
+                                       pcmView.sampleRate, includeOverlapValue,
                                        onProgress);
       if (!result.success) {
         reject(RejectCodeForProcess(result),

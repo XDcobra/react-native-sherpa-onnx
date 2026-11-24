@@ -35,6 +35,7 @@
       "react-native-sherpa-onnx/codec": ["../src/codec/index.ts"],
       "react-native-sherpa-onnx/videopreview": ["../src/videopreview/index.ts"],
       "react-native-sherpa-onnx/audiomix": ["../src/audiomix/index.ts"],
+      "react-native-sherpa-onnx/memory": ["../src/memory/index.ts"],
       "react-native-sherpa-onnx/ocr": ["../src/ocr/index.ts"],
       "react-native-sherpa-onnx/pdf": ["../src/pdf/index.ts"],
       "react-native-sherpa-onnx/document": ["../src/document/index.ts"],

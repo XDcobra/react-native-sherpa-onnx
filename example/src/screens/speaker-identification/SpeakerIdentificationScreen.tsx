@@ -531,6 +531,60 @@ export default function SpeakerIdentificationScreen() {
     }
   };
 
+  /**
+   * Cancel during embedding: times one identify, then runs it again and
+   * aborts a quarter of the way in. The readout shows how long the reject took
+   * after the abort and the error's name and code.
+   */
+  const handleIdentifyCancel = async () => {
+    beginBusy('identify', 'Identify, then cancel at 25%…');
+    try {
+      const engine = requireEngine();
+      const audio = requirePreparedAudio();
+      const t0 = Date.now();
+      await engine.identify(audio.bufferId, { threshold: resolveThreshold() });
+      const fullMs = Date.now() - t0;
+
+      const controller = new AbortController();
+      const abortAfterMs = Math.max(1, Math.round(fullMs * 0.25));
+      let abortedAt = 0;
+      const timer = setTimeout(() => {
+        abortedAt = Date.now();
+        controller.abort();
+      }, abortAfterMs);
+      const t1 = Date.now();
+      try {
+        await engine.identify(audio.bufferId, {
+          threshold: resolveThreshold(),
+          signal: controller.signal,
+        });
+        showActionSuccess(
+          `Identify finished before the cancel (full ${fullMs} ms, abort at ${abortAfterMs} ms)`
+        );
+      } catch (err) {
+        const name = (err as { name?: string })?.name;
+        const code = (err as { code?: string })?.code;
+        const rejectedAt = Date.now();
+        showActionSuccess(
+          [
+            `full identify: ${fullMs} ms`,
+            `abort issued at: ${abortedAt - t1} ms`,
+            `rejected at: ${rejectedAt - t1} ms (${
+              rejectedAt - abortedAt
+            } ms after the abort)`,
+            `error: ${name} / ${code}`,
+          ].join('\n')
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      showActionError('action', normalizeErrorMessage(err));
+    } finally {
+      endBusy();
+    }
+  };
+
   const handleVerify = async () => {
     beginBusy('verify', 'Verifying…');
     try {
@@ -1382,6 +1436,24 @@ export default function SpeakerIdentificationScreen() {
                         Identify
                       </Text>
                     )}
+                  </TouchableOpacity>
+                </View>
+                <View style={screenStyles.buttonRow}>
+                  <TouchableOpacity
+                    style={[
+                      screenStyles.primaryButton,
+                      screenStyles.flexButton,
+                      !canRunBatch && screenStyles.buttonDisabled,
+                    ]}
+                    onPress={() => {
+                      handleIdentifyCancel().catch(() => {});
+                    }}
+                    disabled={!canRunBatch}
+                    accessibilityLabel="Identify and cancel"
+                  >
+                    <Text style={screenStyles.primaryButtonText}>
+                      Identify, cancel at 25%
+                    </Text>
                   </TouchableOpacity>
                 </View>
                 <View style={screenStyles.buttonRow}>

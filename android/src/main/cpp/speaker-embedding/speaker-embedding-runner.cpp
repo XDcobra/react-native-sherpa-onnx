@@ -4,6 +4,7 @@
 #include "sherpa-onnx/c-api/c-api.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -30,7 +31,7 @@ struct SharedExtractor {
   RegistryKey key;
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
   int32_t dim = 0;
-  mutable std::mutex compute_mutex;
+  mutable std::timed_mutex compute_mutex;
 
   ~SharedExtractor() {
     if (extractor != nullptr) {
@@ -183,14 +184,14 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
 
 Status SpeakerEmbeddingRunner::ComputeFull(
     const float* audio, int32_t num_samples, int32_t sample_rate,
-    std::vector<float>* out_embedding) const {
-  return Compute(audio, num_samples, sample_rate, {}, out_embedding);
+    std::vector<float>* out_embedding, const CancelToken* cancel) const {
+  return Compute(audio, num_samples, sample_rate, {}, out_embedding, cancel);
 }
 
 Status SpeakerEmbeddingRunner::Compute(
     const float* audio, int32_t num_samples, int32_t sample_rate,
-    const std::vector<SampleRange>& ranges,
-    std::vector<float>* out_embedding) const {
+    const std::vector<SampleRange>& ranges, std::vector<float>* out_embedding,
+    const CancelToken* cancel) const {
   if (!isReady()) {
     return Status::Fail(kErrNotInitialized, "embedding runner not acquired");
   }
@@ -207,7 +208,22 @@ Status SpeakerEmbeddingRunner::Compute(
     effective.push_back(SampleRange{0, num_samples});
   }
 
-  std::lock_guard<std::mutex> compute_lock(impl_->shared->compute_mutex);
+  const auto cancelled = [cancel]() {
+    return cancel != nullptr && cancel->IsCancelled();
+  };
+  if (cancelled()) {
+    return Status::Fail(kErrCancelled, "cancelled before embedding");
+  }
+
+  // Another caller (SID, diarization) may hold the extractor; keep checking
+  // the cancel while waiting instead of blocking behind a long run.
+  std::unique_lock<std::timed_mutex> compute_lock(
+      impl_->shared->compute_mutex, std::defer_lock);
+  while (!compute_lock.try_lock_for(std::chrono::milliseconds(10))) {
+    if (cancelled()) {
+      return Status::Fail(kErrCancelled, "cancelled while waiting");
+    }
+  }
 
   const auto* extractor = impl_->shared->extractor;
   const int32_t dim = impl_->shared->dim;
@@ -218,19 +234,31 @@ Status SpeakerEmbeddingRunner::Compute(
     return Status::Fail(kErrCompute, "failed to create embedding stream");
   }
 
+  // One second per chunk: the features are computed while the waveform is
+  // fed, so this is where a long input can stop early.
+  const int32_t chunk = sample_rate > 0 ? sample_rate : 16000;
   for (const auto& range : effective) {
     int32_t end = range.end <= num_samples ? range.end : num_samples;
     int32_t start = range.start;
     if (start < 0) {
       start = 0;
     }
-    const int32_t n = end - start;
-    if (n > 0) {
-      SherpaOnnxOnlineStreamAcceptWaveform(stream, sample_rate, audio + start,
-                                           n);
+    const bool fed = FeedInChunks(start, end, chunk, cancel,
+                                  [&](int32_t offset, int32_t n) {
+      SherpaOnnxOnlineStreamAcceptWaveform(stream, sample_rate,
+                                           audio + offset, n);
+    });
+    if (!fed) {
+      SherpaOnnxDestroyOnlineStream(stream);
+      return Status::Fail(kErrCancelled, "cancelled while reading audio");
     }
   }
   SherpaOnnxOnlineStreamInputFinished(stream);
+
+  if (cancelled()) {
+    SherpaOnnxDestroyOnlineStream(stream);
+    return Status::Fail(kErrCancelled, "cancelled before the model run");
+  }
 
   if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream)) {
     SherpaOnnxDestroyOnlineStream(stream);
@@ -247,6 +275,13 @@ Status SpeakerEmbeddingRunner::Compute(
   out_embedding->assign(emb, emb + dim);
   SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(emb);
   SherpaOnnxDestroyOnlineStream(stream);
+
+  // A cancel that landed during the model run still wins: the caller asked to
+  // stop, so the finished embedding is dropped instead of returned.
+  if (cancelled()) {
+    out_embedding->clear();
+    return Status::Fail(kErrCancelled, "cancelled during the model run");
+  }
 
   if (EmbeddingHasNaN(*out_embedding)) {
     out_embedding->clear();
