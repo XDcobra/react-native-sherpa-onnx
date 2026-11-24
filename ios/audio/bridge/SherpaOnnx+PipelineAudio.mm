@@ -1380,7 +1380,7 @@ static std::string pa_tempDir() {
         NSString *errCode = nil, *errMsg = nil;
         FileIOWriteHandle *wh = [FileIOResolver resolveDestination:destination
                                                          overwrite:overwrite
-                                           createParentDirectories:NO
+                                           createParentDirectories:YES
                                                              error:&errCode
                                                            message:&errMsg];
         if (!wh) {
