@@ -382,8 +382,11 @@ def verify_canvas(c, r, path, src, st, want, errs):
         fit = piece.get("fit") or c.get("fit") or "fill"
         if blur and fit == "fit":
             # Only the picture's own rectangle: the rest is the blurred copy.
-            # Its inner third is always inside the picture.
-            x0, x1, y0, y1 = w // 3, 2 * w // 3, h // 3, 2 * h // 3
+            # The inner 60 % of the fitted picture.
+            sc = min(sw / up[0], sh / up[1])
+            hw, hh = up[0] * sc * 0.3 / div, up[1] * sc * 0.3 / div
+            x0, x1 = int(w / 2 - hw), int(w / 2 + hw)
+            y0, y1 = int(h / 2 - hh), int(h / 2 + hh)
             o = bytes(o[y * w + x] for y in range(y0, y1) for x in range(x0, x1))
             ref = bytes(ref[y * w + x] for y in range(y0, y1) for x in range(x0, x1))
         p = psnr(o, ref)
