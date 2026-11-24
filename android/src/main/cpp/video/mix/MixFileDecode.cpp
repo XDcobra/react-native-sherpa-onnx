@@ -26,7 +26,7 @@ Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels
   config.forceMono = false;
   config.maxChannels = maxChannels;
   int srcChannels = 0;
-  int64_t samples = 0;
+  int64_t frames = 0;
   bool writeFailed = false;
   std::atomic<bool> never{false};
   std::atomic<bool>& flag = cancel != nullptr ? *cancel : never;
@@ -35,11 +35,14 @@ Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels
         path.c_str(), config,
         [&](const float* data, int count) {
           if (writeFailed) return;
-          if (std::fwrite(data, sizeof(float), static_cast<size_t>(count), f) !=
-              static_cast<size_t>(count)) {
+          // The decoder counts frames; each carries the channels it was told to keep.
+          const size_t floats =
+              static_cast<size_t>(count) *
+              static_cast<size_t>(std::clamp(std::min(srcChannels, maxChannels), 1, 2));
+          if (std::fwrite(data, sizeof(float), floats, f) != floats) {
             writeFailed = true;
           }
-          samples += count;
+          frames += count;
         },
         nullptr, [&](int, int ch) { srcChannels = ch; }, flag);
   } catch (const std::exception& e) {
@@ -54,7 +57,7 @@ Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels
     return Status::Fail(kErrCancelled, "decode " + path);
   }
   const int ch = std::clamp(std::min(srcChannels, maxChannels), 1, 2);
-  if (writeFailed || samples <= 0 || samples % ch != 0) {
+  if (writeFailed || frames <= 0) {
     ::unlink(spool.c_str());
     return Status::Fail(kErrMixSourceFailed, "decode " + path + ": no audio");
   }
@@ -66,7 +69,7 @@ Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels
   }
   src->sampleRate = sampleRate;
   src->channels = ch;
-  src->frames = samples / ch;
+  src->frames = frames;
   src->data = src->mapped->floatPtr();
   src->sourceEndUs = src->frames * 1000000LL / sampleRate;
   *out = std::move(src);
