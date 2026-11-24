@@ -11,6 +11,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.session.PaAudioSessionCoordinator
 import com.sherpaonnx.video.VideoBufferService
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -104,6 +105,11 @@ internal object VideoPreviewService : LifecycleEventListener {
     return jsonToMap(json)
   }
 
+  /** G6: the compositor's last presented canvas into a new image buffer (JSON result). */
+  fun captureFrame(playerId: String, compareTo: String): WritableMap {
+    return jsonToMap(VideoPreviewNative.nativeCaptureFrame(playerId, compareTo))
+  }
+
   fun release(playerId: String) {
     audioTracks.remove(playerId)?.release()
     VideoPreviewNative.nativeRelease(playerId)
@@ -186,9 +192,32 @@ internal object VideoPreviewService : LifecycleEventListener {
           putJson(child, v)
           map.putMap(k, child)
         }
+        is JSONArray -> map.putArray(k, toArray(v))
         else -> map.putString(k, v.toString())
       }
     }
     return map
+  }
+
+  /** Arrays (renderer decoders, thumbnail frames) stay arrays for JS. */
+  private fun toArray(arr: JSONArray): com.facebook.react.bridge.WritableArray {
+    val out = Arguments.createArray()
+    for (i in 0 until arr.length()) {
+      when (val v = arr.get(i)) {
+        JSONObject.NULL -> out.pushNull()
+        is Boolean -> out.pushBoolean(v)
+        is Int -> out.pushInt(v)
+        is Long -> out.pushDouble(v.toDouble())
+        is Double -> out.pushDouble(v)
+        is JSONObject -> {
+          val child = Arguments.createMap()
+          putJson(child, v)
+          out.pushMap(child)
+        }
+        is JSONArray -> out.pushArray(toArray(v))
+        else -> out.pushString(v.toString())
+      }
+    }
+    return out
   }
 }

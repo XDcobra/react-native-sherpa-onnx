@@ -25,7 +25,7 @@ export type RootStackParamList = {
   FileIO: undefined;
   AudioVisualization: undefined;
   OCR: undefined;
-  VideoPreview: undefined;
+  VideoPreview: { autoBench?: boolean } | undefined;
   Composition: { autoMatrix?: boolean } | undefined;
   AudioMix: undefined;
   VideoOcrPipeline: undefined;

@@ -7,9 +7,21 @@ jest.mock('../../videobuffer', () => ({
   },
 }));
 
+jest.mock('../../imagebuffer', () => ({
+  getOfflineImageBufferInfo: jest.fn(async (id: string) => ({
+    bufferId: id,
+    kind: 'offlineImageBuffer',
+    state: 'immutable',
+    frameCount: 1,
+    totalBytes: 12,
+    storageKind: 'ram',
+  })),
+}));
+
 jest.mock('react-native', () => {
   const listeners: Array<(event: unknown) => void> = [];
   const mockNative = {
+    videoPreviewCaptureFrame: jest.fn(),
     createVideoPreviewPlayer: jest.fn(),
     videoPreviewPlay: jest.fn(async () => undefined),
     videoPreviewPause: jest.fn(async () => undefined),
@@ -77,6 +89,7 @@ const rn = jest.requireMock('react-native') as {
     videoPreviewSetMuted: jest.Mock;
     videoPreviewSetLoop: jest.Mock;
     videoPreviewSnapshot: jest.Mock;
+    videoPreviewCaptureFrame: jest.Mock;
     releaseVideoPreviewPlayer: jest.Mock;
   };
   __emit: (e: unknown) => void;
@@ -130,6 +143,110 @@ describe('videopreview api', () => {
       })
     ).rejects.toMatchObject({
       code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+  });
+
+  it('passes the renderer option and rejects an unknown one', async () => {
+    await createVideoPreviewPlayer(OFF, { renderer: 'compositor' });
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenCalledWith(
+      OFF,
+      expect.objectContaining({ renderer: 'compositor' })
+    );
+    await createVideoPreviewPlayer(OFF);
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenLastCalledWith(
+      OFF,
+      expect.objectContaining({ renderer: 'auto' })
+    );
+    await expect(
+      createVideoPreviewPlayer(OFF, { renderer: 'gpu' as never })
+    ).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+  });
+
+  it('parses the renderer readouts', async () => {
+    mockNative.videoPreviewSnapshot.mockResolvedValue(
+      snapshot({
+        stats: {
+          framesRendered: 10,
+          framesDropped: 1,
+          audioUnderruns: 0,
+          avOffsetMs: 2,
+          renderer: {
+            kind: 'compositor',
+            requested: 'auto',
+            fps: 30,
+            framesPresented: 10,
+            framesDropped: 1,
+            prerollSkipped: 3,
+            gpuMsPerFrame: 1.5,
+            renderMsPerFrame: 4.25,
+            bindMsPerFrame: 0.5,
+            gpu: 'gles3 Mali-G57',
+            decoders: [
+              { provider: 'OMX.sprd.h264.decoder', path: 'yuv-target' },
+            ],
+            canvas: { width: 1920, height: 1080 },
+            view: { width: 1080, height: 608 },
+            fellBack: false,
+          },
+        },
+      })
+    );
+    const p = await createVideoPreviewPlayer(OFF);
+    const s = await p.getSnapshot();
+    expect(s.stats.renderer).toEqual({
+      kind: 'compositor',
+      requested: 'auto',
+      fps: 30,
+      framesPresented: 10,
+      framesDropped: 1,
+      prerollSkipped: 3,
+      gpuMsPerFrame: 1.5,
+      renderMsPerFrame: 4.25,
+      bindMsPerFrame: 0.5,
+      gpu: 'gles3 Mali-G57',
+      decoders: [{ provider: 'OMX.sprd.h264.decoder', path: 'yuv-target' }],
+      canvas: { width: 1920, height: 1080 },
+      view: { width: 1080, height: 608 },
+      fellBack: false,
+    });
+    expect(p.initialSnapshot.stats.renderer).toBeNull();
+  });
+
+  it('captures the presented frame and its difference', async () => {
+    mockNative.videoPreviewCaptureFrame.mockResolvedValue({
+      imageBufferId: 'img_off_cap',
+      width: 640,
+      height: 360,
+      sourcePtsUs: 1033333,
+      sourceFrameIndex: 31,
+      psnrDb: 62.5,
+      maxError: 1,
+      meanError: 0.01,
+    });
+    const p = await createVideoPreviewPlayer(OFF);
+    const cap = await p.captureFrame({
+      compareTo: { bufferId: 'img_off_still' } as never,
+    });
+    expect(mockNative.videoPreviewCaptureFrame).toHaveBeenCalledWith(
+      'vprev_1',
+      { compareTo: 'img_off_still' }
+    );
+    expect(cap.image.bufferId).toBe('img_off_cap');
+    expect(cap.sourceFrameIndex).toBe(31);
+    expect(cap.sourcePtsMs).toBeCloseTo(1033.333, 2);
+    expect(cap.difference).toEqual({
+      psnrDb: 62.5,
+      maxError: 1,
+      meanError: 0.01,
+    });
+    mockNative.videoPreviewCaptureFrame.mockResolvedValue({
+      errorCode: 'VIDEO_PREVIEW_INVALID_STATE',
+      message: 'captureFrame needs the compositor renderer',
+    });
+    await expect(p.captureFrame()).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
     });
   });
 

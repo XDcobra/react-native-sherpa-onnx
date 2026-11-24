@@ -88,6 +88,13 @@ EncoderInputChoice ChooseEncoderInput(const EncoderInputQuery& q) {
                   "the Surface probe could not measure this encoder's colour conversion: "
                   "NV12 buffers by readback");
     }
+    if (q.softwareEncoder) {
+      // Its Surface hands RGBA to the codec, which converts it on the CPU;
+      // the readback hands it planes converted on the GPU.
+      return Pick(EncoderInput::Buffers, true,
+                  "software encoder: NV12 buffers by readback (its Surface converts RGBA on "
+                  "the CPU)");
+    }
     return Pick(EncoderInput::Surface, false, "input Surface, RGBA8888");
   }
   if (tenBit) {
@@ -113,6 +120,7 @@ EncoderInputQuery EncoderInputQueryFor(const codec::Provider& provider, VideoCod
   q.encoderMaxBitDepth =
       provider.caps.maxBitDepthGpu > 0 ? provider.caps.maxBitDepthGpu : provider.caps.maxBitDepth;
   q.hdrEditing = provider.caps.hdrEditing;
+  q.softwareEncoder = provider.tier == codec::Tier::Software;
   return q;
 }
 

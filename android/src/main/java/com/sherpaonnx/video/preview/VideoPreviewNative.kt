@@ -26,6 +26,8 @@ internal object VideoPreviewNative {
 
   external fun nativeSnapshot(playerId: String): String
 
+  external fun nativeCaptureFrame(playerId: String, compareTo: String): String
+
   external fun nativeRelease(playerId: String): Boolean
 
   external fun nativeAttachSurface(playerId: String, surface: Surface, refreshHz: Double)

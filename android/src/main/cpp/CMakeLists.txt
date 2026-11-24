@@ -463,6 +463,12 @@ list(APPEND SOURCES
     video/platform/android/AndroidGpuExport.cpp
 )
 
+# G6: the preview on the GPU compositor (the legacy surface renderers stay selectable).
+list(APPEND SOURCES
+    video/preview/CompositorRenderer.cpp
+    video/platform/android/EglPreviewPresenter.cpp
+)
+
 if(USE_LEXBOR)
 # lexbor: prebuilt shared .so (TAG + Gradle download). No in-tree source build.
 set(LEXBOR_PREBUILT_BASE "${PROJECT_ROOT}/../third_party/lexbor_prebuilt/android")

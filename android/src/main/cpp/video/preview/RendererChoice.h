@@ -1,0 +1,91 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace sherpa_onnx {
+namespace video {
+namespace preview {
+
+/**
+ * Which renderer a preview's picture goes through (G6, `renderer` option).
+ *  - `Compositor`: the GPU compositor (`CompositorRenderer`), the picture the
+ *    export makes.
+ *  - `Legacy`: the renderers from before G6, kept selectable until the
+ *    removal gate (P2 G6): Android `MediaCodecSurfaceRenderer` (decoder
+ *    straight to the view's surface) / `FfmpegSurfaceRenderer`, iOS
+ *    `AVSampleBufferDisplayLayer`.
+ *  - `Auto`: the rule below.
+ */
+enum class RendererMode : uint8_t { Auto = 0, Compositor, Legacy };
+
+inline RendererMode ParseRendererMode(const std::string& s) {
+  if (s == "compositor") return RendererMode::Compositor;
+  if (s == "legacy") return RendererMode::Legacy;
+  return RendererMode::Auto;
+}
+
+inline const char* RendererModeName(RendererMode m) {
+  switch (m) {
+    case RendererMode::Compositor:
+      return "compositor";
+    case RendererMode::Legacy:
+      return "legacy";
+    case RendererMode::Auto:
+      return "auto";
+  }
+  return "auto";
+}
+
+/** Where the preview runs, for the `Auto` rule. */
+enum class PreviewHost : uint8_t { Android, Apple, Other };
+
+/** 1080p at 30 fps, with room for 30.x fps streams. */
+inline constexpr double kAutoMaxPixelsPerSecond = 1920.0 * 1080.0 * 30.0 * 1.02;
+
+/**
+ * The renderer `Auto` resolves to. The compositor needs a GPU platform
+ * (`compose::HasGpuExportPlatform`); without one every mode is `Legacy`.
+ *
+ * `Auto` is the compositor only where it was measured at least as smooth as
+ * the legacy renderer on the same clips, which is where decoded frames reach
+ * the GPU without a CPU copy:
+ *  - Apple: the compositor (VideoToolbox pixel buffers).
+ *  - Android: the compositor where the GPU path has the stream on a hardware
+ *    decoder, up to 1080p at 30 fps (`kAutoMaxPixelsPerSecond`); the legacy
+ *    renderer for streams whose GPU decode would be the bundled FFmpeg
+ *    (`gpuHardwareDecode` false) and above that rate (on the low-end
+ *    reference phone the compositor's frame took longer than a 60 fps frame
+ *    interval at 1080p and dropped frames the legacy renderer showed).
+ *  - Live (recording) buffers: the legacy renderer.
+ * Decided before the decoder opens. After it opened, `Auto`'s compositor
+ * still gives way when the decoder's frames would take the plane upload (a
+ * hardware decoder whose colour the SurfaceTexture cannot carry, FFmpeg after
+ * a decoder switch): `CompositorOptions::zeroCopyOnly`. A compositor that
+ * fails to start in `Auto` hands over to the legacy renderer (once per
+ * preview); an explicit `Compositor` reports the failure instead.
+ * `pixelsPerSecond`: width x height x frame rate of the stream; 0 = unknown.
+ */
+inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
+                                        bool gpuAvailable, bool gpuHardwareDecode,
+                                        bool live = false, double pixelsPerSecond = 0) {
+  if (!gpuAvailable) return RendererMode::Legacy;
+  if (requested != RendererMode::Auto) return requested;
+  // A live (recording) buffer grows under the compositor's composition,
+  // which is rebuilt when a frame falls past it; not measured yet.
+  if (live) return RendererMode::Legacy;
+  switch (host) {
+    case PreviewHost::Apple:
+      return RendererMode::Compositor;
+    case PreviewHost::Android:
+      if (pixelsPerSecond > kAutoMaxPixelsPerSecond) return RendererMode::Legacy;
+      return gpuHardwareDecode ? RendererMode::Compositor : RendererMode::Legacy;
+    case PreviewHost::Other:
+      return RendererMode::Legacy;
+  }
+  return RendererMode::Legacy;
+}
+
+}  // namespace preview
+}  // namespace video
+}  // namespace sherpa_onnx

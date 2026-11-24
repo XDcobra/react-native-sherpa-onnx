@@ -237,6 +237,44 @@ TEST_F(ExportGpuPauseTest, StillIsTheExportsFrameOfTheComposition) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+// G6: timeline thumbnails are the composition's frames at the times asked
+// (the still's rule), small, one image buffer for the batch, in the order
+// asked (a time going back seeks), a blank stays black.
+TEST_F(ExportGpuPauseTest, ThumbnailsAreTheCompositionsFramesAtTheirTimes) {
+  RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
+  auto e = MakeClip(30);
+  VideoExportOptions opts;
+  opts.segments = {{20 * kF, 25 * kF}, ExportRange::Blank(3 * kF), {0, 5 * kF}};
+  opts.maxSide = 32;
+  // Output frames 0, 2, 6 (blank), 9, then back to 1.
+  const std::vector<int64_t> times = {kF / 2, 2 * kF + kF / 2, 6 * kF + kF / 2,
+                                      9 * kF + kF / 2, kF + kF / 2};
+  const std::vector<int64_t> want = {20, 22, -1, 1, 21};
+  GpuThumbnails th;
+  auto st = RenderGpuThumbnails(e->id(), times, opts, &th);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(std::max(th.width, th.height), 32);
+  ASSERT_EQ(th.sourceFrames, want);
+  auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+  sherpa_onnx::image::ImageBufferInfo info;
+  ASSERT_TRUE(reg.GetInfo(th.imageBufferId, info));
+  ASSERT_EQ(info.frameCount, static_cast<int>(times.size()));
+  for (size_t i = 0; i < times.size(); ++i) {
+    int w = 0, h = 0;
+    const uint8_t* p = reg.GetFrameRgbPtr(th.imageBufferId, static_cast<int>(i), &w, &h);
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(w, th.width);
+    const uint8_t* c = p + (static_cast<size_t>(h / 2) * w + w / 2) * 3;
+    const int grey = want[i] < 0 ? 0 : GreyOf(want[i]);
+    for (int k = 0; k < 3; ++k) EXPECT_NEAR(c[k], grey, 1) << "thumbnail " << i;
+  }
+  reg.Release(th.imageBufferId);
+  // Out of range is refused before any GPU work.
+  GpuThumbnails none;
+  EXPECT_EQ(RenderGpuThumbnails(e->id(), {40 * kF}, opts, &none).errorCode, kErrFrameOutOfRange);
+  VideoRegistry::Instance().Release(e->id());
+}
+
 TEST_F(ExportGpuPauseTest, StillWithoutACompositionIsTheClipFrameNearestToTheTime) {
   RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
   auto e = MakeClip(30);

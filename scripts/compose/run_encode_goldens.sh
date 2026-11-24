@@ -71,7 +71,9 @@ javac -nowarn -source 11 -target 11 -cp "$PLATFORM_JAR" -d "$OUT/classes" \
 "$D8" --min-api 24 --lib "$PLATFORM_JAR" --output "$STAGE" $(find "$OUT/classes" -name '*.class')
 mv "$STAGE/classes.dex" "$STAGE/enc_golden.dex"
 
-# name|fixture|start|count|codec|mode|serial|bits
+# name|fixture|start|count|codec|mode|serial|bits[|encoder]
+#   encoder (optional): that encoder by name instead of the first hardware one
+#   that takes the size (e.g. a software encoder for the input A/B).
 #   mode: auto (the rule: Surface on API 26+), readback (the API 24-25 path:
 #   NV12 buffers from a PBO ring), surface10force (a 10-bit Surface on an
 #   encoder without FEATURE_HdrEditing, to show what the refusal prevents),

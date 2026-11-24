@@ -8,14 +8,18 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
 import { matrixRequestExists } from './screens/composition/compositionMatrix';
+import { benchRequestExists } from './screens/video-preview/previewBench';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-// An export matrix request in the documents dir opens the Composition screen.
+// An export matrix request in the documents dir opens the Composition screen;
+// a preview bench request the Video preview screen.
 async function openMatrixIfRequested() {
   if (await matrixRequestExists()) {
     navigationRef.navigate('Composition', { autoMatrix: true });
+  } else if (await benchRequestExists()) {
+    navigationRef.navigate('VideoPreview', { autoBench: true });
   }
 }
 

@@ -848,6 +848,161 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
   return Status::Ok();
 }
 
+Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_t>& timesUs,
+                           VideoExportOptions& opts, GpuThumbnails* out) {
+  const double t0 = NowMs();
+  auto entry = VideoRegistry::Instance().Get(bufferId);
+  if (!entry) {
+    return Status::Fail(kErrBufferNotFound, bufferId);
+  }
+  if (entry->state() == VideoBufferState::Recording) {
+    return Status::Fail(kErrInvalidState, "recording live has no thumbnails");
+  }
+  if (!entry->timeline() || entry->timeline()->empty()) {
+    return Status::Fail(kErrInvalidArgument, "empty timeline");
+  }
+  if (timesUs.empty()) {
+    return Status::Fail(kErrInvalidArgument, "no thumbnail times");
+  }
+  const Timeline* tl = entry->timeline();
+  std::vector<ExportRange> ranges = opts.segments;
+  // Without a composition the times are clip times (as `exportVideoFrame`).
+  const bool clipTime = ranges.empty() && opts.fromUs <= 0 && opts.toUs < 0;
+  if (ranges.empty()) {
+    ExportRange r;
+    r.fromUs = std::max(opts.fromUs, tl->startUs());
+    r.toUs = opts.toUs < 0 ? tl->endUs() : opts.toUs;
+    if (r.toUs <= r.fromUs) {
+      return Status::Fail(kErrInvalidArgument, "empty export range");
+    }
+    ranges.push_back(r);
+  }
+  ExportPlan plan;
+  {
+    auto st = BuildExportPlan(ranges, tl->startUs(), tl->endUs(), &plan);
+    if (!st.ok) return st;
+  }
+  const VideoTrackInfo& srcTrack = entry->packets()->track();
+  const int fps = compose::ExportFps(tl, srcTrack.nominalFps);
+  compose::SnapPlanToFrames(tl, fps, &plan);
+  std::vector<int64_t> times = timesUs;
+  for (int64_t& t : times) {
+    if (clipTime) {
+      if (t < tl->startUs() || t >= tl->endUs()) {
+        return Status::Fail(kErrFrameOutOfRange, "a thumbnail time is outside the clip");
+      }
+      t = std::max<int64_t>(0, t - plan.pieces.front().srcFromUs);
+    }
+    if (t < 0 || t >= plan.durationUs) {
+      return Status::Fail(kErrFrameOutOfRange, "a thumbnail time is outside the composition");
+    }
+  }
+
+  auto created = compose::CreateGpuExportPlatform();
+  if (!created.ok()) {
+    return created.status;
+  }
+  std::unique_ptr<GpuExportPlatform> platform = std::move(created.value);
+  Renderer renderer(platform->device());
+  CompositionInput in;
+  int outW = 0;
+  int outH = 0;
+  MainInput(entry, plan, fps, opts.maxSide, &in, &outW, &outH);
+  // The output frames to show, and the source frames to decode for them in that order.
+  std::vector<OutputFrame> frames;
+  std::vector<int64_t> sequence;
+  {
+    auto c = Composition::Prepare(in);
+    if (!c.ok()) return c.status;
+    for (int64_t t : times) {
+      OutputFrame f;
+      auto st = c.value.FrameNear(t, &f);
+      if (!st.ok) return st;
+      frames.push_back(f);
+      if (!f.blank) sequence.push_back(f.sourceFrame);
+    }
+  }
+  GpuExportJob job;
+  job.bufferId = bufferId;
+  job.entry = entry;
+  job.opts = &opts;
+  GpuFrameSource source(job, platform.get(), sequence);
+  if (!sequence.empty()) {
+    auto st = source.Open();
+    opts.decoderDecision = source.decision();
+    if (!st.ok) return st;
+  }
+  SetOutputColour(srcTrack, sequence.empty() ? srcTrack.range : source.firstRange(), &in);
+  auto prepared = Composition::Prepare(in);
+  if (!prepared.ok()) return prepared.status;
+  const Composition comp = std::move(prepared.value);
+
+  const std::string img = image::ImageRegistry::Instance().CreateEmpty();
+  auto fail = [&](Status st) {
+    image::ImageRegistry::Instance().Release(img);
+    return st;
+  };
+  std::vector<uint8_t> rgba(static_cast<size_t>(outW) * outH * 4);
+  compose::StillReadback still(&renderer);
+  for (const OutputFrame& frame : frames) {
+    auto scene = comp.SceneFor(frame);
+    if (!scene.ok()) return fail(scene.status);
+    std::shared_ptr<FrameBinding> binding;
+    std::vector<std::shared_ptr<void>> leases;
+    if (!frame.blank) {
+      auto b = source.Next(frame.sourceFrame, nullptr, nullptr);
+      if (!b.ok()) return fail(b.status);
+      binding = std::move(b.value);
+      leases.push_back(binding->lease);
+      leases.push_back(binding);
+    }
+    const FrameBinding* bp = binding.get();
+    auto ticket = still.Request(scene.value, [bp](const compose::Draw&) { return bp; },
+                                std::move(leases));
+    binding.reset();
+    if (!ticket.ok()) return fail(ticket.status);
+    // Read before the next frame binds: a SurfaceTexture holds one image, and
+    // its lease goes back only once this still's GPU work completed.
+    const double w0 = NowMs();
+    for (;;) {
+      Status st = still.Read(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4);
+      if (st.ok) break;
+      if (st.errorCode != kErrTryAgain || NowMs() - w0 > 5000.0) return fail(st);
+      std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    image::RgbFrame rgb;
+    rgb.width = outW;
+    rgb.height = outH;
+    rgb.sourceVideoBufferId = bufferId;
+    rgb.sourcePtsUs = frame.blank ? -1 : frame.sourcePtsUs;
+    rgb.sourceFrameIndex = frame.blank ? -1 : frame.sourceFrame;
+    rgb.rgb.resize(static_cast<size_t>(outW) * outH * 3);
+    for (size_t i = 0, n = static_cast<size_t>(outW) * outH; i < n; ++i) {
+      rgb.rgb[i * 3] = rgba[i * 4];
+      rgb.rgb[i * 3 + 1] = rgba[i * 4 + 1];
+      rgb.rgb[i * 3 + 2] = rgba[i * 4 + 2];
+    }
+    if (!image::ImageRegistry::Instance().AppendRgbFrame(
+            img, std::move(rgb), image::ImageThresholdPathType::HeapOrigin)) {
+      return fail(Status::Fail(kErrInvalidArgument, "append rgb"));
+    }
+    out->outPtsUs.push_back(frame.outPtsUs);
+    out->sourceFrames.push_back(frame.blank ? -1 : frame.sourceFrame);
+    out->sourcePtsUs.push_back(frame.blank ? -1 : frame.sourcePtsUs);
+  }
+  out->decodePath = sequence.empty() ? "" : source.path();
+  source.Close();
+  out->imageBufferId = img;
+  out->width = outW;
+  out->height = outH;
+  out->renderer = platform->description();
+  out->ms = NowMs() - t0;
+  VIDEO_LOGI("video.thumbnails gpu %s %dx%d n=%zu decoded=%lld seeks=%d %.1f ms",
+             out->renderer.c_str(), outW, outH, frames.size(),
+             static_cast<long long>(source.decoded()), source.seeks(), out->ms);
+  return Status::Ok();
+}
+
 }  // namespace video
 }  // namespace sherpa_onnx
 
@@ -860,6 +1015,10 @@ Status RunGpuExportVideo(const GpuExportJob&) {
 }
 Status RenderGpuExportStill(const std::string&, int64_t, VideoExportOptions&, std::string*) {
   return Status::Fail(kErrFfmpegDisabled, "exportVideoFrame");
+}
+Status RenderGpuThumbnails(const std::string&, const std::vector<int64_t>&, VideoExportOptions&,
+                           GpuThumbnails*) {
+  return Status::Fail(kErrFfmpegDisabled, "renderVideoThumbnails");
 }
 }  // namespace video
 }  // namespace sherpa_onnx

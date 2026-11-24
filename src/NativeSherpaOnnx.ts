@@ -3660,6 +3660,20 @@ export interface Spec extends TurboModule {
   ): Promise<{ imageBufferId: string }>;
 
   /**
+   * renderVideoThumbnails (G6): the composition's frames at `timesUs` (output
+   * times; clip times without a composition), rendered small on the GPU into
+   * one image buffer (frame i = thumbnail i). Options: segments as
+   * `[from, to, blank]` triples, fromUs, toUs, maxSide (default 160),
+   * decodePolicy. Resolves `{ imageBufferId, width, height, renderer,
+   * decodePath, ms, frames: [{ outPtsUs, sourceFrameIndex, sourcePtsUs }] }`.
+   */
+  renderVideoThumbnails(
+    bufferId: string,
+    timesUs: number[],
+    options?: Object
+  ): Promise<Object>;
+
+  /**
    * HW-transcode a VideoBuffer clip to a FileDestination (mp4/mov/mkv/webm).
    * `destination` is a serialized FileDestination. `options`: codec, bitrate,
    * fromUs, toUs, maxSide, operationId. Returns `{ outputKind, outputPath }`.
@@ -3725,6 +3739,14 @@ export interface Spec extends TurboModule {
   videoPreviewSetMuted(playerId: string, muted: boolean): Promise<void>;
   videoPreviewSetLoop(playerId: string, loop: boolean): Promise<void>;
   videoPreviewSnapshot(playerId: string): Promise<Object>;
+  /**
+   * G6: reads back the compositor preview's last presented canvas into a new
+   * image buffer. `options.compareTo`: an image buffer id to measure the
+   * difference against. Resolves `{ imageBufferId, width, height,
+   * sourcePtsUs, sourceFrameIndex, psnrDb?, maxError?, meanError? }` or
+   * `{ errorCode, message }`.
+   */
+  videoPreviewCaptureFrame(playerId: string, options: Object): Promise<Object>;
   releaseVideoPreviewPlayer(playerId: string): Promise<void>;
 
   // ==================== Audio mixer (E21) ====================

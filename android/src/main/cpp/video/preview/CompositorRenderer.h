@@ -1,0 +1,305 @@
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "VideoTypes.h"
+#include "codec/CodecArbiter.h"
+#include "codec/CodecTypes.h"
+#include "compose/FrameLifetime.h"
+#include "compose/GpuDevice.h"
+#include "compose/GpuExportPlatform.h"
+#include "compose/Renderer.h"
+#include "core/Timeline.h"
+#include "decode/DecoderBackend.h"
+#include "preview/DisplayDecoderChoice.h"
+#include "preview/Renderers.h"
+#include "preview/VsyncGrid.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace preview {
+
+/**
+ * Where the compositor preview shows its frames (G6): the view's window
+ * (Android: an EGL window surface on the device's context) or layer (iOS: the
+ * drawables of a `CAMetalLayer`). Every call comes from the render thread.
+ */
+class PreviewPresenter {
+ public:
+  virtual ~PreviewPresenter() = default;
+  /**
+   * This frame's target at the view's current size (it can change between
+   * frames). `contentWidth` x `contentHeight` is the picture's size (the
+   * canvas): a presenter whose layer fits its contents itself (iOS) sizes the
+   * drawable from it; a window the view lays out (Android) ignores it.
+   * `VIDEO_TRY_AGAIN`: no frame can be shown now (the frame is dropped).
+   */
+  virtual Result<compose::TargetTexture> BeginFrame(int contentWidth, int contentHeight) = 0;
+  /**
+   * Submits what was recorded and presents it at `presentAtNs` (the host
+   * monotonic clock, ns; <= 0 = as soon as possible). The submission's fence
+   * goes to `*fence`.
+   */
+  virtual Status SubmitAndPresent(int64_t presentAtNs, compose::FenceValue* fence) = 0;
+  /** Gives the window / layer back (a GL producer disconnects). Idempotent. */
+  virtual void Close() = 0;
+};
+
+/** What the compositor preview reports (snapshot `stats.renderer`). */
+struct CompositorReadouts {
+  /** Frames presented since the renderer started. */
+  int64_t presented = 0;
+  /** Decoded frames dropped because they were late (never shown). */
+  int64_t dropped = 0;
+  /** Decoded frames before an exact seek's target (never meant to be shown). */
+  int64_t prerollSkipped = 0;
+  /** Frames presented per second over the last second of playback. */
+  double fps = 0;
+  /** GPU time per frame: submission to fence, mean of the last frames. */
+  double gpuMsPerFrame = 0;
+  /** Render-thread time per frame (bind, record, present), mean of the last frames. */
+  double renderMsPerFrame = 0;
+  /** Of that, binding the decoded frame (SurfaceTexture latch or plane upload). */
+  double bindMsPerFrame = 0;
+  /** "gles3 Mali-G57", "metal Apple M4". */
+  std::string gpu;
+  /** Decoder provider and how its frames reach the GPU ("surface-texture", "yuv-target", "pixel-buffer", "upload"). */
+  std::string decoder;
+  std::string decodePath;
+  int decodersInUse = 0;
+  bool fellBack = false;
+  int canvasWidth = 0;
+  int canvasHeight = 0;
+  int viewWidth = 0;
+  int viewHeight = 0;
+  /** Not empty: the renderer failed to start (the error that went to `onFailed`). */
+  std::string openError;
+};
+
+struct CompositorOptions {
+  /** Owner of the codec arbiter lease (the preview's id). */
+  std::string ownerKey = "preview";
+  codec::Policy policy = codec::Policy::PreferHardware;
+  /**
+   * The `Auto` renderer: fail to open (`VIDEO_GPU_UNAVAILABLE`, so the player
+   * hands the view to the legacy renderer) when the decoder's frames would
+   * reach the GPU through the plane upload instead of a zero-copy path
+   * (SurfaceTexture, YUV target, pixel buffer).
+   */
+  bool zeroCopyOnly = false;
+  /** After a decoder failure: software decoders only (one switch per preview). */
+  bool softwareOnly = false;
+  /** The clip's samples (frame indices for the scene); owned by the player's entry. */
+  const Timeline* timeline = nullptr;
+  /** Device and decoders; default `compose::CreateGpuExportPlatform`. */
+  std::function<Result<std::unique_ptr<compose::GpuExportPlatform>>()> makePlatform;
+  /** The view's output on that device (required). */
+  std::function<Result<std::unique_ptr<PreviewPresenter>>(compose::GpuDevice*)> makePresenter;
+  /** The display's vsync grid (Choreographer / CADisplayLink); null = present at the due time. */
+  std::shared_ptr<VsyncGrid> vsync;
+  int64_t silenceTimeoutNs = SilenceWatchdog::kDefaultTimeoutNs;
+  /** Monotonic clock in ns (tests replace it). */
+  std::function<int64_t()> now;
+};
+
+/**
+ * The preview on the GPU compositor (G6): one compositor per preview, driven
+ * by the player's clock (the audio clock, or the standalone clock of a clip
+ * without sound).
+ *
+ * Three threads, each with one job:
+ *  - The player's pump thread (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds
+ *    the decoder, collects its frames (unbound: a MediaCodec output buffer, a
+ *    `CVPixelBuffer`, CPU planes) and decides per frame, with the same rules as
+ *    the legacy renderers (`FrameScheduler`: drop late frames, wait for early
+ *    ones; the first frame after a flush is shown at once, since a seek
+ *    freezes the clock). A frame that is due goes to the render thread with
+ *    the time it is presented at (snapped to the display's vsync grid).
+ *  - The render thread owns the GPU: it opens the device, the decoder (the
+ *    codec selector with a GPU-input display request; the probed
+ *    SurfaceTexture, the VideoToolbox pixel buffer or the plane upload) and
+ *    the presenter, then per frame binds it, builds its scene through the
+ *    export's `SceneBuilder` (the clip as one piece: rotation, mirror, the
+ *    export's output size), renders the canvas, scales it into the view
+ *    (`to_output` RGBA) and presents it with its timestamp.
+ *  - The platform's vsync source (Choreographer, CADisplayLink) only updates
+ *    the `VsyncGrid`.
+ *
+ * The render thread never calls back into the player: what it did (frames
+ * presented, a failure) is queued and the callbacks run from `Drain` on the
+ * pump thread, so a player holding its lock while closing this renderer cannot
+ * deadlock against a callback.
+ *
+ * Kept from the legacy renderers: the silence watchdog (a decoder that takes
+ * packets and never emits fails with `VIDEO_CODEC_UNSUPPORTED`, so the player
+ * switches once to software), the exact-seek preroll, EOS only after the last
+ * frame was shown, and the hand-over: `Close` destroys the window target on
+ * the render thread before it returns, so the next producer can connect.
+ */
+class CompositorRenderer : public IVideoRenderer {
+ public:
+  explicit CompositorRenderer(CompositorOptions options);
+  ~CompositorRenderer() override;
+  CompositorRenderer(const CompositorRenderer&) = delete;
+  CompositorRenderer& operator=(const CompositorRenderer&) = delete;
+
+  /**
+   * Starts the render thread, which opens the GPU, the decoder and the
+   * presenter. Does not wait for it (a first decoder probe can take a moment);
+   * a failure to open arrives through `onFailed` from `Drain`.
+   */
+  Status Configure(const VideoTrackInfo& track) override;
+  Status Submit(const EncodedPacket& pkt, bool displayFlag, uint64_t gen) override;
+  bool ReadyForMore() const override;
+  void Flush(uint64_t gen) override;
+  void SetPrerollUntil(int64_t tUs) override;
+  void SignalEos(uint64_t gen) override;
+  void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) override;
+  VideoRenderStats stats() const override;
+  void Close() override;
+
+  CompositorReadouts readouts() const;
+  /** Waits until the render thread opened (or failed to); true when open. */
+  bool WaitOpen(int64_t timeoutUs);
+
+  /** The canvas of the frame presented last (the export's picture of that frame), read back. */
+  struct Capture {
+    std::vector<uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    int64_t ptsUs = 0;
+    int64_t frameIndex = -1;
+  };
+  /** `VIDEO_INVALID_STATE` before the first frame; waits up to `timeoutUs` for the GPU. */
+  Status CaptureLast(Capture* out, int64_t timeoutUs);
+
+ private:
+  struct Ready {
+    DecodedRawFrame frame;
+    bool display = true;
+    /** Presentation index on the clip's timeline (-1 unknown). */
+    int64_t pres = -1;
+  };
+  enum class JobKind { Frame, Capture, Reopen };
+  struct Job {
+    JobKind kind = JobKind::Frame;
+    uint64_t gen = 0;
+    DecodedRawFrame frame;
+    int64_t presentAtNs = 0;
+    bool first = false;
+    Capture* capture = nullptr;
+    Status* captureStatus = nullptr;
+    bool* captureDone = nullptr;
+  };
+  struct Event {
+    uint64_t gen = 0;
+    int64_t ptsUs = 0;
+    bool first = false;
+  };
+
+  int64_t Now() const;
+  void RenderThread();
+  Status OpenOnRenderThread();
+  void CloseOnRenderThread();
+  Status PresentOnRenderThread(Job& job);
+  void CaptureOnRenderThread(Job& job);
+  Status ReopenDecoderOnRenderThread();
+  Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
+  Status BuildComposition();
+  void FailLocked(Status st);
+  void EnqueueJob(Job job);
+  /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
+  bool TrySignalEndLocked();
+  /** Moves decoded frames into `ready_` (at most `limit` there); true when any came. */
+  bool PullLocked(size_t limit);
+
+  CompositorOptions opts_;
+  VideoTrackInfo track_;
+
+  // Pump-thread state (mu_).
+  mutable std::mutex mu_;
+  std::shared_ptr<DecoderBackend> decoder_;
+  uint64_t gen_ = 0;
+  /**
+   * The decoder's frames come in presentation order (MediaCodec, FFmpeg).
+   * Otherwise (VideoToolbox: decode order) the ready queue is sorted and a
+   * frame waits while one before it may still come out (`expectedNext_`),
+   * within a deeper queue.
+   */
+  bool inOrder_ = true;
+  size_t readyDepth_ = 3;
+  int64_t expectedNext_ = -1;
+  bool firstQueued_ = false;
+  /** The first frame after the last flush was presented and its event delivered. */
+  bool firstSeen_ = false;
+  bool eosWanted_ = false;
+  bool eosSignaled_ = false;
+  bool eosFired_ = false;
+  bool flushAfterEos_ = false;
+  int64_t lastOutputNs_ = 0;
+  int64_t prerollUntilUs_ = 0;
+  std::unordered_map<int64_t, bool> displayByPts_;
+  std::deque<Ready> ready_;
+  SilenceWatchdog watchdog_;
+  VideoRenderStats stats_{};
+  int64_t dropped_ = 0;
+  int64_t prerollSkipped_ = 0;
+  bool failReported_ = false;
+  Status failure_ = Status::Ok();
+  bool failed_ = false;
+
+  // Shared with the render thread (jobsMu_).
+  mutable std::mutex jobsMu_;
+  std::condition_variable jobsCv_;
+  std::deque<Job> jobs_;
+  bool busy_ = false;
+  bool stop_ = false;
+  bool opened_ = false;
+  bool openDone_ = false;
+  bool reopening_ = false;
+  Status openStatus_ = Status::Ok();
+  /** A frame or reopen the render thread failed (picked up by `Drain`). */
+  Status renderFailure_ = Status::Ok();
+  /** The decoder the render thread opened, for the pump thread to take. */
+  std::shared_ptr<DecoderBackend> published_;
+  bool publishedInOrder_ = true;
+  std::vector<Event> events_;
+  std::atomic<uint64_t> renderGen_{0};
+  CompositorReadouts readouts_;
+  std::deque<double> gpuMs_;
+  std::deque<double> renderMs_;
+  std::deque<double> bindMs_;
+  std::deque<int64_t> presentTimes_;
+  /** Frames the presenter could not take (iOS in the background). */
+  int64_t droppedRender_ = 0;
+  int64_t lastPtsUs_ = 0;
+  int64_t lastIndex_ = -1;
+  bool havePresented_ = false;
+
+  // Render-thread state (no lock: only that thread touches it).
+  std::thread thread_;
+  std::unique_ptr<compose::GpuExportPlatform> platform_;
+  std::unique_ptr<compose::Renderer> renderer_;
+  std::unique_ptr<PreviewPresenter> presenter_;
+  compose::GpuSourceDecoder source_;
+  codec::Lease lease_;
+  codec::Decision decision_;
+  compose::TargetTexture canvas_;
+  std::unique_ptr<compose::InFlightFrames> inflight_;
+  struct CompositionHolder;
+  std::unique_ptr<CompositionHolder> comp_;
+};
+
+}  // namespace preview
+}  // namespace video
+}  // namespace sherpa_onnx

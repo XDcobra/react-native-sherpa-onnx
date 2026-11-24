@@ -470,6 +470,15 @@ class MetalGpuDevice final : public GpuDevice {
       done->cv.notify_all();
       for (auto& fn : ready) fn();
     }];
+    if (present_ != nil) {
+      // G6 preview: the drawable goes to the display when this buffer ran.
+      if (presentAt_ > 0) {
+        [cb presentDrawable:present_ atTime:presentAt_];
+      } else {
+        [cb presentDrawable:present_];
+      }
+      present_ = nil;
+    }
     [cb commit];
     inFlight_.push_back(cb);
     cb_ = nil;
@@ -497,6 +506,40 @@ class MetalGpuDevice final : public GpuDevice {
   bool SubmissionFailed(FenceValue fence) override {
     std::lock_guard<std::mutex> lock(done_->mu);
     return done_->failed.count(fence) != 0;
+  }
+
+  /** G6: a drawable's texture as a render target (see `MetalImportDrawable`). */
+  Result<MetalDrawableTarget> ImportDrawable(id<MTLTexture> tex, TextureFormat format) {
+    Result<MetalDrawableTarget> r;
+    if (tex == nil || tex.pixelFormat != PixelFormat(format)) {
+      r.status = Fail("drawable texture missing or not in the target format");
+      return r;
+    }
+    const uint32_t id = ++next_;
+    Tex& t = textures_[id];
+    t.tex = tex;
+    t.desc.type = TextureType::Tex2D;
+    t.desc.format = format;
+    t.desc.width = static_cast<int>(tex.width);
+    t.desc.height = static_cast<int>(tex.height);
+    t.desc.renderable = true;
+    auto target = CreateRenderTarget(id);
+    if (!target.ok()) {
+      textures_.erase(id);
+      r.status = target.status;
+      return r;
+    }
+    r.value.texture = id;
+    r.value.target = target.value;
+    r.value.width = t.desc.width;
+    r.value.height = t.desc.height;
+    return r;
+  }
+
+  /** G6: present `drawable` from the next submission's command buffer. */
+  void PresentWithNextSubmit(id<MTLDrawable> drawable, double atTime) {
+    present_ = drawable;
+    presentAt_ = atTime;
   }
 
   bool IsComplete(FenceValue fence) override {
@@ -658,6 +701,8 @@ class MetalGpuDevice final : public GpuDevice {
 
   id<MTLCommandBuffer> cb_ = nil;
   id<MTLRenderCommandEncoder> encoder_ = nil;
+  id<MTLDrawable> present_ = nil;
+  double presentAt_ = 0;
   std::vector<id<MTLCommandBuffer>> inFlight_;
   std::vector<CVMetalTextureRef> keep_;
   std::set<CVMetalTextureRef> keptIds_;
@@ -691,6 +736,26 @@ Result<std::unique_ptr<GpuDevice>> CreateMetalGpuDevice() {
     }
   }
   return r;
+}
+
+Result<MetalDrawableTarget> MetalImportDrawable(GpuDevice* device, void* mtlTexture,
+                                                TextureFormat format) {
+  auto* metal = dynamic_cast<MetalGpuDevice*>(device);
+  if (metal == nullptr) {
+    Result<MetalDrawableTarget> r;
+    r.status = Fail("not a Metal device");
+    return r;
+  }
+  return metal->ImportDrawable((__bridge id<MTLTexture>)mtlTexture, format);
+}
+
+Status MetalPresentWithNextSubmit(GpuDevice* device, void* drawable, double hostTimeSeconds) {
+  auto* metal = dynamic_cast<MetalGpuDevice*>(device);
+  if (metal == nullptr || drawable == nullptr) {
+    return Fail("present needs a Metal device and a drawable");
+  }
+  metal->PresentWithNextSubmit((__bridge id<MTLDrawable>)drawable, hostTimeSeconds);
+  return Status::Ok();
 }
 
 }  // namespace compose

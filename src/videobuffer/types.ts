@@ -173,6 +173,44 @@ export interface ExportVideoFrameOptions {
   overlays?: ExportVideoOverlay[];
 }
 
+export interface RenderVideoThumbnailsOptions {
+  /** Longest side of each thumbnail (default 160); the frames are rendered at that size. */
+  maxSide?: number;
+  decodePolicy?: import('../codec/types').CodecPolicy;
+  /**
+   * The composition the thumbnails come from, as for `exportVideoFrame`: the
+   * times are then times on its output timeline. Without these they are times
+   * of the clip. Overlays are not drawn on thumbnails.
+   */
+  segments?: ExportVideoSegment[];
+  fromUs?: number;
+  toUs?: number;
+}
+
+/** One thumbnail of `renderVideoThumbnails`. */
+export interface VideoThumbnailFrame {
+  /** The time asked for. */
+  timeUs: number;
+  /** The output frame shown at that time (its start on the output timeline). */
+  outPtsUs: number;
+  /** The source frame it shows; -1 for a blank. */
+  sourceFrameIndex: number;
+  sourcePtsUs: number;
+}
+
+export interface RenderVideoThumbnailsResult {
+  /** One offline image buffer: frame i is the thumbnail of `timesUs[i]` (RGB). Release it when done. */
+  image: import('../imagebuffer/types').OfflineImageBufferRef;
+  width: number;
+  height: number;
+  frames: VideoThumbnailFrame[];
+  /** The GPU, and how the decoded frames reached it. */
+  renderer: string;
+  decodePath: string;
+  /** Wall time of the batch, ms. */
+  ms: number;
+}
+
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 

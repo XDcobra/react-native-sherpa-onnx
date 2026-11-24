@@ -82,6 +82,13 @@ class Renderer {
                       const TargetTexture& rgba);
 
   /**
+   * G6 preview: the canvas as RGBA scaled onto `view` (a window or drawable
+   * of any size; the whole canvas fills the whole view, filtered bilinearly).
+   * The encoder outputs keep the exact-size `ToOutputRgba`.
+   */
+  Status ToViewRgba(const TargetTexture& canvas, const TargetTexture& view);
+
+  /**
    * Format of a video source's RGB intermediate: the canvas format, except
    * that a 10-bit source on an 8-bit canvas keeps RGBA16F where it is
    * renderable (no rounding to 8 bits before the draw's filtering).

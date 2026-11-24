@@ -185,6 +185,11 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
       opt.find("\"pauseOnBackground\":false") == std::string::npos;
   popts.muted = opt.find("\"muted\":true") != std::string::npos;
   popts.progressIntervalMs = ParseProgressIntervalMs(opt);
+  if (opt.find("\"renderer\":\"compositor\"") != std::string::npos) {
+    popts.renderer = sherpa_onnx::video::preview::RendererMode::Compositor;
+  } else if (opt.find("\"renderer\":\"legacy\"") != std::string::npos) {
+    popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
+  }
   {
     const auto pos = opt.find("\"decodePolicy\"");
     if (pos != std::string::npos) {
@@ -329,6 +334,17 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSnapshot(
   auto p = Player(env, jId);
   if (!p) return env->NewStringUTF("{\"errorCode\":\"VIDEO_PREVIEW_NOT_FOUND\"}");
   return sherpaonnx::NewJStringUtf8(env, p->SnapshotJson());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCaptureFrame(
+    JNIEnv* env, jclass, jstring jId, jstring jCompareTo) {
+  auto p = Player(env, jId);
+  if (!p) {
+    return env->NewStringUTF(
+        "{\"errorCode\":\"VIDEO_PREVIEW_NOT_FOUND\",\"message\":\"player not found\"}");
+  }
+  return sherpaonnx::NewJStringUtf8(env, p->CaptureFrameJson(JstringToStd(env, jCompareTo)));
 }
 
 JNIEXPORT jboolean JNICALL

@@ -8,8 +8,10 @@ import {
   TurboModuleRegistry,
 } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
+import type { OfflineImageBufferRef } from '../imagebuffer/types';
 import {
   exportOfflineImageBufferFrame,
+  getOfflineImageBufferInfo,
   releaseOfflineImageBuffer,
 } from '../imagebuffer';
 import { configureCodecs } from '../codec';
@@ -64,6 +66,8 @@ import type {
   OfflineVideoBufferRef,
   PipelineVideoBufferIdSource,
   PipelineVideoBufferInfo,
+  RenderVideoThumbnailsOptions,
+  RenderVideoThumbnailsResult,
   VideoAudioExtractResult,
   VideoExportCodec,
   VideoExportContainer,
@@ -1303,7 +1307,87 @@ export async function exportVideoFrame(
   }
 }
 
+/**
+ * Timeline thumbnails: the frames at `timesUs`, rendered small by the GPU
+ * compositor (the frames an export of the same composition shows at those
+ * times, the rule of `exportVideoFrame`) into one offline image buffer. One
+ * decode session for the batch; ask for the times in playback order.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed video id, no times, or a non-finite time.
+ * @throws {Error} `VIDEO_FRAME_OUT_OF_RANGE` — a time outside the clip / composition.
+ * @throws {Error} `VIDEO_GPU_UNAVAILABLE` — no GPU compositor on this device.
+ * @throws {Error} `VIDEO_DECODER_UNAVAILABLE` — no usable decoder for the policy.
+ */
+export async function renderVideoThumbnails(
+  video: OfflineVideoBufferIdSource,
+  timesUs: number[],
+  options?: RenderVideoThumbnailsOptions
+): Promise<RenderVideoThumbnailsResult> {
+  if (
+    !Array.isArray(timesUs) ||
+    timesUs.length === 0 ||
+    timesUs.some((t) => !Number.isFinite(t) || t < 0)
+  ) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: timesUs must be a non-empty array of finite times >= 0'
+    );
+  }
+  const segments = normalizeExportSegments(options?.segments);
+  if (
+    segments &&
+    (options?.fromUs !== undefined || options?.toUs !== undefined)
+  ) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    );
+  }
+  const raw = (await getNative().renderVideoThumbnails(
+    resolveOfflineVideoBufferId(video),
+    timesUs.map((t) => Math.trunc(t)),
+    {
+      maxSide: Math.trunc(options?.maxSide ?? 160),
+      decodePolicy: options?.decodePolicy,
+      fromUs:
+        options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
+      toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
+      segments: segments ? flattenExportSegments(segments) : undefined,
+    }
+  )) as {
+    imageBufferId: string;
+    width: number;
+    height: number;
+    renderer?: string;
+    decodePath?: string;
+    ms?: number;
+    frames?: Array<{
+      outPtsUs: number;
+      sourceFrameIndex: number;
+      sourcePtsUs: number;
+    }>;
+  };
+  const info = await getOfflineImageBufferInfo(raw.imageBufferId as never);
+  return {
+    image: {
+      info,
+      bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
+    },
+    width: Number(raw.width),
+    height: Number(raw.height),
+    frames: (raw.frames ?? []).map((f, i) => ({
+      timeUs: timesUs[i] ?? 0,
+      outPtsUs: Number(f.outPtsUs),
+      sourceFrameIndex: Number(f.sourceFrameIndex),
+      sourcePtsUs: Number(f.sourcePtsUs),
+    })),
+    renderer: String(raw.renderer ?? ''),
+    decodePath: String(raw.decodePath ?? ''),
+    ms: Number(raw.ms ?? 0),
+  };
+}
+
 export type {
+  RenderVideoThumbnailsOptions,
+  RenderVideoThumbnailsResult,
+  VideoThumbnailFrame,
   ConfigureVideoBufferOptions,
   CreateEmptyLiveVideoBufferOptions,
   CreateOfflineAudioFromVideoOptions,

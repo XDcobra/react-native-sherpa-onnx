@@ -1,0 +1,276 @@
+import { Platform } from 'react-native';
+import {
+  DocumentDirectoryPath,
+  ExternalDirectoryPath,
+  exists,
+  mkdir,
+  moveFile,
+  readFile,
+  unlink,
+  writeFile,
+} from '@dr.pogodin/react-native-fs';
+import {
+  createOfflineVideoBufferFromFile,
+  releaseVideoBuffer,
+  renderVideoThumbnails,
+  type OfflineVideoBufferRef,
+} from 'react-native-sherpa-onnx/videobuffer';
+import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { getCodecInfo } from 'react-native-sherpa-onnx/codec';
+import {
+  createVideoPreviewPlayer,
+  type VideoPreviewPlayer,
+  type VideoPreviewRendererMode,
+  type VideoPreviewSnapshot,
+} from 'react-native-sherpa-onnx/videopreview';
+
+/**
+ * Automated preview runs for the renderer comparison (G6). A request file
+ * `g6-preview/request.json` in the app's documents directory lists cases; the
+ * Video preview screen plays each one in its view and writes
+ * `g6-preview/result.json` after every case, then renames the request to
+ * `request.done.json`.
+ *
+ * Each case logs `[G6-PREVIEW] measure <name>` when steady playback starts
+ * and `[G6-PREVIEW] measured <name>` after `playMs`, so a host script can
+ * read the display's own frame timing (SurfaceFlinger) for exactly that span.
+ *
+ * iOS: `<app container>/Documents/g6-preview/`. Android:
+ * `/sdcard/Android/data/<package>/files/g6-preview/`.
+ */
+
+export const BENCH_DIR_NAME = 'g6-preview';
+
+export function benchBaseDir(): string {
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  return `${base}/${BENCH_DIR_NAME}`;
+}
+
+export type BenchCase = {
+  name: string;
+  /** File name inside `g6-preview/in/`. */
+  clip: string;
+  renderer: VideoPreviewRendererMode;
+  /** Played (and measured) for this long, from `startMs`. */
+  playMs: number;
+  startMs?: number;
+  /** After playback: an exact seek here, then the preview's frame against the export's. */
+  parityAtMs?: number;
+  /** Timeline thumbnails of the clip (count, longest side). */
+  thumbnails?: { count: number; maxSide: number };
+};
+
+export type BenchCaseResult = {
+  name: string;
+  ok: boolean;
+  error?: string;
+  /** Snapshot when the measurement ended. */
+  snapshot?: VideoPreviewSnapshot;
+  /** Frames presented / dropped during the measured span. */
+  presented?: number;
+  dropped?: number;
+  measuredMs?: number;
+  fps?: number;
+  parity?: {
+    previewFrame: number;
+    exportFrame: number;
+    psnrDb: number;
+    maxError: number;
+    meanError: number;
+  };
+  thumbnails?: { count: number; width: number; height: number; ms: number };
+  /** Codec slots still in use once the case released everything ("resource:inUse/max"). */
+  slotsAfter?: string[];
+};
+
+export async function benchRequestExists(): Promise<boolean> {
+  try {
+    return await exists(`${benchBaseDir()}/request.json`);
+  } catch {
+    return false;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(
+  player: VideoPreviewPlayer,
+  pred: (s: VideoPreviewSnapshot) => boolean,
+  timeoutMs: number
+): Promise<VideoPreviewSnapshot> {
+  const t0 = Date.now();
+  for (;;) {
+    const s = await player.getSnapshot();
+    if (pred(s) || Date.now() - t0 > timeoutMs) return s;
+    await sleep(100);
+  }
+}
+
+/**
+ * Runs one case. `show` puts the player into the screen's view (or null),
+ * so the preview has a surface while it plays.
+ */
+async function runCase(
+  c: BenchCase,
+  dir: string,
+  show: (p: VideoPreviewPlayer | null) => void
+): Promise<BenchCaseResult> {
+  const result: BenchCaseResult = { name: c.name, ok: false };
+  let video: OfflineVideoBufferRef | null = null;
+  let player: VideoPreviewPlayer | null = null;
+  try {
+    video = await createOfflineVideoBufferFromFile({
+      kind: 'fs',
+      path: `${dir}/in/${c.clip}`,
+    });
+    player = await createVideoPreviewPlayer(video, {
+      renderer: c.renderer,
+      audio: { source: 'track', required: false },
+      progressIntervalMs: 250,
+    });
+    show(player);
+    // The view attaches and the first frame shows.
+    await waitFor(
+      player,
+      (s) => s.videoAttached && s.stats.renderer != null,
+      5000
+    );
+    if (c.startMs) {
+      await player.seekTo(c.startMs, { mode: 'exact' });
+    }
+    await player.play();
+    await sleep(800);
+    const before = await player.getSnapshot();
+    console.log(`[G6-PREVIEW] measure ${c.name}`);
+    const t0 = Date.now();
+    await sleep(c.playMs);
+    const after = await player.getSnapshot();
+    const measuredMs = Date.now() - t0;
+    console.log(`[G6-PREVIEW] measured ${c.name}`);
+    // A clip shorter than the measurement has ended by now.
+    try {
+      await player.pause();
+    } catch (e) {
+      if ((await player.getSnapshot()).state !== 'ended') throw e;
+    }
+    const rb = before.stats.renderer;
+    const ra = after.stats.renderer;
+    result.snapshot = after;
+    result.measuredMs = measuredMs;
+    if (rb && ra) {
+      result.presented = ra.framesPresented - rb.framesPresented;
+      result.dropped = ra.framesDropped - rb.framesDropped;
+      result.fps = (result.presented * 1000) / measuredMs;
+    }
+    if (c.parityAtMs !== undefined && ra?.kind === 'compositor') {
+      // Clip times on both sides: the preview's position and the still's.
+      const atUs = (video.info.seekableStartUs ?? 0) + c.parityAtMs * 1000;
+      await player.seekTo(atUs / 1000, { mode: 'exact' });
+      await waitFor(player, (s) => s.state === 'paused', 3000);
+      await sleep(300);
+      // The export's frame at that time, full size (the still's rule).
+      const still = await renderVideoThumbnails(video, [atUs], { maxSide: 0 });
+      try {
+        const cap = await player.captureFrame({ compareTo: still.image });
+        result.parity = {
+          previewFrame: cap.sourceFrameIndex,
+          exportFrame: still.frames[0]?.sourceFrameIndex ?? -1,
+          psnrDb: cap.difference?.psnrDb ?? 0,
+          maxError: cap.difference?.maxError ?? 0,
+          meanError: cap.difference?.meanError ?? 0,
+        };
+        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+      } finally {
+        await releaseOfflineImageBuffer(still.image).catch(() => {});
+      }
+    }
+    if (c.thumbnails) {
+      const start = video.info.seekableStartUs ?? 0;
+      const end = video.info.seekableEndUs ?? start;
+      const n = Math.max(1, c.thumbnails.count);
+      const times = Array.from({ length: n }, (_, i) =>
+        Math.floor(start + ((end - start) * (i + 0.5)) / n)
+      );
+      const th = await renderVideoThumbnails(video, times, {
+        maxSide: c.thumbnails.maxSide,
+      });
+      result.thumbnails = {
+        count: th.frames.length,
+        width: th.width,
+        height: th.height,
+        ms: th.ms,
+      };
+      await releaseOfflineImageBuffer(th.image).catch(() => {});
+    }
+    result.ok = true;
+  } catch (e) {
+    result.error = e instanceof Error ? e.message : String(e);
+  } finally {
+    show(null);
+    await sleep(300);
+    if (player) await player.release().catch(() => {});
+    if (video) await releaseVideoBuffer(video).catch(() => {});
+    // A slot still taken here is held by something that outlived the case.
+    const info = await getCodecInfo().catch(() => null);
+    result.slotsAfter = (info?.slots ?? [])
+      .filter((sl) => sl.inUse > 0)
+      .map((sl) => `${sl.resource}:${sl.inUse}/${sl.max}`);
+  }
+  return result;
+}
+
+export async function runPreviewBench(
+  show: (p: VideoPreviewPlayer | null) => void,
+  onProgress: (line: string) => void
+): Promise<BenchCaseResult[]> {
+  const dir = benchBaseDir();
+  const request = JSON.parse(await readFile(`${dir}/request.json`, 'utf8')) as {
+    cases: BenchCase[];
+  };
+  const cases = request.cases ?? [];
+  await mkdir(dir);
+  const results: BenchCaseResult[] = [];
+  const write = (finished: boolean) =>
+    writeFile(
+      `${dir}/result.json`,
+      JSON.stringify(
+        { platform: Platform.OS, finished, total: cases.length, results },
+        null,
+        2
+      ),
+      'utf8'
+    );
+  await write(false);
+  for (let i = 0; i < cases.length; i += 1) {
+    const c = cases[i]!;
+    onProgress(`case ${i + 1}/${cases.length} ${c.name}`);
+    const r = await runCase(c, dir, show);
+    results.push(r);
+    await write(i === cases.length - 1);
+    const rs = r.snapshot?.stats.renderer;
+    console.log(
+      `[G6-PREVIEW] ${i + 1}/${cases.length} ${c.name} ${
+        r.ok ? 'ok' : 'FAIL'
+      } ${
+        r.ok
+          ? `${rs?.kind} fps=${r.fps?.toFixed(1)} presented=${
+              r.presented
+            } dropped=${r.dropped} gpu=${rs?.gpuMsPerFrame} render=${
+              rs?.renderMsPerFrame
+            } ${rs?.decoders.map((d) => `${d.provider}/${d.path}`).join(',')}`
+          : r.error
+      }`
+    );
+  }
+  await write(true);
+  await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+    async () => {
+      await unlink(`${dir}/request.done.json`).catch(() => {});
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`);
+    }
+  );
+  console.log(`[G6-PREVIEW] finished ${cases.length} cases`);
+  onProgress('finished');
+  return results;
+}

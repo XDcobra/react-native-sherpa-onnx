@@ -48,6 +48,14 @@ struct EncoderInputQuery {
    * NV12 buffers by readback, converted by our own matrix.
    */
   bool surfaceUntrusted = false;
+  /**
+   * A platform software encoder (Codec2 `c2.android.*`, `OMX.google.*`): its
+   * input Surface hands RGBA to the codec, which converts it to Y'CbCr on the
+   * CPU, frame by frame. 8-bit output takes NV12 buffers by readback instead
+   * (our matrix on the GPU). On the A03 at 1080p H.264: 17.9 fps through the
+   * Surface, 30.8 fps by readback (G6).
+   */
+  bool softwareEncoder = false;
 };
 
 struct EncoderInputChoice {

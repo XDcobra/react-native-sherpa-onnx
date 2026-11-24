@@ -218,7 +218,8 @@ Scene FillScene(const VideoTrackInfo& t, int64_t frame) {
 
 /** One case: `name|fixture|start|count|codec|mode|serial|bits`. */
 struct Case {
-  std::string name, fixture, codec, mode = "auto";
+  /** `encoder`: an encoder name to use instead of the first hardware one (optional 9th field). */
+  std::string name, fixture, codec, mode = "auto", encoder;
   int start = 0, count = 1, bits = 8;
   bool serial = false;
 };
@@ -239,6 +240,7 @@ std::vector<Case> LoadCases() {
     c.mode = v[5];
     c.serial = v[6] == "1";
     c.bits = std::stoi(v[7]);
+    if (v.size() > 8) c.encoder = v[8];
     out.push_back(c);
   }
   return out;
@@ -373,6 +375,12 @@ TEST(EncGolden, Cases) {
     const CodecInfo* dec = PickCodec(false, MimeOf(t.codec), t.codedWidth, t.codedHeight, t.bitDepth);
     const CodecInfo* enc =
         PickCodec(true, MimeOf(outCodec), t.codedWidth, t.codedHeight, 8);
+    if (!c.encoder.empty()) {
+      enc = nullptr;
+      for (const auto& ci : gCodecs) {
+        if (ci.encoder && ci.name == c.encoder && ci.mime == MimeOf(outCodec)) enc = &ci;
+      }
+    }
     std::ostringstream js;
     js << "{\"name\":" << Json(c.name) << ",\"fixture\":" << Json(c.fixture) << ",\"start\":"
        << c.start << ",\"count\":" << count << ",\"codec\":" << Json(c.codec)

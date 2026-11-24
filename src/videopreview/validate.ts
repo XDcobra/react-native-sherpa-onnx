@@ -19,6 +19,17 @@ export function validateCreateOptions(
       'startAtMs must be finite'
     );
   }
+  if (
+    options.renderer != null &&
+    options.renderer !== 'auto' &&
+    options.renderer !== 'compositor' &&
+    options.renderer !== 'legacy'
+  ) {
+    throw new VideoPreviewError(
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      "renderer must be 'auto', 'compositor' or 'legacy'"
+    );
+  }
   if (options.volume != null && (options.volume < 0 || options.volume > 1)) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,

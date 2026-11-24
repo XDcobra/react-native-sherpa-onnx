@@ -38,6 +38,7 @@ import {
   runExportMatrix,
   type MatrixProgress,
 } from './compositionMatrix';
+import { PreviewParity } from './PreviewParity';
 
 const BACKGROUND_ID = 'com.xdcobra.sherpaonnxexample.export.g5';
 const CODECS: VideoExportCodec[] = ['h264', 'hevc', 'vp9'];
@@ -405,6 +406,7 @@ export default function CompositionScreen({ route }: Props) {
             resizeMode="contain"
           />
         )}
+        <PreviewParity clip={preset.clip} timeUs={sliderUs} />
       </ScrollView>
     </SafeAreaView>
   );

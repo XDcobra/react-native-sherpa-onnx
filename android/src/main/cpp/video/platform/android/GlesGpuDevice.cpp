@@ -512,6 +512,23 @@ Status GlesGpuDevice::PresentWindow(uint32_t target, int64_t ptsNs) {
   return Status::Ok();
 }
 
+Status GlesGpuDevice::RefreshWindowSize(uint32_t target, int* width, int* height) {
+  auto it = targets_.find(target);
+  if (it == targets_.end() || it->second.window == EGL_NO_SURFACE) {
+    return Fail("size of a target that is no window");
+  }
+  EGLint w = 0, h = 0;
+  if (eglQuerySurface(display_, it->second.window, EGL_WIDTH, &w) == EGL_TRUE &&
+      eglQuerySurface(display_, it->second.window, EGL_HEIGHT, &h) == EGL_TRUE && w > 0 &&
+      h > 0) {
+    it->second.width = w;
+    it->second.height = h;
+  }
+  if (width) *width = it->second.width;
+  if (height) *height = it->second.height;
+  return Status::Ok();
+}
+
 bool GlesGpuDevice::HasGlExtension(const char* name) const {
   return glExtensions_.find(std::string(" ") + name + " ") != std::string::npos;
 }

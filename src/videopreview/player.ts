@@ -1,16 +1,20 @@
 import { TurboModuleRegistry } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
+import type { OfflineImageBufferRef } from '../imagebuffer/types';
 import type {
   PipelineVideoBufferIdSource,
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
+import { getOfflineImageBufferInfo } from '../imagebuffer';
 import type {
   VideoPreviewEventOf,
   VideoPreviewEventType,
+  VideoPreviewFrameCapture,
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
+  VideoPreviewRendererStats,
   VideoPreviewSeekResult,
   VideoPreviewSnapshot,
 } from './types';
@@ -68,7 +72,55 @@ function parseSnapshot(raw: Record<string, unknown>): VideoPreviewSnapshot {
       avOffsetMs: Number(
         (raw.stats as { avOffsetMs?: number } | undefined)?.avOffsetMs ?? 0
       ),
+      renderer: parseRendererStats(
+        (raw.stats as { renderer?: unknown } | undefined)?.renderer
+      ),
     },
+  };
+}
+
+function numOrNull(v: unknown): number | null {
+  return v == null || !Number.isFinite(Number(v)) ? null : Number(v);
+}
+
+function sizeOrNull(v: unknown): { width: number; height: number } | null {
+  if (v == null || typeof v !== 'object') {
+    return null;
+  }
+  const s = v as { width?: unknown; height?: unknown };
+  const width = Number(s.width ?? 0);
+  const height = Number(s.height ?? 0);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
+  if (raw == null || typeof raw !== 'object') {
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+  const decoders = Array.isArray(r.decoders)
+    ? (r.decoders as Array<Record<string, unknown>>).map((d) => ({
+        provider: String(d.provider ?? ''),
+        path: String(d.path ?? ''),
+      }))
+    : [];
+  const requested = String(r.requested ?? 'auto');
+  return {
+    kind: r.kind === 'compositor' ? 'compositor' : 'legacy',
+    requested:
+      requested === 'compositor' || requested === 'legacy' ? requested : 'auto',
+    fps: Number(r.fps ?? 0),
+    framesPresented: Number(r.framesPresented ?? 0),
+    framesDropped: Number(r.framesDropped ?? 0),
+    prerollSkipped: Number(r.prerollSkipped ?? 0),
+    gpuMsPerFrame: numOrNull(r.gpuMsPerFrame),
+    renderMsPerFrame: numOrNull(r.renderMsPerFrame),
+    bindMsPerFrame: numOrNull(r.bindMsPerFrame),
+    gpu: r.gpu == null || r.gpu === '' ? null : String(r.gpu),
+    decoders,
+    canvas: sizeOrNull(r.canvas),
+    view: sizeOrNull(r.view),
+    fellBack: Boolean(r.fellBack),
   };
 }
 
@@ -231,6 +283,39 @@ function wrapPlayer(
           >
         )
       ),
+    captureFrame: (opts) =>
+      guard(async (): Promise<VideoPreviewFrameCapture> => {
+        const raw = (await NativeSherpaOnnx.videoPreviewCaptureFrame(id, {
+          compareTo: opts?.compareTo?.bufferId,
+        })) as Record<string, unknown>;
+        if (raw.errorCode) {
+          throw new VideoPreviewError(
+            String(raw.errorCode) as never,
+            String(raw.message ?? raw.errorCode)
+          );
+        }
+        const info = await getOfflineImageBufferInfo(
+          String(raw.imageBufferId) as never
+        );
+        const out: VideoPreviewFrameCapture = {
+          image: {
+            info,
+            bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
+          },
+          width: Number(raw.width ?? 0),
+          height: Number(raw.height ?? 0),
+          sourcePtsMs: Number(raw.sourcePtsUs ?? 0) / 1000,
+          sourceFrameIndex: Number(raw.sourceFrameIndex ?? -1),
+        };
+        if (raw.psnrDb != null) {
+          out.difference = {
+            psnrDb: Number(raw.psnrDb),
+            maxError: Number(raw.maxError ?? 0),
+            meanError: Number(raw.meanError ?? 0),
+          };
+        }
+        return out;
+      }),
     addListener: <T extends VideoPreviewEventType>(
       type: T,
       listener: (e: VideoPreviewEventOf<T>) => void
@@ -312,6 +397,7 @@ export async function createVideoPreviewPlayer(
       pauseOnBackground: options?.pauseOnBackground ?? true,
       progressIntervalMs: options?.progressIntervalMs ?? 250,
       decodePolicy: options?.decodePolicy,
+      renderer: options?.renderer ?? 'auto',
     })) as Record<string, unknown>;
     if (raw.errorCode) {
       throw new VideoPreviewError(

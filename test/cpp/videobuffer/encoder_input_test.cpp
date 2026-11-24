@@ -565,3 +565,36 @@ TEST(EncoderInputChoice, UntrustedSurfaceProbeTakesReadback) {
   q.host = EncoderHost::Apple;
   EXPECT_EQ(ChooseEncoderInput(q).mode, EncoderInput::PixelBufferPool);
 }
+
+// G6: a platform software encoder converts the RGBA of its input Surface on
+// the CPU (A03, c2.android.avc.encoder, 1080p: 17.9 fps by Surface, 30.8 fps
+// by readback), so 8-bit output takes NV12 buffers by readback; a hardware
+// encoder keeps its Surface (OMX.sprd.h264.encoder: 36.4 vs 28.8 fps).
+TEST(EncoderInputChoice, SoftwarePlatformEncoderTakesReadback) {
+  EncoderInputQuery q;
+  q.host = EncoderHost::Android;
+  q.androidApi = 33;
+  q.platformEncoder = true;
+  q.encoderName = "c2.android.avc.encoder";
+  q.codec = VideoCodec::H264;
+  q.bitDepth = 8;
+  q.softwareEncoder = true;
+  const EncoderInputChoice c = ChooseEncoderInput(q);
+  ASSERT_TRUE(c.status.ok);
+  EXPECT_EQ(c.mode, EncoderInput::Buffers);
+  EXPECT_TRUE(c.readback);
+  q.softwareEncoder = false;
+  q.encoderName = "OMX.sprd.h264.encoder";
+  EXPECT_EQ(ChooseEncoderInput(q).mode, EncoderInput::Surface);
+
+  // The query carries the catalog's tier.
+  codec::Provider p;
+  p.dir = codec::Direction::Encode;
+  p.origin = codec::Origin::Platform;
+  p.name = "c2.android.avc.encoder";
+  p.tier = codec::Tier::Software;
+  EXPECT_TRUE(EncoderInputQueryFor(p, VideoCodec::H264, 8).softwareEncoder);
+  p.tier = codec::Tier::Hardware;
+  p.name = "OMX.sprd.h264.encoder";
+  EXPECT_FALSE(EncoderInputQueryFor(p, VideoCodec::H264, 8).softwareEncoder);
+}
