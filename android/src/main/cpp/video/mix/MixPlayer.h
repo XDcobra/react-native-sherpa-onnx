@@ -95,6 +95,8 @@ class MixPlayer {
   int pendingFrames_ = 0;
   int pendingOffset_ = 0;
   int64_t pendingFrame_ = 0;
+  /** Frame where the mix ends once it is all written (-1 before that). */
+  int64_t endFrame_ = -1;
 
   std::mutex statsMu_;
   MixPlayerStats stats_;

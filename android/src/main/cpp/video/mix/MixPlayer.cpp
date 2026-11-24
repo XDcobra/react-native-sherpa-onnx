@@ -133,6 +133,7 @@ void MixPlayer::ApplyCommands() {
     written_ = 0;
     pendingFrames_ = 0;
     pendingOffset_ = 0;
+    endFrame_ = -1;
     started_ = false;
     ended_ = false;
     starved_ = false;
@@ -170,11 +171,19 @@ void MixPlayer::Fill() {
     if (pendingFrames_ == 0) {
       const int64_t at = engine.cursor();
       const int64_t total = engine.frames();
-      if (engine.swaps() > 0 && at >= total) {
-        atEnd = true;
-        break;
-      }
       if (baseFrame_ + written_ - PositionFrames() >= aheadMax) break;
+      if (engine.swaps() > 0 && at >= total) {
+        // The mix is written: keep the output fed with silence until the
+        // playhead reaches the end, so it never runs dry (which the
+        // platform would count as an underrun) before it is paused.
+        atEnd = true;
+        if (endFrame_ < 0) endFrame_ = baseFrame_ + written_;
+        std::fill(pending_.begin(), pending_.end(), 0.f);
+        pendingFrame_ = baseFrame_ + written_;
+        pendingFrames_ = block_;
+        pendingOffset_ = 0;
+        continue;
+      }
       int n = block_;
       if (engine.swaps() > 0) n = static_cast<int>(std::min<int64_t>(n, total - at));
       const double t0 = NowMs();
@@ -206,6 +215,7 @@ void MixPlayer::Fill() {
   const int64_t startAt = static_cast<int64_t>(rate_) * kStartMs / 1000;
   // Start once enough is queued, or when the output takes no more before it
   // plays (the sample buffer renderer holds back until its clock runs).
+  if (endFrame_ >= 0) atEnd = true;
   if (!started_ && written_ > 0 && (written_ >= startAt || atEnd || refused)) {
     started_ = true;
     if (clock_) {
@@ -228,11 +238,11 @@ void MixPlayer::Fill() {
       starved_ = false;
     }
   }
-  if (atEnd && started_ && pos >= writeEnd) {
+  if (atEnd && started_ && pos >= endFrame_) {
     ended_ = true;
     playing_ = false;
     if (clock_) {
-      clock_->SetRate(0, writeEnd * 1000000LL / rate_);
+      clock_->SetRate(0, endFrame_ * 1000000LL / rate_);
     } else {
       out_->Pause();
     }
