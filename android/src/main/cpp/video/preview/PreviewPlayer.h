@@ -16,6 +16,7 @@
 #include "codec/CodecArbiter.h"
 #include "codec/CodecTypes.h"
 #include "decode/DecoderPool.h"
+#include "preview/AudioDrain.h"
 #include "preview/AudioFeeder.h"
 #include "preview/DisplayDecoderChoice.h"
 #include "preview/PreviewComposition.h"
@@ -299,6 +300,8 @@ class PreviewPlayer {
   float volume_ = 1.f;
   bool muted_ = false;
   AudioClockEstimator audioClock_;
+  /** Ends the output's stream once the end of the clip's sound is written. */
+  AudioDrain audioDrain_;
   std::atomic<bool> pumpRun_{false};
   std::thread pump_;
   mutable std::recursive_mutex mu_;
