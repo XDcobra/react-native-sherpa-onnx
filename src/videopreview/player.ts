@@ -6,6 +6,7 @@ import type {
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
+import { buildFraming } from '../videobuffer/framing';
 import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
@@ -61,6 +62,7 @@ function parseSnapshot(raw: Record<string, unknown>): VideoPreviewSnapshot {
     playbackRate: 1,
     videoAttached: Boolean(raw.videoAttached),
     audio: (raw.audio as VideoPreviewSnapshot['audio']) ?? { status: 'off' },
+    videoSize: sizeOrNull(raw.videoSize),
     stats: {
       framesRendered: Number(
         (raw.stats as { framesRendered?: number } | undefined)
@@ -407,6 +409,18 @@ function wrapPlayer(
   if (options?.onAudioUnavailable) {
     addTypedListener(id, 'audioUnavailable', options.onAudioUnavailable);
   }
+  if (options?.onVideoSize) {
+    const onVideoSize = options.onVideoSize;
+    addTypedListener(id, 'videoSize', (e) => {
+      if (e.width > 0 && e.height > 0) {
+        onVideoSize({ width: e.width, height: e.height });
+      }
+    });
+    const initial = player.initialSnapshot.videoSize;
+    if (initial) {
+      onVideoSize(initial);
+    }
+  }
   if (options?.onError) {
     addTypedListener(id, 'error', (e) => {
       options.onError?.(new VideoPreviewError(e.code, e.message));
@@ -499,6 +513,25 @@ export async function createVideoPreviewPlayer(
     );
   }
   validateCreateOptions(options);
+  let framing: number[] | undefined;
+  try {
+    framing = buildFraming(
+      { canvas: options?.canvas, fit: options?.fit, crop: options?.crop },
+      undefined
+    );
+  } catch (e) {
+    throw new VideoPreviewError(
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      e instanceof Error ? e.message : 'invalid canvas',
+      e
+    );
+  }
+  if (framing && options?.renderer === 'legacy') {
+    throw new VideoPreviewError(
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      "canvas, fit and crop need the compositor: renderer must not be 'legacy'"
+    );
+  }
   try {
     const raw = (await NativeSherpaOnnx.createVideoPreviewPlayer(bufferId, {
       audio: options?.audio ?? { source: 'track', required: false },
@@ -511,6 +544,7 @@ export async function createVideoPreviewPlayer(
       progressIntervalMs: options?.progressIntervalMs ?? 250,
       decodePolicy: options?.decodePolicy,
       renderer: options?.renderer ?? 'auto',
+      framing,
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;
     if (raw.errorCode) {

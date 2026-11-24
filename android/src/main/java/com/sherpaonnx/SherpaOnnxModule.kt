@@ -4459,6 +4459,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (!audio.isNullOrBlank()) {
             map.putString("audioCodecName", audio)
           }
+          map.putInt("displayWidth", (raw["displayWidth"] as? Number)?.toInt() ?: 0)
+          map.putInt("displayHeight", (raw["displayHeight"] as? Number)?.toInt() ?: 0)
+          map.putInt("rotation", (raw["rotation"] as? Number)?.toInt() ?: 0)
+          map.putMap(
+            "colour",
+            Arguments.createMap().apply {
+              putInt("primaries", (raw["colourPrimaries"] as? Number)?.toInt() ?: 2)
+              putInt("transfer", (raw["colourTransfer"] as? Number)?.toInt() ?: 2)
+              putInt("matrix", (raw["colourMatrix"] as? Number)?.toInt() ?: 2)
+              putInt("range", (raw["colourRange"] as? Number)?.toInt() ?: 0)
+            },
+          )
         }
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
@@ -4830,6 +4842,50 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  /** E23: the canvas and per-segment framing of an options map, `[w, h, bg, r, g, b, radius, (fit, x, y, zoom, crop) per segment]`. */
+  private fun framingOf(options: ReadableMap?): DoubleArray? {
+    if (options == null || !options.hasKey("framing") || options.isNull("framing")) return null
+    val arr = options.getArray("framing") ?: return null
+    return DoubleArray(arr.size()) { i -> arr.getDouble(i) }
+  }
+
+  /** getExportOutputSize (E23): the size an export of `maxSide` and the canvas has. */
+  override fun getExportOutputSize(
+    bufferId: String,
+    options: ReadableMap?,
+    promise: Promise
+  ) {
+    val maxSide =
+      if (options != null && options.hasKey("maxSide") && !options.isNull("maxSide")) {
+        options.getDouble("maxSide").toInt()
+      } else {
+        0
+      }
+    val framing = framingOf(options)
+    decodeExecutor.execute {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        @Suppress("UNCHECKED_CAST")
+        val raw = com.sherpaonnx.video.VideoBufferNative.nativeGetExportOutputSize(
+          bufferId, maxSide, framing,
+        ) as? HashMap<String, Any>
+        val err = raw?.get("errorCode") as? String
+        if (raw == null) {
+          promise.reject("VIDEO_INTERNAL", "null size result")
+        } else if (!err.isNullOrEmpty()) {
+          promise.reject(err, raw["errorMessage"] as? String ?: err)
+        } else {
+          promise.resolve(Arguments.createMap().apply {
+            putInt("width", (raw["width"] as? Number)?.toInt() ?: 0)
+            putInt("height", (raw["height"] as? Number)?.toInt() ?: 0)
+          })
+        }
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL", e.message ?: "size failed", e)
+      }
+    }
+  }
+
   /**
    * exportVideoFrame (G5): the composited still at `ptsUs` on the output
    * timeline of a composition (segments, overlays, maxSide), rendered on the
@@ -4923,6 +4979,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (times.isEmpty()) null else times.toLongArray(),
           if (rects.isEmpty()) null else rects.toDoubleArray(),
           textsJson,
+          framingOf(options),
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
@@ -4981,6 +5038,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           num("maxSide", 160.0).toInt(),
           decodePolicy,
           segments,
+          framingOf(options),
         )
         val map = com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json)
         val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
@@ -5223,6 +5281,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           overlayRects,
           textTracks,
           textsJson,
+          framingOf(options),
         ) as? HashMap<String, Any>
         if (raw == null) {
           cleanupOutputFile(dest.outputPath)

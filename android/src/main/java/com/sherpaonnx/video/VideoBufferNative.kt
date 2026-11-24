@@ -142,6 +142,8 @@ internal object VideoBufferNative {
     textCueTexts: Array<String>?,
     /** E26 burned-in texts as one JSON array (`VideoExportTexts`); null = none. */
     textsJson: String?,
+    /** E23 canvas and per-segment framing, see `framing` of `exportVideo` (null = none). */
+    framing: DoubleArray?,
   ): HashMap<String, Any>?
 
   /** exportVideoFrame (G5): a composited still into a new image buffer. */
@@ -158,6 +160,14 @@ internal object VideoBufferNative {
     overlayTimes: LongArray?,
     overlayRects: DoubleArray?,
     textsJson: String?,
+    framing: DoubleArray?,
+  ): HashMap<String, Any>?
+
+  /** getExportOutputSize (E23): `{ width, height }` or `{ errorCode, errorMessage }`. */
+  external fun nativeGetExportOutputSize(
+    bufferId: String,
+    maxSide: Int,
+    framing: DoubleArray?,
   ): HashMap<String, Any>?
 
   /** renderVideoThumbnails (G6): the composition's frames at `timesUs`, small; JSON result. */
@@ -170,6 +180,7 @@ internal object VideoBufferNative {
     decodePolicy: String?,
     /** `[from, to, blank]` per segment in µs, output order; null = fromUs/toUs. */
     segments: LongArray?,
+    framing: DoubleArray?,
   ): String
 
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)

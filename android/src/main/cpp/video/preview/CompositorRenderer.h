@@ -102,6 +102,11 @@ struct CompositorOptions {
    */
   bool zeroCopyOnly = false;
   /**
+   * E23: the canvas, fit and crop of the picture (`compose::ParseFraming`
+   * wire format, one piece); empty = the clip's own size.
+   */
+  std::vector<double> framing;
+  /**
    * E26 texts as JSON (empty = none), on the clip's timeline (0 = its first
    * frame); drawn by the platform's text engine through the text atlas.
    */

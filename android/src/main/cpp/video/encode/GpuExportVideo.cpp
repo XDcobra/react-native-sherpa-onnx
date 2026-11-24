@@ -336,7 +336,10 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   CompositionInput in;
   int outW = 0;
   int outH = 0;
-  MainInput(entry, plan, job.fps, opts.maxSide, &in, &outW, &outH);
+  {
+    auto st = MainInput(entry, plan, job.fps, opts.maxSide, opts.framing, &in, &outW, &outH);
+    if (!st.ok) return st;
+  }
   std::vector<int64_t> sequence;
   {
     auto st = SourceSequence(in, &sequence);
@@ -649,6 +652,28 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
   }
 }
 
+Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
+                               const std::vector<double>& framing, int* w, int* h) {
+  auto entry = VideoRegistry::Instance().Get(bufferId);
+  if (!entry) {
+    return Status::Fail(kErrBufferNotFound, bufferId);
+  }
+  if (entry->packets() == nullptr) {
+    return Status::Fail(kErrInvalidState, "the buffer has no video track yet");
+  }
+  const VideoTrackInfo& t = entry->packets()->track();
+  compose::FramingSpec spec;
+  // Only the canvas matters here; the looks do not change the size.
+  const size_t pieces = framing.size() >= 7 ? (framing.size() - 7) / 5 : 0;
+  auto st = compose::ParseFraming(framing, pieces, &spec);
+  if (!st.ok) return st;
+  st = compose::ValidateCanvas(spec.canvas);
+  if (!st.ok) return st;
+  compose::CanvasOutputSize(spec.canvas, t.displayWidth, t.displayHeight, t.codedWidth,
+                            t.codedHeight, t.transform.rotationDegrees, maxSide, w, h);
+  return Status::Ok();
+}
+
 Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExportOptions& opts,
                             std::string* imageBufferId) {
   auto entry = VideoRegistry::Instance().Get(bufferId);
@@ -703,7 +728,10 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
   CompositionInput in;
   int outW = 0;
   int outH = 0;
-  MainInput(entry, plan, fps, opts.maxSide, &in, &outW, &outH);
+  {
+    auto st = MainInput(entry, plan, fps, opts.maxSide, opts.framing, &in, &outW, &outH);
+    if (!st.ok) return st;
+  }
   OutputFrame frame;
   {
     auto c = Composition::Prepare(in);
@@ -847,7 +875,10 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
   CompositionInput in;
   int outW = 0;
   int outH = 0;
-  MainInput(entry, plan, fps, opts.maxSide, &in, &outW, &outH);
+  {
+    auto st = MainInput(entry, plan, fps, opts.maxSide, opts.framing, &in, &outW, &outH);
+    if (!st.ok) return st;
+  }
   // The output frames to show, and the source frames to decode for them in that order.
   std::vector<OutputFrame> frames;
   std::vector<int64_t> sequence;

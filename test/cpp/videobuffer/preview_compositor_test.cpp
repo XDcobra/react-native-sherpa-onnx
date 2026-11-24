@@ -334,13 +334,15 @@ struct Harness {
 
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
-                   std::shared_ptr<const PreviewCompositionSpec> composition = nullptr) {
+                   std::shared_ptr<const PreviewCompositionSpec> composition = nullptr,
+                   std::vector<double> framing = {}) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
     entry = opened.value;
     CompositorOptions o;
     o.ownerKey = "preview-test";
     o.timeline = entry->timeline();
+    o.framing = std::move(framing);
     o.composition = composition;
     o.entry = composition ? entry : nullptr;
     if (realGpu) {
@@ -973,6 +975,45 @@ TEST(PreviewCompositor, PlaysAgainAfterTheEnd) {
   for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
 }
 
+// E23: the player knows the size of its picture before any view attached: the
+// clip's upright size, or the canvas of its framing; it is in the snapshot.
+TEST(PreviewPlayerCompositor, VideoSizeIsTheUprightClipOrTheCanvas) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("h264_rot90_wide.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  int w = 0;
+  int h = 0;
+  {
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer plain("vprev_e23_plain", entry, opts);
+    ASSERT_TRUE(plain.VideoSize(&w, &h));
+    EXPECT_EQ(w, 16) << "32x16 coded, rotated 90";
+    EXPECT_EQ(h, 32);
+    const std::string snap = plain.SnapshotJson();
+    EXPECT_NE(snap.find("\"videoSize\":{\"width\":16,\"height\":32}"), std::string::npos)
+        << snap;
+  }
+  {
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.framing = {1080, 1350, 1, 0, 0, 0, 20, 2, 0.5, 0.5, 1, 0};
+    PreviewPlayer framed("vprev_e23_framed", entry, opts);
+    ASSERT_TRUE(framed.VideoSize(&w, &h));
+    EXPECT_EQ(w, 1080);
+    EXPECT_EQ(h, 1350);
+    EXPECT_NE(framed.SnapshotJson().find("\"videoSize\":{\"width\":1080,\"height\":1350}"),
+              std::string::npos);
+    // A bad wire array does not break the player: the clip's size.
+    opts.framing = {1080};
+    PreviewPlayer bad("vprev_e23_bad", entry, opts);
+    ASSERT_TRUE(bad.VideoSize(&w, &h));
+    EXPECT_EQ(w, 16);
+    EXPECT_EQ(h, 32);
+  }
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 #if defined(__APPLE__)
 // The parity gate of G6: what the preview shows at time t is the export's
 // frame at t. The preview seeks exactly to t (paused), shows its first frame,
@@ -1044,6 +1085,81 @@ TEST(PreviewCompositorParity, PreviewFrameAtTIsTheExportFrameAtT) {
                 path.c_str());
     reg.Release(img);
   }
+}
+
+// E23: a framed preview is the framed export. Every canvas preset, fit and
+// background on the rotated fixtures (0 / 90 / 180 / 270): the preview's
+// canvas has the export's size and the same pixels.
+TEST(PreviewCompositorParity, FramedPreviewFrameIsTheFramedExportFrame) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  struct Canvas {
+    int w, h;
+  };
+  int cases = 0;
+  for (int rot : {0, 90, 180, 270}) {
+    const std::string clip = "h264_rot" + std::to_string(rot) + "_wide.mp4";
+    for (const Canvas c : {Canvas{1080, 1920}, Canvas{1080, 1080}, Canvas{1080, 1350},
+                           Canvas{1920, 1080}}) {
+      for (int variant = 0; variant < 3; ++variant) {
+        // 0: fill; 1: fit on a colour; 2: fit on a blur, zoomed in.
+        const double fit = variant == 0 ? 1 : 2;
+        const double bg = variant == 2 ? 1 : 0;
+        const std::vector<double> framing = {double(c.w), double(c.h), bg, 0.9, 0.3, 0.1,
+                                             variant == 2 ? 24.0 : 0.0, fit, 0.4, 0.6,
+                                             variant == 2 ? 1.5 : 1.0, variant == 2 ? 1.0 : 0.0};
+        SCOPED_TRACE(clip + " " + std::to_string(c.w) + "x" + std::to_string(c.h) + " variant " +
+                     std::to_string(variant));
+        Harness h(clip.c_str(), false, 0, false, /*realGpu=*/true, false, nullptr, framing);
+        h.Open();
+        constexpr int64_t kT = 200'000;
+        h.Seek(kT, 1);
+        ASSERT_TRUE(h.PumpUntilFirst(kT, 3000));
+        CompositorRenderer::Capture cap;
+        Status cs = h.r->CaptureLast(&cap, 3'000'000);
+        ASSERT_TRUE(cs.ok) << cs.errorMessage;
+        h.r->Close();
+
+        // The preview's canvas is the export's canvas (maxSide 0: the preview's size).
+        VideoExportOptions opts;
+        opts.framing = framing;
+        int ew = 0;
+        int eh = 0;
+        ASSERT_TRUE(ComputeExportOutputSize(h.entry->id(), 0, framing, &ew, &eh).ok);
+        EXPECT_EQ(cap.width, ew);
+        EXPECT_EQ(cap.height, eh);
+        EXPECT_EQ(ew, c.w & ~1);
+        EXPECT_EQ(eh, c.h & ~1);
+        std::string img;
+        Status st = RenderGpuExportStill(h.entry->id(), kT, opts, &img);
+        ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+        auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+        sherpa_onnx::image::ImageFrameInfo info;
+        ASSERT_TRUE(reg.GetFrameInfo(img, 0, info));
+        EXPECT_EQ(cap.frameIndex, info.sourceFrameIndex);
+        int w = 0, hh = 0;
+        const uint8_t* rgb = reg.GetFrameRgbPtr(img, 0, &w, &hh);
+        ASSERT_NE(rgb, nullptr);
+        ASSERT_EQ(w, cap.width);
+        ASSERT_EQ(hh, cap.height);
+        int maxErr = 0;
+        for (size_t i = 0, n = static_cast<size_t>(w) * hh; i < n; ++i) {
+          for (int k = 0; k < 3; ++k) {
+            maxErr = std::max(maxErr, std::abs(int(cap.rgba[i * 4 + k]) - int(rgb[i * 3 + k])));
+          }
+        }
+        EXPECT_LE(maxErr, 1);
+        reg.Release(img);
+        ++cases;
+      }
+    }
+  }
+  EXPECT_EQ(cases, 48);
 }
 #endif
 

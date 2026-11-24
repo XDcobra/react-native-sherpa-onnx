@@ -15,6 +15,7 @@
 #include "codec/CodecTypes.h"
 #include "decode/DecoderBackend.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/DisplayLayerGeometry.h"
 #include "preview/PreviewPlayer.h"
 
 using sherpa_onnx::video::OpenDecoderForProvider;
@@ -105,14 +106,60 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   NSString *_attachedPlayerId;
   /** G6: the compositor's drawables (a sublayer over the display layer). */
   CAMetalLayer *_metalLayer;
+  /**
+   * The legacy renderers' layer. A sublayer of its own (not the view's
+   * backing layer) so that the clip's display rotation and mirror, which a
+   * sample buffer layer ignores, can be applied to it (E23).
+   */
+  AVSampleBufferDisplayLayer *_displayLayer;
+  int _rotationDegrees;
+  BOOL _mirror;
 }
 
-+ (Class)layerClass {
-  return [AVSampleBufferDisplayLayer class];
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (void)installDisplayLayer {
+  _displayLayer = [AVSampleBufferDisplayLayer layer];
+  _displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+  [self.layer addSublayer:_displayLayer];
 }
 
 - (AVSampleBufferDisplayLayer *)displayLayer {
-  return (AVSampleBufferDisplayLayer *)self.layer;
+  return _displayLayer;
+}
+
+/**
+ * The display layer covers the view, turned the way the clip is displayed: a
+ * quarter turn swaps its bounds so that, once rotated, it fills the view (the
+ * layer's gravity then fits the coded picture inside the swapped bounds).
+ */
+- (void)layoutDisplayLayer {
+  const CGRect b = self.bounds;
+  // The placement is `PlaceDisplayLayer` (checked by `DisplayLayerGeometry` in the host tests).
+  const auto place = sherpa_onnx::video::preview::PlaceDisplayLayer(
+      b.size.width, b.size.height, _rotationDegrees, _mirror);
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _displayLayer.transform = CATransform3DIdentity;
+  _displayLayer.bounds = CGRectMake(0, 0, place.boundsWidth, place.boundsHeight);
+  _displayLayer.position = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+  // Clockwise display rotation, then the horizontal mirror (the SDK's order).
+  CGAffineTransform t = CGAffineTransformMakeRotation(place.angleRadians);
+  if (place.mirrorHorizontal) t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(-1, 1));
+  _displayLayer.affineTransform = t;
+  [CATransaction commit];
 }
 
 - (void)dealloc {
@@ -183,6 +230,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
 - (void)layoutSubviews {
   [super layoutSubviews];
+  [self layoutDisplayLayer];
   if (_metalLayer != nil) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -213,6 +261,13 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
   void *displayLayer = (__bridge void *)self.displayLayer;
   PreviewPlayer *raw = p.get();
+  if (p->entry() && p->entry()->packets()) {
+    // The legacy layer shows the coded picture: turn it like the clip is displayed.
+    const auto &transform = p->entry()->packets()->track().transform;
+    _rotationDegrees = ((transform.rotationDegrees % 360) + 360) % 360;
+    _mirror = transform.mirrorHorizontal;
+    [self layoutDisplayLayer];
+  }
   if (p->ResolvedRenderer() == RendererMode::Compositor && p->entry() &&
       p->entry()->timeline() != nullptr) {
     // G6: the compositor presents into a CAMetalLayer at the synchronizer's time.
@@ -226,6 +281,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       o.timeline = base.timeline;
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
+      o.framing = base.framing;
       if (base.composition) {
         o.composition = base.composition();
         o.entry = base.entry;

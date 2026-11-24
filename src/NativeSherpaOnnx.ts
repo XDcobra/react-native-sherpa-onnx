@@ -3552,7 +3552,28 @@ export interface Spec extends TurboModule {
     codedWidth: number;
     codedHeight: number;
     audioCodecName?: string;
+    /** Upright size, rotation (clockwise degrees) and the declared colour (E23). */
+    displayWidth: number;
+    displayHeight: number;
+    rotation: number;
+    colour: {
+      primaries: number;
+      transfer: number;
+      matrix: number;
+      range: number;
+    };
   }>;
+
+  /**
+   * The size of an export of `options` (E23): `{ maxSide, framing }` with the
+   * canvas in the wire format of `exportVideo` (`framing`), against the clip
+   * of `bufferId`. Resolves `{ width, height }`.
+   * JS wrapper: `getExportOutputSize` from `react-native-sherpa-onnx/videobuffer`.
+   */
+  getExportOutputSize(
+    bufferId: string,
+    options?: Object
+  ): Promise<{ width: number; height: number }>;
 
   createOfflineVideoBufferFromFile(
     source: Object,

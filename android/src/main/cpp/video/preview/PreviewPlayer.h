@@ -45,6 +45,12 @@ struct PreviewPlayerOptions {
   /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
   /**
+   * E23: the canvas, fit and crop of the preview's picture, in the wire format
+   * of `compose::ParseFraming` with one piece (the clip). Empty = the clip as
+   * it is. A framed preview needs the compositor (`Auto` resolves to it).
+   */
+  std::vector<double> framing;
+  /**
    * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
    * (empty = none), timed on the clip's own timeline (0 = its first frame).
    * Only the compositor draws them: `Auto` then resolves to the compositor.
@@ -150,6 +156,8 @@ class PreviewPlayer {
     std::shared_ptr<VsyncGrid> vsync;
     /** `renderer: auto`: the compositor only on a zero-copy decode path. */
     bool zeroCopyOnly = false;
+    /** E23: see `PreviewPlayerOptions::framing`. */
+    std::vector<double> framing;
     /**
      * E5: the composition to play (read at every renderer made, so a software
      * switch after an update gets the current one); null for a clip preview.
@@ -160,6 +168,12 @@ class PreviewPlayer {
     std::string textsJson;
   };
   CompositorBase compositorBase() const;
+  /**
+   * E23: the size of the picture the preview shows (the canvas: the clip's
+   * upright size, or the framing's canvas), known before a view attached.
+   * False for a clip without a video track yet.
+   */
+  bool VideoSize(int* width, int* height) const;
   /**
    * G6 `captureFrame`: the compositor's last presented canvas into a new
    * offline image buffer, compared with `compareTo` (an image buffer id) when
@@ -299,6 +313,8 @@ class PreviewPlayer {
   bool forceLegacy_ = false;
   bool usingCompositor_ = false;
   std::atomic<bool> rendererFailPending_{false};
+  /** E23: the last picture size sent as a `videoSize` event (width << 32 | height). */
+  std::atomic<int64_t> videoSizeSent_{0};
   Status rendererFail_ = Status::Ok();
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;

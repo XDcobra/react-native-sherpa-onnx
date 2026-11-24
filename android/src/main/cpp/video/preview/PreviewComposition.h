@@ -89,7 +89,11 @@ inline Result<compose::Composition> BuildPreviewTiming(VideoEntry& entry,
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  compose::MainInput(t, tl, plan, fps, 0, &in, &w, &h);
+  st = compose::MainInput(t, tl, plan, fps, 0, {}, &in, &w, &h);
+  if (!st.ok) {
+    r.status = st;
+    return r;
+  }
   compose::SetOutputColour(t, t.range, &in);
   return compose::Composition::Prepare(std::move(in));
 }

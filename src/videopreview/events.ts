@@ -109,6 +109,12 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
         type: 'firstFrameRendered',
         positionMs: Number(p.positionMs ?? 0),
       };
+    case 'videoSize':
+      return {
+        type: 'videoSize',
+        width: Number(p.width ?? 0),
+        height: Number(p.height ?? 0),
+      };
     case 'seekCompleted':
       return {
         type: 'seekCompleted',

@@ -858,7 +858,10 @@ Status CompositorRenderer::BuildComposition() {
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  compose::MainInput(t, tl, plan, fps, 0, &in, &w, &h);
+  {
+    Status fs = compose::MainInput(t, tl, plan, fps, 0, opts_.framing, &in, &w, &h);
+    if (!fs.ok) return fs;
+  }
   // As the export: the source's colour in the range the decoder delivers, so
   // the colour stage is the identity and the canvas is the export's picture.
   compose::SetOutputColour(t, source_.range, &in);
@@ -897,7 +900,9 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  compose::MainInput(t, tl, plan, fps, 0, &in, &w, &h);
+  // A canvas and per-piece framing (E23) for a composition come with its own description; none yet.
+  st = compose::MainInput(t, tl, plan, fps, 0, {}, &in, &w, &h);
+  if (!st.ok) return st;
   compose::SetOutputColour(t, source_.range, &in);
   auto holder = std::make_unique<CompositionHolder>();
   holder->overlays = std::make_unique<compose::OverlayTextures>();

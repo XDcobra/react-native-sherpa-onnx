@@ -377,3 +377,93 @@ describe('videopreview events', () => {
     ).toMatchObject({ type: 'progress', positionMs: 1200 });
   });
 });
+
+describe('videopreview canvas and video size (E23)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetVideoPreviewEventsForTests();
+    mockNative.createVideoPreviewPlayer.mockResolvedValue(snapshot());
+  });
+
+  it('sends no framing without a canvas, fit or crop', async () => {
+    await createVideoPreviewPlayer(OFF);
+    expect(
+      mockNative.createVideoPreviewPlayer.mock.calls[0][1].framing
+    ).toBeUndefined();
+  });
+
+  it('sends the canvas, fit and crop as one piece', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      canvas: {
+        width: 1080,
+        height: 1920,
+        background: { blur: { radius: 30 } },
+      },
+      fit: 'fit',
+      crop: { zoom: 2, x: 0.25 },
+    });
+    expect(
+      mockNative.createVideoPreviewPlayer.mock.calls[0][1].framing
+    ).toEqual([1080, 1920, 1, 0, 0, 0, 30, 2, 0.25, 0.5, 2, 1]);
+  });
+
+  it('rejects a canvas with the legacy renderer and an invalid canvas', async () => {
+    await expect(
+      createVideoPreviewPlayer(OFF, {
+        renderer: 'legacy',
+        canvas: { width: 100, height: 100 },
+      })
+    ).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+    await expect(
+      createVideoPreviewPlayer(OFF, { canvas: { width: 0, height: 100 } })
+    ).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+    expect(mockNative.createVideoPreviewPlayer).not.toHaveBeenCalled();
+  });
+
+  it('reports the size in the snapshot, to onVideoSize at once and on the event', async () => {
+    mockNative.createVideoPreviewPlayer.mockResolvedValue(
+      snapshot({ videoSize: { width: 1080, height: 1920 } })
+    );
+    const sizes: Array<{ width: number; height: number }> = [];
+    const player = await createVideoPreviewPlayer(OFF, {
+      onVideoSize: (s) => sizes.push(s),
+    });
+    expect(player.initialSnapshot.videoSize).toEqual({
+      width: 1080,
+      height: 1920,
+    });
+    expect(sizes).toEqual([{ width: 1080, height: 1920 }]);
+    rn.__emit({
+      playerId: 'vprev_1',
+      type: 'videoSize',
+      payload: JSON.stringify({ width: 1080, height: 1350 }),
+    });
+    expect(sizes).toEqual([
+      { width: 1080, height: 1920 },
+      { width: 1080, height: 1350 },
+    ]);
+  });
+
+  it('a snapshot without a size has videoSize null and onVideoSize waits', async () => {
+    const sizes: unknown[] = [];
+    const player = await createVideoPreviewPlayer(OFF, {
+      onVideoSize: (s) => sizes.push(s),
+    });
+    expect(player.initialSnapshot.videoSize).toBeNull();
+    expect(sizes).toEqual([]);
+  });
+
+  it('maps the videoSize event', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'videoSize',
+        payload: { width: 720, height: 1280 },
+      })
+    ).toEqual({ type: 'videoSize', width: 720, height: 1280 });
+  });
+});

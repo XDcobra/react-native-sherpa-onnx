@@ -92,6 +92,11 @@ void InstallPreviewSink(SherpaOnnx *mod) {
     popts.renderer =
         sherpa_onnx::video::preview::ParseRendererMode([options[@"renderer"] UTF8String]);
   }
+  if ([options[@"framing"] isKindOfClass:[NSArray class]]) {
+    for (id n in (NSArray *)options[@"framing"]) {
+      popts.framing.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+    }
+  }
   if ([options[@"textsJson"] isKindOfClass:[NSString class]] &&
       [options[@"textsJson"] length] > 0) {
     // E26 texts: validated here, drawn by the compositor.

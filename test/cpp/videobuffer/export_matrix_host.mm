@@ -184,6 +184,10 @@ int main(int argc, char** argv) {
       const std::string still = v[11];
       setenv("SHERPA_ONNX_EXPORT_PATH", v[12].c_str(), 1);
       opts.bitrate = std::stoi(v[13]);
+      // E23: the canvas and per-segment framing, as the API's `framing` array.
+      if (v.size() > 14 && !v[14].empty()) {
+        for (const auto& n : Split(v[14], ',')) opts.framing.push_back(std::stod(n));
+      }
 
       auto opened = VideoRegistry::Instance().CreateOfflineFromFile(clip);
       const std::string file = out + "/" + name + "." + format;
@@ -191,6 +195,17 @@ int main(int argc, char** argv) {
       Status st = opened.ok() ? Status::Ok() : opened.status;
       double ms = 0;
       std::string stillFile;
+      std::string expectedSize;
+      if (st.ok && !opts.framing.empty()) {
+        // What getExportOutputSize says for this case (the canvas part only).
+        int ew = 0, eh = 0;
+        std::vector<double> canvasOnly(opts.framing.begin(), opts.framing.begin() + 7);
+        canvasOnly.insert(canvasOnly.end(), {0, 0.5, 0.5, 1, 0});
+        if (ComputeExportOutputSize(opened.value->id(), opts.maxSide, canvasOnly, &ew, &eh).ok) {
+          expectedSize = ",\"expectedSize\":{\"width\":" + std::to_string(ew) +
+                         ",\"height\":" + std::to_string(eh) + "}";
+        }
+      }
       if (st.ok) {
         const auto t0 = std::chrono::steady_clock::now();
         st = VideoExportSession::Run(opened.value->id(), file, format, opts, nullptr, nullptr);
@@ -222,7 +237,7 @@ int main(int argc, char** argv) {
          << ",\"errorCode\":" << Json(st.errorCode) << ",\"errorMessage\":" << Json(st.errorMessage)
          << ",\"file\":" << Json(file) << ",\"wallMs\":" << ms << ",\"path\":" << Json(v[12])
          << ",\"still\":" << Json(stillFile) << ",\"report\":" << ExportReportToJson(opts.report)
-         << "}";
+         << expectedSize << "}";
       std::printf("MATRIX %-24s %s %.0f ms %s %s\n", name.c_str(), st.ok ? "ok" : "FAIL", ms,
                   opts.report.encoderInput.c_str(), st.ok ? "" : st.errorMessage.c_str());
       std::fflush(stdout);

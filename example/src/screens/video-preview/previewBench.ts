@@ -14,6 +14,9 @@ import {
   exportVideoFrame,
   releaseVideoBuffer,
   renderVideoThumbnails,
+  type ExportVideoCanvas,
+  type ExportVideoCrop,
+  type ExportVideoFit,
   type OfflineVideoBufferRef,
   type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
@@ -65,6 +68,10 @@ export type BenchCase = {
   parityAtMs?: number;
   /** Timeline thumbnails of the clip (count, longest side). */
   thumbnails?: { count: number; maxSide: number };
+  /** E23: the picture's frame; the preview and the parity still use it. */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
   /**
    * E26: texts the preview draws; with `parityAtMs` the reference is the
    * export's composited still with the same texts, and both pictures are
@@ -92,6 +99,18 @@ export type BenchCaseResult = {
     meanError: number;
   };
   thumbnails?: { count: number; width: number; height: number; ms: number };
+  /**
+   * E23: the picture's size (`videoSize`, from the snapshot and `onVideoSize`)
+   * against the canvas and the view the compositor drew into; `error` is the
+   * relative difference of their aspects (0 = the view has the picture's aspect).
+   */
+  aspect?: {
+    videoSize: { width: number; height: number } | null;
+    onVideoSize: { width: number; height: number } | null;
+    canvas: { width: number; height: number } | null;
+    view: { width: number; height: number } | null;
+    error: number | null;
+  };
   /** Codec slots still in use once the case released everything ("resource:inUse/max"). */
   slotsAfter?: string[];
 };
@@ -136,11 +155,18 @@ async function runCase(
       kind: 'fs',
       path: `${dir}/in/${c.clip}`,
     });
+    let eventSize: { width: number; height: number } | null = null;
     player = await createVideoPreviewPlayer(video, {
       renderer: c.renderer,
       audio: { source: 'track', required: false },
       progressIntervalMs: 250,
+      canvas: c.canvas,
+      fit: c.fit,
+      crop: c.crop,
       texts: c.texts,
+      onVideoSize: (size) => {
+        eventSize = size;
+      },
     });
     show(player);
     // The view attaches and the first frame shows.
@@ -171,6 +197,22 @@ async function runCase(
     const ra = after.stats.renderer;
     result.snapshot = after;
     result.measuredMs = measuredMs;
+    {
+      const cv = ra?.canvas ?? null;
+      const vw = ra?.view ?? null;
+      const ratio = (s: { width: number; height: number }) =>
+        s.width / Math.max(1, s.height);
+      result.aspect = {
+        videoSize: after.videoSize,
+        onVideoSize: eventSize,
+        canvas: cv,
+        view: vw,
+        error:
+          cv && vw && vw.height > 0
+            ? Math.abs(ratio(vw) - ratio(cv)) / ratio(cv)
+            : null,
+      };
+    }
     if (rb && ra) {
       result.presented = ra.framesPresented - rb.framesPresented;
       result.dropped = ra.framesDropped - rb.framesDropped;
@@ -196,14 +238,26 @@ async function runCase(
           video,
           atUs,
           { kind: 'fs', path: exportPng },
-          { format: 'png', maxSide: 0, texts: c.texts }
+          {
+            format: 'png',
+            maxSide: 0,
+            texts: c.texts,
+            canvas: c.canvas,
+            fit: c.fit,
+            crop: c.crop,
+          }
         );
         still = {
           image: await createOfflineImageBufferFromFiles(ref),
           frame: -1,
         };
       } else {
-        const th = await renderVideoThumbnails(video, [atUs], { maxSide: 0 });
+        const th = await renderVideoThumbnails(video, [atUs], {
+          maxSide: 0,
+          canvas: c.canvas,
+          fit: c.fit,
+          crop: c.crop,
+        });
         still = {
           image: th.image,
           frame: th.frames[0]?.sourceFrameIndex ?? -1,

@@ -357,7 +357,7 @@ Result<Scene> BuilderScene(CompositionInput in, int64_t tUs) {
 /** Renders a builder scene whose draws are the main video and image overlays. */
 void CheckBuilderScene(GpuDevice& dev, Renderer& renderer, const Scene& s, const TestPlanes& p,
                        const FrameBinding& frame, const TestImage* overlay,
-                       const std::string& name) {
+                       const std::string& name, double maxCodes = kMaxCodes8) {
   Readout gpu;
   const Status st = RenderAndRead(dev, renderer, s, &frame, TextureFormat::Rgba8, &gpu);
   ASSERT_TRUE(st.ok) << name << ": " << st.errorMessage;
@@ -367,8 +367,8 @@ void CheckBuilderScene(GpuDevice& dev, Renderer& renderer, const Scene& s, const
   for (const Draw& d : s.draws) {
     sources.push_back(d.source.kind == DrawKind::Video ? &inter : &overlay->ref);
   }
-  const reference::Image ref = ReferenceRender(s, sources, TextureFormat::Rgba8);
-  Expect(name, Compare(gpu, ref.px, 255, true), kMaxCodes8, kMinPsnr8);
+  const reference::Image ref = ReferenceRender(s, sources, TextureFormat::Rgba8, &inter);
+  Expect(name, Compare(gpu, ref.px, 255, true), maxCodes, kMinPsnr8);
 }
 
 }  // namespace
@@ -464,6 +464,101 @@ TEST(ComposeGolden, BuilderOverlayAndBlank) {
   ASSERT_TRUE(blank.value.draws.empty());
   CheckBuilderScene(dev, renderer, blank.value, p, up->binding, &im, "blank");
   dev.ReleaseTexture(tex);
+}
+
+// E23: fit and crop on every canvas preset, and the blur background, on the
+// device against the reference (`BlurPlan` pipeline, every pass rounded).
+TEST(ComposeGolden, BuilderFramingEveryPresetFitAndCrop) {
+  GOLDEN_DEVICE_OR_SKIP();
+  const TestPlanes p = MakePlanes(kW, kH, 8, ColorRange::Limited);
+  std::string err;
+  auto up = UploadPlanes(dev, p, ColorMatrix::Bt709, false, &err);
+  ASSERT_NE(up, nullptr) << err;
+  struct Preset {
+    const char* name;
+    int w;
+    int h;
+  };
+  const Preset presets[] = {{"9:16", 1080, 1920}, {"1:1", 1080, 1080}, {"4:5", 1080, 1350},
+                            {"16:9", 1920, 1080}};
+  for (const Preset& pr : presets) {
+    for (int rot : {0, 90, 180, 270}) {
+      for (Fit fit : {Fit::Fill, Fit::Contain}) {
+        for (bool crop : {false, true}) {
+          Clip clip(3, kW, kH);
+          const bool quarter = rot == 90 || rot == 270;
+          clip.info.displayWidth = quarter ? kH : kW;
+          clip.info.displayHeight = quarter ? kW : kH;
+          clip.info.transform.rotationDegrees = rot;
+          clip.info.transform.mirrorHorizontal = rot == 270;
+          CompositionInput in;
+          in.main = clip.info;
+          ASSERT_TRUE(BuildExportPlan({{0, 3 * kF}}, 0, clip.timeline.endUs(), &in.plan).ok);
+          in.canvas.width = pr.w;
+          in.canvas.height = pr.h;
+          in.canvas.color = {0.2, 0.5, 0.8};
+          in.maxSide = 96;
+          in.looks.resize(1);
+          in.looks[0].fit = fit;
+          if (crop) {
+            in.looks[0].crop = CropSpec{0.3, 0.7, 1.8};
+          }
+          auto s = BuilderScene(std::move(in), 0);
+          ASSERT_TRUE(s.ok()) << s.status.errorMessage;
+          CheckBuilderScene(dev, renderer, s.value, p, up->binding, nullptr,
+                            std::string("framing ") + pr.name + " rot " + std::to_string(rot) +
+                                (fit == Fit::Fill ? " fill" : " fit") + (crop ? " crop" : ""));
+        }
+      }
+    }
+  }
+}
+
+TEST(ComposeGolden, BuilderBlurBackground) {
+  GOLDEN_DEVICE_OR_SKIP();
+  const TestPlanes p = MakePlanes(kW, kH, 8, ColorRange::Limited);
+  std::string err;
+  auto up = UploadPlanes(dev, p, ColorMatrix::Bt709, false, &err);
+  ASSERT_NE(up, nullptr) << err;
+  struct Case {
+    int cw;
+    int ch;
+    double radius;
+    int rot;
+    int maxSide;
+  };
+  // Radii of one to three halvings, a portrait and a square canvas, a rotated source.
+  const Case cases[] = {{1080, 1920, 12, 0, 192}, {1080, 1920, 60, 0, 256},
+                        {1080, 1080, 200, 0, 128}, {1080, 1920, 40, 90, 192},
+                        {1920, 1080, 30, 180, 192}};
+  for (const Case& c : cases) {
+    Clip clip(3, kW, kH);
+    const bool quarter = c.rot == 90 || c.rot == 270;
+    clip.info.displayWidth = quarter ? kH : kW;
+    clip.info.displayHeight = quarter ? kW : kH;
+    clip.info.transform.rotationDegrees = c.rot;
+    CompositionInput in;
+    in.main = clip.info;
+    ASSERT_TRUE(BuildExportPlan({{0, 3 * kF}}, 0, clip.timeline.endUs(), &in.plan).ok);
+    in.canvas.width = c.cw;
+    in.canvas.height = c.ch;
+    in.canvas.background = BackgroundKind::Blur;
+    in.canvas.blurRadius = c.radius;
+    in.maxSide = c.maxSide;
+    in.looks.resize(1);
+    in.looks[0].fit = Fit::Contain;
+    auto s = BuilderScene(std::move(in), 0);
+    ASSERT_TRUE(s.ok()) << s.status.errorMessage;
+    ASSERT_EQ(s.value.canvas.background.kind, BackgroundKind::Blur);
+    // Each halving is a bilinear copy rounded to 8 bits, and the hardware
+    // filters with 8-bit weights: the long chains (sigma 100 and up, five or
+    // six halvings) drift by up to two codes on a few pixels.
+    CheckBuilderScene(dev, renderer, s.value, p, up->binding, nullptr,
+                      "blur " + std::to_string(c.cw) + "x" + std::to_string(c.ch) + " r" +
+                          std::to_string(static_cast<int>(c.radius)) + " rot " +
+                          std::to_string(c.rot),
+                      c.radius >= 100 ? 2.0 : kMaxCodes8);
+  }
 }
 
 // --- to_output ------------------------------------------------------------------------------

@@ -252,6 +252,11 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
   out->codecName = CodecShortName(par->codec_id);
   out->codedWidth = par->width;
   out->codedHeight = par->height;
+  out->rotation = StreamDisplayRotationDegrees(vst);
+  const bool quarter = out->rotation == 90 || out->rotation == 270;
+  out->displayWidth = quarter ? par->height : par->width;
+  out->displayHeight = quarter ? par->width : par->height;
+  out->color = StreamColorDescription(par);
   if (audioStream >= 0 && fmt->streams[audioStream]->codecpar) {
     out->audioCodecName =
         CodecShortName(fmt->streams[audioStream]->codecpar->codec_id);
