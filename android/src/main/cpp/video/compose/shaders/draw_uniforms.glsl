@@ -1,5 +1,7 @@
 // Binding 1: one draw (compose/ShaderUniforms.h DrawUniforms, std140).
-//   target: xy canvas size, z y flip
+//   target: xy canvas size, z y flip of the vertex stage, w 1 when
+//           gl_FragCoord.y runs bottom-up in canvas rows (a GLES window
+//           surface), 0 when it is the canvas row (Metal, GLES render to texture)
 //   box:    xy centre, zw half size (canvas pixels)
 //   rot:    x cos, y sin (clockwise, y down), z mirror (-1 mirrored), w quad
 //           expansion in pixels for anti-aliased masks

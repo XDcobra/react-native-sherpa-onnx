@@ -52,9 +52,10 @@ ColourStageUniforms PackColourStage(const ColorStageDesc& s) {
   return u;
 }
 
-DrawUniforms PackDraw(const Draw& d, int canvasWidth, int canvasHeight, bool flipY) {
+DrawUniforms PackDraw(const Draw& d, int canvasWidth, int canvasHeight, bool flipY,
+                      bool fragmentYUp) {
   DrawUniforms u{};
-  Set(u.target, canvasWidth, canvasHeight, flipY ? -1.0 : 1.0, 0);
+  Set(u.target, canvasWidth, canvasHeight, flipY ? -1.0 : 1.0, fragmentYUp ? 1.0 : 0.0);
   const double h = ResolvedHeight(d.dst, d.srcRect);
   Set(u.box, d.dst.cx, d.dst.cy, d.dst.width / 2.0, h / 2.0);
   const double a = d.dst.rotationDeg * M_PI / 180.0;

@@ -27,10 +27,23 @@ struct draw_fs_out
     float4 oColor [[color(0)]];
 };
 
-struct draw_fs_in
+static inline __attribute__((always_inline))
+float2 boxLocal(thread float4& gl_FragCoord, constant DrawUniforms& u)
 {
-    float2 vLocal [[user(locn0)]];
-};
+    float _899;
+    if (u.target.w > 0.5)
+    {
+        _899 = u.target.y - gl_FragCoord.y;
+    }
+    else
+    {
+        _899 = gl_FragCoord.y;
+    }
+    float2 c = float2(gl_FragCoord.x, _899);
+    float2 d = c - u.box.xy;
+    float2 m = float2((d.x * u.rot.x) + (d.y * u.rot.y), ((-d.x) * u.rot.y) + (d.y * u.rot.x));
+    return float2(m.x * u.rot.z, m.y);
+}
 
 static inline __attribute__((always_inline))
 float roundedBoxDistance(thread const float2& p, thread const float2& halfSize, thread const float& r)
@@ -49,16 +62,16 @@ static inline __attribute__((always_inline))
 float srgbEotf(thread float& v)
 {
     v = fast::max(v, 0.0);
-    float _111;
+    float _114;
     if (v <= 0.040449999272823333740234375)
     {
-        _111 = v / 12.9200000762939453125;
+        _114 = v / 12.9200000762939453125;
     }
     else
     {
-        _111 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        _114 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
     }
-    return _111;
+    return _114;
 }
 
 static inline __attribute__((always_inline))
@@ -72,16 +85,16 @@ static inline __attribute__((always_inline))
 float hlgInverseOetf(thread float& v)
 {
     v = fast::max(v, 0.0);
-    float _212;
+    float _215;
     if (v <= 0.5)
     {
-        _212 = (v * v) / 3.0;
+        _215 = (v * v) / 3.0;
     }
     else
     {
-        _212 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _215 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _212;
+    return _215;
 }
 
 static inline __attribute__((always_inline))
@@ -94,17 +107,17 @@ static inline __attribute__((always_inline))
 float3 hlgOotf(thread const float3& e, thread const float& peakNits)
 {
     float ys = dot(float3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    float _251;
+    float _254;
     if (ys > 0.0)
     {
         float param = peakNits;
-        _251 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
+        _254 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _251 = 0.0;
+        _254 = 0.0;
     }
-    float k = _251;
+    float k = _254;
     return e * (k / 10000.0);
 }
 
@@ -121,12 +134,12 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 2)
     {
         float param_3 = v.x;
-        float _334 = srgbEotf(param_3);
+        float _337 = srgbEotf(param_3);
         float param_4 = v.y;
-        float _338 = srgbEotf(param_4);
+        float _341 = srgbEotf(param_4);
         float param_5 = v.z;
-        float _342 = srgbEotf(param_5);
-        return float3(_334, _338, _342) * white;
+        float _345 = srgbEotf(param_5);
+        return float3(_337, _341, _345) * white;
     }
     if (curve == 5)
     {
@@ -142,12 +155,12 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 4)
     {
         float param_9 = v.x;
-        float _383 = hlgInverseOetf(param_9);
+        float _386 = hlgInverseOetf(param_9);
         float param_10 = v.y;
-        float _387 = hlgInverseOetf(param_10);
+        float _390 = hlgInverseOetf(param_10);
         float param_11 = v.z;
-        float _391 = hlgInverseOetf(param_11);
-        float3 param_12 = float3(_383, _387, _391);
+        float _394 = hlgInverseOetf(param_11);
+        float3 param_12 = float3(_386, _390, _394);
         float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
@@ -227,16 +240,16 @@ static inline __attribute__((always_inline))
 float srgbInverseEotf(thread float& l)
 {
     l = fast::max(l, 0.0);
-    float _132;
+    float _135;
     if (l <= 0.003130800090730190277099609375)
     {
-        _132 = 12.9200000762939453125 * l;
+        _135 = 12.9200000762939453125 * l;
     }
     else
     {
-        _132 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        _135 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
     }
-    return _132;
+    return _135;
 }
 
 static inline __attribute__((always_inline))
@@ -264,16 +277,16 @@ static inline __attribute__((always_inline))
 float hlgOetf(thread float& e)
 {
     e = fast::max(e, 0.0);
-    float _186;
+    float _189;
     if (e <= 0.083333335816860198974609375)
     {
-        _186 = sqrt(3.0 * e);
+        _189 = sqrt(3.0 * e);
     }
     else
     {
-        _186 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _189 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _186;
+    return _189;
 }
 
 static inline __attribute__((always_inline))
@@ -291,12 +304,12 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
     {
         float3 s_1 = l / float3(white);
         float param_3 = s_1.x;
-        float _436 = srgbInverseEotf(param_3);
+        float _439 = srgbInverseEotf(param_3);
         float param_4 = s_1.y;
-        float _440 = srgbInverseEotf(param_4);
+        float _443 = srgbInverseEotf(param_4);
         float param_5 = s_1.z;
-        float _444 = srgbInverseEotf(param_5);
-        return float3(_436, _440, _444);
+        float _447 = srgbInverseEotf(param_5);
+        return float3(_439, _443, _447);
     }
     if (curve == 5)
     {
@@ -315,12 +328,12 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
         float param_10 = hlgPeak;
         float3 e = hlgInverseOotf(param_9, param_10);
         float param_11 = e.x;
-        float _487 = hlgOetf(param_11);
+        float _490 = hlgOetf(param_11);
         float param_12 = e.y;
-        float _491 = hlgOetf(param_12);
+        float _494 = hlgOetf(param_12);
         float param_13 = e.z;
-        float _495 = hlgOetf(param_13);
-        return float3(_487, _491, _495);
+        float _498 = hlgOetf(param_13);
+        return float3(_490, _494, _498);
     }
     return l;
 }
@@ -354,59 +367,60 @@ float3 applyColourStage(thread const float3& rgb, thread const float4& stage, th
     return fast::clamp(encodeCurve(param_6, param_7, param_8, param_9), float3(0.0), float3(1.0));
 }
 
-fragment draw_fs_out draw_fs(draw_fs_in in [[stage_in]], constant DrawUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]])
+fragment draw_fs_out draw_fs(constant DrawUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]], float4 gl_FragCoord [[position]])
 {
     draw_fs_out out = {};
+    float2 vLocal = boxLocal(gl_FragCoord, u);
     float2 halfSize = u.box.zw;
     int shape = int(u.mask.x + 0.5);
     float shortest = fast::min(halfSize.x, halfSize.y);
-    float _906;
+    float _974;
     if (shape == 2)
     {
-        _906 = fast::clamp(u.mask.y, 0.0, shortest);
+        _974 = fast::clamp(u.mask.y, 0.0, shortest);
     }
     else
     {
-        _906 = (shape == 3) ? shortest : 0.0;
+        _974 = (shape == 3) ? shortest : 0.0;
     }
-    float r = _906;
+    float r = _974;
     float feather = fast::max(u.mask.z, 9.9999999747524270787835121154785e-07);
-    float2 param = in.vLocal;
+    float2 param = vLocal;
     float2 param_1 = halfSize;
     float param_2 = r;
     float d = roundedBoxDistance(param, param_1, param_2);
-    float _937;
+    float _1003;
     if (shape == 0)
     {
-        _937 = 1.0;
+        _1003 = 1.0;
     }
     else
     {
-        _937 = fast::clamp(0.5 - (d / feather), 0.0, 1.0);
+        _1003 = fast::clamp(0.5 - (d / feather), 0.0, 1.0);
     }
-    float coverage = _937;
-    float2 uv = u.src.xy + (((in.vLocal / (halfSize * 2.0)) + float2(0.5)) * u.src.zw);
+    float coverage = _1003;
+    float2 uv = u.src.xy + (((vLocal / (halfSize * 2.0)) + float2(0.5)) * u.src.zw);
     float4 s = uSource.sample(uSourceSmplr, uv);
-    float _975;
+    float _1041;
     if (u.border.y > 0.5)
     {
-        _975 = s.w;
+        _1041 = s.w;
     }
     else
     {
-        _975 = 1.0;
+        _1041 = 1.0;
     }
-    float a = _975;
-    float3 _985;
+    float a = _1041;
+    float3 _1051;
     if (a > 0.0)
     {
-        _985 = s.xyz / float3(a);
+        _1051 = s.xyz / float3(a);
     }
     else
     {
-        _985 = float3(0.0);
+        _1051 = float3(0.0);
     }
-    float3 straight = _985;
+    float3 straight = _1051;
     float3 param_3 = straight;
     float4 param_4 = u.stage;
     float4 param_5 = u.nits;

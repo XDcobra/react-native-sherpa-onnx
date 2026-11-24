@@ -22,8 +22,24 @@ layout(std140) uniform DrawUniforms
 uniform highp sampler2D uSource;
 uniform highp sampler3D uLut;
 
-in highp vec2 vLocal;
 layout(location = 0) out highp vec4 oColor;
+
+highp vec2 boxLocal()
+{
+    highp float _899;
+    if (u.target.w > 0.5)
+    {
+        _899 = u.target.y - gl_FragCoord.y;
+    }
+    else
+    {
+        _899 = gl_FragCoord.y;
+    }
+    highp vec2 c = vec2(gl_FragCoord.x, _899);
+    highp vec2 d = c - u.box.xy;
+    highp vec2 m = vec2((d.x * u.rot.x) + (d.y * u.rot.y), ((-d.x) * u.rot.y) + (d.y * u.rot.x));
+    return vec2(m.x * u.rot.z, m.y);
+}
 
 highp float roundedBoxDistance(highp vec2 p, highp vec2 halfSize, highp float r)
 {
@@ -39,16 +55,16 @@ highp float bt1886Eotf(highp float v)
 highp float srgbEotf(inout highp float v)
 {
     v = max(v, 0.0);
-    highp float _111;
+    highp float _114;
     if (v <= 0.040449999272823333740234375)
     {
-        _111 = v / 12.9200000762939453125;
+        _114 = v / 12.9200000762939453125;
     }
     else
     {
-        _111 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        _114 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
     }
-    return _111;
+    return _114;
 }
 
 highp float pqEotf(highp float e)
@@ -60,16 +76,16 @@ highp float pqEotf(highp float e)
 highp float hlgInverseOetf(inout highp float v)
 {
     v = max(v, 0.0);
-    highp float _212;
+    highp float _215;
     if (v <= 0.5)
     {
-        _212 = (v * v) / 3.0;
+        _215 = (v * v) / 3.0;
     }
     else
     {
-        _212 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _215 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _212;
+    return _215;
 }
 
 highp float hlgSystemGamma(highp float peakNits)
@@ -80,17 +96,17 @@ highp float hlgSystemGamma(highp float peakNits)
 highp vec3 hlgOotf(highp vec3 e, highp float peakNits)
 {
     highp float ys = dot(vec3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    highp float _251;
+    highp float _254;
     if (ys > 0.0)
     {
         highp float param = peakNits;
-        _251 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
+        _254 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _251 = 0.0;
+        _254 = 0.0;
     }
-    highp float k = _251;
+    highp float k = _254;
     return e * (k / 10000.0);
 }
 
@@ -106,12 +122,12 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 2)
     {
         highp float param_3 = v.x;
-        highp float _334 = srgbEotf(param_3);
+        highp float _337 = srgbEotf(param_3);
         highp float param_4 = v.y;
-        highp float _338 = srgbEotf(param_4);
+        highp float _341 = srgbEotf(param_4);
         highp float param_5 = v.z;
-        highp float _342 = srgbEotf(param_5);
-        return vec3(_334, _338, _342) * white;
+        highp float _345 = srgbEotf(param_5);
+        return vec3(_337, _341, _345) * white;
     }
     if (curve == 5)
     {
@@ -127,12 +143,12 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 4)
     {
         highp float param_9 = v.x;
-        highp float _383 = hlgInverseOetf(param_9);
+        highp float _386 = hlgInverseOetf(param_9);
         highp float param_10 = v.y;
-        highp float _387 = hlgInverseOetf(param_10);
+        highp float _390 = hlgInverseOetf(param_10);
         highp float param_11 = v.z;
-        highp float _391 = hlgInverseOetf(param_11);
-        highp vec3 param_12 = vec3(_383, _387, _391);
+        highp float _394 = hlgInverseOetf(param_11);
+        highp vec3 param_12 = vec3(_386, _390, _394);
         highp float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
@@ -209,16 +225,16 @@ highp float bt1886InverseEotf(highp float l)
 highp float srgbInverseEotf(inout highp float l)
 {
     l = max(l, 0.0);
-    highp float _132;
+    highp float _135;
     if (l <= 0.003130800090730190277099609375)
     {
-        _132 = 12.9200000762939453125 * l;
+        _135 = 12.9200000762939453125 * l;
     }
     else
     {
-        _132 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        _135 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
     }
-    return _132;
+    return _135;
 }
 
 highp float pqInverseEotf(highp float y)
@@ -243,16 +259,16 @@ highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
 highp float hlgOetf(inout highp float e)
 {
     e = max(e, 0.0);
-    highp float _186;
+    highp float _189;
     if (e <= 0.083333335816860198974609375)
     {
-        _186 = sqrt(3.0 * e);
+        _189 = sqrt(3.0 * e);
     }
     else
     {
-        _186 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _189 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _186;
+    return _189;
 }
 
 highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float hlgPeak)
@@ -269,12 +285,12 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
     {
         highp vec3 s_1 = l / vec3(white);
         highp float param_3 = s_1.x;
-        highp float _436 = srgbInverseEotf(param_3);
+        highp float _439 = srgbInverseEotf(param_3);
         highp float param_4 = s_1.y;
-        highp float _440 = srgbInverseEotf(param_4);
+        highp float _443 = srgbInverseEotf(param_4);
         highp float param_5 = s_1.z;
-        highp float _444 = srgbInverseEotf(param_5);
-        return vec3(_436, _440, _444);
+        highp float _447 = srgbInverseEotf(param_5);
+        return vec3(_439, _443, _447);
     }
     if (curve == 5)
     {
@@ -293,12 +309,12 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
         highp float param_10 = hlgPeak;
         highp vec3 e = hlgInverseOotf(param_9, param_10);
         highp float param_11 = e.x;
-        highp float _487 = hlgOetf(param_11);
+        highp float _490 = hlgOetf(param_11);
         highp float param_12 = e.y;
-        highp float _491 = hlgOetf(param_12);
+        highp float _494 = hlgOetf(param_12);
         highp float param_13 = e.z;
-        highp float _495 = hlgOetf(param_13);
-        return vec3(_487, _491, _495);
+        highp float _498 = hlgOetf(param_13);
+        return vec3(_490, _494, _498);
     }
     return l;
 }
@@ -333,56 +349,57 @@ highp vec3 applyColourStage(highp vec3 rgb, highp vec4 stage, highp vec4 nits, h
 
 void main()
 {
+    highp vec2 vLocal = boxLocal();
     highp vec2 halfSize = u.box.zw;
     int shape = int(u.mask.x + 0.5);
     highp float shortest = min(halfSize.x, halfSize.y);
-    highp float _906;
+    highp float _974;
     if (shape == 2)
     {
-        _906 = clamp(u.mask.y, 0.0, shortest);
+        _974 = clamp(u.mask.y, 0.0, shortest);
     }
     else
     {
-        _906 = (shape == 3) ? shortest : 0.0;
+        _974 = (shape == 3) ? shortest : 0.0;
     }
-    highp float r = _906;
+    highp float r = _974;
     highp float feather = max(u.mask.z, 9.9999999747524270787835121154785e-07);
     highp vec2 param = vLocal;
     highp vec2 param_1 = halfSize;
     highp float param_2 = r;
     highp float d = roundedBoxDistance(param, param_1, param_2);
-    highp float _937;
+    highp float _1003;
     if (shape == 0)
     {
-        _937 = 1.0;
+        _1003 = 1.0;
     }
     else
     {
-        _937 = clamp(0.5 - (d / feather), 0.0, 1.0);
+        _1003 = clamp(0.5 - (d / feather), 0.0, 1.0);
     }
-    highp float coverage = _937;
+    highp float coverage = _1003;
     highp vec2 uv = u.src.xy + (((vLocal / (halfSize * 2.0)) + vec2(0.5)) * u.src.zw);
     highp vec4 s = texture(uSource, uv);
-    highp float _975;
+    highp float _1041;
     if (u.border.y > 0.5)
     {
-        _975 = s.w;
+        _1041 = s.w;
     }
     else
     {
-        _975 = 1.0;
+        _1041 = 1.0;
     }
-    highp float a = _975;
-    highp vec3 _985;
+    highp float a = _1041;
+    highp vec3 _1051;
     if (a > 0.0)
     {
-        _985 = s.xyz / vec3(a);
+        _1051 = s.xyz / vec3(a);
     }
     else
     {
-        _985 = vec3(0.0);
+        _1051 = vec3(0.0);
     }
-    highp vec3 straight = _985;
+    highp vec3 straight = _1051;
     highp vec3 param_3 = straight;
     highp vec4 param_4 = u.stage;
     highp vec4 param_5 = u.nits;

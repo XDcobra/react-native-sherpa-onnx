@@ -10,7 +10,6 @@
 layout(binding = 2) uniform sampler2D uSource;
 layout(binding = 3) uniform sampler3D uLut;
 
-layout(location = 0) in vec2 vLocal;
 layout(location = 0) out vec4 oColor;
 
 float roundedBoxDistance(vec2 p, vec2 halfSize, float r) {
@@ -18,7 +17,17 @@ float roundedBoxDistance(vec2 p, vec2 halfSize, float r) {
   return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// Box-local position of this fragment's centre: the inverse of draw.vert's
+// transform, applied to the exact pixel centre (reference: CanvasToBox).
+vec2 boxLocal() {
+  vec2 c = vec2(gl_FragCoord.x, u.target.w > 0.5 ? u.target.y - gl_FragCoord.y : gl_FragCoord.y);
+  vec2 d = c - u.box.xy;
+  vec2 m = vec2(d.x * u.rot.x + d.y * u.rot.y, -d.x * u.rot.y + d.y * u.rot.x);
+  return vec2(m.x * u.rot.z, m.y);
+}
+
 void main() {
+  vec2 vLocal = boxLocal();
   vec2 halfSize = u.box.zw;
   int shape = int(u.mask.x + 0.5);
   float shortest = min(halfSize.x, halfSize.y);

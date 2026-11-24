@@ -26,6 +26,21 @@ using namespace sherpa_onnx::video::compose::golden;
 
 namespace {
 
+/**
+ * Releases the shared device before static destruction: at process exit the
+ * GL / Metal driver may already be torn down (GLES crashed in eglMakeCurrent).
+ */
+class ReleaseDeviceAtEnd : public ::testing::Environment {
+ public:
+  void TearDown() override {
+    Env& env = Env::Get();
+    env.renderer.reset();
+    env.device.reset();
+  }
+};
+::testing::Environment* const kReleaseDevice =
+    ::testing::AddGlobalTestEnvironment(new ReleaseDeviceAtEnd);
+
 constexpr int kW = 64;
 constexpr int kH = 48;
 constexpr int64_t kF = 33333;
@@ -91,8 +106,6 @@ bool Renderable(GpuDevice& dev, TextureFormat f) {
   }
   return true;
 }
-
-double CodeMaxOf(TextureFormat f) { return f == TextureFormat::Rgba8 ? 255.0 : 1023.0; }
 
 }  // namespace
 

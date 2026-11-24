@@ -100,9 +100,12 @@ ColourStageUniforms PackColourStage(const ColorStageDesc& stage);
 /**
  * One draw on a canvas of `canvasWidth` x `canvasHeight`. The source rect is
  * normalised by the source size; anti-aliased masks expand the quad by their
- * feather so the soft edge is rasterised.
+ * feather so the soft edge is rasterised. `fragmentYUp`: gl_FragCoord.y runs
+ * bottom-up in canvas rows (a GLES window surface, G6); false for every
+ * render-to-texture target and for Metal.
  */
-DrawUniforms PackDraw(const Draw& draw, int canvasWidth, int canvasHeight, bool flipY);
+DrawUniforms PackDraw(const Draw& draw, int canvasWidth, int canvasHeight, bool flipY,
+                      bool fragmentYUp = false);
 
 YuvUniforms PackYuvToRgb(const YuvToRgbParams& params, int lumaWidth, int lumaHeight);
 
