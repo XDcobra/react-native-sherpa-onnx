@@ -238,14 +238,26 @@ async function runCase(
           video,
           atUs,
           { kind: 'fs', path: exportPng },
-          { format: 'png', maxSide: 0, texts: c.texts }
+          {
+            format: 'png',
+            maxSide: 0,
+            texts: c.texts,
+            canvas: c.canvas,
+            fit: c.fit,
+            crop: c.crop,
+          }
         );
         still = {
           image: await createOfflineImageBufferFromFiles(ref),
           frame: -1,
         };
       } else {
-        const th = await renderVideoThumbnails(video, [atUs], { maxSide: 0 });
+        const th = await renderVideoThumbnails(video, [atUs], {
+          maxSide: 0,
+          canvas: c.canvas,
+          fit: c.fit,
+          crop: c.crop,
+        });
         still = {
           image: th.image,
           frame: th.frames[0]?.sourceFrameIndex ?? -1,
