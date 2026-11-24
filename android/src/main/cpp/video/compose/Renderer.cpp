@@ -1,5 +1,7 @@
 #include "compose/Renderer.h"
 
+#include "compose/BlurPlan.h"
+
 #include <string>
 
 #include "compose/CanvasFormat.h"
@@ -193,6 +195,98 @@ Status Renderer::InputPass(const Draw& d, const FrameBinding& f, const TargetTex
   return st.ok ? end : st;
 }
 
+Status Renderer::DrawInto(const TargetTexture& dst, const Draw& d, uint32_t texture,
+                          const ClearColor* clear, bool blend) {
+  auto pipe = Pipeline(ShaderProgram::Draw, dst.format,
+                       blend ? BlendMode::PremultipliedOver : BlendMode::None);
+  if (!pipe.ok()) {
+    return pipe.status;
+  }
+  const DrawUniforms u = PackDraw(d, dst.width, dst.height, device_->caps().renderTargetFlipY);
+  Status st = device_->BeginPass(dst.target, clear);
+  if (!st.ok) {
+    return st;
+  }
+  DrawQuadCmd cmd;
+  cmd.pipeline = pipe.value;
+  cmd.textures[0] = texture;
+  cmd.textures[1] = d.colour.ops.lut.enabled ? d.colour.ops.lut.texture : 0;
+  cmd.textureCount = 2;
+  cmd.uniforms = &u;
+  cmd.uniformBytes = sizeof(u);
+  st = device_->DrawQuad(cmd);
+  const Status end = device_->EndPass();
+  return st.ok ? end : st;
+}
+
+Result<uint32_t> Renderer::BlurBackgroundTexture(const Scene& scene, uint32_t sourceTexture,
+                                                 const TargetTexture& canvas) {
+  Result<uint32_t> r;
+  const BlurBackground& blur = scene.canvas.background.blur;
+  const BlurPlan plan = PlanBlur(canvas.width, canvas.height, blur.radius);
+  std::vector<TargetTexture> levels;
+  for (size_t i = 0; i < plan.widths.size(); ++i) {
+    auto t = TakeIntermediate(plan.widths[i], plan.heights[i], canvas.format);
+    if (!t.ok()) {
+      r.status = t.status;
+      return r;
+    }
+    levels.push_back(t.value);
+  }
+  // 1. The picture covering the canvas, at half its size (the colour stage
+  //    converts to the output here).
+  Draw d;
+  d.source = blur.source;
+  d.srcRect = blur.srcRect;
+  d.dst = blur.dst;
+  d.colour = blur.colour;
+  const double sx = static_cast<double>(levels[0].width) / canvas.width;
+  const double sy = static_cast<double>(levels[0].height) / canvas.height;
+  d.dst.cx *= sx;
+  d.dst.cy *= sy;
+  d.dst.width *= sx;
+  d.dst.height *= sy;
+  const ClearColor black{0, 0, 0, 1};
+  Status st = DrawInto(levels[0], d, sourceTexture, &black, true);
+  if (!st.ok) {
+    r.status = st;
+    return r;
+  }
+  // 2. Halvings: a bilinear copy at half the size averages 2 x 2.
+  const OutputUniforms copy = PackToOutputRgba(Identity3(), Vec3{0, 0, 0});
+  for (size_t i = 1; i < levels.size(); ++i) {
+    st = FullTargetPass(levels[i], ShaderProgram::ToOutputRgba, &copy, sizeof(copy),
+                        levels[i - 1].texture);
+    if (!st.ok) {
+      r.status = st;
+      return r;
+    }
+  }
+  // 3. Gaussian, horizontal into a spare target, vertical back.
+  const TargetTexture& last = levels.back();
+  auto spare = TakeIntermediate(last.width, last.height, canvas.format);
+  if (!spare.ok()) {
+    r.status = spare.status;
+    return r;
+  }
+  BlurUniforms h{{1.0f / last.width, 0.0f, static_cast<float>(plan.sigmaX),
+                  static_cast<float>(plan.tapsX)}};
+  st = FullTargetPass(spare.value, ShaderProgram::Blur, &h, sizeof(h), last.texture);
+  if (!st.ok) {
+    r.status = st;
+    return r;
+  }
+  BlurUniforms v{{0.0f, 1.0f / last.height, static_cast<float>(plan.sigmaY),
+                  static_cast<float>(plan.tapsY)}};
+  st = FullTargetPass(last, ShaderProgram::Blur, &v, sizeof(v), spare.value.texture);
+  if (!st.ok) {
+    r.status = st;
+    return r;
+  }
+  r.value = last.texture;
+  return r;
+}
+
 Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
                         const TargetTexture& canvas) {
   if (canvas.width != scene.canvas.width || canvas.height != scene.canvas.height) {
@@ -201,25 +295,25 @@ Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
                    std::to_string(scene.canvas.width) + "x" +
                    std::to_string(scene.canvas.height));
   }
-  if (scene.canvas.background.kind != BackgroundKind::Color) {
-    return Invalid("blur backgrounds are not supported yet (E23)");
+  const bool blurred = scene.canvas.background.kind == BackgroundKind::Blur;
+  if (blurred && (scene.canvas.background.blur.source.kind != DrawKind::Video ||
+                  scene.canvas.background.blur.radius <= 0)) {
+    return Invalid("a blur background needs a video source and a radius");
   }
   for (auto& p : pool_) {
     p.used = false;
   }
 
   // 1. Input passes: one RGB intermediate per distinct frame.
-  std::vector<uint32_t> sourceTex(scene.draws.size(), 0);
   std::map<const FrameBinding*, uint32_t> done;
-  for (size_t i = 0; i < scene.draws.size(); ++i) {
-    const Draw& d = scene.draws[i];
+  auto inputFor = [&](const Draw& d, uint32_t* texture) -> Status {
     if (d.source.kind != DrawKind::Video) {
       if (d.source.texture == 0) {
         return Invalid(d.source.kind == DrawKind::Text ? "text draws are not supported yet (E26)"
                                                        : "image draw without a texture");
       }
-      sourceTex[i] = d.source.texture;
-      continue;
+      *texture = d.source.texture;
+      return Status::Ok();
     }
     const FrameBinding* f = frames ? frames(d) : nullptr;
     if (f == nullptr) {
@@ -227,8 +321,8 @@ Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
     }
     auto it = done.find(f);
     if (it != done.end()) {
-      sourceTex[i] = it->second;
-      continue;
+      *texture = it->second;
+      return Status::Ok();
     }
     if (d.source.width <= 0 || d.source.height <= 0) {
       return Invalid("video draw without a source size");
@@ -244,14 +338,57 @@ Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
       return st;
     }
     done[f] = inter.value.texture;
-    sourceTex[i] = inter.value.texture;
+    *texture = inter.value.texture;
+    return Status::Ok();
+  };
+  std::vector<uint32_t> sourceTex(scene.draws.size(), 0);
+  for (size_t i = 0; i < scene.draws.size(); ++i) {
+    Status st = inputFor(scene.draws[i], &sourceTex[i]);
+    if (!st.ok) {
+      return st;
+    }
   }
 
-  // 2. The canvas: background, then the draws back to front.
+  // 2. The background: the clear colour, or the blurred copy of a frame.
   const Rgba& bg = scene.canvas.background.color;
   const ClearColor clear{static_cast<float>(bg.r * bg.a), static_cast<float>(bg.g * bg.a),
                          static_cast<float>(bg.b * bg.a), static_cast<float>(bg.a)};
-  Status st = device_->BeginPass(canvas.target, &clear);
+  Status st = Status::Ok();
+  if (blurred) {
+    Draw bd;
+    bd.source = scene.canvas.background.blur.source;
+    uint32_t tex = 0;
+    st = inputFor(bd, &tex);
+    if (!st.ok) {
+      return st;
+    }
+    auto blurTex = BlurBackgroundTexture(scene, tex, canvas);
+    if (!blurTex.ok()) {
+      return blurTex.status;
+    }
+    const BlurPlan plan =
+        PlanBlur(canvas.width, canvas.height, scene.canvas.background.blur.radius);
+    Draw fin;
+    fin.source.kind = DrawKind::Image;
+    fin.source.alpha = AlphaMode::Opaque;
+    fin.source.texture = blurTex.value;
+    fin.source.width = plan.widths.back();
+    fin.source.height = plan.heights.back();
+    fin.srcRect = {0, 0, static_cast<double>(fin.source.width),
+                   static_cast<double>(fin.source.height)};
+    fin.dst.cx = canvas.width / 2.0;
+    fin.dst.cy = canvas.height / 2.0;
+    fin.dst.width = canvas.width;
+    fin.dst.height = canvas.height;
+    // Over the cleared canvas: opaque, so the blend is a copy.
+    st = DrawInto(canvas, fin, blurTex.value, &clear, true);
+    if (!st.ok) {
+      return st;
+    }
+  }
+
+  // 3. The draws back to front over the background.
+  st = device_->BeginPass(canvas.target, blurred ? nullptr : &clear);
   if (!st.ok) {
     return st;
   }

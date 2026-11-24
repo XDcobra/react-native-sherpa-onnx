@@ -7,6 +7,7 @@
 
 #include "reference_renderer.h"
 
+#include "compose/BlurPlan.h"
 #include "compose/SceneBuilder.h"
 
 #include <algorithm>
@@ -544,5 +545,61 @@ TEST(ComposeCanvas, RotatedAndMirroredSourcesRenderLikeTheUprightPicture) {
         }
       }
     }
+  }
+}
+
+// --- The blur pipeline against a true Gaussian ---------------------------------------
+
+TEST(ComposeCanvas, BlurPlanHalvesUntilTheSigmaIsSmallAndKeepsTheKernelShort) {
+  for (double sigma : {1.0, 8.0, 20.0, 40.0, 100.0, 256.0}) {
+    const BlurPlan plan = PlanBlur(1080, 1920, sigma);
+    ASSERT_GE(plan.widths.size(), 1u);
+    EXPECT_EQ(plan.widths[0], 540);
+    EXPECT_EQ(plan.heights[0], 960);
+    EXPECT_LE(plan.sigmaX, kBlurTargetSigma * 1.05) << sigma;  // target sizes round up
+    EXPECT_LE(plan.sigmaY, kBlurTargetSigma * 1.05) << sigma;
+    EXPECT_LE(plan.tapsX, kBlurMaxTaps);
+    EXPECT_LE(plan.tapsY, kBlurMaxTaps);
+    EXPECT_GE(plan.tapsX, 1);
+    // Equal in canvas pixels on both axes.
+    EXPECT_NEAR(plan.sigmaX / plan.widths.back() * 1080, sigma, 1e-6);
+    EXPECT_NEAR(plan.sigmaY / plan.heights.back() * 1920, sigma, 1e-6);
+  }
+}
+
+TEST(ComposeCanvas, DownsampledBlurMatchesAFullResolutionGaussian) {
+  // A picture with edges and texture, blurred by the pipeline and by a true
+  // Gaussian at full size: the downsampled pipeline must stay close (PSNR).
+  const int w = 192;
+  const int h = 256;
+  Image src(w, h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const bool box = x > 40 && x < 120 && y > 60 && y < 190;
+      const double t = ((x / 8 + y / 8) % 2) ? 0.9 : 0.15;
+      src.Set(x, y, {box ? 1.0 : t, box ? 0.2 : 0.4 + 0.5 * x / w, box ? 0.1 : t * y / h, 1.0});
+    }
+  }
+  for (double sigma : {8.0, 24.0, 48.0}) {
+    BlurBackground bg;
+    bg.radius = sigma;
+    bg.source.kind = DrawKind::Video;
+    bg.source.width = w;
+    bg.source.height = h;
+    bg.srcRect = {0, 0, double(w), double(h)};
+    bg.dst = {w / 2.0, h / 2.0, double(w), double(h), 0, false};
+    Image got(w, h);
+    reference::Clear(&got, {0, 0, 0, 1});
+    reference::BlurBackgroundInto(&got, bg, src, nullptr);
+    const Image want = reference::GaussianBlurFull(src, sigma);
+    double mse = 0;
+    for (size_t i = 0; i < got.px.size(); ++i) {
+      if (i % 4 == 3) continue;
+      const double d = got.px[i] - want.px[i];
+      mse += d * d;
+    }
+    mse /= got.px.size() * 0.75;
+    const double psnr = mse <= 0 ? 99 : 10 * std::log10(1.0 / mse);
+    EXPECT_GT(psnr, 34.0) << "sigma " << sigma;
   }
 }

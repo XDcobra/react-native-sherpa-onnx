@@ -23,7 +23,7 @@ int NormalizedRotation(int degrees) {
 }
 
 constexpr int kMaxCanvasSide = 16384;
-constexpr double kMaxBlurRadius = 1000.0;
+constexpr double kMaxBlurRadius = 256.0;
 constexpr double kMaxCropZoom = 32.0;
 
 bool ValidFraction(double v) { return std::isfinite(v) && v >= 0.0 && v <= 1.0; }

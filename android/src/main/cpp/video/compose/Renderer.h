@@ -34,8 +34,9 @@ using FrameLookup = std::function<const FrameBinding*(const Draw&)>;
  *  1. one input pass per distinct video frame, into an RGB intermediate at the
  *     source's size: `yuv_to_rgb` for planes (`yuv_to_rgb_uint` for integer
  *     planes), the hand-written external stage for an OES texture;
- *  2. the canvas pass: clear to the background, then every draw, blended
- *     premultiplied over the canvas after its colour stage;
+ *  2. the canvas pass: clear to the background (or draw the blurred copy of
+ *     a frame, E23), then every draw, blended premultiplied over the canvas
+ *     after its colour stage;
  * and on request `to_output`: Y + CbCr planes, or RGBA.
  *
  * The renderer only records commands. The caller submits and owns the fences:
@@ -57,8 +58,9 @@ class Renderer {
 
   /**
    * Draws `scene` into `canvas`, which has the scene's canvas size. A blur
-   * background (E23) and text draws without a texture (E26) fail with
-   * `VIDEO_INVALID_ARGUMENT` until their phases.
+   * background (E23) is the background frame's copy, blurred (`BlurPlan`);
+   * text draws without a texture (E26) fail with `VIDEO_INVALID_ARGUMENT`
+   * until their phase.
    */
   Status Render(const Scene& scene, const FrameLookup& frames, const TargetTexture& canvas);
 
@@ -110,6 +112,12 @@ class Renderer {
   Status InputPass(const Draw& draw, const FrameBinding& frame, const TargetTexture& dst);
   Status FullTargetPass(const TargetTexture& dst, ShaderProgram program, const void* uniforms,
                         size_t bytes, uint32_t texture);
+  /** One draw into `dst` (a pass of its own, optionally clearing first). */
+  Status DrawInto(const TargetTexture& dst, const Draw& d, uint32_t texture,
+                  const ClearColor* clear, bool blend);
+  /** The blur background (E23): its passes, returning the blurred texture. */
+  Result<uint32_t> BlurBackgroundTexture(const Scene& scene, uint32_t sourceTexture,
+                                         const TargetTexture& canvas);
 
   GpuDevice* device_;
   std::map<std::tuple<int, int, int>, uint32_t> pipelines_;

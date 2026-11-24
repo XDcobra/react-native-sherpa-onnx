@@ -97,6 +97,23 @@ void Clear(Image* canvas, const Rgba& color);
  */
 void DrawOne(Image* canvas, const Draw& draw, const Image& source);
 
+/**
+ * The blur background (E23) as the renderer builds it (`BlurPlan`): the
+ * picture drawn at half the canvas size, halved down, blurred horizontally and
+ * vertically, then drawn over the canvas bilinearly. `source` is the blur
+ * draw's texture; `quantize` (may be null) rounds every pass to its target
+ * format, as the GPU path does. The result replaces the clear colour.
+ */
+void BlurBackgroundInto(Image* canvas, const BlurBackground& blur, const Image& source,
+                        const std::function<void(Image*)>& quantize);
+
+/**
+ * A true Gaussian blur of `img` at full size (sigma in pixels, clamp-to-edge,
+ * taps out to 4 sigma), separable, in double: the yardstick that the
+ * downsampled pipeline is measured against.
+ */
+Image GaussianBlurFull(const Image& img, double sigma);
+
 /** Background, then every draw in list order. `source(draw)` gives its texture. */
 bool Render(const Scene& scene,
             const std::function<const Image*(const Draw&)>& source, Image* canvas);
