@@ -1680,7 +1680,8 @@ if(APPLE)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
       "${LIBYUV_ROOT}/include"
     )
-    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1)
+    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1
+      ENCODE_OUT_DEFAULT="${CMAKE_CURRENT_BINARY_DIR}/compose-encode-out")
     target_link_libraries(compose_encode_metal_test PRIVATE
       PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv "-framework Metal" "-framework CoreVideo"
       "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"
