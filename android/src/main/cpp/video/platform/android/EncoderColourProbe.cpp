@@ -51,9 +51,17 @@ EncoderProbeReport Run(GlesGpuDevice* dev, const std::string& encoderName, Video
   const auto t0 = std::chrono::steady_clock::now();
   EncoderProbeReport rep;
   rep.encoder = encoderName;
-  rep.decoder = decoderName.empty()
-                    ? (codec == VideoCodec::Hevc ? "c2.android.hevc.decoder" : "c2.android.avc.decoder")
-                    : decoderName;
+  // The Google software decoder returns the stream's codes as they are. Its
+  // Codec2 name exists from API 29; API 26-28 have the OMX one.
+  std::vector<std::string> decoders;
+  if (!decoderName.empty()) {
+    decoders.push_back(decoderName);
+  } else if (codec == VideoCodec::Hevc) {
+    decoders = {"c2.android.hevc.decoder", "OMX.google.hevc.decoder"};
+  } else {
+    decoders = {"c2.android.avc.decoder", "OMX.google.h264.decoder"};
+  }
+  rep.decoder = decoders.front();
   const EncoderProbeLayout L;
   std::vector<EncoderPatch> patches = EncoderProbePatches();
   // What the shader really reads: RGB quantised to the RGBA8 texture.
@@ -135,10 +143,14 @@ EncoderProbeReport Run(GlesGpuDevice* dev, const std::string& encoderName, Video
 
   // Decode to codes (CPU frames of a software decoder: no range or matrix change).
   AMediaCodecDecoder dec;
-  dec.SetAllowedCodecName(rep.decoder);
   VideoTrackInfo dt = t;
   dt.codecConfig = config;
-  st = dec.Configure(dt);
+  for (const std::string& name : decoders) {
+    rep.decoder = name;
+    dec.SetAllowedCodecName(name);
+    st = dec.Configure(dt);
+    if (st.ok) break;
+  }
   if (!st.ok) return Fail(rep, st);
   for (const auto& p : pkts) {
     st = dec.Submit(p);
