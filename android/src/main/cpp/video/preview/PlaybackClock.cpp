@@ -96,19 +96,23 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
   }
   int64_t media = deviceUs;
   lastSource = deviceSrc;
-  // The wall clock since the play command only covers the start, until the output
-  // has played a frame of this segment. After that the output's own position is the
-  // clock: the wall floor would hold it above what is heard by the output's start-up
-  // latency (the sound starts later than the command) and by its clock skew, and the
-  // picture would lead the sound by that.
+  // The output's own position is the clock once it has played a frame of this
+  // segment. Before that the clock waits at the segment's start: the sound starts
+  // later than the play command (the output's start-up latency), and a clock that
+  // ran ahead on the wall time would lead it by that, then stand still (the
+  // monotonic guard) until the sound caught up. The wall clock since the play
+  // command only takes over when the output has not reported anything within
+  // kWallFloorGraceUs (a stuck or very slow start must not freeze the clock).
   const bool outputPlayed = frame > anchorFrame;
   if (playNs >= 0 && !outputPlayed) {
     const int64_t elapsedUs = (nowNs - playNs) / 1000;
-    const int64_t playUs =
-        playPtsUs + static_cast<int64_t>(elapsedUs * rate);
-    if (playUs > media) {
-      media = playUs;
-      lastSource = "play";
+    if (elapsedUs >= kWallFloorGraceUs) {
+      const int64_t playUs =
+          playPtsUs + static_cast<int64_t>(elapsedUs * rate);
+      if (playUs > media) {
+        media = playUs;
+        lastSource = "play";
+      }
     }
   }
   if (correctionUs) {

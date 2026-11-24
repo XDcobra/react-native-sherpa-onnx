@@ -29,6 +29,9 @@ class MonotonicClock : public IPlaybackClock {
   int64_t nowNsOverride_ = -1;
 };
 
+/** How long the clock waits for the output's first played frame before the wall clock since play takes over. */
+inline constexpr int64_t kWallFloorGraceUs = 250000;
+
 struct AudioClockEstimator {
   int64_t anchorPtsUs = 0;
   int64_t anchorFrame = 0;

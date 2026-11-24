@@ -184,23 +184,24 @@ TEST(AudioClockDrift, TheClockFollowsAHeadOnlyOutput) {
   EXPECT_LT(WorstClockErrorUs(120, out, 0.005, Report::HeadOnly), 1e6 / 30);
 }
 
-// Before the output plays anything the wall clock since play still starts the clock
-// (an output that never reports must not freeze it); the output takes over as soon as
-// it has played a frame.
-TEST(AudioClockDrift, TheWallFloorOnlyCoversTheStartBeforeTheOutputPlays) {
+// Before the output plays anything the clock waits at the segment's start; the wall
+// clock since play only takes over after the grace (an output that never reports must
+// not freeze it); the output takes over as soon as it has played a frame.
+TEST(AudioClockDrift, TheWallFloorOnlyCoversAnOutputThatDoesNotReport) {
   AudioClockEstimator e;
   e.sampleRate = 48000;
   e.rate = 1;
   e.ResetSegment(0, 0, 1'000'000'000);
   e.framesWritten = 48000;
-  EXPECT_NEAR(e.Media(1'100'000'000), 100000, 1);
+  EXPECT_EQ(e.Media(1'100'000'000), 0);  // waiting for the first frame
+  EXPECT_NEAR(e.Media(1'300'000'000), 300000, 1);
   EXPECT_STREQ(e.lastSource, "play");
-  // The output has played 2400 frames (50 ms) and reports it 100 ms after the play
-  // command: the sound is 50 ms in, not 100.
-  e.OnTimestamp(2400, 1'100'000'000);
-  EXPECT_NEAR(e.Media(1'100'000'000), 50000, 1);
+  // The output has played 2400 frames (50 ms) and reports it 300 ms after the play
+  // command: the sound is 50 ms in, not 300.
+  e.OnTimestamp(2400, 1'300'000'000);
+  EXPECT_NEAR(e.Media(1'300'000'000), 50000, 1);
   EXPECT_STREQ(e.lastSource, "ts");
-  EXPECT_NEAR(e.Media(1'300'000'000), 250000, 1);
+  EXPECT_NEAR(e.Media(1'500'000'000), 250000, 1);
 }
 
 // The output stops taking audio (an underrun): the clock may not run on past what
@@ -265,4 +266,67 @@ TEST(AudioClockDrift, ApplyGuardsStillClosesAnOffsetGradually) {
     guarded = e.ApplyGuards(candidate, nowNs, &snapped);
   }
   EXPECT_NEAR(guarded, candidate, 5000);
+}
+
+namespace {
+
+struct StartResult {
+  double maxLeadUs = 0;   // clock minus what is heard, largest
+  double maxStallUs = 0;  // sound that played while the clock stood still, largest
+};
+
+/** From the play command (t = 0) through `ApplyGuards`, with the output starting late. */
+StartResult StartUp(const SimulatedOutput& out, double seconds, double stepSec) {
+  AudioClockEstimator est;
+  est.sampleRate = out.rate;
+  est.rate = 1;
+  est.ResetSegment(0, 0, 0);
+  StartResult r;
+  int64_t prev = -1;
+  double heardAtChange = 0;
+  for (double t = stepSec; t < seconds; t += stepSec) {
+    const int64_t nowNs = static_cast<int64_t>(t * 1e9);
+    // The output reports its position (a frame count of zero until it plays).
+    est.OnTimestamp(out.FramesPlayedAt(t), nowNs);
+    est.framesWritten = out.rate / 2 + out.FramesPlayedAt(t);
+    bool snapped = false;
+    const int64_t clockUs = est.ApplyGuards(est.Media(nowNs), nowNs, &snapped);
+    const double heard = out.HeardUs(t);
+    r.maxLeadUs = std::max(r.maxLeadUs, static_cast<double>(clockUs) - heard);
+    if (clockUs != prev) {
+      prev = clockUs;
+      heardAtChange = heard;
+    }
+    r.maxStallUs = std::max(r.maxStallUs, heard - heardAtChange);
+  }
+  return r;
+}
+
+}  // namespace
+
+// The output plays its first frame some time after the play command. Until then the
+// clock waits at the segment's start (a wall floor would run it ahead and the
+// monotonic guard would then hold it still until the sound caught up: the picture
+// leads, then freezes).
+TEST(AudioClockDrift, TheStartWaitsForTheOutputInsteadOfRunningAheadAndFreezing) {
+  for (double startupSec : {0.06, 0.12, 0.2}) {
+    SimulatedOutput out;
+    out.startupSec = startupSec;
+    const StartResult r = StartUp(out, 2.0, 0.005);
+    EXPECT_LT(r.maxLeadUs, 1e6 / 60) << "start-up " << startupSec;
+    EXPECT_LT(r.maxStallUs, 40000) << "start-up " << startupSec;
+  }
+}
+
+// An output that does not report within a quarter of a second (a slow or stuck
+// start) no longer holds the clock back: the wall clock since play takes over.
+TEST(AudioClockDrift, AnOutputThatNeverReportsDoesNotFreezeTheClock) {
+  AudioClockEstimator e;
+  e.sampleRate = 48000;
+  e.rate = 1;
+  e.ResetSegment(0, 0, 1'000'000'000);
+  e.framesWritten = 48000;
+  EXPECT_EQ(e.Media(1'100'000'000), 0);  // still waiting for the first frame
+  EXPECT_NEAR(e.Media(1'300'000'000), 300000, 1);
+  EXPECT_NEAR(e.Media(1'800'000'000), 800000, 1);
 }
