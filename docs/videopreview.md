@@ -143,6 +143,17 @@ const { stats } = await player.getSnapshot();
 console.log(stats.renderer?.fps, stats.renderer?.gpuMsPerFrame, stats.renderer?.decoders);
 ```
 
+**Canvas and picture size (E23).** `createVideoPreviewPlayer(video, { canvas, fit, crop })` shows the clip framed like `exportVideo` does with the same options (a canvas with a blur or colour background, `fit: 'fill' | 'fit'`, a `crop`), by the same scene code, so `captureFrame({ compareTo })` against the export's frame is exact. A framed preview needs the compositor: `'auto'` resolves to it, `renderer: 'legacy'` is rejected (`VIDEO_PREVIEW_INVALID_ARGUMENT`). The view lays itself out at the aspect of the picture it shows: the canvas, or the clip's upright size (rotation applied) without one; this replaces the fixed 16:9 the Android view assumed. `snapshot.videoSize` has that size (`null` while unknown, a live buffer before its first frame), and `onVideoSize` at create (also the event `videoSize`) reports it right after the player is created and again when it changes.
+
+```ts
+const player = await createVideoPreviewPlayer(video, {
+  renderer: 'compositor',
+  canvas: { width: 1080, height: 1350, background: { blur: { radius: 30 } } },
+  fit: 'fit',
+  onVideoSize: ({ width, height }) => setAspect(width / height),
+});
+```
+
 `player.captureFrame()` reads back what the compositor presented last, at the export's size, into an offline image buffer. With `compareTo` it measures the difference to another image natively, for example the export's frame at the same time:
 
 ```ts
@@ -171,6 +182,7 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size ([Renderer](#renderer)).
 Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
 
 ### `useVideoPreviewPlayer(source, options?)`
@@ -415,6 +427,7 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 | `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / released | `state`, `previousState`, `positionMs` |
 | `progress` | while playing (interval `progressIntervalMs`, default 250) | `positionMs`, `seekableRange`, `liveEdgeMs` |
 | `firstFrameRendered` | first decoded frame after create or seek | `positionMs` |
+| `videoSize` | with the first frame, when the size changed since the last event (the size is also in `snapshot.videoSize` from create) | `width`, `height`: the canvas, or the clip's upright size; also `onVideoSize` |
 | `seekCompleted` | seek finished | `result`, `mode` |
 | `seekClamped` | request was clamped to the seekable window | `requestedMs`, `actualMs`, `reason` |
 | `positionEvicted` | live ring dropped the current PTS | `previousMs`, `newMs` |

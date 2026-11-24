@@ -24,9 +24,22 @@ namespace compose {
  * once, for every path.
  */
 
-/** The main source and the plan of a composition (E3 overlays are added by `UploadOverlays`). */
-inline void MainInput(const VideoTrackInfo& t, const Timeline* timeline, const ExportPlan& plan,
-                      int fps, int maxSide, CompositionInput* in, int* outW, int* outH) {
+/**
+ * The main source and the plan of a composition (E3 overlays are added by
+ * `UploadOverlays`). `framing` is the canvas and per-piece looks (E23, the wire
+ * format of `ParseFraming`; empty = the clip's own size); `outW` x `outH` is the
+ * canvas size (`CanvasOutputSize`).
+ */
+inline Status MainInput(const VideoTrackInfo& t, const Timeline* timeline, const ExportPlan& plan,
+                        int fps, int maxSide, const std::vector<double>& framing,
+                        CompositionInput* in, int* outW, int* outH) {
+  FramingSpec spec;
+  Status st = ParseFraming(framing, plan.pieces.size(), &spec);
+  if (!st.ok) return st;
+  st = ValidateCanvas(spec.canvas);
+  if (!st.ok) return st;
+  in->canvas = spec.canvas;
+  in->looks = spec.looks;
   in->plan = plan;
   in->main.timeline = timeline;
   in->main.width = t.codedWidth;
@@ -39,13 +52,22 @@ inline void MainInput(const VideoTrackInfo& t, const Timeline* timeline, const E
   in->maxSide = maxSide;
   in->output = OutputColorForExport(t, t.range, true);
   in->main.color = SourceColorForTrack(t, t.range);
-  ExportOutputSize(t.displayWidth, t.displayHeight, t.codedWidth, t.codedHeight,
+  CanvasOutputSize(spec.canvas, t.displayWidth, t.displayHeight, t.codedWidth, t.codedHeight,
                    t.transform.rotationDegrees, maxSide, outW, outH);
+  return Status::Ok();
 }
 
-inline void MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPlan& plan, int fps,
-                      int maxSide, CompositionInput* in, int* outW, int* outH) {
-  MainInput(entry->packets()->track(), entry->timeline(), plan, fps, maxSide, in, outW, outH);
+/** Without a canvas: the clip at its own size. */
+inline void MainInput(const VideoTrackInfo& t, const Timeline* timeline, const ExportPlan& plan,
+                      int fps, int maxSide, CompositionInput* in, int* outW, int* outH) {
+  (void)MainInput(t, timeline, plan, fps, maxSide, std::vector<double>(), in, outW, outH);
+}
+
+inline Status MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPlan& plan, int fps,
+                        int maxSide, const std::vector<double>& framing, CompositionInput* in,
+                        int* outW, int* outH) {
+  return MainInput(entry->packets()->track(), entry->timeline(), plan, fps, maxSide, framing, in,
+                   outW, outH);
 }
 
 /**

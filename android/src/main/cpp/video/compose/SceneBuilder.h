@@ -114,9 +114,14 @@ struct LayerInput {
   ColorOps colour;
 };
 
-/** E23 canvas (declared beyond today's default). */
+/**
+ * E23 canvas. `width` x `height` is the canvas in pixels before `maxSide`
+ * (0 x 0: the upright clip). `maxSide` then scales it, as it scales the clip
+ * (`CanvasOutputSize`). `blurRadius` is the Gaussian sigma in pixels of that
+ * unscaled canvas; the scene's blur scales with the output size, so a small
+ * still or thumbnail of the composition looks like the export.
+ */
 struct CanvasSpec {
-  /** 0 x 0: the export's size (the upright clip, `maxSide`, even). */
   int width = 0;
   int height = 0;
   BackgroundKind background = BackgroundKind::Color;
@@ -164,6 +169,85 @@ struct OutputFrame {
   int64_t sourcePtsUs = 0;
 };
 
+// --- Canvas size and framing (E23) -----------------------------------------------
+
+/**
+ * The upright size of a picture: the display size, else the coded size
+ * rotated by `rotationDegrees`.
+ */
+void UprightSize(int displayWidth, int displayHeight, int codedWidth, int codedHeight,
+                 int rotationDegrees, int* w, int* h);
+
+/**
+ * The output size of a composition: the canvas (`canvas.width` x
+ * `canvas.height`, or the upright clip when both are 0) scaled so that its
+ * longest side is `maxSide` (truncating, never up; 0 = as is), each side at
+ * least 2 and even. This is the one size function: `Composition`, the export's
+ * encoder setup, stills, thumbnails, the preview and `getExportOutputSize` all
+ * call it.
+ */
+void CanvasOutputSize(const CanvasSpec& canvas, int displayWidth, int displayHeight,
+                      int codedWidth, int codedHeight, int rotationDegrees, int maxSide,
+                      int* w, int* h);
+
+/**
+ * Where a picture lands on a canvas (E23): `window` is the part of the upright
+ * picture that is shown, in upright picture pixels; `dest` is where that window
+ * is drawn, in canvas pixels (whole pixels).
+ *
+ *  - `Stretch`: the whole picture onto the whole canvas (window = picture,
+ *    dest = canvas), as the export did before E23.
+ *  - `Fill`: the window has the canvas aspect and is the largest one inside
+ *    the picture (the picture covers the canvas, the overflow is cropped);
+ *    dest = the canvas.
+ *  - `Contain`: the window is the picture; dest is the picture's aspect fitted
+ *    inside the canvas and centred, the background shows around it.
+ *
+ * `crop` zooms the window in by `zoom` (>= 1) and centres it on (`x`, `y`) of
+ * the picture (fractions); the window never leaves the picture. Under
+ * `Contain` the zoomed window is drawn into the same dest.
+ */
+struct Framing {
+  RectD window;
+  RectD dest;
+  /** True when dest covers the whole canvas (no background shows). */
+  bool coversCanvas = true;
+};
+
+Framing ComputeFraming(Fit fit, const std::optional<CropSpec>& crop, double pictureWidth,
+                       double pictureHeight, int canvasWidth, int canvasHeight);
+
+/**
+ * A rectangle of the upright picture (`window`) as a rectangle of the coded
+ * frame: undoes the horizontal mirror, then the clockwise rotation.
+ */
+RectD UprightToCoded(const RectD& window, double uprightWidth, double uprightHeight,
+                     int rotationDegrees, bool mirrorHorizontal, double codedWidth,
+                     double codedHeight);
+
+/**
+ * The canvas and the per-piece looks as JS sends them (the `framing` option of
+ * `exportVideo`, `exportVideoFrame`, `renderVideoThumbnails`): a flat array
+ * `[width, height, background (0 colour, 1 blur), r, g, b, blurRadius]`
+ * followed by `[fit (0 unset, 1 fill, 2 fit), x, y, zoom, hasCrop]` for each
+ * plan piece (blank pieces carry zeros). An empty array is no framing at all.
+ */
+struct FramingSpec {
+  CanvasSpec canvas;
+  /** Empty (no framing), or one per piece. */
+  std::vector<PieceLook> looks;
+};
+
+/** The canvas' ranges (both sides or none, 1..16384, blur radius 0..256). */
+Status ValidateCanvas(const CanvasSpec& canvas);
+
+/**
+ * Parses the wire array for a plan of `pieces` pieces; `out` is left empty
+ * for an empty array. Fails with `VIDEO_INVALID_ARGUMENT` on a wrong length.
+ * Ranges (canvas size, zoom, ...) are checked by `Composition::Prepare`.
+ */
+Status ParseFraming(const std::vector<double>& wire, size_t pieces, FramingSpec* out);
+
 // --- Plan timing (the export's rules) -----------------------------------------
 
 /** The export's output fps: nominal rate rounded, else counted, else 30. */
@@ -206,8 +290,9 @@ class Composition {
    * Validates `input` and snaps its plan. Fails with `VIDEO_INVALID_ARGUMENT`
    * on a missing timeline, an empty plan, `looks` of the wrong length, an
    * invalid overlay, or a feature that is declared but not implemented yet
-   * (further sources, stills, layers, canvas size / blur, framing other than
-   * `Stretch`, colour operations), or texts without a text rasteriser.
+   * (further sources, stills, layers, colour operations), an invalid canvas
+   * (one side only, over 16384, a negative blur radius) or crop, or texts
+   * without a text rasteriser.
    */
   static Result<Composition> Prepare(CompositionInput input);
 
@@ -243,6 +328,15 @@ class Composition {
 
   Status FrameInPiece(size_t piece, int64_t k, OutputFrame* out) const;
   Draw MainDraw(const OutputFrame& frame) const;
+  /** E23: the blurred copy of the picture behind a letterboxed one. */
+  BlurBackground BlurFor(const OutputFrame& frame) const;
+
+  /** E23, per plan piece: the picture's place on the canvas. */
+  struct PieceGeometry {
+    Framing framing;
+    /** The window in coded pixels (the draw's `srcRect`). */
+    RectD codedWindow;
+  };
   void AddTextDraws(const text::TextRun& run, size_t index, int64_t tUs,
                     std::vector<Draw>* out) const;
 
@@ -257,6 +351,12 @@ class Composition {
   ColorStageDesc textStage_;
   std::shared_ptr<const text::TextRunList> textRuns_;
   Rgba background_;
+  int uprightWidth_ = 0;
+  int uprightHeight_ = 0;
+  /** One per plan piece (blank pieces unused). */
+  std::vector<PieceGeometry> geometry_;
+  /** The blur's sigma in output canvas pixels (`CanvasSpec::blurRadius` scaled to the output). */
+  double blurSigma_ = 0;
 };
 
 }  // namespace compose

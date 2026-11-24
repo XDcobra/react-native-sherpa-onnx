@@ -12,7 +12,8 @@ export type CompositionPresetId =
   | 'rotated'
   | 'captionsBox'
   | 'wordHighlight'
-  | 'textStroke';
+  | 'textStroke'
+  | 'verticalBlur';
 
 export const COMPOSITION_PRESETS: {
   id: CompositionPresetId;
@@ -37,6 +38,12 @@ export const COMPOSITION_PRESETS: {
     label: 'Rotated clip',
     hint: 'The whole 720p clip with display rotation 90 (720×1280 upright).',
     clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_rot90,
+  },
+  {
+    id: 'verticalBlur',
+    label: 'Vertical with blur',
+    hint: 'The landscape 720p clip on a 1080×1920 canvas: 0–2 s fitted over its own blurred copy, then 2–4 s filled and zoomed 1.6× (crop).',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
   },
   {
     id: 'captionsBox',
@@ -136,7 +143,10 @@ function presetTexts(id: CompositionPresetId): VideoText[] | undefined {
 }
 
 export type CompositionBuilt = {
-  options: Pick<ExportVideoOptions, 'segments' | 'overlays' | 'texts'>;
+  options: Pick<
+    ExportVideoOptions,
+    'segments' | 'overlays' | 'canvas' | 'fit' | 'texts'
+  >;
   /** Length of the output timeline (µs), without the rounding to frames. */
   outputUs: number;
   summary: string[];
@@ -161,6 +171,17 @@ export function buildCompositionPreset(
       { blankUs: 500_000 },
       { fromUs: at(0), toUs: at(1) },
       { fromUs: at(3.5), toUs: at(4) },
+    ];
+  } else if (id === 'verticalBlur') {
+    options.canvas = {
+      width: 1080,
+      height: 1920,
+      background: { blur: { radius: 40 } },
+    };
+    options.fit = 'fit';
+    options.segments = [
+      { fromUs: at(0), toUs: at(2) },
+      { fromUs: at(2), toUs: at(4), fit: 'fill', crop: { zoom: 1.6, x: 0.3 } },
     ];
   } else if (id === 'overlay') {
     options.segments = [{ fromUs: at(0), toUs: at(1) }, { blankUs: 800_000 }];
@@ -198,6 +219,15 @@ export function buildCompositionPreset(
           options.overlays[0]!.toUs
         }) µs`
       : 'overlay: none',
+    options.canvas
+      ? `canvas: ${options.canvas.width}×${options.canvas.height}, ${
+          options.fit ?? 'fill'
+        }, ${
+          options.canvas.background?.blur
+            ? `blur ${options.canvas.background.blur.radius}`
+            : 'solid colour'
+        }`
+      : 'canvas: off',
     options.texts
       ? `texts: ${options.texts
           .map((t) => `"${t.text}" [${t.fromUs}, ${t.toUs}) µs`)

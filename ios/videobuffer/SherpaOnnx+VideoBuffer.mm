@@ -240,6 +240,19 @@ void BindVideoModule(SherpaOnnx *mod) {
   EnsureVideoInit();
 }
 
+/** E23: the canvas and per-segment framing of an options dictionary (the `framing` array), or empty. */
+static std::vector<double> FramingFromOptions(NSDictionary *options) {
+  std::vector<double> out;
+  NSArray *a = [options isKindOfClass:[NSDictionary class]] &&
+                       [options[@"framing"] isKindOfClass:[NSArray class]]
+                   ? options[@"framing"]
+                   : nil;
+  for (id n in a) {
+    out.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+  }
+  return out;
+}
+
 /**
  * E26 `texts[]` of exportVideo / exportVideoFrame as the JSON string the native
  * text stage parses. A `style.fontFile` `FileSource` is resolved to a path; its
@@ -349,6 +362,15 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
     @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
     @"codedWidth" : @(probe.codedWidth),
     @"codedHeight" : @(probe.codedHeight),
+    @"displayWidth" : @(probe.displayWidth),
+    @"displayHeight" : @(probe.displayHeight),
+    @"rotation" : @(probe.rotation),
+    @"colour" : @{
+      @"primaries" : @(probe.color.primaries),
+      @"transfer" : @(probe.color.transfer),
+      @"matrix" : @(probe.color.matrix),
+      @"range" : @(probe.color.range),
+    },
   } mutableCopy];
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     dict[@"audioCodecName"] =
@@ -928,6 +950,7 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   opts.fromUs = fromUs;
   opts.toUs = toUs;
   opts.maxSide = maxSide;
+  opts.framing = FramingFromOptions(options);
   opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
   opts.encodePolicy = PolicyFromDict(options, @"encodePolicy");
 
@@ -1140,6 +1163,30 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
 }
 
 /**
+ * getExportOutputSize (E23): the size an export of `maxSide` and the canvas in
+ * `framing` has for the clip of the buffer, from the function that sizes the
+ * export's encoder.
+ */
+- (void)getExportOutputSize:(NSString *)bufferId
+                    options:(NSDictionary *)options
+                    resolve:(RCTPromiseResolveBlock)resolve
+                     reject:(RCTPromiseRejectBlock)reject {
+  EnsureVideoInit();
+  id ms = [options isKindOfClass:[NSDictionary class]] ? options[@"maxSide"] : nil;
+  const int maxSide = [ms respondsToSelector:@selector(intValue)] ? [ms intValue] : 0;
+  int w = 0;
+  int h = 0;
+  auto st = sherpa_onnx::video::ComputeExportOutputSize(
+      bufferId ? [bufferId UTF8String] : "", maxSide, FramingFromOptions(options), &w, &h);
+  if (!st.ok) {
+    reject([NSString stringWithUTF8String:st.errorCode.c_str()],
+           [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
+    return;
+  }
+  resolve(@{@"width" : @(w), @"height" : @(h)});
+}
+
+/**
  * exportVideoFrame (G5): the composited still at `ptsUs` on the output
  * timeline of a composition (segments `[from, to, blank]` triples or fromUs /
  * toUs, overlays, maxSide), rendered on the GPU into a new image buffer.
@@ -1158,6 +1205,7 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   opts.fromUs = static_cast<int64_t>(num(options, @"fromUs", 0));
   opts.toUs = static_cast<int64_t>(num(options, @"toUs", -1));
   opts.maxSide = static_cast<int>(num(options, @"maxSide", 0));
+  opts.framing = FramingFromOptions(options);
   opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
   NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
                           ? options[@"segments"]
@@ -1258,6 +1306,7 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   opts.fromUs = static_cast<int64_t>(num(options, @"fromUs", 0));
   opts.toUs = static_cast<int64_t>(num(options, @"toUs", -1));
   opts.maxSide = static_cast<int>(num(options, @"maxSide", 160));
+  opts.framing = FramingFromOptions(options);
   opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
   NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
                           ? options[@"segments"]

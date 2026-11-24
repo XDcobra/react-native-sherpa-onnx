@@ -25,11 +25,50 @@ import {
 import { ExampleVideoPreviewPlayer } from '../../components/ExampleVideoPreviewPlayer';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
-import { TEST_VIDEO_FILES } from '../../videoConfig';
+import { TEST_VIDEO_CODEC_FILES, TEST_VIDEO_FILES } from '../../videoConfig';
+import {
+  buildCanvas,
+  CANVAS_BACKGROUNDS,
+  CANVAS_FITS,
+  CANVAS_PRESETS,
+  describeCanvas,
+  type CanvasBackgroundId,
+  type CanvasPresetId,
+} from '../fileio/canvasPresets';
+import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
 import { benchRequestExists, runPreviewBench } from './previewBench';
 import { styles } from './VideoPreviewScreen.styles';
 
-const BUNDLED_VIDEO = TEST_VIDEO_FILES.PREVIEW_H264_AAC;
+/** Clips of both orientations, and the rotated fixtures (E23). */
+const CLIPS = [
+  {
+    id: 'landscape',
+    label: 'Landscape 640×360',
+    path: TEST_VIDEO_FILES.PREVIEW_H264_AAC,
+  },
+  {
+    id: 'portrait',
+    label: 'Portrait (720p rot90)',
+    path: TEST_VIDEO_CODEC_FILES.h264_720p_5s_rot90,
+  },
+  { id: 'rot0', label: 'Rot 0', path: TEST_VIDEO_CODEC_FILES.h264_rot0_wide },
+  {
+    id: 'rot90',
+    label: 'Rot 90',
+    path: TEST_VIDEO_CODEC_FILES.h264_rot90_wide,
+  },
+  {
+    id: 'rot180',
+    label: 'Rot 180',
+    path: TEST_VIDEO_CODEC_FILES.h264_rot180_wide,
+  },
+  {
+    id: 'rot270',
+    label: 'Rot 270',
+    path: TEST_VIDEO_CODEC_FILES.h264_rot270_wide,
+  },
+] as const;
+type ClipId = (typeof CLIPS)[number]['id'];
 const RENDERERS: VideoPreviewRendererMode[] = ['auto', 'compositor', 'legacy'];
 const THUMBNAILS = 6;
 
@@ -96,6 +135,15 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [loading, setLoading] = useState(true);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [renderer, setRenderer] = useState<VideoPreviewRendererMode>('auto');
+  const [clipId, setClipId] = useState<ClipId>('landscape');
+  const [canvasPreset, setCanvasPreset] = useState<CanvasPresetId>('off');
+  const [canvasFit, setCanvasFit] = useState<ExportVideoFit>('fit');
+  const [canvasBackground, setCanvasBackground] =
+    useState<CanvasBackgroundId>('blur');
+  const [videoSizeEvent, setVideoSizeEvent] = useState<string>('—');
+  const bundledVideo =
+    CLIPS.find((c) => c.id === clipId)?.path ?? CLIPS[0].path;
+  const canvas = buildCanvas(canvasPreset, canvasBackground);
   const [thumbs, setThumbs] = useState<RenderVideoThumbnailsResult | null>(
     null
   );
@@ -161,7 +209,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     void (async () => {
       try {
         const created = await createOfflineVideoBufferFromFile(
-          fileSourceFromBundledPath(BUNDLED_VIDEO)
+          fileSourceFromBundledPath(bundledVideo)
         );
         bufferLocal = created;
         if (cancelled) {
@@ -173,6 +221,10 @@ export default function VideoPreviewScreen({ route }: Props) {
           audio: { source: 'track', required: false },
           progressIntervalMs: 250,
           renderer,
+          canvas,
+          fit: canvas ? canvasFit : undefined,
+          onVideoSize: (size) =>
+            setVideoSizeEvent(`${size.width}×${size.height}`),
           onError,
           onAudioUnavailable,
         });
@@ -197,7 +249,17 @@ export default function VideoPreviewScreen({ route }: Props) {
       cancelled = true;
       void releaseAll();
     };
-  }, [onAudioUnavailable, onError, renderer]);
+    // `canvas` is rebuilt from the three choices below on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    onAudioUnavailable,
+    onError,
+    renderer,
+    bundledVideo,
+    canvasPreset,
+    canvasFit,
+    canvasBackground,
+  ]);
 
   // Timeline thumbnails of the bundled clip (the compositor, read back small).
   useEffect(() => {
@@ -264,10 +326,88 @@ export default function VideoPreviewScreen({ route }: Props) {
             Loads the bundled clip as a FileSource (apkAsset / appBundle), then
             createOfflineVideoBufferFromFile and createVideoPreviewPlayer.
           </Text>
-          <Text style={styles.mono}>{BUNDLED_VIDEO}</Text>
+          <Text style={styles.mono}>{bundledVideo}</Text>
           {buffer ? (
             <Text style={styles.mono}>buffer {buffer.bufferId}</Text>
           ) : null}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Clip</Text>
+          <Text style={styles.sectionHint}>
+            Landscape and portrait clips and the rotated fixtures: the view
+            takes the picture's aspect (the canvas, or the clip's upright size).
+          </Text>
+          <View style={styles.statusRow}>
+            {CLIPS.map((c) => (
+              <Pressable
+                key={c.id}
+                onPress={() => setClipId(c.id)}
+                style={[
+                  styles.statusChip,
+                  c.id === clipId && styles.chipActive,
+                ]}
+              >
+                <Text style={styles.statusValue}>{c.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Canvas</Text>
+          <Text style={styles.sectionHint}>
+            createVideoPreviewPlayer({'{'} canvas, fit {'}'}): the preview shows
+            what exportVideo makes with the same options. A canvas needs the
+            compositor (auto resolves to it).
+          </Text>
+          <View style={styles.statusRow}>
+            {CANVAS_PRESETS.map((p) => (
+              <Pressable
+                key={p.id}
+                onPress={() => setCanvasPreset(p.id)}
+                style={[
+                  styles.statusChip,
+                  p.id === canvasPreset && styles.chipActive,
+                ]}
+              >
+                <Text style={styles.statusValue}>{p.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {canvasPreset !== 'off' ? (
+            <>
+              <View style={styles.statusRow}>
+                {CANVAS_FITS.map((f) => (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => setCanvasFit(f.id)}
+                    style={[
+                      styles.statusChip,
+                      f.id === canvasFit && styles.chipActive,
+                    ]}
+                  >
+                    <Text style={styles.statusValue}>{f.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={styles.statusRow}>
+                {CANVAS_BACKGROUNDS.map((b) => (
+                  <Pressable
+                    key={b.id}
+                    onPress={() => setCanvasBackground(b.id)}
+                    style={[
+                      styles.statusChip,
+                      b.id === canvasBackground && styles.chipActive,
+                    ]}
+                  >
+                    <Text style={styles.statusValue}>{b.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
+          <Text style={styles.mono}>{describeCanvas(canvas, canvasFit)}</Text>
         </View>
 
         <View style={styles.section}>
@@ -345,6 +485,27 @@ export default function VideoPreviewScreen({ route }: Props) {
               </Text>
             </View>
           </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Picture size</Text>
+          <Text style={styles.mono}>
+            snapshot videoSize{' '}
+            {status?.videoSize
+              ? `${status.videoSize.width}×${status.videoSize.height}`
+              : '—'}{' '}
+            · onVideoSize {videoSizeEvent}
+          </Text>
+          <Text style={styles.mono}>
+            canvas{' '}
+            {status?.stats.renderer?.canvas
+              ? `${status.stats.renderer.canvas.width}×${status.stats.renderer.canvas.height}`
+              : '—'}{' '}
+            · view{' '}
+            {status?.stats.renderer?.view
+              ? `${status.stats.renderer.view.width}×${status.stats.renderer.view.height}`
+              : '—'}
+          </Text>
         </View>
 
         <View style={styles.section}>

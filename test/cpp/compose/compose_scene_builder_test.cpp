@@ -566,7 +566,7 @@ TEST(ComposeSceneBuilder, SnappingIsIdempotent) {
   EXPECT_EQ(c2.durationUs(), c.durationUs());
 }
 
-// --- Declared, not implemented yet -------------------------------------------------
+// --- Declared, not implemented yet (E23 canvas and framing: compose_canvas_test.cpp) -------------------------------------------------
 
 TEST(ComposeSceneBuilder, LaterFeaturesAreRejectedUntilTheirPhase) {
   Clip clip(Cfr(10));
@@ -582,10 +582,6 @@ TEST(ComposeSceneBuilder, LaterFeaturesAreRejectedUntilTheirPhase) {
   rejects([](CompositionInput* in) { in->main.image = SourceRef{}; });
   rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].sourceIndex = 1; });
   rejects([](CompositionInput* in) { in->texts.push_back({}); });
-  rejects([](CompositionInput* in) { in->canvas.width = 1080; in->canvas.height = 1920; });
-  rejects([](CompositionInput* in) { in->canvas.background = BackgroundKind::Blur; });
-  rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].fit = Fit::Contain; });
-  rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].crop = CropSpec{}; });
   rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].colour.lut.enabled = true; });
   rejects([](CompositionInput* in) { in->looks.resize(2); });
   rejects([](CompositionInput* in) { in->main.timeline = nullptr; });

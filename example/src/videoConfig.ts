@@ -21,6 +21,12 @@ export const TEST_VIDEO_CODEC_FILES = {
   h264_rot90: 'test_videos/h264_rot90.mp4',
   /** 32x16 coded with rotation 90, so 16x32 upright. */
   h264_rot90_wide: 'test_videos/h264_rot90_wide.mp4',
+  /** 32x16 coded, no rotation (E23: the rotated clips below are the same picture). */
+  h264_rot0_wide: 'test_videos/h264_rot0_wide.mp4',
+  /** 32x16 coded with rotation 180, 32x16 upright. */
+  h264_rot180_wide: 'test_videos/h264_rot180_wide.mp4',
+  /** 32x16 coded with rotation 270, so 16x32 upright. */
+  h264_rot270_wide: 'test_videos/h264_rot270_wide.mp4',
   /** 1280x720, 5 s, 30 fps, GOP 30 with B-frames, video only. */
   h264_720p_5s_b: 'test_videos/h264_720p_5s_b.mp4',
   /** The 5 s clip above, stream-copied with display rotation 90: 720x1280 upright. */
@@ -41,7 +47,10 @@ export const VIDEO_CODEC_ASSET_ENTRIES: {
   { format: 'webm', label: 'WebM' },
   { format: 'webm_vp9', label: 'WebM VP9' },
   { format: 'h264_rot90', label: 'Rot90' },
+  { format: 'h264_rot0_wide', label: 'Rot0 wide' },
   { format: 'h264_rot90_wide', label: 'Rot90 wide' },
+  { format: 'h264_rot180_wide', label: 'Rot180 wide' },
+  { format: 'h264_rot270_wide', label: 'Rot270 wide' },
   { format: 'h264_720p_5s_b', label: '720p 5 s B' },
   { format: 'h264_720p_5s_rot90', label: '720p 5 s rot90' },
   { format: 'av_clicks_counter', label: 'Clicks A/V 6 s' },

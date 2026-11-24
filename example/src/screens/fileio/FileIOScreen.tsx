@@ -64,6 +64,15 @@ import {
   FILEIO_EXPORT_PRESETS,
   type FileioExportPresetId,
 } from './fileioExportPresets';
+import {
+  buildCanvas,
+  CANVAS_BACKGROUNDS,
+  CANVAS_FITS,
+  CANVAS_PRESETS,
+  type CanvasBackgroundId,
+  type CanvasPresetId,
+} from './canvasPresets';
+import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
 
 const FILE_DESTINATION_OPTIONS: {
   kind: FileDestination['kind'];
@@ -193,6 +202,10 @@ export default function FileIOScreen() {
   const [imageOutputFormat, setImageOutputFormat] =
     useState<ImageExportFormat>('jpeg');
   const [maxSide, setMaxSide] = useState(0);
+  const [canvasPreset, setCanvasPreset] = useState<CanvasPresetId>('off');
+  const [canvasFit, setCanvasFit] = useState<ExportVideoFit>('fill');
+  const [canvasBackground, setCanvasBackground] =
+    useState<CanvasBackgroundId>('blur');
   const [exportPreset, setExportPreset] =
     useState<FileioExportPresetId>('plain');
   const [keepChannels, setKeepChannels] = useState(false);
@@ -441,6 +454,8 @@ export default function FileIOScreen() {
             decodePolicy: codecPolicy,
             encodePolicy: codecPolicy,
             maxSide,
+            canvas: buildCanvas(canvasPreset, canvasBackground),
+            fit: canvasPreset === 'off' ? undefined : canvasFit,
             keepStill: mediaMode === 'video',
             preset: mediaMode === 'video' ? exportPreset : undefined,
             container: videoOutputFormat,
@@ -468,6 +483,8 @@ export default function FileIOScreen() {
               outputFormat: videoOutputFormat,
               codec: videoExportCodec,
               maxSide,
+              canvas: buildCanvas(canvasPreset, canvasBackground),
+              fit: canvasPreset === 'off' ? undefined : canvasFit,
               decodePolicy: codecPolicy,
               encodePolicy: codecPolicy,
               preset: exportPreset,
@@ -528,6 +545,9 @@ export default function FileIOScreen() {
     codecPolicy,
     batchAllImageSamples,
     maxSide,
+    canvasPreset,
+    canvasFit,
+    canvasBackground,
     exportPreset,
     keepChannels,
     replaceVideoStill,
@@ -1294,6 +1314,91 @@ export default function FileIOScreen() {
                 );
               })}
             </View>
+          </View>
+        )}
+
+        {mediaMode === 'video' && operation !== 'probe' && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Canvas</Text>
+            <Text style={styles.sectionHint}>
+              The picture's frame (E23) for exportVideo (Encode) and
+              exportVideoFrame (Decode): the output has the canvas size (maxSide
+              applies). Fill covers it, Fit letterboxes the whole picture onto
+              the background.
+            </Text>
+            <View style={styles.chipRow}>
+              {CANVAS_PRESETS.map((preset) => {
+                const active = canvasPreset === preset.id;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setCanvasPreset(preset.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Canvas ${preset.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {canvasPreset !== 'off' && (
+              <>
+                <View style={styles.chipRow}>
+                  {CANVAS_FITS.map((f) => {
+                    const active = canvasFit === f.id;
+                    return (
+                      <Pressable
+                        key={f.id}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setCanvasFit(f.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Canvas fit ${f.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {f.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.chipRow}>
+                  {CANVAS_BACKGROUNDS.map((b) => {
+                    const active = canvasBackground === b.id;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setCanvasBackground(b.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Canvas background ${b.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {b.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            )}
           </View>
         )}
 

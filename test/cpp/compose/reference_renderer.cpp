@@ -1,5 +1,7 @@
 #include "reference_renderer.h"
 
+#include "compose/BlurPlan.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -225,13 +227,114 @@ void DrawOne(Image* canvas, const Draw& d, const Image& source) {
   }
 }
 
+namespace {
+
+Image HalveBilinear(const Image& in, int w, int h) {
+  Image out(w, h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      out.Set(x, y,
+              SampleBilinear(in, (x + 0.5) * in.width / w, (y + 0.5) * in.height / h));
+    }
+  }
+  return out;
+}
+
+Image GaussianPass(const Image& in, bool horizontal, double sigma, int taps) {
+  Image out(in.width, in.height);
+  std::vector<double> weights;
+  double total = 0;
+  for (int i = -taps; i <= taps; ++i) {
+    const double w = std::exp(-0.5 * i * i / (sigma * sigma));
+    weights.push_back(w);
+    total += w;
+  }
+  for (int y = 0; y < in.height; ++y) {
+    for (int x = 0; x < in.width; ++x) {
+      Vec4 sum{0, 0, 0, 0};
+      for (int i = -taps; i <= taps; ++i) {
+        const int sx = horizontal ? std::clamp(x + i, 0, in.width - 1) : x;
+        const int sy = horizontal ? y : std::clamp(y + i, 0, in.height - 1);
+        const Vec4 v = in.Get(sx, sy);
+        for (int k = 0; k < 4; ++k) {
+          sum[k] += v[k] * weights[static_cast<size_t>(i + taps)];
+        }
+      }
+      for (int k = 0; k < 4; ++k) {
+        sum[k] /= total;
+      }
+      out.Set(x, y, sum);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+void BlurBackgroundInto(Image* canvas, const BlurBackground& blur, const Image& source,
+                        const std::function<void(Image*)>& quantize) {
+  auto q = [&](Image* img) {
+    if (quantize) quantize(img);
+  };
+  const BlurPlan plan = PlanBlur(canvas->width, canvas->height, blur.radius);
+  // 1. The picture covering the canvas, at half size.
+  Image level(plan.widths[0], plan.heights[0]);
+  Clear(&level, {0, 0, 0, 1});
+  Draw d;
+  d.source = blur.source;
+  d.srcRect = blur.srcRect;
+  d.dst = blur.dst;
+  d.colour = blur.colour;
+  const double sx = static_cast<double>(level.width) / canvas->width;
+  const double sy = static_cast<double>(level.height) / canvas->height;
+  d.dst.cx *= sx;
+  d.dst.cy *= sy;
+  d.dst.width *= sx;
+  d.dst.height *= sy;
+  DrawOne(&level, d, source);
+  q(&level);
+  // 2. Halvings.
+  for (size_t i = 1; i < plan.widths.size(); ++i) {
+    level = HalveBilinear(level, plan.widths[i], plan.heights[i]);
+    q(&level);
+  }
+  // 3. Blur.
+  level = GaussianPass(level, true, plan.sigmaX, plan.tapsX);
+  q(&level);
+  level = GaussianPass(level, false, plan.sigmaY, plan.tapsY);
+  q(&level);
+  // 4. Over the canvas.
+  Draw fin;
+  fin.source.kind = DrawKind::Image;
+  fin.source.alpha = AlphaMode::Opaque;
+  fin.source.width = level.width;
+  fin.source.height = level.height;
+  fin.srcRect = {0, 0, static_cast<double>(level.width), static_cast<double>(level.height)};
+  fin.dst.cx = canvas->width / 2.0;
+  fin.dst.cy = canvas->height / 2.0;
+  fin.dst.width = canvas->width;
+  fin.dst.height = canvas->height;
+  DrawOne(canvas, fin, level);
+}
+
+Image GaussianBlurFull(const Image& img, double sigma) {
+  const int taps = std::max(1, static_cast<int>(std::ceil(4.0 * sigma)));
+  return GaussianPass(GaussianPass(img, true, sigma, taps), false, sigma, taps);
+}
+
 bool Render(const Scene& scene,
             const std::function<const Image*(const Draw&)>& source, Image* canvas) {
   *canvas = Image(scene.canvas.width, scene.canvas.height);
-  if (scene.canvas.background.kind != BackgroundKind::Color) {
-    return false;  // E23 blur: not in the reference yet
-  }
   Clear(canvas, scene.canvas.background.color);
+  if (scene.canvas.background.kind == BackgroundKind::Blur) {
+    Draw bd;
+    bd.source = scene.canvas.background.blur.source;
+    const Image* src = source(bd);
+    if (src == nullptr) {
+      return false;
+    }
+    BlurBackgroundInto(canvas, scene.canvas.background.blur, *src, nullptr);
+  }
   for (const Draw& d : scene.draws) {
     const Image* img = source(d);
     if (img == nullptr) {

@@ -121,10 +121,17 @@ inline void QuantizeTo(reference::Image* img, TextureFormat f) {
  */
 inline reference::Image ReferenceRender(const Scene& scene,
                                         const std::vector<const reference::Image*>& sources,
-                                        TextureFormat canvas) {
+                                        TextureFormat canvas,
+                                        const reference::Image* blurSource = nullptr) {
   reference::Image img(scene.canvas.width, scene.canvas.height);
   reference::Clear(&img, scene.canvas.background.color);
   QuantizeTo(&img, canvas);
+  if (scene.canvas.background.kind == BackgroundKind::Blur && blurSource != nullptr) {
+    // E23: the blurred copy of a frame, every pass rounded to the canvas format.
+    reference::BlurBackgroundInto(&img, scene.canvas.background.blur, *blurSource,
+                                  [canvas](reference::Image* i) { QuantizeTo(i, canvas); });
+    QuantizeTo(&img, canvas);
+  }
   for (size_t i = 0; i < scene.draws.size(); ++i) {
     reference::DrawOne(&img, scene.draws[i], *sources[i]);
     QuantizeTo(&img, canvas);

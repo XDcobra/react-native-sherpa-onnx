@@ -13,6 +13,8 @@ import {
   exportVideoFrame,
   releaseVideoBuffer,
   renderVideoThumbnails,
+  type ExportVideoCanvas,
+  type ExportVideoFit,
   type OfflineVideoBufferRef,
   type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
@@ -58,10 +60,14 @@ async function toPng(
 export function PreviewParity(props: {
   clip: string;
   timeUs: number;
+  /** E23: the preset's canvas and fit, on the preview and on the export frame. */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
   /** E26: the texts the preview draws and the reference still burns in (clip time = output time here). */
   texts?: VideoText[];
 }) {
-  const { clip, timeUs, texts } = props;
+  const { clip, timeUs, canvas, fit, texts } = props;
+  const canvasKey = canvas ? JSON.stringify([canvas, fit]) : '';
   const textsKey = texts ? JSON.stringify(texts) : '';
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,6 +80,7 @@ export function PreviewParity(props: {
   // GPU, which an export (the automated matrix) running here must not share.
   const opened = useRef<{
     clip: string;
+    canvasKey: string;
     textsKey: string;
     video: OfflineVideoBufferRef;
     player: VideoPreviewPlayer;
@@ -90,11 +97,15 @@ export function PreviewParity(props: {
         })();
       }
     },
-    [clip, textsKey]
+    [clip, canvasKey, textsKey]
   );
 
   const open = useCallback(async () => {
-    if (opened.current?.clip === clip && opened.current.textsKey === textsKey) {
+    if (
+      opened.current?.clip === clip &&
+      opened.current.canvasKey === canvasKey &&
+      opened.current.textsKey === textsKey
+    ) {
       return opened.current;
     }
     const v = await createOfflineVideoBufferFromFile(
@@ -103,9 +114,11 @@ export function PreviewParity(props: {
     const p = await createVideoPreviewPlayer(v, {
       renderer: 'compositor',
       audio: { source: 'none' },
+      canvas,
+      fit,
       texts,
     });
-    opened.current = { clip, textsKey, video: v, player: p };
+    opened.current = { clip, canvasKey, textsKey, video: v, player: p };
     setPlayer(p);
     // The view attaches; the first frame shows.
     for (let i = 0; i < 50; i += 1) {
@@ -114,9 +127,9 @@ export function PreviewParity(props: {
       await sleep(100);
     }
     return opened.current;
-    // `texts` is keyed by `textsKey`.
+    // canvas / fit / texts are read through their keys.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clip, textsKey]);
+  }, [clip, canvasKey, textsKey]);
 
   const onCompare = useCallback(async () => {
     setBusy(true);
@@ -151,6 +164,8 @@ export function PreviewParity(props: {
         const ref = await exportVideoFrame(o.video, atUs, dest, {
           format: 'png',
           maxSide: 0,
+          canvas,
+          fit,
           texts,
         });
         const image = await createOfflineImageBufferFromFiles(ref);
@@ -171,6 +186,8 @@ export function PreviewParity(props: {
       } else {
         still = await renderVideoThumbnails(o.video, [atUs], {
           maxSide: 0,
+          canvas,
+          fit,
         });
       }
       try {
@@ -228,7 +245,9 @@ export function PreviewParity(props: {
     } finally {
       setBusy(false);
     }
-  }, [open, timeUs, texts]);
+    // canvas / fit / texts are read through their keys.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, timeUs, canvasKey, textsKey]);
 
   return (
     <View style={styles.box}>

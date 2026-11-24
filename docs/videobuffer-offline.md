@@ -277,8 +277,35 @@ Content sniff only (extension is not used as a demuxer hint). Compare `inputForm
 | `codecName` | Primary **video** codec short name (`h264`, `hevc`, `vp9`, …). |
 | `codedWidth` / `codedHeight` | Coded frame size from the video stream. |
 | `audioCodecName` | Present when a primary audio track exists (`aac`, `opus`, …). |
+| `displayWidth` / `displayHeight` / `rotation` / `colour` | The upright size, the clockwise rotation and the declared colour, as `probeVideo` returns them. |
 
 A string path is rejected (`VIDEO_INVALID_ARGUMENT`). Same `FileSource` resolver as open (including `fileio_nofd` copy + unpin when the call returns).
+
+#### `probeVideo(source)`
+
+```ts
+function probeVideo(source: FileSource): Promise<VideoProbe>;
+```
+
+```ts
+const p = await probeVideo({ kind: 'fs', path: '/tmp/portrait.mov' });
+// p ≈ { displayWidth: 1080, displayHeight: 1920, rotation: 90,
+//       colour: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
+//       codedWidth: 1920, codedHeight: 1080 }
+```
+
+What a player sees of the file, without opening a buffer: the **upright** size (the coded size with the rotation applied), the clockwise `rotation` (0, 90, 180 or 270) and the colour description the file declares (ITU-T H.273 codes, `range` 0 unspecified / 1 limited / 2 full). Use it to choose a canvas before the clip is opened. The rotation is the one the export applies. Unlike `probeVideoFileContainer` it rejects on failure (`VIDEO_CONTAINER_UNSUPPORTED`, `VIDEO_NO_VIDEO_TRACK`, `VIDEO_FILE_CORRUPT`).
+
+#### `getExportOutputSize(video, options?)`
+
+```ts
+function getExportOutputSize(
+  video: OfflineVideoBufferIdSource,
+  options?: { maxSide?: number; canvas?: ExportVideoCanvas }
+): Promise<{ width: number; height: number }>;
+```
+
+The size of the file `exportVideo` makes with the same `maxSide` and `canvas` (and the size of a still or thumbnail at that `maxSide`): the canvas, or the clip's upright size without one, scaled so that its longest side is at most `maxSide` (truncating, never enlarged), each side at least 2 and even. It is the native function the export's encoder is configured with, so it matches `ffprobe` of the file; compare it with the result's `report.width` / `report.height` in your own checks.
 
 #### `createOfflineVideoBufferFromFile(source)`
 
@@ -408,6 +435,7 @@ Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAIL
 | `quality` | encoder default | JPEG/WebP/HEIC quality. |
 | `maxSide` | no cap | Longest side of the still; it is rendered at that size. |
 | `segments`, `fromUs` / `toUs`, `overlays`, `texts` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
+| `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo` (see **Canvas and framing**); the still has the canvas size (`maxSide` applies). |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
 
@@ -434,6 +462,7 @@ Timeline thumbnails from the GPU compositor: the frames an export of the same co
 | --- | --- | --- |
 | `maxSide` | `160` | Longest side of each thumbnail; `0` renders at the export's size. |
 | `segments`, `fromUs` / `toUs` | — | The composition, as for `exportVideo`; the times are then output times. |
+| `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo`; a thumbnail has the canvas aspect at `maxSide`, its blur scaled with it. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 
 #### `exportVideo(video, output, format, options?)`
@@ -498,7 +527,9 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
 | `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
 | `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (µs), with the same rule as `fromUs` / `toUs`; any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. Every segment lasts whole frames, see **Segment seams** below. |
-| `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
+| `maxSide` | no cap (`0`) | Longest-edge cap before encode; applies to the canvas when there is one. |
+| `canvas` | — | `{ width, height, background? }`: the picture's frame, see **Canvas and framing**. Without it the output has the clip's upright size. |
+| `fit` / `crop` | `'fill'` once a canvas or crop is set | How the clip meets the canvas and which part of it shows; the defaults of every clip segment, overridden per segment (`segments[].fit`, `segments[].crop`). |
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio), mono or stereo like the track. `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono or stereo offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. `{ mix }` (or `{ source: 'mix', mix }`): a `MixPlan` or an `AudioMixer` from `react-native-sherpa-onnx/audiomix` ([audiomix.md](./audiomix.md)), time 0 = output time 0, cut or padded like a buffer; a plan gets a mixer for this export only. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
@@ -511,6 +542,44 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
 
 A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
+
+**Canvas and framing (E23).** `canvas` sets the size of the file and what fills it where the picture does not; `fit` and `crop` place the clip on it, per segment.
+
+```ts
+// A landscape clip as a vertical video: the whole picture over a blurred copy of itself,
+// then a zoomed range filling the frame.
+const file = await exportVideo(video, { kind: 'fs', path: '/tmp/vertical.mp4' }, 'mp4', {
+  canvas: { width: 1080, height: 1920, background: { blur: { radius: 40 } } },
+  fit: 'fit',
+  segments: [
+    { fromUs: 0, toUs: 2_000_000 },
+    { fromUs: 2_000_000, toUs: 4_000_000, fit: 'fill', crop: { x: 0.3, zoom: 1.6 } },
+  ],
+});
+const { width, height } = await getExportOutputSize(video, { canvas: { width: 1080, height: 1920 } });
+```
+
+| Option | Meaning |
+| --- | --- |
+| `canvas.width` / `height` | The output size in pixels (each 1..16384, made even; `maxSide` then scales both). Presets are plain numbers: 9:16 1080×1920, 1:1 1080×1080, 4:5 1080×1350, 16:9 1920×1080. |
+| `canvas.background` | `{ blur: { radius } }`: a blurred copy of the same frame covering the canvas, where the picture does not (`radius` is the Gaussian sigma in pixels of the declared canvas, 0..256; `maxSide` scales it with the output). `{ color: '#rrggbb' }` (or `'#rgb'`, sRGB): a solid colour; the default is black. Blanks are always the colour (black by default). |
+| `fit: 'fill'` | The picture covers the canvas and the overflow is cropped (the picture's centre stays). |
+| `fit: 'fit'` | The whole picture is drawn inside the canvas, centred, on whole pixels; the background shows around it. A blur background is only drawn where the picture leaves the canvas bare. |
+| `crop: { x, y, zoom }` | Zooms into the picture: the visible window is `1 / zoom` (1..32) of the picture (`fill`: of the canvas-aspect window) centred on (`x`, `y`) in `0..1` of the picture (default `0.5`) and never leaves it. With `fit` the zoomed window goes into the same place the whole picture would. |
+
+The rotation and mirror of the clip are applied first, so `fit`, `crop` and the canvas work on the upright picture (a phone video recorded in portrait is a portrait picture). The same scene code draws the export, the preview, `exportVideoFrame` and the thumbnails, so they agree.
+
+```mermaid
+flowchart LR
+  C[clip frame, coded] --> U[upright picture<br/>rotation and mirror]
+  U --> W[window<br/>fill / fit and crop]
+  W --> D[drawn into the canvas]
+  U -->|cover, downsampled, separable blur| B[blurred background]
+  B --> D
+  D --> O[encoder]
+```
+
+The blur is a Gaussian on a copy of the picture at half the canvas size, halved further until its sigma is at most 4 pixels (so the cost does not grow with the radius), blurred horizontally and vertically, and drawn over the canvas bilinearly.
 
 **Colour description.** Every export writes its full colour description, in the bitstream (VUI: MediaCodec `color-standard` / `color-transfer` / `color-range`, VideoToolbox colour properties, libvpx colour space and range) and in the container (mp4 / mov `colr`, Matroska / WebM `Colour`). It says what the pixels were converted to:
 - the fields the source tags keep their values: its primaries, transfer and matrix;

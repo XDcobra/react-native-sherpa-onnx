@@ -48,6 +48,14 @@ struct GpuExportJob {
 Status RunGpuExportVideo(const GpuExportJob& job);
 
 /**
+ * `getExportOutputSize` (E23): the size of an export of `maxSide` and the
+ * canvas of `framing` (the wire format of `compose::ParseFraming`) for the clip
+ * of the buffer: the very function the export's encoder is configured with.
+ */
+Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
+                               const std::vector<double>& framing, int* w, int* h);
+
+/**
  * `exportVideoFrame` (G5): the composited still at output time `ptsUs` of the
  * composition `opts` describes (`segments` or `fromUs` / `toUs`, `overlays`,
  * `maxSide`), rendered on the GPU at the output size (`StillReadback`) and

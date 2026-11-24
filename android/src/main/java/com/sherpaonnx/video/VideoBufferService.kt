@@ -171,6 +171,7 @@ internal object VideoBufferService {
     overlayRects: DoubleArray? = null,
     textTracks: VideoExportTextTracks? = null,
     textsJson: String? = null,
+    framing: DoubleArray? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
       bufferId, outPath, format, codec, bitrate, fromUs, toUs, maxSide,
@@ -180,6 +181,7 @@ internal object VideoBufferService {
       textTracks?.defaults, textTracks?.cueCounts, textTracks?.cueTimes,
       textTracks?.cueTexts,
       textsJson,
+      framing,
     )
 
   fun probeVideoFile(path: String): Map<String, Any>? =

@@ -8,6 +8,7 @@
 #include "core/Uuid.h"
 #include "image/ImageRegistry.h"
 #include "compose/GpuExportPlatform.h"
+#include "compose/SceneBuilder.h"
 #include "preview/CompositorRenderer.h"
 #include "preview/SurfaceHandOver.h"
 #include "mix/AudioMixer.h"
@@ -303,6 +304,11 @@ std::string PreviewPlayer::SnapshotJson() const {
     << ",\"mixAttached\":" << (audioProvider_ ? "true" : "false")
     << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson()
     << ",\"sync\":" << SyncJson() << "}";
+  int vw = 0;
+  int vh = 0;
+  if (VideoSize(&vw, &vh)) {
+    o << ",\"videoSize\":{\"width\":" << vw << ",\"height\":" << vh << "}";
+  }
   if (timing_) {
     o << ",\"composition\":{\"durationMs\":" << (timing_->durationUs() / 1000)
       << ",\"frames\":" << timing_->frameCount() << ",\"fps\":" << timing_->fps()
@@ -315,6 +321,20 @@ std::string PreviewPlayer::SnapshotJson() const {
   }
   o << "}";
   return o.str();
+}
+
+bool PreviewPlayer::VideoSize(int* width, int* height) const {
+  if (!entry_ || !entry_->packets()) return false;
+  const VideoTrackInfo& t = entry_->packets()->track();
+  if (t.codedWidth <= 0 || t.codedHeight <= 0) return false;
+  compose::FramingSpec spec;
+  if (!compose::ParseFraming(opts_.framing, 1, &spec).ok ||
+      !compose::ValidateCanvas(spec.canvas).ok) {
+    spec = compose::FramingSpec{};
+  }
+  compose::CanvasOutputSize(spec.canvas, t.displayWidth, t.displayHeight, t.codedWidth,
+                            t.codedHeight, t.transform.rotationDegrees, 0, width, height);
+  return true;
 }
 
 namespace {
@@ -444,10 +464,12 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  // Only the compositor draws texts (E26): Auto must not hand the view to a legacy renderer.
+  // Framed pictures (E23) and texts (E26) are the compositor's: Auto must not
+  // hand the view to a legacy renderer.
   const RendererMode requested =
-      opts_.renderer == RendererMode::Auto && !opts_.textsJson.empty() ? RendererMode::Compositor
-                                                                         : opts_.renderer;
+      opts_.renderer == RendererMode::Auto && (!opts_.framing.empty() || !opts_.textsJson.empty())
+          ? RendererMode::Compositor
+          : opts_.renderer;
   return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
                              state_.isLive, pixelsPerSecond);
 }
@@ -458,8 +480,9 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
   // A composition cannot go to the legacy renderer: never hand over on the upload path.
-  b.zeroCopyOnly =
-      opts_.renderer == RendererMode::Auto && opts_.textsJson.empty() && composition_ == nullptr;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.framing.empty() &&
+                   opts_.textsJson.empty() && composition_ == nullptr;
+  b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
   if (composition_) {
     b.composition = [this] { return composition(); };
@@ -636,6 +659,16 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       std::ostringstream j;
       j << "{\"positionMs\":" << (pts / 1000) << "}";
       Emit("firstFrameRendered", j.str());
+      int vw = 0;
+      int vh = 0;
+      // Only a size that changed since the last event (a seek shows a first frame too).
+      if (VideoSize(&vw, &vh) &&
+          videoSizeSent_.exchange((static_cast<int64_t>(vw) << 32) | vh) !=
+              ((static_cast<int64_t>(vw) << 32) | vh)) {
+        std::ostringstream sz;
+        sz << "{\"width\":" << vw << ",\"height\":" << vh << "}";
+        Emit("videoSize", sz.str());
+      }
     };
     video_->onEos = [this](uint64_t g) {
       const uint64_t current = gen_.load();
@@ -1275,6 +1308,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.timeline = base.timeline;
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
+      o.framing = base.framing;
       if (base.composition) {
         o.composition = base.composition();
         o.entry = base.entry;
