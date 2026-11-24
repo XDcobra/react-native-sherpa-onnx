@@ -529,7 +529,7 @@ TEST(AudioPeaksRaster, ImagesGoIntoOneImageBufferShownLikeThumbnails) {
   std::string id;
   auto st = RasterizePeaks(d, o, &id);
   ASSERT_TRUE(st.ok) << st.errorMessage;
-  auto& reg = image::ImageRegistry::Instance();
+  auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
   for (int i = 0; i < 3; ++i) {
     auto pin = reg.PinFrame(id, i);
     ASSERT_NE(pin.data(), nullptr) << i;
@@ -561,7 +561,7 @@ TEST(AudioPeaksBridge, RenderImageAnswersTheBufferAndRefusesReleasedPeaks) {
   EXPECT_NE(img.find("\"images\":2"), std::string::npos);
   const auto ib = img.find("img_");
   ASSERT_NE(ib, std::string::npos);
-  EXPECT_TRUE(image::ImageRegistry::Instance().Release(img.substr(ib, img.find('"', ib) - ib)));
+  EXPECT_TRUE(sherpa_onnx::image::ImageRegistry::Instance().Release(img.substr(ib, img.find('"', ib) - ib)));
   EXPECT_NE(bridge::RenderImage(pid, {0, 5}).find(kErrPeaksInvalid), std::string::npos);
   bridge::Release(pid);
   EXPECT_NE(bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1, 0, 0, 0, 0, 0, 0}).find(kErrPeaksNotFound),

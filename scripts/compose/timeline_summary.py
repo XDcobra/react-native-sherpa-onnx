@@ -16,6 +16,13 @@ def gfx(path):
         return None
     t = open(path, errors="replace").read()
     out = {}
+    up = re.search(r"Uptime: (\d+)", t)
+    since = re.search(r"Stats since: (\d+)ns", t)
+    frames = re.search(r"Total frames rendered: (\d+)", t)
+    if up and since and frames:
+        window = int(up.group(1)) / 1000.0 - int(since.group(1)) / 1e9
+        out["windowS"] = round(window, 2)
+        out["fps"] = round(int(frames.group(1)) / window, 1)
     for key, pat in [
         ("frames", r"Total frames rendered: (\d+)"),
         ("janky", r"Janky frames: (\d+) \(([\d.]+)%\)"),
