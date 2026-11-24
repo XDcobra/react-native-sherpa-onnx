@@ -161,6 +161,7 @@ export function describeExportReport(
     } frames`,
     `video: ${report.videoMs} ms, ${fps.toFixed(1)} fps`,
     `decoded frames: ${report.decodedFrames}, seeks: ${report.decoderSeeks}`,
+    `decoders at once: ${report.decoders ?? 1}`,
     `config: after ${report.configAfterFrames} frames${
       report.configByFlush ? ' (by flush)' : ''
     }`,

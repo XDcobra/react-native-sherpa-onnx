@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -20,6 +21,7 @@ import {
 } from 'react-native-sherpa-onnx/videopreview';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import {
+  buildLayersComposition,
   buildPreviewComposition,
   CLAP_CLIP,
   type PreviewPresetId,
@@ -57,6 +59,9 @@ export type SyncRequest = {
   logEveryMs?: number;
   /** Also drive the player through play, pause, seeks into a blank and a seam, a step and an update (function check). */
   functionChecks?: boolean;
+  /** `layers` (S6): the clip and the layer clips, file names inside `p5-sync/in/`. */
+  clip?: string;
+  layerClips?: string[];
 };
 
 type FunctionLine = { step: string; ok: boolean; detail: string };
@@ -178,6 +183,10 @@ type SeriesPoint = {
   presented: number;
   underruns: number;
   fps: number;
+  /** Render thread and GPU per frame (ms), decoders open (S6). */
+  renderMs: number | null;
+  gpuMs: number | null;
+  decoders: string[];
 };
 
 function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
@@ -197,6 +206,16 @@ function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
     presented: r?.framesPresented ?? 0,
     underruns: s.stats.audioUnderruns,
     fps: r?.fps ?? 0,
+    renderMs: r?.renderMsPerFrame ?? null,
+    gpuMs: r?.gpuMsPerFrame ?? null,
+    decoders: (r?.decoders ?? []).map(
+      (d) =>
+        `${(d as { source?: number }).source ?? 0}:${d.provider}/${d.path}${
+          (d as { tier?: string }).tier
+            ? `/${(d as { tier?: string }).tier}`
+            : ''
+        }`
+    ),
   };
 }
 
@@ -224,8 +243,18 @@ export async function runSyncRequest(
   > | null = null;
   let player: VideoPreviewPlayer | null = null;
   try {
+    const inFile = (name: string): FileSource => ({
+      kind: 'fs',
+      path: `${dir}/in/${name}`,
+    });
     video = await createOfflineVideoBufferFromFile(
-      fileSourceFromBundledPath(CLAP_CLIP)
+      preset === 'layers' && req.clip
+        ? inFile(req.clip)
+        : fileSourceFromBundledPath(CLAP_CLIP)
+    );
+    const clipUs = Math.max(
+      1,
+      (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
     );
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
@@ -234,6 +263,8 @@ export async function runSyncRequest(
       composition:
         preset === 'clip'
           ? undefined
+          : preset === 'layers'
+          ? buildLayersComposition(clipUs, (req.layerClips ?? []).map(inFile))
           : buildPreviewComposition(preset, video, durationMs + 5_000),
     });
     show(player);
@@ -267,7 +298,8 @@ export async function runSyncRequest(
           `mean=${p.meanMs?.toFixed(2)} max=${p.maxAbsMs?.toFixed(2)} ` +
           `drift=${p.driftMsPerMin?.toFixed(3)} frames=${p.frames} ` +
           `dropped=${p.dropped} presented=${p.presented} underruns=${p.underruns} ` +
-          `fps=${p.fps.toFixed(1)}`
+          `fps=${p.fps.toFixed(1)} renderMs=${p.renderMs?.toFixed(1)} ` +
+          `gpuMs=${p.gpuMs?.toFixed(1)} decoders=${p.decoders.join(',')}`
       );
       report([
         `sync run: ${t.toFixed(0)} / ${(durationMs / 1000).toFixed(0)} s`,

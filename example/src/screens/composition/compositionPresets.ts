@@ -1,4 +1,6 @@
 import type {
+  ExportVideoLayer,
+  ExportVideoLayerCrop,
   ExportVideoOptions,
   ExportVideoSegment,
   VideoText,
@@ -13,7 +15,12 @@ export type CompositionPresetId =
   | 'captionsBox'
   | 'wordHighlight'
   | 'textStroke'
-  | 'verticalBlur';
+  | 'verticalBlur'
+  | 'facecam'
+  | 'sideBySide'
+  | 'grid4'
+  | 'imageLayer'
+  | 'twoVideos';
 
 export const COMPOSITION_PRESETS: {
   id: CompositionPresetId;
@@ -43,6 +50,36 @@ export const COMPOSITION_PRESETS: {
     id: 'verticalBlur',
     label: 'Vertical with blur',
     hint: 'The landscape 720p clip on a 1080×1920 canvas: 0–2 s fitted over its own blurred copy, then 2–4 s filled and zoomed 1.6× (crop).',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'facecam',
+    label: 'Facecam over gameplay (circle, top right)',
+    hint: 'E24: 0–4 s of the 720p clip; the 320×240 clicks clip (with its sound) as a circle with a white border top right.',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'sideBySide',
+    label: 'Side by side',
+    hint: 'E24: a 4 s blank with two layers, each a half of the frame: the 720p clip and the portrait (rot90) clip, cropped to the half’s aspect; boxes meet on whole pixels.',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'grid4',
+    label: 'Grid of 4',
+    hint: 'E24: a 4 s blank with four quarter layers: the 720p clip at 0 s and at 2 s, the portrait clip, the clicks clip (each cropped to a quarter’s aspect).',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'imageLayer',
+    label: 'Image layer with opacity',
+    hint: 'E24: 0–3 s of the 720p clip; overlay_badge.png as a rounded layer at 60 % opacity in the middle, turned 10°.',
+    clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'twoVideos',
+    label: 'Two videos one after another',
+    hint: 'E15: 0–2 s of the 720p clip, then 0–2 s of the clicks clip (another file, its own sound), filling the frame.',
     clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
   },
   {
@@ -142,10 +179,96 @@ function presetTexts(id: CompositionPresetId): VideoText[] | undefined {
   return undefined;
 }
 
+/** The crop of a w x h picture that has the aspect of a tw x th tile (centred). */
+export function tileCrop(
+  w: number,
+  h: number,
+  tw: number,
+  th: number
+): ExportVideoLayerCrop {
+  const r = th / tw / (h / w); // crop h / crop w
+  return r <= 1
+    ? { x: 0, y: (1 - r) / 2, w: 1, h: r }
+    : { x: (1 - 1 / r) / 2, y: 0, w: 1 / r, h: 1 };
+}
+
+/** E24 layers of the layer presets (the clip is the 720p clip: a 1280 x 720 frame). */
+function presetLayers(id: CompositionPresetId): ExportVideoLayer[] | undefined {
+  const v = (path: string) => ({ video: fileSourceFromBundledPath(path) });
+  const clip720 = TEST_VIDEO_CODEC_FILES.h264_720p_5s_b;
+  const portrait = TEST_VIDEO_CODEC_FILES.h264_720p_5s_rot90;
+  const clicks = TEST_VIDEO_CODEC_FILES.av_clicks_counter;
+  const S = 1_000_000;
+  if (id === 'facecam') {
+    return [
+      {
+        source: v(clicks),
+        fromUs: 0,
+        toUs: 4 * S,
+        box: { cx: 0.82, cy: 0.24, w: 0.26 },
+        shape: 'circle',
+        border: { width: 0.012, color: '#ffffff' },
+        volume: 1,
+      },
+    ];
+  }
+  if (id === 'sideBySide') {
+    return [
+      {
+        source: v(clip720),
+        fromUs: 0,
+        toUs: 4 * S,
+        box: { cx: 0.25, cy: 0.5, w: 0.5 },
+        crop: tileCrop(1280, 720, 640, 720),
+      },
+      {
+        source: v(portrait),
+        fromUs: 0,
+        toUs: 4 * S,
+        box: { cx: 0.75, cy: 0.5, w: 0.5 },
+        crop: tileCrop(720, 1280, 640, 720),
+      },
+    ];
+  }
+  if (id === 'grid4') {
+    const tiles: Array<[string, number, number, number]> = [
+      [clip720, 1280, 720, 0],
+      [clip720, 1280, 720, 2 * S],
+      [portrait, 720, 1280, 0],
+      [clicks, 320, 240, 0],
+    ];
+    return tiles.map(([path, w, h, inUs], i) => ({
+      source: v(path),
+      fromUs: 0,
+      toUs: 4 * S,
+      sourceInUs: inUs,
+      box: { cx: i % 2 === 0 ? 0.25 : 0.75, cy: i < 2 ? 0.25 : 0.75, w: 0.5 },
+      crop: tileCrop(w, h, 640, 360),
+      volume: 0,
+    }));
+  }
+  if (id === 'imageLayer') {
+    return [
+      {
+        source: {
+          image: fileSourceFromBundledPath('test_images/overlay_badge.png'),
+        },
+        fromUs: 0,
+        toUs: 3 * S,
+        box: { cx: 0.5, cy: 0.5, w: 0.45, rotation: 10 },
+        shape: 'round',
+        cornerRadius: 0.15,
+        opacity: 0.6,
+      },
+    ];
+  }
+  return undefined;
+}
+
 export type CompositionBuilt = {
   options: Pick<
     ExportVideoOptions,
-    'segments' | 'overlays' | 'canvas' | 'fit' | 'texts'
+    'segments' | 'overlays' | 'canvas' | 'fit' | 'texts' | 'layers'
   >;
   /** Length of the output timeline (µs), without the rounding to frames. */
   outputUs: number;
@@ -203,6 +326,27 @@ export function buildCompositionPreset(
     options.segments = [{ fromUs: at(0), toUs: at(3) }];
     options.texts = presetTexts(id);
   }
+  if (id === 'facecam') {
+    options.segments = [{ fromUs: at(0), toUs: at(4) }];
+  } else if (id === 'sideBySide' || id === 'grid4') {
+    options.segments = [{ blankUs: 4_000_000 }];
+  } else if (id === 'imageLayer') {
+    options.segments = [{ fromUs: at(0), toUs: at(3) }];
+  } else if (id === 'twoVideos') {
+    options.segments = [
+      { fromUs: at(0), toUs: at(2) },
+      {
+        fromUs: 0,
+        toUs: 2_000_000,
+        source: {
+          video: fileSourceFromBundledPath(
+            TEST_VIDEO_CODEC_FILES.av_clicks_counter
+          ),
+        },
+      },
+    ];
+  }
+  options.layers = presetLayers(id);
   const outputUs = options.segments
     ? options.segments.reduce((sum, s) => sum + segmentUs(s), 0)
     : clipEndUs - clipStartUs;
@@ -212,10 +356,26 @@ export function buildCompositionPreset(
           .map((s) =>
             s.blankUs !== undefined
               ? `blank ${s.blankUs}`
-              : `[${s.fromUs}, ${s.toUs})`
+              : s.durationUs !== undefined
+              ? `still ${s.durationUs}`
+              : `[${s.fromUs}, ${s.toUs})${s.source ? ' of another video' : ''}`
           )
           .join(' · ')} µs`
       : 'segments: none (whole clip)',
+    options.layers
+      ? `layers: ${options.layers
+          .map(
+            (l) =>
+              `${l.source.image ? 'image' : 'video'} ${l.shape ?? 'rect'} at (${
+                l.box.cx
+              }, ${l.box.cy}) w ${l.box.w}${
+                l.opacity !== undefined && l.opacity < 1
+                  ? ` opacity ${l.opacity}`
+                  : ''
+              }`
+          )
+          .join(' · ')}`
+      : 'layers: none',
     options.overlays
       ? `overlay: overlay_badge.png, output [${options.overlays[0]!.fromUs}, ${
           options.overlays[0]!.toUs
