@@ -26,6 +26,8 @@
 #include "compose/GpuExportPlatform.h"
 #include "decode/FfmpegVideoDecoder.h"
 #include "fake_gpu_device.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixBridge.h"
 #include "preview/CompositorRenderer.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
@@ -1346,4 +1348,94 @@ TEST(AudioFeederDuration, ASoundIsCutOrPaddedToTheLengthOfThePicture) {
     }
     EXPECT_LE(out.maxErrUs_, 1);
   }
+}
+
+// No click at a seam: the sound the feeder writes live for a composition (the
+// clip's track cut like the picture, a backwards seam and a blank in it) is,
+// sample for sample, the offline render of the same plan. A hard cut in the
+// content is the export's too; the live path adds nothing to it.
+namespace {
+
+/** Keeps every sample written to it (any channel count). */
+class PcmCapture : public IAudioRenderer {
+ public:
+  Status Open(int, int channels) override {
+    channels_ = channels;
+    return Status::Ok();
+  }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float* data, int frames, int64_t) override {
+    const int n = std::min(frames, take_);
+    take_ = take_ == 333 ? 480 : 333;
+    samples_.insert(samples_.end(), data, data + static_cast<size_t>(n) * channels_);
+    return n;
+  }
+  void Close() override {}
+  int channels_ = 2;
+  std::vector<float> samples_;
+
+ private:
+  int take_ = 333;
+};
+
+}  // namespace
+
+TEST(PreviewComposition, TheLiveSoundAcrossSeamsIsTheOfflineRenderOfTheSamePlan) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  ASSERT_NE(entry->audioTrack(), nullptr);
+  auto spec = MakeSpec({Seg(1'000'000, 1'500'000), Gap(300'000), Seg(200'000, 700'000)});
+  auto timing = BuildPreviewTiming(*entry, *spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  const int rate = entry->audioTrack()->sampleRate;
+  const mix::MixPlan plan = mix::TrackMixPlan(timing.value.plan(), entry->id(), rate,
+                                              std::clamp(entry->audioTrack()->channels, 1, 2));
+  auto created = mix::AudioMixer::Create(plan, "", nullptr);
+  ASSERT_TRUE(created.ok()) << created.status.errorMessage;
+  auto mixer = created.value;
+  const int channels = mixer->channels();
+  const int64_t frames = timing.value.durationUs() * rate / 1000000;
+
+  // Live: the feeder cuts it to the picture's length.
+  PcmCapture out;
+  AudioFeeder feeder(nullptr, &out, mix::bridge::MakePreviewProvider(mixer));
+  AudioTrackInfo none;
+  ASSERT_TRUE(feeder.Configure(none).ok);
+  feeder.SetDurationUs(timing.value.durationUs());
+  int eos = 0;
+  feeder.onEos = [&](uint64_t) { ++eos; };
+  feeder.Start(0, 1);
+  for (int i = 0; i < 200000 && eos == 0; ++i) feeder.Pump();
+  ASSERT_EQ(eos, 1);
+  ASSERT_EQ(static_cast<int64_t>(out.samples_.size()), frames * channels);
+
+  // Offline: the plan rendered in one go.
+  std::vector<float> offline(static_cast<size_t>(frames) * channels);
+  mix::RenderMix(*mixer->plan(), 0, static_cast<int>(frames), offline.data());
+  size_t firstDiff = offline.size();
+  for (size_t i = 0; i < offline.size(); ++i) {
+    if (out.samples_[i] != offline[i]) {
+      firstDiff = i;
+      break;
+    }
+  }
+  EXPECT_EQ(firstDiff, offline.size()) << "live and offline differ at frame " << firstDiff / channels;
+
+  // The blank is silent and the pieces are not (so the test would notice an empty plan).
+  const int64_t blankFrom = timing.value.plan().pieces[1].outStartUs * rate / 1000000;
+  const int64_t blankTo = timing.value.plan().pieces[2].outStartUs * rate / 1000000;
+  double inBlank = 0;
+  double inPieces = 0;
+  for (int64_t f = 0; f < frames; ++f) {
+    const double v = std::abs(offline[static_cast<size_t>(f) * channels]);
+    (f >= blankFrom && f < blankTo ? inBlank : inPieces) += v;
+  }
+  EXPECT_EQ(inBlank, 0.0);
+  EXPECT_GT(inPieces, 0.0);
+  VideoRegistry::Instance().Release(entry->id());
 }

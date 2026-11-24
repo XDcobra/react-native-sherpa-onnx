@@ -1043,11 +1043,12 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
   const bool first = composition_ == nullptr;
   const bool hadProvider = audioProvider_ != nullptr;
   const std::shared_ptr<const compose::Composition> before = timing_;
+  const std::shared_ptr<const PreviewCompositionSpec> beforeSpec = composition_;
   composition_ = spec;
   timing_ = std::make_shared<const compose::Composition>(std::move(timing.value));
   Status st = ApplyCompositionAudioLocked();
   if (!st.ok) {
-    composition_.reset();
+    composition_ = beforeSpec;
     timing_ = before;
     return st;
   }
@@ -1103,6 +1104,13 @@ void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
   s.window.push_back({now, offsetUs});
   while (!s.window.empty() && now - s.window.front().atNs > 1'000'000'000LL) s.window.pop_front();
   ++s.count;
+  if (s.count % 30 == 0) {
+    // For the host scripts: the display's own record (SurfaceFlinger's desired present time is
+    // `presentAtNs`) against this, frame by frame.
+    VIDEO_LOGI("video.preview.sync n=%lld pts=%lld at=%lld heard=%lld offsetUs=%.0f",
+               static_cast<long long>(s.count), static_cast<long long>(ptsUs),
+               static_cast<long long>(presentAtNs), static_cast<long long>(heard), offsetUs);
+  }
   s.sumUs += offsetUs;
   s.maxAbsUs = std::max(s.maxAbsUs, std::abs(offsetUs));
   s.bucketSum += offsetUs;
