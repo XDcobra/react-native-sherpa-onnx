@@ -1,0 +1,9 @@
+Vendored, header-only, MIT licensed (see LICENSE.txt and signalsmith-linear/LICENSE.txt).
+
+signalsmith-stretch  1.4.0  https://github.com/Signalsmith-Audio/signalsmith-stretch
+signalsmith-linear   0.6.6  https://github.com/Signalsmith-Audio/linear
+  (the stretch release lists 0.6.4; 0.6.6 is the newest release and is used)
+
+signalsmith-stretch.h is unmodified (it is not in a directory named third_party, which the npm package excludes). signalsmith-linear holds the unmodified
+stft.h, fft.h, linear.h and approx.h, plus the two files of platform/ that the
+portable build includes (no Accelerate, IPP, PFFFT, xsimd or CMSIS-DSP paths).

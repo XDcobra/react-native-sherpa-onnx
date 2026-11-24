@@ -139,7 +139,7 @@ TEST(AudioMixPlan, WireRoundTripKeepsEveryField) {
   EXPECT_EQ(q.crossfades[0].curve, FadeCurve::Linear);
 }
 
-TEST(AudioMixPlan, RejectsMalformedPlansAndSpeedUntilStretchExists) {
+TEST(AudioMixPlan, RejectsMalformedPlans) {
   MixPlan p;
   p.clips = {BufferClip("a", "off_a", 0)};
   std::vector<double> nums;
@@ -154,12 +154,6 @@ TEST(AudioMixPlan, RejectsMalformedPlansAndSpeedUntilStretchExists) {
   EXPECT_EQ(DecodeMixPlanWire(badVersion, strs, &q).errorCode, kErrMixInvalidPlan);
 
   MixPlan s = p;
-  s.clips[0].speed = 0.5;
-  EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixUnsupported);
-  s = p;
-  s.clips[0].keepPitch = false;
-  EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixUnsupported);
-  s = p;
   s.channels = 3;
   EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixInvalidPlan);
   s = p;

@@ -1321,6 +1321,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/mix/MixPlan.cpp"
   "${VIDEO_CPP_ROOT}/mix/MixSource.cpp"
   "${VIDEO_CPP_ROOT}/mix/MixRender.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixStretch.cpp"
   "${VIDEO_CPP_ROOT}/mix/MixEngine.cpp"
   "${VIDEO_CPP_ROOT}/mix/MixPlayer.cpp"
   "${VIDEO_CPP_ROOT}/mix/AudioMixer.cpp"
@@ -1402,6 +1403,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_stretch_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_player_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}

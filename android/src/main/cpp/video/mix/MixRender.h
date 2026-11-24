@@ -37,6 +37,12 @@ struct DuckEnvelope {
 /** A clip in frames, everything resolved; see `CompileMix`. */
 struct CompiledClip {
   SourcePtr source;
+  /**
+   * For a clip with a speed: the source `source` was made from. The render
+   * never reads it; holding it keeps the decoded source shared with the next
+   * plan, so a changed plan does not decode or stretch an unchanged clip again.
+   */
+  SourcePtr base;
   /** Nominal timeline range `[start, end)`. */
   int64_t start = 0;
   int64_t end = 0;
@@ -80,6 +86,24 @@ struct CompiledMix {
 };
 
 using CompiledPtr = std::shared_ptr<const CompiledMix>;
+
+/**
+ * Source material (µs) a stretched clip takes beyond its range and handles,
+ * so the stretcher is warm at the clip's edges instead of starting cold.
+ */
+inline constexpr int64_t kStretchContextUs = 150000;
+
+/** Source time (µs) a clip takes before its in and after its out. */
+struct SourceMargin {
+  int64_t beforeUs = 0;
+  int64_t afterUs = 0;
+};
+
+/**
+ * Per clip: the crossfade handles on the source (timeline handles times the
+ * clip's speed), plus `kStretchContextUs` for a stretched clip.
+ */
+std::vector<SourceMargin> SourceMargins(const MixPlan& plan);
 
 /**
  * What each clip of `plan` needs from its source (µs on the source

@@ -86,7 +86,6 @@ function checkUs(v: number | undefined, what: string): number | undefined {
  * Prepares a mix plan natively and returns a mixer for live playback, plan
  * updates while playing, offline renders and the export.
  * @throws {Error} `AUDIO_MIX_INVALID_PLAN` — malformed plan (unknown ids, bad ranges, crossfade clips that do not meet).
- * @throws {Error} `AUDIO_MIX_UNSUPPORTED` — `speed` other than 1 or `keepPitch: false` (time-stretch is not built yet).
  * @throws {Error} `AUDIO_MIX_SOURCE_FAILED` — a source cannot be read or decoded (missing file, video without audio).
  */
 export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {

@@ -36,6 +36,7 @@ function bundled(path: string): FileSource {
 }
 
 const LOAD_COUNTS = [4, 8, 16];
+const STRETCH_LOAD_COUNTS = [4, 8];
 
 function db(v: number): string {
   return v > 0 ? `${(20 * Math.log10(v)).toFixed(1)} dB` : '-inf';
@@ -80,6 +81,7 @@ export default function AudioMixScreen() {
   const [preset, setPreset] = useState<MixPreset | 'load'>(PRESETS[0]!);
   const [knob, setKnob] = useState<number>(PRESETS[0]!.knob.initial);
   const [loadCount, setLoadCount] = useState(8);
+  const [loadStretched, setLoadStretched] = useState(false);
   const [mixer, setMixer] = useState<AudioMixer | null>(null);
   const [status, setStatus] = useState<AudioMixerStatus | null>(null);
   const [levels, setLevels] = useState<MixLevels[]>([]);
@@ -123,9 +125,16 @@ export default function AudioMixScreen() {
   }, []);
 
   const planFor = useCallback(
-    (p: MixPreset | 'load', k: number, count: number): MixPlan | null => {
+    (
+      p: MixPreset | 'load',
+      k: number,
+      count: number,
+      stretched: boolean
+    ): MixPlan | null => {
       if (!sources) return null;
-      return p === 'load' ? loadPlan(sources, count) : p.build(sources, k);
+      return p === 'load'
+        ? loadPlan(sources, count, stretched)
+        : p.build(sources, k);
     },
     [sources]
   );
@@ -155,10 +164,10 @@ export default function AudioMixScreen() {
 
   // A new preset builds a new mixer (the previous one is released).
   const selectPreset = useCallback(
-    (p: MixPreset | 'load', count = loadCount) =>
+    (p: MixPreset | 'load', count = loadCount, stretched = loadStretched) =>
       run('preparing', async () => {
         const k = p === 'load' ? 0 : p.knob.initial;
-        const plan = planFor(p, k, count);
+        const plan = planFor(p, k, count, stretched);
         if (!plan) return;
         if (previewRef.current) {
           await previewRef.current.release().catch(() => {});
@@ -178,12 +187,14 @@ export default function AudioMixScreen() {
         setStatus(await m.getStatus());
         await measure(m, p);
         console.log(
-          `[AudioMix] prepared ${p === 'load' ? `load ${count}` : p.id} in ${
-            Date.now() - started
-          } ms`
+          `[AudioMix] prepared ${
+            p === 'load'
+              ? `load ${count}${stretched ? ' stretched' : ''}`
+              : p.id
+          } in ${Date.now() - started} ms`
         );
       }),
-    [loadCount, measure, planFor, run]
+    [loadCount, loadStretched, measure, planFor, run]
   );
 
   useEffect(() => {
@@ -198,7 +209,7 @@ export default function AudioMixScreen() {
       run('updating', async () => {
         const m = mixerRef.current;
         if (!m || preset === 'load') return;
-        const plan = planFor(preset, value, loadCount);
+        const plan = planFor(preset, value, loadCount, loadStretched);
         if (!plan) return;
         const started = Date.now();
         await m.updatePlan(plan);
@@ -210,7 +221,7 @@ export default function AudioMixScreen() {
         setKnob(value);
         await measure(m, preset);
       }),
-    [loadCount, measure, planFor, preset, run]
+    [loadCount, loadStretched, measure, planFor, preset, run]
   );
 
   // Readouts while the screen is open.
@@ -283,7 +294,11 @@ export default function AudioMixScreen() {
           </View>
           <Text style={styles.sectionHint}>
             {preset === 'load'
-              ? `Load test: ${loadCount} clip lanes over 10 min (fades, pan, automation, mutes, ducking).`
+              ? `Load test: ${loadCount} clip lanes over 10 min (fades, pan, automation, mutes, ducking)${
+                  loadStretched
+                    ? ', each lane time-stretched at its own speed'
+                    : ''
+                }.`
               : preset.description}
           </Text>
           <Text style={styles.label}>Load test (CPU, underruns)</Text>
@@ -292,11 +307,28 @@ export default function AudioMixScreen() {
               <Button
                 key={n}
                 label={`${n} clips`}
-                active={preset === 'load' && loadCount === n}
+                active={preset === 'load' && !loadStretched && loadCount === n}
                 disabled={!sources || busy != null}
                 onPress={() => {
                   setLoadCount(n);
-                  void selectPreset('load', n);
+                  setLoadStretched(false);
+                  void selectPreset('load', n, false);
+                }}
+              />
+            ))}
+          </View>
+          <Text style={styles.label}>Load test, time-stretched</Text>
+          <View style={styles.row}>
+            {STRETCH_LOAD_COUNTS.map((n) => (
+              <Button
+                key={n}
+                label={`${n} stretched`}
+                active={preset === 'load' && loadStretched && loadCount === n}
+                disabled={!sources || busy != null}
+                onPress={() => {
+                  setLoadCount(n);
+                  setLoadStretched(true);
+                  void selectPreset('load', n, true);
                 }}
               />
             ))}
