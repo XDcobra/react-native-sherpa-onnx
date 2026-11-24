@@ -3784,6 +3784,12 @@ export interface Spec extends TurboModule {
    * …); the peaks stay native, `copyAudioPeaksInto` (JSI) reads them.
    */
   computeAudioPeaks(request: Object): Promise<Object>;
+  /**
+   * Draws a peaks result into an offline image buffer, one frame per tile.
+   * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain,
+   * waveR, waveG, waveB, backR, backG, backB]`.
+   */
+  renderAudioPeaksImage(peaksId: string, numbers: number[]): Promise<Object>;
   cancelAudioPeaks(operationId: string): Promise<void>;
   releaseAudioPeaks(peaksId: string): Promise<void>;
   /** `{ count, bytes }` of the peaks held natively. */

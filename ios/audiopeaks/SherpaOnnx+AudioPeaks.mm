@@ -118,6 +118,18 @@ bool ResolveFile(NSDictionary *source, std::string *path, std::string *temp,
   });
 }
 
+- (void)renderAudioPeaksImage:(NSString *)peaksId
+                     numbers:(NSArray *)numbers
+                     resolve:(RCTPromiseResolveBlock)resolve
+                      reject:(RCTPromiseRejectBlock)reject {
+  const std::string pid = peaksId ? [peaksId UTF8String] : "";
+  std::vector<double> n;
+  for (id v in numbers) n.push_back([v doubleValue]);
+  dispatch_async(PeaksQueue(), ^{
+    Settle(peaksbridge::RenderImage(pid, n), resolve, reject);
+  });
+}
+
 - (void)cancelAudioPeaks:(NSString *)operationId
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject {

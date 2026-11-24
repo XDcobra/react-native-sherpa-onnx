@@ -62,6 +62,32 @@ export interface CopyAudioPeaksOptions {
   mergeBuckets?: number;
 }
 
+export interface RenderAudioPeaksImageOptions {
+  /** First bucket of the first image (default 0). */
+  fromBucket?: number;
+  /** Buckets one image covers: image `i` starts at `fromBucket + i · bucketsPerImage`. */
+  bucketsPerImage: number;
+  /** Images to draw (default 1). */
+  images?: number;
+  /** Pixels per image. With two channels, left is drawn above right. */
+  width: number;
+  height: number;
+  /** Scales the amplitude (default 1: a full-scale sample reaches the lane's edge). */
+  gain?: number;
+  /** `#rrggbb` (default `#2563eb`). */
+  waveColor?: string;
+  /** `#rrggbb` (default `#111827`). */
+  backgroundColor?: string;
+}
+
+export interface AudioPeaksImages {
+  /** One offline image buffer: frame `i` is image `i` (RGB). Show it with `OfflineImageBufferFrameView`; release it when done. */
+  image: import('../imagebuffer/types').OfflineImageBufferRef;
+  width: number;
+  height: number;
+  images: number;
+}
+
 export interface AudioPeaks {
   /** The native handle (`pk_…`). */
   readonly peaksId: string;
@@ -93,6 +119,12 @@ export interface AudioPeaks {
   copyInto(dest: Float32Array, options?: CopyAudioPeaksOptions): number;
   /** `copyInto` into a new array (for small slices; large ones should reuse one). */
   read(options?: CopyAudioPeaksOptions): Float32Array;
+  /**
+   * Draws the peaks natively into an image buffer (one frame per tile): a
+   * timeline then shows a waveform with one `ImageView` per tile and no
+   * per-frame work in JavaScript.
+   */
+  renderImage(options: RenderAudioPeaksImageOptions): Promise<AudioPeaksImages>;
   /** Frees the native result. */
   release(): Promise<void>;
 }

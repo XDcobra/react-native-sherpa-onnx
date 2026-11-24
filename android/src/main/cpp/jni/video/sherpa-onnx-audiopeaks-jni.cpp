@@ -46,6 +46,16 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_native
   return ToJ(env, bridge::Compute(kind, ToStd(env, ref), n, ToStd(env, operationId)));
 }
 
+JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeRenderImage(
+    JNIEnv* env, jobject, jstring peaksId, jdoubleArray numbers) {
+  std::vector<double> n;
+  if (numbers != nullptr) {
+    n.resize(static_cast<size_t>(env->GetArrayLength(numbers)));
+    env->GetDoubleArrayRegion(numbers, 0, static_cast<jsize>(n.size()), n.data());
+  }
+  return ToJ(env, bridge::RenderImage(ToStd(env, peaksId), n));
+}
+
 JNIEXPORT void JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeCancel(
     JNIEnv* env, jobject, jstring operationId) {
   bridge::Cancel(ToStd(env, operationId));

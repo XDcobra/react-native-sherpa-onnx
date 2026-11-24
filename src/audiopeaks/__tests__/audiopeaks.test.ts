@@ -1,6 +1,7 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
   releaseOfflineImageBuffer: jest.fn(),
+  getOfflineImageBufferInfo: jest.fn(async (id: string) => ({ bufferId: id })),
 }));
 
 jest.mock('react-native', () => {
@@ -9,6 +10,7 @@ jest.mock('react-native', () => {
     cancelAudioPeaks: jest.fn(),
     releaseAudioPeaks: jest.fn(),
     getAudioPeaksStats: jest.fn(),
+    renderAudioPeaksImage: jest.fn(),
   };
   return {
     Platform: { OS: 'android' },
@@ -33,6 +35,7 @@ type MockNative = {
   cancelAudioPeaks: jest.Mock;
   releaseAudioPeaks: jest.Mock;
   getAudioPeaksStats: jest.Mock;
+  renderAudioPeaksImage: jest.Mock;
 };
 const native = (
   jest.requireMock('react-native') as { __mockNative: MockNative }
@@ -88,6 +91,7 @@ beforeEach(() => {
   native.cancelAudioPeaks.mockReset().mockResolvedValue(undefined);
   native.releaseAudioPeaks.mockReset().mockResolvedValue(undefined);
   native.getAudioPeaksStats.mockReset();
+  native.renderAudioPeaksImage.mockReset();
 });
 
 afterEach(() => {
@@ -255,5 +259,52 @@ describe('getAudioPeaksStats', () => {
   it('reports the native memory held', async () => {
     native.getAudioPeaksStats.mockResolvedValue({ count: 2, bytes: 4096 });
     expect(await getAudioPeaksStats()).toEqual({ count: 2, bytes: 4096 });
+  });
+});
+
+describe('renderImage', () => {
+  it('sends the tile geometry and colours and returns the image buffer', async () => {
+    native.renderAudioPeaksImage.mockResolvedValue({
+      imageBufferId: 'img_off_1',
+      width: 240,
+      height: 48,
+      images: 3,
+    });
+    const peaks = await computeAudioPeaks({ buffer: OFF }, { bucketUs: 1 });
+    const r = await peaks.renderImage({
+      fromBucket: 10,
+      bucketsPerImage: 120,
+      images: 3,
+      width: 240,
+      height: 48,
+      gain: 2,
+      waveColor: '#ff8000',
+      backgroundColor: '000000',
+    });
+    expect(native.renderAudioPeaksImage).toHaveBeenCalledWith(
+      'pk_1',
+      [10, 120, 3, 240, 48, 2, 255, 128, 0, 0, 0, 0]
+    );
+    expect(r.image.bufferId).toBe('img_off_1');
+    expect(r.images).toBe(3);
+  });
+
+  it('rejects bad geometry and colours before the native call', async () => {
+    const peaks = await computeAudioPeaks({ buffer: OFF }, { bucketUs: 1 });
+    await expect(
+      peaks.renderImage({ bucketsPerImage: 0, width: 10, height: 10 })
+    ).rejects.toThrow(/bucketsPerImage/);
+    await expect(
+      peaks.renderImage({ bucketsPerImage: 5, width: 10.5, height: 10 })
+    ).rejects.toThrow(/width/);
+    await expect(
+      peaks.renderImage({
+        bucketsPerImage: 5,
+        width: 10,
+        height: 10,
+        waveColor: 'red',
+      })
+    ).rejects.toThrow(/waveColor/);
+    expect(native.renderAudioPeaksImage).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ package com.sherpaonnx.audiopeaks
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audiomix.AudioMixService
@@ -89,6 +90,17 @@ internal object AudioPeaksService {
         fail(promise, e)
       } finally {
         cleanup?.let { runCatching { it() } }
+      }
+    }
+  }
+
+  fun renderImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
+    val n = DoubleArray(numbers.size()) { numbers.getDouble(it) }
+    executor.execute {
+      try {
+        settle(AudioPeaksNative.nativeRenderImage(peaksId, n), promise)
+      } catch (e: Throwable) {
+        fail(promise, e)
       }
     }
   }

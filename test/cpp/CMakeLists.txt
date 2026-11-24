@@ -1343,6 +1343,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/peaks/PeaksStore.cpp"
   "${VIDEO_CPP_ROOT}/peaks/PeaksCompute.cpp"
   "${VIDEO_CPP_ROOT}/peaks/PeaksBridge.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksRaster.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/PaResample.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportText.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"

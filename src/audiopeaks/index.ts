@@ -17,7 +17,9 @@ import type {
   AudioPeaksStats,
   ComputeAudioPeaksOptions,
   CopyAudioPeaksOptions,
+  AudioPeaksImages,
 } from './types';
+import { getOfflineImageBufferInfo } from '../imagebuffer';
 
 export type {
   AudioPeaks,
@@ -25,6 +27,8 @@ export type {
   AudioPeaksStats,
   ComputeAudioPeaksOptions,
   CopyAudioPeaksOptions,
+  AudioPeaksImages,
+  RenderAudioPeaksImageOptions,
 } from './types';
 
 const getNative = (): Spec =>
@@ -70,6 +74,17 @@ function encodeSource(source: AudioPeaksSource): {
     return { kind: 2, ref: resolveOfflineVideoBufferId(s.video as never) };
   }
   throw invalid('source needs file, buffer or video');
+}
+
+function rgb(
+  hex: string | undefined,
+  fallback: string,
+  what: string
+): number[] {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex ?? fallback);
+  if (!m) throw invalid(`${what} must be #rrggbb`);
+  const v = parseInt(m[1]!, 16);
+  return [Math.floor(v / 65536) % 256, Math.floor(v / 256) % 256, v % 256];
 }
 
 function copyChecked(
@@ -215,6 +230,49 @@ export async function computeAudioPeaks(
         bucketCount: n,
       });
       return written === n ? dest : dest.slice(0, written * floatsPerBucket);
+    },
+    async renderImage(opts) {
+      live();
+      if (!opts || typeof opts !== 'object')
+        throw invalid('renderImage needs options');
+      const images = opts.images ?? 1;
+      const gain = opts.gain ?? 1;
+      const from = opts.fromBucket ?? 0;
+      for (const [v, what, min] of [
+        [opts.bucketsPerImage, 'bucketsPerImage', 1],
+        [opts.width, 'width', 1],
+        [opts.height, 'height', 1],
+        [images, 'images', 1],
+        [from, 'fromBucket', 0],
+      ] as Array<[number, string, number]>) {
+        if (!Number.isInteger(v) || v < min) {
+          throw invalid(`${what} must be an integer >= ${min}`);
+        }
+      }
+      if (!(gain > 0) || !Number.isFinite(gain))
+        throw invalid('gain must be > 0');
+      const res = (await native.renderAudioPeaksImage(peaksId, [
+        from,
+        opts.bucketsPerImage,
+        images,
+        opts.width,
+        opts.height,
+        gain,
+        ...rgb(opts.waveColor, '#2563eb', 'waveColor'),
+        ...rgb(opts.backgroundColor, '#111827', 'backgroundColor'),
+      ])) as Record<string, unknown>;
+      const info = await getOfflineImageBufferInfo(
+        String(res.imageBufferId) as never
+      );
+      return {
+        image: {
+          info,
+          bufferId: info.bufferId as AudioPeaksImages['image']['bufferId'],
+        },
+        width: Number(res.width),
+        height: Number(res.height),
+        images: Number(res.images),
+      };
     },
     async release() {
       if (released) return;

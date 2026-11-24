@@ -24,6 +24,13 @@ namespace bridge {
  */
 std::string Compute(int kind, const std::string& ref, const std::vector<double>& numbers,
                     const std::string& operationId);
+/**
+ * Draws a result as images (`PeaksRaster.h`) into one offline image buffer.
+ * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain,
+ * waveR, waveG, waveB, backR, backG, backB]`. Answers `{"imageBufferId",
+ * "width","height","images","bucketCount"}`.
+ */
+std::string RenderImage(const std::string& peaksId, const std::vector<double>& numbers);
 /** Stops a running `Compute` with that operation id (if any). */
 void Cancel(const std::string& operationId);
 /** `{"released": bool}`. */

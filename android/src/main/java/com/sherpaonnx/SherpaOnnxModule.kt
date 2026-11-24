@@ -5465,6 +5465,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.audiopeaks.AudioPeaksService.compute(request, ::resolveMixFile, promise)
   }
 
+  override fun renderAudioPeaksImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.renderImage(peaksId, numbers, promise)
+  }
+
   override fun cancelAudioPeaks(operationId: String, promise: Promise) {
     com.sherpaonnx.audiopeaks.AudioPeaksService.cancel(operationId)
     promise.resolve(null)

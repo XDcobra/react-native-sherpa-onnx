@@ -6,6 +6,8 @@
 #include "peaks/PeaksAccumulator.h"
 #include "peaks/PeaksBridge.h"
 #include "peaks/PeaksCompute.h"
+#include "peaks/PeaksRaster.h"
+#include "image/ImageRegistry.h"
 #include "peaks/PeaksStore.h"
 
 #include <algorithm>
@@ -410,4 +412,158 @@ TEST(AudioPeaksBridge, ComputeReportsItsSizeAndTheStoreHoldsTheData) {
   const std::string bad = bridge::Compute(0, id, {1, 0, 0, 0, -1, 0}, "");
   EXPECT_NE(bad.find(kErrPeaksInvalid), std::string::npos);
   EXPECT_NE(bridge::Compute(7, id, {1, 1000, 0, 0, -1, 0}, "").find("errorCode"), std::string::npos);
+}
+
+// ---- Drawing (PeaksRaster) ----
+
+namespace {
+
+PeaksData Ramp(int channels, int buckets) {
+  PeaksData d;
+  d.channels = channels;
+  d.sampleRate = 1000;
+  d.bucketUs = 1000;
+  for (int b = 0; b < buckets; ++b) {
+    const float a = static_cast<float>(b + 1) / static_cast<float>(buckets);
+    for (int c = 0; c < channels; ++c) {
+      d.data.push_back(-a * (c == 0 ? 1.f : 0.5f));
+      d.data.push_back(a * (c == 0 ? 1.f : 0.5f));
+    }
+  }
+  return d;
+}
+
+RasterOptions Geometry(int w, int h, int64_t per, int images = 1) {
+  RasterOptions o;
+  o.width = w;
+  o.height = h;
+  o.bucketsPerImage = per;
+  o.images = images;
+  return o;
+}
+
+bool IsWave(const std::vector<uint8_t>& px, int w, int x, int y, const RasterOptions& o) {
+  const uint8_t* p = &px[(static_cast<size_t>(y) * w + x) * 3];
+  return p[0] == o.wave[0] && p[1] == o.wave[1] && p[2] == o.wave[2];
+}
+
+int Lit(const std::vector<uint8_t>& px, int w, int h, int x, const RasterOptions& o) {
+  int n = 0;
+  for (int y = 0; y < h; ++y) n += IsWave(px, w, x, y, o) ? 1 : 0;
+  return n;
+}
+
+}  // namespace
+
+TEST(AudioPeaksRaster, EachColumnSpansItsBucketsFromTheHighestToTheLowestSample) {
+  const PeaksData d = Ramp(1, 8);
+  RasterOptions o = Geometry(8, 40, 8);
+  const auto px = RasterizeImage(d, o, 0);
+  ASSERT_EQ(px.size(), size_t{8 * 40 * 3});
+  // Bucket x has amplitude (x+1)/8 of half the height (20): lit rows are
+  // 20 - round(a*20) .. 20 + round(a*20) - 1 (max and min mirrored).
+  for (int x = 0; x < 8; ++x) {
+    const int a = static_cast<int>(std::lround((x + 1) / 8.0 * 20.0));
+    EXPECT_EQ(Lit(px, 8, 40, x, o), 2 * a) << "column " << x;
+    EXPECT_TRUE(IsWave(px, 8, x, 20 - a, o)) << "top of column " << x;
+    EXPECT_TRUE(IsWave(px, 8, x, 20 + a - 1, o)) << "bottom of column " << x;
+  }
+  // Everything else is the background.
+  EXPECT_FALSE(IsWave(px, 8, 0, 0, o));
+  EXPECT_EQ(px[0], o.background[0]);
+}
+
+TEST(AudioPeaksRaster, ColumnsMergeSeveralBucketsAndImagesStartWhereThePreviousEnds) {
+  const PeaksData d = Ramp(1, 16);
+  // 4 columns per image of 8 buckets: 2 buckets per column; image 1 starts at bucket 8.
+  RasterOptions o = Geometry(4, 32, 8, 2);
+  const auto first = RasterizeImage(d, o, 0);
+  const auto second = RasterizeImage(d, o, 1);
+  // Column 0 of image 0 merges buckets 0..1: amplitude 2/16 -> 16 * 0.125 = 2 rows each side.
+  EXPECT_EQ(Lit(first, 4, 32, 0, o), 4);
+  // Column 3 of image 1 merges buckets 14..15: full scale, 16 rows each side.
+  EXPECT_EQ(Lit(second, 4, 32, 3, o), 32);
+  // The second image is louder than the first everywhere.
+  for (int x = 0; x < 4; ++x) EXPECT_GT(Lit(second, 4, 32, x, o), Lit(first, 4, 32, x, o));
+}
+
+TEST(AudioPeaksRaster, SilenceIsAFlatLineAndTheEndIsBackground) {
+  PeaksData d;
+  d.channels = 1;
+  d.sampleRate = 1000;
+  d.bucketUs = 1000;
+  d.data = {0.f, 0.f, 0.f, 0.f};  // two silent buckets
+  RasterOptions o = Geometry(4, 20, 4);  // the image is longer than the data
+  const auto px = RasterizeImage(d, o, 0);
+  EXPECT_EQ(Lit(px, 4, 20, 0, o), 1);
+  EXPECT_EQ(Lit(px, 4, 20, 1, o), 1);
+  EXPECT_EQ(Lit(px, 4, 20, 2, o), 0) << "past the last bucket";
+  EXPECT_EQ(Lit(px, 4, 20, 3, o), 0);
+  // An image that starts past the end is background only.
+  RasterOptions late = Geometry(4, 20, 4, 2);
+  const auto none = RasterizeImage(d, late, 1);
+  for (int x = 0; x < 4; ++x) EXPECT_EQ(Lit(none, 4, 20, x, late), 0);
+}
+
+TEST(AudioPeaksRaster, StereoDrawsLeftAboveRightInLanes) {
+  const PeaksData d = Ramp(2, 4);
+  RasterOptions o = Geometry(4, 40, 4);
+  const auto px = RasterizeImage(d, o, 0);
+  // Last column: left is full scale in the top lane (rows 0..19), right half scale in the bottom lane.
+  EXPECT_TRUE(IsWave(px, 4, 3, 0, o));
+  EXPECT_TRUE(IsWave(px, 4, 3, 19, o));
+  EXPECT_FALSE(IsWave(px, 4, 3, 20, o)) << "the lane edge between the channels";
+  EXPECT_TRUE(IsWave(px, 4, 3, 30, o)) << "right channel around its middle";
+  int bottom = 0;
+  for (int y = 20; y < 40; ++y) bottom += IsWave(px, 4, 3, y, o) ? 1 : 0;
+  EXPECT_EQ(bottom, 10);
+  // The gain scales the drawing.
+  o.gain = 0.5f;
+  const auto half = RasterizeImage(d, o, 0);
+  EXPECT_EQ(Lit(half, 4, 40, 3, o), 10 + 6);
+}
+
+TEST(AudioPeaksRaster, ImagesGoIntoOneImageBufferShownLikeThumbnails) {
+  const PeaksData d = Ramp(1, 12);
+  RasterOptions o = Geometry(6, 24, 4, 3);
+  std::string id;
+  auto st = RasterizePeaks(d, o, &id);
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  auto& reg = image::ImageRegistry::Instance();
+  for (int i = 0; i < 3; ++i) {
+    auto pin = reg.PinFrame(id, i);
+    ASSERT_NE(pin.data(), nullptr) << i;
+    EXPECT_EQ(pin.width(), 6);
+    EXPECT_EQ(pin.height(), 24);
+    const auto ref = RasterizeImage(d, o, i);
+    EXPECT_EQ(std::vector<uint8_t>(pin.data(), pin.data() + ref.size()), ref) << i;
+  }
+  EXPECT_TRUE(reg.Release(id));
+  // Bad geometry is refused before anything is made.
+  RasterOptions bad = o;
+  bad.height = 1;
+  PeaksData stereo = Ramp(2, 4);
+  EXPECT_FALSE(RasterizePeaks(stereo, bad, &id).ok);
+  bad = o;
+  bad.bucketsPerImage = 0;
+  EXPECT_EQ(RasterizePeaks(d, bad, &id).errorCode, std::string(kErrPeaksInvalid));
+}
+
+TEST(AudioPeaksBridge, RenderImageAnswersTheBufferAndRefusesReleasedPeaks) {
+  const std::string buf = BufferOf(Noise(8000, 5), 8000, 1);
+  const std::string json = bridge::Compute(0, buf, {1, 100000, 0, 0, -1, 0}, "");
+  const auto at = json.find("pk_");
+  ASSERT_NE(at, std::string::npos);
+  const std::string pid = json.substr(at, json.find('"', at) - at);
+  const std::string img =
+      bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1, 255, 0, 0, 0, 0, 0});
+  EXPECT_NE(img.find("imageBufferId"), std::string::npos) << img;
+  EXPECT_NE(img.find("\"images\":2"), std::string::npos);
+  const auto ib = img.find("img_");
+  ASSERT_NE(ib, std::string::npos);
+  EXPECT_TRUE(image::ImageRegistry::Instance().Release(img.substr(ib, img.find('"', ib) - ib)));
+  EXPECT_NE(bridge::RenderImage(pid, {0, 5}).find(kErrPeaksInvalid), std::string::npos);
+  bridge::Release(pid);
+  EXPECT_NE(bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1, 0, 0, 0, 0, 0, 0}).find(kErrPeaksNotFound),
+            std::string::npos);
 }

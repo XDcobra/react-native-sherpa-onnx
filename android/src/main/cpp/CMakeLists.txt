@@ -405,6 +405,7 @@ set(SOURCES
     video/peaks/PeaksCompute.cpp
     video/peaks/PeaksFile.cpp
     video/peaks/PeaksBridge.cpp
+    video/peaks/PeaksRaster.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp

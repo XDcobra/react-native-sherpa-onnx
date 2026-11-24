@@ -1,5 +1,6 @@
 #include "peaks/PeaksBridge.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <map>
@@ -8,6 +9,7 @@
 #include <sstream>
 
 #include "peaks/PeaksCompute.h"
+#include "peaks/PeaksRaster.h"
 #include "peaks/PeaksStore.h"
 
 namespace sherpa_onnx {
@@ -86,6 +88,31 @@ std::string Compute(int kind, const std::string& ref, const std::vector<double>&
     << stats.workingBytes << ",\"decodedFrames\":" << stats.decodedFrames
     << ",\"storeBytes\":" << PeaksStore::Instance().TotalBytes() << "}";
   return o.str();
+}
+
+std::string RenderImage(const std::string& peaksId, const std::vector<double>& n) {
+  if (n.size() < 12) return ErrorJson(kErrPeaksInvalid, "peaks image: bad request");
+  auto data = PeaksStore::Instance().Get(peaksId);
+  if (!data) return ErrorJson(kErrPeaksNotFound, "peaks " + peaksId + " were released");
+  RasterOptions o;
+  o.fromBucket = static_cast<int64_t>(n[0]);
+  o.bucketsPerImage = static_cast<int64_t>(n[1]);
+  o.images = static_cast<int>(n[2]);
+  o.width = static_cast<int>(n[3]);
+  o.height = static_cast<int>(n[4]);
+  o.gain = static_cast<float>(n[5]);
+  for (int i = 0; i < 3; ++i) {
+    o.wave[i] = static_cast<uint8_t>(std::clamp(n[6 + i], 0.0, 255.0));
+    o.background[i] = static_cast<uint8_t>(std::clamp(n[9 + i], 0.0, 255.0));
+  }
+  std::string id;
+  auto st = RasterizePeaks(*data, o, &id);
+  if (!st.ok) return ErrorJson(st.errorCode, st.errorMessage);
+  std::ostringstream out;
+  out << "{\"imageBufferId\":\"" << id << "\",\"width\":" << o.width << ",\"height\":"
+      << o.height << ",\"images\":" << o.images << ",\"bucketCount\":" << data->bucketCount()
+      << "}";
+  return out.str();
 }
 
 void Cancel(const std::string& operationId) {
