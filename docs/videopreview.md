@@ -52,6 +52,62 @@ Strict mode: `audio: { source: 'track', required: true }` rejects create instead
 
 `mixer.attachToPreview(player)` ([audiomix.md](./audiomix.md)) plays a mix instead of the clip's track: the preview's position is the mix position, play / pause / seek of the preview drive it, and plan updates apply while it plays. `attachToPreview(null)` gives the track back. The clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise). `snapshot.stats.audioUnderruns` is the platform's underrun count of the preview's audio output (Android; 0 where the platform does not report one).
 
+## Composition
+
+`createVideoPreviewPlayer(video, { composition })` plays what an export of the same description makes: ranges of the clip and blanks, overlays and the sound, on the **output timeline**. Position, `durationMs`, seeks, `stepFrame`, `loop` and the end are all in output time, and the picture at time *t* is the frame `exportVideo` writes there (the same `Composition` scene builder draws both).
+
+```ts
+const player = await createVideoPreviewPlayer(video, {
+  loop: true,
+  composition: {
+    segments: [
+      { fromUs: 2_000_000, toUs: 4_000_000 },
+      { blankUs: 500_000 },
+      { fromUs: 0, toUs: 2_000_000 },
+    ],
+    overlays: [{ image, fromUs: 200_000, toUs: 1_400_000, x: 0.6, y: 0.05, w: 0.35, h: 0.2 }],
+    audio: { mix: plan }, // a MixPlan, or an AudioMixer you made
+  },
+});
+```
+
+| Field | Meaning |
+| --- | --- |
+| `segments` | As `exportVideo`'s: ranges of the clip and blanks played back to back (any order, repeats allowed). Every entry lasts whole frames: the export's rule. Default: the whole clip. |
+| `overlays` | As `exportVideo`'s: images over the picture, `fromUs` / `toUs` on the output timeline (also over blanks). |
+| `audio` | `{ source: 'track' }` (default): the clip's track cut like the picture, the export's sound. `{ source: 'none' }`: silent. `{ mix }`: a `MixPlan` (the player makes a mixer and releases it with itself) or an `AudioMixer` you made; its time 0 is output time 0. The sound is cut or padded with silence to the length of the picture, so the audio clock runs to the end of the composition. |
+
+`player.updateComposition(composition)` replaces it while the preview runs, without a restart:
+
+- the same frames with other overlays only swap the scene;
+- changed segments restart the **picture** at the same output time (a few frames late until it catches up with the clock) and never touch the sound;
+- a mix plan goes into the player's own mixer with `updatePlan` (a swap at a block boundary, 10 ms crossfade), never through a flush.
+
+`snapshot.composition` carries `durationMs`, `frames`, `fps`, `pieces`, `overlays` and the kind of sound; `snapshot.stats.sync` the A/V offset (below).
+
+**Needs the compositor.** The legacy renderers draw a decoder's frames straight to a surface and cannot cut, blank or overlay, so a composition always runs on the compositor. The `renderer` option for a composition:
+
+| Option | Result |
+| --- | --- |
+| `'auto'` (default), `'compositor'` | The compositor. `'auto'`'s other roads to the legacy renderer do not apply: the 1080p30 hardware cap, the upload-path hand-over after the decoder opened and the hand-over when the compositor fails. A failure is reported as an error (a decoder failure still gets its one software switch). |
+| `'legacy'` | `VIDEO_PREVIEW_INVALID_ARGUMENT` at create. |
+| No GPU platform on the device | `VIDEO_GPU_UNAVAILABLE`. |
+
+A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT`) and must be set before a view is attached: pass it at create (or `updateComposition` on a player made with one).
+
+**Seams.** A jump to another place in the clip (a non-contiguous seam) is a decoder seek: a hardware decoder needs a moment to restart from its keyframe, and the picture holds the last frame and then drops frames to catch up with the clock. The sound does not wait for it: the audio feed never runs on the decode thread, and the sound across a seam is sample for sample what the offline render of the same plan makes (a hard cut, as in the export). A seam that continues the clip (the next range starts where the last ended) is not a jump.
+
+**A/V sync readout.** `stats.sync` is measured against the audio output's own timestamps (not against the clock the frames were scheduled from, which would read zero): for every frame handed to the display, the sound heard at its present time minus the frame's output time.
+
+| Field | Meaning |
+| --- | --- |
+| `offsetMs` / `windowMaxAbsMs` | Mean and largest |offset| of the last second (+ = the sound is ahead of the picture). |
+| `meanMs` / `maxAbsMs` | The same over the whole run. |
+| `driftMsPerMin` | Slope of the offset over the run (least squares over one mean per 5 s). |
+| `frames` / `frameMs` | Frames measured, and the length of one frame. |
+
+The offset includes the display's own latency (a vsync or two) that the app cannot see; the drift (its slope) does not.
+
 ## View
 
 | | ![Video preview player](./images/videobuffer-videopreview.png) | |
@@ -113,7 +169,7 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)).
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
 
 ### `useVideoPreviewPlayer(source, options?)`
 
@@ -297,6 +353,14 @@ const snap = await player.getSnapshot();
 
 Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
 
+### `player.updateComposition(composition)`
+
+```ts
+await player.updateComposition({ segments: [{ fromUs: 0, toUs: 3_000_000 }] });
+```
+
+Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes.
+
 ### `player.captureFrame(options?)`
 
 ```ts
@@ -403,7 +467,7 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: non-finite `startAtMs` / seek, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
+| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options (also a malformed `composition`, `renderer: 'legacy'` or a live buffer with one): non-finite `startAtMs` / seek, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already released, or never created). |
 | `VIDEO_PREVIEW_RELEASED` | Any method after `release()` except another `release()` (idempotent). |
 | `VIDEO_PREVIEW_INVALID_STATE` | Command not legal in the current state (e.g. `seekToLiveEdge` on offline, `stepFrame` while the controller rejects it). Also the JS fallback when native returns an untyped code. |

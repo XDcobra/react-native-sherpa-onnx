@@ -56,6 +56,7 @@ flowchart LR
 | `android/.../video/gpu/DecoderSurfaceTexture.java` | The Java side: a SurfaceTexture with its own `onFrameAvailable` looper |
 | `ios/videobuffer/compose/PixelBufferFrames.{h,mm}` | VideoToolbox pixel buffers → plane textures through `CVMetalTextureCache` |
 | `preview/CompositorRenderer.{h,cpp}`, `preview/VsyncGrid.h`, `preview/RendererChoice.h` | G6: the preview's renderer on the compositor, the display's vsync grid, the `renderer` option and its `Auto` rule |
+| `compose/CompositionDescription.h`, `preview/PreviewComposition.h` | E5: the one description → `CompositionInput` code of export, stills and preview; the preview's composition spec and its GPU-free timing |
 | `platform/android/EglPreviewPresenter.{h,cpp}`, `ios/videobuffer/preview/MetalLayerPresenter.{h,mm}` | G6: the preview's output into the view (EGL window surface + Choreographer; `CAMetalLayer` + `CADisplayLink`) |
 | `shaders/` | The GLSL 4.50 sources, `external/` (hand-written GLES input stage), `generated/` |
 | `platform/android/GlesGpuDevice.{h,cpp}` | The GLES 3.0 backend (EGL context, pbuffer) |
@@ -547,3 +548,53 @@ FFmpeg streams stay on the legacy renderer although the one 4K case was better o
 **Removal gate.** `MediaCodecSurfaceRenderer` and `FfmpegSurfaceRenderer` (and the iOS sample buffer renderers) are deleted only once the compositor shows at least their frame rate with no more dropped frames at 1080p and 4K on the reference phones. Not met: 1080p at 60 fps drops on the low-end phone, 4K plays in real time on neither renderer there, and the mid-range phone and a real iPhone are not measured. Until then they are `renderer: 'legacy'` and `Auto`'s fallback.
 
 **Tests** (`preview_compositor_test.cpp` in `videobuffer_demux_host_test`): over a recording GPU device and the real FFmpeg decoder with the plane upload, fed by the real `VideoFeeder`: in order from the seek target to the end (EOS after the last frame), the first frame under a frozen clock, late frames dropped, the silence watchdog, a flush that never shows an older frame, `Close` giving the view back before it returns, presentation times on the vsync grid, the capture, the decoded-frame bound inside a CPU decoder, a decoder in decode order (presentation order after an exact and a keyframe seek, a frame that comes out after a later one dropped); the vsync grid; the `Auto` rule, and at player level the software switch, `Auto`'s hand-over when the GPU fails and when the decoder takes the upload path. On Apple the parity gate runs on Metal: the preview's frame at t (exact seek, capture) is the export still's frame at t (same source frame, then at most 1 code apart). `export_gpu_pause_test.cpp` covers the thumbnails. The example app's Video preview screen runs `g6-preview/request.json` cases (renderer comparisons, parity, thumbnails) on devices; the session script reads the display's own frame timing (`dumpsys SurfaceFlinger --latency`) for the measured span.
+
+## The preview of a composition (E5)
+
+`createVideoPreviewPlayer(video, { composition })` plays the export's description (segments, blanks, overlays, sound) on the output timeline. User guide: [videopreview.md](../../videopreview.md#composition).
+
+```mermaid
+flowchart LR
+  spec["PreviewCompositionSpec<br/>segments, overlays, sound"] --> timing["Composition<br/>(timing: BuildPreviewTiming)"]
+  spec --> mixplan["TrackMixPlan on the snapped plan<br/>or the attached mixer"]
+  timing -->|FrameAt / FrameNear| seq["sequence of source frames<br/>in output order, blanks left out"]
+  seq --> ahead["DecodeAhead<br/>(its own thread: seeks at jumps)"]
+  ahead -->|unbound frames, in order| drain["Drain: FrameScheduler<br/>vs the player's clock"]
+  timing -->|blank frames| drain
+  drain --> rt["render thread<br/>bind → Composition::SceneFor → canvas → view"]
+  mixplan --> provider["IPcmProvider → AudioFeeder<br/>cut or padded to the duration"]
+  provider --> clock["audio output = the master clock"]
+  clock --> drain
+```
+
+**One description, one code path.** `compose/CompositionDescription.h` holds the functions that turn a description into a `compose::CompositionInput` (`MainInput`, `SetOutputColour`, `UploadOverlays`); the export (`GpuExportVideo.cpp`), the stills and the preview all call them. Canvas, layers, text and colour (E23..E26) join the description there once, for every path. The preview's scenes come from `Composition::SceneFor` of the output frame, as the export's do, so a preview frame is the export frame by construction; the host test of the preview compares the order and times of the frames shown with the composition's output frames.
+
+**Timing.** `BuildPreviewTiming` builds the export's plan on whole frames (`Composition`) without a GPU: the player takes the duration, the seek and step targets (`FrameNear` / `FrameAt`, blanks included) and the sound's plan from it. The compositor builds the same composition with the decoder's colour range for its scenes and hands the pump thread a copy (`publishedComp_`); `UpdateComposition` rebuilds it on the render thread and the pump thread takes the new copy at its next `Drain`.
+
+**The picture.** Composition mode does not feed packets: `StartSequence(t)` makes the sequence of source frames of the output frames from the one nearest `t` (blanks have none) and a `DecodeAhead` decodes it on its own thread, which also seeks at every jump (`GpuDecodeSession`: flush, keyframe, decode up to the target; frames beyond a target stay for the next read). `Drain` takes finished frames without waiting, in output order, merges the blank frames at their grid times and decides with the same `FrameScheduler` rules as a clip: drop late frames, wait for early ones, show the first frame after a seek at once. A frame knows its output frame index, so nothing is keyed by source pts (a repeated or overlapping range cannot collide) and a jump needs no `expectedNext_` bookkeeping; frames are in presentation order whatever the decoder does (VideoToolbox included). The end is signalled once every output frame was shown (a trailing blank included).
+- A frame taken from the decode-ahead holds a decoder buffer until it is bound or dropped: `Bound()` goes back on the render thread after the bind and on every drop, and the decode-ahead's seek waits for it (a flush takes the buffers back).
+- A soft restart (`StartSequence(…, soft = true)`, an updated composition with other frames) runs under the running clock: no frame is shown at once, no first-frame event.
+- With blanks only there is no decode-ahead: the frames are the output grid.
+
+**The sound.** Always a mix provider, on the output timeline (frame 0 = output time 0):
+- `track`: `mix::TrackMixPlan` on the **snapped** plan with exact ranges, as the export's `TrackMixSource` (a mixer the player owns, `AudioMixer::Update` on a change: a live swap, never `SetAudioProvider`, which flushes);
+- `mix`: the mixer attached by `attachToPreview`;
+- `none`: no output, the monotonic clock.
+
+`AudioFeeder::SetDurationUs` cuts the sound at the picture's length and pads it with silence when the mix ends earlier, counting frames (`FitToDuration`), so the audio feed ends exactly with the picture and a composition ends when both do. A clip without a track plays a composition's sound: the platform opens the output (`nativeSetComposition` / `videoPreviewSetComposition` return the format) in the mixer's format.
+
+**Block times.** The sound's times are frame counts: `PcmRing` and `AudioFeeder` give every block the base time plus the frames before it, divided once. Adding each block's truncated length (the code before) lost up to a microsecond per block, 62 ppm at 512 frames and 48 kHz: 37 ms after ten minutes, which an output that takes block times (the iOS sample buffer renderer) would have carried as drift.
+
+**The renderer rule.** A composition is the compositor in every mode (`ResolveRendererMode(…, composition = true)`); the three roads to the legacy renderer are closed for it:
+
+| Road | For a composition |
+| --- | --- |
+| `Auto`'s mode resolution (hardware decode, the 1080p30 cap, live) | not applied |
+| `zeroCopyOnly` (the upload path after the decoder opened) | off (`CompositorBase::zeroCopyOnly` false) |
+| `HandleCompositorFailure` hand-over to the legacy renderer | not taken; the failure is reported (a decoder failure still gets its one software switch) |
+
+An explicit `'legacy'`, a live buffer or a missing GPU platform makes `SetComposition` fail with `VIDEO_PREVIEW_INVALID_ARGUMENT` / `VIDEO_GPU_UNAVAILABLE`: the legacy renderers cannot cut, blank or overlay, so there is nothing to fall back to.
+
+**A/V sync readout.** For every frame handed to the display the player reads the sound heard at its present time from the audio output's own timestamps (`AudioClockEstimator::DeviceMedia`: framePosition and nanoTime, no wall-clock floor, no guards) and subtracts the frame's output time. The scheduling clock (`Media()` with its guards) cannot show the drift: the frames are timed from it. `RecordPresented` keeps the last second, the run's mean and maximum and one mean per 5 s for the slope.
+
+**Tests** (`preview_compositor_test.cpp`): over the recording GPU device and the real FFmpeg decoder, `PreviewComposition.*` shows segments with a backwards seam and a blank in output order with every output frame once and none dropped, seeks into a blank, into a later segment and past the end, blanks only and `UpdateComposition`'s timing flag; `PreviewPlayerComposition` the duration, clamped seeks and steps across the blank; `AudioFeederDrift` / `AudioFeederDuration` the block times over ten simulated minutes and the cut / pad; `RendererChoice` the rule above.
