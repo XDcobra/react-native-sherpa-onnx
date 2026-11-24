@@ -5,12 +5,15 @@
 #include <string>
 #include <vector>
 
+#include "preview/AudioFeeder.h"
 #include "preview/PlaybackClock.h"
 #include "preview/Renderers.h"
 
 namespace sherpa_onnx {
 namespace video {
 namespace mix {
+
+class AudioMixer;
 
 /**
  * The platform bridges' side of the mixer (JNI and Objective-C++ share it).
@@ -49,6 +52,14 @@ std::string Command(const std::string& id, const std::string& command, double ar
  */
 std::string AttachPreview(const std::string& id, const std::string& playerId);
 std::string Release(const std::string& id);
+
+/**
+ * The mixer as the sound of a preview: the preview's media time is mix time
+ * (a composition preview: the output timeline, frame 0 = output time 0).
+ */
+std::shared_ptr<preview::IPcmProvider> MakePreviewProvider(std::shared_ptr<AudioMixer> mixer);
+/** The mixer behind a provider made by `MakePreviewProvider` (null for another provider). */
+std::shared_ptr<AudioMixer> MixerOfProvider(const std::shared_ptr<preview::IPcmProvider>& p);
 
 std::string JsonEscape(const std::string& s);
 std::string ErrorJson(const std::string& code, const std::string& message);

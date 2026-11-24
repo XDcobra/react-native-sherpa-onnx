@@ -14,6 +14,7 @@ export type {
   VideoPreviewAudioOption,
   VideoPreviewAudioStatus,
   VideoPreviewAudioUnavailableEvent,
+  VideoPreviewComposition,
   VideoPreviewEvent,
   VideoPreviewEventOf,
   VideoPreviewEventType,
@@ -28,5 +29,6 @@ export type {
   VideoPreviewSeekResult,
   VideoPreviewSnapshot,
   VideoPreviewState,
+  VideoPreviewSyncStats,
   VideoPreviewViewProps,
 } from './types';

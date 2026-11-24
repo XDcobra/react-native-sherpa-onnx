@@ -34,8 +34,33 @@ class IVideoRenderer {
   virtual VideoRenderStats stats() const = 0;
   virtual void Close() = 0;
 
+  /**
+   * E5: a renderer that plays a composition decodes and orders its output
+   * frames itself (`StartSequence`) instead of being fed packets: the player
+   * starts it at an output time and the frames come out in output order,
+   * blanks included, timed against the player's clock.
+   */
+  virtual bool IsSequenceRenderer() const { return false; }
+  /**
+   * Exact seek on the output timeline: the first frame shown is the one nearest
+   * `tUs`. `soft`: a restart of the feed while the clock runs (an updated
+   * composition): the frames are timed against the clock like any other and no
+   * first-frame event is made.
+   */
+  virtual Status StartSequence(int64_t tUs, uint64_t gen, bool soft) {
+    (void)tUs;
+    (void)gen;
+    (void)soft;
+    return Status::Fail(kErrInvalidState, "renderer does not play compositions");
+  }
+
   std::function<void(uint64_t gen, int64_t ptsUs)> onFirstFrameShown;
   std::function<void(uint64_t gen, int64_t ptsUs)> onFrameShown;
+  /**
+   * A frame was handed to the display: its time on the player's clock and the
+   * host time (ns) it was asked to be presented at (0: at once, a first frame).
+   */
+  std::function<void(uint64_t gen, int64_t ptsUs, int64_t presentAtNs)> onFramePresented;
   std::function<void(uint64_t gen)> onEos;
   std::function<void(Status)> onFailed;
 };

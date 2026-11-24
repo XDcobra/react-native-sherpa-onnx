@@ -18,6 +18,7 @@
 #include "decode/DecoderPool.h"
 #include "preview/AudioFeeder.h"
 #include "preview/DisplayDecoderChoice.h"
+#include "preview/PreviewComposition.h"
 #include "preview/PlaybackClock.h"
 #include "preview/PlaybackController.h"
 #include "preview/Renderers.h"
@@ -52,6 +53,11 @@ struct PreviewPlayerOptions {
 };
 
 class CompositorRenderer;
+}  // namespace preview
+namespace mix {
+class AudioMixer;
+}  // namespace mix
+namespace preview {
 
 class PreviewPlayer {
  public:
@@ -144,6 +150,12 @@ class PreviewPlayer {
     std::shared_ptr<VsyncGrid> vsync;
     /** `renderer: auto`: the compositor only on a zero-copy decode path. */
     bool zeroCopyOnly = false;
+    /**
+     * E5: the composition to play (read at every renderer made, so a software
+     * switch after an update gets the current one); null for a clip preview.
+     */
+    std::function<std::shared_ptr<const PreviewCompositionSpec>()> composition;
+    std::shared_ptr<VideoEntry> entry;
     /** E26 texts (JSON), drawn by the compositor. */
     std::string textsJson;
   };
@@ -156,6 +168,30 @@ class PreviewPlayer {
    * message }`.
    */
   std::string CaptureFrameJson(const std::string& compareTo);
+
+  /**
+   * E5: the preview shows a composition (`exportVideo`'s segments, blanks and
+   * overlays) instead of the clip, on the output timeline: position, seeks,
+   * steps, loop and the end are in output time, and the sound is the clip's
+   * track cut like the picture (`CompositionAudio::Track`), nothing, or a
+   * mixer attached with `SetAudioProvider`. Called again it updates the
+   * composition in place: a change of the overlays does not touch the feeds; a
+   * change of the frames restarts the video feed at the same output time (the
+   * sound is swapped live, never flushed). Needs the compositor renderer
+   * (`VIDEO_PREVIEW_INVALID_ARGUMENT` for `renderer: 'legacy'`, a live
+   * buffer, or an unusable range).
+   */
+  Status SetComposition(std::shared_ptr<const PreviewCompositionSpec> spec);
+  std::shared_ptr<const PreviewCompositionSpec> composition() const;
+  /** The composition's length on the output timeline (0: none). */
+  int64_t compositionDurationUs() const;
+  /**
+   * What the platform needs to open the preview's audio output after
+   * `SetComposition`: true with the format when the sound plays.
+   */
+  bool CompositionAudioFormat(int* sampleRate, int* channels) const;
+  /** A/V sync readouts of the last second of playback (JSON object); `{}` before a frame was shown. */
+  std::string SyncJson() const;
 
   void SetVolume(float v);
   void SetMuted(bool muted);
@@ -205,7 +241,41 @@ class PreviewPlayer {
   std::unique_ptr<VideoFeeder> vfeed_;
   std::unique_ptr<AudioFeeder> afeed_;
   std::shared_ptr<IPcmProvider> audioProvider_;
+  // E5 composition state (mu_).
+  std::shared_ptr<const PreviewCompositionSpec> composition_;
+  std::shared_ptr<const compose::Composition> timing_;
+  /** The clip's track cut like the picture, as a mixer (CompositionAudio::Track). */
+  std::shared_ptr<mix::AudioMixer> trackMixer_;
+  Status ApplyCompositionAudioLocked();
+  void RecordPresented(int64_t ptsUs, int64_t presentAtNs);
   int AudioRate() const;
+  /**
+   * S1: for every frame handed to the display, the audio output's own
+   * timestamps give the content heard at the frame's present time; the
+   * difference to the frame's content time is the A/V offset (+ = audio
+   * ahead). A window of the last second, the whole run, and a slope fitted to
+   * one mean per 5 s (the drift).
+   */
+  struct SyncStats {
+    struct Sample {
+      int64_t atNs = 0;
+      double offsetUs = 0;
+    };
+    std::deque<Sample> window;
+    int64_t count = 0;
+    double sumUs = 0;
+    double maxAbsUs = 0;
+    int64_t firstNs = 0;
+    /** Frames before this host time (ns) are not measured (a start or seek just happened). */
+    int64_t holdoffNs = 0;
+    int64_t bucketStartNs = 0;
+    double bucketSum = 0;
+    int bucketN = 0;
+    /** (seconds since the first frame, mean offset ms) per 5 s. */
+    std::vector<std::pair<double, double>> trend;
+    void Reset() { *this = SyncStats(); }
+  };
+  SyncStats sync_;
   DecoderSlot displaySlot_;
   // The arbiter lease of the display decoder; it lives exactly as long as a
   // renderer holds that decoder (released on detach, taken again on attach).

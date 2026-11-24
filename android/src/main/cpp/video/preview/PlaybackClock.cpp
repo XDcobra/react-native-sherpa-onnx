@@ -95,7 +95,7 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
   }
   int64_t media = deviceUs;
   lastSource = deviceSrc;
-  if (playNs >= 0) {
+  if (playNs >= 0 && (wallFloor || !haveTs)) {
     const int64_t elapsedUs = (nowNs - playNs) / 1000;
     const int64_t playUs =
         playPtsUs + static_cast<int64_t>(elapsedUs * rate);
@@ -108,6 +108,19 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
     *correctionUs = media - lastMediaUs;
   }
   return media;
+}
+
+int64_t AudioClockEstimator::DeviceMedia(int64_t nowNs, bool* ok) const {
+  if (!haveTs || sampleRate <= 0 || rate <= 0) {
+    if (ok) *ok = false;
+    return lastMediaUs;
+  }
+  int64_t frame = tsFrame;
+  if (frame < anchorFrame) frame = anchorFrame;
+  if (frame > framesWritten) frame = framesWritten;
+  if (ok) *ok = true;
+  return anchorPtsUs + ((frame - anchorFrame) * 1000000LL) / sampleRate +
+         (nowNs - tsNanoTime) / 1000;
 }
 
 int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
@@ -126,6 +139,10 @@ int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
   }
   if (candidateUs < lastMediaUs) {
     candidateUs = lastMediaUs;
+  }
+  if (!slew) {
+    lastMediaUs = candidateUs;
+    return lastMediaUs;
   }
   const int64_t err = candidateUs - lastMediaUs;
   if (err > 80000) {

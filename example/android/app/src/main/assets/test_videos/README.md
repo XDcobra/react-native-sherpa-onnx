@@ -18,6 +18,7 @@ Runtime access: `createOfflineVideoBufferFromFile({ kind: 'app', base: 'apkAsset
 | `h264_720p_5s_b.mp4` | H.264 with B-frames | File I/O: 1280x720, 5 s, 30 fps, 150 frames, no audio. Copy of `test/fixtures/videobuffer/h264_720p_5s_b.mp4`. |
 | `h264_720p_5s_rot90.mp4` | H.264 with B-frames, display rotation 90 | File I/O: the 720p clip above remuxed with `ffmpeg -display_rotation 90 -i h264_720p_5s_b.mp4 -c copy`; 1280x720 coded, 720x1280 upright. |
 | `av_clicks_counter.mp4` | H.264 High (B-frames) + AAC | File I/O export checks: 320×240, 6 s, 30 fps, 180 frames, mono 48 kHz. Frame i has luma 16 + (i·7) % 220; white blocks count the elapsed seconds and the frame within the second. A 2 ms 4 kHz click every 100 ms of source time, a 10 ms one at every whole second, for A/V offsets at segment seams. |
+| `clap_sync_10s.mp4` | H.264 High (B-frames) + AAC | A/V sync (S1) and the composition preview: 640×360, 10 s, 30 fps, mono 48 kHz. A white flash on the first two frames and a 2 ms 4 kHz click at 0, 2, 4, 6, 8 s (flash and click start together), black and silence in between. Copy of `test/fixtures/videobuffer/clap_sync_10s.mp4`. |
 
 Regenerate the OCR clip (Homebrew `ffmpeg` without `drawtext`; stills via Pillow):
 
@@ -61,4 +62,13 @@ Regenerate the music bed (Homebrew `ffmpeg`):
 ```bash
 ffmpeg -f lavfi -i "aevalsrc='0.22*sin(2*PI*(261.63*pow(2,(floor(mod(t*4,4))*4)/12))*t)*exp(-3*mod(t,0.25))+0.08*sin(2*PI*130.81*t)|0.18*sin(2*PI*(329.63*pow(2,(floor(mod(t*2,4))*3)/12))*t)*exp(-1.5*mod(t,0.5))+0.12*sin(2*PI*65.41*pow(2,floor(mod(t/2,4))*5/12)*t)':s=44100:d=12" \
   -c:a aac -b:a 128k -ac 2 mix_music_stereo.m4a
+```
+
+Regenerate `clap_sync_10s.mp4` (Homebrew `ffmpeg`):
+
+```bash
+ffmpeg -f lavfi -i "color=c=black:s=640x360:r=30:d=10" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t,2),0.002),sin(2*PI*4000*t)*0.9,0)':s=48000:d=10:c=mono" \
+  -vf "drawbox=x=0:y=0:w=640:h=360:color=white:t=fill:enable='lt(mod(t,2),0.0334)',format=yuv420p" \
+  -c:v libx264 -profile:v high -bf 2 -g 30 -c:a aac -b:a 128k -movflags +faststart clap_sync_10s.mp4
 ```

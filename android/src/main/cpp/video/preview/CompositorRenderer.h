@@ -15,6 +15,8 @@
 #include "VideoTypes.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecTypes.h"
+#include "compose/CompositionDescription.h"
+#include "compose/DecodeAhead.h"
 #include "compose/FrameLifetime.h"
 #include "compose/GpuDevice.h"
 #include "compose/GpuExportPlatform.h"
@@ -23,6 +25,7 @@
 #include "core/Timeline.h"
 #include "decode/DecoderBackend.h"
 #include "preview/DisplayDecoderChoice.h"
+#include "preview/PreviewComposition.h"
 #include "preview/Renderers.h"
 #include "preview/VsyncGrid.h"
 
@@ -107,6 +110,14 @@ struct CompositorOptions {
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */
   const Timeline* timeline = nullptr;
+  /**
+   * E5: a composition (segments, blanks, overlays) instead of the clip as one
+   * piece. The renderer then decodes the output frames itself (a
+   * `DecodeAhead` over the export's frame sequence) and `Submit` is not used.
+   * Needs `entry`.
+   */
+  std::shared_ptr<const PreviewCompositionSpec> composition;
+  std::shared_ptr<VideoEntry> entry;
   /** Device and decoders; default `compose::CreateGpuExportPlatform`. */
   std::function<Result<std::unique_ptr<compose::GpuExportPlatform>>()> makePlatform;
   /** The view's output on that device (required). */
@@ -174,6 +185,17 @@ class CompositorRenderer : public IVideoRenderer {
   VideoRenderStats stats() const override;
   void Close() override;
 
+  bool IsSequenceRenderer() const override { return opts_.composition != nullptr; }
+  Status StartSequence(int64_t tUs, uint64_t gen, bool soft) override;
+  /**
+   * E5 `updateComposition`: swaps the composition on the render thread (the
+   * overlays are re-uploaded, the scenes follow) while playing. `*timingChanged`
+   * is true when the output frames differ (the player then restarts the video
+   * feed at the same output time; the sound is not touched). Waits for the
+   * render thread.
+   */
+  Status UpdateComposition(std::shared_ptr<const PreviewCompositionSpec> spec, bool* timingChanged);
+
   CompositorReadouts readouts() const;
   /** Waits until the render thread opened (or failed to); true when open. */
   bool WaitOpen(int64_t timeoutUs);
@@ -195,14 +217,26 @@ class CompositorRenderer : public IVideoRenderer {
     bool display = true;
     /** Presentation index on the clip's timeline (-1 unknown). */
     int64_t pres = -1;
+    /** Composition: the output frame (-1: a clip preview), blank frames carry no decoded frame. */
+    int64_t outIndex = -1;
+    bool blank = false;
+    /** The time the frame is due on the player's clock (the decoded pts for a clip). */
+    int64_t schedPtsUs = 0;
+    std::shared_ptr<compose::DecodeAhead> ahead;
   };
-  enum class JobKind { Frame, Capture, Reopen };
+  enum class JobKind { Frame, Capture, Reopen, Recompose };
   struct Job {
     JobKind kind = JobKind::Frame;
     uint64_t gen = 0;
     DecodedRawFrame frame;
     int64_t presentAtNs = 0;
     bool first = false;
+    int64_t outIndex = -1;
+    bool blank = false;
+    int64_t schedPtsUs = 0;
+    std::shared_ptr<compose::DecodeAhead> ahead;
+    std::shared_ptr<const PreviewCompositionSpec> spec;
+    bool* timingChanged = nullptr;
     Capture* capture = nullptr;
     Status* captureStatus = nullptr;
     bool* captureDone = nullptr;
@@ -210,6 +244,7 @@ class CompositorRenderer : public IVideoRenderer {
   struct Event {
     uint64_t gen = 0;
     int64_t ptsUs = 0;
+    int64_t presentAtNs = 0;
     bool first = false;
   };
 
@@ -222,6 +257,13 @@ class CompositorRenderer : public IVideoRenderer {
   Status ReopenDecoderOnRenderThread();
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
   Status BuildComposition();
+  /** E5: the composition of `opts_.composition` with the decoder's range and the overlays uploaded. */
+  Status BuildSequenceComposition(const PreviewCompositionSpec& spec);
+  Status RecomposeOnRenderThread(Job& job);
+  /** E5 (pump thread, `mu_`): the next frames of the sequence into `ready_` (at most `limit` there). */
+  bool PullSequenceLocked(size_t limit);
+  void StopSequenceLocked();
+  void ReleaseReady(Ready* r);
   void FailLocked(Status st);
   void EnqueueJob(Job job);
   /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
@@ -264,6 +306,19 @@ class CompositorRenderer : public IVideoRenderer {
   Status failure_ = Status::Ok();
   bool failed_ = false;
 
+  // E5 sequence state (pump thread, `mu_`).
+  std::shared_ptr<compose::DecodeAhead> ahead_;
+  /** The pump side's copy of the composition (frame order, blanks); swapped by `UpdateComposition`. */
+  std::shared_ptr<const compose::Composition> seqComp_;
+  /** Output frame the next taken frame belongs to, and the sequence's non-blank output frames. */
+  int64_t nextOut_ = 0;
+  std::vector<int64_t> seqOut_;
+  size_t seqTaken_ = 0;
+  bool seqRequested_ = false;
+  int64_t seqRequestUs_ = 0;
+  int64_t seqRequestedGen_ = 0;
+  bool seqActive_ = false;
+
   // Shared with the render thread (jobsMu_).
   mutable std::mutex jobsMu_;
   std::condition_variable jobsCv_;
@@ -279,6 +334,8 @@ class CompositorRenderer : public IVideoRenderer {
   /** The decoder the render thread opened, for the pump thread to take. */
   std::shared_ptr<DecoderBackend> published_;
   bool publishedInOrder_ = true;
+  /** E5: the composition the render thread built (the pump thread takes a copy in `Drain`). */
+  std::shared_ptr<const compose::Composition> publishedComp_;
   std::vector<Event> events_;
   std::atomic<uint64_t> renderGen_{0};
   CompositorReadouts readouts_;
@@ -290,6 +347,7 @@ class CompositorRenderer : public IVideoRenderer {
   int64_t droppedRender_ = 0;
   int64_t lastPtsUs_ = 0;
   int64_t lastIndex_ = -1;
+  int64_t lastOut_ = -1;
   bool havePresented_ = false;
 
   // Render-thread state (no lock: only that thread touches it).

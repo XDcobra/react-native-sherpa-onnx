@@ -1450,9 +1450,11 @@ target_sources(videobuffer_core_host_test PRIVATE
   "${PDF_CPP_ROOT}/PdfLazySession.cpp"
 )
 # G6: the preview player builds the compositor renderer (no GPU platform here).
+# E5: the compositor decodes a composition through the decode-ahead.
 target_sources(videobuffer_core_host_test PRIVATE
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
 )
 target_include_directories(videobuffer_core_host_test PRIVATE
   "${VIDEO_CPP_ROOT}"
