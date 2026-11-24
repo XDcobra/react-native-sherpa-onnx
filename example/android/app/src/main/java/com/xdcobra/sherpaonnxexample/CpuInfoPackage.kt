@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class CpuInfoPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-    return listOf(CpuInfoModule(reactContext))
+    return listOf(CpuInfoModule(reactContext), PlayerProbeModule(reactContext))
   }
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {

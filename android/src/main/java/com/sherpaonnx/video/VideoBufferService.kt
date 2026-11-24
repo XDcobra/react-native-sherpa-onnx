@@ -1,16 +1,14 @@
 package com.sherpaonnx.video
 
 import android.app.ActivityManager
-import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.res.Configuration
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
 import org.json.JSONObject
 
-internal object VideoBufferService : ComponentCallbacks2 {
+internal object VideoBufferService {
   private const val TAG = "SherpaOnnx:video"
   @Volatile private var initialized = false
   @Volatile private var reactContext: ReactApplicationContext? = null
@@ -48,7 +46,6 @@ internal object VideoBufferService : ComponentCallbacks2 {
       if (debug) {
         VideoCodecCatalog.dumpAll()
       }
-      context.applicationContext.registerComponentCallbacks(this)
       initialized = true
       Log.i(TAG, "VideoBufferService initialized cacheDir=${cacheDir.absolutePath}")
     }
@@ -226,14 +223,13 @@ internal object VideoBufferService : ComponentCallbacks2 {
     }
   }
 
-  override fun onTrimMemory(level: Int) {
-    VideoBufferNative.nativeOnTrimMemory(level)
-  }
-
-  override fun onConfigurationChanged(newConfig: Configuration) {}
-
-  @Deprecated("Deprecated in Java")
-  override fun onLowMemory() {
-    VideoBufferNative.nativeOnTrimMemory(80)
+  /**
+   * Applies an Android trim level to the video buffers (called by the
+   * module-level `MemoryPressureMonitor`). Returns the native report, or null
+   * when the video core was never initialised and nothing was dropped.
+   */
+  fun onTrimMemory(level: Int): LongArray? {
+    if (!initialized) return null
+    return VideoBufferNative.nativeOnTrimMemory(level)
   }
 }

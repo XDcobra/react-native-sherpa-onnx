@@ -32,7 +32,7 @@ The rule is native first:
 | E5 | `VideoPreview` playing the same description as the export, with the mixer as sound | open |
 | E6 | Progress events while saving and encoding | done |
 | E7 | Band-limited resampling and range copy | done |
-| E8 | `signal` cancel on offline engines | done, except speaker embedding |
+| E8 | `signal` cancel on offline engines | done: `identify` and `extractFromOfflineAudio` stop in native code too; one model run is not interruptible |
 | E9 | Timing-true segmented audio → audio runs (`preserveTiming`, segment map) | done |
 | E10 | Stereo end to end | done: clip tracks, stereo AudioBuffers and files keep two channels through decode, mix, export and the mixer's live output; mono stays mono |
 | E11 | `computeAudioPeaks` (min/max per bucket) | open |
@@ -44,7 +44,11 @@ The rule is native first:
 | E24 | **Layers**: several videos and images at once (box, rotation, crop, shape, border, opacity, z); image and video sources per main-track segment; `getMaxConcurrentVideoDecoders` | open (absorbs E12, E15, E16) |
 | E25 | **Colour**: HDR→SDR tone mapping, keep HDR (10-bit, HLG/PQ), Log footage, `.cube` LUTs from a FileSource with strength, `getHdrExportSupport` | open |
 | E26 | **Text in the compositor**: captions and texts rendered natively (styles, box, stroke, word highlighting), identical in preview and export | open |
-| E13, E14, E17–E19 | Word times in segmented STT, memory-pressure event, stream copy, punctuation token map, decoding a range of an audio file | later |
+| E14 | Memory-pressure event: Android `onTrimMemory`, iOS memory warning and dispatch-source levels, with the SDK dropping its unpinned decoded frames, decode sessions and idle decoders first | done: `react-native-sherpa-onnx/memory` ([guide](../memory-pressure.md)) |
+| E13 | Word times kept in segmented STT | deferred: the editor design lists it for its second stage; nothing in the first stage needs it |
+| E17 | Stream copy without re-encoding when nothing is drawn | deferred: a speed and quality optimisation; every export re-encodes today and is correct |
+| E18 | Punctuation returns a token map | deferred: the app maps the punctuated text back itself until then |
+| E19 | Decode a time range of an audio file | deferred: a convenience; E7 already cuts a range out of a decoded buffer |
 
 **Fixed on the refactor branch along the way:**
 - **Export geometry and range:**
@@ -104,7 +108,7 @@ The detailed plan, including the device split per step, is kept with the project
 **Spikes still open:**
 - **S1:** A/V sync and drift over 10 minutes.
 - **S3:** a 60 fps timeline with thumbnails and peaks.
-- **S4 / S5:** the device parts (subtitle tracks in players; blending cost, now on the GPU).
+- **S4 / S5:** done, see the P11 results in the plan: subtitle tracks in the system players; the blending cost on the GPU.
 - **S6:** three 720p layers plus compositing at 30 fps.
 
 S1, S3 and S6 also need a low-end device.
@@ -121,11 +125,11 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
 
 | Screen | Extensions | What it shows |
 |---|---|---|
-| File I/O (`screens/fileio`) | E1–E4, E6, E7, E10, E20, E21, G, E23, E24, E25 export | **exportVideo options:**<ul><li>buffer audio</li><li>mix audio (`audio: { mix }`)</li><li>reordered segments and blanks</li><li>an overlay PNG</li><li>text tracks per container</li><li>codec and `maxSide`</li><li>canvas presets</li><li>layers</li><li>Keep HDR</li><li>a LUT picker</li></ul>**exportVideoFrame** as a composited still.<br>**Readouts:**<ul><li>output size (checked against `getExportOutputSize`)</li><li>duration and frame count</li><li>tracks and colour tags</li><li>audio codec, rate and channels</li><li>progress events</li></ul> |
+| File I/O (`screens/fileio`) | E1–E4, E6, E7, E10, E20, E21, G, E23, E24, E25 export | **exportVideo options:**<ul><li>buffer audio</li><li>mix audio (`audio: { mix }`)</li><li>reordered segments and blanks</li><li>an overlay PNG</li><li>text tracks per container</li><li>codec and `maxSide`</li><li>canvas presets</li><li>layers</li><li>Keep HDR</li><li>a LUT picker</li></ul>**exportVideoFrame** as a composited still.<br>**Readouts:**<ul><li>output size (checked against `getExportOutputSize`)</li><li>duration and frame count</li><li>tracks and colour tags</li><li>the track list of the system player and whether each subtitle track can be selected (S4)</li><li>audio codec, rate and channels</li><li>progress events</li></ul> |
 | Video preview (`screens/video-preview`) | G, E5, E23, E25 preview | **Plays** segments and blanks with the mixer as sound.<br>**Canvas aspect** with crop and background, for portrait and landscape clips.<br>**Readouts:**<ul><li>renderer (fps, dropped frames, GPU time, decoders)</li><li>`onVideoSize`</li><li>colour</li><li>drift</li></ul> |
 | Audio visualization (`screens/audio-visualization`) | E11 | Peaks at several bucket sizes, for a long file, with a time and memory readout. |
 | Speech enhancement (`screens/enhancement`, an audio→audio run with segmentation) | E9 | A "Keep timing" switch (`preserveTiming`) and the segment map; readouts of input and output length, which are equal with the switch on. |
-| Diarization / speaker identification | E8 | Cancel during speaker embedding. |
+| Speaker identification (`screens/speaker-identification`) | E8 | "Identify, cancel at 25%": times one identify, then aborts a second one a quarter of the way in; shows when the reject came and its `name` / `code`. |
 
 ### New screens
 
@@ -162,6 +166,7 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
 - **Preview and export** come from the same description. A side-by-side check compares a preview frame with the same time in the export.
 - **Timeline strip:** thumbnails and peaks, with an fps meter (S3).
 - **Drift readout** over a long run (S1).
+- **Memory-pressure readout** (E14): the last signal, its level, what the SDK dropped and the frame-cache bytes before and after; a button decodes frames first so that there is something to drop.
 
 **These two screens are test harnesses, not editors.** They show that the APIs work together and nothing more. On purpose they have:
 - **Fixed presets.** A preset picks a built-in composition, and a few plain controls (a picker, a slider, a switch) change its parameters. There is no free arrangement of clips.

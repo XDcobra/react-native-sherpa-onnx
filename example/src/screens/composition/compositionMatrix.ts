@@ -24,6 +24,7 @@ import {
   type VideoExportContainer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import type { CodecPolicy } from 'react-native-sherpa-onnx/codec';
+import { describeSystemPlayer } from '../fileio/systemPlayerProbe';
 
 /**
  * Automated export matrix. A request file `g5-matrix/request.json` in the
@@ -73,6 +74,8 @@ export type MatrixCase = {
   decodePolicy?: CodecPolicy;
   encodePolicy?: CodecPolicy;
   still?: { ptsUs: number };
+  /** S4: after the export, list the tracks as the system player sees them. */
+  probePlayer?: boolean;
 };
 
 export type MatrixRequest = { cases: MatrixCase[] };
@@ -88,6 +91,8 @@ export type MatrixCaseResult = {
   phases: string[];
   stillFile?: string;
   stillError?: string;
+  /** Readout lines of the system player (`probePlayer`). */
+  systemPlayer?: string[];
 };
 
 export type MatrixProgress = {
@@ -166,6 +171,15 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
     result.file = exported.kind === 'fs' ? exported.path : exported.uri;
     result.report = exported.report;
     result.wallMs = Date.now() - startedAt;
+    if (c.probePlayer) {
+      try {
+        result.systemPlayer = await describeSystemPlayer(outPath);
+      } catch (e) {
+        result.systemPlayer = [
+          `system player failed: ${errorParts(e).message}`,
+        ];
+      }
+    }
     if (c.still) {
       const stillPath = `${dir}/out/${c.name}.still.png`;
       try {

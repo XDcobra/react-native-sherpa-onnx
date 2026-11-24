@@ -426,6 +426,19 @@ set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# Cancel registry and chunked feed (header-only, no sherpa C-API).
+add_executable(speaker_embedding_cancel_test
+  "${SPEAKER_EMBEDDING_TEST_DIR}/speaker_embedding_cancel_test.cpp"
+)
+target_include_directories(speaker_embedding_cancel_test PRIVATE
+  "${SPEAKER_EMBEDDING_CORE_DIR}"
+)
+target_link_libraries(speaker_embedding_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME speaker_embedding_cancel_test COMMAND $<TARGET_FILE:speaker_embedding_cancel_test>)
+set_tests_properties(speaker_embedding_cancel_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
+
 set(OCR_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr")
 set(OCR_INSTRUCTION_SOURCES
   "${OCR_CPP_ROOT}/OcrRecognizeSpec.cpp"
@@ -1380,6 +1393,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/decode_session_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/thinning_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/registry_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/memory_pressure_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_spool_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/iterator_test.cpp"
