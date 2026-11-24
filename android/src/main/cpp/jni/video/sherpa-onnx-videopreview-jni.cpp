@@ -200,7 +200,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
       if (t != nullptr && t->isString() && !t->string.empty()) {
         auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);
         if (!texts.ok()) {
-          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage);
+          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
         }
         if (!texts.value.empty()) {
           if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {

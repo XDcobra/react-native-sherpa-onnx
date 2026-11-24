@@ -12,7 +12,7 @@ import org.json.JSONObject
  * a path here; the opened source goes to [opened] and the caller closes it
  * after the export. Nothing is rasterised on this side.
  */
-object VideoExportTexts {
+internal object VideoExportTexts {
   fun toJson(
     texts: ReadableArray?,
     resolveFont: (ReadableMap) -> DemuxableOpenedSource,
