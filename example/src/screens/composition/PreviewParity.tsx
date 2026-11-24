@@ -15,6 +15,8 @@ import {
   renderVideoThumbnails,
   type ExportVideoCanvas,
   type ExportVideoFit,
+  type ExportVideoOverlay,
+  type ExportVideoSegment,
   type OfflineVideoBufferRef,
   type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
@@ -54,8 +56,10 @@ async function toPng(
  * seek to the slider's time, the preview's presented picture read back and
  * compared natively with the export's frame at the same time
  * (`renderVideoThumbnails` at full size, the rule of `exportVideoFrame`).
- * The preview shows whole clips until compositions reach it (P5), so the
- * check runs on the preset's clip at the clip time.
+ * With a `composition` (segments, overlays) the preview plays that
+ * composition and the time is an output time (inside a segment, inside a blank,
+ * on an overlay, right after a seam); the reference is `exportVideoFrame` of
+ * the same description.
  */
 export function PreviewParity(props: {
   clip: string;
@@ -65,10 +69,15 @@ export function PreviewParity(props: {
   fit?: ExportVideoFit;
   /** E26: the texts the preview draws and the reference still burns in (clip time = output time here). */
   texts?: VideoText[];
+  /** E5: the composition the preview plays and the reference still renders. */
+  composition?: {
+    segments?: ExportVideoSegment[];
+    overlays?: ExportVideoOverlay[];
+  };
 }) {
-  const { clip, timeUs, canvas, fit, texts } = props;
+  const { clip, timeUs, canvas, fit, texts, composition } = props;
   const canvasKey = canvas ? JSON.stringify([canvas, fit]) : '';
-  const textsKey = texts ? JSON.stringify(texts) : '';
+  const textsKey = JSON.stringify([texts ?? null, composition ?? null]);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([
@@ -117,6 +126,9 @@ export function PreviewParity(props: {
       canvas,
       fit,
       texts,
+      composition: composition
+        ? { ...composition, audio: { source: 'none' } }
+        : undefined,
     });
     opened.current = { clip, canvasKey, textsKey, video: v, player: p };
     setPlayer(p);
@@ -137,7 +149,12 @@ export function PreviewParity(props: {
       const o = await open();
       const start = o.video.info.seekableStartUs ?? 0;
       const end = o.video.info.seekableEndUs ?? start;
-      const atUs = Math.min(start + timeUs, Math.max(start, end - 1));
+      const total = composition
+        ? ((await o.player.getSnapshot()).durationMs ?? 0) * 1000
+        : end - start;
+      const atUs = composition
+        ? Math.min(timeUs, Math.max(0, total - 1))
+        : Math.min(start + timeUs, Math.max(start, end - 1));
       await o.player.seekTo(atUs / 1000, { mode: 'exact' });
       for (let i = 0; i < 30; i += 1) {
         const s = await o.player.getSnapshot();
@@ -154,7 +171,7 @@ export function PreviewParity(props: {
       // draw no texts), read back as an image buffer.
       let refPng: string | null = null;
       let still: Awaited<ReturnType<typeof renderVideoThumbnails>>;
-      if (texts && texts.length > 0) {
+      if ((texts && texts.length > 0) || composition) {
         refPng = `${Date.now()}`;
         const dest = {
           kind: 'app' as const,
@@ -167,6 +184,8 @@ export function PreviewParity(props: {
           canvas,
           fit,
           texts,
+          segments: composition?.segments,
+          overlays: composition?.overlays,
         });
         const image = await createOfflineImageBufferFromFiles(ref);
         still = {
@@ -247,15 +266,15 @@ export function PreviewParity(props: {
     }
     // canvas / fit / texts are read through their keys.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, timeUs, canvasKey, textsKey]);
+  }, [open, timeUs, canvasKey, textsKey, composition]);
 
   return (
     <View style={styles.box}>
       <Text style={styles.label}>Preview against export</Text>
       <Text style={styles.hint}>
-        The preset's clip in a compositor preview: an exact seek to the slider's
-        time, its picture read back and compared with the export's frame at that
-        time (the preview takes compositions in P5).
+        The preset's composition in a compositor preview: an exact seek to the
+        slider's output time, its picture read back and compared with
+        exportVideoFrame of the same description at that time.
       </Text>
       <VideoPreviewView
         player={player}

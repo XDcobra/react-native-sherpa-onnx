@@ -40,7 +40,7 @@ for run in "${RUNS[@]}"; do
   R=$OUT/$preset-$ms
   mkdir -p $R
   $A shell rm -rf $DEV; $A shell mkdir -p $DEV
-  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000,\"functionChecks\":${FUNCTION:-false}}" > $R/request.json
+  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000,\"functionChecks\":${FUNCTION:-false},\"parityChecks\":${PARITY:-false},\"updateChecks\":${UPDATE:-false}}" > $R/request.json
   $A push $R/request.json $DEV/request.json >/dev/null
   $A logcat -c
   $A logcat -v time > $R/logcat.txt 2>&1 &
@@ -51,7 +51,7 @@ for run in "${RUNS[@]}"; do
   perl -e 'alarm shift; exec @ARGV' $(( ms / 1000 + 180 )) $A logcat -v time -m 1 -e "P5-SYNC\\] finished" > $R/finished.txt 2>&1 || log "no finished marker for $run"
   $A shell dumpsys cpuinfo > $R/cpuinfo_after.txt 2>&1
   kill $LC 2>/dev/null
-  $A pull $DEV/result.json $R/result.json >/dev/null
+  $A pull $DEV/result.json $R/result.json >/dev/null; $A pull $DEV $R/dev >/dev/null 2>&1
   $A shell rm -rf $DEV
   $A shell am force-stop $PKG
   log "done $run"

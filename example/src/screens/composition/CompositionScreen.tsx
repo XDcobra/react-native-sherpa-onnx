@@ -112,6 +112,13 @@ export default function CompositionScreen({ route }: Props) {
     () => buildCompositionPreset(presetId, 0, 10_000_000).options.texts,
     [presetId]
   );
+  // E5: the segments and overlays the parity preview plays and the reference still renders.
+  const parityComposition = useMemo(() => {
+    const o = buildCompositionPreset(presetId, 0, 5_000_000).options;
+    return o.segments || o.overlays
+      ? { segments: o.segments, overlays: o.overlays }
+      : undefined;
+  }, [presetId]);
   // vp9 is written to webm only; webm carries vp9 only.
   const effectiveContainer: VideoExportContainer =
     codec === 'vp9' ? 'webm' : container;
@@ -425,6 +432,7 @@ export default function CompositionScreen({ route }: Props) {
           canvas={presetFraming.canvas}
           fit={presetFraming.fit}
           texts={presetTexts}
+          composition={parityComposition}
         />
         <CompositionPreview autoSync={route?.params?.autoSync} />
         <TimelineStrip

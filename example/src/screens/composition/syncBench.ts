@@ -12,8 +12,14 @@ import {
 } from '@dr.pogodin/react-native-fs';
 import {
   createOfflineVideoBufferFromFile,
+  exportVideoFrame,
   releaseVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
+import {
+  createOfflineImageBufferFromFiles,
+  exportOfflineImageBufferFrame,
+  releaseOfflineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
   type VideoPreviewPlayer,
@@ -62,7 +68,203 @@ export type SyncRequest = {
   /** `layers` (S6): the clip and the layer clips, file names inside `p5-sync/in/`. */
   clip?: string;
   layerClips?: string[];
+  /** Picture parity: the preview's frame against exportVideoFrame of the same composition at chosen output times. */
+  parityChecks?: boolean;
+  /** A clip file pushed next to the request (instead of the bundled asset). */
+  clipFile?: string;
+  /** Overlay swap while playing and sound-kept updates (see `runUpdateChecks`). */
+  updateChecks?: boolean;
 };
+
+type ParityLine = {
+  name: string;
+  tUs: number;
+  psnrDb: number;
+  maxError: number;
+  meanError: number;
+  sameFrame: boolean;
+};
+
+/** Output times of the `parity` preset: inside a segment, on the overlay, in the blank, after the seam. */
+const PARITY_TIMES: { name: string; tUs: number }[] = [
+  { name: 'inside a segment', tUs: 1_000_000 },
+  { name: 'on the overlay, in a segment', tUs: 1_900_000 },
+  { name: 'in the blank, on the overlay', tUs: 2_200_000 },
+  { name: 'right after the blank (first frame)', tUs: 2_500_000 },
+  { name: 'after the blank, overlay ending', tUs: 2_900_000 },
+  { name: 'after the backwards seam', tUs: 4_550_000 },
+];
+
+/**
+ * `updateComposition` while playing with the sound kept (the preset's track or
+ * its mix plan): an overlay swap, a moved overlay, a longer blank. The sound
+ * must not restart (the position runs on, no underrun) and the picture must
+ * follow.
+ */
+async function runUpdateChecks(
+  player: VideoPreviewPlayer,
+  video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
+  preset: PreviewPresetId,
+  log: (l: FunctionLine) => void
+): Promise<void> {
+  const snap = () => player.getSnapshot();
+  const step = async (
+    name: string,
+    c: ReturnType<typeof buildPreviewComposition>,
+    wantOverlays: number,
+    wantLonger: boolean
+  ) => {
+    const before = await snap();
+    await player.updateComposition(c);
+    await sleep(1000);
+    const after = await snap();
+    const ran = after.positionMs - before.positionMs;
+    const okPos = ran > 700 && ran < 1700;
+    const okUnder = after.stats.audioUnderruns === before.stats.audioUnderruns;
+    const okOv = (after.composition?.overlays ?? -1) === wantOverlays;
+    const okDur =
+      !wantLonger ||
+      (after.composition?.durationMs ?? 0) >
+        (before.composition?.durationMs ?? 0) + 400;
+    const okSound = after.composition?.audio === before.composition?.audio;
+    const ok =
+      after.state === 'playing' && okPos && okUnder && okOv && okDur && okSound;
+    log({
+      step: name,
+      ok,
+      detail: `state ${after.state}, position +${ran} ms in 1000, underruns ${before.stats.audioUnderruns}->${after.stats.audioUnderruns}, overlays ${after.composition?.overlays}, duration ${before.composition?.durationMs}->${after.composition?.durationMs}, sound ${before.composition?.audio}->${after.composition?.audio}`,
+    });
+  };
+  await player.seekTo(0, { mode: 'exact' });
+  await player.play();
+  await sleep(1500);
+  try {
+    await step(
+      'overlay added while playing',
+      buildPreviewComposition(preset, video, 60_000, 0.5e6, {
+        x: 0.05,
+        y: 0.05,
+      }),
+      1,
+      false
+    );
+    await step(
+      'overlay swapped (moved) while playing',
+      buildPreviewComposition(preset, video, 60_000, 0.5e6, { x: 0.6, y: 0.6 }),
+      1,
+      false
+    );
+    await step(
+      'longer blank with the sound kept',
+      buildPreviewComposition(preset, video, 60_000, 1.0e6, { x: 0.6, y: 0.6 }),
+      1,
+      true
+    );
+    await step(
+      'overlay removed, blank back',
+      buildPreviewComposition(preset, video),
+      0,
+      false
+    );
+  } catch (e) {
+    log({
+      step: 'update',
+      ok: false,
+      detail: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
+
+async function runParityChecks(
+  player: VideoPreviewPlayer,
+  video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
+  composition: ReturnType<typeof buildPreviewComposition>,
+  log: (l: ParityLine) => void
+): Promise<void> {
+  for (const c of PARITY_TIMES) {
+    const sr = await player.seekTo(c.tUs / 1000, { mode: 'exact' });
+    console.log(
+      `[P5-SYNC] parity seek ${c.name}: ${sr.status} requested ${sr.requestedMs} actual ${sr.actualMs}`
+    );
+    for (let i = 0; i < 40; i += 1) {
+      const s = await player.getSnapshot();
+      if (s.state === 'paused' && (s.stats.renderer?.framesPresented ?? 0) > 0)
+        break;
+      await sleep(100);
+    }
+    await sleep(700);
+    const ps = await player.getSnapshot();
+    console.log(
+      `[P5-SYNC] parity state ${ps.state} position ${ps.positionMs} presented ${ps.stats.renderer?.framesPresented} dropped ${ps.stats.renderer?.framesDropped} pieces ${ps.composition?.pieces} duration ${ps.composition?.durationMs}`
+    );
+    const dest = {
+      kind: 'app' as const,
+      base: 'cache' as const,
+      path: `SherpaOnnxComposition/parity-ref-${Date.now()}.png`,
+    };
+    const ref = await exportVideoFrame(video, c.tUs, dest, {
+      format: 'png',
+      maxSide: 0,
+      segments: composition.segments,
+      overlays: composition.overlays,
+    });
+    const image = await createOfflineImageBufferFromFiles(ref);
+    try {
+      // A frame that was not presented yet at the first read shows as a mismatch
+      // (a stale picture): read again once and report both, the last one counts.
+      let cap = await player.captureFrame({ compareTo: image });
+      const first = cap.difference;
+      if (first && first.maxError > 1) {
+        console.log(
+          `[P5-SYNC] parity ${c.name} first read psnr=${first.psnrDb.toFixed(
+            2
+          )} max=${first.maxError} shown frame at ${
+            cap.sourcePtsMs
+          } ms (read again)`
+        );
+        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await sleep(800);
+        cap = await player.captureFrame({ compareTo: image });
+      }
+      try {
+        const d = cap.difference;
+        if (d && d.maxError > 1) {
+          // Keep both pictures of a mismatch next to the result for a look.
+          for (const [tag, id] of [
+            ['preview', cap.image],
+            ['export', image],
+          ] as const) {
+            await exportOfflineImageBufferFrame(
+              id,
+              0,
+              {
+                kind: 'fs',
+                path: `${syncBaseDir()}/parity-${c.tUs}-${tag}.png`,
+              },
+              { format: 'png' }
+            ).catch(() => {});
+          }
+        }
+        console.log(
+          `[P5-SYNC] parity ${c.name} shown frame at ${cap.sourcePtsMs} ms`
+        );
+        log({
+          name: c.name,
+          tUs: c.tUs,
+          psnrDb: d?.psnrDb ?? 0,
+          maxError: d?.maxError ?? -1,
+          meanError: d?.meanError ?? 0,
+          sameFrame: true,
+        });
+      } finally {
+        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+      }
+    } finally {
+      await releaseOfflineImageBuffer(image).catch(() => {});
+      if (ref.kind === 'fs') await unlink(ref.path).catch(() => {});
+    }
+  }
+}
 
 type FunctionLine = { step: string; ok: boolean; detail: string };
 
@@ -233,6 +435,7 @@ export async function runSyncRequest(
   const every = req.logEveryMs ?? 10_000;
   const series: SeriesPoint[] = [];
   const functionLines: FunctionLine[] = [];
+  const parityLines: ParityLine[] = [];
   let error: string | undefined;
   let video: Awaited<
     ReturnType<typeof createOfflineVideoBufferFromFile>
@@ -246,6 +449,8 @@ export async function runSyncRequest(
     video = await createOfflineVideoBufferFromFile(
       preset === 'layers' && req.clip
         ? inFile(req.clip)
+        : req.clipFile
+        ? { kind: 'fs', path: `${dir}/${req.clipFile}` }
         : fileSourceFromBundledPath(CLAP_CLIP)
     );
     const clipUs = Math.max(
@@ -254,7 +459,11 @@ export async function runSyncRequest(
     );
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
-      loop: preset !== 'long' && !req.functionChecks,
+      loop:
+        preset !== 'long' &&
+        !req.functionChecks &&
+        !req.parityChecks &&
+        !req.updateChecks,
       pauseOnBackground: false,
       composition:
         preset === 'clip'
@@ -269,7 +478,38 @@ export async function runSyncRequest(
       if (s.videoAttached && s.stats.renderer != null) break;
       await sleep(100);
     }
-    await player.play();
+    // The checks below drive the player themselves; the run's own play follows them.
+    if (!(req.parityChecks || req.updateChecks || req.functionChecks)) {
+      await player.play();
+    }
+    if (req.parityChecks) {
+      player.addListener('stateChanged', (e) =>
+        console.log(
+          `[P5-SYNC] state ${e.previousState} -> ${e.state} at ${e.positionMs} ms`
+        )
+      );
+      await runParityChecks(
+        player,
+        video,
+        buildPreviewComposition(preset, video, durationMs + 5_000),
+        (l) => {
+          parityLines.push(l);
+          console.log(
+            `[P5-SYNC] parity ${l.name} t=${l.tUs} psnr=${l.psnrDb.toFixed(
+              2
+            )} max=${l.maxError} mean=${l.meanError.toFixed(3)}`
+          );
+        }
+      );
+    }
+    if (req.updateChecks) {
+      await runUpdateChecks(player, video, preset, (l) => {
+        functionLines.push(l);
+        console.log(
+          `[P5-SYNC] upd ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+        );
+      });
+    }
     if (req.functionChecks) {
       await runFunctionChecks(player, (l) => {
         functionLines.push(l);
@@ -323,7 +563,7 @@ export async function runSyncRequest(
   await writeFile(
     `${dir}/result.json`,
     JSON.stringify(
-      { preset, durationMs, error, functionLines, series },
+      { preset, durationMs, error, functionLines, parityLines, series },
       null,
       1
     ),
