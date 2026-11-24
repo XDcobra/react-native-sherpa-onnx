@@ -1,0 +1,112 @@
+#include "peaks/PeaksBridge.h"
+
+#include <atomic>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <sstream>
+
+#include "peaks/PeaksCompute.h"
+#include "peaks/PeaksStore.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace peaks {
+namespace bridge {
+
+namespace {
+
+std::mutex g_mu;
+std::map<std::string, std::shared_ptr<std::atomic<bool>>> g_running;
+
+std::string Escape(const std::string& s) {
+  std::string o;
+  for (char c : s) {
+    switch (c) {
+      case '"': o += "\\\""; break;
+      case '\\': o += "\\\\"; break;
+      case '\n': o += "\\n"; break;
+      case '\r': o += "\\r"; break;
+      case '\t': o += "\\t"; break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char b[8];
+          std::snprintf(b, sizeof(b), "\\u%04x", c);
+          o += b;
+        } else {
+          o += c;
+        }
+    }
+  }
+  return o;
+}
+
+}  // namespace
+
+std::string ErrorJson(const std::string& code, const std::string& message) {
+  return "{\"errorCode\":\"" + Escape(code) + "\",\"message\":\"" + Escape(message) + "\"}";
+}
+
+std::string Compute(int kind, const std::string& ref, const std::vector<double>& n,
+                    const std::string& operationId) {
+  if (kind < 0 || kind > 2 || n.size() < 6) {
+    return ErrorJson(kErrPeaksInvalid, "peaks: bad request");
+  }
+  PeaksRequest r;
+  r.kind = static_cast<PeaksSourceKind>(kind);
+  r.ref = ref;
+  r.channels = static_cast<int>(n[0]);
+  r.bucketUs = static_cast<int64_t>(n[1]);
+  r.buckets = static_cast<int64_t>(n[2]);
+  r.fromUs = static_cast<int64_t>(n[3]);
+  r.toUs = static_cast<int64_t>(n[4]);
+  r.maxBuckets = static_cast<int64_t>(n[5]);
+  auto flag = std::make_shared<std::atomic<bool>>(false);
+  if (!operationId.empty()) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_running[operationId] = flag;
+  }
+  PeaksStats stats;
+  auto res = ComputePeaks(r, flag.get(), &stats);
+  if (!operationId.empty()) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_running.erase(operationId);
+  }
+  if (!res.ok()) return ErrorJson(res.status.errorCode, res.status.errorMessage);
+  const PeaksData& d = *res.value;
+  const size_t bytes = d.byteLength();
+  const std::string id = PeaksStore::Instance().Put(res.value);
+  std::ostringstream o;
+  o << "{\"peaksId\":\"" << id << "\",\"bucketCount\":" << d.bucketCount()
+    << ",\"bucketUs\":" << d.bucketUs << ",\"channels\":" << d.channels
+    << ",\"sampleRate\":" << d.sampleRate << ",\"durationUs\":" << d.durationUs()
+    << ",\"startUs\":" << d.startUs << ",\"byteLength\":" << bytes << ",\"computeMs\":"
+    << static_cast<double>(stats.computeMicros) / 1000.0 << ",\"workingBytes\":"
+    << stats.workingBytes << ",\"decodedFrames\":" << stats.decodedFrames
+    << ",\"storeBytes\":" << PeaksStore::Instance().TotalBytes() << "}";
+  return o.str();
+}
+
+void Cancel(const std::string& operationId) {
+  std::lock_guard<std::mutex> lock(g_mu);
+  auto it = g_running.find(operationId);
+  if (it != g_running.end()) it->second->store(true);
+}
+
+std::string Release(const std::string& peaksId) {
+  const bool had = PeaksStore::Instance().Release(peaksId);
+  return std::string("{\"released\":") + (had ? "true" : "false") + "}";
+}
+
+std::string Stats() {
+  std::ostringstream o;
+  o << "{\"count\":" << PeaksStore::Instance().Count()
+    << ",\"bytes\":" << PeaksStore::Instance().TotalBytes() << "}";
+  return o.str();
+}
+
+}  // namespace bridge
+}  // namespace peaks
+}  // namespace video
+}  // namespace sherpa_onnx

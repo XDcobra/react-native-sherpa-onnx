@@ -3777,6 +3777,18 @@ export interface Spec extends TurboModule {
   attachAudioMixerToPreview(mixerId: string, playerId: string): Promise<Object>;
   releaseAudioMixer(mixerId: string): Promise<void>;
 
+  /**
+   * Peaks of one source (E11). `request`: `{ kind, ref?, file?, numbers,
+   * operationId }`, see src/audiopeaks/index.ts. Resolves a small description
+   * (`peaksId`, `bucketCount`, `bucketUs`, `channels`, `byteLength`, `computeMs`,
+   * …); the peaks stay native, `copyAudioPeaksInto` (JSI) reads them.
+   */
+  computeAudioPeaks(request: Object): Promise<Object>;
+  cancelAudioPeaks(operationId: string): Promise<void>;
+  releaseAudioPeaks(peaksId: string): Promise<void>;
+  /** `{ count, bytes }` of the peaks held natively. */
+  getAudioPeaksStats(): Promise<Object>;
+
   /** Required by NativeEventEmitter on RN iOS/Android. */
   addListener(eventName: string): void;
   /** Required by NativeEventEmitter on RN iOS/Android. */
