@@ -219,6 +219,14 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineSampleRate(JNI
   return sr;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineChannelCount(JNIEnv *env, jclass,
+                                                                               jstring bufferId) {
+  std::lock_guard<std::mutex> lock(g_pa_mutex);
+  auto it = g_pa_offline.find(jstringToUtf8(env, bufferId));
+  return it == g_pa_offline.end() ? -1 : it->second->channelCount;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeIsOffline(JNIEnv *env, jclass,
                                                                      jstring bufferId) {

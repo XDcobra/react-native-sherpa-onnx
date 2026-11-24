@@ -110,10 +110,11 @@ sealed class OfflineEntry : Closeable {
       if (sr <= 0) return null
       val kind = AudioBufferNative.nativeOfflineStorageKind(bufferId) ?: "ram"
       val path = AudioBufferNative.nativeOfflineFilePath(bufferId) ?: ""
+      val channels = AudioBufferNative.nativeOfflineChannelCount(bufferId).coerceAtLeast(1)
       return if (kind == "mmap" || path.isNotEmpty()) {
-        MmapBacked(bufferId, sr, 1, path)
+        MmapBacked(bufferId, sr, channels, path)
       } else {
-        InMemory(bufferId, sr, 1)
+        InMemory(bufferId, sr, channels)
       }
     }
   }
