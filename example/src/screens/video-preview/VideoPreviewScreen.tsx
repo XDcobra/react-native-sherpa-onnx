@@ -104,6 +104,7 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [benchPlayer, setBenchPlayer] = useState<VideoPreviewPlayer | null>(
     null
   );
+  const [benchRunning, setBenchRunning] = useState(false);
 
   const onError = useCallback((error: VideoPreviewError) => {
     setPlayError(`${error.code}: ${error.message}`);
@@ -120,7 +121,9 @@ export default function VideoPreviewScreen({ route }: Props) {
     []
   );
 
-  const shown = benchPlayer ?? player;
+  // While the bench runs only its players get the view: the screen's own
+  // player would take the display decoder between two cases.
+  const shown = benchRunning ? benchPlayer : player;
   const status = useVideoPreviewStatus(shown);
 
   useEffect(() => {
@@ -232,11 +235,14 @@ export default function VideoPreviewScreen({ route }: Props) {
       setBench('No g6-preview/request.json in the app documents directory.');
       return;
     }
+    setBenchRunning(true);
     try {
       await runPreviewBench(setBenchPlayer, setBench);
     } catch (e) {
       setBench(`Bench error: ${e instanceof Error ? e.message : String(e)}`);
       console.log(`[G6-PREVIEW] error ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setBenchRunning(false);
     }
   }, []);
 

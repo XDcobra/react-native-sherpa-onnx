@@ -16,6 +16,7 @@ import {
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { getCodecInfo } from 'react-native-sherpa-onnx/codec';
 import {
   createVideoPreviewPlayer,
   type VideoPreviewPlayer,
@@ -79,6 +80,8 @@ export type BenchCaseResult = {
     meanError: number;
   };
   thumbnails?: { count: number; width: number; height: number; ms: number };
+  /** Codec slots still in use once the case released everything ("resource:inUse/max"). */
+  slotsAfter?: string[];
 };
 
 export async function benchRequestExists(): Promise<boolean> {
@@ -208,6 +211,11 @@ async function runCase(
     await sleep(300);
     if (player) await player.release().catch(() => {});
     if (video) await releaseVideoBuffer(video).catch(() => {});
+    // A slot still taken here is held by something that outlived the case.
+    const info = await getCodecInfo().catch(() => null);
+    result.slotsAfter = (info?.slots ?? [])
+      .filter((sl) => sl.inUse > 0)
+      .map((sl) => `${sl.resource}:${sl.inUse}/${sl.max}`);
   }
   return result;
 }
