@@ -23,7 +23,6 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
-#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -299,12 +298,9 @@ struct FrameResult {
 };
 
 /** Renders `binding` in `scene` and compares with the reference of frame `i`. */
-/** `keep`: counts a flat pixel only when it holds for its reference codes (8-bit). */
-using CodeFilter = std::function<bool(const Vec3& code)>;
-
 bool CheckFrame(GpuDevice& dev, Renderer& renderer, const Fixture& fx, size_t i,
                 const Scene& scene, const FrameBinding& binding, InFlightFrames* inflight,
-                FrameResult* out, std::string* err, const CodeFilter& keep = nullptr) {
+                FrameResult* out, std::string* err) {
   auto canvas = renderer.CreateTarget(scene.canvas.width, scene.canvas.height, TextureFormat::Rgba8);
   if (!canvas.ok()) {
     *err = canvas.status.errorMessage;
@@ -341,13 +337,6 @@ bool CheckFrame(GpuDevice& dev, Renderer& renderer, const Fixture& fx, size_t i,
       const int sy = static_cast<int>(std::floor(box[1] + d.dst.height / 2));
       if (sx < 0 || sy < 0 || sx >= planes.width || sy >= planes.height) continue;
       if (!flat[static_cast<size_t>(sy) * planes.width + sx]) continue;
-      if (keep) {
-        const int cw = planes.width / 2;
-        const size_t c = (static_cast<size_t>(sy / 2) * cw + sx / 2) * 2;
-        const Vec3 code = {planes.y[static_cast<size_t>(sy) * planes.width + sx] * 255.0,
-                           planes.uv[c] * 255.0, planes.uv[c + 1] * 255.0};
-        if (!keep(code)) continue;
-      }
       ++out->flatPixels;
       for (int c = 0; c < 3; ++c) {
         const size_t k = (static_cast<size_t>(y) * scene.canvas.width + x) * 4 + c;
@@ -613,25 +602,28 @@ TEST(StGolden, FixturesThroughEveryDecoder) {
   }
 }
 
-// The undo of a driver matrix on a device. A driver that converts a BT.709
-// stream with BT.601 (the emulator) clamps saturated colours, so the probe
-// sends such streams to upload; here the undo runs anyway and is judged only
-// on flat pixels whose BT.601 decode stays inside 0..1 (nothing clamped).
-TEST(StGolden, DriverUndoWhereNothingClamped) {
+// The undo on chromatic content the driver cannot clip: the nine mid-gamut
+// fit patches of the probe clips (Cb / Cr +-0.18), through the real external
+// stage. Where the driver's matrix or range differs from the stream's, the
+// patches must come back within 2 codes with the undo, and the same patches
+// read without it must be off by more (so the check discriminates).
+TEST(StGolden, DriverUndoOnProbePatches) {
   GOLDEN_DEVICE_OR_SKIP();
   auto* gles = static_cast<GlesGpuDevice*>(&dev);
+  int count = 0;
+  const ProbeClip* clips = ProbeClips(&count);
   int ran = 0;
-  for (const std::string& file : FixtureList()) {
-    Fixture fx;
-    std::string err;
-    ASSERT_TRUE(LoadFixture(file, &fx, &err)) << err;
-    const VideoTrackInfo& t = fx.track;
-    if (t.bitDepth != 8) continue;
-    for (const DecoderInfo& d : gDecoders) {
-      if (d.mime != MimeOf(t.codec) || !d.Fits(t.codedWidth, t.codedHeight)) continue;
-      const ExternalProbeReport probe = ExternalPlanFor(gles, d.name, t);
-      const DriverMatch& m = probe.driverRgb.driver;
-      if (!probe.decoded || m.error > ProbeTolerance().match) continue;
+  for (const DecoderInfo& d : gDecoders) {
+    for (int ci = 0; ci < count; ++ci) {
+      const ProbeClip& clip = clips[ci];
+      if (clip.bitDepth != 8 || MimeOf(clip.codec) != d.mime || !d.Fits(clip.width, clip.height) ||
+          clip.tags.matrix == 2) {
+        continue;
+      }
+      const ExternalProbeReport rep = ProbeExternalColour(gles, d.name, clip);
+      const DriverMatch& m = rep.driverRgb.driver;
+      if (!rep.decoded || m.error > ProbeTolerance().match) continue;
+      const VideoTrackInfo t = ProbeTrack(clip);
       LumaCoeffs a, b;
       CoeffsForMatrix(m.matrix, &a);
       CoeffsForMatrix(MatrixCode(t.matrix), &b);
@@ -639,42 +631,68 @@ TEST(StGolden, DriverUndoWhereNothingClamped) {
       AffineMap stream, driver;
       StandardDecode(MatrixCode(t.matrix), t.range, 8, &stream);
       StandardDecode(m.matrix, m.range, 8, &driver);
+      const AffineMap undo = Compose(stream, Inverse(driver));
       ExternalPlan plan;
       plan.mode = ExternalMode::DriverUndo;
-      const AffineMap undo = Compose(stream, Inverse(driver));
       plan.undo = undo.m;
       plan.undoBias = undo.bias;
+      if (std::getenv("ST_UNDO_IDENTITY") != nullptr) {  // red run: no undo
+        plan.undo = Identity3();
+        plan.undoBias = {0, 0, 0};
+      }
+      MemoryPacketSource source;
+      source.SetTrack(t);
+      EncodedPacket pkt;
+      pkt.flags = kSampleKey;
+      pkt.payload.assign(clip.sample, clip.sample + clip.sampleSize);
+      std::vector<EncodedPacket> packets{pkt};
+      SampleEntry se;
+      se.flags = kSampleKey;
+      se.size = static_cast<uint32_t>(clip.sampleSize);
+      source.SetPackets(std::move(packets));
+      source.mutableTimeline()->AssignImmutable({se});
       auto in = SurfaceTextureInput::Create(gles, d.name, plan, t);
       ASSERT_TRUE(in.ok()) << in.status.errorMessage;
-      GpuDecodeSession session(&fx.source, &fx.source.timeline(), in.value->decoder(),
-                               in.value->binder());
-      const CodeFilter inGamut = [&](const Vec3& code) {
-        const Vec3 v = Apply(driver, code);
-        for (double x : v) {
-          if (x < 0.5 / 255 || x > 1 - 0.5 / 255) return false;
+      GpuDecodeSession session(&source, &source.timeline(), in.value->decoder(), in.value->binder());
+      auto bnd = session.Acquire(0);
+      ASSERT_TRUE(bnd.ok()) << d.name << " " << clip.name << ": " << bnd.status.errorMessage;
+      const Scene scene = FillScene(t, 0, 0);
+      auto canvas = renderer.CreateTarget(t.codedWidth, t.codedHeight, TextureFormat::Rgba8);
+      ASSERT_TRUE(canvas.ok());
+      ASSERT_TRUE(renderer.Render(scene, [&](const Draw&) { return &bnd.value; }, canvas.value).ok);
+      Readout gpu;
+      ASSERT_TRUE(ReadTarget(dev, canvas.value, &gpu).ok);
+      renderer.ReleaseTarget(&canvas.value);
+      double withUndo = 0, without = 0;
+      for (int k = 0; k < clip.patchCount; ++k) {
+        const ProbePatch& p = clip.patches[k];
+        if (!p.fit) continue;
+        double mean[3] = {0, 0, 0};
+        int n = 0;
+        for (int y = p.y + 6; y < p.y + p.height - 6; ++y) {
+          for (int x = p.x + 6; x < p.x + p.width - 6; ++x) {
+            for (int c = 0; c < 3; ++c) mean[c] += gpu.At(x, y, c);
+            ++n;
+          }
         }
-        return true;
-      };
-      FrameResult worst;
-      worst.whole.psnr = 200;
-      for (size_t i = 0; i < fx.ref.size(); ++i) {
-        auto bnd = session.Acquire(static_cast<int64_t>(i));
-        ASSERT_TRUE(bnd.ok()) << bnd.status.errorMessage;
-        FrameResult r;
-        ASSERT_TRUE(CheckFrame(dev, renderer, fx, i, FillScene(t, static_cast<int64_t>(i), 0),
-                               bnd.value, nullptr, &r, &err, inGamut))
-            << err;
-        Merge(&worst, r);
+        const Vec3 code = {p.code[0], p.code[1], p.code[2]};
+        const Vec3 want = Apply(stream, code);
+        const Vec3 asDriver = Apply(driver, code);
+        for (int c = 0; c < 3; ++c) {
+          withUndo = std::max(withUndo, std::fabs(mean[c] / n - want[c]) * 255.0);
+          without = std::max(without, std::fabs(asDriver[c] - want[c]) * 255.0);
+        }
       }
-      std::printf("GOLDEN %-58s flat (unclamped) max %.2f codes (%d px), driver matrix %d %s\n",
-                  ("undo " + file + " " + d.name).c_str(), worst.flatMax, worst.flatPixels, m.matrix,
-                  m.range == ColorRange::Full ? "full" : "limited");
-      EXPECT_GT(worst.flatPixels, 0) << file << " " << d.name;
-      EXPECT_LE(worst.flatMax, 3.0 + 1e-6) << file << " " << d.name;
+      std::printf("GOLDEN %-58s patches off %.2f codes with the undo, %.2f without (driver %d %s)\n",
+                  ("undo-patches " + std::string(clip.name) + " " + d.name).c_str(), withUndo, without,
+                  m.matrix, m.range == ColorRange::Full ? "full" : "limited");
+      std::fflush(stdout);
+      EXPECT_LE(withUndo, 2.0) << d.name << " " << clip.name;
+      EXPECT_GE(without, 4.0) << d.name << " " << clip.name << ": the patches do not tell undo apart";
       ++ran;
     }
   }
-  std::printf("UNDO cases run: %d\n", ran);
+  std::printf("UNDO patch cases run: %d\n", ran);
 }
 
 }  // namespace golden
