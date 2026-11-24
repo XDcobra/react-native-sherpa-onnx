@@ -208,17 +208,31 @@ Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
     p.used = false;
   }
 
+  if (text_ != nullptr) {
+    text_->BeginScene();
+  }
   // 1. Input passes: one RGB intermediate per distinct frame.
   std::vector<uint32_t> sourceTex(scene.draws.size(), 0);
   std::map<const FrameBinding*, uint32_t> done;
   for (size_t i = 0; i < scene.draws.size(); ++i) {
     const Draw& d = scene.draws[i];
     if (d.source.kind != DrawKind::Video) {
-      if (d.source.texture == 0) {
-        return Invalid(d.source.kind == DrawKind::Text ? "text draws are not supported yet (E26)"
-                                                       : "image draw without a texture");
+      uint32_t tex = d.source.texture;
+      if (tex == 0 && d.source.kind == DrawKind::Text) {
+        if (text_ == nullptr) {
+          return Invalid("text draw without a text provider");
+        }
+        std::string error;
+        tex = text_->TextureFor(d.text.runId, d.text.layer, &error);
+        if (tex == 0) {
+          return Invalid("text " + std::to_string(d.text.runId) + ": " +
+                         (error.empty() ? "no bitmap" : error));
+        }
       }
-      sourceTex[i] = d.source.texture;
+      if (tex == 0) {
+        return Invalid("image draw without a texture");
+      }
+      sourceTex[i] = tex;
       continue;
     }
     const FrameBinding* f = frames ? frames(d) : nullptr;

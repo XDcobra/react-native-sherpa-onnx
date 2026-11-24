@@ -102,6 +102,12 @@ struct VideoExportOptions {
   std::shared_ptr<ExportPcmSource> audioPcm;
   /** Images blended over the picture, timed on the output timeline. */
   std::vector<ExportOverlaySpec> overlays;
+  /**
+   * E26 texts burned into the picture, as the JSON array `ParseTexts` reads
+   * (empty = none). The platform's text engine lays them out and draws them
+   * on the compositor; nothing is rasterised in JS.
+   */
+  std::string textsJson;
   /** Switchable subtitle streams, cues on the output timeline. */
   std::vector<ExportTextTrackSpec> textTracks;
   std::optional<sherpa_onnx::codec::Policy> decodePolicy;

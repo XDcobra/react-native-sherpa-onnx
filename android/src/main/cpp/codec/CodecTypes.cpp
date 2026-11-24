@@ -206,13 +206,16 @@ const char* ErrorCodeFor(const Request& req, Reason reason, Tier attempted) {
     }
     return kErrVideoDecoderBusy;
   }
+  // `*_SW_*_DISABLED` means the bundled software codec is missing from the
+  // build (docs/codecs.md); every other refusal (unsupported stream, no
+  // provider, configure failed) is `*_UNAVAILABLE`, whatever the tier.
   if (req.dir == Direction::Encode) {
-    if (attempted == Tier::Software || reason == Reason::Disabled) {
+    if (reason == Reason::Disabled) {
       return kErrVideoSwEncoderDisabled;
     }
     return kErrVideoEncoderUnavailable;
   }
-  if (attempted == Tier::Software || reason == Reason::Disabled) {
+  if (reason == Reason::Disabled) {
     return kErrVideoSwDecoderDisabled;
   }
   return kErrVideoDecoderUnavailable;

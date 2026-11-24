@@ -32,6 +32,10 @@
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
+#include "codec/CodecArbiter.h"
+#include "codec/CodecCaps.h"
+#include "codec/CodecCatalog.h"
+#include "codec/CodecRuntime.h"
 #include "preview/VsyncGrid.h"
 
 #if defined(__APPLE__)
@@ -672,6 +676,47 @@ TEST(PreviewCompositor, CloseGivesTheViewBackBeforeItReturns) {
   const int frames = h.view->frames;
   h.r->Drain(0, SteadyNowNs(), 16'666'667);
   EXPECT_EQ(h.view->frames, frames);
+}
+
+TEST(PreviewCompositor, CloseGivesTheDecoderSlotBackToThePool) {
+  using sherpa_onnx::codec::CodecArbiter;
+  using sherpa_onnx::codec::CodecCaps;
+  using sherpa_onnx::codec::CodecCatalog;
+  using sherpa_onnx::codec::CodecRuntime;
+  using sherpa_onnx::codec::ResourceClass;
+  namespace codec = sherpa_onnx::codec;
+  auto inUse = []() {
+    int n = 0;
+    for (auto c : {ResourceClass::HwVideoDecodeCpu, ResourceClass::HwVideoDecodeDisplay,
+                   ResourceClass::SwVideoDecode}) {
+      n += CodecArbiter::Instance().InUse(c);
+    }
+    return n;
+  };
+  CodecRuntime::Instance().ResetForTest();
+  CodecCaps::Instance().Init(2LL * 1024 * 1024 * 1024);
+  {
+    // A catalog row for the clip's codec, so the compositor selects through the arbiter.
+    codec::Provider p;
+    p.media = codec::Media::Video;
+    p.dir = codec::Direction::Decode;
+    p.codec = "h264";
+    p.tier = codec::Tier::Hardware;
+    p.origin = codec::Origin::Platform;
+    p.name = "test.hw";
+    p.caps.maxW = 4096;
+    p.caps.maxH = 4096;
+    CodecCatalog::Instance().Register(p);
+  }
+  {
+    Harness h("mkv_h264_bf_3s.mkv");
+    h.Open();
+    EXPECT_GT(inUse(), 0) << "the compositor holds a decoder slot while open";
+    // The view detaches: the preview closes the compositor; the slot is free again.
+    h.r->Close();
+    EXPECT_EQ(inUse(), 0);
+  }
+  CodecRuntime::Instance().ResetForTest();
 }
 
 TEST(PreviewCompositor, PresentsOnTheVsyncGrid) {

@@ -125,7 +125,7 @@ export async function createOnlinePunctuationConfig(
   ) {
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
       // Stable filter: [SherpaOnnx:punct]
-      // eslint-disable-next-line no-console
+
       console.warn('[SherpaOnnx:punct] createOnlinePunctuationConfig.reject', {
         modelDir,
         requested,

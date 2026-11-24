@@ -133,6 +133,8 @@ The picture goes through one of two renderers, chosen with `renderer` at create:
 | `'legacy'` | The renderers from before the compositor: Android decodes straight to the surface (or draws FFmpeg frames), iOS uses `AVSampleBufferDisplayLayer`. |
 | `'auto'` (default) | The compositor where decoded frames reach the GPU without a copy: on iOS, and on Android for streams a hardware decoder takes into its SurfaceTexture or YUV target, up to 1080p at 30 fps (or the same pixel rate). The legacy renderer for streams only FFmpeg decodes on Android, above that rate, for recording live buffers, and whenever the compositor cannot start on the device's GPU. |
 
+**Texts (E26).** `texts: VideoText[]` draws the same text and captions as `exportVideo({ texts })` over the picture, by the same native text engine and the same compositor path, so the preview shows what the export burns in (see [videobuffer-offline.md](./videobuffer-offline.md#export)). Times are on the clip's own timeline (0 = its first frame). Only the compositor draws texts: `renderer: 'auto'` then means the compositor (also on streams `auto` would give to the legacy renderer), `'legacy'` is rejected with `VIDEO_PREVIEW_INVALID_ARGUMENT`. A `fontFile` must be `{ kind: 'fs', path }`. The texts are fixed at create.
+
 `snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 
 ```ts

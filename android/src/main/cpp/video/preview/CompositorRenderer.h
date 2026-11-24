@@ -21,6 +21,7 @@
 #include "compose/GpuDevice.h"
 #include "compose/GpuExportPlatform.h"
 #include "compose/Renderer.h"
+#include "compose/text/TextStage.h"
 #include "core/Timeline.h"
 #include "decode/DecoderBackend.h"
 #include "preview/DisplayDecoderChoice.h"
@@ -100,6 +101,11 @@ struct CompositorOptions {
    * (SurfaceTexture, YUV target, pixel buffer).
    */
   bool zeroCopyOnly = false;
+  /**
+   * E26 texts as JSON (empty = none), on the clip's timeline (0 = its first
+   * frame); drawn by the platform's text engine through the text atlas.
+   */
+  std::string textsJson;
   /** After a decoder failure: software decoders only (one switch per preview). */
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */
@@ -348,6 +354,8 @@ class CompositorRenderer : public IVideoRenderer {
   std::thread thread_;
   std::unique_ptr<compose::GpuExportPlatform> platform_;
   std::unique_ptr<compose::Renderer> renderer_;
+  /** After `renderer_`: destroyed first, it releases its textures into the device. */
+  std::unique_ptr<compose::text::TextStage> texts_;
   std::unique_ptr<PreviewPresenter> presenter_;
   compose::GpuSourceDecoder source_;
   codec::Lease lease_;

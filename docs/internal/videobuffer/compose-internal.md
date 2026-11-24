@@ -85,7 +85,7 @@ A video draw names its frame (`frameIndex`, `framePtsUs`), and the renderer bind
 | E23 canvas | `CanvasSpec` (size, colour or blur background), `PieceLook` (fit, crop), `BackgroundKind::Blur` with its source, rect and transform |
 | E24 layers | `CompositionInput::sources` (further videos and stills, `VideoSourceInfo::image`); `PieceLook::sourceIndex` (a source per main-track piece); `LayerInput` (source, timing, box, crop, mask, border, opacity, z); draws sorted by `z`; `sourceIndex` per draw |
 | E25 colour | `ColorOps` (tone map, Log decode, 3D LUT with strength, input space and domain); `SourceColor::log`; HDR output transfers |
-| E26 text | `DrawKind::Text` with a `TextRun`; `TextInput` |
+| E26 text | done (P8): see **Text (E26)** below |
 
 ## SceneBuilder
 
@@ -326,7 +326,7 @@ The outputs are checked in, so app builds need no shader tools. The tools are pi
 These fail instead of drawing something else:
 - a video draw without a frame;
 - a blur background (E23);
-- a text draw without a texture (E26);
+- a text draw without a text provider (E26);
 - a canvas target of the wrong size.
 
 The caller submits the work and holds the frame leases in `InFlightFrames` with the fence.
@@ -600,3 +600,24 @@ An explicit `'legacy'`, a live buffer or a missing GPU platform makes `SetCompos
 **A/V sync readout.** For every frame handed to the display the player reads the sound heard at its present time from the audio output's own timestamps (`AudioClockEstimator::DeviceMedia`: framePosition and nanoTime, no wall-clock floor, no guards) and subtracts the frame's output time. The scheduling clock (`Media()` with its guards) cannot show the drift: the frames are timed from it. `RecordPresented` keeps the last second, the run's mean and maximum and one mean per 5 s for the slope.
 
 **Tests** (`preview_compositor_test.cpp`): over the recording GPU device and the real FFmpeg decoder, `PreviewComposition.*` shows segments with a backwards seam and a blank in output order with every output frame once and none dropped, seeks into a blank, into a later segment and past the end, blanks only and `UpdateComposition`'s timing flag; `PreviewPlayerComposition` the duration, clamped seeks and steps across the blank; `AudioFeederDrift` / `AudioFeederDuration` the block times over ten simulated minutes and the cut / pad; `RendererChoice` the rule above.
+## Text (E26)
+
+`compose/text/` holds the platform-neutral part; the engines are `ios/videobuffer/compose/CoreTextRasterizer.mm` (CoreText + CoreGraphics) and `video/platform/android/TextRasterizerAndroid.cpp` + `com.sherpaonnx.video.text.TextRaster` (`StaticLayout` + `Canvas` through JNI).
+
+```mermaid
+flowchart LR
+  J[texts JSON from the bridge] --> P[ParseTexts: validate, UTF-16, word ranges]
+  P --> R[PrepareTextRuns: TextRequest in canvas pixels,<br/>Layout by the engine, block on whole pixels]
+  R --> B[SceneBuilder: draws per frame<br/>box, word box, text, highlight]
+  B --> RN[Renderer: text provider]
+  RN --> A[TextAtlas: Render once per cache key,<br/>RGBA8 premultiplied textures, LRU]
+```
+
+- **Engine choice.** minikin (the engine behind `StaticLayout`) has no NDK API; the NDK has no text layout API at all. `StaticLayout` through JNI gives the platform's shaping, bidi, line breaking, font fallback and colour emoji, and the same engine as the system's own text. The cost is a JNI call per rasterised text (never per frame: the atlas caches), and the call needs the app class loader, so the bridge class is resolved at init like `DecoderSurfaceTexture`.
+- **Layers.** One text renders to up to four same-sized premultiplied bitmaps (`TextLayer`): `Back` (the caption box, only when a highlight box has to sit between it and the text), `WordBox` (the highlight box of every word), `Text` (shadow, stroke, fill, and the caption box when `Back` is unused), `Highlight` (every word in the highlight colour). The active word is a crop (`srcRect`) of `WordBox` / `Highlight` drawn over / under the whole text, so a highlight is a draw with no new bitmap. Crops are whole pixels and never reach the neighbouring word's glyph cells (horizontal inflate at most 0.12 em).
+- **Units.** Everything in `TextSpec` is a fraction; `BuildTextRequest` turns it into canvas pixels (size = fraction of the short side x `scale`). The layers have `bleedPx` of transparent border (stroke, shadow reach 3 sigma, highlight box padding beyond the caption box); the outer block starts at (`bleedPx`, `bleedPx`).
+- **Placement.** `position` (and `anchor`) are resolved at `Prepare`, on whole pixels, so the layers draw 1:1 and stay sharp. Word rectangles come from the engine's own line geometry (`CTLineGetOffsetForStringIndex`, `getPrimaryHorizontal`); a word that wraps has one rectangle per line.
+- **Colour.** Text draws use `ImageSourceColor()` (sRGB, `graphics = true`): SDR output literal, HDR output at graphics white (203 cd/m2) through the same colour stage as images. P9 only has to turn the HDR output on.
+- **Cache.** `TextAtlas` keys bitmaps by the request (text, font, size, colours, widths, words), not by position or opacity. Eviction runs at the start of a scene and spares what the previous scene drew; `GpuDevice::ReleaseTexture` defers the release of anything a submitted command reads.
+- **Preview.** `CompositorRenderer` builds a `TextStage` for the clip's composition; the texts ride the player options (`textsJson`) and `Auto` resolves to the compositor when there are texts.
+- **Tests.** `compose_text_test.cpp` (fake engine: description, request, placement, draws, word timing, atlas), `compose_text_apple_test.mm` (CoreText: wrapping, alignment, box, word rectangles, stroke, shadow, RTL, emoji, font fallback), the Composition screen's presets and `PreviewParity` on devices.

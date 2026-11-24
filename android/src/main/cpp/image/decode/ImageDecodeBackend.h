@@ -33,9 +33,19 @@ class StbImageDecodeBackend : public ImageDecodeBackend {
   const char* ProviderName() const override { return "stb"; }
 };
 
+/** How long a decode waits for a free image-decoder slot, in milliseconds. */
+inline constexpr int kImageDecodePoolWaitMs = 2000;
+
+/**
+ * Decodes through the codec catalog. The decoder slots are shared by every
+ * image buffer (a neighbour prefetch holds one while it decodes), so a busy
+ * pool is waited for up to `poolWaitMs` before the call fails with the
+ * decoder error.
+ */
 DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
                               const DecodeOptions& opts,
-                              const std::string& ownerKey);
+                              const std::string& ownerKey,
+                              int poolWaitMs = kImageDecodePoolWaitMs);
 
 void RegisterPlatformImageProviders();
 

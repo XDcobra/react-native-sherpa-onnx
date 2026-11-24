@@ -862,10 +862,16 @@ Status CompositorRenderer::BuildComposition() {
   // As the export: the source's colour in the range the decoder delivers, so
   // the colour stage is the identity and the canvas is the export's picture.
   compose::SetOutputColour(t, source_.range, &in);
+  if (!opts_.textsJson.empty()) {
+    if (!texts_) texts_ = std::make_unique<compose::text::TextStage>();
+    Status ts = texts_->Prepare(opts_.textsJson, platform_.get(), &in);
+    if (!ts.ok) return ts;
+  }
   auto prepared = compose::Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
   auto holder = std::make_unique<CompositionHolder>();
   holder->comp = std::move(prepared.value);
+  if (texts_) texts_->Attach(holder->comp, platform_->device(), renderer_.get());
   holder->frames = holder->comp.frameCount();
   compose::OutputFrame f0;
   if (holder->frames > 0 && holder->comp.FrameAt(0, &f0).ok && !f0.blank) {
@@ -905,9 +911,16 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
     st = compose::UploadOverlays(spec.overlays, w, h, holder->overlays.get(), &in);
   }
   if (!st.ok) return st;
+  if (!opts_.textsJson.empty()) {
+    // E26: the texts of the preview's options, on the output timeline.
+    if (!texts_) texts_ = std::make_unique<compose::text::TextStage>();
+    Status ts = texts_->Prepare(opts_.textsJson, platform_.get(), &in);
+    if (!ts.ok) return ts;
+  }
   auto prepared = compose::Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
   holder->comp = std::move(prepared.value);
+  if (texts_) texts_->Attach(holder->comp, platform_->device(), renderer_.get());
   holder->frames = holder->comp.frameCount();
   // The old composition's overlay textures go once the GPU finished with them.
   if (comp_ && inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
@@ -1157,6 +1170,7 @@ void CompositorRenderer::CloseOnRenderThread() {
   // The window goes back before the device: its producer disconnects here.
   if (presenter_) presenter_->Close();
   presenter_.reset();
+  texts_.reset();
   renderer_.reset();
   inflight_.reset();
   platform_.reset();

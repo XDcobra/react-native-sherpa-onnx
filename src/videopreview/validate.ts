@@ -1,5 +1,6 @@
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
 import type { VideoPreviewPlayerOptions } from './types';
+import { normalizeVideoTexts } from '../videobuffer/texts';
 
 export function asVideoPreviewPlayerId(
   id: string
@@ -29,6 +30,23 @@ export function validateCreateOptions(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
       "renderer must be 'auto', 'compositor' or 'legacy'"
     );
+  }
+  if (options.texts != null) {
+    try {
+      normalizeVideoTexts(options.texts, 'texts', { fontFileKind: 'fs' });
+    } catch (e) {
+      throw new VideoPreviewError(
+        VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+        e instanceof Error ? e.message : 'invalid texts',
+        e
+      );
+    }
+    if (options.texts.length > 0 && options.renderer === 'legacy') {
+      throw new VideoPreviewError(
+        VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+        "texts are drawn by the compositor renderer, not renderer: 'legacy'"
+      );
+    }
   }
   if (options.volume != null && (options.volume < 0 || options.volume > 1)) {
     throw new VideoPreviewError(

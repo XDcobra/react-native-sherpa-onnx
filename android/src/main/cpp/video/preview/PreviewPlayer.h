@@ -44,6 +44,12 @@ struct PreviewPlayerOptions {
   int progressIntervalMs = 250;
   /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
+  /**
+   * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
+   * (empty = none), timed on the clip's own timeline (0 = its first frame).
+   * Only the compositor draws them: `Auto` then resolves to the compositor.
+   */
+  std::string textsJson;
 };
 
 class CompositorRenderer;
@@ -107,6 +113,9 @@ class PreviewPlayer {
    * thread kept calling into a freed display layer otherwise.
    */
   void DetachVideoRenderer();
+  /** Takes over the arbiter lease of the display decoder (AttachSurface). */
+  void SetDisplayLease(sherpa_onnx::codec::Lease lease);
+  bool HoldsDisplayLease() const;
   IPlaybackClock* clock() { return clock_.get(); }
   IAudioRenderer* audioRenderer() { return audio_; }
 
@@ -147,6 +156,8 @@ class PreviewPlayer {
      */
     std::function<std::shared_ptr<const PreviewCompositionSpec>()> composition;
     std::shared_ptr<VideoEntry> entry;
+    /** E26 texts (JSON), drawn by the compositor. */
+    std::string textsJson;
   };
   CompositorBase compositorBase() const;
   /**
@@ -266,6 +277,9 @@ class PreviewPlayer {
   };
   SyncStats sync_;
   DecoderSlot displaySlot_;
+  // The arbiter lease of the display decoder; it lives exactly as long as a
+  // renderer holds that decoder (released on detach, taken again on attach).
+  sherpa_onnx::codec::Lease displayLease_;
   std::atomic<uint64_t> gen_{0};
   std::atomic<bool> desiredLoop_{false};
   float volume_ = 1.f;
@@ -293,7 +307,6 @@ class PreviewPlayer {
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
-  sherpa_onnx::codec::Lease displayLease_;
   sherpa_onnx::codec::Decision displayDecision_;
   sherpa_onnx::codec::Plan displayPlan_;
   // One switch per preview when the chosen decoder cannot show the stream.
