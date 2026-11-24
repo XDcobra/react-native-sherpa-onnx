@@ -226,6 +226,8 @@ ExternalPlan PlanDriverRgb(const std::vector<ProbeSample>& samples, int streamMa
   plan.mode = same ? ExternalMode::DriverAsIs : ExternalMode::DriverUndo;
   plan.undo = undo.m;
   plan.undoBias = undo.bias;
+  plan.driverToCodes = Inverse(driver);
+  plan.streamDecode = stream;
   plan.why = "driver " + Describe(plan.driver);
   return plan;
 }
@@ -385,6 +387,76 @@ bool RemoveCropShrink(const float in[16], int visibleWidth, int visibleHeight, f
   }
   for (int i = 0; i < 16; ++i) out[i] = res[i];
   return changed;
+}
+
+double BilinearEdgeModel(double pixelCentre, int edge, double siting) {
+  // Chroma texel J - 1 (value 0) sits at 2(J - 1) + 0.5 + s, texel J (1) at 2J + 0.5 + s.
+  const double before = static_cast<double>(edge) - 1.5 + siting;
+  return std::clamp((pixelCentre - before) / 2.0, 0.0, 1.0);
+}
+
+ChromaPhase FitChromaPhase(const std::vector<ChromaEdgeProfile>& profiles, double targetSiting,
+                           double minStep, double maxRms) {
+  ChromaPhase out;
+  std::vector<const ChromaEdgeProfile*> used;
+  double weight = 0;
+  for (const auto& p : profiles) {
+    const double step = p.farValue - p.nearValue;
+    if (std::fabs(step) < minStep || p.values.empty() || (p.edge & 1) != 0) continue;
+    used.push_back(&p);
+    weight += step * step * static_cast<double>(p.values.size());
+  }
+  out.edges = static_cast<int>(used.size());
+  if (used.empty()) {
+    out.why = "no chroma edge in the probe clip";
+    return out;
+  }
+  auto cost = [&](double s) {
+    double e = 0;
+    for (const auto* p : used) {
+      const double step = p->farValue - p->nearValue;
+      for (size_t i = 0; i < p->values.size(); ++i) {
+        const double centre = static_cast<double>(p->first + static_cast<int>(i)) + 0.5;
+        const double model = p->nearValue + step * BilinearEdgeModel(centre, p->edge, s);
+        const double d = p->values[i] - model;
+        e += d * d;
+      }
+    }
+    return e;
+  };
+  // Coarse grid over a chroma texel either way, then a finer one around the best.
+  double best = 0;
+  double bestCost = cost(0);
+  for (double s = -1.5; s <= 1.5 + 1e-9; s += 1.0 / 64) {
+    const double c = cost(s);
+    if (c < bestCost) {
+      bestCost = c;
+      best = s;
+    }
+  }
+  const double lo = best - 1.0 / 64;
+  for (double s = lo; s <= lo + 2.0 / 64 + 1e-12; s += 1.0 / 1024) {
+    const double c = cost(s);
+    if (c < bestCost) {
+      bestCost = c;
+      best = s;
+    }
+  }
+  out.siting = best;
+  out.rms = std::sqrt(bestCost / weight);
+  char buf[128];
+  if (out.rms > maxRms) {
+    std::snprintf(buf, sizeof(buf), "not a bilinear reconstruction (fit %.3f at siting %.3f px)",
+                  out.rms, best);
+    out.why = buf;
+    return out;
+  }
+  out.measured = true;
+  out.shift = best - targetSiting;
+  std::snprintf(buf, sizeof(buf), "siting %.3f px, shift %+.3f px over %d edges (fit %.3f)", best,
+                out.shift, out.edges, out.rms);
+  out.why = buf;
+  return out;
 }
 
 }  // namespace compose

@@ -126,6 +126,12 @@ Result<FrameBinding> SurfaceTextureInput::Bind(DecodedRawFrame&& frame) {
   b.externalUndo = plan_.undo;
   b.externalUndoBias = plan_.undoBias;
   b.externalYuv = plan_.yuv;
+  if (plan_.mode != ExternalMode::YuvTarget) {
+    b.externalChromaShift[0] = plan_.chromaShiftX;
+    b.externalChromaShift[1] = plan_.chromaShiftY;
+    b.externalToCodes = plan_.driverToCodes;
+    b.externalStream = plan_.streamDecode;
+  }
   auto token = std::make_shared<int>(0);
   held_ = token;
   b.lease = token;
@@ -345,6 +351,76 @@ bool ReadImage(GLuint program, GLuint oes, const float transform[16], int w, int
 }
 
 /**
+ * The Cb (`ch` 1) or Cr (2) profiles across the clip's patch edges in a full
+ * readback (`px`, row 0 on top): `horizontal` across vertical edges (side by
+ * side patches), else across horizontal ones. Each profile is the mean over
+ * the edge's inner rows (or columns), 4 px either side of the step; the near
+ * and far values are the patches' measured means. `value` reads the channel
+ * from one pixel.
+ */
+template <class Value>
+void ChromaEdgeProfiles(const std::vector<float>& px, int w, const compose::ProbeClip& clip,
+                        const std::vector<compose::Vec3>& means, bool horizontal, int ch,
+                        Value value, std::vector<compose::ChromaEdgeProfile>* out) {
+  constexpr int kHalf = 4;
+  constexpr int kInset = 4;
+  for (int i = 0; i < clip.patchCount; ++i) {
+    const compose::ProbePatch& a = clip.patches[i];
+    for (int j = 0; j < clip.patchCount; ++j) {
+      const compose::ProbePatch& b = clip.patches[j];
+      const bool adjacent = horizontal ? (b.y == a.y && b.x == a.x + a.width)
+                                       : (b.x == a.x && b.y == a.y + a.height);
+      if (!adjacent) continue;
+      compose::ChromaEdgeProfile prof;
+      prof.edge = horizontal ? b.x : b.y;
+      prof.first = prof.edge - kHalf;
+      prof.nearValue = means[static_cast<size_t>(i)][ch];
+      prof.farValue = means[static_cast<size_t>(j)][ch];
+      const int across0 = (horizontal ? a.y : a.x) + kInset;
+      const int across1 = (horizontal ? a.y + a.height : a.x + a.width) - kInset;
+      for (int k = 0; k < 2 * kHalf; ++k) {
+        const int along = prof.first + k;
+        double acc = 0;
+        int n = 0;
+        for (int c = across0; c < across1; ++c) {
+          const int x = horizontal ? along : c;
+          const int y = horizontal ? c : along;
+          acc += value(&px[(static_cast<size_t>(y) * w + x) * 4]);
+          ++n;
+        }
+        prof.values.push_back(n > 0 ? acc / n : 0.0);
+      }
+      out->push_back(std::move(prof));
+    }
+  }
+}
+
+/**
+ * The driver's chroma siting through `program` (linear, as the input stage
+ * samples): fitted on both axes against the H.264 / HEVC siting (left, centre).
+ * `value(px, ch)` reads Cb / Cr in the units of `means`.
+ */
+template <class Value>
+bool MeasureChromaPhase(GLuint program, GLuint oes, const float transform[16],
+                        const compose::ProbeClip& clip, bool floatTarget,
+                        const std::vector<compose::Vec3>& means, Value value,
+                        compose::ChromaPhase* x, compose::ChromaPhase* y) {
+  std::vector<float> px;
+  if (!ReadImage(program, oes, transform, clip.width, clip.height, floatTarget, &px)) {
+    return false;
+  }
+  for (int axis = 0; axis < 2; ++axis) {
+    std::vector<compose::ChromaEdgeProfile> profiles;
+    for (int ch = 1; ch <= 2; ++ch) {
+      ChromaEdgeProfiles(px, clip.width, clip, means, axis == 0, ch,
+                         [&](const float* q) { return value(q, ch); }, &profiles);
+    }
+    *(axis == 0 ? x : y) = compose::FitChromaPhase(profiles, axis == 0 ? 0.0 : 0.5);
+  }
+  return true;
+}
+
+/**
  * Decodes the textured clip with `decoderName` into the sink and compares it,
  * through `plan`, with every code of the reference decode: luma everywhere,
  * chroma where the reference chroma is flat (3 x 3), so the driver's chroma
@@ -488,6 +564,13 @@ std::string ExternalProbeReport::Line() const {
   s += Fmt(" latchMs java=%.3f ndk=%.3f", latchMsJava, latchMsNdk);
   s += " latch=" + std::string(LatchPathName(latchPath));
   s += Fmt(" out=std%.0f/range%.0f/trc%.0f", outputStandard, outputRange, outputTransfer);
+  auto phase = [](const compose::ChromaPhase& p) {
+    return p.measured ? Fmt("%+.3f", p.shift) : std::string(p.edges > 0 ? "unfit" : "none");
+  };
+  if (yuvTargetProbed) {
+    s += " chromaShift=yuv " + phase(yuvChromaX) + "/" + phase(yuvChromaY);
+  }
+  s += " driver " + phase(driverChromaX) + "/" + phase(driverChromaY);
   if (detailLumaError >= 0) {
     s += Fmt(" detail=luma %.1f/chroma %.1f codes", detailLumaError, detailChromaError);
   }
@@ -559,6 +642,28 @@ ExternalProbeReport ProbeExternalColour(GlesGpuDevice* device, const std::string
           samples.push_back({{p.code[0], p.code[1], p.code[2]}, means[i], p.fit});
         }
         rep.driverRgb = compose::PlanDriverRgb(samples, matrix, track.range, clip.bitDepth);
+        // The driver's chroma siting seen through its RGB (RGB back to codes
+        // with the fitted response): the input stage then reads Y' and Cb / Cr
+        // of two samples in code space (`PackExternalShifted`).
+        compose::AffineMap fit;
+        double rms = 0;
+        if (compose::FitAffine(samples, &fit, &rms)) {
+          const compose::AffineMap toCodes = compose::Inverse(fit);
+          std::vector<compose::Vec3> codeMeans;
+          for (const auto& m : means) codeMeans.push_back(compose::Apply(toCodes, m));
+          if (MeasureChromaPhase(prog, oes, rep.transform, clip, floatTarget, codeMeans,
+                                 [&](const float* q, int ch) {
+                                   return compose::Apply(toCodes, {q[0], q[1], q[2]})[ch];
+                                 },
+                                 &rep.driverChromaX, &rep.driverChromaY) &&
+              (rep.driverRgb.mode == ExternalMode::DriverAsIs ||
+               rep.driverRgb.mode == ExternalMode::DriverUndo)) {
+            rep.driverRgb.chromaShiftX = rep.driverChromaX.shift;
+            rep.driverRgb.chromaShiftY = rep.driverChromaY.shift;
+            rep.driverRgb.chromaWhy =
+                "x: " + rep.driverChromaX.why + "; y: " + rep.driverChromaY.why;
+          }
+        }
       } else {
         rep.driverRgb.why = "sampler probe failed " + log;
       }
@@ -573,6 +678,20 @@ ExternalProbeReport ProbeExternalColour(GlesGpuDevice* device, const std::string
             samples.push_back({{p.code[0], p.code[1], p.code[2]}, means[i], true});
           }
           rep.yuvTarget = compose::PlanYuvTarget(samples, matrix, track.range, clip.bitDepth);
+          // Where the driver reconstructs chroma differently from the stream's
+          // siting, the input stage samples Cb / Cr that much off.
+          compose::ChromaPhase cx, cy;
+          if (rep.yuvTarget.mode == ExternalMode::YuvTarget &&
+              MeasureChromaPhase(prog, oes, rep.transform, clip, floatTarget, means,
+                                 [](const float* q, int ch) { return static_cast<double>(q[ch]); },
+                                 &cx, &cy)) {
+            rep.yuvChromaX = cx;
+            rep.yuvChromaY = cy;
+            rep.yuvTarget.chromaShiftX = cx.shift;
+            rep.yuvTarget.chromaShiftY = cy.shift;
+            rep.yuvTarget.yuv.chromaOffset = {cx.shift / 2.0, cy.shift / 2.0};
+            rep.yuvTarget.chromaWhy = "x: " + cx.why + "; y: " + cy.why;
+          }
         } else {
           rep.yuvTarget.why = "YUV_target probe failed " + log;
         }

@@ -93,6 +93,21 @@ struct ExternalPlan {
   /** Largest error on the check patches after the plan, 0..1. */
   double checkError = 0;
   std::string why;
+  /**
+   * YuvTarget: the measured chroma shift (luma px; see `FitChromaPhase`),
+   * carried to the input stage as `yuv.chromaOffset` (chroma texels, half of
+   * it). 0 when the probe could not measure it.
+   */
+  double chromaShiftX = 0;
+  double chromaShiftY = 0;
+  std::string chromaWhy;
+  /**
+   * DriverAsIs / DriverUndo: the split of `undo` (= stream * toCodes), so a
+   * chroma shift can combine Y' and Cb / Cr of two samples in code space:
+   * driver RGB -> codes, codes -> the stream's RGB.
+   */
+  AffineMap driverToCodes{Identity3(), {0, 0, 0}};
+  AffineMap streamDecode{Identity3(), {0, 0, 0}};
 };
 
 /** Tolerances of the probe decision (value units, 0..1). */
@@ -134,6 +149,64 @@ ExternalPlan PlanDriverRgb(const std::vector<ProbeSample>& samples, int streamMa
 ExternalPlan PlanYuvTarget(const std::vector<ProbeSample>& samples, int streamMatrix,
                            ColorRange streamRange, int bitDepth,
                            const ProbeTolerance& tol = {});
+
+/**
+ * Chroma siting of the driver's YUV reconstruction (`GL_EXT_YUV_target`).
+ *
+ * The raw samples of an external image come with the chroma plane already
+ * reconstructed to the luma grid by the driver, at a siting the driver picks.
+ * H.264 / HEVC streams (chroma location 0, MPEG-2) site chroma left
+ * horizontally (on luma column 2j) and centred vertically; the plane path
+ * models that (`YuvToRgbParams::chromaOffset` (+0.25, 0) chroma texels). A
+ * driver that reconstructs centre-sited (measured: Mali-G57 on the Galaxy A03)
+ * puts every chroma edge half a pixel off, which shows on saturated edges
+ * (G4: 160x120 colour bars 4.1-4.6 codes off the reference round trip).
+ *
+ * The probe measures it from its own clip: across each patch edge where the
+ * chroma steps, the sampled Cb / Cr profile is compared with a bilinear
+ * reconstruction whose chroma samples sit at luma position `2j + 0.5 + s`
+ * (pixel x has its centre at x + 0.5; s = 0 left / top, 0.5 centre), and `s`
+ * is fitted. The input stage then samples Cb / Cr at `+ (s - target)` luma px,
+ * which turns the driver's reconstruction into the stream's.
+ */
+struct ChromaEdgeProfile {
+  /** Channel values at consecutive luma pixels along one axis (one Cb or Cr profile). */
+  std::vector<double> values;
+  /** Luma index of `values[0]`. */
+  int first = 0;
+  /** The first luma index on the far side of the step (even: a chroma texel boundary). */
+  int edge = 0;
+  /** The channel's value on the near and the far side. */
+  double nearValue = 0;
+  double farValue = 0;
+};
+
+struct ChromaPhase {
+  /** False: no usable edge, or not a bilinear reconstruction; the shift is then 0. */
+  bool measured = false;
+  /** The fitted driver siting `s`, luma px. */
+  double siting = 0;
+  /** Luma px to add to the chroma sample position (`s - target`), 0 when not measured. */
+  double shift = 0;
+  /** Residual of the fit, relative to the step heights (0..1). */
+  double rms = 0;
+  int edges = 0;
+  std::string why;
+};
+
+/**
+ * Fits the driver siting over `profiles` (least squares on the values, so
+ * larger steps weigh more) and returns the shift towards `targetSiting` (luma
+ * px: 0 for the horizontal left siting of H.264 / HEVC, 0.5 for their
+ * vertical centre siting). Steps below `minStep` (value units) are ignored; a
+ * residual above `maxRms` (e.g. a nearest-neighbour reconstruction, which no
+ * shift turns bilinear) gives no shift.
+ */
+ChromaPhase FitChromaPhase(const std::vector<ChromaEdgeProfile>& profiles, double targetSiting,
+                           double minStep = 12.0 / 255.0, double maxRms = 0.1);
+
+/** The profile a bilinear reconstruction sited at `siting` gives (tests, the fit's model). */
+double BilinearEdgeModel(double pixelCentre, int edge, double siting);
 
 /**
  * The SurfaceTexture transform without its filtering shrink.

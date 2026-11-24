@@ -134,8 +134,12 @@ Status Renderer::InputPass(const Draw& d, const FrameBinding& f, const TargetTex
       return Invalid("external frame planned for upload");
     }
     const bool yuvTarget = f.externalMode == ExternalMode::YuvTarget;
+    const bool shifted = f.externalChromaShift[0] != 0 || f.externalChromaShift[1] != 0;
     const ExternalUniforms u =
-        yuvTarget ? PackExternalYuv(f.externalTransform, f.externalYuv)
+        yuvTarget ? PackExternalYuv(f.externalTransform, f.externalYuv, dst.width, dst.height)
+        : shifted ? PackExternalShifted(f.externalTransform, f.externalToCodes, f.externalStream,
+                                        f.externalChromaShift[0], f.externalChromaShift[1],
+                                        dst.width, dst.height)
                   : PackExternal(f.externalTransform, f.externalUndo, f.externalUndoBias);
     auto pipe = Pipeline(yuvTarget ? ShaderProgram::ExternalYuvToRgb : ShaderProgram::ExternalToRgb,
                          dst.format, BlendMode::None);

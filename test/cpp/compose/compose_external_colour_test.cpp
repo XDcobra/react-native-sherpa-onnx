@@ -3,6 +3,7 @@
 // emulator's (BT.601 whatever the tag), the MediaTek phone's (the stream's own
 // matrix, unclamped), a clamping one, a tone-mapping one, 8-bit-only ones.
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -10,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "compose/ExternalColour.h"
+#include "compose/ShaderUniforms.h"
 #include "reference_renderer.h"
 
 namespace sherpa_onnx {
@@ -321,6 +323,187 @@ TEST(ComposeExternalColour, CropShrinkLeavesOtherMatricesAlone) {
   const float rot[16] = {0, -1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1};
   EXPECT_FALSE(RemoveCropShrink(rot, 1080, 1920, out));
   for (int i = 0; i < 16; ++i) EXPECT_EQ(out[i], rot[i]);
+}
+
+// --- Chroma siting of the YUV_target reconstruction ------------------------------
+
+/** A driver's reconstruction of one chroma row: texel values `c` at luma pixel x. */
+double Reconstruct(const std::vector<double>& c, double centre, double siting, bool nearest) {
+  const int n = static_cast<int>(c.size());
+  if (nearest) {
+    const int j = std::clamp(static_cast<int>(std::floor(centre / 2.0)), 0, n - 1);
+    return c[static_cast<size_t>(j)];
+  }
+  // Texel j sits at luma 2j + 0.5 + siting.
+  const double t = (centre - 0.5 - siting) / 2.0;
+  const int j0 = static_cast<int>(std::floor(t));
+  const double f = t - j0;
+  auto at = [&](int j) { return c[static_cast<size_t>(std::clamp(j, 0, n - 1))]; };
+  return at(j0) * (1 - f) + at(j0 + 1) * f;
+}
+
+/**
+ * The probe clip's edges as a driver sited at `siting` (or nearest) gives
+ * them: 4 x 32-px patches per row with chroma steps at x = 32, 64, 96.
+ */
+std::vector<ChromaEdgeProfile> DriverEdges(double siting, bool nearest, double sampleShift = 0) {
+  const std::vector<double> patchChroma = {0.50, 0.34, 0.66, 0.30};
+  std::vector<double> c;
+  for (double v : patchChroma) c.insert(c.end(), 16, v);  // 16 chroma texels per patch
+  std::vector<ChromaEdgeProfile> out;
+  for (int e = 1; e < 4; ++e) {
+    ChromaEdgeProfile p;
+    p.edge = 32 * e;
+    p.first = p.edge - 4;
+    p.nearValue = patchChroma[static_cast<size_t>(e - 1)];
+    p.farValue = patchChroma[static_cast<size_t>(e)];
+    for (int k = 0; k < 8; ++k) {
+      p.values.push_back(Reconstruct(c, p.first + k + 0.5 + sampleShift, siting, nearest));
+    }
+    out.push_back(p);
+  }
+  return out;
+}
+
+TEST(ComposeExternalColour, ChromaPhaseOfACentreSitedDriver) {
+  // Mali-G57 on the A03: centre-sited. H.264 wants left (0): sample half a pixel right.
+  const ChromaPhase x = FitChromaPhase(DriverEdges(0.5, false), 0.0);
+  ASSERT_TRUE(x.measured) << x.why;
+  EXPECT_NEAR(x.siting, 0.5, 1e-3);
+  EXPECT_NEAR(x.shift, 0.5, 1e-3);
+  EXPECT_EQ(x.edges, 3);
+  EXPECT_LT(x.rms, 1e-3);
+  // Vertically the stream is centred: nothing to do.
+  const ChromaPhase y = FitChromaPhase(DriverEdges(0.5, false), 0.5);
+  ASSERT_TRUE(y.measured);
+  EXPECT_NEAR(y.shift, 0.0, 1e-3);
+}
+
+TEST(ComposeExternalColour, ChromaPhaseOfALeftSitedDriverIsNoShift) {
+  const ChromaPhase x = FitChromaPhase(DriverEdges(0.0, false), 0.0);
+  ASSERT_TRUE(x.measured) << x.why;
+  EXPECT_NEAR(x.shift, 0.0, 1e-3);
+  const ChromaPhase off = FitChromaPhase(DriverEdges(0.3, false), 0.0);
+  EXPECT_NEAR(off.shift, 0.3, 1e-3);
+}
+
+TEST(ComposeExternalColour, ShiftedSamplingOfTheDriverIsTheStreamSiting) {
+  // The input stage samples the centre-sited driver at +shift: every pixel
+  // across the edges equals a left-sited reconstruction.
+  const ChromaPhase x = FitChromaPhase(DriverEdges(0.5, false), 0.0);
+  ASSERT_TRUE(x.measured);
+  const auto shifted = DriverEdges(0.5, false, x.shift);
+  const auto left = DriverEdges(0.0, false);
+  double worst = 0;
+  for (size_t e = 0; e < left.size(); ++e) {
+    for (size_t k = 0; k < left[e].values.size(); ++k) {
+      worst = std::max(worst, std::fabs(shifted[e].values[k] - left[e].values[k]));
+    }
+  }
+  EXPECT_LT(worst, 1e-3);
+  // Unshifted, the centre-sited driver is far off (the red case: 1/4 of each step).
+  const auto raw = DriverEdges(0.5, false);
+  double rawWorst = 0;
+  for (size_t e = 0; e < left.size(); ++e) {
+    for (size_t k = 0; k < left[e].values.size(); ++k) {
+      rawWorst = std::max(rawWorst, std::fabs(raw[e].values[k] - left[e].values[k]));
+    }
+  }
+  EXPECT_GT(rawWorst, 0.05);
+}
+
+TEST(ComposeExternalColour, ChromaPhaseRefusesANearestDriverAndFlatClips) {
+  const ChromaPhase nearest = FitChromaPhase(DriverEdges(0, true), 0.0);
+  EXPECT_FALSE(nearest.measured);
+  EXPECT_DOUBLE_EQ(nearest.shift, 0.0);
+  EXPECT_GT(nearest.edges, 0);
+  auto flat = DriverEdges(0.5, false);
+  for (auto& p : flat) p.farValue = p.nearValue;  // no step anywhere
+  const ChromaPhase none = FitChromaPhase(flat, 0.0);
+  EXPECT_FALSE(none.measured);
+  EXPECT_EQ(none.edges, 0);
+  EXPECT_DOUBLE_EQ(none.shift, 0.0);
+}
+
+TEST(ComposeExternalColour, ChromaPhaseSurvivesCodingNoise) {
+  auto noisy = DriverEdges(0.5, false);
+  unsigned seed = 7;
+  for (auto& p : noisy) {
+    for (double& v : p.values) {
+      seed = seed * 1103515245u + 12345u;
+      v += (static_cast<double>((seed >> 16) & 0x7fff) / 32767.0 - 0.5) * (3.0 / 255.0);
+    }
+  }
+  const ChromaPhase x = FitChromaPhase(noisy, 0.0);
+  ASSERT_TRUE(x.measured) << x.why;
+  EXPECT_NEAR(x.shift, 0.5, 0.06);
+}
+
+TEST(ComposeExternalColour, ChromaShiftReachesTheExternalUniforms) {
+  const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  YuvToRgbParams p;
+  p.chromaOffset = {0.25, 0.0};  // +0.5 luma px
+  const ExternalUniforms u = PackExternalYuv(identity, p, 160, 120);
+  EXPECT_FLOAT_EQ(u.chroma[0], 0.5f / 160.0f);
+  EXPECT_FLOAT_EQ(u.chroma[1], 0.0f);
+  // The last chroma sample of a centre-sited driver: luma 159, never the padding.
+  EXPECT_FLOAT_EQ(u.chroma[2], 159.0f / 160.0f);
+  EXPECT_FLOAT_EQ(u.chroma[3], 1.0f);
+  const ExternalUniforms none = PackExternalYuv(identity, YuvToRgbParams{}, 160, 120);
+  EXPECT_FLOAT_EQ(none.chroma[0], 0.0f);
+  EXPECT_FLOAT_EQ(none.chroma[2], 1.0f);
+}
+
+TEST(ComposeExternalColour, ShiftedDriverUniformsSplitTheUndo) {
+  // A BT.601 driver on a BT.709 stream: the shifted stage reads codes from
+  // two samples and decodes them with the stream's matrix. With both samples
+  // equal it is the one-sample undo.
+  AffineMap driver, stream;
+  ASSERT_TRUE(StandardDecode(6, ColorRange::Limited, 8, &driver));
+  ASSERT_TRUE(StandardDecode(1, ColorRange::Limited, 8, &stream));
+  const AffineMap toCodes = Inverse(driver);
+  const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  const ExternalUniforms flat = PackExternalShifted(identity, toCodes, stream, 0, 0, 160, 120);
+  EXPECT_FLOAT_EQ(flat.chroma[0], 0.0f);
+  const ExternalUniforms u = PackExternalShifted(identity, toCodes, stream, 0.5, 0, 160, 120);
+  EXPECT_FLOAT_EQ(u.chroma[0], 0.5f / 160.0f);
+  EXPECT_FLOAT_EQ(u.chroma[2], 159.0f / 160.0f);
+  const Vec3 code = {120, 90, 170};
+  const Vec3 d = Apply(driver, code);
+  // The shader's shifted branch, on the CPU.
+  auto dot = [](const float* r, const Vec3& v) { return r[0] * v[0] + r[1] * v[1] + r[2] * v[2]; };
+  const Vec3 c = {dot(u.undo0, d) + u.undoBias[0], dot(u.undo1, d) + u.undoBias[1],
+                  dot(u.undo2, d) + u.undoBias[2]};
+  const Vec3 got = {dot(u.m0, c) + u.bias[0], dot(u.m1, c) + u.bias[1], dot(u.m2, c) + u.bias[2]};
+  const Vec3 want = Apply(stream, code);
+  // The one-sample branch of the zero-shift pack gives the same.
+  const Vec3 one = {dot(flat.undo0, d) + flat.undoBias[0], dot(flat.undo1, d) + flat.undoBias[1],
+                    dot(flat.undo2, d) + flat.undoBias[2]};
+  for (int k = 0; k < 3; ++k) {
+    EXPECT_NEAR(got[k], want[k], 1e-5) << k;
+    EXPECT_NEAR(one[k], want[k], 1e-5) << k;
+  }
+}
+
+TEST(ComposeExternalColour, DriverPlanCarriesItsSplit) {
+  // PlanDriverRgb keeps driver RGB -> codes and the stream decode apart, so
+  // the input stage can shift chroma in code space.
+  std::vector<ProbeSample> samples;
+  AffineMap driver, stream;
+  ASSERT_TRUE(StandardDecode(6, ColorRange::Limited, 8, &driver));
+  ASSERT_TRUE(StandardDecode(1, ColorRange::Limited, 8, &stream));
+  for (const Vec3& code : ClipCodes(1, ColorRange::Limited, 8)) {
+    samples.push_back({code, Apply(driver, code), true});
+  }
+  const ExternalPlan plan = PlanDriverRgb(samples, 1, ColorRange::Limited, 8);
+  ASSERT_EQ(plan.mode, ExternalMode::DriverUndo) << plan.why;
+  const Vec3 code = {100, 140, 110};
+  const Vec3 back = Apply(plan.streamDecode, Apply(plan.driverToCodes, Apply(driver, code)));
+  const Vec3 undo = Apply(AffineMap{plan.undo, plan.undoBias}, Apply(driver, code));
+  for (int k = 0; k < 3; ++k) {
+    EXPECT_NEAR(back[k], undo[k], 1e-9);
+    EXPECT_NEAR(back[k], Apply(stream, code)[k], 1e-9);
+  }
 }
 
 }  // namespace
