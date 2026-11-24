@@ -2711,8 +2711,16 @@ export interface Spec extends TurboModule {
     instanceId: string,
     audioBufferId: string,
     startSample?: number | null,
-    endSample?: number | null
+    endSample?: number | null,
+    operationId?: string | null
   ): Promise<{ embedding: number[] }>;
+
+  /**
+   * Cancel a `computeSpeakerEmbeddingOffline` call by its `operationId`. The
+   * call rejects with `SPEAKER_EMBEDDING_CANCELLED`. A cancel that arrives
+   * first is kept and applied when the call starts.
+   */
+  cancelSpeakerEmbedding(operationId: string): Promise<void>;
 
   /**
    * Compute embedding from an offline buffer (optional range) and search the
@@ -2724,7 +2732,8 @@ export interface Spec extends TurboModule {
     audioBufferId: string,
     threshold: number,
     startSample?: number | null,
-    endSample?: number | null
+    endSample?: number | null,
+    operationId?: string | null
   ): Promise<{ name: string }>;
 
   /**

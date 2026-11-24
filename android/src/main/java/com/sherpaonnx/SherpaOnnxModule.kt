@@ -61,9 +61,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   private val mainHandler = Handler(Looper.getMainLooper())
 
+  private val memoryPressureMonitor =
+    com.sherpaonnx.memory.MemoryPressureMonitor(reactContext)
+
   init {
     SherpaOnnxNativeLoader.ensureLoaded()
     instance = this
+    memoryPressureMonitor.install()
     com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge.emitSegmentAppended = { segmentBufferId, rec, segIdx, totalSeg ->
       try {
         val eventEmitter = reactApplicationContext
@@ -424,6 +428,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun invalidate() {
     super.invalidate()
+    memoryPressureMonitor.uninstall()
     micToLiveSink?.stop()
     micToLiveSink = null
     com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
@@ -7818,6 +7823,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioBufferId: String,
     startSample: Double?,
     endSample: Double?,
+    operationId: String?,
     promise: Promise
   ) {
     speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
@@ -7825,8 +7831,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       audioBufferId,
       startSample,
       endSample,
+      operationId,
       promise,
     )
+  }
+
+  override fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
+    speakerEmbeddingHelper.cancelSpeakerEmbedding(operationId, promise)
   }
 
   override fun identifySpeakerOffline(
@@ -7836,6 +7847,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     threshold: Double,
     startSample: Double?,
     endSample: Double?,
+    operationId: String?,
     promise: Promise
   ) {
     speakerEmbeddingHelper.identifySpeakerOffline(
@@ -7845,6 +7857,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       threshold,
       startSample,
       endSample,
+      operationId,
       promise,
     )
   }

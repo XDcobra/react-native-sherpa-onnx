@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include "MemoryPressure.h"
 #include "VideoTypes.h"
 #include "audio/AudioTimeline.h"
 #include "codec/CodecArbiter.h"
@@ -55,7 +56,11 @@ class VideoEntry {
    */
   bool TryMidstreamSoftwareFallback(const Status* cause = nullptr);
   void DropStickySession();
-  void OnMemoryPressure(MemoryPressureLevel level);
+  /**
+   * Drops the unpinned decoded frames; on Critical also the sticky decode
+   * session and the pool's idle decoders. Returns what was dropped.
+   */
+  MemoryPressureReport OnMemoryPressure(MemoryPressureLevel level);
   void FillCodecInfo(VideoBufferInfo* info) const;
 
  protected:

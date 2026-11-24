@@ -13,6 +13,7 @@ inline constexpr const char* kErrInvalidArgument =
 inline constexpr const char* kErrInit = "SPEAKER_EMBEDDING_INIT_ERROR";
 inline constexpr const char* kErrCompute = "SPEAKER_EMBEDDING_COMPUTE_ERROR";
 inline constexpr const char* kErrManager = "SPEAKER_EMBEDDING_MANAGER_ERROR";
+inline constexpr const char* kErrCancelled = "SPEAKER_EMBEDDING_CANCELLED";
 inline constexpr const char* kErrInternal = "SPEAKER_EMBEDDING_INTERNAL_ERROR";
 
 struct SampleRange {

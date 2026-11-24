@@ -296,6 +296,27 @@ const run = sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 // elsewhere: controller.abort();
 ```
 
+### Cancel (one embedding)
+
+`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop through native code. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects without a native call; no result follows the rejection.
+
+Native code checks the cancel:
+
+- while it waits for the extractor, which diarization and other calls on the same model share (every 10 ms);
+- between one-second chunks of the audio, where the features are computed;
+- right after the model run.
+
+The model run itself cannot be interrupted (the engine has no terminate hook). A cancel that lands in the run rejects when the run ends, and its embedding is dropped. How long that takes depends on the input: a longer span runs longer. Cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) so that a cancel waits for one short run at most.
+
+```ts
+const controller = new AbortController();
+const who = sid.identify(audio, { signal: controller.signal });
+// elsewhere: controller.abort();
+await who.catch((e) => e.name === 'AbortError'); // true
+```
+
+Diarization stops between embeddings with `signal` (see `diarization-offline.md`); the per-span calls above stop between spans; `identify` and `extractFromOfflineAudio` also stop inside one embedding.
+
 ### `sid.removeSpeaker(name)` / `sid.listSpeakers()` / `sid.contains(name)` / `sid.numSpeakers()`
 
 Named-speaker manager helpers.

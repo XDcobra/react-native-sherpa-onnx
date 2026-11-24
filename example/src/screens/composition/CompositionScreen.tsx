@@ -32,6 +32,7 @@ import {
   COMPOSITION_PRESETS,
   type CompositionPresetId,
 } from './compositionPresets';
+import MemoryPressureReadout from './MemoryPressureReadout';
 import {
   matrixRequestExists,
   runExportMatrix,
@@ -396,6 +397,7 @@ export default function CompositionScreen({ route }: Props) {
         <Text style={styles.readout} selectable>
           {readout}
         </Text>
+        <MemoryPressureReadout />
         {stillPath && (
           <Image
             source={{ uri: `file://${stillPath}` }}

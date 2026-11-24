@@ -55,6 +55,7 @@ import {
 import { formatResolvedLocation } from '../../components/audioSaveUtils';
 import { describeFileSource } from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
+import { describeSystemPlayer } from './systemPlayerProbe';
 import {
   describeExportReport,
   expectedOutputSize,
@@ -1140,6 +1141,11 @@ async function describeVideoOutput(
       await unlink(probePath).catch(() => {});
     }
     await releaseVideoBuffer(opened).catch(() => {});
+  }
+  if (ref.kind === 'fs') {
+    await step('system player', async () => {
+      lines.push(...(await describeSystemPlayer(ref.path)));
+    });
   }
   return lines;
 }
