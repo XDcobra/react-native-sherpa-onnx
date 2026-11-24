@@ -14,9 +14,7 @@
 #endif
 #endif
 
-#include <chrono>
 #include <memory>
-#include <thread>
 
 namespace sherpa_onnx {
 namespace image {
@@ -142,30 +140,12 @@ DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
     opened.value = std::move(backend);
     return opened;
   };
-  // The slots are taken fail-fast, but a decode of another buffer (the
-  // neighbour prefetch of a lazy buffer) frees its slot within milliseconds:
-  // wait for it instead of failing this decode with a busy pool.
-  const auto deadline = std::chrono::steady_clock::now() +
-                        std::chrono::milliseconds(poolWaitMs > 0 ? poolWaitMs : 0);
+  // The slots are shared by every image buffer and a neighbour prefetch holds
+  // one for a few milliseconds: wait (arbiter condition variable, no polling)
+  // for a free slot instead of failing this decode with a busy pool.
+  req.waitMs = poolWaitMs > 0 ? poolWaitMs : 0;
   auto selected = sherpa_onnx::codec::Select<ImageDecodeBackend>(
       req, sherpa_onnx::codec::CodecArbiter::Instance(), open);
-  while (!selected.ok() && std::chrono::steady_clock::now() < deadline) {
-    bool poolFull = false;
-    bool otherFailure = false;
-    for (const auto& a : selected.decision.attempts) {
-      if (a.reason == sherpa_onnx::codec::Reason::PoolFull) {
-        poolFull = true;
-      } else if (a.reason == sherpa_onnx::codec::Reason::ConfigureFailed ||
-                 a.reason == sherpa_onnx::codec::Reason::Reclaimed ||
-                 a.reason == sherpa_onnx::codec::Reason::InvalidSession) {
-        otherFailure = true;  // a provider failed to open: not a busy pool
-      }
-    }
-    if (!poolFull || otherFailure) break;
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    selected = sherpa_onnx::codec::Select<ImageDecodeBackend>(
-        req, sherpa_onnx::codec::CodecArbiter::Instance(), open);
-  }
   if (!selected.ok() || !selected.backend) {
     if (format == DecodeFormat::Heic) {
       auto heic = ImageDecoder::DecodeHeicBytes(data, size, opts);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -40,7 +41,12 @@ class CodecArbiter {
  public:
   static CodecArbiter& Instance();
 
-  Result<Lease> TryAcquire(ResourceClass cls, const std::string& owner);
+  /**
+   * Fail-fast by default. With `waitMs` > 0 a full pool is waited for (woken
+   * when a lease is released) up to that long before it fails with pool-full.
+   */
+  Result<Lease> TryAcquire(ResourceClass cls, const std::string& owner,
+                           int waitMs = 0);
   void Release(ResourceClass cls, const std::string& owner);
 
   int InUse(ResourceClass cls) const;
@@ -61,6 +67,7 @@ class CodecArbiter {
   int InUseLocked(ResourceClass cls) const;
 
   mutable std::mutex mu_;
+  std::condition_variable cv_;
   std::unordered_map<std::string, Slot> slots_;
 };
 
