@@ -1072,6 +1072,14 @@ async function describeVideoOutput(
   await step('out open', async () => {
     video = await createOfflineVideoBufferFromFile(source, { decodePolicy });
     lines.push(`out frames: ${video.info.frameCount}`);
+    const audio = video.info.audio;
+    lines.push(
+      audio
+        ? `out audio: ${audio.codec} ${audio.sampleRate} Hz, ${
+            audio.channels
+          } ch, ${audio.durationMs.toFixed(0)} ms`
+        : 'out audio: none'
+    );
   });
   if (video) {
     const opened = video as Awaited<
@@ -1129,7 +1137,8 @@ export async function runFileioVideoEncode(
       input.preset ?? 'plain',
       clipStartUs,
       video.info.seekableEndUs ?? clipStartUs,
-      input.outputFormat
+      input.outputFormat,
+      video
     );
     const presetLines = preset.summary;
     const exportOptions = {
