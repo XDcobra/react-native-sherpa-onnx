@@ -171,6 +171,10 @@ export interface ExportVideoFrameOptions {
   fromUs?: number;
   toUs?: number;
   overlays?: ExportVideoOverlay[];
+  /** Canvas, default fit and crop, as for `exportVideo` (E23). */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
 }
 
 export interface RenderVideoThumbnailsOptions {
@@ -185,6 +189,10 @@ export interface RenderVideoThumbnailsOptions {
   segments?: ExportVideoSegment[];
   fromUs?: number;
   toUs?: number;
+  /** Canvas, default fit and crop, as for `exportVideo` (E23). */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
 }
 
 /** One thumbnail of `renderVideoThumbnails`. */
@@ -215,6 +223,74 @@ export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 
 /**
+ * How a picture meets the canvas (E23).
+ * - `fill`: the picture covers the canvas and the overflow is cropped (the
+ *   default once a `canvas`, `fit` or `crop` is given).
+ * - `fit`: the whole picture fits inside the canvas, centred; the canvas
+ *   background shows around it.
+ */
+export type ExportVideoFit = 'fill' | 'fit';
+
+/** The part of the picture that is shown (E23), see `ExportVideoClipSegment.crop`. */
+export interface ExportVideoCrop {
+  /** Centre of the visible part, 0..1 of the picture's width (default 0.5). */
+  x?: number;
+  /** Centre of the visible part, 0..1 of the picture's height (default 0.5). */
+  y?: number;
+  /** Magnification, 1..32 (1 = no zoom). */
+  zoom: number;
+}
+
+/**
+ * What fills the canvas where the picture does not (E23).
+ * - `{ blur: { radius } }`: a blurred copy of the same picture covering the
+ *   canvas. `radius` is the Gaussian sigma in pixels of the canvas as
+ *   declared (0..256); `maxSide` scales it with the output.
+ * - `{ color }`: a solid colour, `'#rgb'` or `'#rrggbb'` (sRGB). Default
+ *   `'#000000'`.
+ */
+export type ExportVideoCanvasBackground =
+  | { blur: { radius: number }; color?: never }
+  | { color: string; blur?: never };
+
+/**
+ * The picture's frame (E23): the exported video is `width` x `height` pixels
+ * (each 1..16384, made even; `maxSide` then scales both). Without a canvas
+ * the export has the upright size of the clip. A picture of another aspect is
+ * placed by `fit` and `crop`; the blank segments are the background colour.
+ */
+export interface ExportVideoCanvas {
+  width: number;
+  height: number;
+  background?: ExportVideoCanvasBackground;
+}
+
+/** The size an export of these options has, see `getExportOutputSize`. */
+export interface ExportOutputSize {
+  width: number;
+  height: number;
+}
+
+/** What `probeVideo` reads from a file without opening a buffer. */
+export interface VideoProbe {
+  /** Upright size: what the picture looks like after the rotation. */
+  displayWidth: number;
+  displayHeight: number;
+  /** Clockwise rotation the player applies: 0, 90, 180 or 270. */
+  rotation: number;
+  /** The colour description the file declares (ITU-T H.273 codes; `range` 0 unspecified, 1 limited, 2 full). */
+  colour: {
+    primaries: number;
+    transfer: number;
+    matrix: number;
+    range: number;
+  };
+  /** Size of the coded frames, before the rotation. */
+  codedWidth: number;
+  codedHeight: number;
+}
+
+/**
  * A range of the clip, half-open `[fromUs, toUs)` on the clip timeline (µs).
  * It keeps the frames whose midpoint (`ptsUs` + half a frame) lies in it, so
  * ranges that share a boundary hold every frame exactly once, also when the
@@ -225,6 +301,15 @@ export interface ExportVideoClipSegment {
   fromUs: number;
   toUs: number;
   blankUs?: never;
+  /**
+   * Zoom into the picture: the visible part is `1 / zoom` of the picture (or
+   * of the canvas-aspect window of it with `fit: 'fill'`), centred on (`x`,
+   * `y`) as fractions of the picture (default 0.5) and kept inside it.
+   * Overrides `ExportVideoOptions.crop`.
+   */
+  crop?: ExportVideoCrop;
+  /** How the picture meets the canvas, see `ExportVideoFit`. Overrides `ExportVideoOptions.fit`. */
+  fit?: ExportVideoFit;
 }
 
 /**
@@ -239,6 +324,8 @@ export interface ExportVideoBlankSegment {
   blankUs: number;
   fromUs?: never;
   toUs?: never;
+  crop?: never;
+  fit?: never;
 }
 
 /** One entry of the output timeline: a clip range or a blank. */
@@ -400,6 +487,15 @@ export interface ExportVideoOptions {
    */
   segments?: ExportVideoSegment[];
   maxSide?: number;
+  /**
+   * The frame of the picture (E23): size and background. See
+   * `ExportVideoCanvas`; `getExportOutputSize` tells the resulting size.
+   */
+  canvas?: ExportVideoCanvas;
+  /** Default `fit` of the clip segments (`fill` when a canvas or crop is set). */
+  fit?: ExportVideoFit;
+  /** Default `crop` of the clip segments. */
+  crop?: ExportVideoCrop;
   decodePolicy?: import('../codec/types').CodecPolicy;
   encodePolicy?: import('../codec/types').CodecPolicy;
   /** Sound of the file. Default `{ source: 'track' }`. */

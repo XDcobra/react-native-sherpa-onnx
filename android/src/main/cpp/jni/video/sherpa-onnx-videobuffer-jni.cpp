@@ -683,6 +683,20 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeSetDecodePolicy(
   e->SetDecodePolicy(sherpa_onnx::codec::ParsePolicy(p));
 }
 
+/** A double[] as a vector (empty for null). */
+static std::vector<double> ReadDoubleArray(JNIEnv* env, jdoubleArray arr) {
+  std::vector<double> out;
+  if (arr == nullptr) {
+    return out;
+  }
+  const jsize n = env->GetArrayLength(arr);
+  out.resize(static_cast<size_t>(n));
+  if (n > 0) {
+    env->GetDoubleArrayRegion(arr, 0, n, out.data());
+  }
+  return out;
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     JNIEnv* env, jclass, jstring jId, jstring jOutPath, jstring jFormat,
@@ -693,7 +707,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jdoubleArray jOverlayRects, jobjectArray jTextCodecs,
     jobjectArray jTextLanguages, jobjectArray jTextTitles,
     jbooleanArray jTextDefaults, jintArray jTextCueCounts,
-    jlongArray jTextCueTimes, jobjectArray jTextCueTexts) {
+    jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jdoubleArray jFraming) {
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportPhase;
@@ -763,6 +777,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       opts.segments.push_back(r);
     }
   }
+
+  opts.framing = ReadDoubleArray(env, jFraming);
 
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr &&
       jOverlayRects != nullptr) {
@@ -932,6 +948,13 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   PutLong(env, map, put, "codedHeight", probe.codedHeight);
   PutLong(env, map, put, "durationUs", probe.durationUs);
   PutLong(env, map, put, "isExact", probe.durationExact ? 1 : 0);
+  PutLong(env, map, put, "displayWidth", probe.displayWidth);
+  PutLong(env, map, put, "displayHeight", probe.displayHeight);
+  PutLong(env, map, put, "rotation", probe.rotation);
+  PutLong(env, map, put, "colourPrimaries", probe.color.primaries);
+  PutLong(env, map, put, "colourTransfer", probe.color.transfer);
+  PutLong(env, map, put, "colourMatrix", probe.color.matrix);
+  PutLong(env, map, put, "colourRange", probe.color.range);
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
   }
@@ -947,7 +970,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
     jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
-    jlongArray jOverlayTimes, jdoubleArray jOverlayRects) {
+    jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jdoubleArray jFraming) {
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportRange;
   jmethodID put = nullptr;
@@ -977,6 +1000,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
       opts.segments.push_back(r);
     }
   }
+  opts.framing = ReadDoubleArray(env, jFraming);
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr && jOverlayRects != nullptr) {
     const jsize n = env->GetArrayLength(jOverlayPaths);
     if (env->GetArrayLength(jOverlayTimes) < n * 2 || env->GetArrayLength(jOverlayRects) < n * 5) {
@@ -1015,13 +1039,36 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
 }
 
 /**
+ * getExportOutputSize (E23): the size an export of `maxSide` and the framing
+ * (canvas) has for the clip of the buffer.
+ */
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
+    JNIEnv* env, jclass, jstring jId, jint maxSide, jdoubleArray jFraming) {
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  int w = 0;
+  int h = 0;
+  auto st = sherpa_onnx::video::ComputeExportOutputSize(
+      JstringToStd(env, jId), maxSide, ReadDoubleArray(env, jFraming), &w, &h);
+  if (!st.ok) {
+    PutString(env, map, put, "errorCode", st.errorCode);
+    PutString(env, map, put, "errorMessage", st.errorMessage);
+    return map;
+  }
+  PutLong(env, map, put, "width", w);
+  PutLong(env, map, put, "height", h);
+  return map;
+}
+
+/**
  * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small, on
  * the GPU, into one image buffer. Returns JSON (the result or `errorCode`).
  */
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
-    jstring jDecodePolicy, jlongArray jSegments) {
+    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming) {
   using sherpa_onnx::video::ExportRange;
   auto fail = [&](const std::string& code, const std::string& message) {
     std::string m;
@@ -1046,6 +1093,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
       opts.segments.push_back(r);
     }
   }
+  opts.framing = ReadDoubleArray(env, jFraming);
   std::vector<int64_t> times;
   if (jTimes != nullptr) {
     const jsize n = env->GetArrayLength(jTimes);

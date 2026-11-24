@@ -1,4 +1,5 @@
 #include "demux/FfmpegDemuxer.h"
+#include "demux/FfmpegProbe.h"
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
@@ -411,6 +412,19 @@ CttsResult ReadMovCompositionOffsets(const std::vector<uint8_t>& moovPayload,
 }
 
 }  // namespace
+
+int StreamDisplayRotationDegrees(AVStream* st) { return DisplayRotationDegrees(st); }
+
+ColorDescription StreamColorDescription(const AVCodecParameters* par) {
+  ColorDescription c;
+  c.primaries = static_cast<int>(par->color_primaries);
+  c.transfer = static_cast<int>(par->color_trc);
+  c.matrix = static_cast<int>(par->color_space);
+  c.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
+            : par->color_range == AVCOL_RANGE_JPEG ? 2
+                                                   : 0;
+  return c;
+}
 #endif  // HAVE_FFMPEG
 
 FfmpegDemuxer::FfmpegDemuxer() : impl_(std::make_unique<Impl>()) {}
@@ -555,12 +569,7 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   track_.matrix =
       MapColorSpace(par->color_space, par->height);
   (void)specSet;
-  track_.color.primaries = static_cast<int>(par->color_primaries);
-  track_.color.transfer = static_cast<int>(par->color_trc);
-  track_.color.matrix = static_cast<int>(par->color_space);
-  track_.color.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
-                       : par->color_range == AVCOL_RANGE_JPEG ? 2
-                                                              : 0;
+  track_.color = StreamColorDescription(par);
   track_.range = par->color_range == AVCOL_RANGE_JPEG ? ColorRange::Full
                                                       : ColorRange::Limited;
   if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) {

@@ -119,6 +119,53 @@ void CanvasOutputSize(const CanvasSpec& canvas, int displayWidth, int displayHei
   ScaleToMaxSide(bw, bh, maxSide, w, h);
 }
 
+Status ValidateCanvas(const CanvasSpec& cv) {
+  if ((cv.width > 0) != (cv.height > 0) || cv.width < 0 || cv.height < 0 ||
+      cv.width > kMaxCanvasSide || cv.height > kMaxCanvasSide) {
+    return Invalid("composition: canvas needs both sides, 1.." + std::to_string(kMaxCanvasSide));
+  }
+  if (!std::isfinite(cv.blurRadius) || cv.blurRadius < 0 || cv.blurRadius > kMaxBlurRadius) {
+    return Invalid("composition: canvas blur radius must be 0.." +
+                   std::to_string(static_cast<int>(kMaxBlurRadius)));
+  }
+  return Status::Ok();
+}
+
+Status ParseFraming(const std::vector<double>& wire, size_t pieces, FramingSpec* out) {
+  *out = FramingSpec{};
+  if (wire.empty()) {
+    return Status::Ok();
+  }
+  constexpr size_t kHeader = 7;
+  constexpr size_t kPiece = 5;
+  if (wire.size() != kHeader + kPiece * pieces) {
+    return Invalid("framing: " + std::to_string(wire.size()) + " numbers for " +
+                   std::to_string(pieces) + " pieces");
+  }
+  for (double v : wire) {
+    if (!std::isfinite(v)) {
+      return Invalid("framing: numbers must be finite");
+    }
+  }
+  auto side = [](double v) { return static_cast<int>(std::lround(v)); };
+  out->canvas.width = side(wire[0]);
+  out->canvas.height = side(wire[1]);
+  out->canvas.background = wire[2] >= 0.5 ? BackgroundKind::Blur : BackgroundKind::Color;
+  out->canvas.color = {wire[3], wire[4], wire[5]};
+  out->canvas.blurRadius = wire[6];
+  out->looks.resize(pieces);
+  for (size_t i = 0; i < pieces; ++i) {
+    const double* p = wire.data() + kHeader + kPiece * i;
+    PieceLook& look = out->looks[i];
+    const int fit = side(p[0]);
+    look.fit = fit == 2 ? Fit::Contain : fit == 1 ? Fit::Fill : Fit::Stretch;
+    if (p[4] >= 0.5) {
+      look.crop = CropSpec{p[1], p[2], p[3]};
+    }
+  }
+  return Status::Ok();
+}
+
 // --- Framing (E23) -----------------------------------------------------------------
 
 Framing ComputeFraming(Fit fit, const std::optional<CropSpec>& crop, double pw, double ph,
@@ -249,15 +296,9 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     return fail(NotYet("texts", "E26"));
   }
   {
-    const CanvasSpec& cv = input.canvas;
-    if ((cv.width > 0) != (cv.height > 0) || cv.width < 0 || cv.height < 0 ||
-        cv.width > kMaxCanvasSide || cv.height > kMaxCanvasSide) {
-      return fail(Invalid("composition: canvas needs both sides, 1.." +
-                          std::to_string(kMaxCanvasSide)));
-    }
-    if (!std::isfinite(cv.blurRadius) || cv.blurRadius < 0 || cv.blurRadius > kMaxBlurRadius) {
-      return fail(Invalid("composition: canvas blur radius must be 0.." +
-                          std::to_string(static_cast<int>(kMaxBlurRadius))));
+    Status st = ValidateCanvas(input.canvas);
+    if (!st.ok) {
+      return fail(std::move(st));
     }
   }
   if (!input.looks.empty() && input.looks.size() != input.plan.pieces.size()) {

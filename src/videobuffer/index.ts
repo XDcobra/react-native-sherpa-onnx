@@ -30,6 +30,7 @@ import type {
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
 import { createAudioMixer } from '../audiomix';
+import { buildFraming, normalizeCrop, normalizeFit } from './framing';
 import type { AudioMixer, MixPlan } from '../audiomix/types';
 import {
   createEmptyLiveAudioBuffer,
@@ -42,7 +43,9 @@ import type {
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
+  ExportOutputSize,
   ExportVideoAudio,
+  ExportVideoClipSegment,
   ExportVideoFrameOptions,
   ExportVideoOptions,
   ExportVideoOverlay,
@@ -73,6 +76,7 @@ import type {
   VideoExportContainer,
   VideoFileContainerProbe,
   VideoFileDurationProbe,
+  VideoProbe,
 } from './types';
 
 let extractOpId = 0;
@@ -335,6 +339,66 @@ export async function probeVideoFileContainer(
   } catch {
     return null;
   }
+}
+
+/**
+ * What a video file looks like to a player, without opening a buffer: the
+ * upright size, the rotation, the colour description (E23). Use it to choose
+ * a canvas before the clip is opened.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — `source` is not a `FileSource`.
+ * @throws {Error} `VIDEO_CONTAINER_UNSUPPORTED` / `VIDEO_NO_VIDEO_TRACK` / `VIDEO_FILE_CORRUPT` — not a readable video.
+ */
+export async function probeVideo(source: FileSource): Promise<VideoProbe> {
+  assertFileSource(source);
+  const raw = await getNative().probeVideoFileContainer(source as Object);
+  const num = (v: unknown, name: string): number => {
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      throw new Error(`VIDEO_INTERNAL: probe result without ${name}`);
+    }
+    return v;
+  };
+  const colour = (raw.colour ?? {}) as Record<string, unknown>;
+  return {
+    displayWidth: num(raw.displayWidth, 'displayWidth'),
+    displayHeight: num(raw.displayHeight, 'displayHeight'),
+    rotation: num(raw.rotation, 'rotation'),
+    colour: {
+      primaries: Number(colour.primaries ?? 2),
+      transfer: Number(colour.transfer ?? 2),
+      matrix: Number(colour.matrix ?? 2),
+      range: Number(colour.range ?? 0),
+    },
+    codedWidth: num(raw.codedWidth, 'codedWidth'),
+    codedHeight: num(raw.codedHeight, 'codedHeight'),
+  };
+}
+
+/**
+ * The size of the file an export (or a still, or a thumbnail at `maxSide`)
+ * of these options has: the canvas, or the clip's upright size, scaled to
+ * `maxSide` and made even (E23). The same native function that sizes the
+ * export, so it matches `ffprobe` of the result.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed id or canvas.
+ * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — buffer was released.
+ */
+export async function getExportOutputSize(
+  video: OfflineVideoBufferIdSource,
+  options?: Pick<ExportVideoOptions, 'maxSide' | 'canvas'>
+): Promise<ExportOutputSize> {
+  const maxSide = options?.maxSide ?? 0;
+  if (!Number.isFinite(maxSide) || maxSide < 0) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
+    );
+  }
+  const raw = await getNative().getExportOutputSize(
+    resolveOfflineVideoBufferId(video),
+    {
+      maxSide: Math.trunc(maxSide),
+      framing: buildFraming({ canvas: options?.canvas }, undefined),
+    }
+  );
+  return { width: Number(raw.width), height: Number(raw.height) };
 }
 
 /**
@@ -859,6 +923,11 @@ function normalizeExportSegments(
           `VIDEO_INVALID_ARGUMENT: segments[${i}] is either { blankUs } or { fromUs, toUs }`
         );
       }
+      if (seg.fit !== undefined || seg.crop !== undefined) {
+        throw new Error(
+          `VIDEO_INVALID_ARGUMENT: segments[${i}] is a blank: it takes no fit or crop`
+        );
+      }
       const blankUs = isFiniteNumber(seg.blankUs) ? Math.trunc(seg.blankUs) : 0;
       if (blankUs <= 0) {
         throw new Error(
@@ -877,7 +946,15 @@ function normalizeExportSegments(
         `VIDEO_INVALID_ARGUMENT: segments[${i}] needs finite 0 <= fromUs < toUs`
       );
     }
-    return { fromUs: Math.trunc(seg.fromUs), toUs: Math.trunc(seg.toUs) };
+    const clip: ExportVideoClipSegment = {
+      fromUs: Math.trunc(seg.fromUs),
+      toUs: Math.trunc(seg.toUs),
+    };
+    const fit = normalizeFit(seg.fit, `segments[${i}].fit`);
+    if (fit !== undefined) clip.fit = fit;
+    const crop = normalizeCrop(seg.crop, `segments[${i}].crop`);
+    if (crop !== undefined) clip.crop = crop;
+    return clip;
   });
 }
 
@@ -1152,6 +1229,7 @@ export async function exportVideo(
   }
   const audio = resolveExportAudio(options?.audio, options?.includeAudio);
   const overlays = normalizeExportOverlays(options?.overlays);
+  const framing = buildFraming(options, segments);
   const textTracks = normalizeExportTextTracks(options?.textTracks, format);
   assertFileDestinationSupportedOnPlatform(output);
 
@@ -1218,6 +1296,7 @@ export async function exportVideo(
         audioBufferId: audio.bufferId,
         audioMixerId,
         segments: segments ? flattenExportSegments(segments) : undefined,
+        framing,
         overlays,
         textTracks,
         background: options?.background,
@@ -1286,6 +1365,7 @@ export async function exportVideoFrame(
         options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
       toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
       segments: segments ? flattenExportSegments(segments) : undefined,
+      framing: buildFraming(options, segments),
       overlays,
     }
   );
@@ -1350,6 +1430,7 @@ export async function renderVideoThumbnails(
         options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
       toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
       segments: segments ? flattenExportSegments(segments) : undefined,
+      framing: buildFraming(options, segments),
     }
   )) as {
     imageBufferId: string;
@@ -1393,7 +1474,9 @@ export type {
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
+  ExportOutputSize,
   ExportVideoAudio,
+  ExportVideoCanvasBackground,
   ExportVideoFrameOptions,
   ExportVideoOptions,
   ExportVideoOverlay,
@@ -1430,5 +1513,6 @@ export type {
   VideoExportContainer,
   VideoFileContainerProbe,
   VideoFileDurationProbe,
+  VideoProbe,
   VideoRetention,
 } from './types';

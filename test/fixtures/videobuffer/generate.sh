@@ -48,6 +48,12 @@ ffmpeg -y -hide_banner -loglevel error -f lavfi \
   -c:v libx264 -g 15 -pix_fmt yuv420p "$OUT/wide_plain.mp4"
 "${FFMPEG[@]}" -display_rotation 90 -i "$OUT/wide_plain.mp4" -c copy \
   "$OUT/h264_rot90_wide.mp4"
+# The other rotations of the same clip (E23 geometry on every rotation).
+cp "$OUT/wide_plain.mp4" "$OUT/h264_rot0_wide.mp4"
+for r in 180 270; do
+  "${FFMPEG[@]}" -display_rotation $r -i "$OUT/wide_plain.mp4" -c copy \
+    "$OUT/h264_rot${r}_wide.mp4"
+done
 rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
 
 # 1280x720, 5 s, GOP 30 with 3 B-frames (pyramid): long enough that an

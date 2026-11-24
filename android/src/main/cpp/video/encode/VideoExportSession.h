@@ -98,6 +98,11 @@ struct VideoExportOptions {
   /** Ranges of the clip in output order; overrides `fromUs` / `toUs`. */
   std::vector<ExportRange> segments;
   int maxSide = 0;
+  /**
+   * E23: the canvas and per-segment looks in the wire format of
+   * `compose::ParseFraming` (empty = the export's own size, no framing).
+   */
+  std::vector<double> framing;
   ExportAudioSource audioSource = ExportAudioSource::Track;
   std::shared_ptr<ExportPcmSource> audioPcm;
   /** Images blended over the picture, timed on the output timeline. */

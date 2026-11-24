@@ -14,6 +14,7 @@
 #include "demux/FfmpegDemuxer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
+#include "encode/GpuExportVideo.h"
 #include "encode/VideoExportSession.h"
 #ifdef HAVE_FFMPEG
 #include "encode/FfmpegVideoEncoder.h"
@@ -1047,6 +1048,262 @@ class RotatedExportTest : public ::testing::Test {
 TEST_F(RotatedExportTest, ExportsAtUprightSize) { ExportAndVerify(0, 16, 32); }
 
 TEST_F(RotatedExportTest, MaxSideCapsUprightSize) { ExportAndVerify(16, 8, 16); }
+
+/**
+ * E23 on the real export: a canvas, fit and crop on clips with every display
+ * rotation (the rotated fixtures are 32x16 coded, 0 / 90 / 180 / 270). Sizes
+ * are checked three ways (the size function, the encoder's configuration,
+ * the container), the picture against the same clip exported without a canvas
+ * (an upright oracle that `RotatedExportTest` pins to libyuv's rotation).
+ */
+class CanvasExportTest : public RotatedExportTest {
+ protected:
+  struct Shot {
+    int w = 0;
+    int h = 0;
+    std::vector<uint8_t> luma;
+  };
+
+  static std::string Fixture(int rot) {
+    return "test/fixtures/videobuffer/h264_rot" + std::to_string(rot) + "_wide.mp4";
+  }
+
+  /** framing = [w, h, bg, r, g, b, radius, fit, x, y, zoom, hasCrop] */
+  static std::vector<double> Framing(int w, int h, int fit, double bg = 0, double r = 0,
+                                     double g = 0, double b = 0, double radius = 0,
+                                     bool crop = false, double cx = 0.5, double cy = 0.5,
+                                     double zoom = 1) {
+    return {double(w), double(h), bg, r, g, b, radius, double(fit), cx, cy, zoom, crop ? 1.0 : 0.0};
+  }
+
+  /** Exports `rot`'s fixture; false when the host cannot decode H.264. */
+  bool Export(int rot, int maxSide, const std::vector<double>& framing, Shot* shot,
+              int* expectW, int* expectH, bool expectOk = true) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(rot));
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    if (!opened.ok()) return false;
+    auto entry = opened.value;
+    const std::string path = std::string(::testing::TempDir()) + "sherpa_export_canvas.mp4";
+    unlink(path.c_str());
+    log_ = EncoderLog{};
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = maxSide;
+    opts.framing = framing;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st = VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(entry->id());
+      return false;
+    }
+    if (expectOk) {
+      EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    }
+    if (st.ok && expectW != nullptr) {
+      // The size function the API exposes, against the encoder and the container.
+      const std::vector<double> canvasOnly =
+          framing.empty() ? std::vector<double>()
+                          : std::vector<double>(framing.begin(), framing.begin() + 7);
+      std::vector<double> sized = canvasOnly;
+      if (!sized.empty()) sized.insert(sized.end(), {0, 0.5, 0.5, 1, 0});
+      EXPECT_TRUE(ComputeExportOutputSize(entry->id(), maxSide, sized, expectW, expectH).ok);
+      EXPECT_EQ(log_.cfgW, *expectW);
+      EXPECT_EQ(log_.cfgH, *expectH);
+      for (const auto& sz : log_.frameSizes) {
+        EXPECT_EQ(sz.first, *expectW);
+        EXPECT_EQ(sz.second, *expectH);
+      }
+      ProbeContainer(path, "mov", AV_CODEC_ID_H264, *expectW, *expectH);
+    }
+    shot->w = log_.cfgW;
+    shot->h = log_.cfgH;
+    shot->luma = log_.firstLuma;
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(entry->id());
+    return st.ok;
+  }
+
+  /** Bilinear luma at texel coordinates (u, v), clamp to edge. */
+  static double Luma(const Shot& s, double u, double v) {
+    const double tx = u - 0.5;
+    const double ty = v - 0.5;
+    const int x0 = static_cast<int>(std::floor(tx));
+    const int y0 = static_cast<int>(std::floor(ty));
+    const double fx = tx - x0;
+    const double fy = ty - y0;
+    auto at = [&](int x, int y) {
+      x = std::clamp(x, 0, s.w - 1);
+      y = std::clamp(y, 0, s.h - 1);
+      return static_cast<double>(s.luma[static_cast<size_t>(y) * s.w + x]);
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) +
+           (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  }
+};
+
+TEST_F(CanvasExportTest, SizesMatchTheSizeFunctionForEveryCanvasPresetAndRotation) {
+  struct Canvas {
+    int w, h;
+  };
+  for (int rot : {0, 90, 180, 270}) {
+    for (const Canvas& c : {Canvas{36, 64}, Canvas{64, 64}, Canvas{40, 50}, Canvas{64, 36}}) {
+      for (int maxSide : {0, 32}) {
+        for (int fit : {1, 2}) {
+          Shot shot;
+          int w = 0;
+          int h = 0;
+          if (!Export(rot, maxSide, Framing(c.w, c.h, fit), &shot, &w, &h)) {
+            GTEST_SKIP() << "host libav has no H.264 decoder";
+          }
+          const int longest = std::max(c.w, c.h);
+          const int expectW = maxSide > 0 && longest > maxSide ? c.w * maxSide / longest : c.w;
+          const int expectH = maxSide > 0 && longest > maxSide ? c.h * maxSide / longest : c.h;
+          EXPECT_EQ(w, expectW & ~1) << rot << " " << c.w << "x" << c.h << " " << maxSide;
+          EXPECT_EQ(h, expectH & ~1) << rot << " " << c.w << "x" << c.h << " " << maxSide;
+        }
+      }
+    }
+  }
+}
+
+TEST_F(CanvasExportTest, FillAndFitPlaceTheRotatedPictureLikeTheUprightOracle) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot up;
+    if (!Export(rot, 0, {}, &up, nullptr, nullptr)) GTEST_SKIP() << "no H.264 decoder";
+    ASSERT_EQ(up.w, rot == 90 || rot == 270 ? 16 : 32) << rot;
+    for (int fit : {1, 2}) {
+      for (bool crop : {false, true}) {
+        Shot shot;
+        int w = 0;
+        int h = 0;
+        ASSERT_TRUE(Export(rot, 0, Framing(64, 64, fit, 0, 1, 1, 1, 0, crop, 0.25, 0.75, 2),
+                           &shot, &w, &h));
+        ASSERT_EQ(shot.luma.size(), static_cast<size_t>(w) * h);
+        const double uw = up.w;
+        const double uh = up.h;
+        // The window of the picture that is shown (the model, in upright pixels).
+        const double zoom = crop ? 2.0 : 1.0;
+        const double s = fit == 1 ? std::max(w / uw, h / uh) : std::min(w / uw, h / uh);
+        double ww = fit == 1 ? w / s : uw;
+        double wh = fit == 1 ? h / s : uh;
+        ww /= zoom;
+        wh /= zoom;
+        const double wx = std::clamp((crop ? 0.25 : 0.5) * uw - ww / 2, 0.0, uw - ww);
+        const double wy = std::clamp((crop ? 0.75 : 0.5) * uh - wh / 2, 0.0, uh - wh);
+        double sum = 0;
+        int n = 0;
+        for (int y = 0; y < h; ++y) {
+          for (int x = 0; x < w; ++x) {
+            double u;
+            double v;
+            if (fit == 1) {
+              u = wx + (x + 0.5) / w * ww;
+              v = wy + (y + 0.5) / h * wh;
+            } else {
+              // Dest: the picture's aspect fitted inside, centred.
+              const double dw = std::round(uw * s);
+              const double dh = std::round(uh * s);
+              const double dx = std::round((w - dw) / 2);
+              const double dy = std::round((h - dh) / 2);
+              const double px = x + 0.5 - dx;
+              const double py = y + 0.5 - dy;
+              if (px < 1 || py < 1 || px > dw - 1 || py > dh - 1) continue;  // outside / edge band
+              u = wx + px / dw * ww;
+              v = wy + py / dh * wh;
+            }
+            sum += std::abs(Luma(up, u, v) - shot.luma[static_cast<size_t>(y) * w + x]);
+            ++n;
+          }
+        }
+        ASSERT_GT(n, 0);
+        EXPECT_LT(sum / n, 3.0) << "rot " << rot << (fit == 1 ? " fill" : " fit")
+                                << (crop ? " crop" : "");
+      }
+    }
+  }
+}
+
+TEST_F(CanvasExportTest, FitLeavesTheBackgroundColourAroundThePicture) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot shot;
+    int w = 0;
+    int h = 0;
+    // White background (limited-range luma 235), picture fitted on a square.
+    if (!Export(rot, 0, Framing(64, 64, 2, 0, 1, 1, 1), &shot, &w, &h)) {
+      GTEST_SKIP() << "no H.264 decoder";
+    }
+    const bool portrait = rot == 90 || rot == 270;
+    // Upright 16x32 -> 32x64 at x 16..48; upright 32x16 -> 64x32 at y 16..48.
+    int bars = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const bool bar = portrait ? (x < 15 || x >= 49) : (y < 15 || y >= 49);
+        if (!bar) continue;
+        ++bars;
+        EXPECT_NEAR(shot.luma[static_cast<size_t>(y) * w + x], 235, 2) << rot << " " << x << "," << y;
+      }
+    }
+    EXPECT_GT(bars, 64 * 28);
+    // The picture is not white.
+    double sum = 0;
+    for (int y = 20; y < 44; ++y) for (int x = 20; x < 44; ++x) sum += shot.luma[static_cast<size_t>(y) * w + x];
+    EXPECT_LT(sum / (24 * 24), 225);
+  }
+}
+
+TEST_F(CanvasExportTest, FitWithABlurBackgroundFillsTheBarsWithTheBlurredPicture) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot sharp;
+    Shot blur;
+    int w = 0;
+    int h = 0;
+    if (!Export(rot, 0, Framing(64, 64, 2, 1, 0, 0, 0, 6), &blur, &w, &h)) {
+      GTEST_SKIP() << "no H.264 decoder";
+    }
+    ASSERT_TRUE(Export(rot, 0, Framing(64, 64, 2, 0, 0, 0, 0, 0), &sharp, &w, &h));
+    const bool portrait = rot == 90 || rot == 270;
+    double barSum = 0;
+    int bars = 0;
+    double maxStep = 0;
+    int changed = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const bool bar = portrait ? (x < 15 || x >= 49) : (y < 15 || y >= 49);
+        if (!bar) {
+          // The picture itself is the same with and without the blur.
+          if (x > 18 && x < 46 && y > 18 && y < 46) {
+            EXPECT_NEAR(blur.luma[static_cast<size_t>(y) * w + x],
+                        sharp.luma[static_cast<size_t>(y) * w + x], 2.5);
+          }
+          continue;
+        }
+        ++bars;
+        const int v = blur.luma[static_cast<size_t>(y) * w + x];
+        barSum += v;
+        if (v != 16) ++changed;  // the sharp export's bars are black (luma 16)
+        if (x + 1 < w && (portrait ? (x + 1 < 15 || x + 1 >= 49) : true) &&
+            (portrait ? (x < 14 || x >= 49) : (y < 15 || y >= 49))) {
+          maxStep = std::max<double>(maxStep, std::abs(v - blur.luma[static_cast<size_t>(y) * w + x + 1]));
+        }
+      }
+    }
+    EXPECT_GT(changed, bars * 9 / 10) << rot << ": the bars show the blurred picture, not black";
+    EXPECT_GT(barSum / bars, 40) << rot;
+    EXPECT_LT(maxStep, 40) << rot << ": the blur is smooth";
+  }
+}
+
+TEST_F(CanvasExportTest, InvalidFramingFailsTheExport) {
+  Shot shot;
+  int w = 0;
+  int h = 0;
+  EXPECT_FALSE(Export(90, 0, {64, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 0}, &shot, &w, &h, false))
+      << "one side";
+  EXPECT_FALSE(Export(90, 0, {64, 64, 0, 0, 0, 0, 0}, &shot, &w, &h, false)) << "no piece";
+  EXPECT_FALSE(Export(90, 0, {64, 64, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 1}, &shot, &w, &h, false))
+      << "zoom";
+}
 
 namespace {
 

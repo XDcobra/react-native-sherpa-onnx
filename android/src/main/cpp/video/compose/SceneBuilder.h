@@ -222,6 +222,29 @@ RectD UprightToCoded(const RectD& window, double uprightWidth, double uprightHei
                      int rotationDegrees, bool mirrorHorizontal, double codedWidth,
                      double codedHeight);
 
+/**
+ * The canvas and the per-piece looks as JS sends them (the `framing` option of
+ * `exportVideo`, `exportVideoFrame`, `renderVideoThumbnails`): a flat array
+ * `[width, height, background (0 colour, 1 blur), r, g, b, blurRadius]`
+ * followed by `[fit (0 unset, 1 fill, 2 fit), x, y, zoom, hasCrop]` for each
+ * plan piece (blank pieces carry zeros). An empty array is no framing at all.
+ */
+struct FramingSpec {
+  CanvasSpec canvas;
+  /** Empty (no framing), or one per piece. */
+  std::vector<PieceLook> looks;
+};
+
+/** The canvas' ranges (both sides or none, 1..16384, blur radius 0..256). */
+Status ValidateCanvas(const CanvasSpec& canvas);
+
+/**
+ * Parses the wire array for a plan of `pieces` pieces; `out` is left empty
+ * for an empty array. Fails with `VIDEO_INVALID_ARGUMENT` on a wrong length.
+ * Ranges (canvas size, zoom, ...) are checked by `Composition::Prepare`.
+ */
+Status ParseFraming(const std::vector<double>& wire, size_t pieces, FramingSpec* out);
+
 // --- Plan timing (the export's rules) -----------------------------------------
 
 /** The export's output fps: nominal rate rounded, else counted, else 30. */
