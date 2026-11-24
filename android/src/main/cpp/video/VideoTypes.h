@@ -181,6 +181,26 @@ struct AudioTrackInfo {
   bool decodable = false;
 };
 
+/**
+ * Media time of the first real sample of an audio stream whose first packet is at
+ * `timelineStartUs`: the decoder drops the encoder priming (`initialPaddingSamples`,
+ * 1024 for AAC from FFmpeg's encoder, so the timeline starts about -21333 us at
+ * 48 kHz) and the sample after it carries its own time. Counted in whole frames, so
+ * a range that starts there is exact. Streams without priming: `timelineStartUs`.
+ */
+inline int64_t FirstRealAudioSampleUs(const AudioTrackInfo& track, int64_t timelineStartUs) {
+  const int64_t first = track.startUs != INT64_MIN ? track.startUs : timelineStartUs;
+  if (track.initialPaddingSamples <= 0 || track.sampleRate <= 0) {
+    return first;
+  }
+  const double rate = static_cast<double>(track.sampleRate);
+  const double frame = static_cast<double>(first) * rate / 1e6;
+  const int64_t firstFrame =
+      static_cast<int64_t>(frame >= 0 ? frame + 0.5 : frame - 0.5) + track.initialPaddingSamples;
+  const double us = static_cast<double>(firstFrame) * 1e6 / rate;
+  return static_cast<int64_t>(us >= 0 ? us + 0.5 : us - 0.5);
+}
+
 struct AudioPacketEntry {
   int64_t ptsUs = 0;
   int32_t durationUs = 0;

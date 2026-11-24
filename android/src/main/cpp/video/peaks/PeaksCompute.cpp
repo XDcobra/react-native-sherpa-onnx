@@ -170,19 +170,16 @@ Status FromVideo(const PeaksRequest& r, std::atomic<bool>* cancel, PeaksStats* s
                             " cannot be decoded");
   }
   const int rate = track->sampleRate;
-  const int64_t audioStart = tl->startUs();
+  // The first real sample, not the timeline start (the encoder priming of AAC
+  // lies before it): the extractor starts there too.
+  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
   const int64_t from = std::max<int64_t>(r.fromUs, audioStart);
   PeaksOptions o;
   auto st = MakeOptions(r, rate, r.channels, tl->endUs(), true, &o);
   if (!st.ok) return st;
-  // The extractor cuts the range itself and delivers `channels` per frame. It
-  // may hand over one frame past the range end (its resampler's flush), so the
-  // accumulator holds the range to the frame as well.
+  // The extractor cuts the range itself, to the frame, and delivers `channels`
+  // per frame.
   o.srcChannels = r.channels;
-  if (r.toUs >= 0) {
-    o.maxFrames = std::max<int64_t>(
-        0, FramesAtUs(std::min(r.toUs, tl->endUs()) - from, rate));
-  }
   PeaksAccumulator acc;
   st = acc.Init(o);
   if (!st.ok) return st;

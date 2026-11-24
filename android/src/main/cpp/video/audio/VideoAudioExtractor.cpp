@@ -61,6 +61,11 @@ void ToStereo(const PcmChunk& chunk, std::vector<float>* out) {
   }
 }
 
+int64_t UsToFrame(int64_t us, int rate) {
+  return static_cast<int64_t>(
+      std::llround(static_cast<double>(us) * static_cast<double>(rate) / 1e6));
+}
+
 }  // namespace
 
 Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
@@ -103,7 +108,11 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
 
   int64_t rangeStart = opts.rangeStartUs;
   int64_t rangeEnd = opts.rangeEndUs;
-  const int64_t audioStart = tl->startUs();
+  // The timeline starts at the first packet, which carries the encoder priming
+  // (before media time 0 for AAC). The decoder drops those samples, so the first
+  // real one is later: a range cannot start before it, and `mediaStartUs` is where
+  // the first sample is.
+  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
   const int64_t audioEnd = tl->endUs();
   if (rangeEnd < 0) {
     rangeEnd = audioEnd;
@@ -124,6 +133,22 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     return Status::Fail(kErrInvalidArgument, "extract channels must be 1 or 2");
   }
   const int outCh = opts.channels;
+
+  // The range as source-rate frame indices [startFrame, endFrame): the trim
+  // below counts whole frames, so a range of N frames delivers N frames.
+  const int srcRate = track->sampleRate;
+  const int64_t startFrame = UsToFrame(rangeStart, srcRate);
+  const int64_t endFrame = UsToFrame(rangeEnd, srcRate);
+  if (endFrame <= startFrame) {
+    return Status::Fail(kErrInvalidArgument, "empty extract range");
+  }
+  // Output frames the range stands for at the target rate; nothing past it.
+  const int64_t maxOutFrames =
+      srcRate == targetRate
+          ? endFrame - startFrame
+          : static_cast<int64_t>(std::llround(
+                static_cast<double>(endFrame - startFrame) *
+                static_cast<double>(targetRate) / static_cast<double>(srcRate)));
 
   AudioPacketReader reader(entry);
   auto seekSt = reader.SeekTo(rangeStart);
@@ -206,13 +231,17 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     resampled.resize(static_cast<size_t>(std::max(maxOut, 1)) *
                      static_cast<size_t>(outCh));
     uint8_t* outPtr = reinterpret_cast<uint8_t*>(resampled.data());
-    const int got =
+    int got =
         swr_convert(swr, &outPtr, maxOut, &inPtr, inFrames);
     if (got < 0) {
       fail = Status::Fail(kErrAudioDecodeFailed, "extract swr_convert");
       return false;
     }
     if (got == 0) {
+      return true;
+    }
+    got = static_cast<int>(std::min<int64_t>(got, maxOutFrames - written));
+    if (got <= 0) {
       return true;
     }
     return emit(resampled.data(), got, "extract pwrite");
@@ -226,28 +255,14 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       } else {
         ToStereo(chunk, &mono);
       }
-      int begin = 0;
-      int end = chunk.frames;
-      const double usPer = 1000000.0 / static_cast<double>(chunk.sampleRate);
-      if (chunk.ptsUs < rangeStart) {
-        const int64_t skip =
-            static_cast<int64_t>(
-                std::llround(static_cast<double>(rangeStart - chunk.ptsUs) /
-                             usPer));
-        begin = static_cast<int>(std::min<int64_t>(
-            std::max<int64_t>(skip, 0), chunk.frames));
-      }
-      const int64_t chunkEndUs =
-          chunk.ptsUs +
-          (static_cast<int64_t>(chunk.frames) * 1000000LL) / chunk.sampleRate;
-      if (chunkEndUs > rangeEnd) {
-        const int64_t keep =
-            static_cast<int64_t>(
-                std::llround(static_cast<double>(rangeEnd - chunk.ptsUs) /
-                             usPer));
-        end = static_cast<int>(std::max<int64_t>(
-            0, std::min<int64_t>(keep, chunk.frames)));
-      }
+      // Whole-frame trim against the range's frame indices. The chunk's start
+      // pts is in whole microseconds; rounding it back recovers its frame.
+      const int64_t chunkStart = UsToFrame(chunk.ptsUs, chunk.sampleRate);
+      const int64_t chunkEnd = chunkStart + chunk.frames;
+      const int begin = static_cast<int>(
+          std::clamp<int64_t>(startFrame - chunkStart, 0, chunk.frames));
+      const int end = static_cast<int>(
+          std::clamp<int64_t>(endFrame - chunkStart, 0, chunk.frames));
       if (end > begin) {
         if (!started) {
           started = true;
@@ -259,7 +274,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
         }
       }
       decoder.ReturnChunk(&chunk);
-      if (chunkEndUs >= rangeEnd) {
+      if (chunkEnd >= endFrame) {
         eos = true;
         return true;
       }
@@ -277,16 +292,6 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       EncodedPacket empty;
       decoder.Submit(empty);
       drainDecoder();
-      // flush resampler delay
-      resampled.resize(1024 * static_cast<size_t>(outCh));
-      uint8_t* outPtr = reinterpret_cast<uint8_t*>(resampled.data());
-      int got = 0;
-      do {
-        got = swr_convert(swr, &outPtr, 1024, nullptr, 0);
-        if (got > 0 && !emit(resampled.data(), got, "extract pwrite flush")) {
-          break;
-        }
-      } while (got > 0);
       break;
     }
     auto st = decoder.Submit(pkt.value);
@@ -307,6 +312,23 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       }
       progress(pct, (now - mediaStartUs) / 1000);
     }
+  }
+
+  // Flush the resampler's delay (also when the range ended before the end of
+  // the audio): the frames fed so far are only complete with it. Capped, so
+  // nothing past the range leaves.
+  if (fail.ok && !Cancelled(cancel)) {
+    resampled.resize(1024 * static_cast<size_t>(outCh));
+    uint8_t* outPtr = reinterpret_cast<uint8_t*>(resampled.data());
+    int got = 0;
+    do {
+      got = swr_convert(swr, &outPtr, 1024, nullptr, 0);
+      got = static_cast<int>(
+          std::min<int64_t>(std::max(got, 0), maxOutFrames - written));
+      if (got > 0 && !emit(resampled.data(), got, "extract pwrite flush")) {
+        break;
+      }
+    } while (got > 0);
   }
 
   if (!toSink) io.Close(fd);

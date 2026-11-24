@@ -12,7 +12,7 @@ struct AudioDecodeConfig {
   bool forceMono = true;
   /** With forceMono false: at most this many output channels (0 = all); more are downmixed. */
   int maxChannels = 0;
-  int chunkSize = 8192;      // output frames per callback
+  int chunkSize = 8192;      // output frames per callback (chunkSize * channels floats)
   /** When false, avformat_open_input will not fall back to auto-probe after explicit demuxer failure. */
   bool allowDemuxerAutoProbe = true;
 };
@@ -36,6 +36,12 @@ struct AudioContainerProbeResult {
   std::string codecName;        // avcodec_get_name, e.g. "opus", "aac"
 };
 
+/**
+ * `samples` points at `frameCount` frames of interleaved PCM: `frameCount * channels`
+ * floats, where channels is 1 when `forceMono`, else the source channel count (as
+ * reported by DecodeStreamInfoCallback, which runs before the first chunk and in
+ * AudioDecodeResult::outputChannels). For mono, frames and samples are the same number.
+ */
 using DecodeChunkCallback =
     std::function<void(const float* samples, int frameCount)>;
 
@@ -50,7 +56,8 @@ using DecodeStreamInfoCallback =
  * Decode an audio file to float32 PCM chunks.
  *
  * Blocks the calling thread until decode completes, errors, or is cancelled.
- * Chunks are delivered via onChunk callback.
+ * Chunks are delivered via onChunk callback; its count is frames, not interleaved samples.
+ * onProgress and AudioDecodeResult::totalFramesDecoded count frames too.
  *
  * WAV fast path: PCM WAV (s16le/f32le mono) at matching target rate bypasses FFmpeg.
  * All other formats use FFmpeg demux → decode → SwrContext resample/downmix.

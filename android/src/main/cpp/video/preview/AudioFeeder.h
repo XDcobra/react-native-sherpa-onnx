@@ -66,8 +66,6 @@ class AudioFeeder {
     pendingFrames_ = 0;
     pendingOffset_ = 0;
     padFrame_ = provider_ ? (tUs * std::max(ring_.sampleRate(), 1)) / 1000000LL : -1;
-    startFrame_ = padFrame_ < 0 ? 0 : padFrame_;
-    readFrames_ = 0;
     packetsEos_ = false;
     eosNotified_ = false;
     if (provider_) {
@@ -118,23 +116,19 @@ class AudioFeeder {
     if (pendingFrames_ == 0) {
       pendingOffset_ = 0;
       pendingFrames_ = ring_.Read(pending_, 512, &pendingPtsUs_);
-      if (provider_ && pendingFrames_ > 0) {
-        // A provider's sound is contiguous from `Start`: its block times are the
-        // frame count (the ring adds truncated block lengths and drifts).
-        pendingPtsUs_ = ((startFrame_ + readFrames_) * 1000000LL) / std::max(ring_.sampleRate(), 1);
-        readFrames_ += pendingFrames_;
-      }
+      pendingBaseUs_ = pendingPtsUs_;
     }
     if (pendingFrames_ > 0 && renderer_) {
       const int ch = std::max(ring_.channels(), 1);
       const int remain = pendingFrames_ - pendingOffset_;
-      // From the block's own time and the frames already written: adding the
-      // truncated time of every partial write drifts.
-      const int64_t at = pendingPtsUs_ + (static_cast<int64_t>(pendingOffset_) * 1000000LL) /
-                                             std::max(ring_.sampleRate(), 1);
-      const int w = renderer_->Write(pending_ + pendingOffset_ * ch, remain, at);
+      const int w = renderer_->Write(pending_ + pendingOffset_ * ch, remain,
+                                     pendingPtsUs_);
       if (w > 0) {
         pendingOffset_ += w;
+        // From the block's own time and the frames written of it, divided once
+        // (adding the truncated time of each partial write drifts).
+        pendingPtsUs_ = pendingBaseUs_ + (static_cast<int64_t>(pendingOffset_) * 1000000LL) /
+                                             std::max(ring_.sampleRate(), 1);
         if (pendingOffset_ >= pendingFrames_) {
           pendingFrames_ = 0;
           pendingOffset_ = 0;
@@ -194,8 +188,11 @@ class AudioFeeder {
     while (decoder_.Receive(&chunk)) {
       int begin = 0;
       if (chunk.ptsUs < targetUs_ && chunk.sampleRate > 0) {
-        const int64_t skip = ((targetUs_ - chunk.ptsUs) * chunk.sampleRate) /
-                             1000000;
+        // Rounded, like the frame index of a time elsewhere: truncating kept the
+        // last frame of the AAC priming (-21333 us is 1023.98 frames, not 1023)
+        // as the first sample of a preview that starts at 0.
+        const int64_t skip =
+            ((targetUs_ - chunk.ptsUs) * chunk.sampleRate + 500000) / 1000000;
         begin = static_cast<int>(
             std::min<int64_t>(std::max<int64_t>(skip, 0), chunk.frames));
       }
@@ -226,8 +223,7 @@ class AudioFeeder {
   int64_t durationUs_ = 0;
   /** Frame after the last the provider rendered (-1 before the first). */
   int64_t padFrame_ = -1;
-  int64_t startFrame_ = 0;
-  int64_t readFrames_ = 0;
+  int64_t pendingBaseUs_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
 };

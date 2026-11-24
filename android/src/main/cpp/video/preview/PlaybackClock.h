@@ -29,6 +29,9 @@ class MonotonicClock : public IPlaybackClock {
   int64_t nowNsOverride_ = -1;
 };
 
+/** How long the clock waits for the output's first played frame before the wall clock since play takes over. */
+inline constexpr int64_t kWallFloorGraceUs = 250000;
+
 struct AudioClockEstimator {
   int64_t anchorPtsUs = 0;
   int64_t anchorFrame = 0;
@@ -42,19 +45,9 @@ struct AudioClockEstimator {
   int64_t playNs = -1;
   int64_t playPtsUs = 0;
   int64_t playHeadFrame = 0;
+  /** Host time of the previous `ApplyGuards` (-1: none yet in this segment). */
+  int64_t guardNs = -1;
   mutable const char* lastSource = "head";
-  /**
-   * The wall clock since the play command is a floor under the device's own
-   * position (it covers the start before the output reports a timestamp). With
-   * the output's timestamps it also lifts the clock above what is heard by the
-   * output's latency (the sound starts later than the play command and sits in
-   * the output's buffers): the picture then leads the sound by that latency.
-   * False: the floor only applies until the first timestamp (a composition's
-   * preview: the picture led by the output's latency with it).
-   */
-  bool wallFloor = true;
-  /** False: `ApplyGuards` follows the candidate (still monotonic, still below what was written) instead of slewing 5 ms per call, which lags a pump slower than 5 ms by up to its 80 ms snap. */
-  bool slew = true;
 
   void ResetSegment(int64_t ptsUs, int64_t writtenAtStart, int64_t nowNs = -1);
   void OnTimestamp(int64_t framePosition, int64_t nanoTime);

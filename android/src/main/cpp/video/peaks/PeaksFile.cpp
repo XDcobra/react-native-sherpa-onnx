@@ -39,9 +39,7 @@ Status StreamFile(
   try {
     sherpa::decodeFile(
         path.c_str(), config,
-        [&](const float* data, int samples) {
-          // The decoder counts interleaved samples, not frames.
-          const int frames = samples / outChannels;
+        [&](const float* data, int frames) {
           if (stop.load()) return;
           if (cancel != nullptr && cancel->load()) {
             stop.store(true);
