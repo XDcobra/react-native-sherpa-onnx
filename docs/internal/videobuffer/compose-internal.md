@@ -128,7 +128,7 @@ The BT.2390 EETF and the tetrahedral LUT already exist as reference math and in 
 - RGBA8 for 8-bit output;
 - for 10-bit output, RGBA16F where it is renderable (Metal; ES 3.2; ES 3.0 with `EXT_color_buffer_half_float` / `_float`), else RGB10_A2.
 
-Plane textures are R8 / RG8, or R16 / RG16 for 10-bit (Metal, or GLES with `EXT_texture_norm16`). Without norm16 (the emulator), the same 16-bit samples go into R16UI / RG16UI textures. `yuv_to_rgb_uint` reads them with `texelFetch` and filters the chroma itself, because integer textures do not filter. Both variants see the same sample values (integer / 65535), so the uniforms are the same.
+Plane textures are R8 / RG8, or R16 / RG16 for 10-bit (Metal, or GLES with `EXT_texture_norm16`). Without norm16, the same 16-bit samples go into R16UI / RG16UI textures. `yuv_to_rgb_uint` reads them with `texelFetch` and filters the chroma itself, because integer textures do not filter. Both variants see the same sample values (integer / 65535), so the uniforms are the same.
 
 **Input and output stages:**
 - `yuv_to_rgb` reads planes as `code = sample · scale`. That is 255 for 8-bit, 65535/64 for MSB-aligned 10-bit (x420, P010) and 65535 for LSB-aligned uploads.
@@ -162,7 +162,7 @@ There is one GLSL 4.50 source per stage under `compose/shaders/`. `colour.glsl` 
 
 `generated/layout.txt` lists every block, member offset and texture binding from the SPIR-V reflection. `ShaderSources.h` carries the same per stage as a table (`ShaderBinding`): GLSL ES 3.00 has no binding qualifiers, so the GLES backend assigns them by name after linking.
 
-**Draw position.** `draw.frag` computes the box-local position of each fragment from `gl_FragCoord`, by inverting the box transform, as the CPU reference does. It does not use an interpolated varying: rasterisers snap vertices to a subpixel grid, and on a rotated quad an interpolated position follows the snapped corners. On the emulator's software renderer that put a 30° draw up to 1/30 px off, 13.7 codes at 10-bit. `DrawUniforms.target.w` says whether `gl_FragCoord.y` runs bottom-up, which is the case for a GLES window surface.
+**Draw position.** `draw.frag` computes the box-local position of each fragment from `gl_FragCoord`, by inverting the box transform, as the CPU reference does. It does not use an interpolated varying: rasterisers snap vertices to a subpixel grid, and on a rotated quad an interpolated position follows the snapped corners. On a software rasteriser that put a 30° draw up to 1/30 px off, 13.7 codes at 10-bit. `DrawUniforms.target.w` says whether `gl_FragCoord.y` runs bottom-up, which is the case for a GLES window surface.
 
 **Build.** `scripts/shaders/build.sh` does the following:
 1. compiles each source with glslang to SPIR-V (Vulkan 1.0 rules);
@@ -269,7 +269,7 @@ Every case renders known planes or images as a `Scene`, reads it back and compar
 **Tolerances:**
 - **8-bit targets:** 1 code; PSNR ≥ 48 dB.
 - **10-bit targets:** 1 code (10-bit); PSNR ≥ 58 dB.
-- **Draws that resample onto a 10-bit target:** 2 codes. Apple GPUs resolve bilinear filtering in fixed point, which shows on a few dozen high-contrast samples. No rounding of the reference weights reproduces it, so it is a bound, not a model.
+- **Draws that resample onto a 10-bit target:** 2 codes. Some GPUs resolve bilinear filtering in fixed point, which shows on a few dozen high-contrast samples. No rounding of the reference weights reproduces it, so it is a bound, not a model.
 
 Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 

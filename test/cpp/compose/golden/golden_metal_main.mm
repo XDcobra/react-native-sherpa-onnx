@@ -74,7 +74,7 @@ void FillBiplanar(CVPixelBufferRef pb, const TestPlanes& p) {
 }
 
 void RunPixelBuffer(GpuDevice& dev, Renderer& renderer, OSType format, int bits, ColorRange r,
-                    const char* name) {
+                    ColorMatrix m, const std::string& name) {
   const TestPlanes p = MakePlanes(kW, kH, bits, r);
   CVPixelBufferRef pb = MakePixelBuffer(kW, kH, format);
   ASSERT_NE(pb, nullptr);
@@ -91,7 +91,7 @@ void RunPixelBuffer(GpuDevice& dev, Renderer& renderer, OSType format, int bits,
     f.planes[plane] = t.value;
   }
   f.planeCount = 2;
-  f.encoding = {ColorMatrix::Bt709, r};
+  f.encoding = {m, r};
   f.bitDepth = bits;
   f.layout = bits > 8 ? PlaneLayout::Msb16 : PlaneLayout::Unorm8;
 
@@ -120,7 +120,7 @@ void RunPixelBuffer(GpuDevice& dev, Renderer& renderer, OSType format, int bits,
   renderer.ReleaseTarget(&target.value);
 
   YuvToRgbParams params;
-  ASSERT_TRUE(MakeYuvToRgb(PlaneFormatOf(p, h273::kMatrixBt709), &params));
+  ASSERT_TRUE(MakeYuvToRgb(PlaneFormatOf(p, MatrixCode(m)), &params));
   reference::Image inter = reference::YuvToRgb(p.ref, params);
   QuantizeTo(&inter, canvas);
   const reference::Image ref = ReferenceRender(s, {&inter}, canvas);
@@ -133,18 +133,30 @@ void RunPixelBuffer(GpuDevice& dev, Renderer& renderer, OSType format, int bits,
 
 }  // namespace
 
-TEST(ComposeGoldenMetal, Import420vPixelBufferPlanes) {
-  GOLDEN_DEVICE_OR_SKIP();
-  RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 8,
-                 ColorRange::Limited, "cvpixelbuffer 420v bt709");
-  RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, 8,
-                 ColorRange::Full, "cvpixelbuffer 420f bt709");
+const char* MatrixName(ColorMatrix m) {
+  return m == ColorMatrix::Bt601 ? "bt601" : m == ColorMatrix::Bt709 ? "bt709" : "bt2020";
 }
 
-TEST(ComposeGoldenMetal, ImportX420PixelBufferPlanes) {
+constexpr ColorMatrix kMatrices[] = {ColorMatrix::Bt601, ColorMatrix::Bt709, ColorMatrix::Bt2020};
+
+TEST(ComposeGoldenMetal, Import420vAnd420fPixelBufferPlanes) {
   GOLDEN_DEVICE_OR_SKIP();
-  RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 10,
-                 ColorRange::Limited, "cvpixelbuffer x420 bt709");
+  for (ColorMatrix m : kMatrices) {
+    RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 8,
+                   ColorRange::Limited, m, std::string("cvpixelbuffer 420v ") + MatrixName(m));
+    RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, 8,
+                   ColorRange::Full, m, std::string("cvpixelbuffer 420f ") + MatrixName(m));
+  }
+}
+
+TEST(ComposeGoldenMetal, ImportX420AndXf20PixelBufferPlanes) {
+  GOLDEN_DEVICE_OR_SKIP();
+  for (ColorMatrix m : kMatrices) {
+    RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 10,
+                   ColorRange::Limited, m, std::string("cvpixelbuffer x420 ") + MatrixName(m));
+    RunPixelBuffer(dev, renderer, kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, 10,
+                   ColorRange::Full, m, std::string("cvpixelbuffer xf20 ") + MatrixName(m));
+  }
 }
 
 TEST(ComposeGoldenMetal, BgraPixelBufferIsARenderTarget) {

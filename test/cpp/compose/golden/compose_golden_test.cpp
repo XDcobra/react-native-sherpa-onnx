@@ -136,7 +136,7 @@ namespace {
 void RunTenBit(GpuDevice& dev, Renderer& renderer, bool integer) {
   const TextureFormat canvas =
       HalfFloatRenderable(dev.caps()) ? TextureFormat::Rgba16F : TextureFormat::Rgb10A2;
-  for (ColorMatrix m : {ColorMatrix::Bt709, ColorMatrix::Bt2020}) {
+  for (ColorMatrix m : {ColorMatrix::Bt601, ColorMatrix::Bt709, ColorMatrix::Bt2020}) {
     for (ColorRange r : {ColorRange::Limited, ColorRange::Full}) {
       const TestPlanes p = MakePlanes(kW, kH, 10, r);
       std::string err;
