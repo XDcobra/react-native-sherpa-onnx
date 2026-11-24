@@ -484,6 +484,7 @@ list(APPEND SOURCES
 # G6: the preview on the GPU compositor (the legacy surface renderers stay selectable).
 list(APPEND SOURCES
     video/preview/CompositorRenderer.cpp
+    video/preview/LayerSources.cpp
     video/platform/android/EglPreviewPresenter.cpp
 )
 

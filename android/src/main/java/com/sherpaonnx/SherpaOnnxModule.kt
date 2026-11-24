@@ -5468,8 +5468,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           "track"
         }
+      // E24: image files of the composition resolved to paths (decoded during this call).
+      val compositionJson = com.sherpaonnx.video.VideoExportComposition.toJson(
+        composition,
+        { fileIOHelper.resolveDemuxableSource(it) },
+        sources,
+      )
       val map = com.sherpaonnx.video.preview.VideoPreviewService.setComposition(
-        playerId, segments, numbers, paths.toTypedArray(), audio,
+        playerId, segments, numbers, paths.toTypedArray(), audio, framingOf(composition),
+        compositionJson,
       )
       val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
       if (!err.isNullOrEmpty()) {

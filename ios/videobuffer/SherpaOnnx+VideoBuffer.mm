@@ -317,8 +317,8 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
  * resolved to a path (its handle goes to `handles`, cleaned up after the call).
  * Videos are offline VideoBuffers already. `@""` when there is none.
  */
-static NSString *VideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
-                                      NSString **code, NSString **message) {
+NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
+                                     NSString **code, NSString **message) {
   if (![composition isKindOfClass:[NSDictionary class]]) return @"";
   NSDictionary *c = composition;
   NSMutableDictionary *out = [c mutableCopy];
@@ -1117,7 +1117,7 @@ static NSString *VideoCompositionJson(id composition, NSMutableArray<FileIOReadH
       return;
     }
     opts.textsJson = [json UTF8String];
-    NSString *cjson = VideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
     if (cjson == nil) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
@@ -1355,7 +1355,7 @@ static NSString *VideoCompositionJson(id composition, NSMutableArray<FileIOReadH
       return;
     }
     opts.textsJson = [json UTF8String];
-    NSString *cjson = VideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
     if (cjson == nil) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       reject(tCode, tMsg, nil);
@@ -1423,7 +1423,7 @@ static NSString *VideoCompositionJson(id composition, NSMutableArray<FileIOReadH
   {
     NSString *cCode = nil;
     NSString *cMsg = nil;
-    NSString *cjson = VideoCompositionJson(options[@"composition"], thumbHandles, &cCode, &cMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], thumbHandles, &cCode, &cMsg);
     if (cjson == nil) {
       for (FileIOReadHandle *h in thumbHandles) [h cleanup];
       reject(cCode, cMsg, nil);

@@ -231,6 +231,23 @@ void InstallPreviewSink(SherpaOnnx *mod) {
   } else if ([audio isEqualToString:@"mix"]) {
     spec->audio = sherpa_onnx::video::preview::CompositionAudio::Mix;
   }
+  // E23: the canvas and one look per segment, as exportVideo's `framing`.
+  NSArray *framing = [composition[@"framing"] isKindOfClass:[NSArray class]] ? composition[@"framing"] : nil;
+  for (id v in framing) {
+    if ([v respondsToSelector:@selector(doubleValue)]) spec->framing.push_back([v doubleValue]);
+  }
+  {
+    // E24: further sources and layers; images decoded during this call.
+    NSString *cCode = nil;
+    NSString *cMsg = nil;
+    NSString *cjson = SherpaVideoCompositionJson(composition[@"composition"], handles, &cCode, &cMsg);
+    if (cjson == nil) {
+      for (FileIOReadHandle *h in handles) [h cleanup];
+      reject(cCode, cMsg, nil);
+      return;
+    }
+    spec->compositionJson = [cjson UTF8String];
+  }
   auto st = p->SetComposition(spec);
   for (FileIOReadHandle *h in handles) [h cleanup];
   if (!st.ok) {

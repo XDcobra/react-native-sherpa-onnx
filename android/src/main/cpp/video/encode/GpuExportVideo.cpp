@@ -314,11 +314,16 @@ class SourceFrameSet {
  public:
   struct Bound {
     std::map<int, std::shared_ptr<FrameBinding>> frames;
+    /** The presentation index each binding holds (a draw gets its frame only when they match). */
+    std::map<int, int64_t> frameIndex;
     std::vector<std::shared_ptr<void>> leases;
     compose::FrameLookup Lookup() const {
       return [this](const compose::Draw& d) -> const FrameBinding* {
         auto it = frames.find(d.source.sourceIndex);
-        return it == frames.end() ? nullptr : it->second.get();
+        if (it == frames.end()) return nullptr;
+        auto fi = frameIndex.find(d.source.sourceIndex);
+        if (fi != frameIndex.end() && fi->second != d.source.frameIndex) return nullptr;
+        return it->second.get();
       };
     }
   };
@@ -387,7 +392,8 @@ class SourceFrameSet {
         states_[static_cast<size_t>(uses[j].source)].software =
             plan_.tiers[j] == compose::DecodeTier::Software;
       }
-      reservation_.Hold(owner_, plan_);
+      static std::atomic<uint64_t> jobs{0};
+      reservation_.Hold(owner_ + "#" + std::to_string(++jobs), plan_);
     }
     return Status::Ok();
   }
@@ -422,6 +428,7 @@ class SourceFrameSet {
   /** The frames of position `i`, bound; closes the sources it is done with. */
   Status Bind(size_t i, EncodePipeline* pipe, std::vector<EncodedPacket>* out, Bound* bound) {
     bound->frames.clear();
+    bound->frameIndex.clear();
     bound->leases.clear();
     if (retireAfter_ == 0) {
       // Opened at their first frame: a source that ended goes before the next
@@ -454,6 +461,7 @@ class SourceFrameSet {
       }
       s.currentPos = static_cast<int64_t>(i);
       bound->frames[need.first] = s.current;
+      bound->frameIndex[need.first] = s.currentFrame;
       bound->leases.push_back(s.current->lease);
       bound->leases.push_back(s.current);
     }

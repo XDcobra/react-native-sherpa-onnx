@@ -92,9 +92,15 @@ Status AddLoadedSources(const LoadedComposition& loaded, int canvasWidth, int ca
       s.color.bitDepth = t.bitDepth > 8 ? t.bitDepth : 8;
     } else {
       const std::string& path = loaded.spec.sources[k - 1].imagePath;
-      compose::DecodedImage img;
-      Status st = compose::DecodeImageFile(path, side, &img);
-      if (!st.ok) return st;
+      compose::DecodedImage decoded;
+      const compose::DecodedImage* pre =
+          k < loaded.images.size() && loaded.images[k] ? loaded.images[k].get() : nullptr;
+      if (pre == nullptr) {
+        Status st = compose::DecodeImageFile(path, side, &decoded);
+        if (!st.ok) return st;
+      }
+      const compose::DecodedImage& img = pre != nullptr ? *pre : decoded;
+      Status st = Status::Ok();
       compose::GpuDevice* device = textures->device;
       compose::TextureDesc td;
       td.format = compose::TextureFormat::Rgba8;
@@ -128,6 +134,47 @@ Status AddLoadedSources(const LoadedComposition& loaded, int canvasWidth, int ca
   }
   in->layers.clear();
   for (const auto& l : loaded.spec.layers) in->layers.push_back(l.layer);
+  return Status::Ok();
+}
+
+bool SourceHasAudio(const std::shared_ptr<VideoEntry>& e) {
+  return e && e->audioTrack() != nullptr && e->audioTrack()->decodable &&
+         e->audioTimeline() != nullptr && !e->audioTimeline()->empty();
+}
+
+mix::MixPlan CompositionTrackMix(const LoadedComposition& loaded, const ExportPlan& plan, int rate,
+                                 int channels) {
+  std::vector<mix::CompositionAudioSource> sources;
+  for (size_t k = 0; k < loaded.sourceCount(); ++k) {
+    mix::CompositionAudioSource a;
+    a.id = loaded.ids[k];
+    a.hasAudio = SourceHasAudio(loaded.videos[k]);
+    if (a.hasAudio) a.audioEndUs = loaded.videos[k]->audioTimeline()->endUs();
+    sources.push_back(a);
+  }
+  std::vector<mix::CompositionLayerSound> layers;
+  for (const auto& l : loaded.spec.layers) {
+    mix::CompositionLayerSound s;
+    s.source = l.layer.sourceIndex;
+    s.fromUs = l.layer.fromUs;
+    s.toUs = l.layer.toUs;
+    s.sourceInUs = l.layer.sourceInUs;
+    s.volume = l.volume;
+    layers.push_back(s);
+  }
+  return mix::CompositionMixPlan(plan, sources, layers, rate, channels);
+}
+
+Status DecodeLoadedImages(LoadedComposition* loaded, int canvasWidth, int canvasHeight) {
+  loaded->images.assign(loaded->sourceCount(), nullptr);
+  const int side = compose::ImageDecodeSide(canvasWidth, canvasHeight);
+  for (size_t k = 1; k < loaded->sourceCount(); ++k) {
+    if (loaded->videos[k]) continue;
+    auto img = std::make_shared<compose::DecodedImage>();
+    Status st = compose::DecodeImageFile(loaded->spec.sources[k - 1].imagePath, side, img.get());
+    if (!st.ok) return st;
+    loaded->images[k] = std::move(img);
+  }
   return Status::Ok();
 }
 

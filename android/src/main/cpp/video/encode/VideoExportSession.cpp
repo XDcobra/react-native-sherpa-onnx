@@ -148,37 +148,7 @@ class ProgressReporter {
   ExportPhase phase_ = ExportPhase::Audio;
 };
 
-bool HasAudio(const std::shared_ptr<VideoEntry>& e) {
-  return e && e->audioTrack() != nullptr && e->audioTrack()->decodable &&
-         e->audioTimeline() != nullptr && !e->audioTimeline()->empty();
-}
-
-/** E24: the composition's sources as the mixer sees them. */
-std::vector<mix::CompositionAudioSource> AudioSourcesOf(const LoadedComposition& loaded) {
-  std::vector<mix::CompositionAudioSource> out;
-  for (size_t k = 0; k < loaded.sourceCount(); ++k) {
-    mix::CompositionAudioSource a;
-    a.id = loaded.ids[k];
-    a.hasAudio = HasAudio(loaded.videos[k]);
-    if (a.hasAudio) a.audioEndUs = loaded.videos[k]->audioTimeline()->endUs();
-    out.push_back(a);
-  }
-  return out;
-}
-
-std::vector<mix::CompositionLayerSound> LayerSoundsOf(const LoadedComposition& loaded) {
-  std::vector<mix::CompositionLayerSound> out;
-  for (const auto& l : loaded.spec.layers) {
-    mix::CompositionLayerSound s;
-    s.source = l.layer.sourceIndex;
-    s.fromUs = l.layer.fromUs;
-    s.toUs = l.layer.toUs;
-    s.sourceInUs = l.layer.sourceInUs;
-    s.volume = l.volume;
-    out.push_back(s);
-  }
-  return out;
-}
+bool HasAudio(const std::shared_ptr<VideoEntry>& e) { return SourceHasAudio(e); }
 
 /**
  * The composition's own sound cut like the picture: a mix with one clip per
@@ -190,8 +160,7 @@ std::vector<mix::CompositionLayerSound> LayerSoundsOf(const LoadedComposition& l
 Status TrackMixSource(const LoadedComposition& loaded, const ExportPlan& plan, int rate,
                       int channels, std::atomic<bool>* cancel, ProgressReporter* progress,
                       int phaseSpan, std::shared_ptr<ExportPcmSource>* out) {
-  const mix::MixPlan mp = mix::CompositionMixPlan(plan, AudioSourcesOf(loaded),
-                                                  LayerSoundsOf(loaded), rate, channels);
+  const mix::MixPlan mp = CompositionTrackMix(loaded, plan, rate, channels);
   auto st = mix::ValidateMixPlan(mp);
   if (!st.ok) {
     return st;

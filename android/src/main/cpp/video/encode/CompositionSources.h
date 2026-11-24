@@ -9,8 +9,10 @@
 #include "compose/CompositionSpec.h"
 #include "compose/DecoderBudget.h"
 #include "compose/GpuDevice.h"
+#include "compose/ImageDecode.h"
 #include "compose/SceneBuilder.h"
 #include "encode/ExportPlan.h"
+#include "mix/AudioMixer.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -26,6 +28,11 @@ struct LoadedComposition {
   std::vector<std::shared_ptr<VideoEntry>> videos;
   /** One per source: the buffer id ("" for images). */
   std::vector<std::string> ids;
+  /**
+   * Images decoded ahead (the preview decodes them while their files are open,
+   * in `SetComposition`); empty or null entries are decoded from their path.
+   */
+  std::vector<std::shared_ptr<const compose::DecodedImage>> images;
 
   size_t sourceCount() const { return videos.size(); }
   bool hasLayersOrSources() const { return sourceCount() > 1 || !spec.layers.empty(); }
@@ -74,6 +81,20 @@ struct SourceTextures {
  */
 Status AddLoadedSources(const LoadedComposition& loaded, int canvasWidth, int canvasHeight,
                         SourceTextures* textures, compose::CompositionInput* in);
+
+/** True when `entry` has a decodable audio track with samples. */
+bool SourceHasAudio(const std::shared_ptr<VideoEntry>& entry);
+
+/**
+ * E24: the composition's own sound on `plan` (`mix::CompositionMixPlan`): each
+ * piece from its source's track, each video layer with its volume. The export
+ * and the preview both play this plan.
+ */
+mix::MixPlan CompositionTrackMix(const LoadedComposition& loaded, const ExportPlan& plan, int rate,
+                                 int channels);
+
+/** Decodes every image source into `loaded->images` for a canvas of w x h. */
+Status DecodeLoadedImages(LoadedComposition* loaded, int canvasWidth, int canvasHeight);
 
 /** The stream a video source decodes (for the decoder budget). */
 compose::DecodeStream StreamOf(const VideoTrackInfo& track);

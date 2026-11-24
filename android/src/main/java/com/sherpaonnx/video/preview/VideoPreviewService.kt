@@ -79,10 +79,13 @@ internal object VideoPreviewService : LifecycleEventListener {
     overlayNumbers: DoubleArray,
     overlayPaths: Array<String>,
     audio: String,
+    framing: DoubleArray? = null,
+    compositionJson: String? = null,
   ): WritableMap {
     val raw =
-      VideoPreviewNative.nativeSetComposition(playerId, segments, overlayNumbers, overlayPaths, audio)
-        ?: emptyMap()
+      VideoPreviewNative.nativeSetComposition(
+        playerId, segments, overlayNumbers, overlayPaths, audio, framing, compositionJson,
+      ) ?: emptyMap()
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
       return errorMap(err, raw["message"] as? String ?: err)

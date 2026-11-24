@@ -387,7 +387,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
     JNIEnv* env, jclass, jstring jId, jdoubleArray jSegments, jdoubleArray jOverlayNumbers,
-    jobjectArray jOverlayPaths, jstring jAudio) {
+    jobjectArray jOverlayPaths, jstring jAudio, jdoubleArray jFraming, jstring jCompositionJson) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
@@ -425,6 +425,12 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
       spec->overlays.push_back(std::move(o));
     }
   }
+  if (jFraming != nullptr) {
+    const jsize n = env->GetArrayLength(jFraming);
+    spec->framing.resize(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.data());
+  }
+  spec->compositionJson = JstringToStd(env, jCompositionJson);
   const std::string audio = JstringToStd(env, jAudio);
   if (audio == "none") {
     spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;

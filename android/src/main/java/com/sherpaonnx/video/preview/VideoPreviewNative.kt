@@ -37,6 +37,10 @@ internal object VideoPreviewNative {
     overlayNumbers: DoubleArray,
     overlayPaths: Array<String>,
     audio: String,
+    /** E23: canvas and one look per segment, as `exportVideo`'s `framing` (null = none). */
+    framing: DoubleArray?,
+    /** E24: sources, segment sources and layers as one JSON object (`VideoExportComposition`). */
+    compositionJson: String?,
   ): HashMap<String, Any>?
 
   external fun nativeSnapshot(playerId: String): String

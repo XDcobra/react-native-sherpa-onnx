@@ -397,7 +397,20 @@ std::string PreviewPlayer::RendererJson() const {
       << "\",\"decoders\":[";
     if (!r.decoder.empty()) {
       o << "{\"provider\":\"" << JsonEscape(r.decoder) << "\",\"path\":\""
-        << JsonEscape(r.decodePath) << "\"}";
+        << JsonEscape(r.decodePath) << "\",\"source\":0}";
+    }
+    // E24: the further sources' decoders, `k:provider/path/tier;…`.
+    std::istringstream layers(r.sourceDecoders);
+    std::string item;
+    while (std::getline(layers, item, ';')) {
+      const size_t colon = item.find(':');
+      const size_t slash1 = item.find('/', colon == std::string::npos ? 0 : colon);
+      const size_t slash2 = slash1 == std::string::npos ? std::string::npos : item.find('/', slash1 + 1);
+      if (colon == std::string::npos || slash2 == std::string::npos) continue;
+      o << ",{\"provider\":\"" << JsonEscape(item.substr(colon + 1, slash1 - colon - 1))
+        << "\",\"path\":\"" << JsonEscape(item.substr(slash1 + 1, slash2 - slash1 - 1))
+        << "\",\"tier\":\"" << JsonEscape(item.substr(slash2 + 1)) << "\",\"source\":"
+        << item.substr(0, colon) << "}";
     }
     o << "],\"canvas\":{\"width\":" << r.canvasWidth << ",\"height\":" << r.canvasHeight
       << "},\"view\":{\"width\":" << r.viewWidth << ",\"height\":" << r.viewHeight
@@ -981,8 +994,18 @@ bool PreviewPlayer::CompositionAudioFormat(int* sampleRate, int* channels) const
 Status PreviewPlayer::ApplyCompositionAudioLocked() {
   const CompositionAudio audio = composition_->audio;
   const AudioTrackInfo* track = entry_->audioTrack();
-  const bool trackOk = track != nullptr && track->decodable && entry_->audioTimeline() != nullptr &&
-                       !entry_->audioTimeline()->empty();
+  const bool clipOk = SourceHasAudio(entry_);
+  // E24: other sources (segments of other files, video layers) sound too.
+  bool trackOk = clipOk;
+  int channels = clipOk ? std::clamp(track->channels, 1, 2) : 1;
+  if (composition_->loaded) {
+    for (const auto& v : composition_->loaded->videos) {
+      if (v && v != entry_ && SourceHasAudio(v)) {
+        trackOk = true;
+        channels = std::max(channels, std::clamp(v->audioTrack()->channels, 1, 2));
+      }
+    }
+  }
   if (audio == CompositionAudio::None) {
     state_.audioDecision = AudioDecision::Off;
     state_.audioOff = true;
@@ -1007,7 +1030,7 @@ Status PreviewPlayer::ApplyCompositionAudioLocked() {
     return Status::Ok();
   }
   if (!trackOk) {
-    state_.audioDecision = track == nullptr ? AudioDecision::Absent : AudioDecision::Unsupported;
+    state_.audioDecision = track == nullptr && !trackOk ? AudioDecision::Absent : AudioDecision::Unsupported;
     state_.audioPlayable = false;
     state_.noAudio = true;
     trackMixer_.reset();
@@ -1017,9 +1040,11 @@ Status PreviewPlayer::ApplyCompositionAudioLocked() {
   }
   // The clip's track cut like the picture: a mix with one clip per source piece
   // of the snapped plan (the export's `TrackMixPlan`), exact ranges.
-  const int rate = track->sampleRate > 0 ? track->sampleRate : 48000;
-  const mix::MixPlan plan = mix::TrackMixPlan(timing_->plan(), entry_->id(), rate,
-                                              std::clamp(track->channels, 1, 2));
+  const int rate = clipOk && track->sampleRate > 0 ? track->sampleRate : 48000;
+  const mix::MixPlan plan =
+      composition_->loaded
+          ? CompositionTrackMix(*composition_->loaded, timing_->plan(), rate, channels)
+          : mix::TrackMixPlan(timing_->plan(), entry_->id(), rate, channels);
   state_.audioDecision = AudioDecision::Track;
   state_.audioPlayable = true;
   state_.noAudio = false;
@@ -1062,9 +1087,30 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     return Status::Fail(kErrPreviewInvalidState,
                         "set the composition before a view is attached (the view runs the clip)");
   }
+  std::shared_ptr<LoadedComposition> loaded;
+  if (!spec->compositionJson.empty() && !spec->loaded) {
+    // E24: the sources stay alive with the composition (their entries).
+    auto own = std::make_shared<PreviewCompositionSpec>(*spec);
+    loaded = std::make_shared<LoadedComposition>();
+    Status ls = LoadComposition(spec->compositionJson, entry_, entry_->id(), loaded.get());
+    if (!ls.ok) {
+      return Status::Fail(ls.errorCode == kErrInvalidArgument ? kErrPreviewInvalidArgument
+                                                               : ls.errorCode.c_str(),
+                          ls.errorMessage);
+    }
+    own->loaded = loaded;
+    spec = std::move(own);
+  }
   auto timing = BuildPreviewTiming(*entry_, *spec);
   if (!timing.ok()) {
-    return Status::Fail(kErrPreviewInvalidArgument, timing.status.errorMessage);
+    return Status::Fail(timing.status.errorCode == kErrDecoderBudget ? kErrDecoderBudget
+                                                                     : kErrPreviewInvalidArgument,
+                        timing.status.errorMessage);
+  }
+  if (loaded) {
+    // The images are decoded now, while their files are open (as the overlays).
+    Status ist = DecodeLoadedImages(loaded.get(), timing.value.width(), timing.value.height());
+    if (!ist.ok) return Status::Fail(kErrPreviewInvalidArgument, ist.errorMessage);
   }
   // The overlay images are decoded here, for the canvas: their files are open
   // only during this call (and the GPU may not be there yet).

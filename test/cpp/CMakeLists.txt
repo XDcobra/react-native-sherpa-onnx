@@ -1366,6 +1366,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
   "${VIDEO_CPP_ROOT}/preview/CompositorRenderer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/LayerSources.cpp"
 )
 
 # GPU compositor core (compose/): host-only, no GPU.
