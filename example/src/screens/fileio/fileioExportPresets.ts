@@ -231,6 +231,10 @@ export function presetStillOutputUs(
     if (s.blankUs !== undefined) {
       return at + Math.round(s.blankUs / 2);
     }
+    if (s.durationUs !== undefined) {
+      at += s.durationUs;
+      continue;
+    }
     at += s.toUs - s.fromUs;
   }
   const o = options.overlays?.[0];

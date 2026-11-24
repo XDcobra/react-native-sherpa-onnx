@@ -123,6 +123,12 @@ Status EncodePipeline::Poll(std::vector<EncodedPacket>* out) {
   return sink_->Pump(0, out);
 }
 
+Status EncodePipeline::WaitIdle(std::vector<EncodedPacket>* out) {
+  Status st = held_.Drain(*renderer_->device(), options_.stallUs);
+  if (!st.ok) return st;
+  return sink_->Pump(0, out);
+}
+
 Status EncodePipeline::Finish(std::vector<EncodedPacket>* out) {
   Status st = sink_->Finish(out);
   Status drained = held_.Drain(*renderer_->device(), options_.stallUs);

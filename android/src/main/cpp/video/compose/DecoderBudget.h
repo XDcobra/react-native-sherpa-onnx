@@ -146,6 +146,14 @@ class DecoderBudget {
   std::map<std::string, Held> held_;
 };
 
+/**
+ * `getMaxConcurrentVideoDecoders` for the bridges: `DecoderBudget::MaxConcurrent`
+ * of the stream as JSON (`max`, `hardware`, `software`, `byMemory`,
+ * `bytesPerDecoder`, `memoryBudgetBytes`, `limitedBy`, `capacity { present,
+ * instances, fps, source }`, the stream).
+ */
+std::string DecoderCountJson(const DecodeStream& stream);
+
 /** RAII reservation of a composition's decoders. */
 class DecoderReservation {
  public:

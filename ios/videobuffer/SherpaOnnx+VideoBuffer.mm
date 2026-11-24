@@ -10,6 +10,7 @@
 #include "encode/VideoExportSession.h"
 #include "compose/AppleGpuExport.h"
 #include "compose/ImageIOImageDecoder.h"
+#include "compose/DecoderBudget.h"
 #include "encode/GpuExportVideo.h"
 #include "audio/LiveAudioTap.h"
 #include "audio/VideoAudioExtractor.h"
@@ -305,6 +306,54 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   if (data == nil) {
     *code = @"VIDEO_INVALID_ARGUMENT";
     *message = [NSString stringWithFormat:@"texts: %@", err.localizedDescription];
+    return nil;
+  }
+  return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+/**
+ * E24: the composition (`{ sources, pieces, layers }`, built by JS) as one JSON
+ * string for the native `ParseCompositionJson`; every image FileSource is
+ * resolved to a path (its handle goes to `handles`, cleaned up after the call).
+ * Videos are offline VideoBuffers already. `@""` when there is none.
+ */
+static NSString *VideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
+                                      NSString **code, NSString **message) {
+  if (![composition isKindOfClass:[NSDictionary class]]) return @"";
+  NSDictionary *c = composition;
+  NSMutableDictionary *out = [c mutableCopy];
+  NSArray *sources = [c[@"sources"] isKindOfClass:[NSArray class]] ? c[@"sources"] : @[];
+  NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:sources.count];
+  for (NSUInteger i = 0; i < sources.count; ++i) {
+    NSDictionary *src = [sources[i] isKindOfClass:[NSDictionary class]] ? sources[i] : nil;
+    NSDictionary *image = [src[@"image"] isKindOfClass:[NSDictionary class]] ? src[@"image"] : nil;
+    if (image == nil) {
+      [resolved addObject:src ?: @{}];
+      continue;
+    }
+    NSString *ec = nil;
+    NSString *em = nil;
+    FileIOReadHandle *rh = [FileIOResolver resolveSource:image error:&ec message:&em];
+    NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                               source:image
+                                                                error:&ec
+                                                              message:&em]
+                        : nil;
+    if (path.length == 0) {
+      [rh cleanup];
+      *code = ec ?: @"VIDEO_INVALID_ARGUMENT";
+      *message = em ?: [NSString stringWithFormat:@"composition source %lu: image", (unsigned long)i];
+      return nil;
+    }
+    [handles addObject:rh];
+    [resolved addObject:@{@"image" : path}];
+  }
+  out[@"sources"] = resolved;
+  NSError *err = nil;
+  NSData *data = [NSJSONSerialization dataWithJSONObject:out options:0 error:&err];
+  if (data == nil) {
+    *code = @"VIDEO_INVALID_ARGUMENT";
+    *message = [NSString stringWithFormat:@"composition: %@", err.localizedDescription];
     return nil;
   }
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
@@ -1068,6 +1117,15 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
       return;
     }
     opts.textsJson = [json UTF8String];
+    NSString *cjson = VideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    if (cjson == nil) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(tCode, tMsg, nil);
+      return;
+    }
+    opts.compositionJson = [cjson UTF8String];
   }
 
   NSArray *textTracks = [options[@"textTracks"] isKindOfClass:[NSArray class]]
@@ -1164,6 +1222,30 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
       resolve(out);
     });
   });
+}
+
+/**
+ * getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream
+ * (`compose::DecoderBudget`), as a dictionary.
+ */
+- (void)getMaxConcurrentVideoDecoders:(NSDictionary *)options
+                              resolve:(RCTPromiseResolveBlock)resolve
+                               reject:(RCTPromiseRejectBlock)reject {
+  EnsureVideoInit();
+  sherpa_onnx::video::compose::DecodeStream stream;
+  NSDictionary *o = [options isKindOfClass:[NSDictionary class]] ? options : @{};
+  if ([o[@"codec"] isKindOfClass:[NSString class]]) stream.codec = [o[@"codec"] UTF8String];
+  if ([o[@"width"] respondsToSelector:@selector(intValue)]) stream.width = [o[@"width"] intValue];
+  if ([o[@"height"] respondsToSelector:@selector(intValue)]) stream.height = [o[@"height"] intValue];
+  if ([o[@"fps"] respondsToSelector:@selector(doubleValue)]) stream.fps = [o[@"fps"] doubleValue];
+  const std::string json = sherpa_onnx::video::compose::DecoderCountJson(stream);
+  NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
+  id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  if (![parsed isKindOfClass:[NSDictionary class]]) {
+    reject(@"VIDEO_INTERNAL", @"decoder budget", nil);
+    return;
+  }
+  resolve(parsed);
 }
 
 /**
@@ -1273,6 +1355,13 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
       return;
     }
     opts.textsJson = [json UTF8String];
+    NSString *cjson = VideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    if (cjson == nil) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      reject(tCode, tMsg, nil);
+      return;
+    }
+    opts.compositionJson = [cjson UTF8String];
   }
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   const int64_t pts = static_cast<int64_t>(ptsUs);
@@ -1330,11 +1419,24 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   for (id t in timesUs) {
     if ([t respondsToSelector:@selector(longLongValue)]) times.push_back([t longLongValue]);
   }
+  NSMutableArray<FileIOReadHandle *> *thumbHandles = [NSMutableArray array];
+  {
+    NSString *cCode = nil;
+    NSString *cMsg = nil;
+    NSString *cjson = VideoCompositionJson(options[@"composition"], thumbHandles, &cCode, &cMsg);
+    if (cjson == nil) {
+      for (FileIOReadHandle *h in thumbHandles) [h cleanup];
+      reject(cCode, cMsg, nil);
+      return;
+    }
+    opts.compositionJson = [cjson UTF8String];
+  }
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
     sherpa_onnx::video::GpuThumbnails th;
     auto st = sherpa_onnx::video::RenderGpuThumbnails(idStr, times, mutOpts, &th);
+    for (FileIOReadHandle *h in thumbHandles) [h cleanup];
     dispatch_async(dispatch_get_main_queue(), ^{
       if (!st.ok) {
         reject([NSString stringWithUTF8String:st.errorCode.c_str()],

@@ -32,6 +32,12 @@ import type {
 } from '../audiobuffer/types';
 import { createAudioMixer } from '../audiomix';
 import { buildFraming, normalizeCrop, normalizeFit } from './framing';
+import {
+  normalizeCompositionSource,
+  normalizeExportLayers,
+  prepareComposition,
+  type PreparedComposition,
+} from './layers';
 import type { AudioMixer, MixPlan } from '../audiomix/types';
 import {
   createEmptyLiveAudioBuffer,
@@ -400,6 +406,113 @@ export async function getExportOutputSize(
     }
   );
   return { width: Number(raw.width), height: Number(raw.height) };
+}
+
+/** A video stream the decoder budget is asked about (default H.264 1280x720 at 30 fps). */
+export type VideoDecodeStream = {
+  codec?: VideoExportCodec | 'av1';
+  width?: number;
+  height?: number;
+  fps?: number;
+};
+
+/** How many decoders of a stream this device runs at once, and what limits it (E24). */
+export type VideoDecoderBudget = {
+  /** `getMaxConcurrentVideoDecoders`: hardware + software, within the memory budget (at least 1). */
+  max: number;
+  /** Hardware decoders: the platform's instances, and its sustained rate at that size over the stream's fps. */
+  hardware: number;
+  /** Software (FFmpeg) decoders of that size, by CPU cores. */
+  software: number;
+  /** Decoders of that size the memory budget holds. */
+  byMemory: number;
+  bytesPerDecoder: number;
+  memoryBudgetBytes: number;
+  /** `hardware+software`, `memory` or `minimum`. */
+  limitedBy: string;
+  /**
+   * What the platform declares for its best hardware decoder of the codec at
+   * that size: instances and the frame rate it sustains (Android: the vendor's
+   * measured rates, else the performance points, else the declared block rate;
+   * iOS: a table by RAM).
+   */
+  capacity: {
+    present: boolean;
+    instances: number;
+    fps: number;
+    source: string;
+  };
+};
+
+function decodeStreamOptions(stream: VideoDecodeStream | undefined): {
+  codec: string;
+  width: number;
+  height: number;
+  fps: number;
+} {
+  const s = stream ?? {};
+  const out = {
+    codec: s.codec ?? 'h264',
+    width: s.width ?? 1280,
+    height: s.height ?? 720,
+    fps: s.fps ?? 30,
+  };
+  if (!['h264', 'hevc', 'vp9', 'av1'].includes(out.codec)) {
+    throw new Error(
+      "VIDEO_INVALID_ARGUMENT: codec must be 'h264', 'hevc', 'vp9' or 'av1'"
+    );
+  }
+  for (const [k, v] of [
+    ['width', out.width],
+    ['height', out.height],
+    ['fps', out.fps],
+  ] as const) {
+    if (!Number.isFinite(v) || v <= 0) {
+      throw new Error(`VIDEO_INVALID_ARGUMENT: ${k} must be a number > 0`);
+    }
+  }
+  return out;
+}
+
+/**
+ * E24: the decoder budget for a stream (see `VideoDecoderBudget`). Every
+ * composition with layers or several videos decodes under it: a composition
+ * that needs more decoders at once fails with `VIDEO_DECODER_BUDGET_EXCEEDED`
+ * before its first frame.
+ */
+export async function getVideoDecoderBudget(
+  stream?: VideoDecodeStream
+): Promise<VideoDecoderBudget> {
+  const raw = (await getNative().getMaxConcurrentVideoDecoders(
+    decodeStreamOptions(stream)
+  )) as VideoDecoderBudget;
+  return {
+    max: Number(raw.max),
+    hardware: Number(raw.hardware),
+    software: Number(raw.software),
+    byMemory: Number(raw.byMemory),
+    bytesPerDecoder: Number(raw.bytesPerDecoder),
+    memoryBudgetBytes: Number(raw.memoryBudgetBytes),
+    limitedBy: String(raw.limitedBy),
+    capacity: {
+      present: Boolean(raw.capacity?.present),
+      instances: Number(raw.capacity?.instances ?? 0),
+      fps: Number(raw.capacity?.fps ?? 0),
+      source: String(raw.capacity?.source ?? ''),
+    },
+  };
+}
+
+/**
+ * E24: how many videos of `stream` (default H.264 1280x720 at 30 fps) this
+ * device decodes at once: the videos a composition can show together (the
+ * clip's segment plus video layers). Layouts with more need smaller or fewer
+ * videos.
+ */
+export async function getMaxConcurrentVideoDecoders(
+  stream?: VideoDecodeStream
+): Promise<number> {
+  return (await getVideoDecoderBudget(stream)).max;
 }
 
 /**
@@ -921,6 +1034,37 @@ export function normalizeExportSegments(
         `VIDEO_INVALID_ARGUMENT: segments[${i}] must be an object`
       );
     }
+    if (seg.durationUs !== undefined) {
+      // E16: a still image for `durationUs`.
+      if (
+        seg.fromUs !== undefined ||
+        seg.toUs !== undefined ||
+        seg.blankUs !== undefined
+      ) {
+        throw new Error(
+          `VIDEO_INVALID_ARGUMENT: segments[${i}] is either { durationUs, source: { image } }, { blankUs } or { fromUs, toUs }`
+        );
+      }
+      const durationUs = isFiniteNumber(seg.durationUs)
+        ? Math.trunc(seg.durationUs)
+        : 0;
+      if (durationUs <= 0) {
+        throw new Error(
+          `VIDEO_INVALID_ARGUMENT: segments[${i}].durationUs must be a finite number >= 1`
+        );
+      }
+      const source = normalizeCompositionSource(
+        seg.source,
+        `segments[${i}].source`,
+        'image'
+      ) as { image: FileSource };
+      const still: ExportVideoSegment = { durationUs, source };
+      const fit = normalizeFit(seg.fit, `segments[${i}].fit`);
+      if (fit !== undefined) still.fit = fit;
+      const crop = normalizeCrop(seg.crop, `segments[${i}].crop`);
+      if (crop !== undefined) still.crop = crop;
+      return still;
+    }
     if (seg.blankUs !== undefined) {
       if (seg.fromUs !== undefined || seg.toUs !== undefined) {
         throw new Error(
@@ -954,6 +1098,14 @@ export function normalizeExportSegments(
       fromUs: Math.trunc(seg.fromUs),
       toUs: Math.trunc(seg.toUs),
     };
+    if (seg.source !== undefined) {
+      // E15: a range of another video.
+      clip.source = normalizeCompositionSource(
+        seg.source,
+        `segments[${i}].source`,
+        'video'
+      ) as ExportVideoClipSegment['source'];
+    }
     const fit = normalizeFit(seg.fit, `segments[${i}].fit`);
     if (fit !== undefined) clip.fit = fit;
     const crop = normalizeCrop(seg.crop, `segments[${i}].crop`);
@@ -963,15 +1115,40 @@ export function normalizeExportSegments(
 }
 
 /**
- * Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip range).
+ * Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip
+ * range; a still is timed like a blank, its image comes with the composition's
+ * `pieces`).
  * @internal shared with the preview (`videopreview`).
  */
 export function flattenExportSegments(
   segments: ExportVideoSegment[]
 ): number[] {
   return segments.flatMap((seg) =>
-    seg.blankUs !== undefined ? [0, 0, seg.blankUs] : [seg.fromUs, seg.toUs, 0]
+    seg.blankUs !== undefined
+      ? [0, 0, seg.blankUs]
+      : seg.durationUs !== undefined
+      ? [0, 0, seg.durationUs]
+      : [seg.fromUs, seg.toUs, 0]
   );
+}
+
+/**
+ * E24: opens the composition's video files as VideoBuffers for the call and
+ * builds its native wire object (`undefined`: the clip alone).
+ * @internal shared with the preview (`videopreview`).
+ */
+export function prepareExportComposition(
+  mainId: string,
+  segments: ExportVideoSegment[] | undefined,
+  layers: ExportVideoOptions['layers']
+): Promise<PreparedComposition> {
+  return prepareComposition(mainId, segments, layers, {
+    openVideo: async (source) =>
+      (await createOfflineVideoBufferFromFile(source)).bufferId,
+    bufferId: (source) =>
+      resolveOfflineVideoBufferId(source as OfflineVideoBufferIdSource),
+    release: (id) => releaseVideoBuffer(id),
+  });
 }
 
 function resolveExportAudio(
@@ -1239,6 +1416,7 @@ export async function exportVideo(
   }
   const audio = resolveExportAudio(options?.audio, options?.includeAudio);
   const overlays = normalizeExportOverlays(options?.overlays);
+  const layers = normalizeExportLayers(options?.layers);
   const framing = buildFraming(options, segments);
   const texts = normalizeVideoTexts(options?.texts);
   const textTracks = normalizeExportTextTracks(options?.textTracks, format);
@@ -1250,7 +1428,9 @@ export async function exportVideo(
   // A plan gets a mixer for this export only; a mixer passed in is the caller's.
   let ownMixer: AudioMixer | null = null;
   let audioMixerId: string | undefined;
+  let composition: PreparedComposition | null = null;
   try {
+    composition = await prepareExportComposition(id, segments, layers);
     if (audio.mix) {
       if ('mixerId' in audio.mix && typeof audio.mix.mixerId === 'string') {
         audioMixerId = audio.mix.mixerId;
@@ -1311,6 +1491,7 @@ export async function exportVideo(
         overlays,
         texts,
         textTracks,
+        composition: composition.wire,
         background: options?.background,
       }
     );
@@ -1330,6 +1511,7 @@ export async function exportVideo(
     if (ownMixer) {
       await ownMixer.release().catch(() => undefined);
     }
+    await composition?.release();
   }
 }
 
@@ -1365,24 +1547,30 @@ export async function exportVideoFrame(
   }
   const overlays = normalizeExportOverlays(options?.overlays);
   const texts = normalizeVideoTexts(options?.texts);
+  const layers = normalizeExportLayers(options?.layers);
+  const framing = buildFraming(options, segments);
+  const videoId = resolveOfflineVideoBufferId(video);
   // The still is rendered by the GPU compositor: the frame an export of the
   // same composition shows at `ptsUs` (without one: the clip's frame nearest
   // to `ptsUs`, at `maxSide`).
-  const rendered = await getNative().renderVideoFrame(
-    resolveOfflineVideoBufferId(video),
-    Math.trunc(ptsUs),
-    {
+  const composition = await prepareExportComposition(videoId, segments, layers);
+  let rendered: { imageBufferId: string };
+  try {
+    rendered = await getNative().renderVideoFrame(videoId, Math.trunc(ptsUs), {
       maxSide: Math.trunc(options?.maxSide ?? 0),
       decodePolicy: options?.decodePolicy,
       fromUs:
         options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
       toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
       segments: segments ? flattenExportSegments(segments) : undefined,
-      framing: buildFraming(options, segments),
+      framing,
       overlays,
       texts,
-    }
-  );
+      composition: composition.wire,
+    });
+  } finally {
+    await composition.release();
+  }
   const img = { imageBufferId: rendered.imageBufferId };
   try {
     return await exportOfflineImageBufferFrame(
@@ -1434,19 +1622,33 @@ export async function renderVideoThumbnails(
       'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
     );
   }
-  const raw = (await getNative().renderVideoThumbnails(
-    resolveOfflineVideoBufferId(video),
-    timesUs.map((t) => Math.trunc(t)),
-    {
-      maxSide: Math.trunc(options?.maxSide ?? 160),
-      decodePolicy: options?.decodePolicy,
-      fromUs:
-        options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
-      toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
-      segments: segments ? flattenExportSegments(segments) : undefined,
-      framing: buildFraming(options, segments),
-    }
-  )) as {
+  const layers = normalizeExportLayers(options?.layers);
+  const framing = buildFraming(options, segments);
+  const videoId = resolveOfflineVideoBufferId(video);
+  const composition = await prepareExportComposition(videoId, segments, layers);
+  let rawResult: unknown;
+  try {
+    rawResult = await getNative().renderVideoThumbnails(
+      videoId,
+      timesUs.map((t) => Math.trunc(t)),
+      {
+        maxSide: Math.trunc(options?.maxSide ?? 160),
+        decodePolicy: options?.decodePolicy,
+        fromUs:
+          options?.fromUs !== undefined
+            ? Math.trunc(options.fromUs)
+            : undefined,
+        toUs:
+          options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
+        segments: segments ? flattenExportSegments(segments) : undefined,
+        framing,
+        composition: composition.wire,
+      }
+    );
+  } finally {
+    await composition.release();
+  }
+  const raw = rawResult as {
     imageBufferId: string;
     width: number;
     height: number;

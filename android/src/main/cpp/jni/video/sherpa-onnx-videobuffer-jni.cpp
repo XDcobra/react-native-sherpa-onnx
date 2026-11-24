@@ -24,6 +24,7 @@
 #include "platform/android/AMediaCodecEncoder.h"
 #include "platform/android/TextRasterizerAndroid.h"
 #include "platform/android/LayerMediaAndroid.h"
+#include "compose/DecoderBudget.h"
 
 #include <jni.h>
 
@@ -756,7 +757,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jobjectArray jTextLanguages, jobjectArray jTextTitles,
     jbooleanArray jTextDefaults, jintArray jTextCueCounts,
     jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jstring jTextsJson,
-    jdoubleArray jFraming) {
+    jdoubleArray jFraming, jstring jCompositionJson) {
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportPhase;
@@ -859,6 +860,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   }
 
   opts.textsJson = JstringToUtf8(env, jTextsJson);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
 
   if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
       jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
@@ -1022,7 +1024,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
     jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
     jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jstring jTextsJson,
-    jdoubleArray jFraming) {
+    jdoubleArray jFraming, jstring jCompositionJson) {
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportRange;
   jmethodID put = nullptr;
@@ -1079,6 +1081,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     }
   }
   opts.textsJson = JstringToUtf8(env, jTextsJson);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
   std::string imageId;
   auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
   if (!st.ok) {
@@ -1089,6 +1092,22 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     PutString(env, map, put, "decoder", sherpa_onnx::codec::DecisionToJson(opts.decoderDecision));
   }
   return map;
+}
+
+/**
+ * getMaxConcurrentVideoDecoders (E24): the decoders of a stream the device
+ * runs at once (`compose::DecoderBudget`), as JSON.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetMaxConcurrentVideoDecoders(
+    JNIEnv* env, jclass, jstring jCodec, jint width, jint height, jdouble fps) {
+  sherpa_onnx::video::compose::DecodeStream stream;
+  stream.codec = JstringToStd(env, jCodec);
+  if (stream.codec.empty()) stream.codec = "h264";
+  stream.width = width > 0 ? width : 1280;
+  stream.height = height > 0 ? height : 720;
+  stream.fps = fps > 0 ? fps : 30;
+  return env->NewStringUTF(sherpa_onnx::video::compose::DecoderCountJson(stream).c_str());
 }
 
 /**
@@ -1121,7 +1140,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
-    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming) {
+    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming,
+    jstring jCompositionJson) {
   using sherpa_onnx::video::ExportRange;
   auto fail = [&](const std::string& code, const std::string& message) {
     std::string m;
@@ -1147,6 +1167,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     }
   }
   opts.framing = ReadDoubleArray(env, jFraming);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
   std::vector<int64_t> times;
   if (jTimes != nullptr) {
     const jsize n = env->GetArrayLength(jTimes);

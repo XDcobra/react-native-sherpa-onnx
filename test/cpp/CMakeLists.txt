@@ -1328,6 +1328,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
   "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/VideoExportSession.cpp"
+  "${VIDEO_CPP_ROOT}/encode/CompositionSources.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportAudio.cpp"
   "${VIDEO_CPP_ROOT}/encode/OverlayCompositor.cpp"
@@ -1385,6 +1386,7 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
   "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
   "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CompositionSpec.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
@@ -1504,6 +1506,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_layers_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_text_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_audio_offset_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/mkv_bframe_test.cpp"
@@ -1589,6 +1592,7 @@ if(TARGET PkgConfig::LIBAV)
     set(GPU_EXPORT_APPLE_SOURCES
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/AppleGpuExport.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
@@ -1601,13 +1605,14 @@ if(TARGET PkgConfig::LIBAV)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
       PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_include_directories(videobuffer_demux_host_test PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
     )
     target_link_libraries(videobuffer_demux_host_test PRIVATE
-      "-framework CoreText" "-framework CoreGraphics"
+      "-framework CoreText" "-framework CoreGraphics" "-framework ImageIO"
       "-framework Metal" "-framework CoreVideo" "-framework Foundation"
       "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
 
@@ -1654,7 +1659,7 @@ if(TARGET PkgConfig::LIBAV)
     target_compile_definitions(export_matrix_host PRIVATE HAVE_FFMPEG=1)
     target_link_libraries(export_matrix_host PRIVATE
       PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads "-framework Accelerate"
-      "-framework CoreText" "-framework CoreGraphics"
+      "-framework CoreText" "-framework CoreGraphics" "-framework ImageIO"
       "-framework Metal" "-framework CoreVideo" "-framework Foundation"
       "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
     add_test(NAME export_matrix_host_test

@@ -153,7 +153,9 @@ export type CompositionBuilt = {
 };
 
 function segmentUs(s: ExportVideoSegment): number {
-  return s.blankUs !== undefined ? s.blankUs : s.toUs - s.fromUs;
+  if (s.blankUs !== undefined) return s.blankUs;
+  if (s.durationUs !== undefined) return s.durationUs;
+  return s.toUs - s.fromUs;
 }
 
 /** `clipStartUs` / `clipEndUs`: the clip's seekable range. */

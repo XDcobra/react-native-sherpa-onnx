@@ -265,6 +265,51 @@ int64_t MixPcmSource::Read(int64_t offset, float* dst, int64_t count) {
   return count;
 }
 
+MixPlan CompositionMixPlan(const ExportPlan& plan, const std::vector<CompositionAudioSource>& sources,
+                           const std::vector<CompositionLayerSound>& layers, int rate,
+                           int channels) {
+  MixPlan mp;
+  mp.sampleRate = rate;
+  mp.channels = channels;
+  mp.durationUs = plan.durationUs;
+  auto audible = [&](int k) {
+    return k >= 0 && static_cast<size_t>(k) < sources.size() && sources[k].hasAudio &&
+           !sources[k].id.empty();
+  };
+  for (size_t i = 0; i < plan.pieces.size(); ++i) {
+    const ExportPiece& p = plan.pieces[i];
+    if (p.blank || !audible(p.source)) continue;
+    Clip c;
+    c.id = "piece" + std::to_string(i);
+    c.source.kind = SourceKind::Video;
+    c.source.ref = sources[p.source].id;
+    c.sourceInUs = p.srcFromUs;
+    c.sourceOutUs = p.srcToUs;
+    c.startUs = p.outStartUs;
+    mp.clips.push_back(std::move(c));
+  }
+  for (size_t i = 0; i < layers.size(); ++i) {
+    const CompositionLayerSound& l = layers[i];
+    if (!audible(l.source) || l.volume <= 0 || l.toUs <= l.fromUs || l.fromUs >= plan.durationUs) {
+      continue;
+    }
+    const int64_t toUs = std::min(l.toUs, plan.durationUs);
+    Clip c;
+    c.id = "layer" + std::to_string(i);
+    c.source.kind = SourceKind::Video;
+    c.source.ref = sources[l.source].id;
+    c.sourceInUs = l.sourceInUs;
+    c.sourceOutUs = l.sourceInUs + (toUs - l.fromUs);
+    const int64_t end = sources[l.source].audioEndUs;
+    if (end > 0) c.sourceOutUs = std::min(c.sourceOutUs, end);
+    if (c.sourceOutUs <= c.sourceInUs) continue;
+    c.startUs = l.fromUs;
+    c.gain = l.volume;
+    mp.clips.push_back(std::move(c));
+  }
+  return mp;
+}
+
 MixPlan TrackMixPlan(const ExportPlan& plan, const std::string& videoId, int rate,
                      int channels) {
   MixPlan mp;

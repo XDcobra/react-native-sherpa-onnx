@@ -77,6 +77,8 @@ struct ExportReport {
   double bindMs = 0;
   /** Frames the export had to wait for from the decoder (decode was the limit). */
   int64_t decodeWaits = 0;
+  /** Video decoders open at once at the peak (E24: one per video source shown together). */
+  int decoders = 0;
   int configAfterFrames = 0;
   bool configByFlush = false;
   int width = 0;
@@ -113,6 +115,12 @@ struct VideoExportOptions {
    * on the compositor; nothing is rasterised in JS.
    */
   std::string textsJson;
+  /**
+   * E24 / E15 / E16: the composition's further sources (videos by buffer id,
+   * images by path), each segment's source and the layers, as the JSON
+   * object `compose::ParseCompositionJson` reads (empty = the clip alone).
+   */
+  std::string compositionJson;
   /** Switchable subtitle streams, cues on the output timeline. */
   std::vector<ExportTextTrackSpec> textTracks;
   std::optional<sherpa_onnx::codec::Policy> decodePolicy;

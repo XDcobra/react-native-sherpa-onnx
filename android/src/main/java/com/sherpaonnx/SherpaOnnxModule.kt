@@ -4849,6 +4849,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     return DoubleArray(arr.size()) { i -> arr.getDouble(i) }
   }
 
+  /** getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream. */
+  override fun getMaxConcurrentVideoDecoders(options: ReadableMap, promise: Promise) {
+    fun num(key: String, def: Double) =
+      if (options.hasKey(key) && !options.isNull(key)) options.getDouble(key) else def
+    val codec = if (options.hasKey("codec") && !options.isNull("codec")) options.getString("codec") ?: "h264" else "h264"
+    decodeExecutor.execute {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        val json = com.sherpaonnx.video.VideoBufferNative.nativeGetMaxConcurrentVideoDecoders(
+          codec,
+          num("width", 1280.0).toInt(),
+          num("height", 720.0).toInt(),
+          num("fps", 30.0),
+        )
+        promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json))
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL", e.message ?: "decoder budget", e)
+      }
+    }
+  }
+
   /** getExportOutputSize (E23): the size an export of `maxSide` and the canvas has. */
   override fun getExportOutputSize(
     bufferId: String,
@@ -4917,6 +4938,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val times = ArrayList<Long>()
     val rects = ArrayList<Double>()
     val textsJson: String?
+    val compositionJson: String?
     try {
       val arr = if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
         options.getArray("overlays")
@@ -4954,6 +4976,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         { fileIOHelper.resolveDemuxableSource(it) },
         overlaySources,
       )
+      compositionJson = com.sherpaonnx.video.VideoExportComposition.toJson(
+        options,
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       overlaySources.forEach { runCatching { it.close() } }
       promise.reject(e.code, e.message, e)
@@ -4980,6 +5007,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (rects.isEmpty()) null else rects.toDoubleArray(),
           textsJson,
           framingOf(options),
+          compositionJson,
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
@@ -5027,6 +5055,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         null
       }
     val times = LongArray(timesUs.size()) { i -> timesUs.getDouble(i).toLong() }
+    val opened = mutableListOf<com.sherpaonnx.fileio.DemuxableOpenedSource>()
+    val compositionJson: String?
+    try {
+      compositionJson = com.sherpaonnx.video.VideoExportComposition.toJson(
+        options,
+        { fileIOHelper.resolveDemuxableSource(it) },
+        opened,
+      )
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      opened.forEach { runCatching { it.close() } }
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      opened.forEach { runCatching { it.close() } }
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "composition", e)
+      return
+    }
     decodeExecutor.execute {
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
@@ -5039,6 +5084,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           decodePolicy,
           segments,
           framingOf(options),
+          compositionJson,
         )
         val map = com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json)
         val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
@@ -5051,6 +5097,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val msg = e.message ?: "thumbnails failed"
         val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
         promise.reject(code, msg, e)
+      } finally {
+        opened.forEach { runCatching { it.close() } }
       }
     }
   }
@@ -5241,6 +5289,25 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "texts", e)
       return
     }
+    // E24 sources and layers: one JSON object; image files resolved to paths.
+    val compositionJson: String?
+    try {
+      compositionJson = com.sherpaonnx.video.VideoExportComposition.toJson(
+        options,
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "composition", e)
+      return
+    }
     val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     decodeCancelFlags[operationId] = cancelFlag
     decodeExecutor.execute {
@@ -5282,6 +5349,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           textTracks,
           textsJson,
           framingOf(options),
+          compositionJson,
         ) as? HashMap<String, Any>
         if (raw == null) {
           cleanupOutputFile(dest.outputPath)

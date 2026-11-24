@@ -97,6 +97,36 @@ class MixPcmSource : public ExportPcmSource {
   CompiledPtr mix_;
 };
 
+/** E24: the sound of one video source of a composition. */
+struct CompositionAudioSource {
+  /** Its video buffer id ("" for an image). */
+  std::string id;
+  /** False: no decodable audio track (its pieces and layers are silent). */
+  bool hasAudio = false;
+  /** End of its audio track (us); the clips are cut there. */
+  int64_t audioEndUs = -1;
+};
+
+/** E24: a layer's sound: `[sourceInUs, sourceInUs + toUs - fromUs)` at `fromUs`, times `volume`. */
+struct CompositionLayerSound {
+  int source = 1;
+  int64_t fromUs = 0;
+  int64_t toUs = 0;
+  int64_t sourceInUs = 0;
+  double volume = 1.0;
+};
+
+/**
+ * The sound of a composition (E24): one clip per piece of `plan` from its
+ * source's track (`sources[piece.source]`) at the piece's output start, and
+ * one clip per layer with its volume. Blanks, stills, images and sources
+ * without a track are silence. The export's track sound and the preview's are
+ * this plan.
+ */
+MixPlan CompositionMixPlan(const ExportPlan& plan, const std::vector<CompositionAudioSource>& sources,
+                           const std::vector<CompositionLayerSound>& layers, int rate,
+                           int channels);
+
 /**
  * The clip's own audio track cut like an export `plan`: one clip per source
  * piece at the piece's output start; blanks are silence.

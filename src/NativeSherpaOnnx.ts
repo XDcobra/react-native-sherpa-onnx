@@ -3575,6 +3575,15 @@ export interface Spec extends TurboModule {
     options?: Object
   ): Promise<{ width: number; height: number }>;
 
+  /**
+   * The decoder budget for a stream (E24): `{ codec, width, height, fps }` in,
+   * `{ max, hardware, software, byMemory, bytesPerDecoder, memoryBudgetBytes,
+   * limitedBy, capacity: { present, instances, fps, source } }` out.
+   * JS wrapper: `getMaxConcurrentVideoDecoders` / `getVideoDecoderBudget` from
+   * `react-native-sherpa-onnx/videobuffer`.
+   */
+  getMaxConcurrentVideoDecoders(options: Object): Promise<Object>;
+
   createOfflineVideoBufferFromFile(
     source: Object,
     options?: Object

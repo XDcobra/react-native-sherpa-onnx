@@ -387,6 +387,7 @@ set(SOURCES
     video/encode/EncoderInputMode.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
+    video/encode/CompositionSources.cpp
     video/encode/ExportPlan.cpp
     video/encode/ExportAudio.cpp
     video/encode/OverlayCompositor.cpp
@@ -447,6 +448,7 @@ set(SOURCES
     video/compose/EncoderColour.cpp
     video/compose/DecoderBudget.cpp
     video/compose/ImageDecode.cpp
+    video/compose/CompositionSpec.cpp
     video/compose/text/MiniJson.cpp
     video/compose/text/TextSpec.cpp
     video/compose/text/TextRuns.cpp

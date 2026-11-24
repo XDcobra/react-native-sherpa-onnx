@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the EXIF orientation fixtures of the E24 image layers.
+"""Writes the fixtures of the E24 layers (test/fixtures/layers/).
 
 test/fixtures/layers/exif_orient<N>_32x24.jpg: the same stored picture (32 x 24,
 quadrants red | green over blue | white) with EXIF orientation N = 1..8 in an
@@ -7,8 +7,13 @@ APP1 segment. Displayed (orientation applied), the corners are known per N
 (`compose_image_test.mm`, the device check of `layers_matrix.py`).
 layer_alpha_40x20.png: red at half alpha | opaque blue, for premultiplication.
 
-Needs ImageMagick (`magick`) for the base JPEG and PNG; the EXIF block is
-written here so no other tool is needed.
+Three flat clips of known luma and tone for the layer exports (pixel probes
+and the layer sound): layer_dark_160x90_30.mp4 (#202020, 30 fps, 440 Hz),
+layer_bright_120x90_24.mp4 (#e0e0e0, 24 fps, 880 Hz), layer_mid_96x96_60.mp4
+(#808080, 60 fps, no sound); 2 s, 2 s and 1 s, H.264 + AAC.
+
+Needs ImageMagick (`magick`) for the base JPEG and PNG, ffmpeg with libx264
+for the clips; the EXIF block is written here.
 """
 import os
 import struct
@@ -48,6 +53,23 @@ def main() -> int:
          "-fill", "rgba(0,0,255,1)", "-draw", "rectangle 20,0 39,19",
          "-strip", os.path.join(out, "layer_alpha_40x20.png")],
         check=True)
+    clips = [
+        ("layer_dark_160x90_30.mp4", "0x202020", "160x90", 30, 2, 440),
+        ("layer_bright_120x90_24.mp4", "0xe0e0e0", "120x90", 24, 2, 880),
+        ("layer_mid_96x96_60.mp4", "0x808080", "96x96", 60, 1, 0),
+    ]
+    for name, colour, size, fps, secs, tone in clips:
+        cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi",
+               "-i", f"color=c={colour}:s={size}:r={fps}:d={secs}"]
+        if tone:
+            cmd += ["-f", "lavfi", "-i",
+                    f"sine=frequency={tone}:sample_rate=48000:duration={secs}",
+                    "-filter:a", "volume=0.6", "-c:a", "aac", "-ac", "1", "-b:a", "64k"]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-g", str(fps),
+                "-bf", "0", "-pix_fmt", "yuv420p", "-colorspace", "bt709",
+                "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-movflags", "+faststart", "-shortest", os.path.join(out, name)]
+        subprocess.run(cmd, check=True)
     return 0
 
 

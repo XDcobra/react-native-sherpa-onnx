@@ -214,6 +214,23 @@ Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan
   return Status::Ok();
 }
 
+std::string DecoderCountJson(const DecodeStream& stream) {
+  const DecoderCount c = DecoderBudget::Instance().MaxConcurrent(stream);
+  char buf[640];
+  std::snprintf(buf, sizeof(buf),
+                "{\"max\":%d,\"hardware\":%d,\"software\":%d,\"byMemory\":%d,"
+                "\"bytesPerDecoder\":%lld,\"memoryBudgetBytes\":%lld,\"limitedBy\":\"%s\","
+                "\"capacity\":{\"present\":%s,\"instances\":%d,\"fps\":%.1f,\"source\":\"%s\"},"
+                "\"stream\":{\"codec\":\"%s\",\"width\":%d,\"height\":%d,\"fps\":%.3f}}",
+                c.max, c.hardware, c.software, c.byMemory,
+                static_cast<long long>(c.bytesPerDecoder),
+                static_cast<long long>(c.memoryBudgetBytes), c.limitedBy.c_str(),
+                c.capacity.present ? "true" : "false", c.capacity.instances, c.capacity.fps,
+                c.capacity.source.c_str(), stream.codec.c_str(), stream.width, stream.height,
+                stream.fps);
+  return buf;
+}
+
 void DecoderBudget::Reserve(const std::string& owner, const DecoderPlan& plan) {
   std::lock_guard<std::mutex> lock(mu_);
   Held h;
