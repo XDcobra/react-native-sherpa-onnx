@@ -30,6 +30,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "platform/android/SurfaceTextureBridge.h"
+
 #define TAG "SherpaOnnx:video"
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -227,6 +229,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
         new sherpa_onnx::video::AMediaCodecEncoder());
   });
   InstallAndroidEventSink(env);
+  // The GPU input's SurfaceTexture bridge class, resolved on this
+  // Java-initiated thread (the app class loader). Nothing is probed here.
+  if (!sherpa_onnx::video::InitSurfaceTextureBridge(env)) {
+    LOGI("VideoBuffer SurfaceTexture bridge unavailable");
+  }
   sherpa_onnx::codec::SetEventSink([](const std::string& json) {
     EmitVideoEvent("SherpaOnnxCodecEvent", "codec", "", json);
   });

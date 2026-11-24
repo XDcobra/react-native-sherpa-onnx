@@ -41,3 +41,7 @@
 # no-arg constructor), e.g. WorkManager's WorkDatabase_Impl that comes in
 # through Play asset delivery. Keep them whole under R8 full mode.
 -keep class * extends androidx.room.RoomDatabase { *; }
+
+# GPU compositor input (G3): native code creates DecoderSurfaceTexture and
+# calls its methods by name through JNI.
+-keep class com.sherpaonnx.video.gpu.DecoderSurfaceTexture { *; }

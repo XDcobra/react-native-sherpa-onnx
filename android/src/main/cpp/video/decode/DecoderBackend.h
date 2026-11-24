@@ -16,6 +16,17 @@ struct DecodedRawFrame {
   Nv12View view;
   int64_t ptsUs = 0;
   int64_t presentationIndex = -1;
+  /**
+   * GPU input path only (G3), set by decoders in a GPU output mode:
+   *  - a platform image instead of planes in `storage` (a retained
+   *    `CVPixelBuffer`, an unrendered MediaCodec output buffer), released
+   *    with this pointer;
+   *  - `bitDepth` 10 with 16-bit planes in `storage` (`view` strides in
+   *    bytes), MSB-aligned like P010.
+   * The CPU path never sees either: its decoders keep the defaults.
+   */
+  std::shared_ptr<void> gpuImage;
+  int bitDepth = 8;
 };
 
 class DecoderBackend {

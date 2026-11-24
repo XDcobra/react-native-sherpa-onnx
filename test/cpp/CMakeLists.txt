@@ -1335,6 +1335,9 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
   "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
   "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuDecodeSession.cpp"
+  "${VIDEO_CPP_ROOT}/compose/FrameUpload.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1446,6 +1449,9 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_probe_clips_test.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     ${COMPOSE_SOURCES}
@@ -1503,16 +1509,21 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_renderer_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_external_colour_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
   "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
   "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
 )
 target_include_directories(compose_host_test PRIVATE
   "${VIDEO_CPP_ROOT}"
   "${COMPOSE_TEST_DIR}"
+  "${VIDEOBUFFER_TEST_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${LIBYUV_ROOT}/include"
 )
 target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)

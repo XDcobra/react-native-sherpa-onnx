@@ -305,6 +305,38 @@ PY
 range_clip "$OUT/range_full.mp4" yuvj420p pc 0,32,224,255
 range_clip "$OUT/range_limited.mp4" yuv420p tv 16,32,224,235
 
+# GPU input fixtures (G3): colourful moving content (testsrc2) tagged per
+# matrix and range, so a wrong matrix or range shows; 160x120 has a crop (120
+# rows of a 128-row coded picture). gpu_1080p.mp4 is the 1088-row case of
+# hardware decoders. setparams tags the frames without converting them; the
+# encoder writes the VUI from those tags.
+gpu_clip() { # out size frames pixfmt setparams codec-args...
+  local out="$1" size="$2" frames="$3" pix="$4" sp="$5"; shift 5
+  "${FFMPEG[@]}" -f lavfi -i "testsrc2=s=${size}:r=30,format=${pix},setparams=${sp}" \
+    -frames:v "$frames" -pix_fmt "$pix" -g 30 "$@" "$out"
+}
+gpu_clip "$OUT/gpu_colour_bt601.mp4" 160x120 10 yuv420p \
+  "colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=tv" \
+  -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt709.mp4" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt2020.mp4" 160x120 10 yuv420p \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=bt2020-10:range=tv" \
+  -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt709_full.mp4" 160x120 10 yuvj420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc" \
+  -c:v libx264 -crf 16 -bf 2 -color_range pc
+gpu_clip "$OUT/gpu_hevc_bt709.mp4" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" \
+  -c:v libx265 -tag:v hvc1 -x265-params log-level=error:bframes=2
+gpu_clip "$OUT/gpu_hevc10_bt2020.mp4" 160x120 10 yuv420p10le \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=bt2020-10:range=tv" \
+  -c:v libx265 -tag:v hvc1 -profile:v main10 -x265-params log-level=error:bframes=2
+gpu_clip "$OUT/gpu_vp9_bt709.webm" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libvpx-vp9 -crf 20 -b:v 0
+gpu_clip "$OUT/gpu_1080p.mp4" 1920x1080 3 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264 -crf 30 -bf 0
+
 rm -f "$OUT/identity.y4m"
 echo "fixtures written under $OUT"
 du -h "$OUT"/* | head
