@@ -120,8 +120,9 @@ void AppendTier(std::vector<const Provider*> candidates, bool wantHw,
     }
     std::string why;
     if (!StreamFits(p->caps, req.stream, &why)) {
-      (void)why;
-      plan->skipped.push_back(SkipOf(*p, Reason::UnsupportedStream, req));
+      Attempt skip = SkipOf(*p, Reason::UnsupportedStream, req);
+      skip.detail = DescribeStreamMisfit(p->caps, req.stream, why);
+      plan->skipped.push_back(std::move(skip));
       continue;
     }
     if (TooSlowForDisplay(*p, req)) {
@@ -184,6 +185,9 @@ Plan MakePlan(const Request& req, const CodecCatalog& catalog) {
   for (size_t i = 0; i < plan.skipped.size(); ++i) {
     if (i) skipped << ",";
     skipped << plan.skipped[i].provider << ":" << ReasonName(plan.skipped[i].reason);
+    if (!plan.skipped[i].detail.empty()) {
+      skipped << "(" << plan.skipped[i].detail << ")";
+    }
   }
   const bool swNone = wantSw && std::none_of(
       plan.steps.begin(), plan.steps.end(),

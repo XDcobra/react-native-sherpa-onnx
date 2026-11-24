@@ -147,3 +147,81 @@ TEST_F(CodecSelectorTest, WaitMsWaitsForABusySlotAndDefaultStaysFailFast) {
   releaser.join();
   EXPECT_TRUE(waited.ok());
 }
+
+// Real catalog of the Android emulator's only HEVC encoder (c2.android.hevc.encoder):
+// 2..512 per side, 1024 blocks. 640x360 and 1280x720 exports were refused with
+// just "unsupported-stream"; the error now names the limit.
+TEST_F(CodecSelectorTest, UnsupportedStreamErrorNamesTheLimit) {
+  Provider p;
+  p.media = Media::Video;
+  p.dir = Direction::Encode;
+  p.codec = "hevc";
+  p.tier = Tier::Software;
+  p.origin = Origin::Platform;
+  p.name = "c2.android.hevc.encoder";
+  p.caps.minW = 2;
+  p.caps.minH = 2;
+  p.caps.maxW = 512;
+  p.caps.maxH = 512;
+  p.caps.widthAlign = 2;
+  p.caps.heightAlign = 2;
+  p.caps.maxBlocks = 1024;
+  CodecCatalog::Instance().Register(p);
+
+  Request req;
+  req.media = Media::Video;
+  req.dir = Direction::Encode;
+  req.use = Use::Export;
+  req.stream.codec = "hevc";
+  req.stream.width = 640;
+  req.stream.height = 360;
+  req.policy = Policy::PreferHardware;
+  req.ownerKey = "export:vid";
+  auto result = Select<FakeBackend>(
+      req, CodecArbiter::Instance(),
+      [](const Provider&) -> Result<std::unique_ptr<FakeBackend>> {
+        return {};
+      });
+  ASSERT_FALSE(result.ok());
+  // A size reject on a platform software encoder is "unavailable"; the
+  // *_SW_ENCODER_DISABLED code is for a bundled codec missing from the build.
+  EXPECT_EQ(result.status.errorCode, kErrVideoEncoderUnavailable);
+  EXPECT_EQ(result.status.errorMessage,
+            "unsupported-stream: c2.android.hevc.encoder max-width 640>512");
+
+  req.stream.width = 1280;
+  req.stream.height = 720;
+  auto big = Select<FakeBackend>(
+      req, CodecArbiter::Instance(),
+      [](const Provider&) -> Result<std::unique_ptr<FakeBackend>> {
+        return {};
+      });
+  ASSERT_FALSE(big.ok());
+  EXPECT_EQ(big.status.errorMessage,
+            "unsupported-stream: c2.android.hevc.encoder max-width 1280>512");
+}
+
+TEST_F(CodecSelectorTest, ErrorCodeForKeepsSwDisabledForAMissingBundledCodec) {
+  Request enc = CpuReq();
+  enc.dir = Direction::Encode;
+  enc.use = Use::Export;
+  for (Tier tier : {Tier::Hardware, Tier::Software}) {
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::UnsupportedStream, tier),
+                 kErrVideoEncoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::ConfigureFailed, tier),
+                 kErrVideoEncoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::NotPresent, tier),
+                 kErrVideoEncoderUnavailable);
+  }
+  EXPECT_STREQ(ErrorCodeFor(enc, Reason::Disabled, Tier::Software),
+               kErrVideoSwEncoderDisabled);
+  Request dec = CpuReq();
+  for (Tier tier : {Tier::Hardware, Tier::Software}) {
+    EXPECT_STREQ(ErrorCodeFor(dec, Reason::UnsupportedStream, tier),
+                 kErrVideoDecoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(dec, Reason::ConfigureFailed, tier),
+                 kErrVideoDecoderUnavailable);
+  }
+  EXPECT_STREQ(ErrorCodeFor(dec, Reason::Disabled, Tier::Software),
+               kErrVideoSwDecoderDisabled);
+}
