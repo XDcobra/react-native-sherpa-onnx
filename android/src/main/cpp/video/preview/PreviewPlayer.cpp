@@ -363,6 +363,9 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       }
       case PreviewEffectKind::ReleaseDecoder:
         displaySlot_.Reset();
+        // A renderer still open keeps its decoder (and so its lease); the
+        // detach path releases the lease once that renderer is closed.
+        if (video_ == nullptr && !ownedVideo_ && !vfeed_) displayLease_.Reset();
         break;
       case PreviewEffectKind::ClockSetRate:
         clockRate_ = e.rate;
@@ -540,6 +543,16 @@ void PreviewPlayer::StopPump() {
   if (pump_.joinable()) pump_.join();
 }
 
+void PreviewPlayer::SetDisplayLease(sherpa_onnx::codec::Lease lease) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  displayLease_ = std::move(lease);
+}
+
+bool PreviewPlayer::HoldsDisplayLease() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return static_cast<bool>(displayLease_);
+}
+
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
 #ifdef __ANDROID__
@@ -553,6 +566,9 @@ void PreviewPlayer::DetachVideoRenderer() {
     video_ = nullptr;
     ownedVideo_.reset();
   }
+  // The decoder is closed: its slot in the arbiter goes back to the pool so a
+  // second preview can use the hardware decoder while this view is detached.
+  displayLease_.Reset();
 #ifdef __ANDROID__
   // The window reference from nativeAttachSurface ends with the renderer.
   if (window_ != nullptr) {
