@@ -136,7 +136,12 @@ TEST(ComposeEncodeVt, DecodeComposeEncode) {
   Renderer renderer(dev.get());
   const std::string fixtures = Env("GOLDEN_FIXTURES", "test/fixtures/videobuffer");
   const std::string extra = Env("ENCODE_EXTRA_FIXTURES", "");
-  const std::string out = Env("ENCODE_OUT", "test/cpp/build/compose-encode-out");
+  // Default: next to the test binary (CMake passes its build directory), so any build directory works.
+#ifdef ENCODE_OUT_DEFAULT
+  const std::string out = Env("ENCODE_OUT", ENCODE_OUT_DEFAULT);
+#else
+  const std::string out = Env("ENCODE_OUT", "compose-encode-out");
+#endif
   mkdir(out.c_str(), 0755);
   int ran = 0;
   for (const Case& c : DefaultCases()) {

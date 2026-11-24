@@ -194,6 +194,8 @@ export type FileioDecodeOptions = {
   maxSide?: number;
   /** Keep the video still on disk and return it. The caller must unlink it. */
   keepStill?: boolean;
+  /** Audio decode with forceMono off: keep the source channels (interleaved). Default false. */
+  keepChannels?: boolean;
 };
 
 /** Video still kept after a decode when `keepStill` is set. */
@@ -697,11 +699,13 @@ export async function runFileioProbe(
 }
 
 async function runAudioDecode(
-  input: FileioInputSource
+  input: FileioInputSource,
+  options?: FileioDecodeOptions
 ): Promise<FileioDecodeResult> {
   const startedAt = performance.now();
+  const forceMono = !options?.keepChannels;
   const ref = await createOfflineAudioBufferFromFile(input.fileSource, {
-    forceMono: true,
+    forceMono,
   });
   const decodeElapsedMs = performance.now() - startedAt;
   const { info, bufferId } = ref;
@@ -711,6 +715,7 @@ async function runAudioDecode(
     `decode: ${formatElapsedMs(decodeElapsedMs)}`,
     `bufferId: ${String(bufferId)}`,
     `sampleRate: ${info.sampleRate} Hz`,
+    `forceMono: ${forceMono}`,
     `channels: ${info.channelCount}`,
     `samples: ${info.numSamples}`,
     `duration: ${info.durationMs.toFixed(1)} ms`,
@@ -889,7 +894,7 @@ export async function runFileioDecode(
       return await runVideoDecode(input, options);
     }
     if (media === 'audio' || input.bundledPath) {
-      return await runAudioDecode(input);
+      return await runAudioDecode(input, options);
     }
     try {
       return await runImageDecode(input, options);
@@ -897,7 +902,7 @@ export async function runFileioDecode(
       try {
         return await runVideoDecode(input, options);
       } catch {
-        return await runAudioDecode(input);
+        return await runAudioDecode(input, options);
       }
     }
   } catch (e) {
