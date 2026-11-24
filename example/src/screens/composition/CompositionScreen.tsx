@@ -17,16 +17,13 @@ import {
   exportVideo,
   exportVideoFrame,
   releaseVideoBuffer,
+  getExportOutputSize,
   type ExportVideoProgress,
   type VideoExportCodec,
   type VideoExportContainer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
-import {
-  describeExportReport,
-  expectedOutputSize,
-  probeUprightSize,
-} from '../fileio/exportReport';
+import { describeExportReport } from '../fileio/exportReport';
 import {
   buildCompositionPreset,
   COMPOSITION_PRESETS,
@@ -100,6 +97,8 @@ export default function CompositionScreen({ route }: Props) {
   const trackWidth = useRef(1);
 
   const preset = COMPOSITION_PRESETS.find((p) => p.id === presetId)!;
+  // E23: the preset's canvas and fit (they do not depend on the clip).
+  const presetFraming = buildCompositionPreset(presetId, 0, 0).options;
   // vp9 is written to webm only; webm carries vp9 only.
   const effectiveContainer: VideoExportContainer =
     codec === 'vp9' ? 'webm' : container;
@@ -197,10 +196,11 @@ export default function CompositionScreen({ route }: Props) {
         const wallMs = Date.now() - startedAt;
         let expected = null;
         try {
-          expected = expectedOutputSize(
-            await probeUprightSize(video, video.info.seekableStartUs ?? 0),
-            maxSide
-          );
+          // The native size function (E23), what the encoder is sized with.
+          expected = await getExportOutputSize(video, {
+            maxSide: maxSide > 0 ? maxSide : undefined,
+            canvas: built.options.canvas,
+          });
         } catch {
           // Readout only.
         }
@@ -406,7 +406,12 @@ export default function CompositionScreen({ route }: Props) {
             resizeMode="contain"
           />
         )}
-        <PreviewParity clip={preset.clip} timeUs={sliderUs} />
+        <PreviewParity
+          clip={preset.clip}
+          timeUs={sliderUs}
+          canvas={presetFraming.canvas}
+          fit={presetFraming.fit}
+        />
       </ScrollView>
     </SafeAreaView>
   );

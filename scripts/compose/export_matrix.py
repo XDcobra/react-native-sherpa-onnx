@@ -134,8 +134,96 @@ def cases(extra):
     return c
 
 
+BLUE = "0x1d4ed8"  # the colour background of the canvas cases (sRGB #1d4ed8)
+
+
+def canvas_cases():
+    """E23: every canvas preset, fit and background on the rotated clips (a
+    landscape clip and the rotation variants of it), sizes checked against
+    `getExportOutputSize` and an independent ffmpeg rendering of the picture."""
+    c = []
+    clip = "h264_720p_5s_b.mp4"
+    presets = {"9x16": (1080, 1920), "1x1": (1080, 1080), "4x5": (1080, 1350), "16x9": (1920, 1080)}
+    seg5 = [seg(10, 14)]
+    for name, (w, h) in presets.items():
+        for fit in ("fill", "fit"):
+            bgs = ("colour",) if fit == "fill" else ("colour", "blur")
+            for bg in bgs:
+                canvas = {"width": w, "height": h,
+                          "background": {"blur": {"radius": 40}} if bg == "blur"
+                          else {"color": "#1d4ed8"}}
+                c.append({"name": f"cv_{name}_{fit}_{bg}", "clip": clip, "format": "mp4",
+                          "codec": "h264", "maxSide": 720, "segments": seg5, "fit": fit,
+                          "canvas": canvas})
+    for r, m in ROTATIONS:
+        for fit in ("fill", "fit"):
+            c.append({"name": f"cv_rot{r}{'m' if m else ''}_{fit}", "clip": rot_name(r, m),
+                      "format": "mp4", "codec": "h264", "fit": fit,
+                      "canvas": {"width": 1080, "height": 1920,
+                                 "background": {"blur": {"radius": 24}} if fit == "fit"
+                                 else {"color": "#1d4ed8"}}, "maxSide": 640})
+    c.append({"name": "cv_crop_fit", "clip": clip, "format": "mp4", "codec": "h264",
+              "maxSide": 640, "segments": [seg(0, 6)], "fit": "fit",
+              "crop": {"x": 0.3, "y": 0.6, "zoom": 2},
+              "canvas": {"width": 1080, "height": 1350, "background": {"color": "#1d4ed8"}}})
+    c.append({"name": "cv_crop_fill", "clip": clip, "format": "mp4", "codec": "h264",
+              "maxSide": 640, "segments": [seg(0, 6)], "fit": "fill",
+              "crop": {"x": 0.25, "y": 0.5, "zoom": 1.8},
+              "canvas": {"width": 1080, "height": 1920, "background": {"color": "#000000"}}})
+    c.append({"name": "cv_segments_mixed", "clip": clip, "format": "mp4", "codec": "h264",
+              "maxSide": 640, "fit": "fit",
+              "segments": [seg(0, 5), blank(3), dict(seg(20, 25), fit="fill",
+                                                       crop={"zoom": 1.5})],
+              "canvas": {"width": 1080, "height": 1920,
+                         "background": {"blur": {"radius": 30}}}})
+    c.append({"name": "cv_still", "clip": clip, "format": "mp4", "codec": "h264",
+              "maxSide": 640, "segments": [seg(0, 8)], "fit": "fit",
+              "canvas": {"width": 1080, "height": 1920, "background": {"blur": {"radius": 30}}},
+              "still": {"ptsUs": 4 * F}})
+    return c
+
+
+def canvas_size(case, upright, max_side):
+    """The expected output size: the canvas (or the upright clip) scaled to
+    `maxSide`, truncating, each side at least 2 and even."""
+    cv = case.get("canvas")
+    w, h = (cv["width"], cv["height"]) if cv else upright
+    if max_side and max(w, h) > max_side:
+        longest = max(w, h)
+        w, h = max(2, w * max_side // longest), max(2, h * max_side // longest)
+    return max(2, w - w % 2), max(2, h - h % 2)
+
+
+def framing_wire(case):
+    """The `framing` array of the API (`[w, h, bg, r, g, b, radius]`, then
+    `[fit, x, y, zoom, hasCrop]` per segment) for a case with a canvas, fit or
+    crop; empty otherwise. As `buildFraming` in src/videobuffer/framing.ts."""
+    segs = case.get("segments") or [None]
+    anyseg = any(s and "blankUs" not in s and (s.get("fit") or s.get("crop")) for s in segs)
+    if not (case.get("canvas") or case.get("fit") or case.get("crop") or anyseg):
+        return []
+    cv = case.get("canvas") or {}
+    bg = cv.get("background") or {}
+    rgb, radius, kind = [0.0, 0.0, 0.0], 0.0, 0
+    if "blur" in bg:
+        kind, radius = 1, float(bg["blur"]["radius"])
+    elif "color" in bg:
+        h = bg["color"].lstrip("#")
+        rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    out = [cv.get("width", 0), cv.get("height", 0), kind] + rgb + [radius]
+    for s in segs:
+        if s and "blankUs" in s:
+            out += [0, 0, 0, 0, 0]
+            continue
+        fit = (s or {}).get("fit") or case.get("fit")
+        crop = (s or {}).get("crop") or case.get("crop")
+        out += [{None: 0, "fill": 1, "fit": 2}[fit], (crop or {}).get("x", 0.5),
+                (crop or {}).get("y", 0.5), (crop or {}).get("zoom", 1), 1 if crop else 0]
+    return out
+
+
 def line(case):
-    """The host runner's line: name|clip|format|codec|maxSide|from|to|segments|overlays|text|audio|still|path|bitrate."""
+    """The host runner's line: name|clip|format|codec|maxSide|from|to|segments|overlays|text|audio|still|path|bitrate|framing."""
     segs = ",".join(f"b{s['blankUs']}" if "blankUs" in s else f"{s['fromUs']}:{s['toUs']}"
                     for s in case.get("segments", []))
     ovs = ";".join(",".join(str(o[k]) for k in ("image", "fromUs", "toUs", "x", "y", "w", "h", "opacity"))
@@ -145,11 +233,12 @@ def line(case):
     return "|".join(str(x) for x in (
         case["name"], case["clip"], case["format"], case["codec"], case.get("maxSide", 0),
         case.get("fromUs", 0), case.get("toUs", -1), segs, ovs, txt, case.get("audio", "none"),
-        still, case.get("path", "gpu"), case.get("bitrate", 4_000_000)))
+        still, case.get("path", "gpu"), case.get("bitrate", 4_000_000),
+        ",".join(repr(float(x)) for x in framing_wire(case))))
 
 
-def write_cases(d, extra):
-    c = cases(extra)
+def write_cases(d, extra, canvas=False):
+    c = canvas_cases() if canvas else cases(extra)
     with open(os.path.join(d, "cases.txt"), "w") as f:
         f.write("\n".join(line(x) for x in c) + "\n")
     with open(os.path.join(d, "request.json"), "w") as f:
@@ -224,6 +313,85 @@ def expected_frames(case, src_pts, fps):
 
 # --- checks -------------------------------------------------------------------
 
+def canvas_filter(case, piece, w, h):
+    """An independent rendering of the canvas picture with ffmpeg (autorotated
+    source): crop / scale / pad, as the model says. The blur background is a
+    colour here; the caller only compares the picture's own rectangle for it."""
+    fit = piece.get("fit") or case.get("fit") or "fill"
+    crop = piece.get("crop") or case.get("crop")
+    z = crop["zoom"] if crop else 1.0
+    cx = crop.get("x", 0.5) if crop else 0.5
+    cy = crop.get("y", 0.5) if crop else 0.5
+    if fit == "fill":
+        s = f"scale={w * z}:{h * z}:force_original_aspect_ratio=increase:flags=bilinear"
+        return (s + f",crop={w}:{h}:x=clip({cx}*iw-{w}/2\\,0\\,iw-{w}):"
+                f"y=clip({cy}*ih-{h}/2\\,0\\,ih-{h})")
+    pre = ""
+    if crop:
+        pre = (f"crop=iw/{z}:ih/{z}:x=clip({cx}*iw-iw/{z}/2\\,0\\,iw-iw/{z}):"
+               f"y=clip({cy}*ih-ih/{z}/2\\,0\\,ih-ih/{z}),")
+    return (pre + f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={BLUE}")
+
+
+def verify_canvas(c, r, path, src, st, want, errs):
+    """Size against `getExportOutputSize` and the model, then the picture."""
+    sw, sh = int(st["width"]), int(st["height"])
+    _, _, sst = probe_frames(src)
+    rot = (sst.get("side_data_list") or [{}])[0].get("rotation", 0) if sst.get("side_data_list") else 0
+    up = (int(sst["width"]), int(sst["height"]))
+    if abs(int(rot)) in (90, 270):
+        up = (up[1], up[0])
+    exp = canvas_size(c, up, c.get("maxSide", 0))
+    if (sw, sh) != exp:
+        errs.append(f"size {sw}x{sh} != model {exp[0]}x{exp[1]}")
+    api = r.get("expectedSize")
+    if api is None:
+        errs.append("no getExportOutputSize in the result")
+    elif (api["width"], api["height"]) != (sw, sh):
+        errs.append(f"size {sw}x{sh} != getExportOutputSize {api['width']}x{api['height']}")
+    rep = r.get("report") or {}
+    if rep and (rep.get("width"), rep.get("height")) != (sw, sh):
+        errs.append(f"report size {rep.get('width')}x{rep.get('height')} != file {sw}x{sh}")
+    # The picture: each output frame against the source frame it shows.
+    div = 4 if max(sw, sh) > 480 else 2
+    w, h = sw // div, sh // div
+    if w < 8 or h < 8:
+        return
+    out = gray_frames(path, w, h)
+    piece_of = []
+    pieces = c.get("segments") or [{}]
+    # The piece of each output frame: walk the pieces in output order.
+    for pi, p in enumerate(pieces):
+        n = len([1 for e in expected_frames({"segments": [p]} if "segments" in c else c,
+                                            probe_frames(src)[0], probe_frames(src)[1])])
+        piece_of += [pi] * n
+    worst = None
+    for k, (_, s) in enumerate(want):
+        if k >= len(out) or s is None:
+            continue
+        piece = pieces[min(piece_of[k], len(pieces) - 1)] if piece_of else {}
+        vf = canvas_filter(c, piece, sw, sh) + f",scale={w}:{h}:flags=area,format=gray"
+        raw = run(["ffmpeg", "-v", "error", "-i", src, "-vf", f"select=eq(n\\,{s}),{vf}",
+                   "-frames:v", "1", "-f", "rawvideo", "-"])
+        ref = raw[: w * h]
+        if len(ref) < w * h:
+            continue
+        o = out[k]
+        blur = (c.get("canvas") or {}).get("background", {}).get("blur") is not None
+        fit = piece.get("fit") or c.get("fit") or "fill"
+        if blur and fit == "fit":
+            # Only the picture's own rectangle: the rest is the blurred copy.
+            # Its inner third is always inside the picture.
+            x0, x1, y0, y1 = w // 3, 2 * w // 3, h // 3, 2 * h // 3
+            o = bytes(o[y * w + x] for y in range(y0, y1) for x in range(x0, x1))
+            ref = bytes(ref[y * w + x] for y in range(y0, y1) for x in range(x0, x1))
+        p = psnr(o, ref)
+        worst = p if worst is None else min(worst, p)
+    if worst is not None and worst < 24:
+        errs.append(f"picture psnr {worst:.1f} dB < 24 against the ffmpeg rendering")
+
+
 def gray_frames(path, w, h, autorotate=True):
     vf = f"scale={w}:{h}:flags=area,format=gray"
     args = ["ffmpeg", "-v", "error"] + ([] if autorotate else ["-noautorotate"])
@@ -267,8 +435,10 @@ def verify(d, results_path, out_dir, manifest_path=None):
             worst = max(abs(a - b[0]) for a, b in zip(got_pts, want))
             if worst > tol:
                 errs.append(f"pts off by {worst} us")
+        if c.get("canvas") or c.get("crop") or c.get("fit"):
+            verify_canvas(c, r, path, src, st, want, errs)
         # Content: each output frame closest to its expected source frame (or black).
-        if not c.get("overlays") and not c.get("throughput") and len(got_pts) == len(want):
+        elif not c.get("overlays") and not c.get("throughput") and len(got_pts) == len(want):
             w, h = 64, 36
             out = gray_frames(path, w, h)
             ref = gray_frames(src, w, h)
@@ -348,7 +518,7 @@ if __name__ == "__main__":
     if a[0] == "clips":
         make_clips(a[1])
     elif a[0] == "cases":
-        write_cases(a[1], "--extra" in a)
+        write_cases(a[1], "--extra" in a, "--canvas" in a)
     elif a[0] == "verify":
         out = a[a.index("--out") + 1] if "--out" in a else os.path.join(a[1], "out")
         man = a[a.index("--manifest") + 1] if "--manifest" in a else None

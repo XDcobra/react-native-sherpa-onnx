@@ -44,11 +44,14 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   exportVideoFrame,
+  getExportOutputSize,
   probeVideoFileContainer,
   probeVideoFileDuration,
   releaseVideoBuffer,
   type VideoExportContainer,
   type VideoExportCodec,
+  type ExportVideoCanvas,
+  type ExportVideoFit,
   type ExportVideoProgress,
 } from 'react-native-sherpa-onnx/videobuffer';
 
@@ -56,11 +59,8 @@ import { formatResolvedLocation } from '../../components/audioSaveUtils';
 import { describeFileSource } from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
 import { describeSystemPlayer } from './systemPlayerProbe';
-import {
-  describeExportReport,
-  expectedOutputSize,
-  probeUprightSize,
-} from './exportReport';
+import { describeExportReport } from './exportReport';
+import { describeCanvas } from './canvasPresets';
 import {
   buildFileioExportPreset,
   presetStillOutputUs,
@@ -183,6 +183,9 @@ export type FileioVideoEncodeInput = {
   encodePolicy?: CodecPolicy;
   /** exportVideo composition (segments, overlay, text, buffer audio). */
   preset?: FileioExportPresetId;
+  /** E23: the picture's frame; with `fit` how the clip meets it. */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
 };
 
 export type FileioImageEncodeInput = {
@@ -207,6 +210,9 @@ export type FileioDecodeOptions = {
    */
   preset?: FileioExportPresetId;
   container?: VideoExportContainer;
+  /** E23: the still of this canvas (`exportVideoFrame` renders the export's frame). */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
   /** Audio decode with forceMono off: keep the source channels (interleaved). Default false. */
   keepChannels?: boolean;
 };
@@ -808,6 +814,8 @@ async function runVideoDecode(
         encodePolicy: options?.encodePolicy,
         segments: compositionOptions.segments,
         overlays: compositionOptions.overlays,
+        canvas: options?.canvas,
+        fit: options?.fit,
       }
     );
     const decodeElapsedMs = performance.now() - startedAt;
@@ -1165,14 +1173,16 @@ async function exportReportLines(
   video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
   result: Awaited<ReturnType<typeof exportVideo>>,
   maxSide: number,
-  phases: string[]
+  phases: string[],
+  canvas?: ExportVideoCanvas
 ): Promise<string[]> {
   let expected = null;
   try {
-    expected = expectedOutputSize(
-      await probeUprightSize(video, video.info.seekableStartUs ?? 0),
-      maxSide
-    );
+    // The native size function (E23): what the export's encoder is sized with.
+    expected = await getExportOutputSize(video, {
+      maxSide: maxSide > 0 ? maxSide : undefined,
+      canvas,
+    });
   } catch {
     // The size check is a readout only.
   }
@@ -1207,6 +1217,8 @@ export async function runFileioVideoEncode(
       ...preset.options,
       codec: input.codec ?? 'h264',
       maxSide: maxSide > 0 ? maxSide : undefined,
+      canvas: input.canvas,
+      fit: input.fit,
       decodePolicy: input.decodePolicy,
       encodePolicy: input.encodePolicy,
       onProgress: (e: ExportVideoProgress) => {
@@ -1289,7 +1301,13 @@ export async function runFileioVideoEncode(
                 staged,
                 progress,
                 input.decodePolicy,
-                await exportReportLines(video, staged, maxSide, progress.phases)
+                await exportReportLines(
+                  video,
+                  staged,
+                  maxSide,
+                  progress.phases,
+                  input.canvas
+                )
               )),
               `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
               `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,
@@ -1325,11 +1343,18 @@ export async function runFileioVideoEncode(
         `Video encode: exportVideo (${input.codec ?? 'h264'})`,
         ...presetLines,
         `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
+        describeCanvas(input.canvas, input.fit),
         ...(await readoutLines(
           resolved,
           progress,
           input.decodePolicy,
-          await exportReportLines(video, resolved, maxSide, progress.phases)
+          await exportReportLines(
+            video,
+            resolved,
+            maxSide,
+            progress.phases,
+            input.canvas
+          )
         )),
         `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
         `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,

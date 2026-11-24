@@ -14,7 +14,11 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   exportVideoFrame,
+  getExportOutputSize,
   releaseVideoBuffer,
+  type ExportVideoCanvas,
+  type ExportVideoCrop,
+  type ExportVideoFit,
   type ExportVideoOptions,
   type ExportVideoProgress,
   type ExportVideoReport,
@@ -76,6 +80,10 @@ export type MatrixCase = {
   still?: { ptsUs: number };
   /** S4: after the export, list the tracks as the system player sees them. */
   probePlayer?: boolean;
+  /** E23: the picture's frame, and how every clip segment meets it. */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
 };
 
 export type MatrixRequest = { cases: MatrixCase[] };
@@ -93,6 +101,8 @@ export type MatrixCaseResult = {
   stillError?: string;
   /** Readout lines of the system player (`probePlayer`). */
   systemPlayer?: string[];
+  /** E23: `getExportOutputSize` of the case, taken before the export. */
+  expectedSize?: { width: number; height: number };
 };
 
 export type MatrixProgress = {
@@ -142,13 +152,23 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
       ...o,
       image: { kind: 'fs', path: `${dir}/in/${o.image}` } as FileSource,
     }));
+    const maxSide = c.maxSide && c.maxSide > 0 ? c.maxSide : undefined;
+    if (c.canvas || c.maxSide) {
+      result.expectedSize = await getExportOutputSize(video, {
+        maxSide,
+        canvas: c.canvas,
+      });
+    }
     const options: ExportVideoOptions = {
       codec: c.codec,
       bitrate: c.bitrate,
       segments: c.segments,
       fromUs: c.fromUs,
       toUs: c.toUs,
-      maxSide: c.maxSide && c.maxSide > 0 ? c.maxSide : undefined,
+      maxSide,
+      canvas: c.canvas,
+      fit: c.fit,
+      crop: c.crop,
       overlays,
       textTracks: c.textTracks,
       audio: c.audio ? { source: c.audio } : undefined,
@@ -191,6 +211,9 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
           {
             format: 'png',
             maxSide: options.maxSide,
+            canvas: c.canvas,
+            fit: c.fit,
+            crop: c.crop,
             segments: c.segments,
             fromUs: c.fromUs,
             toUs: c.toUs,

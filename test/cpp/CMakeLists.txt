@@ -1642,6 +1642,16 @@ if(TARGET PkgConfig::LIBAV)
     set_tests_properties(export_matrix_host_test PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
     )
+    # E23: canvas, fit, crop and blur on the rotated clips; sizes against
+    # getExportOutputSize, pictures against an ffmpeg rendering.
+    add_test(NAME export_matrix_canvas_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix-canvas"
+              --canvas
+    )
+    set_tests_properties(export_matrix_canvas_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
   endif()
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()

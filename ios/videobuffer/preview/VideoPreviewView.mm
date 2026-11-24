@@ -105,14 +105,59 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   NSString *_attachedPlayerId;
   /** G6: the compositor's drawables (a sublayer over the display layer). */
   CAMetalLayer *_metalLayer;
+  /**
+   * The legacy renderers' layer. A sublayer of its own (not the view's
+   * backing layer) so that the clip's display rotation and mirror, which a
+   * sample buffer layer ignores, can be applied to it (E23).
+   */
+  AVSampleBufferDisplayLayer *_displayLayer;
+  int _rotationDegrees;
+  BOOL _mirror;
 }
 
-+ (Class)layerClass {
-  return [AVSampleBufferDisplayLayer class];
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (void)installDisplayLayer {
+  _displayLayer = [AVSampleBufferDisplayLayer layer];
+  _displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+  [self.layer addSublayer:_displayLayer];
 }
 
 - (AVSampleBufferDisplayLayer *)displayLayer {
-  return (AVSampleBufferDisplayLayer *)self.layer;
+  return _displayLayer;
+}
+
+/**
+ * The display layer covers the view, turned the way the clip is displayed: a
+ * quarter turn swaps its bounds so that, once rotated, it fills the view (the
+ * layer's gravity then fits the coded picture inside the swapped bounds).
+ */
+- (void)layoutDisplayLayer {
+  const CGRect b = self.bounds;
+  const BOOL quarter = _rotationDegrees == 90 || _rotationDegrees == 270;
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _displayLayer.transform = CATransform3DIdentity;
+  _displayLayer.bounds =
+      quarter ? CGRectMake(0, 0, b.size.height, b.size.width) : CGRectMake(0, 0, b.size.width, b.size.height);
+  _displayLayer.position = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+  // Clockwise display rotation, then the horizontal mirror (the SDK's order).
+  CGAffineTransform t = CGAffineTransformMakeRotation(_rotationDegrees * M_PI / 180.0);
+  if (_mirror) t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(-1, 1));
+  _displayLayer.affineTransform = t;
+  [CATransaction commit];
 }
 
 - (void)dealloc {
@@ -183,6 +228,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
 - (void)layoutSubviews {
   [super layoutSubviews];
+  [self layoutDisplayLayer];
   if (_metalLayer != nil) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -213,6 +259,13 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
   void *displayLayer = (__bridge void *)self.displayLayer;
   PreviewPlayer *raw = p.get();
+  if (p->entry() && p->entry()->packets()) {
+    // The legacy layer shows the coded picture: turn it like the clip is displayed.
+    const auto &transform = p->entry()->packets()->track().transform;
+    _rotationDegrees = ((transform.rotationDegrees % 360) + 360) % 360;
+    _mirror = transform.mirrorHorizontal;
+    [self layoutDisplayLayer];
+  }
   if (p->ResolvedRenderer() == RendererMode::Compositor && p->entry() &&
       p->entry()->timeline() != nullptr) {
     // G6: the compositor presents into a CAMetalLayer at the synchronizer's time.

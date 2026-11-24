@@ -12,6 +12,8 @@ import {
   createOfflineVideoBufferFromFile,
   releaseVideoBuffer,
   renderVideoThumbnails,
+  type ExportVideoCanvas,
+  type ExportVideoFit,
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
@@ -52,8 +54,15 @@ async function toPng(
  * The preview shows whole clips until compositions reach it (P5), so the
  * check runs on the preset's clip at the clip time.
  */
-export function PreviewParity(props: { clip: string; timeUs: number }) {
-  const { clip, timeUs } = props;
+export function PreviewParity(props: {
+  clip: string;
+  timeUs: number;
+  /** E23: the preset's canvas and fit, on the preview and on the export frame. */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+}) {
+  const { clip, timeUs, canvas, fit } = props;
+  const canvasKey = canvas ? JSON.stringify([canvas, fit]) : '';
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([
@@ -65,6 +74,7 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
   // GPU, which an export (the automated matrix) running here must not share.
   const opened = useRef<{
     clip: string;
+    canvasKey: string;
     video: OfflineVideoBufferRef;
     player: VideoPreviewPlayer;
   } | null>(null);
@@ -80,19 +90,26 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
         })();
       }
     },
-    [clip]
+    [clip, canvasKey]
   );
 
   const open = useCallback(async () => {
-    if (opened.current?.clip === clip) return opened.current;
+    if (
+      opened.current?.clip === clip &&
+      opened.current.canvasKey === canvasKey
+    ) {
+      return opened.current;
+    }
     const v = await createOfflineVideoBufferFromFile(
       fileSourceFromBundledPath(clip)
     );
     const p = await createVideoPreviewPlayer(v, {
       renderer: 'compositor',
       audio: { source: 'none' },
+      canvas,
+      fit,
     });
-    opened.current = { clip, video: v, player: p };
+    opened.current = { clip, canvasKey, video: v, player: p };
     setPlayer(p);
     // The view attaches; the first frame shows.
     for (let i = 0; i < 50; i += 1) {
@@ -101,7 +118,9 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
       await sleep(100);
     }
     return opened.current;
-  }, [clip]);
+    // canvas / fit are read through `canvasKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip, canvasKey]);
 
   const onCompare = useCallback(async () => {
     setBusy(true);
@@ -123,6 +142,8 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
       await sleep(200);
       const still = await renderVideoThumbnails(o.video, [atUs], {
         maxSide: 0,
+        canvas,
+        fit,
       });
       try {
         const cap = await o.player.captureFrame({ compareTo: still.image });
@@ -176,7 +197,9 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
     } finally {
       setBusy(false);
     }
-  }, [open, timeUs]);
+    // canvas / fit are read through `canvasKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, timeUs, canvasKey]);
 
   return (
     <View style={styles.box}>

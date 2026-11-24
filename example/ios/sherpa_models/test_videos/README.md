@@ -18,6 +18,7 @@ It also copies from Android `assets/test_videos/` when that folder is present.
 | `sample_vp9.webm` | VP9 + Opus | File I/O: 1 s, 256×144, 15 fps. Real VP9 WebM for probe / open / decode. |
 | `h264_rot90.mp4` | H.264, display rotation 90 | File I/O: 16x16, 0.5 s, 15 frames. Copy of `test/fixtures/videobuffer/h264_rot90.mp4`. |
 | `h264_rot90_wide.mp4` | H.264, display rotation 90 | File I/O: 32x16 coded, 16x32 upright. Copy of `test/fixtures/videobuffer/h264_rot90_wide.mp4`. |
+| `h264_rot0_wide.mp4`, `h264_rot180_wide.mp4`, `h264_rot270_wide.mp4` | H.264, display rotation 0 / 180 / 270 | E23: 32x16 coded, 0.5 s, the same picture as `h264_rot90_wide.mp4` at the other rotations (upright 32x16, 32x16, 16x32). Copies of `test/fixtures/videobuffer/`. |
 | `h264_720p_5s_b.mp4` | H.264 with B-frames | File I/O: 1280x720, 5 s, 30 fps, 150 frames, no audio. Copy of `test/fixtures/videobuffer/h264_720p_5s_b.mp4`. |
 | `h264_720p_5s_rot90.mp4` | H.264 with B-frames, display rotation 90 | File I/O: the 720p clip above remuxed with `ffmpeg -display_rotation 90 -i h264_720p_5s_b.mp4 -c copy`; 1280x720 coded, 720x1280 upright. |
 | `av_clicks_counter.mp4` | H.264 High (B-frames) + AAC | File I/O export checks: 320×240, 6 s, 30 fps, 180 frames, mono 48 kHz. Frame i has luma 16 + (i·7) % 220; white blocks count the elapsed seconds and the frame within the second. A 2 ms 4 kHz click every 100 ms of source time, a 10 ms one at every whole second, for A/V offsets at segment seams. |
