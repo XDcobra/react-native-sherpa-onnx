@@ -9,6 +9,11 @@ namespace sherpa_onnx {
 namespace codec {
 namespace {
 
+int AlignUp(int v, int align) {
+  if (v <= 0 || align <= 1) return v;
+  return ((v + align - 1) / align) * align;
+}
+
 int HardwareConcurrency() {
   unsigned n = std::thread::hardware_concurrency();
   if (n == 0) n = 4;
@@ -62,10 +67,17 @@ bool StreamFits(const ProviderCaps& caps, const StreamCaps& stream,
     if (why) *why = msg;
     return false;
   };
-  if (caps.maxW > 0 && stream.width > 0 && stream.width > caps.maxW) {
+  // Alignment is the granularity of the codec's buffers, not a size filter:
+  // MediaCodec pads a frame up to the next multiple and crops it again, so
+  // 1080 rows run as 1088 (MediaCodecInfo's own isSizeSupported says no to
+  // 1080 on a 16-aligned encoder that encodes 1080p fine). The upper limits
+  // are checked against the padded size, the lower ones against the real one.
+  const int padW = AlignUp(stream.width, caps.widthAlign);
+  const int padH = AlignUp(stream.height, caps.heightAlign);
+  if (caps.maxW > 0 && padW > 0 && padW > caps.maxW) {
     return fail("max-width");
   }
-  if (caps.maxH > 0 && stream.height > 0 && stream.height > caps.maxH) {
+  if (caps.maxH > 0 && padH > 0 && padH > caps.maxH) {
     return fail("max-height");
   }
   if (caps.minW > 0 && stream.width > 0 && stream.width < caps.minW) {
@@ -74,20 +86,10 @@ bool StreamFits(const ProviderCaps& caps, const StreamCaps& stream,
   if (caps.minH > 0 && stream.height > 0 && stream.height < caps.minH) {
     return fail("min-height");
   }
-  if (caps.widthAlign > 1 && stream.width > 0 &&
-      (stream.width % caps.widthAlign) != 0) {
-    return fail("width-align");
-  }
-  if (caps.heightAlign > 1 && stream.height > 0 &&
-      (stream.height % caps.heightAlign) != 0) {
-    return fail("height-align");
-  }
   if (caps.maxBlocks > 0 && caps.blockW > 0 && caps.blockH > 0 &&
-      stream.width > 0 && stream.height > 0) {
-    const int64_t bw = (stream.width + static_cast<int>(caps.blockW) - 1) /
-                       caps.blockW;
-    const int64_t bh = (stream.height + static_cast<int>(caps.blockH) - 1) /
-                       caps.blockH;
+      padW > 0 && padH > 0) {
+    const int64_t bw = (padW + static_cast<int>(caps.blockW) - 1) / caps.blockW;
+    const int64_t bh = (padH + static_cast<int>(caps.blockH) - 1) / caps.blockH;
     if (bw * bh > caps.maxBlocks) {
       return fail("block-count");
     }

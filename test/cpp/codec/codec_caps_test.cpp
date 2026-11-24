@@ -96,6 +96,72 @@ TEST(CodecCaps, StreamFitsAlignmentAndBlocks) {
   EXPECT_FALSE(StreamFits(c, s));
 }
 
+// Real catalog values of a Galaxy A03 (Spreadtrum) HEVC encoder: 16-aligned,
+// and MediaCodecInfo.isSizeSupported says no to 640x360 and 1920x1080 although
+// the encoder pads them to 640x368 and 1920x1088 and encodes them.
+TEST(CodecCaps, StreamFitsPadsToAlignment) {
+  ProviderCaps c;
+  c.minW = 176;
+  c.minH = 144;
+  c.maxW = 1920;
+  c.maxH = 3840;
+  c.widthAlign = 16;
+  c.heightAlign = 16;
+  StreamCaps s;
+  s.width = 640;
+  s.height = 360;
+  EXPECT_TRUE(StreamFits(c, s));
+  s.width = 1920;
+  s.height = 1080;
+  EXPECT_TRUE(StreamFits(c, s));
+  s.height = 1088;
+  EXPECT_TRUE(StreamFits(c, s));
+  s.width = 1280;
+  s.height = 720;
+  EXPECT_TRUE(StreamFits(c, s));
+  // Padding still counts against the upper limits and block budget.
+  s.width = 1921;
+  s.height = 1080;
+  std::string why;
+  EXPECT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(why, "max-width");
+  s.width = 3840;
+  s.height = 2160;
+  EXPECT_FALSE(StreamFits(c, s));
+  // The lower limits use the real size.
+  s.width = 160;
+  s.height = 90;
+  EXPECT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(why, "min-width");
+  c.blockW = 16;
+  c.blockH = 16;
+  c.maxBlocks = 8160;
+  s.width = 1920;
+  s.height = 1080;
+  EXPECT_TRUE(StreamFits(c, s));
+  c.maxBlocks = 8000;
+  EXPECT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(why, "block-count");
+}
+
+// The software HEVC encoder of the same device stops at 512 per side.
+TEST(CodecCaps, StreamFitsSoftwareLimitStillApplies) {
+  ProviderCaps c;
+  c.minW = 2;
+  c.minH = 2;
+  c.maxW = 512;
+  c.maxH = 512;
+  c.widthAlign = 2;
+  c.heightAlign = 2;
+  StreamCaps s;
+  s.width = 640;
+  s.height = 360;
+  EXPECT_FALSE(StreamFits(c, s));
+  s.width = 512;
+  s.height = 360;
+  EXPECT_TRUE(StreamFits(c, s));
+}
+
 TEST(CodecCaps, StreamFitsProfileAndBitDepth) {
   ProviderCaps c;
   c.maxBitDepth = 8;
