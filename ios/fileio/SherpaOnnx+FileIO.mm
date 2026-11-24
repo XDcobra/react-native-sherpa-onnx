@@ -145,7 +145,7 @@ createParentDirectories:(BOOL)createParentDirectories
 {
   NSString *errCode = nil, *errMsg = nil;
   FileIOWriteHandle *wh = [FileIOResolver resolveDestination:destination overwrite:overwrite
-                                     createParentDirectories:NO error:&errCode message:&errMsg];
+                                     createParentDirectories:YES error:&errCode message:&errMsg];
   if (!wh) {
     reject(errCode, errMsg, nil);
     return;
