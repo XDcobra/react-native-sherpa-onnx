@@ -261,6 +261,7 @@ The caller submits the work and holds the frame leases in `InFlightFrames` with 
 - **Binding 0** (`PassUniforms`): written by the backend from the pass's target.
 - **Binding 1:** the command's uniform block, for both stages.
 - **Bindings 2 and up:** `textures[i]` goes to binding 2 + i. A slot the program declares but the command leaves 0 gets a dummy of the declared type (2D, 3D or integer). The LUT of a draw without one is the common case.
+- **Draw sources are filtered in the shader.** `draw.frag` fetches the four texels itself (`texelFetch`, float32 weights, clamp to edge) instead of calling `texture`. Fixed-function filtering resolves its weights in a few bits, and how many differs by GPU (Apple 8, Mali fewer): on a resampled draw that is 2 to 3 codes of a 10-bit target on high-contrast edges, which no tolerance short of the GPU-specific one hides. With the manual filter every backend matches the reference's `SampleBilinear`.
 - **Sampler state per binding:** clamp to edge on every axis; linear without mipmaps for filterable formats, nearest for integer formats and the LUT (which `texelFetch` reads).
 - **No other state:** no depth, stencil, scissor, culling or dithering.
 - **Uploads** are refused inside a pass.
@@ -326,7 +327,7 @@ Every case renders known planes or images as a `Scene`, reads it back and compar
 **Tolerances:**
 - **8-bit targets:** 1 code; PSNR ≥ 48 dB.
 - **10-bit targets:** 1 code (10-bit); PSNR ≥ 58 dB.
-- **Draws that resample onto a 10-bit target:** 2 codes. Some GPUs resolve bilinear filtering in fixed point, which shows on a few dozen high-contrast samples. No rounding of the reference weights reproduces it, so it is a bound, not a model.
+- **Draws that resample onto a 10-bit target:** 2 codes. Draw sources are filtered in the shader, so the filter is exact. What is left is the blend into an RGBA16F canvas: the GPU blends in half precision, so every blended draw can add half an ulp (0.5 code between 0.5 and 1.0) that the reference's single rounding per draw does not have. Measured: 0.5 code on SwiftShader, 1.5 on Apple for the four-draw test scene; RGB10_A2 canvases stay within 1 code.
 
 Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 
