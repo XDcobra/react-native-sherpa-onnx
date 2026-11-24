@@ -1305,7 +1305,14 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportAudio.cpp"
   "${VIDEO_CPP_ROOT}/encode/OverlayCompositor.cpp"
-  "${VIDEO_CPP_ROOT}/encode/AudioBufferPcmSource.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixPlan.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixSource.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixRender.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixEngine.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/mix/AudioMixer.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixBridge.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/PaResample.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportText.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/ByteBufferPool.cpp"
@@ -1381,6 +1388,8 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_player_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}
 )
@@ -1454,6 +1463,11 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/audio_mix_ffmpeg_test.cpp"
+    "${VIDEO_CPP_ROOT}/mix/MixFileDecode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio/AudioDecodeSession.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio/FfmpegFormatGuard.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/native_diag_stub.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_probe_clips_test.cpp"
     "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
@@ -1542,6 +1556,17 @@ set_tests_properties(compose_host_test PROPERTIES
 
 if(APPLE)
   enable_language(OBJCXX)
+  # The mixer's live output on the sample buffer renderer + synchronizer clock (iOS path).
+  target_sources(videobuffer_core_host_test PRIVATE
+    "${VIDEOBUFFER_TEST_DIR}/audio_mix_sb_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+  )
+  target_include_directories(videobuffer_core_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+  )
+  target_link_libraries(videobuffer_core_host_test PRIVATE
+    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
+  )
   add_executable(videobuffer_vt_host_test
     "${VIDEOBUFFER_TEST_DIR}/vt_host_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"

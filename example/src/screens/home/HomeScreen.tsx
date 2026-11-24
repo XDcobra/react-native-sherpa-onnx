@@ -101,6 +101,16 @@ const FEATURES: HomeFeature[] = [
     implemented: true,
   },
   {
+    id: 'audio_mix',
+    sectionTitle: 'Pipelines & Demos',
+    title: 'Audio mix',
+    description:
+      'Native mixer: duck, crossfade, mute, mono + stereo presets, live plan changes, render to file',
+    icon: 'options-outline',
+    screen: 'AudioMix',
+    implemented: true,
+  },
+  {
     id: 'documents',
     sectionTitle: 'Documents (EPUB, MOBI, PDF, …)',
     title: 'Read aloud',

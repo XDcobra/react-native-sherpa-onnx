@@ -4,10 +4,11 @@
 #include "VideoLog.h"
 #include "VideoRegistry.h"
 #include "audio/VideoAudioExtractor.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixRender.h"
 #include "codec/CodecRuntime.h"
 #include "codec/CodecSelector.h"
 #include "core/ColorConvert.h"
-#include "core/Uuid.h"
 #include "demux/BitstreamUtil.h"
 #include "encode/EncoderBackend.h"
 #include "live/LiveVideoEntry.h"
@@ -672,82 +673,42 @@ class PieceFrames {
   std::unique_ptr<FrameFeed> feed_;
 };
 
-int64_t FramesAt(int64_t us, int rate) {
-  return static_cast<int64_t>(
-      std::llround(static_cast<double>(us) * rate / 1000000.0));
-}
-
 /**
- * Decodes the clip's audio for every piece into one PCM source in output
- * order; each piece covers exactly its duration (silence for a blank and where
- * the track has no audio, e.g. before a late audio start).
+ * The clip's own sound cut like the picture: a mix with one clip per source
+ * piece of the plan, placed where the piece starts on the output timeline.
+ * Blanks and ranges the track does not cover are silence. Mono or stereo
+ * like the track, at the track's rate.
  */
-Status ExtractTrackAudio(const std::shared_ptr<VideoEntry>& entry,
-                         const ExportPlan& plan, int rate,
-                         std::atomic<bool>* cancel, ProgressReporter* progress,
-                         int phaseSpan,
-                         std::shared_ptr<ConcatPcmSource>* out) {
-  auto concat = std::make_shared<ConcatPcmSource>(rate);
-  const std::string dir = VideoRegistry::Instance().cacheDir();
-  const size_t n = plan.pieces.size();
-  for (size_t i = 0; i < n; ++i) {
-    const ExportPiece& p = plan.pieces[i];
-    const int64_t length =
-        FramesAt(p.outEndUs(), rate) - FramesAt(p.outStartUs, rate);
-    if (p.blank) {
-      auto ap = concat->Append({"", 0, 0, length});
-      if (!ap.ok) {
-        return ap;
-      }
-      progress->Report(static_cast<int>((i + 1) * phaseSpan / n), 0,
-                       ExportPhase::Audio);
-      continue;
-    }
-    const std::string path = (dir.empty() ? std::string("/tmp") : dir) +
-                             "/vid_exp_" + UuidV4() + ".f32";
-    AudioExtractOptions a;
-    a.rangeStartUs = p.srcFromUs;
-    a.rangeEndUs = p.srcToUs;
-    a.targetSampleRate = rate;
-    AudioExtractResult res;
-    auto st = VideoAudioExtractor::Run(
-        entry, a, path, cancel,
-        [&](int pct, int64_t) {
-          progress->Report(static_cast<int>((i * 100 + pct) * phaseSpan /
-                                            (n * 100)),
-                           0, ExportPhase::Audio);
-        },
-        &res);
-    if (!st.ok) {
-      unlink(path.c_str());
-      if (st.errorCode == kErrCancelled) {
-        return st;
-      }
-      if (st.errorCode == kErrInvalidArgument ||
-          st.errorCode == kErrAudioDecodeFailed) {
-        // The track has no audio in this range (it ends early or starts late).
-        VIDEO_LOGI("video.export piece %zu: no audio in range (%s), silence", i,
-                   st.errorMessage.c_str());
-        auto ap = concat->Append({"", 0, 0, length});
-        if (!ap.ok) {
-          return ap;
-        }
-        continue;
-      }
-      return st;
-    }
-    ConcatPcmSource::Part part;
-    part.path = path;
-    part.lead = std::max<int64_t>(0, FramesAt(res.mediaStartUs - p.srcFromUs, rate));
-    part.available = res.numSamples;
-    part.length = length;
-    auto ap = concat->Append(std::move(part));
-    if (!ap.ok) {
-      unlink(path.c_str());
-      return ap;
-    }
+Status TrackMixSource(const std::string& bufferId,
+                      const std::shared_ptr<VideoEntry>& entry,
+                      const ExportPlan& plan, int rate, std::atomic<bool>* cancel,
+                      ProgressReporter* progress, int phaseSpan,
+                      std::shared_ptr<ExportPcmSource>* out) {
+  const mix::MixPlan mp = mix::TrackMixPlan(
+      plan, bufferId, rate, std::clamp(entry->audioTrack()->channels, 1, 2));
+  auto st = mix::ValidateMixPlan(mp);
+  if (!st.ok) {
+    return st;
   }
-  *out = std::move(concat);
+  mix::SourceStore store(rate, mp.channels, VideoRegistry::Instance().cacheDir());
+  store.SetExactVideoRanges(true);
+  const auto needs = mix::SourceNeeds(mp);
+  std::vector<mix::SourcePtr> sources;
+  for (size_t i = 0; i < needs.size(); ++i) {
+    auto src = store.Acquire(needs[i], cancel);
+    if (!src.ok()) {
+      return src.status;
+    }
+    sources.push_back(std::move(src.value));
+    progress->Report(static_cast<int>((i + 1) * phaseSpan / needs.size()), 0,
+                     ExportPhase::Audio);
+  }
+  auto compiled = std::make_shared<mix::CompiledMix>();
+  st = mix::CompileMix(mp, sources, compiled.get());
+  if (!st.ok) {
+    return st;
+  }
+  *out = std::make_shared<mix::MixPcmSource>(std::move(compiled));
   return Status::Ok();
 }
 #endif  // HAVE_FFMPEG
@@ -856,14 +817,12 @@ Status VideoExportSession::Run(const std::string& bufferId,
     const int rate = entry->audioTrack()->sampleRate > 0
                          ? entry->audioTrack()->sampleRate
                          : 48000;
-    std::shared_ptr<ConcatPcmSource> concat;
     progress.Report(0, 0, ExportPhase::Audio);
-    auto st = ExtractTrackAudio(entry, plan, rate, cancel, &progress, audioSpan,
-                                &concat);
+    auto st = TrackMixSource(bufferId, entry, plan, rate, cancel, &progress,
+                             audioSpan, &pcm);
     if (!st.ok) {
       return st;
     }
-    pcm = std::move(concat);
   }
 
   struct StickyDropper {

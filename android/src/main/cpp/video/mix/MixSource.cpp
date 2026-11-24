@@ -1,0 +1,333 @@
+#include "mix/MixSource.h"
+
+#include <algorithm>
+#include <cstring>
+#include <unistd.h>
+
+#include "AudioRegistry.h"
+#include "PaOfflineEntry.h"
+#include "PaResample.h"
+#include "VideoEntry.h"
+#include "VideoRegistry.h"
+#include "audio/AudioTimeline.h"
+#include "audio/VideoAudioExtractor.h"
+#include "core/Uuid.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace mix {
+
+namespace {
+
+std::mutex& DecoderMu() {
+  static std::mutex mu;
+  return mu;
+}
+
+FileDecodeFn& Decoder() {
+  static FileDecodeFn fn;
+  return fn;
+}
+
+// Resampled sources above this go to a memory-mapped spool file.
+constexpr size_t kRamLimitBytes = 8u * 1024u * 1024u;
+
+std::string RateKey(int rate) { return "@" + std::to_string(rate); }
+
+}  // namespace
+
+SourceData::SourceData() = default;
+SourceData::~SourceData() = default;
+
+size_t SourceData::ramBytes() const { return ram.capacity() * sizeof(float); }
+
+size_t SourceData::mappedBytes() const {
+  return mapped && mapped->isValid() ? mapped->length : 0;
+}
+
+bool ResampleInterleaved(const float* in, int64_t frames, int channels,
+                         int inRate, int outRate, std::vector<float>* out,
+                         std::string* error) {
+  if (channels < 1 || frames < 0 || inRate <= 0 || outRate <= 0) {
+    if (error) *error = "resample arguments";
+    return false;
+  }
+  out->clear();
+  if (channels == 1) {
+    return pa_resample_mono(in, static_cast<size_t>(frames), inRate, outRate, out, error);
+  }
+  std::vector<float> plane(static_cast<size_t>(frames));
+  std::vector<float> res;
+  for (int c = 0; c < channels; ++c) {
+    for (int64_t i = 0; i < frames; ++i) {
+      plane[static_cast<size_t>(i)] = in[i * channels + c];
+    }
+    if (!pa_resample_mono(plane.data(), plane.size(), inRate, outRate, &res, error)) {
+      return false;
+    }
+    if (c == 0) {
+      out->assign(res.size() * static_cast<size_t>(channels), 0.f);
+    }
+    const size_t n = std::min(res.size(), out->size() / static_cast<size_t>(channels));
+    for (size_t i = 0; i < n; ++i) {
+      (*out)[i * static_cast<size_t>(channels) + static_cast<size_t>(c)] = res[i];
+    }
+  }
+  return true;
+}
+
+void SourceStore::SetFileDecoder(FileDecodeFn fn) {
+  std::lock_guard<std::mutex> lock(DecoderMu());
+  Decoder() = std::move(fn);
+}
+
+SourceStore::SourceStore(int sampleRate, int maxChannels, std::string spoolDir)
+    : rate_(sampleRate),
+      maxChannels_(std::clamp(maxChannels, 1, 2)),
+      spoolDir_(spoolDir.empty() ? pa_temp_dir() : std::move(spoolDir)) {}
+
+SourceStore::~SourceStore() = default;
+
+Result<SourcePtr> SourceStore::Acquire(const SourceNeed& need,
+                                       std::atomic<bool>* cancel) {
+  switch (need.ref.kind) {
+    case SourceKind::Buffer:
+      return FromBuffer(need.ref.ref);
+    case SourceKind::File:
+      return FromFile(need.ref.ref, cancel);
+    case SourceKind::Video:
+      return FromVideo(need.ref.ref, need.fromUs, need.toUs, cancel);
+  }
+  Result<SourcePtr> r;
+  r.status = Status::Fail(kErrMixInvalidPlan, "source kind");
+  return r;
+}
+
+Result<SourcePtr> SourceStore::FromBuffer(const std::string& id) {
+  Result<SourcePtr> r;
+  const std::string key = "b:" + id + RateKey(rate_);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = whole_.find(key);
+    if (it != whole_.end()) {
+      if (auto alive = it->second.lock()) {
+        r.value = std::move(alive);
+        return r;
+      }
+    }
+  }
+  PaOfflineSampleView view;
+  std::string code;
+  std::string message;
+  if (!pa_acquire_offline_sample_view(id, -1, -1, &view, &code, &message) ||
+      !view.entry) {
+    r.status = Status::Fail(kErrMixSourceFailed,
+                            "audio buffer " + id + ": " + (message.empty() ? code : message));
+    return r;
+  }
+  const int ch = view.entry->channelCount;
+  if (ch != 1 && ch != 2) {
+    r.status = Status::Fail(kErrMixSourceFailed, "audio buffer " + id + " has " +
+                                                     std::to_string(ch) +
+                                                     " channels; 1 or 2 are mixed");
+    return r;
+  }
+  if (view.sampleRate <= 0 || view.count == 0 || view.data == nullptr) {
+    r.status = Status::Fail(kErrMixSourceFailed, "audio buffer " + id + " is empty");
+    return r;
+  }
+  auto src = std::make_shared<SourceData>();
+  src->sampleRate = rate_;
+  src->channels = ch;
+  const int64_t inFrames = static_cast<int64_t>(view.count) / ch;
+  src->sourceEndUs = inFrames * 1000000LL / view.sampleRate;
+  if (view.sampleRate == rate_) {
+    src->frames = inFrames;
+    src->data = view.data;
+    src->bufferEntry = std::move(view.entry);
+  } else {
+    std::string err;
+    std::vector<float> out;
+    if (!ResampleInterleaved(view.data, inFrames, ch, view.sampleRate, rate_, &out, &err)) {
+      r.status = Status::Fail(kErrMixSourceFailed, "resample " + id + ": " + err);
+      return r;
+    }
+    src->frames = static_cast<int64_t>(out.size()) / ch;
+    if (out.size() * sizeof(float) > kRamLimitBytes) {
+      src->mapped = PaMmapRegion::createFromSamples(out.data(), out.size(), spoolDir_,
+                                                    "mix_" + UuidV4());
+      if (!src->mapped) {
+        r.status = Status::Fail(kErrMixSourceFailed, "spool " + id);
+        return r;
+      }
+      src->data = src->mapped->floatPtr();
+    } else {
+      src->ram = std::move(out);
+      src->ram.shrink_to_fit();
+      src->data = src->ram.data();
+    }
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  whole_[key] = src;
+  r.value = std::move(src);
+  return r;
+}
+
+Result<SourcePtr> SourceStore::FromFile(const std::string& ref,
+                                        std::atomic<bool>* cancel) {
+  Result<SourcePtr> r;
+  // "<identity>\n<path>" from the bridges (a bare path keys on itself): the
+  // same file is reused even when the platform resolved it to a new path, and
+  // two files behind the same path string (a reused fd) are told apart.
+  const size_t nl = ref.find('\n');
+  const std::string identity = nl == std::string::npos ? ref : ref.substr(0, nl);
+  const std::string path = nl == std::string::npos ? ref : ref.substr(nl + 1);
+  const std::string key = "f:" + identity + RateKey(rate_);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = whole_.find(key);
+    if (it != whole_.end()) {
+      if (auto alive = it->second.lock()) {
+        r.value = std::move(alive);
+        return r;
+      }
+    }
+  }
+  FileDecodeFn fn;
+  {
+    std::lock_guard<std::mutex> lock(DecoderMu());
+    fn = Decoder();
+  }
+  if (!fn) {
+    r.status = Status::Fail(kErrMixSourceFailed, "file sources need FFmpeg");
+    return r;
+  }
+  std::shared_ptr<SourceData> src;
+  auto st = fn(path, rate_, 2, spoolDir_, cancel, &src);
+  if (!st.ok || !src) {
+    r.status = st.ok ? Status::Fail(kErrMixSourceFailed, "decode " + path) : st;
+    return r;
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  whole_[key] = src;
+  r.value = std::move(src);
+  return r;
+}
+
+Result<SourcePtr> SourceStore::FromVideo(const std::string& id, int64_t fromUs,
+                                         int64_t toUs, std::atomic<bool>* cancel) {
+  Result<SourcePtr> r;
+  auto entry = VideoRegistry::Instance().Get(id);
+  if (!entry) {
+    r.status = Status::Fail(kErrMixSourceFailed, "video buffer " + id + " not found");
+    return r;
+  }
+  if (entry->state() == VideoBufferState::Recording) {
+    r.status = Status::Fail(kErrMixSourceFailed, "video buffer " + id + " is recording");
+    return r;
+  }
+  const AudioTrackInfo* track = entry->audioTrack();
+  const AudioTimeline* tl = entry->audioTimeline();
+  if (track == nullptr || tl == nullptr || tl->empty()) {
+    r.status = Status::Fail(kErrMixSourceFailed, "video " + id + " has no audio track");
+    return r;
+  }
+  if (!track->decodable) {
+    r.status = Status::Fail(kErrMixSourceFailed,
+                            "video " + id + ": audio codec " + track->codecName +
+                                " cannot be decoded");
+    return r;
+  }
+  const int ch = std::min(maxChannels_, std::max(track->channels, 1));
+  const int64_t audioStart = tl->startUs();
+  const int64_t audioEnd = tl->endUs();
+  const int64_t from = std::max(fromUs, int64_t{0});
+  const int64_t to = toUs < 0 ? audioEnd : toUs;
+  const std::string key = "v:" + id + RateKey(rate_) + "/" + std::to_string(ch);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto& pieces = video_[key];
+    pieces.erase(std::remove_if(pieces.begin(), pieces.end(),
+                                [](const VideoPiece& p) { return p.data.expired(); }),
+                 pieces.end());
+    for (const VideoPiece& p : pieces) {
+      if (exactVideo_ ? (p.fromUs == from && p.toUs == to)
+                      : (p.fromUs <= from && p.toUs >= to)) {
+        if (auto alive = p.data.lock()) {
+          r.value = std::move(alive);
+          return r;
+        }
+      }
+    }
+  }
+  auto src = std::make_shared<SourceData>();
+  src->sampleRate = rate_;
+  src->channels = ch;
+  src->sourceEndUs = audioEnd;
+  src->originUs = from;
+  const int64_t a = std::max(from, audioStart);
+  const int64_t b = std::min(to, audioEnd);
+  if (b > a) {
+    const std::string path = spoolDir_ + "/mix_v_" + UuidV4() + ".f32";
+    AudioExtractOptions o;
+    o.rangeStartUs = from;
+    o.rangeEndUs = to;
+    o.targetSampleRate = rate_;
+    o.channels = ch;
+    AudioExtractResult res;
+    auto st = VideoAudioExtractor::Run(entry, o, path, cancel, nullptr, &res);
+    if (!st.ok) {
+      ::unlink(path.c_str());
+      if (st.errorCode == kErrCancelled) {
+        r.status = st;
+        return r;
+      }
+      if (st.errorCode != kErrInvalidArgument && st.errorCode != kErrAudioDecodeFailed) {
+        r.status = st;
+        r.status.errorMessage = "video " + id + " audio: " + st.errorMessage;
+        return r;
+      }
+      // No audio in this range (the track ends early or starts late): silence.
+    } else {
+      src->mapped = PaMmapRegion::mapFile(path, 0, true);
+      if (!src->mapped) {
+        ::unlink(path.c_str());
+        r.status = Status::Fail(kErrMixSourceFailed, "map video audio " + id);
+        return r;
+      }
+      src->originUs = res.mediaStartUs;
+      src->data = src->mapped->floatPtr();
+      src->frames = res.numSamples;
+    }
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  video_[key].push_back(VideoPiece{from, to, src});
+  r.value = std::move(src);
+  return r;
+}
+
+void SourceStore::Memory(size_t* ramBytes, size_t* mappedBytes) {
+  size_t ram = 0;
+  size_t mapped = 0;
+  std::lock_guard<std::mutex> lock(mu_);
+  for (const auto& kv : whole_) {
+    if (auto s = kv.second.lock()) {
+      ram += s->ramBytes();
+      mapped += s->mappedBytes();
+    }
+  }
+  for (const auto& kv : video_) {
+    for (const VideoPiece& p : kv.second) {
+      if (auto s = p.data.lock()) {
+        ram += s->ramBytes();
+        mapped += s->mappedBytes();
+      }
+    }
+  }
+  if (ramBytes) *ramBytes = ram;
+  if (mappedBytes) *mappedBytes = mapped;
+}
+
+}  // namespace mix
+}  // namespace video
+}  // namespace sherpa_onnx

@@ -27,6 +27,8 @@ import type {
   LiveAudioBufferRef,
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
+import { createAudioMixer } from '../audiomix';
+import type { AudioMixer, MixPlan } from '../audiomix/types';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
@@ -867,7 +869,11 @@ function flattenExportSegments(segments: ExportVideoSegment[]): number[] {
 function resolveExportAudio(
   audio: ExportVideoAudio | undefined,
   includeAudio: boolean | undefined
-): { source: 'track' | 'none' | 'buffer'; bufferId?: string } {
+): {
+  source: 'track' | 'none' | 'buffer' | 'mix';
+  bufferId?: string;
+  mix?: MixPlan | AudioMixer;
+} {
   if (audio === undefined) {
     return { source: includeAudio === false ? 'none' : 'track' };
   }
@@ -875,6 +881,17 @@ function resolveExportAudio(
     throw new Error(
       'VIDEO_INVALID_ARGUMENT: includeAudio: false contradicts audio.source'
     );
+  }
+  if (
+    'mix' in audio &&
+    (audio.source === undefined || audio.source === 'mix')
+  ) {
+    if (audio.mix == null || typeof audio.mix !== 'object') {
+      throw new Error(
+        'VIDEO_INVALID_ARGUMENT: audio.mix must be a MixPlan or an AudioMixer'
+      );
+    }
+    return { source: 'mix', mix: audio.mix };
   }
   switch (audio?.source) {
     case 'track':
@@ -891,7 +908,7 @@ function resolveExportAudio(
     }
     default:
       throw new Error(
-        "VIDEO_INVALID_ARGUMENT: audio.source must be 'track', 'none' or 'buffer'"
+        "VIDEO_INVALID_ARGUMENT: audio.source must be 'track', 'none', 'buffer' or 'mix'"
       );
   }
 }
@@ -1048,6 +1065,8 @@ function normalizeExportOverlays(
  * @throws {Error} `VIDEO_ENCODER_UNAVAILABLE` — no usable encoder for `codec` / `encodePolicy`.
  * @throws {Error} `VIDEO_MEMORY_BUDGET_EXCEEDED` — decoded-frame cap exceeded.
  * @throws {Error} `VIDEO_ENCODE_FAILED` — encode or mux failed.
+ * @throws {Error} `AUDIO_MIX_INVALID_PLAN` / `AUDIO_MIX_UNSUPPORTED` / `AUDIO_MIX_SOURCE_FAILED` — `audio.mix` plan rejected (see `createAudioMixer`).
+ * @throws {Error} `AUDIO_MIX_NOT_FOUND` — `audio.mix` is a mixer that was released.
  */
 export async function exportVideo(
   video: OfflineVideoBufferIdSource,
@@ -1117,7 +1136,18 @@ export async function exportVideo(
   const operationId = `vid_exp_${Date.now()}_${++exportOpId}`;
   let progressSubscription: { remove: () => void } | null = null;
   let abortHandler: (() => void) | null = null;
+  // A plan gets a mixer for this export only; a mixer passed in is the caller's.
+  let ownMixer: AudioMixer | null = null;
+  let audioMixerId: string | undefined;
   try {
+    if (audio.mix) {
+      if ('mixerId' in audio.mix && typeof audio.mix.mixerId === 'string') {
+        audioMixerId = audio.mix.mixerId;
+      } else {
+        ownMixer = await createAudioMixer(audio.mix as MixPlan);
+        audioMixerId = ownMixer.mixerId;
+      }
+    }
     if (options?.onProgress) {
       const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
       const onProgress = options.onProgress;
@@ -1164,6 +1194,7 @@ export async function exportVideo(
         encodePolicy: options?.encodePolicy,
         audioSource: audio.source,
         audioBufferId: audio.bufferId,
+        audioMixerId,
         segments: segments ? flattenExportSegments(segments) : undefined,
         overlays,
         textTracks,
@@ -1177,6 +1208,9 @@ export async function exportVideo(
     progressSubscription?.remove();
     if (abortHandler && options?.signal) {
       options.signal.removeEventListener('abort', abortHandler);
+    }
+    if (ownMixer) {
+      await ownMixer.release().catch(() => undefined);
     }
   }
 }

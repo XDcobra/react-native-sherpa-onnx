@@ -3705,6 +3705,34 @@ export interface Spec extends TurboModule {
   videoPreviewSnapshot(playerId: string): Promise<Object>;
   releaseVideoPreviewPlayer(playerId: string): Promise<void>;
 
+  // ==================== Audio mixer (E21) ====================
+
+  /**
+   * Prepares a mix plan (`plan` is the wire form from src/audiomix/wire.ts:
+   * `{ numbers, strings, files, fileStringIndices }`). Resolves
+   * `{ mixerId, sampleRate, channels, durationUs, crossfades }`.
+   */
+  createAudioMixer(plan: Object): Promise<Object>;
+  updateAudioMixer(mixerId: string, plan: Object): Promise<Object>;
+  /** `toUs < 0`: to the end. Resolves `{ bufferId }` (an offline AudioBuffer). */
+  renderAudioMixerToBuffer(
+    mixerId: string,
+    fromUs: number,
+    toUs: number
+  ): Promise<Object>;
+  /** `ranges`: `[fromUs, toUs, …]`. Resolves `{ levels: [[peakL, peakR, rmsL, rmsR], …] }`. */
+  measureAudioMixer(mixerId: string, ranges: number[]): Promise<Object>;
+  /** `play` (opens the output), `pause`, `seek` (µs), `volume` (0..1). Resolves the status. */
+  audioMixerCommand(
+    mixerId: string,
+    command: string,
+    arg: number
+  ): Promise<Object>;
+  getAudioMixerStatus(mixerId: string): Promise<Object>;
+  /** `playerId` '' detaches. Resolves the status. */
+  attachAudioMixerToPreview(mixerId: string, playerId: string): Promise<Object>;
+  releaseAudioMixer(mixerId: string): Promise<void>;
+
   /** Required by NativeEventEmitter on RN iOS/Android. */
   addListener(eventName: string): void;
   /** Required by NativeEventEmitter on RN iOS/Android. */

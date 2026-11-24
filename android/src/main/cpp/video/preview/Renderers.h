@@ -58,6 +58,8 @@ class IAudioRenderer {
   }
   virtual int64_t HeadPosition() { return 0; }
   virtual int64_t FramesWritten() { return 0; }
+  /** Underruns the platform output counted itself; -1 when it does not tell. */
+  virtual int64_t UnderrunCount() { return -1; }
 
   std::function<void(Status)> onFailed;
 };
