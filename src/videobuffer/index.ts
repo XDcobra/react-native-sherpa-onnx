@@ -888,7 +888,9 @@ export function normalizeExportSegments(
  * Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip range).
  * @internal shared with the preview (`videopreview`).
  */
-export function flattenExportSegments(segments: ExportVideoSegment[]): number[] {
+export function flattenExportSegments(
+  segments: ExportVideoSegment[]
+): number[] {
   return segments.flatMap((seg) =>
     seg.blankUs !== undefined ? [0, 0, seg.blankUs] : [seg.fromUs, seg.toUs, 0]
   );

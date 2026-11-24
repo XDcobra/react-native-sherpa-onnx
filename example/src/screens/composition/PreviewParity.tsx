@@ -12,6 +12,7 @@ import {
   createOfflineVideoBufferFromFile,
   releaseVideoBuffer,
   renderVideoThumbnails,
+  type ExportVideoSegment,
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
@@ -49,11 +50,16 @@ async function toPng(
  * seek to the slider's time, the preview's presented picture read back and
  * compared natively with the export's frame at the same time
  * (`renderVideoThumbnails` at full size, the rule of `exportVideoFrame`).
- * The preview shows whole clips until compositions reach it (P5), so the
- * check runs on the preset's clip at the clip time.
+ * With the preset's segments the preview plays the composition (E5), so the
+ * check is on the output timeline: a frame of a clip range or of a blank.
+ * Overlays are not drawn on thumbnails, so the check leaves them out.
  */
-export function PreviewParity(props: { clip: string; timeUs: number }) {
-  const { clip, timeUs } = props;
+export function PreviewParity(props: {
+  clip: string;
+  segments?: ExportVideoSegment[];
+  timeUs: number;
+}) {
+  const { clip, segments, timeUs } = props;
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([
@@ -63,8 +69,9 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
   const [exportPng, setExportPng] = useState<string | null>(null);
   // The preview opens on the first Compare only: it holds a decoder and the
   // GPU, which an export (the automated matrix) running here must not share.
+  const segmentsKey = JSON.stringify(segments ?? null);
   const opened = useRef<{
-    clip: string;
+    key: string;
     video: OfflineVideoBufferRef;
     player: VideoPreviewPlayer;
   } | null>(null);
@@ -80,19 +87,19 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
         })();
       }
     },
-    [clip]
+    [clip, segmentsKey]
   );
 
   const open = useCallback(async () => {
-    if (opened.current?.clip === clip) return opened.current;
+    if (opened.current?.key === `${clip}|${segmentsKey}`) return opened.current;
     const v = await createOfflineVideoBufferFromFile(
       fileSourceFromBundledPath(clip)
     );
     const p = await createVideoPreviewPlayer(v, {
       renderer: 'compositor',
-      audio: { source: 'none' },
+      composition: { segments, audio: { source: 'none' } },
     });
-    opened.current = { clip, video: v, player: p };
+    opened.current = { key: `${clip}|${segmentsKey}`, video: v, player: p };
     setPlayer(p);
     // The view attaches; the first frame shows.
     for (let i = 0; i < 50; i += 1) {
@@ -101,15 +108,14 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
       await sleep(100);
     }
     return opened.current;
-  }, [clip]);
+  }, [clip, segments, segmentsKey]);
 
   const onCompare = useCallback(async () => {
     setBusy(true);
     try {
       const o = await open();
-      const start = o.video.info.seekableStartUs ?? 0;
-      const end = o.video.info.seekableEndUs ?? start;
-      const atUs = Math.min(start + timeUs, Math.max(start, end - 1));
+      const dur = (await o.player.getSnapshot()).durationMs ?? 0;
+      const atUs = Math.min(timeUs, Math.max(0, dur * 1000 - 1));
       await o.player.seekTo(atUs / 1000, { mode: 'exact' });
       for (let i = 0; i < 30; i += 1) {
         const s = await o.player.getSnapshot();
@@ -123,6 +129,7 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
       await sleep(200);
       const still = await renderVideoThumbnails(o.video, [atUs], {
         maxSide: 0,
+        segments,
       });
       try {
         const cap = await o.player.captureFrame({ compareTo: still.image });
@@ -132,7 +139,7 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
           const snap = await o.player.getSnapshot();
           const r = snap.stats.renderer;
           setLines([
-            `clip time ${atUs} µs`,
+            `output time ${atUs} µs`,
             `preview frame ${cap.sourceFrameIndex} (${cap.sourcePtsMs.toFixed(
               1
             )} ms) · export frame ${ef.sourceFrameIndex} (${(
@@ -176,15 +183,15 @@ export function PreviewParity(props: { clip: string; timeUs: number }) {
     } finally {
       setBusy(false);
     }
-  }, [open, timeUs]);
+  }, [open, segments, timeUs]);
 
   return (
     <View style={styles.box}>
       <Text style={styles.label}>Preview against export</Text>
       <Text style={styles.hint}>
-        The preset's clip in a compositor preview: an exact seek to the slider's
-        time, its picture read back and compared with the export's frame at that
-        time (the preview takes compositions in P5).
+        The preset's segments in a compositor preview: an exact seek to the
+        slider's output time, its picture read back and compared with the
+        export's frame at that time.
       </Text>
       <VideoPreviewView
         player={player}

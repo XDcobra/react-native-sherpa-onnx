@@ -1,0 +1,197 @@
+import { Platform } from 'react-native';
+import {
+  DocumentDirectoryPath,
+  ExternalDirectoryPath,
+  exists,
+  mkdir,
+  moveFile,
+  readFile,
+  unlink,
+  writeFile,
+} from '@dr.pogodin/react-native-fs';
+import {
+  createOfflineVideoBufferFromFile,
+  releaseVideoBuffer,
+} from 'react-native-sherpa-onnx/videobuffer';
+import {
+  createVideoPreviewPlayer,
+  type VideoPreviewPlayer,
+  type VideoPreviewSnapshot,
+} from 'react-native-sherpa-onnx/videopreview';
+import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
+import {
+  buildPreviewComposition,
+  CLAP_CLIP,
+  type PreviewPresetId,
+} from './compositionPreviewPresets';
+
+/**
+ * The long A/V sync run (S1). A request file `p5-sync/request.json` in the
+ * app's documents directory starts it on the Composition screen:
+ *
+ *   { "preset": "bed", "durationMs": 600000, "logEveryMs": 10000 }
+ *
+ * The preset's composition loops in the screen's view for `durationMs`. Every
+ * `logEveryMs` the run logs `[P5-SYNC] t=…` with the preview's own A/V offset
+ * (audio minus picture at the moment a frame goes to the display, from the
+ * audio output's timestamps), its drift (slope over the run), dropped frames
+ * and audio underruns; at the end `[P5-SYNC] finished`, and `p5-sync/result.json`
+ * holds the series. A host script reads the same values from logcat and the
+ * display's own frame record (SurfaceFlinger) for the flash.
+ *
+ * iOS: `<app container>/Documents/p5-sync/`. Android:
+ * `/sdcard/Android/data/<package>/files/p5-sync/`.
+ */
+export const SYNC_DIR_NAME = 'p5-sync';
+
+export function syncBaseDir(): string {
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  return `${base}/${SYNC_DIR_NAME}`;
+}
+
+export type SyncRequest = {
+  preset?: PreviewPresetId;
+  durationMs?: number;
+  logEveryMs?: number;
+};
+
+export async function syncRequestExists(): Promise<boolean> {
+  try {
+    return await exists(`${syncBaseDir()}/request.json`);
+  } catch {
+    return false;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type SeriesPoint = {
+  tSec: number;
+  state: string;
+  positionMs: number;
+  offsetMs: number | null;
+  windowMaxAbsMs: number | null;
+  meanMs: number | null;
+  maxAbsMs: number | null;
+  driftMsPerMin: number | null;
+  frames: number;
+  dropped: number;
+  presented: number;
+  underruns: number;
+  fps: number;
+};
+
+function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
+  const sy = s.stats.sync;
+  const r = s.stats.renderer;
+  return {
+    tSec,
+    state: s.state,
+    positionMs: s.positionMs,
+    offsetMs: sy?.offsetMs ?? null,
+    windowMaxAbsMs: sy?.windowMaxAbsMs ?? null,
+    meanMs: sy?.meanMs ?? null,
+    maxAbsMs: sy?.maxAbsMs ?? null,
+    driftMsPerMin: sy?.driftMsPerMin ?? null,
+    frames: sy?.frames ?? 0,
+    dropped: r?.framesDropped ?? 0,
+    presented: r?.framesPresented ?? 0,
+    underruns: s.stats.audioUnderruns,
+    fps: r?.fps ?? 0,
+  };
+}
+
+/** Runs the request; `show` puts the player into the screen's view (or null). */
+export async function runSyncRequest(
+  show: (p: VideoPreviewPlayer | null) => void,
+  report: (lines: string[]) => void
+): Promise<void> {
+  const dir = syncBaseDir();
+  const requestPath = `${dir}/request.json`;
+  let req: SyncRequest = {};
+  try {
+    req = JSON.parse(await readFile(requestPath, 'utf8')) as SyncRequest;
+  } catch {
+    // defaults
+  }
+  const preset = req.preset ?? 'bed';
+  const durationMs = req.durationMs ?? 600_000;
+  const every = req.logEveryMs ?? 10_000;
+  const series: SeriesPoint[] = [];
+  let error: string | undefined;
+  let video: Awaited<
+    ReturnType<typeof createOfflineVideoBufferFromFile>
+  > | null = null;
+  let player: VideoPreviewPlayer | null = null;
+  try {
+    video = await createOfflineVideoBufferFromFile(
+      fileSourceFromBundledPath(CLAP_CLIP)
+    );
+    player = await createVideoPreviewPlayer(video, {
+      renderer: 'auto',
+      loop: true,
+      pauseOnBackground: false,
+      composition: buildPreviewComposition(preset, video),
+    });
+    show(player);
+    for (let i = 0; i < 50; i += 1) {
+      const s = await player.getSnapshot();
+      if (s.videoAttached && s.stats.renderer != null) break;
+      await sleep(100);
+    }
+    await player.play();
+    console.log(`[P5-SYNC] start preset=${preset} durationMs=${durationMs}`);
+    const t0 = Date.now();
+    for (;;) {
+      await sleep(every);
+      const t = (Date.now() - t0) / 1000;
+      const s = await player.getSnapshot();
+      const p = point(t, s);
+      series.push(p);
+      console.log(
+        `[P5-SYNC] t=${t.toFixed(0)} state=${p.state} pos=${p.positionMs} ` +
+          `offset=${p.offsetMs?.toFixed(2)} winMax=${p.windowMaxAbsMs?.toFixed(
+            2
+          )} ` +
+          `mean=${p.meanMs?.toFixed(2)} max=${p.maxAbsMs?.toFixed(2)} ` +
+          `drift=${p.driftMsPerMin?.toFixed(3)} frames=${p.frames} ` +
+          `dropped=${p.dropped} presented=${p.presented} underruns=${p.underruns} ` +
+          `fps=${p.fps.toFixed(1)}`
+      );
+      report([
+        `sync run: ${t.toFixed(0)} / ${(durationMs / 1000).toFixed(0)} s`,
+        `offset ${p.offsetMs?.toFixed(2)} ms · mean ${p.meanMs?.toFixed(
+          2
+        )} · drift ${p.driftMsPerMin?.toFixed(3)} ms/min · dropped ${
+          p.dropped
+        } · underruns ${p.underruns}`,
+      ]);
+      if (Date.now() - t0 >= durationMs) break;
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+    console.log(`[P5-SYNC] error ${error}`);
+  } finally {
+    show(null);
+    await player?.release().catch(() => {});
+    if (video) await releaseVideoBuffer(video).catch(() => {});
+  }
+  try {
+    await mkdir(dir);
+  } catch {
+    // exists
+  }
+  await writeFile(
+    `${dir}/result.json`,
+    JSON.stringify({ preset, durationMs, error, series }, null, 1),
+    'utf8'
+  );
+  try {
+    await unlink(`${dir}/request.done.json`).catch(() => {});
+    await moveFile(requestPath, `${dir}/request.done.json`);
+  } catch {
+    // ignore
+  }
+  console.log('[P5-SYNC] finished');
+}

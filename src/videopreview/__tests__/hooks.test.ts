@@ -21,7 +21,9 @@ function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
       audioUnderruns: 0,
       avOffsetMs: 0,
       renderer: null,
+      sync: null,
     },
+    composition: null,
     ...over,
   };
 }

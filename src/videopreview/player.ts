@@ -460,7 +460,9 @@ async function applyComposition(
     );
   }
   if (toAttach && mixState.attached?.mixerId !== toAttach.mixerId) {
-    await toAttach.attachToPreview({ playerId } as unknown as VideoPreviewPlayer);
+    await toAttach.attachToPreview({
+      playerId,
+    } as unknown as VideoPreviewPlayer);
     mixState.attached = toAttach;
   } else if (!toAttach && mixState.attached) {
     mixState.attached = null;

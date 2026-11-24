@@ -68,7 +68,10 @@ export function encodeComposition(
         );
       }
       resolved = { kind: 'mix', mix: audio.mix };
-    } else if ('source' in audio && (audio.source === 'track' || audio.source === 'none')) {
+    } else if (
+      'source' in audio &&
+      (audio.source === 'track' || audio.source === 'none')
+    ) {
       resolved = { kind: audio.source };
     } else {
       throw invalid(

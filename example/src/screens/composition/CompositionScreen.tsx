@@ -38,6 +38,7 @@ import {
   runExportMatrix,
   type MatrixProgress,
 } from './compositionMatrix';
+import { CompositionPreview } from './CompositionPreview';
 import { PreviewParity } from './PreviewParity';
 
 const BACKGROUND_ID = 'com.xdcobra.sherpaonnxexample.export.g5';
@@ -50,7 +51,7 @@ const SLIDER_STEP_US = 100_000;
 let autoMatrixStarted = false;
 
 type Props = {
-  route?: { params?: { autoMatrix?: boolean } };
+  route?: { params?: { autoMatrix?: boolean; autoSync?: boolean } };
 };
 
 function Chips<T extends string | number>(props: {
@@ -406,7 +407,14 @@ export default function CompositionScreen({ route }: Props) {
             resizeMode="contain"
           />
         )}
-        <PreviewParity clip={preset.clip} timeUs={sliderUs} />
+        <PreviewParity
+          clip={preset.clip}
+          segments={
+            buildCompositionPreset(presetId, 0, 5_000_000).options.segments
+          }
+          timeUs={sliderUs}
+        />
+        <CompositionPreview autoSync={route?.params?.autoSync} />
       </ScrollView>
     </SafeAreaView>
   );
