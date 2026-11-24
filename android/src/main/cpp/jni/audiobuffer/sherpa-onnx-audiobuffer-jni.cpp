@@ -219,6 +219,16 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineSampleRate(JNI
   return sr;
 }
 
+// Channels of an offline buffer (interleaved samples); -1 when it is unknown.
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineChannelCount(JNIEnv *env, jclass,
+                                                                               jstring bufferId) {
+  std::lock_guard<std::mutex> lock(g_pa_mutex);
+  auto it = g_pa_offline.find(jstringToUtf8(env, bufferId));
+  if (it == g_pa_offline.end() || !it->second) return -1;
+  return it->second->channelCount;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeIsOffline(JNIEnv *env, jclass,
                                                                      jstring bufferId) {

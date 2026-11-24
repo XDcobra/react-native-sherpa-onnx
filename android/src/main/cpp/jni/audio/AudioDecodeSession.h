@@ -19,6 +19,8 @@ struct AudioDecodeResult {
   int64_t totalFramesDecoded = 0;
   int sourceSampleRate = 0;
   int sourceChannels = 0;
+  /** Channel count of the PCM delivered via onChunk: 1 when forceMono, else the source count (interleaved). */
+  int outputChannels = 0;
 };
 
 struct AudioFileProbeResult {

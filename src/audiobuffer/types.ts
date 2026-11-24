@@ -29,8 +29,11 @@ export interface OfflineAudioBufferInfo {
   kind: 'offlinePcmBuffer';
   state: 'immutable';
   sampleRate: number;
+  /** 1 for mono. Greater than 1 only for `forceMono: false` decodes (interleaved samples). */
   channelCount: number;
+  /** Total interleaved samples across all channels (frames * `channelCount`). */
   numSamples: number;
+  /** `numSamples / channelCount / sampleRate`, in milliseconds. */
   durationMs: number;
   /** Storage strategy: "ram" for heap-backed, "mmap" for memory-mapped file. */
   storageKind?: 'ram' | 'mmap';
@@ -428,6 +431,8 @@ export interface AudioDecodeOptions {
   /**
    * Force mono downmix. Default: true.
    * When true and source is stereo/multi-channel, downmixed during decode.
+   * When false, the multi-channel layout is kept: the resulting buffer reports the source
+   * `channelCount` and holds interleaved samples (L, R, L, R, ...).
    */
   forceMono?: boolean;
 

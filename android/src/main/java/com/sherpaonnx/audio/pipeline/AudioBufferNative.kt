@@ -74,6 +74,7 @@ internal object AudioBufferNative {
 
   @JvmStatic external fun nativeOfflineNumSamples(bufferId: String): Int
   @JvmStatic external fun nativeOfflineSampleRate(bufferId: String): Int
+  @JvmStatic external fun nativeOfflineChannelCount(bufferId: String): Int
   @JvmStatic external fun nativeOfflineStorageKind(bufferId: String): String?
   @JvmStatic external fun nativeOfflineFilePath(bufferId: String): String?
   @JvmStatic external fun nativeIsOffline(bufferId: String): Boolean

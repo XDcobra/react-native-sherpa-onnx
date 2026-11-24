@@ -2252,6 +2252,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           val numSamples = (result["numSamples"] as? Long)?.toInt() ?: 0
           val srcSampleRate = (result["sourceSampleRate"] as? Int) ?: 0
           val outputRate = if (targetRate > 0) targetRate else srcSampleRate
+          val outputChannels = (result["outputChannels"] as? Int)?.takeIf { it > 0 } ?: 1
 
           if (numSamples <= 0) {
             tmpF32.delete()
@@ -2265,7 +2266,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           val entry = if (rawSize >= threshold) {
             // Large file: mmap the temp .f32 directly (zero heap copy)
             com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromMmapFile(
-              tmpF32.absolutePath, numSamples, outputRate, 1
+              tmpF32.absolutePath, numSamples, outputRate, outputChannels
             )
           } else {
             // Small file: read into heap and delete temp file
@@ -2278,7 +2279,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             }
             tmpF32.delete()
             com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromFloatArray(
-              samples, outputRate, 1
+              samples, outputRate, outputChannels
             )
           }
 
@@ -8828,7 +8829,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       cancelFlagPtr: Long
     ): HashMap<String, Any>?
 
-    /** Streaming decode to raw .f32 file: returns HashMap{outputPath: String, numSamples: Long, sourceSampleRate: Int, sourceChannels: Int}. */
+    /** Streaming decode to raw .f32 file: returns HashMap{outputPath: String, numSamples: Long, sourceSampleRate: Int, sourceChannels: Int, outputChannels: Int}. */
     @JvmStatic
     external fun nativeDecodeFileToMmapFile(
       path: String?,
