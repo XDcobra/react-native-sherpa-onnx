@@ -177,11 +177,22 @@ TEST(ComposeShaderContract, GeneratedSourceTable) {
     }
     EXPECT_NE(msl.find(s->mslEntry), std::string::npos) << s->name;
     EXPECT_NE(msl.find("#include <metal_stdlib>"), std::string::npos) << s->name;
+    // The binding convention: 0 PassUniforms, 1 the program's block, 2.. textures.
+    ASSERT_GT(s->bindingCount, 0) << s->name;
+    for (int i = 0; i < s->bindingCount; ++i) {
+      const ShaderBinding& b = s->bindings[i];
+      if (b.kind == BindingKind::UniformBlock) {
+        EXPECT_EQ(b.binding, std::string(b.name) == "PassUniforms" ? 0 : 1) << s->name << " " << b.name;
+      } else {
+        EXPECT_GE(b.binding, 2) << s->name << " " << b.name;
+        EXPECT_NE(gles.find(b.name), std::string::npos) << s->name << " " << b.name;
+      }
+    }
   }
   const std::set<std::string> want = {
-      "fullscreen.vert", "draw.vert",          "draw.frag",           "yuv_to_rgb.frag",
-      "colour.frag",     "blur.frag",          "to_output_y.frag",    "to_output_uv.frag",
-      "to_output_rgba.frag"};
+      "fullscreen.vert",   "draw.vert",        "draw.frag",         "yuv_to_rgb.frag",
+      "yuv_to_rgb_uint.frag", "colour.frag",   "blur.frag",         "to_output_y.frag",
+      "to_output_uv.frag", "to_output_rgba.frag"};
   EXPECT_EQ(programs, want);
   const std::string ext = kExternalToRgbFragGles;
   EXPECT_NE(ext.find("samplerExternalOES"), std::string::npos);

@@ -203,8 +203,15 @@ struct Scene {
 struct FrameBinding {
   uint32_t planes[3] = {0, 0, 0};
   int planeCount = 0;
+  /**
+   * The planes are R16Uint / Rg16Uint (`SelectPlaneFormats` on GLES without
+   * norm16): read by `yuv_to_rgb_uint`.
+   */
+  bool integerPlanes = false;
   /** True: one external (OES) texture, sampled by the hand-written stage. */
   bool external = false;
+  /** External only: the SurfaceTexture transform (column-major), identity elsewhere. */
+  float externalTransform[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   YuvEncoding encoding;
   int bitDepth = 8;
   PlaneLayout layout = PlaneLayout::Unorm8;

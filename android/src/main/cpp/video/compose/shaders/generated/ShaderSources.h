@@ -8,12 +8,34 @@ namespace video {
 namespace compose {
 namespace shaders {
 
+/** What a binding of a stage holds (SPIR-V reflection). */
+enum class BindingKind { UniformBlock, Sampler2D, Sampler3D, USampler2D, SamplerExternal };
+
+/**
+ * One binding of a stage. GLSL ES 3.00 has no binding qualifiers, so the
+ * GLES backend assigns them by `name` after linking (block name, sampler
+ * uniform name); the MSL carries them as buffer / texture / sampler indices.
+ */
+struct ShaderBinding {
+  const char* name;
+  BindingKind kind;
+  int binding;
+};
+
 struct ShaderSource {
   const char* name;   // program name (compose/shaders/<name>)
   const char* stage;  // "vert" or "frag"
   const char* gles;   // GLSL ES 3.00
   const char* msl;    // Metal Shading Language 2.1
   const char* mslEntry;
+  const ShaderBinding* bindings;
+  int bindingCount;
+};
+
+inline constexpr ShaderBinding kBlurFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"BlurUniforms", BindingKind::UniformBlock, 1},
+    {"uSource", BindingKind::Sampler2D, 2},
 };
 
 inline constexpr ShaderSource kBlurFrag = {
@@ -104,7 +126,14 @@ fragment blur_fs_out blur_fs(blur_fs_in in [[stage_in]], constant BlurUniforms& 
 }
 
 )shader",
-    "blur_fs"};
+    "blur_fs", kBlurFragBindings, 3};
+
+inline constexpr ShaderBinding kColourFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"ColourUniforms", BindingKind::UniformBlock, 1},
+    {"uSource", BindingKind::Sampler2D, 2},
+    {"uLut", BindingKind::Sampler3D, 3},
+};
 
 inline constexpr ShaderSource kColourFrag = {
     "colour", "frag",
@@ -854,7 +883,13 @@ fragment colour_fs_out colour_fs(colour_fs_in in [[stage_in]], constant ColourUn
 }
 
 )shader",
-    "colour_fs"};
+    "colour_fs", kColourFragBindings, 4};
+
+inline constexpr ShaderBinding kDrawFragBindings[] = {
+    {"DrawUniforms", BindingKind::UniformBlock, 1},
+    {"uSource", BindingKind::Sampler2D, 2},
+    {"uLut", BindingKind::Sampler3D, 3},
+};
 
 inline constexpr ShaderSource kDrawFrag = {
     "draw", "frag",
@@ -1689,7 +1724,11 @@ fragment draw_fs_out draw_fs(draw_fs_in in [[stage_in]], constant DrawUniforms& 
 }
 
 )shader",
-    "draw_fs"};
+    "draw_fs", kDrawFragBindings, 3};
+
+inline constexpr ShaderBinding kDrawVertBindings[] = {
+    {"DrawUniforms", BindingKind::UniformBlock, 1},
+};
 
 inline constexpr ShaderSource kDrawVert = {
     "draw", "vert",
@@ -1766,7 +1805,11 @@ vertex draw_vs_out draw_vs(constant DrawUniforms& u [[buffer(1)]], uint gl_Verte
 }
 
 )shader",
-    "draw_vs"};
+    "draw_vs", kDrawVertBindings, 1};
+
+inline constexpr ShaderBinding kFullscreenVertBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+};
 
 inline constexpr ShaderSource kFullscreenVert = {
     "fullscreen", "vert",
@@ -1813,7 +1856,13 @@ vertex fullscreen_vs_out fullscreen_vs(constant PassUniforms& rt [[buffer(0)]], 
 }
 
 )shader",
-    "fullscreen_vs"};
+    "fullscreen_vs", kFullscreenVertBindings, 1};
+
+inline constexpr ShaderBinding kToOutputRgbaFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"OutputUniforms", BindingKind::UniformBlock, 1},
+    {"uCanvas", BindingKind::Sampler2D, 2},
+};
 
 inline constexpr ShaderSource kToOutputRgbaFrag = {
     "to_output_rgba", "frag",
@@ -1902,7 +1951,13 @@ fragment to_output_rgba_fs_out to_output_rgba_fs(to_output_rgba_fs_in in [[stage
 }
 
 )shader",
-    "to_output_rgba_fs"};
+    "to_output_rgba_fs", kToOutputRgbaFragBindings, 3};
+
+inline constexpr ShaderBinding kToOutputUvFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"OutputUniforms", BindingKind::UniformBlock, 1},
+    {"uCanvas", BindingKind::Sampler2D, 2},
+};
 
 inline constexpr ShaderSource kToOutputUvFrag = {
     "to_output_uv", "frag",
@@ -2005,7 +2060,13 @@ fragment to_output_uv_fs_out to_output_uv_fs(to_output_uv_fs_in in [[stage_in]],
 }
 
 )shader",
-    "to_output_uv_fs"};
+    "to_output_uv_fs", kToOutputUvFragBindings, 3};
+
+inline constexpr ShaderBinding kToOutputYFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"OutputUniforms", BindingKind::UniformBlock, 1},
+    {"uCanvas", BindingKind::Sampler2D, 2},
+};
 
 inline constexpr ShaderSource kToOutputYFrag = {
     "to_output_y", "frag",
@@ -2092,7 +2153,14 @@ fragment to_output_y_fs_out to_output_y_fs(to_output_y_fs_in in [[stage_in]], co
 }
 
 )shader",
-    "to_output_y_fs"};
+    "to_output_y_fs", kToOutputYFragBindings, 3};
+
+inline constexpr ShaderBinding kYuvToRgbFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"YuvUniforms", BindingKind::UniformBlock, 1},
+    {"uLuma", BindingKind::Sampler2D, 2},
+    {"uChroma", BindingKind::Sampler2D, 3},
+};
 
 inline constexpr ShaderSource kYuvToRgbFrag = {
     "yuv_to_rgb", "frag",
@@ -2122,18 +2190,32 @@ uniform highp sampler2D uChroma;
 in highp vec2 vUv;
 layout(location = 0) out highp vec4 oColor;
 
+highp float sampleLuma(highp vec2 uv)
+{
+    return texture(uLuma, uv).x;
+}
+
+highp vec2 sampleChroma(highp vec2 uv)
+{
+    return texture(uChroma, uv).xy;
+}
+
 void main()
 {
-    highp float y = texture(uLuma, vUv).x;
+    highp vec2 param = vUv;
+    highp float y = sampleLuma(param);
     highp vec2 c = (((vUv * u.luma.xy) * 0.5) + u.chroma.xy) / u.chroma.zw;
-    highp vec2 cbcr = texture(uChroma, c).xy;
+    highp vec2 param_1 = c;
+    highp vec2 cbcr = sampleChroma(param_1);
     highp vec3 yuv = (vec3(y, cbcr) * u.scale.xyz) + u.bias.xyz;
     highp vec3 rgb = vec3(dot(u.m0.xyz, yuv), dot(u.m1.xyz, yuv), dot(u.m2.xyz, yuv));
     oColor = vec4(clamp(rgb, vec3(0.0), vec3(1.0)), 1.0);
 }
 
 )shader",
-    R"shader(#include <metal_stdlib>
+    R"shader(#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
@@ -2164,12 +2246,26 @@ struct yuv_to_rgb_fs_in
     float2 vUv [[user(locn0)]];
 };
 
+static inline __attribute__((always_inline))
+float sampleLuma(thread const float2& uv, texture2d<float> uLuma, sampler uLumaSmplr)
+{
+    return uLuma.sample(uLumaSmplr, uv).x;
+}
+
+static inline __attribute__((always_inline))
+float2 sampleChroma(thread const float2& uv, texture2d<float> uChroma, sampler uChromaSmplr)
+{
+    return uChroma.sample(uChromaSmplr, uv).xy;
+}
+
 fragment yuv_to_rgb_fs_out yuv_to_rgb_fs(yuv_to_rgb_fs_in in [[stage_in]], constant YuvUniforms& u [[buffer(1)]], texture2d<float> uLuma [[texture(2)]], texture2d<float> uChroma [[texture(3)]], sampler uLumaSmplr [[sampler(2)]], sampler uChromaSmplr [[sampler(3)]])
 {
     yuv_to_rgb_fs_out out = {};
-    float y = uLuma.sample(uLumaSmplr, in.vUv).x;
+    float2 param = in.vUv;
+    float y = sampleLuma(param, uLuma, uLumaSmplr);
     float2 c = (((in.vUv * u.luma.xy) * 0.5) + u.chroma.xy) / u.chroma.zw;
-    float2 cbcr = uChroma.sample(uChromaSmplr, c).xy;
+    float2 param_1 = c;
+    float2 cbcr = sampleChroma(param_1, uChroma, uChromaSmplr);
     float3 yuv = (float3(y, cbcr) * u.scale.xyz) + u.bias0.xyz;
     float3 rgb = float3(dot(u.m0.xyz, yuv), dot(u.m1.xyz, yuv), dot(u.m2.xyz, yuv));
     out.oColor = float4(fast::clamp(rgb, float3(0.0), float3(1.0)), 1.0);
@@ -2177,7 +2273,172 @@ fragment yuv_to_rgb_fs_out yuv_to_rgb_fs(yuv_to_rgb_fs_in in [[stage_in]], const
 }
 
 )shader",
-    "yuv_to_rgb_fs"};
+    "yuv_to_rgb_fs", kYuvToRgbFragBindings, 4};
+
+inline constexpr ShaderBinding kYuvToRgbUintFragBindings[] = {
+    {"PassUniforms", BindingKind::UniformBlock, 0},
+    {"YuvUniforms", BindingKind::UniformBlock, 1},
+    {"uLuma", BindingKind::USampler2D, 2},
+    {"uChroma", BindingKind::USampler2D, 3},
+};
+
+inline constexpr ShaderSource kYuvToRgbUintFrag = {
+    "yuv_to_rgb_uint", "frag",
+    R"shader(#version 300 es
+precision highp float;
+precision highp int;
+
+layout(std140) uniform YuvUniforms
+{
+    highp vec4 m0;
+    highp vec4 m1;
+    highp vec4 m2;
+    highp vec4 scale;
+    highp vec4 bias;
+    highp vec4 chroma;
+    highp vec4 luma;
+} u;
+
+layout(std140) uniform PassUniforms
+{
+    highp vec4 target;
+} rt;
+
+uniform highp usampler2D uLuma;
+uniform highp usampler2D uChroma;
+
+in highp vec2 vUv;
+layout(location = 0) out highp vec4 oColor;
+
+highp float sampleLuma(highp vec2 uv)
+{
+    ivec2 size = ivec2(u.luma.xy);
+    ivec2 p = clamp(ivec2(floor(uv * u.luma.xy)), ivec2(0), size - ivec2(1));
+    return float(texelFetch(uLuma, p, 0).x) / 65535.0;
+}
+
+highp vec2 chromaAt(inout ivec2 p)
+{
+    p = clamp(p, ivec2(0), ivec2(u.chroma.zw) - ivec2(1));
+    return vec2(texelFetch(uChroma, p, 0).xy) / vec2(65535.0);
+}
+
+highp vec2 sampleChroma(highp vec2 uv)
+{
+    highp vec2 t = (uv * u.chroma.zw) - vec2(0.5);
+    highp vec2 f = floor(t);
+    highp vec2 w = t - f;
+    ivec2 i = ivec2(f);
+    ivec2 param = i;
+    highp vec2 _110 = chromaAt(param);
+    ivec2 param_1 = i + ivec2(1, 0);
+    highp vec2 _115 = chromaAt(param_1);
+    highp vec2 top = mix(_110, _115, vec2(w.x));
+    ivec2 param_2 = i + ivec2(0, 1);
+    highp vec2 _126 = chromaAt(param_2);
+    ivec2 param_3 = i + ivec2(1);
+    highp vec2 _131 = chromaAt(param_3);
+    highp vec2 bottom = mix(_126, _131, vec2(w.x));
+    return mix(top, bottom, vec2(w.y));
+}
+
+void main()
+{
+    highp vec2 param = vUv;
+    highp float y = sampleLuma(param);
+    highp vec2 c = (((vUv * u.luma.xy) * 0.5) + u.chroma.xy) / u.chroma.zw;
+    highp vec2 param_1 = c;
+    highp vec2 cbcr = sampleChroma(param_1);
+    highp vec3 yuv = (vec3(y, cbcr) * u.scale.xyz) + u.bias.xyz;
+    highp vec3 rgb = vec3(dot(u.m0.xyz, yuv), dot(u.m1.xyz, yuv), dot(u.m2.xyz, yuv));
+    oColor = vec4(clamp(rgb, vec3(0.0), vec3(1.0)), 1.0);
+}
+
+)shader",
+    R"shader(#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct YuvUniforms
+{
+    float4 m0;
+    float4 m1;
+    float4 m2;
+    float4 scale;
+    float4 bias0;
+    float4 chroma;
+    float4 luma;
+};
+
+struct PassUniforms
+{
+    float4 target;
+};
+
+struct yuv_to_rgb_uint_fs_out
+{
+    float4 oColor [[color(0)]];
+};
+
+struct yuv_to_rgb_uint_fs_in
+{
+    float2 vUv [[user(locn0)]];
+};
+
+static inline __attribute__((always_inline))
+float sampleLuma(thread const float2& uv, constant YuvUniforms& u, texture2d<uint> uLuma, sampler uLumaSmplr)
+{
+    int2 size = int2(u.luma.xy);
+    int2 p = clamp(int2(floor(uv * u.luma.xy)), int2(0), size - int2(1));
+    return float(uLuma.read(uint2(p), 0).x) / 65535.0;
+}
+
+static inline __attribute__((always_inline))
+float2 chromaAt(thread int2& p, constant YuvUniforms& u, texture2d<uint> uChroma, sampler uChromaSmplr)
+{
+    p = clamp(p, int2(0), int2(u.chroma.zw) - int2(1));
+    return float2(uChroma.read(uint2(p), 0).xy) / float2(65535.0);
+}
+
+static inline __attribute__((always_inline))
+float2 sampleChroma(thread const float2& uv, constant YuvUniforms& u, texture2d<uint> uChroma, sampler uChromaSmplr)
+{
+    float2 t = (uv * u.chroma.zw) - float2(0.5);
+    float2 f = floor(t);
+    float2 w = t - f;
+    int2 i = int2(f);
+    int2 param = i;
+    float2 _110 = chromaAt(param, u, uChroma, uChromaSmplr);
+    int2 param_1 = i + int2(1, 0);
+    float2 _115 = chromaAt(param_1, u, uChroma, uChromaSmplr);
+    float2 top = mix(_110, _115, float2(w.x));
+    int2 param_2 = i + int2(0, 1);
+    float2 _126 = chromaAt(param_2, u, uChroma, uChromaSmplr);
+    int2 param_3 = i + int2(1);
+    float2 _131 = chromaAt(param_3, u, uChroma, uChromaSmplr);
+    float2 bottom = mix(_126, _131, float2(w.x));
+    return mix(top, bottom, float2(w.y));
+}
+
+fragment yuv_to_rgb_uint_fs_out yuv_to_rgb_uint_fs(yuv_to_rgb_uint_fs_in in [[stage_in]], constant YuvUniforms& u [[buffer(1)]], texture2d<uint> uLuma [[texture(2)]], texture2d<uint> uChroma [[texture(3)]], sampler uLumaSmplr [[sampler(2)]], sampler uChromaSmplr [[sampler(3)]])
+{
+    yuv_to_rgb_uint_fs_out out = {};
+    float2 param = in.vUv;
+    float y = sampleLuma(param, u, uLuma, uLumaSmplr);
+    float2 c = (((in.vUv * u.luma.xy) * 0.5) + u.chroma.xy) / u.chroma.zw;
+    float2 param_1 = c;
+    float2 cbcr = sampleChroma(param_1, u, uChroma, uChromaSmplr);
+    float3 yuv = (float3(y, cbcr) * u.scale.xyz) + u.bias0.xyz;
+    float3 rgb = float3(dot(u.m0.xyz, yuv), dot(u.m1.xyz, yuv), dot(u.m2.xyz, yuv));
+    out.oColor = float4(fast::clamp(rgb, float3(0.0), float3(1.0)), 1.0);
+    return out;
+}
+
+)shader",
+    "yuv_to_rgb_uint_fs", kYuvToRgbUintFragBindings, 4};
 
 inline constexpr const ShaderSource* kAll[] = {
     &kBlurFrag,
@@ -2189,6 +2450,7 @@ inline constexpr const ShaderSource* kAll[] = {
     &kToOutputUvFrag,
     &kToOutputYFrag,
     &kYuvToRgbFrag,
+    &kYuvToRgbUintFrag,
 };
 
 /** Hand-written GLES input stage for SurfaceTexture (external/). */
@@ -2251,6 +2513,12 @@ void main() {
   oColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }
 )shader";
+
+/** Its bindings (hand-written as well; paired with fullscreen.vert). */
+inline constexpr ShaderBinding kExternalToRgbFragGlesBindings[] = {
+    {"ExternalUniforms", BindingKind::UniformBlock, 1},
+    {"uExternal", BindingKind::SamplerExternal, 2},
+};
 
 }  // namespace shaders
 }  // namespace compose

@@ -39,8 +39,10 @@ Status SelectPlaneFormats(const GpuCaps& caps, int bitDepth, TextureFormat* luma
       *chroma = TextureFormat::Rg16;
       return Status::Ok();
     }
-    return Status::Fail(kErrCodecUnsupported,
-                        "10-bit planes need EXT_texture_norm16 on this GPU");
+    // GLES without EXT_texture_norm16: the same 16-bit samples as integers.
+    *luma = TextureFormat::R16Uint;
+    *chroma = TextureFormat::Rg16Uint;
+    return Status::Ok();
   }
   return Status::Fail(kErrCodecUnsupported,
                       "plane bit depth " + std::to_string(bitDepth));

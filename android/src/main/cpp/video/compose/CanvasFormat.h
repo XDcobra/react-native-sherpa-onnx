@@ -25,8 +25,9 @@ bool HalfFloatRenderable(const GpuCaps& caps);
 /**
  * Texture formats for the planes of a YUV 4:2:0 source of `bitDepth`: R8 / RG8
  * for 8-bit, R16 / RG16 for 10-bit (Metal, or GLES with
- * `EXT_texture_norm16`). A 10-bit upload on GLES without norm16 fails with
- * `VIDEO_CODEC_UNSUPPORTED`; G3 adds its fallback (R16UI or RG8 pairs).
+ * `EXT_texture_norm16`). GLES without norm16 takes the same 16-bit samples as
+ * R16Uint / Rg16Uint, read by `yuv_to_rgb_uint` (texelFetch, chroma filtered
+ * in the shader). Other bit depths fail with `VIDEO_CODEC_UNSUPPORTED`.
  */
 Status SelectPlaneFormats(const GpuCaps& caps, int bitDepth, TextureFormat* luma,
                           TextureFormat* chroma);

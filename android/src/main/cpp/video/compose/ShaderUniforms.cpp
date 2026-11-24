@@ -107,6 +107,28 @@ OutputUniforms PackToOutputRgba(const Mat3& compensation) {
   return u;
 }
 
+ExternalUniforms PackExternal(const float transform[16], const Mat3& undo, const Vec3& undoBias) {
+  ExternalUniforms u{};
+  for (int i = 0; i < 16; ++i) {
+    u.texTransform[i] = transform[i];
+  }
+  Row(u.undo0, undo, 0);
+  Row(u.undo1, undo, 1);
+  Row(u.undo2, undo, 2);
+  Set(u.undoBias, undoBias[0], undoBias[1], undoBias[2], 0);
+  return u;
+}
+
+ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& p) {
+  ExternalUniforms u = PackExternal(transform, Identity3(), {0, 0, 0});
+  Row(u.m0, p.m, 0);
+  Row(u.m1, p.m, 1);
+  Row(u.m2, p.m, 2);
+  Set(u.scale, p.scale[0], p.scale[1], p.scale[2], 0);
+  Set(u.bias, p.bias[0], p.bias[1], p.bias[2], 0);
+  return u;
+}
+
 }  // namespace compose
 }  // namespace video
 }  // namespace sherpa_onnx

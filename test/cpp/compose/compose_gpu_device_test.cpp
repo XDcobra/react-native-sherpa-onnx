@@ -66,9 +66,10 @@ TEST(ComposeCanvasFormat, PlaneFormatsFollowBitDepthAndNorm16) {
   EXPECT_EQ(uv, TextureFormat::Rg16);
   ASSERT_TRUE(SelectPlaneFormats(Gles(30, false, false, true), 10, &y, &uv).ok);
   EXPECT_EQ(y, TextureFormat::R16);
-  const Status st = SelectPlaneFormats(Gles(32), 10, &y, &uv);
-  EXPECT_FALSE(st.ok) << "no norm16 (the emulator): G3's fallback, not a silent 8-bit";
-  EXPECT_EQ(st.errorCode, kErrCodecUnsupported);
+  // No norm16 (the emulator): the same samples as integers, never a silent 8-bit.
+  ASSERT_TRUE(SelectPlaneFormats(Gles(32), 10, &y, &uv).ok);
+  EXPECT_EQ(y, TextureFormat::R16Uint);
+  EXPECT_EQ(uv, TextureFormat::Rg16Uint);
   EXPECT_FALSE(SelectPlaneFormats(Metal(), 12, &y, &uv).ok);
 }
 

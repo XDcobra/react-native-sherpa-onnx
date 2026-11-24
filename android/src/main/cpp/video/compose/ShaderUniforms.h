@@ -71,6 +71,21 @@ struct BlurUniforms {
   float dir[4];
 };
 
+/** The hand-written GLES external stage (`external/external_to_rgb.es.frag`). */
+struct ExternalUniforms {
+  /** SurfaceTexture.getTransformMatrix, column-major. */
+  float texTransform[16];
+  float undo0[4];
+  float undo1[4];
+  float undo2[4];
+  float undoBias[4];
+  float m0[4];
+  float m1[4];
+  float m2[4];
+  float scale[4];
+  float bias[4];
+};
+
 /** Shader codes of the mask shapes (MASK_* in draw_uniforms.glsl). */
 int MaskCode(MaskShape shape);
 
@@ -97,6 +112,16 @@ OutputUniforms PackToOutput(const RgbToYuvParams& params, int canvasWidth,
 
 /** RGBA output; `compensation` pre-corrects a probed codec matrix (G4). */
 OutputUniforms PackToOutputRgba(const Mat3& compensation);
+
+/**
+ * External stage, driver-converted variant: `undo` / `undoBias` re-express the
+ * driver's RGB in the stream's matrix (identity when they agree; G3 probes the
+ * driver's matrix per decoder). `transform` is the SurfaceTexture matrix.
+ */
+ExternalUniforms PackExternal(const float transform[16], const Mat3& undo, const Vec3& undoBias);
+
+/** External stage with `GL_EXT_YUV_target`: raw Y'CbCr through `params`. */
+ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& params);
 
 }  // namespace compose
 }  // namespace video

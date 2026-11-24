@@ -29,6 +29,14 @@ enum class TextureFormat {
   Rg8,
   R16,
   Rg16,
+  /**
+   * 16-bit planes as unsigned integers, for GLES without
+   * `GL_EXT_texture_norm16` (the emulator). Uploads take the same bytes as
+   * R16 / RG16; `yuv_to_rgb_uint` reads them with texelFetch and filters the
+   * chroma itself, since integer textures do not filter.
+   */
+  R16Uint,
+  Rg16Uint,
 };
 
 enum class TextureType {
@@ -74,7 +82,17 @@ struct TextureUpload {
  * is released.
  */
 struct ExternalImageDesc {
-  /** `SurfaceTexture` global ref / `CVPixelBufferRef`; backend-specific. */
+  /**
+   * Backend-specific:
+   *  - Metal: a `CVPixelBufferRef` (IOSurface-backed, Metal compatible);
+   *    `plane` and `format` pick the plane (R8 / RG8, R16 / RG16 for x420,
+   *    RGBA8 for a BGRA buffer). The size comes from the buffer itself
+   *    (`CVPixelBufferGetWidth/Height` for non-planar buffers, whose plane size
+   *    is 0). Such a texture can also be a render target (encoder pools, G4).
+   *  - GLES: an `EGLImageKHR` bound to a `GL_TEXTURE_EXTERNAL_OES` texture, or
+   *    null for a bare OES texture that a SurfaceTexture attaches to (G3; the
+   *    GLES device hands out its GL name).
+   */
   void* platformImage = nullptr;
   int plane = 0;
   TextureFormat format = TextureFormat::Rgba8;
@@ -88,8 +106,15 @@ struct ExternalImageDesc {
 enum class ShaderProgram {
   /** Planes (R8 / RG8 / R16 / RG16) -> RGB in the source's encoding. */
   YuvToRgb,
-  /** Hand-written per backend: an OES external texture -> RGB (GLES only). */
+  /** The same for R16Uint / Rg16Uint planes (GLES without norm16). */
+  YuvToRgbUint,
+  /**
+   * Hand-written per backend: an OES external texture -> RGB (GLES only). The
+   * driver converts YUV; `ExternalUniforms` undo its matrix.
+   */
   ExternalToRgb,
+  /** The same with `GL_EXT_YUV_target`: raw Y'CbCr, our own matrix. */
+  ExternalYuvToRgb,
   /** One draw: transform, sample, colour stage, border, mask, opacity. */
   Draw,
   /** Separable blur pass (E23 background). */
@@ -130,15 +155,33 @@ struct RectI {
   int height = 0;
 };
 
-/** One full-screen-triangle or quad draw with a pipeline. */
+/**
+ * One quad with a pipeline. The contract every backend implements:
+ *  - Geometry: a 4-vertex triangle strip without vertex buffers; the vertex
+ *    stage makes the corners from the vertex index.
+ *  - Binding 0 (`PassUniforms`): written by the backend from the pass's
+ *    target (its size and the backend's y flip, `GpuCaps::renderTargetFlipY`).
+ *  - Binding 1: `uniforms`, the program's std140 block (`ShaderUniforms.h`),
+ *    visible to the vertex and the fragment stage.
+ *  - Bindings 2..: `textures[i]` goes to binding 2 + i, the shader's texture
+ *    slots in `layout.txt` order. A slot the program declares and the command
+ *    leaves 0 (the LUT of a draw without one) gets a backend dummy of the
+ *    declared type, so no slot is ever unbound.
+ *  - Sampler state per binding: clamp to edge on every axis; linear min / mag
+ *    filtering without mipmaps for filterable formats created with
+ *    `linearFilter`, nearest otherwise. Integer textures and the LUT are read
+ *    with texelFetch, so their filter does not matter.
+ *  - No depth, stencil, scissor, culling or dithering.
+ */
 struct DrawQuadCmd {
   uint32_t pipeline = 0;
-  /** Bound in order to the shader's texture slots 0..3. */
+  /** Binding 2 + i; see above. */
   uint32_t textures[4] = {0, 0, 0, 0};
   int textureCount = 0;
   /** The std140 uniform block of the program (`ShaderUniforms.h`). */
   const void* uniforms = nullptr;
   size_t uniformBytes = 0;
+  /** Empty (width 0) = the whole target. */
   RectI viewport;
 };
 
@@ -160,7 +203,18 @@ struct GpuCaps {
   bool textureNorm16 = false;
   /** `GL_EXT_YUV_target`: raw YUV from an external texture. */
   bool yuvTarget = false;
+  /** `GL_OES_EGL_image_external_essl3`: OES textures in ESSL 3.00 shaders. */
+  bool externalEssl3 = false;
   int maxTextureSize = 4096;
+  /**
+   * True when NDC y = -1 is row 0 of a render target (GLES render-to-texture):
+   * the vertex stages then flip (`PassUniforms` / `DrawUniforms` target.z = -1)
+   * so that row 0 stays the top row everywhere. False on Metal.
+   */
+  bool renderTargetFlipY = false;
+  /** Driver strings, for logs and the capability report. */
+  std::string renderer;
+  std::string version;
 };
 
 class GpuDevice {
@@ -206,8 +260,9 @@ class GpuDevice {
   virtual Result<uint32_t> RequestReadback(uint32_t target, const RectI& rect) = 0;
   /**
    * Copies a completed readback into `dst` (rows of `stride` bytes, row 0 at
-   * the top, the target's format) and frees it. `VIDEO_TRY_AGAIN` while the
-   * GPU is still on it.
+   * the top, the target's format: `BytesPerPixel` bytes per pixel, half
+   * floats for RGBA16F, `R | G << 10 | B << 20 | A << 30` for RGB10_A2) and
+   * frees it. `VIDEO_TRY_AGAIN` while the GPU is still on it.
    */
   virtual Status ReadPixels(uint32_t readback, void* dst, size_t stride) = 0;
 };
@@ -219,12 +274,14 @@ inline int BytesPerPixel(TextureFormat f) {
       return 1;
     case TextureFormat::Rg8:
     case TextureFormat::R16:
+    case TextureFormat::R16Uint:
       return 2;
     case TextureFormat::Rgba16F:
       return 8;
     case TextureFormat::Rgba8:
     case TextureFormat::Rgb10A2:
     case TextureFormat::Rg16:
+    case TextureFormat::Rg16Uint:
     default:
       return 4;
   }

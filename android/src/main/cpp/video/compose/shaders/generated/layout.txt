@@ -44,6 +44,8 @@ texture to_output_uv.frag uCanvas binding 2
 texture to_output_y.frag uCanvas binding 2
 texture yuv_to_rgb.frag uChroma binding 3
 texture yuv_to_rgb.frag uLuma binding 2
+texture yuv_to_rgb_uint.frag uChroma binding 3
+texture yuv_to_rgb_uint.frag uLuma binding 2
 ubo BlurUniforms binding 1 size 16
 ubo ColourUniforms binding 1 size 112
 ubo DrawUniforms binding 1 size 208

@@ -71,6 +71,7 @@ class FakeGpuDevice : public GpuDevice {
     Result<uint32_t> r;
     r.value = ++next_;
     pipelines_[r.value] = desc;
+    ++pipelinesCreated;
     return r;
   }
   void ReleasePipeline(uint32_t pipeline) override { pipelines_.erase(pipeline); }
@@ -98,7 +99,8 @@ class FakeGpuDevice : public GpuDevice {
       return Fail("draw with a missing pipeline");
     }
     for (int i = 0; i < cmd.textureCount; ++i) {
-      if (!textures_.count(cmd.textures[i])) {
+      // 0 = the backend's dummy for a declared slot (DrawQuadCmd contract).
+      if (cmd.textures[i] != 0 && !textures_.count(cmd.textures[i])) {
         return Fail("draw samples a released texture");
       }
     }
@@ -165,6 +167,10 @@ class FakeGpuDevice : public GpuDevice {
   /** Test control: the GPU finished everything up to `fence`. */
   void CompleteUpTo(FenceValue fence) { completed_ = std::max(completed_, fence); }
   size_t liveTextures() const { return textures_.size(); }
+  size_t livePipelines() const { return pipelines_.size(); }
+  ShaderProgram programOf(uint32_t pipeline) const { return pipelines_.at(pipeline).program; }
+  /** Pipelines created so far, including released ones. */
+  int pipelinesCreated = 0;
 
   std::vector<std::string> log;
   std::vector<std::string> errors;
