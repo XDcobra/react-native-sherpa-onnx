@@ -64,6 +64,19 @@ struct ExportReport {
   int decoderSeeks = 0;
   /** Picture time: decode + compose + encode + mux, ms. */
   double videoMs = 0;
+  /** Before the first frame: device, decoder, colour probes, encoder, ms. */
+  double setupMs = 0;
+  /** Recording the frames on the GPU, waiting for a free encoder slot, binding decoded frames, ms. */
+  double renderMs = 0;
+  double encoderWaitMs = 0;
+  /** Parts of `renderMs` (scene, `to_output`, submission) and the window swaps, ms. */
+  double sceneMs = 0;
+  double recordMs = 0;
+  double submitMs = 0;
+  double presentMs = 0;
+  double bindMs = 0;
+  /** Frames the export had to wait for from the decoder (decode was the limit). */
+  int64_t decodeWaits = 0;
   int configAfterFrames = 0;
   bool configByFlush = false;
   int width = 0;

@@ -151,10 +151,12 @@ class GpuFrameSource {
       auto b = dec_.binder(std::move(raw));
       if (b.ok()) {
         bindMs_ += NowMs() - t0;
+        ahead_->Bound();
         r.value = std::make_shared<FrameBinding>(std::move(b.value));
         return r;
       }
       if (b.status.errorCode != kErrTryAgain || tries > kBindTries) {
+        ahead_->Bound();
         r.status = b.status;
         return r;
       }
@@ -180,6 +182,8 @@ class GpuFrameSource {
   }
 
   int64_t decoded() const { return decoded_ + (ahead_ ? ahead_->decoded() : 0); }
+  int64_t starved() const { return starved_ + (ahead_ ? ahead_->starved() : 0); }
+  double bindMs() const { return bindMs_; }
   int seeks() const { return seeks_ + (ahead_ ? ahead_->seeks() : 0); }
 
   std::string Stats() const {
@@ -205,6 +209,7 @@ class GpuFrameSource {
       ahead_->Stop();
       decoded_ += ahead_->decoded();
       seeks_ += ahead_->seeks();
+      starved_ += ahead_->starved();
       ahead_.reset();
     }
   }
@@ -273,6 +278,7 @@ class GpuFrameSource {
   double bindMs_ = 0;
   int64_t decoded_ = 0;
   int seeks_ = 0;
+  int64_t starved_ = 0;
 };
 
 /** Overlay textures of one export, released through the device. */
@@ -395,6 +401,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   GpuDevice* device = platform->device();
   Renderer renderer(device);
   opts.report.renderer = platform->description();
+  const double setup0 = NowMs();
 
   // The composition: which frame (or blank) every output frame shows.
   CompositionInput in;
@@ -639,6 +646,13 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   const double ms = NowMs() - t0;
   const auto& ps = pipe.stats();
   opts.report.frames = frames;
+  opts.report.renderMs = ps.renderMs;
+  opts.report.sceneMs = ps.sceneMs;
+  opts.report.recordMs = ps.recordMs;
+  opts.report.submitMs = ps.submitMs;
+  opts.report.presentMs = sink->presentMs();
+  opts.report.encoderWaitMs = ps.waitMs;
+  opts.report.setupMs = t0 - setup0;
   opts.report.width = outW;
   opts.report.height = outH;
   opts.report.durationUs = comp.durationUs();
@@ -657,6 +671,8 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   encoderCloser.enc = nullptr;
   source.Close();
   opts.report.decodedFrames = source.decoded();
+  opts.report.decodeWaits = source.starved();
+  opts.report.bindMs = source.bindMs();
   opts.report.decoderSeeks = source.seeks();
   opts.decoderDecision = plan.hasSource() ? source.decision() : opts.decoderDecision;
 

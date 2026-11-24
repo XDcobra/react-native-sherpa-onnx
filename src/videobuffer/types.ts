@@ -304,6 +304,14 @@ export interface ExportVideoReport {
   frames: number;
   /** Picture time (decode, compose, encode, mux), ms. */
   videoMs: number;
+  /** Before the first frame (GPU, decoder, colour probes, encoder), ms. */
+  setupMs: number;
+  /** Recording frames on the GPU; waiting for a free encoder slot; binding decoded frames (ms). */
+  renderMs: number;
+  encoderWaitMs: number;
+  bindMs: number;
+  /** Frames the export waited for from the decoder. */
+  decodeWaits: number;
   decodedFrames: number;
   decoderSeeks: number;
   configAfterFrames: number;

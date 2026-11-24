@@ -128,10 +128,9 @@ def cases(extra):
     if extra:
         for size in ("1080", "4k"):
             for codec in ("h264", "hevc"):
-                for path in ("gpu", "cpu"):
-                    c.append({"name": f"tp_{size}_{codec}_{path}", "clip": f"id{size}_{codec}_bf.mp4",
-                              "format": "mp4", "codec": codec, "path": path, "throughput": True,
-                              "bitrate": 12_000_000 if size == "1080" else 40_000_000})
+                c.append({"name": f"tp_{size}_{codec}", "clip": f"id{size}_{codec}_bf.mp4",
+                          "format": "mp4", "codec": codec, "throughput": True,
+                          "bitrate": 12_000_000 if size == "1080" else 40_000_000})
     return c
 
 
