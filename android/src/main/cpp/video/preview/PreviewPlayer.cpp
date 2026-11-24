@@ -868,6 +868,16 @@ void PreviewPlayer::StopPump() {
   if (pump_.joinable()) pump_.join();
 }
 
+void PreviewPlayer::SetDisplayLease(sherpa_onnx::codec::Lease lease) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  displayLease_ = std::move(lease);
+}
+
+bool PreviewPlayer::HoldsDisplayLease() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return static_cast<bool>(displayLease_);
+}
+
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   rendererFailPending_.store(false);
@@ -883,6 +893,9 @@ void PreviewPlayer::DetachVideoRenderer() {
   usingCompositor_ = false;
   compositorFactory_ = nullptr;
   legacyFactory_ = nullptr;
+  // The decoder is closed: its slot in the arbiter goes back to the pool so a
+  // second preview can use the hardware decoder while this view is detached.
+  displayLease_.Reset();
 #ifdef __ANDROID__
   // The window reference from nativeAttachSurface ends with the renderer.
   if (window_ != nullptr) {
@@ -995,7 +1008,7 @@ Status PreviewPlayer::AttachSurfaceLegacy() {
         failure = st;
         continue;
       }
-      displayLease_ = std::move(lease.value);
+      SetDisplayLease(std::move(lease.value));
       displayDecision_ = sherpa_onnx::codec::Decision();
       displayDecision_.tier = step->provider->tier;
       displayDecision_.origin = step->provider->origin;
@@ -1069,7 +1082,7 @@ void PreviewPlayer::HandleRendererFailure() {
         Status st = Status::Ok();
         auto made = MakeSurfaceRenderer(next, track, &st);
         if (made) {
-          displayLease_ = std::move(lease.value);
+          SetDisplayLease(std::move(lease.value));
           displayDecision_ = sherpa_onnx::codec::Decision();
           displayDecision_.tier = next->tier;
           displayDecision_.origin = next->origin;

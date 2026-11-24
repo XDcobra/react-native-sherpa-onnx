@@ -104,3 +104,5 @@ Publish with the **FFmpeg video-SW** GitHub Actions (`ANDROID_VSW_RELEASE_TAG` /
 | `VIDEO_SW_DECODER_DISABLED` / `VIDEO_SW_ENCODER_DISABLED` | Bundled SW requested but not in this FFmpeg |
 | `ERR_IMAGE_*_DECODER_UNAVAILABLE` / `ERR_IMAGE_*_ENCODER_UNAVAILABLE` | Image policy cannot be satisfied |
 | `CODEC_INVALID_ARGUMENT` | Bad policy or budget outside 1–4 |
+
+When every codec was rejected because it cannot take the stream, the error message starts with the reason and names each codec's limit, for example `unsupported-stream: c2.android.hevc.encoder max-width 640>512` (the size is padded to the codec's alignment before it is compared).

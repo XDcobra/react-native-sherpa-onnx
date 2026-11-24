@@ -97,7 +97,7 @@ void RegisterPlatformImageProviders() {
 
 DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
                               const DecodeOptions& opts,
-                              const std::string& ownerKey) {
+                              const std::string& ownerKey, int poolWaitMs) {
   RegisterPortableImageProviders();
   const DecodeFormat format = ImageDecoder::DetectFormat(data, size);
   if (format == DecodeFormat::Unknown) {
@@ -126,22 +126,26 @@ DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
     return ImageDecoder::DecodeBytes(data, size, opts);
   }
 
+  const auto open = [&](const sherpa_onnx::codec::Provider& p) {
+    sherpa_onnx::codec::Result<std::unique_ptr<ImageDecodeBackend>> opened;
+    auto backend = OpenImageProvider(p);
+    if (!backend || !backend->Supports(format)) {
+      opened.status = sherpa_onnx::codec::Status::Fail(
+          p.tier == sherpa_onnx::codec::Tier::Software
+              ? sherpa_onnx::codec::kErrImageSwDecoderUnavailable
+              : sherpa_onnx::codec::kErrImageHwDecoderUnavailable,
+          "open image");
+      return opened;
+    }
+    opened.value = std::move(backend);
+    return opened;
+  };
+  // The slots are shared by every image buffer and a neighbour prefetch holds
+  // one for a few milliseconds: wait (arbiter condition variable, no polling)
+  // for a free slot instead of failing this decode with a busy pool.
+  req.waitMs = poolWaitMs > 0 ? poolWaitMs : 0;
   auto selected = sherpa_onnx::codec::Select<ImageDecodeBackend>(
-      req, sherpa_onnx::codec::CodecArbiter::Instance(),
-      [&](const sherpa_onnx::codec::Provider& p) {
-        sherpa_onnx::codec::Result<std::unique_ptr<ImageDecodeBackend>> opened;
-        auto backend = OpenImageProvider(p);
-        if (!backend || !backend->Supports(format)) {
-          opened.status = sherpa_onnx::codec::Status::Fail(
-              p.tier == sherpa_onnx::codec::Tier::Software
-                  ? sherpa_onnx::codec::kErrImageSwDecoderUnavailable
-                  : sherpa_onnx::codec::kErrImageHwDecoderUnavailable,
-              "open image");
-          return opened;
-        }
-        opened.value = std::move(backend);
-        return opened;
-      });
+      req, sherpa_onnx::codec::CodecArbiter::Instance(), open);
   if (!selected.ok() || !selected.backend) {
     if (format == DecodeFormat::Heic) {
       auto heic = ImageDecoder::DecodeHeicBytes(data, size, opts);

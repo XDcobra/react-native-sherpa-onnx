@@ -107,6 +107,9 @@ class PreviewPlayer {
    * thread kept calling into a freed display layer otherwise.
    */
   void DetachVideoRenderer();
+  /** Takes over the arbiter lease of the display decoder (AttachSurface). */
+  void SetDisplayLease(sherpa_onnx::codec::Lease lease);
+  bool HoldsDisplayLease() const;
   IPlaybackClock* clock() { return clock_.get(); }
   IAudioRenderer* audioRenderer() { return audio_; }
 
@@ -204,6 +207,9 @@ class PreviewPlayer {
   std::shared_ptr<IPcmProvider> audioProvider_;
   int AudioRate() const;
   DecoderSlot displaySlot_;
+  // The arbiter lease of the display decoder; it lives exactly as long as a
+  // renderer holds that decoder (released on detach, taken again on attach).
+  sherpa_onnx::codec::Lease displayLease_;
   std::atomic<uint64_t> gen_{0};
   std::atomic<bool> desiredLoop_{false};
   float volume_ = 1.f;
@@ -231,7 +237,6 @@ class PreviewPlayer {
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
-  sherpa_onnx::codec::Lease displayLease_;
   sherpa_onnx::codec::Decision displayDecision_;
   sherpa_onnx::codec::Plan displayPlan_;
   // One switch per preview when the chosen decoder cannot show the stream.

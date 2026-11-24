@@ -5237,9 +5237,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (!err.isNullOrEmpty()) {
           cleanupOutputFile(dest.outputPath)
           val errMsg = raw["errorMessage"] as? String ?: err
+          // A codec rejection names the limit in its message (no paths in it);
+          // other failures keep the code only.
+          val codecDetail =
+            if ((raw["codecReason"] as? String).isNullOrEmpty()) "" else " message=$errMsg"
           android.util.Log.w(
             "SherpaOnnx:video",
-            "exportVideo err op=$operationId code=$err",
+            "exportVideo err op=$operationId code=$err$codecDetail",
           )
           promise.reject(err, errMsg)
           return@execute
