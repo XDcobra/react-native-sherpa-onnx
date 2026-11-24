@@ -186,6 +186,13 @@ class ImageRegistry {
   /** Host-test helper: live decoder count, or -1 if not a live buffer. */
   int LiveDecodeCount(const std::string& bufferId) const;
 
+  /**
+   * Host-test helper: number of hot (decoded) frames, counted under one lock,
+   * or -1 if not a lazy buffer. A per-frame scan of GetFrameInfo is not
+   * atomic against the neighbour prefetch that loads and evicts concurrently.
+   */
+  int HotFrameCount(const std::string& bufferId) const;
+
  private:
   ImageRegistry() = default;
 

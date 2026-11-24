@@ -1,9 +1,15 @@
+#include "codec/CodecArbiter.h"
+#include "codec/CodecCaps.h"
+#include "decode/ImageDecodeBackend.h"
 #include "decode/ImageDecoder.h"
 #include "image_test_utils.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace sherpa_onnx::image;
@@ -238,4 +244,48 @@ TEST(ImageBufferDecode, Decode_Webp_WhenLibwebpDisabled) {
   EXPECT_EQ(r.errorCode, "ERR_IMAGE_WEBP_DISABLED");
   EXPECT_NE(r.errorMessage.find("sherpaOnnxEnableLibwebp"), std::string::npos);
 #endif
+}
+
+// Every image buffer shares the decoder slots, and a lazy buffer's neighbour
+// prefetch holds one while it decodes. A decode that meets a busy pool waits
+// for the slot instead of failing with pool-full (the flaky live-buffer test).
+TEST(ImageBufferDecode, DecodeWaitsForABusyDecoderSlot) {
+  using sherpa_onnx::codec::CodecArbiter;
+  using sherpa_onnx::codec::CodecCaps;
+  using sherpa_onnx::codec::ResourceClass;
+  CodecCaps::Instance().ResetForTest();
+  CodecCaps::Instance().Init(2LL * 1024 * 1024 * 1024);
+  CodecArbiter::Instance().ResetForTest();
+  const auto jpeg = ReadFileBytes(FixturePath("solid_red_64x48.jpg"));
+  ASSERT_FALSE(jpeg.empty());
+
+  // Take every slot of the pool, as concurrent decodes of other buffers do.
+  std::vector<sherpa_onnx::codec::Lease> held;
+  const int max =
+      CodecArbiter::Instance().Max(ResourceClass::PlatformImageDecode);
+  ASSERT_GT(max, 0);
+  for (int i = 0; i < max; ++i) {
+    auto l = CodecArbiter::Instance().TryAcquire(
+        ResourceClass::PlatformImageDecode, "other_" + std::to_string(i));
+    ASSERT_TRUE(l.ok());
+    held.push_back(std::move(l.value));
+  }
+
+  // Nothing frees a slot within the wait: the decode fails as before.
+  DecodeOptions opts;
+  auto busy = DecodeWithPolicy(jpeg.data(), jpeg.size(), opts, "waiter", 30);
+  EXPECT_FALSE(busy.ok);
+
+  // A slot freed while the decode waits is used.
+  std::thread release([&held] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    held.clear();
+  });
+  auto waited = DecodeWithPolicy(jpeg.data(), jpeg.size(), opts, "waiter", 5000);
+  release.join();
+  EXPECT_TRUE(waited.ok) << waited.errorCode << " " << waited.errorMessage;
+  EXPECT_EQ(waited.frame.width, 64);
+
+  CodecArbiter::Instance().ResetForTest();
+  CodecCaps::Instance().ResetForTest();
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <sstream>
@@ -47,12 +48,24 @@ SelectResult<Backend> Select(
   out.decision.attempts = plan.skipped;
 
   auto finishEmpty = [&](Reason reason, Tier tier) {
-    out.status = Status::Fail(ErrorCodeFor(req, reason, tier), ReasonName(reason));
+    // The message names the limit that rejected the stream, so a failed
+    // export or decode can be told apart without a debug log.
+    std::string message = ReasonName(reason);
+    std::string why;
+    for (const auto& a : out.decision.attempts) {
+      if (a.detail.empty()) continue;
+      why += (why.empty() ? "" : "; ") + a.provider + " " + a.detail;
+    }
+    if (!why.empty()) message += ": " + why;
+    out.status = Status::Fail(ErrorCodeFor(req, reason, tier), message);
     std::ostringstream att;
     for (size_t i = 0; i < out.decision.attempts.size(); ++i) {
       if (i) att << ",";
       att << out.decision.attempts[i].provider << ":"
           << ReasonName(out.decision.attempts[i].reason);
+      if (!out.decision.attempts[i].detail.empty()) {
+        att << "(" << out.decision.attempts[i].detail << ")";
+      }
     }
     CODEC_LOGI("codec.fail owner=%s code=%s attempts=%s", req.ownerKey.c_str(),
                out.status.errorCode.c_str(), att.str().c_str());
@@ -69,6 +82,9 @@ SelectResult<Backend> Select(
     return out;
   }
 
+  // One deadline for all steps: they often share a resource class.
+  const auto waitDeadline = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(req.waitMs);
   bool sawHwFail = false;
   std::string fromCode;
   Reason fromReason = Reason::None;
@@ -78,7 +94,15 @@ SelectResult<Backend> Select(
     if (!p) continue;
     CODEC_LOGI("codec.try owner=%s provider=%s resource=%s",
                req.ownerKey.c_str(), p->name.c_str(), ResourceName(step.resource));
-    auto lease = arb.TryAcquire(step.resource, req.ownerKey);
+    int remainingMs = 0;
+    if (req.waitMs > 0) {
+      remainingMs = static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              waitDeadline - std::chrono::steady_clock::now())
+              .count());
+    }
+    auto lease = arb.TryAcquire(step.resource, req.ownerKey,
+                                remainingMs > 0 ? remainingMs : 0);
     if (!lease.ok()) {
       Attempt a;
       a.provider = p->name;

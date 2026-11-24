@@ -65,15 +65,10 @@ class LazyLruFixture : public ::testing::Test {
 
   void TearDown() override { RemoveDirRecursive(cacheDir_); }
 
-  static int CountHot(const std::string& bufferId, int frameCount) {
-    auto& reg = ImageRegistry::Instance();
-    int hot = 0;
-    for (int i = 0; i < frameCount; ++i) {
-      ImageFrameInfo info;
-      if (!reg.GetFrameInfo(bufferId, i, info)) continue;
-      if (info.width > 0 && info.height > 0) ++hot;
-    }
-    return hot;
+  // One lock-held count: the neighbour prefetch loads and evicts on its own
+  // thread, so a per-frame scan can see a frame hot before and one hot after.
+  static int CountHot(const std::string& bufferId, int /*frameCount*/) {
+    return ImageRegistry::Instance().HotFrameCount(bufferId);
   }
 
   std::string cacheDir_;
