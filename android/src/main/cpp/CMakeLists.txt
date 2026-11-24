@@ -400,6 +400,12 @@ set(SOURCES
     video/mix/AudioMixer.cpp
     video/mix/MixFileDecode.cpp
     video/mix/MixBridge.cpp
+    video/peaks/PeaksAccumulator.cpp
+    video/peaks/PeaksStore.cpp
+    video/peaks/PeaksCompute.cpp
+    video/peaks/PeaksFile.cpp
+    video/peaks/PeaksBridge.cpp
+    video/peaks/PeaksRaster.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp
@@ -449,6 +455,7 @@ set(SOURCES
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     jni/video/sherpa-onnx-audiomix-jni.cpp
+    jni/video/sherpa-onnx-audiopeaks-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp
     video/platform/android/AMediaCodecEncoder.cpp
 )

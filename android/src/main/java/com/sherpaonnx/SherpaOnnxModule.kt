@@ -5523,6 +5523,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.audiomix.AudioMixService.release(mixerId, promise)
   }
 
+  // ==================== Audio peaks (E11) ====================
+
+  override fun computeAudioPeaks(request: ReadableMap, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.compute(request, ::resolveMixFile, promise)
+  }
+
+  override fun renderAudioPeaksImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.renderImage(peaksId, numbers, promise)
+  }
+
+  override fun cancelAudioPeaks(operationId: String, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.cancel(operationId)
+    promise.resolve(null)
+  }
+
+  override fun releaseAudioPeaks(peaksId: String, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.release(peaksId, promise)
+  }
+
+  override fun getAudioPeaksStats(promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.stats(promise)
+  }
+
   override fun createOfflineImageBufferFromVideo(bufferId: String, options: ReadableMap?, promise: Promise) {
     val operationId =
       if (options != null && options.hasKey("operationId") && !options.isNull("operationId")) {
