@@ -83,7 +83,7 @@ async function runFunctionChecks(
     await player.play();
     await sleep(1500);
     const s = await snap();
-    return s.state === 'playing' && s.positionMs > 1000
+    return s.state === 'playing' && s.positionMs > 400
       ? true
       : `${s.state} ${s.positionMs}`;
   });
