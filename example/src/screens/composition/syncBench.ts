@@ -81,18 +81,27 @@ async function runPeaksCheck(dir: string, file: string): Promise<void> {
     path: `${dir}/${file}`,
   });
   try {
-    for (const o of [
-      { buckets: 200, channels: 2 as const },
-      { bucketUs: 50_000, channels: 2 as const },
-      { bucketUs: 50_000, channels: 1 as const },
-    ]) {
-      const p = await computeAudioPeaks({ video: clip }, o);
-      console.log(
-        `[P5-SYNC] peaks ${JSON.stringify(o)} buckets=${p.bucketCount} ` +
-          `bucketUs=${p.bucketUs} channels=${p.channels} startUs=${p.startUs} ` +
-          `durationUs=${p.durationUs} frames=${p.decodedFrames}`
-      );
-      await p.release();
+    // The video's audio track (the extractor) and the same file as a plain audio
+    // file (the file decoder), which must agree.
+    for (const [label, source] of [
+      ['video', { video: clip }],
+      ['file', { file: { kind: 'fs', path: `${dir}/${file}` } }],
+    ] as const) {
+      for (const o of [
+        { buckets: 200, channels: 2 as const },
+        { bucketUs: 50_000, channels: 2 as const },
+        { bucketUs: 50_000, channels: 1 as const },
+      ]) {
+        const p = await computeAudioPeaks(source, o);
+        console.log(
+          `[P5-SYNC] peaks ${label} ${JSON.stringify(o)} buckets=${
+            p.bucketCount
+          } ` +
+            `bucketUs=${p.bucketUs} channels=${p.channels} startUs=${p.startUs} ` +
+            `durationUs=${p.durationUs} frames=${p.decodedFrames}`
+        );
+        await p.release();
+      }
     }
   } finally {
     await releaseVideoBuffer(clip).catch(() => {});
