@@ -21,6 +21,7 @@ It also copies from Android `assets/test_videos/` when that folder is present.
 | `h264_720p_5s_b.mp4` | H.264 with B-frames | File I/O: 1280x720, 5 s, 30 fps, 150 frames, no audio. Copy of `test/fixtures/videobuffer/h264_720p_5s_b.mp4`. |
 | `h264_720p_5s_rot90.mp4` | H.264 with B-frames, display rotation 90 | File I/O: the 720p clip above remuxed with `ffmpeg -display_rotation 90 -i h264_720p_5s_b.mp4 -c copy`; 1280x720 coded, 720x1280 upright. |
 | `av_clicks_counter.mp4` | H.264 High (B-frames) + AAC | File I/O export checks: 320×240, 6 s, 30 fps, 180 frames, mono 48 kHz. Frame i has luma 16 + (i·7) % 220; white blocks count the elapsed seconds and the frame within the second. A 2 ms 4 kHz click every 100 ms of source time, a 10 ms one at every whole second, for A/V offsets at segment seams. |
+| `clap_sync_10s.mp4` | H.264 High (B-frames) + AAC | A/V sync (S1) and the composition preview: 640×360, 10 s, 30 fps, mono 48 kHz. A white flash on the first two frames and a 2 ms 4 kHz click at 0, 2, 4, 6, 8 s (flash and click start together), black and silence in between. Copy of `test/fixtures/videobuffer/clap_sync_10s.mp4`. |
 
 Regenerate `av_clicks_counter.mp4` (Homebrew `ffmpeg`):
 
@@ -36,4 +37,13 @@ The File I/O overlay preset uses `test_images/overlay_badge.png` (128×64 RGBA, 
 ```bash
 ffmpeg -f lavfi -i "color=c=0xFF8000@0.6:s=128x64,format=rgba,geq=r='255':g='128':b='0':a='if(lt(abs(X-64)\,56)*lt(abs(Y-32)\,24)\,200\,0)'" \
   -frames:v 1 overlay_badge.png
+```
+
+Regenerate `clap_sync_10s.mp4` (Homebrew `ffmpeg`):
+
+```bash
+ffmpeg -f lavfi -i "color=c=black:s=640x360:r=30:d=10" \
+  -f lavfi -i "aevalsrc='if(lt(mod(t,2),0.002),sin(2*PI*4000*t)*0.9,0)':s=48000:d=10:c=mono" \
+  -vf "drawbox=x=0:y=0:w=640:h=360:color=white:t=fill:enable='lt(mod(t,2),0.0334)',format=yuv420p" \
+  -c:v libx264 -profile:v high -bf 2 -g 30 -c:a aac -b:a 128k -movflags +faststart clap_sync_10s.mp4
 ```
