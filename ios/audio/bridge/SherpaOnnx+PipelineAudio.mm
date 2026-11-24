@@ -696,21 +696,25 @@ static std::string pa_tempDir() {
 
       int64_t totalSamplesWritten = 0;
       bool writeError = false;
-      auto onChunk = [&](const float *samples, int count) {
+      // The chunk count is frames; the PCM is interleaved (frames * channels floats).
+      int outChannels = 1;
+      auto onChunk = [&](const float *samples, int frameCount) {
         if (writeError || cancelFlag->load()) return;
-        size_t w = fwrite(samples, sizeof(float), (size_t)count, outFile);
-        if ((int)w != count) {
+        const size_t count = (size_t)frameCount * (size_t)outChannels;
+        size_t w = fwrite(samples, sizeof(float), count, outFile);
+        if (w != count) {
           writeError = true;
         } else {
-          totalSamplesWritten += count;
+          totalSamplesWritten += (int64_t)count;
         }
       };
 
       int srcSampleRate = 0;
       int srcChannels = 0;
-      auto onStreamInfo = [&srcSampleRate, &srcChannels](int sr, int ch) {
+      auto onStreamInfo = [&srcSampleRate, &srcChannels, &outChannels, forceMono](int sr, int ch) {
         srcSampleRate = sr;
         srcChannels = ch;
+        outChannels = forceMono ? 1 : std::max(ch, 1);
       };
 
       auto onProgress = [weakSelf, operationId, &srcSampleRate, &srcChannels](
@@ -2923,25 +2927,28 @@ static std::string pa_encodeViaDecodeFile(
       config.chunkSize = 8192;
       config.allowDemuxerAutoProbe = allowDemuxerAutoProbe;
 
-      auto onChunk = [&liveEntry, &status, useBackpressure, cancelFlag](const float *samples, int count) {
+      // The chunk count is frames; the PCM is interleaved (frames * channels floats).
+      int outChannels = 1;
+      auto onChunk = [&liveEntry, &status, useBackpressure, cancelFlag, &outChannels](const float *samples, int frameCount) {
         if (cancelFlag->load()) return;
         auto appendResult = liveEntry->tryAppendSamples(
           samples,
-          count,
+          frameCount * outChannels,
           liveEntry->sampleRate,
           PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest),
           useBackpressure
         );
         if (appendResult == PaLiveEntry::AppendResult::APPENDED) {
-          status->framesIngested += count;
+          status->framesIngested += frameCount;
           return;
         }
         cancelFlag->store(true);
       };
 
-      auto onStreamInfo = [&srcSampleRate, &srcChannels](int sr, int ch) {
+      auto onStreamInfo = [&srcSampleRate, &srcChannels, &outChannels, forceMono](int sr, int ch) {
         srcSampleRate = sr;
         srcChannels = ch;
+        outChannels = forceMono ? 1 : std::max(ch, 1);
       };
 
       auto onProgress = [weakSelf, operationId, &srcSampleRate, &srcChannels, &status](

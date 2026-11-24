@@ -8,6 +8,7 @@
 #include <jni.h>
 #include "jni/jni_utf8.h"
 #include <android/log.h>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -68,12 +69,17 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToBuffer(
     std::vector<float> allSamples;
     allSamples.reserve(config.chunkSize * 64); // pre-allocate ~500KB
 
-    auto onChunk = [&allSamples](const float* samples, int count) {
-        allSamples.insert(allSamples.end(), samples, samples + count);
+    // The chunk count is frames; the PCM is interleaved (count * channels floats).
+    int outChannels = 1;
+    auto onStreamInfo = [&outChannels, &config](int /*sr*/, int ch) {
+        outChannels = config.forceMono ? 1 : std::max(ch, 1);
+    };
+    auto onChunk = [&allSamples, &outChannels](const float* samples, int frameCount) {
+        allSamples.insert(allSamples.end(), samples, samples + (size_t)frameCount * outChannels);
     };
 
     try {
-        auto result = sherpa::decodeFile(path, (int)inputFd, config, onChunk, nullptr, nullptr, cancelFlag);
+        auto result = sherpa::decodeFile(path, (int)inputFd, config, onChunk, nullptr, onStreamInfo, cancelFlag);
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
@@ -282,13 +288,24 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
     int64_t totalSamplesWritten = 0;
     bool writeError = false;
 
-    auto onChunk = [&](const float* samples, int count) {
+    // The chunk count is frames; the PCM is interleaved (frames * channels floats).
+    int outChannelsForWrite = 1;
+    {
+        sherpa::DecodeStreamInfoCallback progressInfo = onStreamInfoCb;
+        onStreamInfoCb = [&outChannelsForWrite, &config, progressInfo](int sr, int ch) {
+            outChannelsForWrite = config.forceMono ? 1 : std::max(ch, 1);
+            if (progressInfo) progressInfo(sr, ch);
+        };
+    }
+
+    auto onChunk = [&](const float* samples, int frameCount) {
         if (writeError) return;
-        size_t written = fwrite(samples, sizeof(float), (size_t)count, outFile);
-        if ((int)written != count) {
+        const size_t count = (size_t)frameCount * outChannelsForWrite;
+        size_t written = fwrite(samples, sizeof(float), count, outFile);
+        if (written != count) {
             writeError = true;
         } else {
-            totalSamplesWritten += count;
+            totalSamplesWritten += (int64_t)count;
         }
     };
 
@@ -456,13 +473,16 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
     jobject chunkCbGlobal = env->NewGlobalRef(jChunkCallback);
     jobject progressCbGlobal = jProgressCallback ? env->NewGlobalRef(jProgressCallback) : nullptr;
 
-    auto onChunk = [env, chunkCbGlobal, onChunkMethod, &cancelFlag](const float* samples, int count) {
-        jfloatArray arr = env->NewFloatArray(count);
+    // The chunk count is frames; the array holds the interleaved PCM (frames * channels floats).
+    int outChannelsStream = 1;
+    auto onChunk = [env, chunkCbGlobal, onChunkMethod, &cancelFlag, &outChannelsStream](const float* samples, int frameCount) {
+        const jsize sampleCount = (jsize)frameCount * outChannelsStream;
+        jfloatArray arr = env->NewFloatArray(sampleCount);
         if (!arr) {
             return;
         }
-        env->SetFloatArrayRegion(arr, 0, count, samples);
-        env->CallVoidMethod(chunkCbGlobal, onChunkMethod, arr, (jint)count);
+        env->SetFloatArrayRegion(arr, 0, sampleCount, samples);
+        env->CallVoidMethod(chunkCbGlobal, onChunkMethod, arr, (jint)frameCount);
         env->DeleteLocalRef(arr);
         // If Java threw (e.g. live buffer finalized mid-ingest), clear pending exception
         // before the next JNI call — otherwise CheckJNI aborts. Stop decode via cancelFlag.
@@ -476,11 +496,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
     sherpa::DecodeStreamInfoCallback onStreamInfo = nullptr;
     int srcSampleRate = 0;
     int srcChannels = 0;
+    onStreamInfo = [&srcSampleRate, &srcChannels, &outChannelsStream, &config](int sr, int ch) {
+        srcSampleRate = sr;
+        srcChannels = ch;
+        outChannelsStream = config.forceMono ? 1 : std::max(ch, 1);
+    };
     if (progressCbGlobal && onProgressMethod) {
-        onStreamInfo = [&srcSampleRate, &srcChannels](int sr, int ch) {
-            srcSampleRate = sr;
-            srcChannels = ch;
-        };
         onProgress = [env, progressCbGlobal, onProgressMethod, &srcSampleRate, &srcChannels,
                       &cancelFlag](int64_t framesDecoded, int64_t totalEstimate, int percent) {
             env->CallVoidMethod(progressCbGlobal, onProgressMethod,
