@@ -1,0 +1,82 @@
+#include "mix/MixFileDecode.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <stdexcept>
+#include <unistd.h>
+
+#include "PaOfflineEntry.h"
+#include "core/Uuid.h"
+#include "jni/audio/AudioDecodeSession.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace mix {
+
+namespace {
+
+Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels,
+                        const std::string& spoolDir, std::atomic<bool>* cancel,
+                        std::shared_ptr<SourceData>* out) {
+  const std::string spool = spoolDir + "/mix_f_" + UuidV4() + ".f32";
+  FILE* f = std::fopen(spool.c_str(), "wb");
+  if (f == nullptr) return Status::Fail(kErrSpoolIo, "open mix spool");
+  sherpa::AudioDecodeConfig config;
+  config.targetSampleRate = sampleRate;
+  config.forceMono = false;
+  config.maxChannels = maxChannels;
+  int srcChannels = 0;
+  int64_t samples = 0;
+  bool writeFailed = false;
+  std::atomic<bool> never{false};
+  std::atomic<bool>& flag = cancel != nullptr ? *cancel : never;
+  try {
+    sherpa::decodeFile(
+        path.c_str(), config,
+        [&](const float* data, int count) {
+          if (writeFailed) return;
+          if (std::fwrite(data, sizeof(float), static_cast<size_t>(count), f) !=
+              static_cast<size_t>(count)) {
+            writeFailed = true;
+          }
+          samples += count;
+        },
+        nullptr, [&](int, int ch) { srcChannels = ch; }, flag);
+  } catch (const std::exception& e) {
+    std::fclose(f);
+    ::unlink(spool.c_str());
+    if (flag.load()) return Status::Fail(kErrCancelled, "decode " + path);
+    return Status::Fail(kErrMixSourceFailed, std::string("decode ") + path + ": " + e.what());
+  }
+  std::fclose(f);
+  if (flag.load()) {
+    ::unlink(spool.c_str());
+    return Status::Fail(kErrCancelled, "decode " + path);
+  }
+  const int ch = std::clamp(std::min(srcChannels, maxChannels), 1, 2);
+  if (writeFailed || samples <= 0 || samples % ch != 0) {
+    ::unlink(spool.c_str());
+    return Status::Fail(kErrMixSourceFailed, "decode " + path + ": no audio");
+  }
+  auto src = std::make_shared<SourceData>();
+  src->mapped = PaMmapRegion::mapFile(spool, 0, true);
+  if (!src->mapped) {
+    ::unlink(spool.c_str());
+    return Status::Fail(kErrMixSourceFailed, "map " + path);
+  }
+  src->sampleRate = sampleRate;
+  src->channels = ch;
+  src->frames = samples / ch;
+  src->data = src->mapped->floatPtr();
+  src->sourceEndUs = src->frames * 1000000LL / sampleRate;
+  *out = std::move(src);
+  return Status::Ok();
+}
+
+}  // namespace
+
+void InstallMixFileDecoder() { SourceStore::SetFileDecoder(DecodeFileForMix); }
+
+}  // namespace mix
+}  // namespace video
+}  // namespace sherpa_onnx

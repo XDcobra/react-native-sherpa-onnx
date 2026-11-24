@@ -20,60 +20,25 @@ namespace sherpa_onnx {
 namespace video {
 
 /**
- * Mono float PCM addressed by frame position; frame 0 is output time 0.
- * A source shorter than the export is padded with silence.
+ * Float PCM addressed by frame position (interleaved when `channels()` is 2);
+ * frame 0 is output time 0. A source shorter than the export is padded with
+ * silence. The export's sound is a mix (`mix::MixPcmSource`): the clip's
+ * track cut like the picture, an AudioBuffer, or a `MixPlan`.
  */
 class ExportPcmSource {
  public:
   virtual ~ExportPcmSource() = default;
   virtual int sampleRate() const = 0;
+  /** 1 or 2. */
+  virtual int channels() const { return 1; }
   virtual int64_t frameCount() const = 0;
   /** Copies up to `count` frames from `offset`; returns the frames copied. */
   virtual int64_t Read(int64_t offset, float* dst, int64_t count) = 0;
 };
 
 /**
- * Pieces of raw float32 mono files laid back to back. Each part covers exactly
- * `length` output frames: `lead` frames of silence, then up to `available`
- * frames from the file, then silence.
- */
-class ConcatPcmSource : public ExportPcmSource {
- public:
-  struct Part {
-    std::string path;
-    int64_t lead = 0;
-    int64_t available = 0;
-    int64_t length = 0;
-  };
-
-  explicit ConcatPcmSource(int sampleRate);
-  ~ConcatPcmSource() override;
-  ConcatPcmSource(const ConcatPcmSource&) = delete;
-  ConcatPcmSource& operator=(const ConcatPcmSource&) = delete;
-
-  /** Adds a part; an empty `path` is a part of silence. Opens the file. */
-  Status Append(Part part);
-  /** Deletes the part files (also done by the destructor). */
-  void RemoveFiles();
-
-  int sampleRate() const override { return rate_; }
-  int64_t frameCount() const override { return total_; }
-  int64_t Read(int64_t offset, float* dst, int64_t count) override;
-
- private:
-  struct Open {
-    Part part;
-    int fd = -1;
-    int64_t outStart = 0;
-  };
-  int rate_ = 0;
-  int64_t total_ = 0;
-  std::vector<Open> parts_;
-};
-
-/**
  * Encodes an `ExportPcmSource` into the audio stream of an export (AAC for
- * mp4/mov, Opus for mkv/webm), mono. The track is exactly `durationUs` long:
+ * mp4/mov, Opus for mkv/webm), mono or stereo like the source. The track is exactly `durationUs` long:
  * the source is cut or padded with silence. Audio is written in step with the
  * video (`WriteUntil` before each video packet) so the file is interleaved.
  */
@@ -112,13 +77,15 @@ class ExportAudioWriter {
   AVFrame* frame_ = nullptr;
   AVPacket* pkt_ = nullptr;
   ExportPcmSource* source_ = nullptr;
+  int channels_ = 1;
   int64_t totalSrcFrames_ = 0;
   int64_t totalEncFrames_ = 0;
   int64_t srcPos_ = 0;
   int64_t encPos_ = 0;
   bool flushed_ = false;
   std::vector<float> in_;
-  std::vector<uint8_t> conv_;
+  /** One buffer per output plane (one for packed, `channels_` for planar). */
+  std::vector<std::vector<uint8_t>> conv_;
 };
 
 }  // namespace video

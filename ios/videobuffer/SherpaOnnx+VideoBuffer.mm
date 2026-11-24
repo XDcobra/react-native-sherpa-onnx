@@ -5,7 +5,7 @@
 #include "VideoLog.h"
 #include "VideoRegistry.h"
 #include "demux/FfmpegProbe.h"
-#include "encode/AudioBufferPcmSource.h"
+#include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/VideoExportSession.h"
 #include "audio/LiveAudioTap.h"
@@ -880,7 +880,7 @@ void BindVideoModule(SherpaOnnx *mod) {
     NSString *audioId = [options[@"audioBufferId"] isKindOfClass:[NSString class]]
                             ? options[@"audioBufferId"]
                             : @"";
-    auto pcm = sherpa_onnx::video::AudioBufferPcmSource::Open([audioId UTF8String]);
+    auto pcm = sherpa_onnx::video::mix::BufferMixSource([audioId UTF8String]);
     if (!pcm.ok()) {
       [wh cleanup];
       pa_unregister_decode_cancel(opId);

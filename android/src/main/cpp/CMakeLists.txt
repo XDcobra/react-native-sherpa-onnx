@@ -389,8 +389,14 @@ set(SOURCES
     video/encode/ExportPlan.cpp
     video/encode/ExportAudio.cpp
     video/encode/OverlayCompositor.cpp
-    video/encode/AudioBufferPcmSource.cpp
     video/encode/ExportText.cpp
+    video/mix/MixPlan.cpp
+    video/mix/MixSource.cpp
+    video/mix/MixRender.cpp
+    video/mix/MixEngine.cpp
+    video/mix/MixPlayer.cpp
+    video/mix/AudioMixer.cpp
+    video/mix/MixFileDecode.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp

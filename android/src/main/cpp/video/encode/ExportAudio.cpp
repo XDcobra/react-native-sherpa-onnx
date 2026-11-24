@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fcntl.h>
-#include <unistd.h>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -33,77 +31,6 @@ int64_t FramesAt(int64_t us, int rate) {
 constexpr int64_t kFeedChunk = 4096;
 
 }  // namespace
-
-// ---------------------------------------------------------------------------
-// ConcatPcmSource
-
-ConcatPcmSource::ConcatPcmSource(int sampleRate) : rate_(sampleRate) {}
-
-ConcatPcmSource::~ConcatPcmSource() { RemoveFiles(); }
-
-Status ConcatPcmSource::Append(Part part) {
-  if (part.length < 0 || part.lead < 0 || part.available < 0) {
-    return Status::Fail(kErrInvalidArgument, "pcm part");
-  }
-  Open o;
-  o.outStart = total_;
-  if (!part.path.empty()) {
-    o.fd = ::open(part.path.c_str(), O_RDONLY);
-    if (o.fd < 0) {
-      return Status::Fail(kErrSpoolIo, "open pcm part");
-    }
-  }
-  total_ += part.length;
-  o.part = std::move(part);
-  parts_.push_back(std::move(o));
-  return Status::Ok();
-}
-
-void ConcatPcmSource::RemoveFiles() {
-  for (auto& o : parts_) {
-    if (o.fd >= 0) {
-      ::close(o.fd);
-      o.fd = -1;
-    }
-    if (!o.part.path.empty()) {
-      ::unlink(o.part.path.c_str());
-      o.part.path.clear();
-    }
-  }
-}
-
-int64_t ConcatPcmSource::Read(int64_t offset, float* dst, int64_t count) {
-  if (offset < 0 || count <= 0 || offset >= total_) {
-    return 0;
-  }
-  count = std::min(count, total_ - offset);
-  int64_t done = 0;
-  for (const auto& o : parts_) {
-    if (done >= count) {
-      break;
-    }
-    const int64_t pos = offset + done;
-    const int64_t partEnd = o.outStart + o.part.length;
-    if (pos >= partEnd || pos < o.outStart) {
-      continue;
-    }
-    const int64_t n = std::min(count - done, partEnd - pos);
-    float* out = dst + done;
-    std::fill(out, out + n, 0.f);
-    // Part-local range [local, local + n); file frames live in [lead, lead + available).
-    const int64_t local = pos - o.outStart;
-    const int64_t fileFrom = std::max(local, o.part.lead);
-    const int64_t fileTo = std::min(local + n, o.part.lead + o.part.available);
-    if (o.fd >= 0 && fileTo > fileFrom) {
-      const size_t bytes = static_cast<size_t>(fileTo - fileFrom) * sizeof(float);
-      const off_t at = static_cast<off_t>((fileFrom - o.part.lead) * sizeof(float));
-      const ssize_t got = ::pread(o.fd, out + (fileFrom - local), bytes, at);
-      (void)got;  // A short read leaves silence.
-    }
-    done += n;
-  }
-  return done;
-}
 
 // ---------------------------------------------------------------------------
 // ExportAudioWriter
@@ -227,8 +154,10 @@ Status ExportAudioWriter::Open(AVFormatContext* fmt, bool aac,
     rate = srcRate;
   }
   enc_->sample_rate = rate;
-  enc_->bit_rate = aac ? 128000 : 64000;
-  av_channel_layout_default(&enc_->ch_layout, 1);
+  channels_ = source->channels() == 2 ? 2 : 1;
+  enc_->bit_rate = aac ? (channels_ == 2 ? 192000 : 128000)
+                       : (channels_ == 2 ? 128000 : 64000);
+  av_channel_layout_default(&enc_->ch_layout, channels_);
   enc_->sample_fmt = FirstSampleFormat(enc_, codec);
   enc_->time_base = AVRational{1, rate};
   if (fmt->oformat && (fmt->oformat->flags & AVFMT_GLOBALHEADER)) {
@@ -248,17 +177,17 @@ Status ExportAudioWriter::Open(AVFormatContext* fmt, bool aac,
   }
   stream_->time_base = enc_->time_base;
 
-  AVChannelLayout mono;
-  av_channel_layout_default(&mono, 1);
+  AVChannelLayout inLayout;
+  av_channel_layout_default(&inLayout, channels_);
   const int sr = swr_alloc_set_opts2(&swr_, &enc_->ch_layout, enc_->sample_fmt,
-                                     rate, &mono, AV_SAMPLE_FMT_FLT, srcRate, 0,
+                                     rate, &inLayout, AV_SAMPLE_FMT_FLT, srcRate, 0,
                                      nullptr);
-  av_channel_layout_uninit(&mono);
+  av_channel_layout_uninit(&inLayout);
   if (sr < 0 || swr_ == nullptr || swr_init(swr_) < 0) {
     return Status::Fail(kErrEncodeFailed, "audio swr");
   }
   const int frameSize = enc_->frame_size > 0 ? enc_->frame_size : 1024;
-  fifo_ = av_audio_fifo_alloc(enc_->sample_fmt, 1, frameSize * 4);
+  fifo_ = av_audio_fifo_alloc(enc_->sample_fmt, channels_, frameSize * 4);
   frame_ = av_frame_alloc();
   pkt_ = av_packet_alloc();
   if (fifo_ == nullptr || frame_ == nullptr || pkt_ == nullptr) {
@@ -275,7 +204,8 @@ Status ExportAudioWriter::Open(AVFormatContext* fmt, bool aac,
   source_ = source;
   totalSrcFrames_ = FramesAt(durationUs, srcRate);
   totalEncFrames_ = FramesAt(durationUs, rate);
-  in_.resize(static_cast<size_t>(kFeedChunk));
+  in_.resize(static_cast<size_t>(kFeedChunk) * static_cast<size_t>(channels_));
+  conv_.resize(av_sample_fmt_is_planar(enc_->sample_fmt) ? static_cast<size_t>(channels_) : 1);
   return Status::Ok();
 }
 
@@ -303,25 +233,33 @@ Status ExportAudioWriter::EncodeFrame(AVFrame* frame) {
 
 Status ExportAudioWriter::Feed(int64_t srcUntil, bool flush) {
   srcUntil = std::min(srcUntil, totalSrcFrames_);
+  const int bps = av_get_bytes_per_sample(enc_->sample_fmt);
+  const bool planar = av_sample_fmt_is_planar(enc_->sample_fmt) != 0;
+  // Bytes per frame in one plane of the encoder format.
+  const int planeFrameBytes = planar ? bps : bps * channels_;
+  uint8_t* planes[2] = {nullptr, nullptr};
+  auto sizePlanes = [&](int frames) {
+    for (size_t p = 0; p < conv_.size(); ++p) {
+      conv_[p].resize(static_cast<size_t>(frames) * static_cast<size_t>(planeFrameBytes));
+      planes[p] = conv_[p].data();
+    }
+  };
   while (srcPos_ < srcUntil) {
     const int64_t n = std::min<int64_t>(kFeedChunk, srcUntil - srcPos_);
     float* in = in_.data();
     const int64_t got = source_->Read(srcPos_, in, n);
     if (got < n) {
-      std::fill(in + std::max<int64_t>(got, 0), in + n, 0.f);
+      std::fill(in + std::max<int64_t>(got, 0) * channels_, in + n * channels_, 0.f);
     }
     const int maxOut = std::max(swr_get_out_samples(swr_, static_cast<int>(n)), 1);
-    const int bps = av_get_bytes_per_sample(enc_->sample_fmt);
-    conv_.resize(static_cast<size_t>(maxOut) * static_cast<size_t>(bps));
-    uint8_t* out = conv_.data();
+    sizePlanes(maxOut);
     const uint8_t* inPtr = reinterpret_cast<const uint8_t*>(in);
-    const int conv = swr_convert(swr_, &out, maxOut, &inPtr, static_cast<int>(n));
+    const int conv = swr_convert(swr_, planes, maxOut, &inPtr, static_cast<int>(n));
     if (conv < 0) {
       return Status::Fail(kErrEncodeFailed, "audio swr_convert");
     }
     if (conv > 0) {
-      void* planes[1] = {conv_.data()};
-      if (av_audio_fifo_write(fifo_, planes, conv) < conv) {
+      if (av_audio_fifo_write(fifo_, reinterpret_cast<void**>(planes), conv) < conv) {
         return Status::Fail(kErrEncodeFailed, "audio fifo");
       }
     }
@@ -329,16 +267,13 @@ Status ExportAudioWriter::Feed(int64_t srcUntil, bool flush) {
   }
   if (flush && srcPos_ >= totalSrcFrames_ && !flushed_) {
     flushed_ = true;
-    const int bps = av_get_bytes_per_sample(enc_->sample_fmt);
-    conv_.resize(static_cast<size_t>(kFeedChunk) * static_cast<size_t>(bps));
     for (;;) {
-      uint8_t* out = conv_.data();
-      const int conv = swr_convert(swr_, &out, static_cast<int>(kFeedChunk), nullptr, 0);
+      sizePlanes(static_cast<int>(kFeedChunk));
+      const int conv = swr_convert(swr_, planes, static_cast<int>(kFeedChunk), nullptr, 0);
       if (conv <= 0) {
         break;
       }
-      void* planes[1] = {conv_.data()};
-      if (av_audio_fifo_write(fifo_, planes, conv) < conv) {
+      if (av_audio_fifo_write(fifo_, reinterpret_cast<void**>(planes), conv) < conv) {
         return Status::Fail(kErrEncodeFailed, "audio fifo");
       }
     }
@@ -367,7 +302,7 @@ Status ExportAudioWriter::Drain(bool final) {
     if (av_frame_make_writable(frame_) < 0) {
       return Status::Fail(kErrEncodeFailed, "audio frame writable");
     }
-    void* planes[1] = {frame_->data[0]};
+    void* planes[2] = {frame_->data[0], frame_->data[1]};
     if (av_audio_fifo_read(fifo_, planes, take) < take) {
       return Status::Fail(kErrEncodeFailed, "audio fifo read");
     }
@@ -411,8 +346,14 @@ Status ExportAudioWriter::Finish(std::atomic<bool>* cancel) {
   if (produced < totalEncFrames_) {
     const int64_t pad = totalEncFrames_ - produced;
     const int bps = av_get_bytes_per_sample(enc_->sample_fmt);
-    conv_.assign(static_cast<size_t>(pad) * static_cast<size_t>(bps), 0);
-    void* planes[1] = {conv_.data()};
+    const bool planar = av_sample_fmt_is_planar(enc_->sample_fmt) != 0;
+    const size_t bytes = static_cast<size_t>(pad) * static_cast<size_t>(bps) *
+                         static_cast<size_t>(planar ? 1 : channels_);
+    void* planes[2] = {nullptr, nullptr};
+    for (size_t p = 0; p < conv_.size(); ++p) {
+      conv_[p].assign(bytes, 0);
+      planes[p] = conv_[p].data();
+    }
     if (av_audio_fifo_write(fifo_, planes, static_cast<int>(pad)) < pad) {
       return Status::Fail(kErrEncodeFailed, "audio fifo");
     }

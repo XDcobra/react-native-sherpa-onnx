@@ -16,7 +16,7 @@
 #include "live/LiveVideoEntry.h"
 #include "demux/FfmpegProbe.h"
 #include "encode/EncoderBackend.h"
-#include "encode/AudioBufferPcmSource.h"
+#include "mix/AudioMixer.h"
 #include "encode/VideoExportSession.h"
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
@@ -669,7 +669,6 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jobjectArray jTextLanguages, jobjectArray jTextTitles,
     jbooleanArray jTextDefaults, jintArray jTextCueCounts,
     jlongArray jTextCueTimes, jobjectArray jTextCueTexts) {
-  using sherpa_onnx::video::AudioBufferPcmSource;
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportPhase;
@@ -704,7 +703,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   if (audioSource == "none") {
     opts.audioSource = ExportAudioSource::None;
   } else if (audioSource == "buffer") {
-    auto pcm = AudioBufferPcmSource::Open(JstringToStd(env, jAudioBufferId));
+    auto pcm = sherpa_onnx::video::mix::BufferMixSource(JstringToStd(env, jAudioBufferId));
     if (!pcm.ok()) {
       return fail(pcm.status.errorCode.c_str(), pcm.status.errorMessage);
     }

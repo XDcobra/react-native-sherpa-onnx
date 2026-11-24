@@ -1213,7 +1213,11 @@ AudioDecodeResult decodeFileFFmpeg(
 
   // Target config
   int outSampleRate = config.targetSampleRate > 0 ? config.targetSampleRate : srcSampleRate;
-  int outChannels = config.forceMono ? 1 : srcChannels;
+  auto channelsOut = [&config](int src) {
+    if (config.forceMono) return 1;
+    return config.maxChannels > 0 ? std::min(src, config.maxChannels) : src;
+  };
+  int outChannels = channelsOut(srcChannels);
 
   bool swrReady = false;
   if (srcSampleRate > 0) {
@@ -1250,7 +1254,7 @@ AudioDecodeResult decodeFileFFmpeg(
     if (config.targetSampleRate <= 0) {
       outSampleRate = srcSampleRate;
     }
-    outChannels = config.forceMono ? 1 : srcChannels;
+    outChannels = channelsOut(srcChannels);
     if (onStreamInfo) {
       onStreamInfo(srcSampleRate, srcChannels);
     }

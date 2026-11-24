@@ -1,0 +1,262 @@
+#include "mix/MixPlayer.h"
+
+#include <algorithm>
+#include <chrono>
+
+#include "VideoLog.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixPlan.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace mix {
+
+namespace {
+
+// How far the player renders ahead of the playhead: the latency of a live
+// plan change, and the cushion against a late wake-up.
+constexpr int kAheadMs = 200;
+// Output starts once this much is queued.
+constexpr int kStartMs = 40;
+
+double NowMs() {
+  using namespace std::chrono;
+  return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
+
+MixPlayer::MixPlayer(std::shared_ptr<AudioMixer> mixer,
+                     std::unique_ptr<preview::IAudioRenderer> output,
+                     std::unique_ptr<preview::IPlaybackClock> clock)
+    : mixer_(mixer), out_(std::move(output)), clock_(std::move(clock)) {
+  if (mixer) {
+    rate_ = mixer->sampleRate();
+    channels_ = mixer->channels();
+  }
+  block_ = std::max(1, rate_ / 100);
+  pending_.resize(static_cast<size_t>(block_) * static_cast<size_t>(channels_));
+}
+
+MixPlayer::~MixPlayer() { Stop(); }
+
+Status MixPlayer::Open() {
+  if (!out_) return Status::Fail(kErrMixOutputFailed, "no audio output");
+  auto st = out_->Open(rate_, channels_);
+  if (!st.ok) return Status::Fail(kErrMixOutputFailed, st.errorMessage);
+  if (clock_) clock_->SetRate(0, 0);
+  run_.store(true);
+  thread_ = std::thread([this] { Loop(); });
+  return Status::Ok();
+}
+
+void MixPlayer::Play() {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  wantPlay_ = true;
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::Pause() {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  wantPlay_ = false;
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::Seek(int64_t us) {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  wantSeekFrame_ = FramesAt(std::max<int64_t>(0, us), rate_);
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::SetVolume(float v) {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  wantVolume_ = std::clamp(v, 0.f, 1.f);
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::Stop() {
+  if (run_.exchange(false)) {
+    {
+      std::lock_guard<std::mutex> lock(cmdMu_);
+      cv_.notify_all();
+    }
+    if (thread_.joinable()) thread_.join();
+    if (out_) {
+      out_->Pause();
+      out_->Close();
+    }
+  } else if (thread_.joinable()) {
+    thread_.join();
+  }
+}
+
+MixPlayerStats MixPlayer::Stats() {
+  std::lock_guard<std::mutex> lock(statsMu_);
+  return stats_;
+}
+
+int64_t MixPlayer::PositionFrames() {
+  if (clock_) {
+    return FramesAt(clock_->NowMediaUs(), rate_);
+  }
+  if (!started_) return baseFrame_;
+  return baseFrame_ + std::min(out_->HeadPosition(), written_);
+}
+
+void MixPlayer::ApplyCommands() {
+  bool play;
+  int64_t seek;
+  float volume;
+  {
+    std::lock_guard<std::mutex> lock(cmdMu_);
+    if (!cmdPending_) return;
+    cmdPending_ = false;
+    play = wantPlay_;
+    seek = wantSeekFrame_;
+    wantSeekFrame_ = -1;
+    volume = wantVolume_;
+    wantVolume_ = -1;
+  }
+  auto mixer = mixer_.lock();
+  if (!mixer) return;
+  if (volume >= 0) out_->SetVolume(volume);
+  if (play && ended_ && seek < 0) seek = 0;  // Play after the end starts over.
+  if (seek >= 0) {
+    out_->Pause();
+    out_->Flush(0);
+    mixer->engine().RequestSeek(seek);
+    baseFrame_ = seek;
+    written_ = 0;
+    pendingFrames_ = 0;
+    pendingOffset_ = 0;
+    started_ = false;
+    ended_ = false;
+    starved_ = false;
+    if (clock_) clock_->SetRate(0, seek * 1000000LL / rate_);
+  }
+  if (play && !playing_) {
+    playing_ = true;
+    if (started_) {
+      if (clock_) {
+        clock_->SetRate(1, PositionFrames() * 1000000LL / rate_);
+      } else {
+        out_->Start();
+      }
+    }
+  } else if (!play && playing_) {
+    playing_ = false;
+    if (started_) {
+      if (clock_) {
+        clock_->SetRate(0, PositionFrames() * 1000000LL / rate_);
+      } else {
+        out_->Pause();
+      }
+    }
+  }
+}
+
+void MixPlayer::Fill() {
+  auto mixer = mixer_.lock();
+  if (!mixer) return;
+  MixEngine& engine = mixer->engine();
+  const int64_t aheadMax = static_cast<int64_t>(rate_) * kAheadMs / 1000;
+  bool atEnd = false;
+  for (int guard = 0; guard < 64; ++guard) {
+    if (pendingFrames_ == 0) {
+      const int64_t at = engine.cursor();
+      const int64_t total = engine.frames();
+      if (engine.swaps() > 0 && at >= total) {
+        atEnd = true;
+        break;
+      }
+      if (baseFrame_ + written_ - PositionFrames() >= aheadMax) break;
+      int n = block_;
+      if (engine.swaps() > 0) n = static_cast<int>(std::min<int64_t>(n, total - at));
+      const double t0 = NowMs();
+      pendingFrame_ = engine.Render(pending_.data(), n);
+      const double dt = NowMs() - t0;
+      pendingFrames_ = n;
+      pendingOffset_ = 0;
+      std::lock_guard<std::mutex> lock(statsMu_);
+      ++stats_.blocks;
+      renderMsSum_ += dt;
+      stats_.renderMsMean = renderMsSum_ / static_cast<double>(stats_.blocks);
+      stats_.renderMsMax = std::max(stats_.renderMsMax, dt);
+    }
+    const int left = pendingFrames_ - pendingOffset_;
+    const int64_t ptsUs = (pendingFrame_ + pendingOffset_) * 1000000LL / rate_;
+    const int w = out_->Write(pending_.data() + static_cast<size_t>(pendingOffset_) * channels_,
+                              left, ptsUs);
+    if (w <= 0) break;
+    pendingOffset_ += w;
+    written_ += w;
+    if (pendingOffset_ >= pendingFrames_) {
+      pendingFrames_ = 0;
+      pendingOffset_ = 0;
+    }
+  }
+  const int64_t startAt = static_cast<int64_t>(rate_) * kStartMs / 1000;
+  if (!started_ && (written_ >= startAt || (atEnd && written_ > 0))) {
+    started_ = true;
+    if (clock_) {
+      clock_->SetRate(1, baseFrame_ * 1000000LL / rate_);
+    } else {
+      out_->Start();
+    }
+  }
+  const int64_t pos = PositionFrames();
+  const int64_t writeEnd = baseFrame_ + written_;
+  const int64_t ahead = writeEnd - pos;
+  if (started_ && !atEnd) {
+    if (ahead <= 0) {
+      if (!starved_) {
+        starved_ = true;
+        std::lock_guard<std::mutex> lock(statsMu_);
+        ++stats_.underruns;
+      }
+    } else if (ahead > block_) {
+      starved_ = false;
+    }
+  }
+  if (atEnd && started_ && pos >= writeEnd) {
+    ended_ = true;
+    playing_ = false;
+    if (clock_) {
+      clock_->SetRate(0, writeEnd * 1000000LL / rate_);
+    } else {
+      out_->Pause();
+    }
+  }
+}
+
+void MixPlayer::Loop() {
+  while (run_.load()) {
+    ApplyCommands();
+    if (playing_) Fill();
+    {
+      auto mixer = mixer_.lock();
+      const int64_t pos = PositionFrames();
+      std::lock_guard<std::mutex> lock(statsMu_);
+      stats_.state = ended_ ? "ended" : playing_ ? "playing" : "paused";
+      const int64_t total = mixer ? mixer->engine().frames() : 0;
+      stats_.positionUs = std::clamp<int64_t>(pos, 0, std::max<int64_t>(total, 0)) *
+                          1000000LL / rate_;
+      stats_.durationUs = total * 1000000LL / rate_;
+      stats_.aheadMs = static_cast<double>(std::max<int64_t>(0, baseFrame_ + written_ - pos)) *
+                       1000.0 / rate_;
+      stats_.outputUnderruns = out_->UnderrunCount();
+      stats_.planSwaps = mixer ? mixer->engine().swaps() : 0;
+    }
+    std::unique_lock<std::mutex> lock(cmdMu_);
+    cv_.wait_for(lock, std::chrono::milliseconds(playing_ ? 5 : 50),
+                 [this] { return cmdPending_ || !run_.load(); });
+  }
+}
+
+}  // namespace mix
+}  // namespace video
+}  // namespace sherpa_onnx

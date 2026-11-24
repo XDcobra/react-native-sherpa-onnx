@@ -8,7 +8,7 @@
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
-#include "encode/AudioBufferPcmSource.h"
+#include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/ExportAudio.h"
 #include "encode/ExportPlan.h"
@@ -367,6 +367,7 @@ struct StreamFacts {
   int64_t firstVideoPtsUs = -1;
   std::string audioCodec;
   int audioRate = 0;
+  int audioChannels = 0;
   bool audioDefault = false;
   bool videoDefault = false;
 };
@@ -398,6 +399,7 @@ StreamFacts Probe(const std::string& path) {
       f.hasAudio = true;
       f.audioCodec = avcodec_get_name(s->codecpar->codec_id);
       f.audioRate = s->codecpar->sample_rate;
+      f.audioChannels = s->codecpar->ch_layout.nb_channels;
       aEnd = std::max(aEnd, pts + dur);
     } else if (s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
       if (f.firstVideoPtsUs < 0 || pts < f.firstVideoPtsUs) f.firstVideoPtsUs = pts;
@@ -491,13 +493,13 @@ TEST_F(ExportCompositionTest, ExportFromAudioBuffer) {
                                              1, &json, &code, &msg));
   const auto at = json.find("off_");
   const std::string id = json.substr(at, json.find('"', at) - at);
-  auto src = AudioBufferPcmSource::Open(id);
+  auto src = mix::BufferMixSource(id);
   ASSERT_TRUE(src.ok());
 
   auto e = MakeClip(30);
   VideoExportOptions opts;
   opts.audioSource = ExportAudioSource::Pcm;
-  opts.audioPcm = std::shared_ptr<ExportPcmSource>(std::move(src.value));
+  opts.audioPcm = std::move(src.value);
   const std::string path = TempPath("compose_buffer.mp4");
   auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorMessage;
@@ -952,5 +954,173 @@ TEST_F(ExportCompositionTest, LateTrackAudioKeepsItsLeadingSilence) {
   EXPECT_GT(AudioLevel(path, 600'000, 950'000), 0.05);
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
+}
+
+namespace {
+
+/**
+ * RMS of channel `channel` of the first audio stream in `[fromUs, toUs)`,
+ * decoded with libavcodec (independent of the export pipeline).
+ */
+double ChannelRms(const std::string& path, int channel, int64_t fromUs, int64_t toUs) {
+  AVFormatContext* fmt = nullptr;
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) return -1;
+  avformat_find_stream_info(fmt, nullptr);
+  const int si = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+  if (si < 0) {
+    avformat_close_input(&fmt);
+    return -1;
+  }
+  AVStream* st = fmt->streams[si];
+  const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+  AVCodecContext* dec = avcodec_alloc_context3(codec);
+  avcodec_parameters_to_context(dec, st->codecpar);
+  avcodec_open2(dec, codec, nullptr);
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* fr = av_frame_alloc();
+  double sum = 0;
+  int64_t n = 0;
+  auto take = [&]() {
+    while (avcodec_receive_frame(dec, fr) == 0) {
+      if (channel >= fr->ch_layout.nb_channels) continue;
+      const int64_t t0 = av_rescale_q(fr->pts, st->time_base, AVRational{1, 1000000});
+      for (int i = 0; i < fr->nb_samples; ++i) {
+        const int64_t t = t0 + static_cast<int64_t>(i) * 1000000 / fr->sample_rate;
+        if (t < fromUs || t >= toUs) continue;
+        float v = 0.f;
+        if (fr->format == AV_SAMPLE_FMT_FLTP) {
+          v = reinterpret_cast<const float*>(fr->data[channel])[i];
+        } else if (fr->format == AV_SAMPLE_FMT_FLT) {
+          v = reinterpret_cast<const float*>(fr->data[0])[i * fr->ch_layout.nb_channels + channel];
+        }
+        sum += static_cast<double>(v) * v;
+        ++n;
+      }
+    }
+  };
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == si) {
+      avcodec_send_packet(dec, pkt);
+      take();
+    }
+    av_packet_unref(pkt);
+  }
+  avcodec_send_packet(dec, nullptr);
+  take();
+  av_frame_free(&fr);
+  av_packet_free(&pkt);
+  avcodec_free_context(&dec);
+  avformat_close_input(&fmt);
+  return n > 0 ? std::sqrt(sum / static_cast<double>(n)) : -1;
+}
+
+double Db(double ratio) { return 20.0 * std::log10(ratio); }
+
+std::string OfflineBuffer(const std::vector<float>& samples, int rate, int channels) {
+  pa_configure_cache_dir(::testing::TempDir());
+  pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+  std::string json, code, msg;
+  EXPECT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), rate,
+                                             channels, &json, &code, &msg));
+  const auto at = json.find("off_");
+  return json.substr(at, json.find('"', at) - at);
+}
+
+}  // namespace
+
+TEST_F(ExportCompositionTest, StereoTrackAudioStaysStereo) {
+  // E10: a stereo clip's own sound keeps both channels (it was downmixed).
+  RegisterBundledVideoSwDecoders();
+  if (access(Fixture("av_h264_aac.mp4").c_str(), F_OK) != 0) {
+    GTEST_SKIP() << "fixture missing";
+  }
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto e = opened.value;
+  for (const char* format : {"mp4", "mkv"}) {
+    VideoExportOptions opts;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.segments = {{2'000'000, 3'000'000}, ExportRange::Blank(300'000), {500'000, 1'000'000}};
+    const std::string path = TempPath(std::string("compose_stereo.") + format);
+    auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+    if (!st.ok && (st.errorCode == kErrSwDecoderDisabled ||
+                   st.errorCode == kErrDecoderUnavailable)) {
+      VideoRegistry::Instance().Release(e->id());
+      GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    const StreamFacts f = Probe(path);
+    EXPECT_EQ(f.audioChannels, 2) << format;
+    EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 1'800'000.0, 25'000.0) << format;
+    EXPECT_GT(ChannelRms(path, 1, 100'000, 900'000), 0.02) << format << ": right channel";
+    EXPECT_LT(ChannelRms(path, 0, 1'050'000, 1'250'000), 0.002) << format << ": blank";
+    unlink(path.c_str());
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST_F(ExportCompositionTest, MixPlanBecomesTheSoundTrack) {
+  // Stereo music (440 Hz left, 660 Hz right), a mono voice panned right at
+  // [1, 2) s that ducks the music by 12 dB, and a muted range of the music.
+  const int rate = 48000;
+  const int64_t frames = 3 * rate;
+  std::vector<float> music(static_cast<size_t>(frames) * 2);
+  for (int64_t i = 0; i < frames; ++i) {
+    music[static_cast<size_t>(i * 2)] = 0.5f * static_cast<float>(std::sin(2 * M_PI * 440.0 * i / rate));
+    music[static_cast<size_t>(i * 2 + 1)] = 0.5f * static_cast<float>(std::sin(2 * M_PI * 660.0 * i / rate));
+  }
+  std::vector<float> voice(static_cast<size_t>(rate));
+  for (int i = 0; i < rate; ++i) {
+    voice[static_cast<size_t>(i)] = 0.4f * static_cast<float>(std::sin(2 * M_PI * 1000.0 * i / rate));
+  }
+  const std::string musicId = OfflineBuffer(music, rate, 2);
+  const std::string voiceId = OfflineBuffer(voice, rate, 1);
+  mix::MixPlan plan;
+  plan.sampleRate = rate;
+  plan.channels = 2;
+  mix::Clip m;
+  m.id = "music";
+  m.source.ref = musicId;
+  m.muteRanges = {{2'400'000, 2'600'000}};
+  mix::Clip v;
+  v.id = "voice";
+  v.source.ref = voiceId;
+  v.startUs = 1'000'000;
+  v.pan = 1;
+  plan.clips = {m, v};
+  plan.ducking = {mix::Ducking{{0}, {1}, -12.0, 50.0, 100.0}};
+  mix::SourceStore store(rate, 2, "/tmp");
+  auto compiled = mix::PrepareMix(plan, &store, nullptr);
+  ASSERT_TRUE(compiled.ok()) << compiled.status.errorMessage;
+
+  for (const char* format : {"mp4", "webm"}) {
+    auto e = MakeClip(90);
+    VideoExportOptions opts;
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::make_shared<mix::MixPcmSource>(compiled.value);
+    const std::string path = TempPath(std::string("compose_mix.") + format);
+    unlink(path.c_str());
+    auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
+    ASSERT_TRUE(st.ok) << format << " " << st.errorCode << " " << st.errorMessage;
+    const StreamFacts f = Probe(path);
+    EXPECT_EQ(f.audioChannels, 2) << format;
+    EXPECT_NEAR(static_cast<double>(f.audioDurationUs), 3'000'000.0, 25'000.0) << format;
+    const double full = 0.5 / std::sqrt(2.0);
+    // Left holds only the music.
+    EXPECT_NEAR(Db(ChannelRms(path, 0, 200'000, 900'000) / full), 0.0, 0.5) << format;
+    EXPECT_NEAR(Db(ChannelRms(path, 0, 1'150'000, 1'950'000) / full), -12.0, 0.7)
+        << format << ": ducked under the voice";
+    EXPECT_NEAR(Db(ChannelRms(path, 0, 2'150'000, 2'380'000) / full), 0.0, 0.5)
+        << format << ": released";
+    EXPECT_LT(ChannelRms(path, 0, 2'420'000, 2'580'000), 0.01) << format << ": muted";
+    // Right: the voice (pan +1, unity) over the ducked music.
+    const double rightWant =
+        std::sqrt(0.4 * 0.4 / 2 + (0.5 * 0.5 / 2) * std::pow(10.0, -12.0 / 10.0));
+    EXPECT_NEAR(Db(ChannelRms(path, 1, 1'150'000, 1'950'000) / rightWant), 0.0, 0.5) << format;
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(e->id());
+  }
+  pa_release_buffer(musicId);
+  pa_release_buffer(voiceId);
 }
 #endif
