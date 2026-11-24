@@ -14,7 +14,9 @@
 #endif
 #endif
 
+#include <chrono>
 #include <memory>
+#include <thread>
 
 namespace sherpa_onnx {
 namespace image {
@@ -97,7 +99,7 @@ void RegisterPlatformImageProviders() {
 
 DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
                               const DecodeOptions& opts,
-                              const std::string& ownerKey) {
+                              const std::string& ownerKey, int poolWaitMs) {
   RegisterPortableImageProviders();
   const DecodeFormat format = ImageDecoder::DetectFormat(data, size);
   if (format == DecodeFormat::Unknown) {
@@ -126,22 +128,44 @@ DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
     return ImageDecoder::DecodeBytes(data, size, opts);
   }
 
+  const auto open = [&](const sherpa_onnx::codec::Provider& p) {
+    sherpa_onnx::codec::Result<std::unique_ptr<ImageDecodeBackend>> opened;
+    auto backend = OpenImageProvider(p);
+    if (!backend || !backend->Supports(format)) {
+      opened.status = sherpa_onnx::codec::Status::Fail(
+          p.tier == sherpa_onnx::codec::Tier::Software
+              ? sherpa_onnx::codec::kErrImageSwDecoderUnavailable
+              : sherpa_onnx::codec::kErrImageHwDecoderUnavailable,
+          "open image");
+      return opened;
+    }
+    opened.value = std::move(backend);
+    return opened;
+  };
+  // The slots are taken fail-fast, but a decode of another buffer (the
+  // neighbour prefetch of a lazy buffer) frees its slot within milliseconds:
+  // wait for it instead of failing this decode with a busy pool.
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::milliseconds(poolWaitMs > 0 ? poolWaitMs : 0);
   auto selected = sherpa_onnx::codec::Select<ImageDecodeBackend>(
-      req, sherpa_onnx::codec::CodecArbiter::Instance(),
-      [&](const sherpa_onnx::codec::Provider& p) {
-        sherpa_onnx::codec::Result<std::unique_ptr<ImageDecodeBackend>> opened;
-        auto backend = OpenImageProvider(p);
-        if (!backend || !backend->Supports(format)) {
-          opened.status = sherpa_onnx::codec::Status::Fail(
-              p.tier == sherpa_onnx::codec::Tier::Software
-                  ? sherpa_onnx::codec::kErrImageSwDecoderUnavailable
-                  : sherpa_onnx::codec::kErrImageHwDecoderUnavailable,
-              "open image");
-          return opened;
-        }
-        opened.value = std::move(backend);
-        return opened;
-      });
+      req, sherpa_onnx::codec::CodecArbiter::Instance(), open);
+  while (!selected.ok() && std::chrono::steady_clock::now() < deadline) {
+    bool poolFull = false;
+    bool otherFailure = false;
+    for (const auto& a : selected.decision.attempts) {
+      if (a.reason == sherpa_onnx::codec::Reason::PoolFull) {
+        poolFull = true;
+      } else if (a.reason == sherpa_onnx::codec::Reason::ConfigureFailed ||
+                 a.reason == sherpa_onnx::codec::Reason::Reclaimed ||
+                 a.reason == sherpa_onnx::codec::Reason::InvalidSession) {
+        otherFailure = true;  // a provider failed to open: not a busy pool
+      }
+    }
+    if (!poolFull || otherFailure) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    selected = sherpa_onnx::codec::Select<ImageDecodeBackend>(
+        req, sherpa_onnx::codec::CodecArbiter::Instance(), open);
+  }
   if (!selected.ok() || !selected.backend) {
     if (format == DecodeFormat::Heic) {
       auto heic = ImageDecoder::DecodeHeicBytes(data, size, opts);
