@@ -1654,6 +1654,7 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_canvas_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"

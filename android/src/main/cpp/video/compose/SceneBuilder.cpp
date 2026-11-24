@@ -22,6 +22,10 @@ int NormalizedRotation(int degrees) {
   return d < 0 ? d + 360 : d;
 }
 
+constexpr int kMaxCanvasSide = 16384;
+constexpr double kMaxBlurRadius = 1000.0;
+constexpr double kMaxCropZoom = 32.0;
+
 bool ValidFraction(double v) { return std::isfinite(v) && v >= 0.0 && v <= 1.0; }
 
 Status Invalid(const std::string& message) {
@@ -63,9 +67,8 @@ int ExportFps(const Timeline* tl, Rational nominalFps) {
   return 30;
 }
 
-void ExportOutputSize(int displayWidth, int displayHeight, int codedWidth,
-                      int codedHeight, int rotationDegrees, int maxSide, int* w,
-                      int* h) {
+void UprightSize(int displayWidth, int displayHeight, int codedWidth, int codedHeight,
+                 int rotationDegrees, int* w, int* h) {
   int dw = displayWidth;
   int dh = displayHeight;
   if (dw <= 0 || dh <= 0) {
@@ -76,17 +79,104 @@ void ExportOutputSize(int displayWidth, int displayHeight, int codedWidth,
       std::swap(dw, dh);
     }
   }
+  *w = dw;
+  *h = dh;
+}
+
+namespace {
+
+/** `maxSide` scaling (truncating, never up), each side at least 2 and even. */
+void ScaleToMaxSide(int dw, int dh, int maxSide, int* w, int* h) {
   if (maxSide > 0) {
     const int longest = std::max(dw, dh);
     if (longest > maxSide && longest > 0) {
-      dw = std::max(2, dw * maxSide / longest);
-      dh = std::max(2, dh * maxSide / longest);
+      dw = std::max(2, static_cast<int>(static_cast<int64_t>(dw) * maxSide / longest));
+      dh = std::max(2, static_cast<int>(static_cast<int64_t>(dh) * maxSide / longest));
     }
   }
   EvenDim(&dw);
   EvenDim(&dh);
   *w = dw;
   *h = dh;
+}
+
+}  // namespace
+
+void ExportOutputSize(int displayWidth, int displayHeight, int codedWidth, int codedHeight,
+                      int rotationDegrees, int maxSide, int* w, int* h) {
+  CanvasOutputSize({}, displayWidth, displayHeight, codedWidth, codedHeight, rotationDegrees,
+                   maxSide, w, h);
+}
+
+void CanvasOutputSize(const CanvasSpec& canvas, int displayWidth, int displayHeight,
+                      int codedWidth, int codedHeight, int rotationDegrees, int maxSide,
+                      int* w, int* h) {
+  int bw = canvas.width;
+  int bh = canvas.height;
+  if (bw <= 0 || bh <= 0) {
+    UprightSize(displayWidth, displayHeight, codedWidth, codedHeight, rotationDegrees, &bw, &bh);
+  }
+  ScaleToMaxSide(bw, bh, maxSide, w, h);
+}
+
+// --- Framing (E23) -----------------------------------------------------------------
+
+Framing ComputeFraming(Fit fit, const std::optional<CropSpec>& crop, double pw, double ph,
+                       int cw, int ch) {
+  Framing f;
+  const double canvasW = cw;
+  const double canvasH = ch;
+  const double zoom = crop ? crop->zoom : 1.0;
+  double ww = pw;
+  double wh = ph;
+  if (fit == Fit::Fill) {
+    // The largest window of the canvas aspect inside the picture.
+    const double cover = std::max(canvasW / pw, canvasH / ph);
+    ww = canvasW / cover;
+    wh = canvasH / cover;
+  }
+  ww /= zoom;
+  wh /= zoom;
+  const double cx = crop ? crop->x * pw : pw / 2.0;
+  const double cy = crop ? crop->y * ph : ph / 2.0;
+  f.window.w = ww;
+  f.window.h = wh;
+  f.window.x = std::clamp(cx - ww / 2.0, 0.0, std::max(0.0, pw - ww));
+  f.window.y = std::clamp(cy - wh / 2.0, 0.0, std::max(0.0, ph - wh));
+  if (fit == Fit::Contain) {
+    // The picture's aspect, fitted inside the canvas, on whole pixels, centred.
+    const double s = std::min(canvasW / pw, canvasH / ph);
+    double dw = std::min(canvasW, std::max(1.0, std::round(pw * s)));
+    double dh = std::min(canvasH, std::max(1.0, std::round(ph * s)));
+    // A side that is the canvas's to within a pixel is the canvas's.
+    if (std::abs(pw * s - canvasW) < 1.0) dw = canvasW;
+    if (std::abs(ph * s - canvasH) < 1.0) dh = canvasH;
+    f.dest = {std::round((canvasW - dw) / 2.0), std::round((canvasH - dh) / 2.0), dw, dh};
+  } else {
+    f.dest = {0, 0, canvasW, canvasH};
+  }
+  f.coversCanvas = f.dest.x <= 0 && f.dest.y <= 0 && f.dest.w >= canvasW && f.dest.h >= canvasH;
+  return f;
+}
+
+RectD UprightToCoded(const RectD& window, double uprightWidth, double uprightHeight,
+                     int rotationDegrees, bool mirrorHorizontal, double codedWidth,
+                     double codedHeight) {
+  (void)uprightHeight;
+  RectD w = window;
+  if (mirrorHorizontal) {
+    w.x = uprightWidth - (w.x + w.w);
+  }
+  switch (NormalizedRotation(rotationDegrees)) {
+    case 90:
+      return {w.y, codedHeight - (w.x + w.w), w.h, w.w};
+    case 180:
+      return {codedWidth - (w.x + w.w), codedHeight - (w.y + w.h), w.w, w.h};
+    case 270:
+      return {codedWidth - (w.y + w.h), w.x, w.h, w.w};
+    default:
+      return w;
+  }
 }
 
 int64_t FrameGridUs(int64_t frame, int fps) {
@@ -158,9 +248,17 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   if (!input.texts.empty()) {
     return fail(NotYet("texts", "E26"));
   }
-  if (input.canvas.width != 0 || input.canvas.height != 0 ||
-      input.canvas.background != BackgroundKind::Color || input.canvas.blurRadius != 0) {
-    return fail(NotYet("a canvas size or blur background", "E23"));
+  {
+    const CanvasSpec& cv = input.canvas;
+    if ((cv.width > 0) != (cv.height > 0) || cv.width < 0 || cv.height < 0 ||
+        cv.width > kMaxCanvasSide || cv.height > kMaxCanvasSide) {
+      return fail(Invalid("composition: canvas needs both sides, 1.." +
+                          std::to_string(kMaxCanvasSide)));
+    }
+    if (!std::isfinite(cv.blurRadius) || cv.blurRadius < 0 || cv.blurRadius > kMaxBlurRadius) {
+      return fail(Invalid("composition: canvas blur radius must be 0.." +
+                          std::to_string(static_cast<int>(kMaxBlurRadius))));
+    }
   }
   if (!input.looks.empty() && input.looks.size() != input.plan.pieces.size()) {
     return fail(Invalid("composition: looks must have one entry per piece"));
@@ -169,8 +267,13 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     if (look.sourceIndex != 0) {
       return fail(NotYet("a per-piece source", "E24"));
     }
-    if (look.fit != Fit::Stretch || look.crop.has_value()) {
-      return fail(NotYet("per-piece fit or crop", "E23"));
+    if (look.crop.has_value()) {
+      const CropSpec& c = *look.crop;
+      if (!ValidFraction(c.x) || !ValidFraction(c.y) || !std::isfinite(c.zoom) || c.zoom < 1.0 ||
+          c.zoom > kMaxCropZoom) {
+        return fail(Invalid("composition: crop x, y must be 0..1 and zoom 1.." +
+                            std::to_string(static_cast<int>(kMaxCropZoom))));
+      }
     }
     if (look.colour.any()) {
       return fail(NotYet("per-piece colour operations", "E25"));
@@ -204,8 +307,19 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
 
   Composition c;
   c.fps_ = input.fps > 0 ? input.fps : ExportFps(main.timeline, main.nominalFps);
-  ExportOutputSize(main.displayWidth, main.displayHeight, main.width, main.height,
+  CanvasOutputSize(input.canvas, main.displayWidth, main.displayHeight, main.width, main.height,
                    main.transform.rotationDegrees, input.maxSide, &c.width_, &c.height_);
+  UprightSize(main.displayWidth, main.displayHeight, main.width, main.height,
+              main.transform.rotationDegrees, &c.uprightWidth_, &c.uprightHeight_);
+  {
+    // The blur's sigma follows the output size (a thumbnail looks like the export).
+    int bw = 0;
+    int bh = 0;
+    CanvasOutputSize(input.canvas, main.displayWidth, main.displayHeight, main.width, main.height,
+                     main.transform.rotationDegrees, 0, &bw, &bh);
+    c.blurSigma_ = input.canvas.blurRadius *
+                   (static_cast<double>(c.width_) / bw + static_cast<double>(c.height_) / bh) / 2.0;
+  }
   SnapPlanToFrames(main.timeline, c.fps_, &input.plan);
 
   int64_t total = 0;
@@ -226,6 +340,34 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     c.pieces_.push_back(pf);
   }
   c.frameCount_ = total;
+
+  // E23: where the picture goes on the canvas, per piece.
+  c.geometry_.resize(input.plan.pieces.size());
+  for (size_t i = 0; i < input.plan.pieces.size(); ++i) {
+    if (input.plan.pieces[i].blank) {
+      continue;
+    }
+    const bool framed = !input.looks.empty() &&
+                        (input.looks[i].fit != Fit::Stretch || input.looks[i].crop.has_value());
+    PieceGeometry& g = c.geometry_[i];
+    if (!framed && input.canvas.width == 0) {
+      // Today's export: the whole picture on the whole canvas, exactly.
+      g.framing = ComputeFraming(Fit::Stretch, std::nullopt, c.uprightWidth_, c.uprightHeight_,
+                                 c.width_, c.height_);
+    } else {
+      // A canvas or a crop without a fit fills (covers) the canvas.
+      const Fit fit = input.looks.empty() || input.looks[i].fit == Fit::Stretch
+                          ? Fit::Fill
+                          : input.looks[i].fit;
+      const std::optional<CropSpec> crop =
+          input.looks.empty() ? std::nullopt : input.looks[i].crop;
+      g.framing = ComputeFraming(fit, crop, c.uprightWidth_, c.uprightHeight_, c.width_,
+                                 c.height_);
+    }
+    g.codedWindow = UprightToCoded(g.framing.window, c.uprightWidth_, c.uprightHeight_,
+                                   main.transform.rotationDegrees,
+                                   main.transform.mirrorHorizontal, main.width, main.height);
+  }
 
   if (hasSource) {
     auto st = BuildColorStage(main.color, input.output,
@@ -335,6 +477,7 @@ Status Composition::FrameNear(int64_t tUs, OutputFrame* out) const {
 
 Draw Composition::MainDraw(const OutputFrame& frame) const {
   const VideoSourceInfo& main = input_.main;
+  const PieceGeometry& g = geometry_[static_cast<size_t>(frame.piece)];
   Draw d;
   d.source.kind = DrawKind::Video;
   d.source.sourceIndex = 0;
@@ -344,15 +487,16 @@ Draw Composition::MainDraw(const OutputFrame& frame) const {
   d.source.height = main.height;
   d.source.color = main.color;
   d.source.alpha = AlphaMode::Opaque;
-  d.srcRect = {0, 0, static_cast<double>(main.width), static_cast<double>(main.height)};
+  d.srcRect = g.codedWindow;
   const int rot = NormalizedRotation(main.transform.rotationDegrees);
   const bool quarter = rot == 90 || rot == 270;
-  d.dst.cx = width_ / 2.0;
-  d.dst.cy = height_ / 2.0;
-  // The box is in the source's own orientation; rotated it fills the canvas.
+  const RectD& dest = g.framing.dest;
+  d.dst.cx = dest.x + dest.w / 2.0;
+  d.dst.cy = dest.y + dest.h / 2.0;
+  // The box is in the source's own orientation; rotated it covers the dest.
   // Explicit height: the even output size may be off the source aspect.
-  d.dst.width = quarter ? height_ : width_;
-  d.dst.height = quarter ? width_ : height_;
+  d.dst.width = quarter ? dest.h : dest.w;
+  d.dst.height = quarter ? dest.w : dest.h;
   // The export rotates, then mirrors the upright picture. The box mirrors in
   // its own frame before rotating, which equals that with the opposite angle.
   d.dst.mirror = main.transform.mirrorHorizontal;
@@ -363,6 +507,28 @@ Draw Composition::MainDraw(const OutputFrame& frame) const {
   d.z = 0;
   d.layer = -1;
   return d;
+}
+
+BlurBackground Composition::BlurFor(const OutputFrame& frame) const {
+  const Draw main = MainDraw(frame);
+  // The whole picture covering the canvas (no crop, no zoom).
+  const Framing cover = ComputeFraming(Fit::Fill, std::nullopt, uprightWidth_, uprightHeight_,
+                                       width_, height_);
+  const VideoSourceInfo& m = input_.main;
+  const int rot = NormalizedRotation(m.transform.rotationDegrees);
+  const bool quarter = rot == 90 || rot == 270;
+  BlurBackground b;
+  b.radius = blurSigma_;
+  b.source = main.source;
+  b.srcRect = UprightToCoded(cover.window, uprightWidth_, uprightHeight_, rot,
+                             m.transform.mirrorHorizontal, m.width, m.height);
+  b.dst = main.dst;
+  b.dst.cx = width_ / 2.0;
+  b.dst.cy = height_ / 2.0;
+  b.dst.width = quarter ? height_ : width_;
+  b.dst.height = quarter ? width_ : height_;
+  b.colour = mainStage_;
+  return b;
 }
 
 Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
@@ -383,6 +549,12 @@ Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
   s.output = input_.output;
   if (!frame.blank) {
     s.draws.push_back(MainDraw(frame));
+    // E23: a blurred copy of the picture where the picture leaves the canvas bare.
+    if (input_.canvas.background == BackgroundKind::Blur && blurSigma_ > 0 &&
+        !geometry_[static_cast<size_t>(frame.piece)].framing.coversCanvas) {
+      s.canvas.background.kind = BackgroundKind::Blur;
+      s.canvas.background.blur = BlurFor(frame);
+    }
   }
   // E3: visible for from <= pts < to on the output timeline, blanks
   // included; listed later = drawn on top.
