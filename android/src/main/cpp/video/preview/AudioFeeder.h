@@ -68,6 +68,7 @@ class AudioFeeder {
     if (pendingFrames_ == 0) {
       pendingOffset_ = 0;
       pendingFrames_ = ring_.Read(pending_, 512, &pendingPtsUs_);
+      pendingBaseUs_ = pendingPtsUs_;
     }
     if (pendingFrames_ > 0 && renderer_) {
       const int ch = std::max(ring_.channels(), 1);
@@ -75,9 +76,11 @@ class AudioFeeder {
       const int w = renderer_->Write(pending_ + pendingOffset_ * ch, remain,
                                      pendingPtsUs_);
       if (w > 0) {
-        pendingPtsUs_ += (static_cast<int64_t>(w) * 1000000LL) /
-                         std::max(ring_.sampleRate(), 1);
         pendingOffset_ += w;
+        // From the block's own time and the frames written of it, divided once
+        // (adding the truncated time of each partial write drifts).
+        pendingPtsUs_ = pendingBaseUs_ + (static_cast<int64_t>(pendingOffset_) * 1000000LL) /
+                                             std::max(ring_.sampleRate(), 1);
         if (pendingOffset_ >= pendingFrames_) {
           pendingFrames_ = 0;
           pendingOffset_ = 0;
@@ -137,6 +140,7 @@ class AudioFeeder {
   int pendingFrames_ = 0;
   int pendingOffset_ = 0;
   int64_t pendingPtsUs_ = 0;
+  int64_t pendingBaseUs_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
 };
