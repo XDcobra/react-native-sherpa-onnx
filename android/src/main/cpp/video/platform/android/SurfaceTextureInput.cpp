@@ -647,6 +647,14 @@ ExternalProbeReport ExternalPlanFor(GlesGpuDevice* device, const std::string& de
   const int bits = track.bitDepth > 0 ? track.bitDepth : 8;
   const compose::ProbeClip* clip =
       compose::FindProbeClip(track.codec, bits, track.color, track.codedHeight);
+  // The plan is made for the clip's reading of its codes: the stream must be
+  // read the same way (matrix, range, depth), else nothing stands for it.
+  if (clip != nullptr) {
+    const VideoTrackInfo as = compose::ProbeTrack(*clip);
+    if (as.matrix != track.matrix || as.range != track.range || as.bitDepth != bits) {
+      clip = nullptr;
+    }
+  }
   if (clip == nullptr) {
     ExternalProbeReport rep;
     rep.decoder = decoderName;

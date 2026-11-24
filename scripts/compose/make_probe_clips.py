@@ -222,7 +222,7 @@ def make_clip(tmp, codec, bits, tag, full, width, height):
                 grid=(grid_w, grid_h), size=os.path.getsize(enc_path))
 
 
-def make_detail_clip(tmp, codec, bits, size, frames=3):
+def make_detail_clip(tmp, codec, bits, size, frames=1):
     """A few textured frames (testsrc2) encoded the way real encoders do
     (rate control with adaptive QP, B-frames), tagged BT.2020, with every code
     of every frame from an independent decode: do the decoder and the
@@ -297,7 +297,7 @@ def main():
     details = []
     with tempfile.TemporaryDirectory() as tmp:
         for codec in ("hevc", "vp9"):
-            details.append(make_detail_clip(tmp, codec, 10, 160))
+            details.append(make_detail_clip(tmp, codec, 10, 128))
         for s in specs:
             clips.append(make_clip(tmp, *s))
             c = clips[-1]

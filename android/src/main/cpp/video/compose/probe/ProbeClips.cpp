@@ -31,6 +31,16 @@ const ProbeClip* FindProbeClip(VideoCodec codec, int bitDepth, const ColorDescri
   const ProbeClip* clips = ProbeClips(&count);
   const int matrix = MatrixClass(tags.matrix);
   const bool untagged = matrix == h273::kUnspecified;
+  // Only transfers a clip stands for: SDR, and HLG at 10-bit. PQ and other
+  // curves have no clip, so such streams take the upload path.
+  const bool sdrTransfer = tags.transfer == h273::kUnspecified || tags.transfer == h273::kTransferBt709 ||
+                           tags.transfer == h273::kTransferBt601 ||
+                           tags.transfer == h273::kTransferBt2020_10 ||
+                           tags.transfer == h273::kTransferBt2020_12;
+  if (!sdrTransfer && !(bitDepth > 8 && IsHlg(tags.transfer))) return nullptr;
+  // The untagged clips are limited range; an untagged matrix with a full
+  // range flag has none.
+  if (untagged && tags.range == h273::kRangeFull) return nullptr;
   // An unspecified range is limited (what the SDK reads it as).
   const int range = tags.range == h273::kRangeFull ? h273::kRangeFull : h273::kRangeLimited;
   const ProbeClip* best = nullptr;

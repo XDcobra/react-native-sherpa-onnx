@@ -205,6 +205,22 @@ TEST(ComposeProbeClips, LookupPicksTheStreamsClip) {
   ASSERT_NE(c, nullptr);
   EXPECT_STREQ(c->name, "hevc-10-bt2020-limited-128");
   EXPECT_EQ(FindProbeClip(VideoCodec::H264, 10, hlg, 1080), nullptr);
+  // No clip stands for PQ, nor for an untagged matrix with a full-range flag.
+  ColorDescription pq = hlg;
+  pq.transfer = 16;
+  EXPECT_EQ(FindProbeClip(VideoCodec::Hevc, 10, pq, 1080), nullptr);
+  ColorDescription untaggedFull;
+  untaggedFull.range = 2;
+  EXPECT_EQ(FindProbeClip(VideoCodec::H264, 8, untaggedFull, 480), nullptr);
+  // Every clip reads like the streams it is found for (matrix, range, depth).
+  int count = 0;
+  const ProbeClip* clips = ProbeClips(&count);
+  for (int i = 0; i < count; ++i) {
+    const ProbeClip& clip = clips[i];
+    const ProbeClip* found = FindProbeClip(clip.codec, clip.bitDepth, clip.tags, clip.height);
+    ASSERT_NE(found, nullptr) << clip.name;
+    EXPECT_STREQ(found->name, clip.name);
+  }
   EXPECT_NE(FindProbeDetailClip(VideoCodec::Hevc, 10), nullptr);
   EXPECT_EQ(FindProbeDetailClip(VideoCodec::H264, 8), nullptr);
 }

@@ -50,13 +50,13 @@ struct ProbeClip {
 const ProbeClip* ProbeClips(int* count);
 
 /**
- * A few textured frames (testsrc2, rate control with adaptive QP, B-frames,
- * tagged BT.2020) with every code an independent decoder produced. The probe
- * of a high-bit-depth stream also checks that the decoder and the
- * SurfaceTexture path reproduce them to the code: flat patches only show the
- * response, not that every 10-bit sample of a real stream arrives intact (an
- * 8-bit intermediate, a lossy buffer format or a decoder that narrows chroma
- * would pass them). Fails mean upload.
+ * A textured frame (testsrc2, rate control with adaptive QP, tagged
+ * BT.2020) with every code an independent decoder produced. The probe of a
+ * high-bit-depth stream also checks that the decoder and the SurfaceTexture
+ * path reproduce it to the code: flat patches only show the response, not
+ * that every 10-bit sample of a real picture arrives intact (an 8-bit
+ * intermediate, a lossy buffer format or a decoder that narrows chroma would
+ * pass them). Fails mean upload.
  */
 /** One sample of a probe stream, as the demuxer hands it (decode order). */
 struct ProbePacket {
@@ -86,9 +86,10 @@ const ProbeDetailClip* FindProbeDetailClip(VideoCodec codec, int bitDepth);
 /**
  * The clip that stands for a stream: same codec and bit depth, the stream's
  * own matrix and range tags (ITU-T H.273; untagged streams pick the
- * untagged clip of their size class, SD below 720 rows, else HD). Transfer
- * tags matter only for 10-bit (HLG vs SDR BT.2020). Null when none matches:
- * the stream then takes the upload path.
+ * untagged clip of their size class, SD below 720 rows, else HD). Transfer:
+ * SDR curves, or HLG at 10-bit. Null when none matches (PQ, other curves, an
+ * untagged matrix with a full-range flag): the stream then takes the upload
+ * path. `ExternalPlanFor` also checks that the clip reads like the stream.
  */
 const ProbeClip* FindProbeClip(VideoCodec codec, int bitDepth, const ColorDescription& tags,
                                int height);

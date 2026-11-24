@@ -18,8 +18,9 @@ namespace compose {
  *    MediaTek phone followed the stream's tags and did not clamp);
  *  - `__samplerExternal2DY2YEXT` (`GL_EXT_YUV_target`): the raw Y'CbCr samples,
  *    normalised in a way the driver also picks (8-bit: code / 255).
- * A start-up probe decodes a bundled clip with known patches through the same
- * decoder and measures both (`ProbePatch`, `probe/ProbeClips.h`). This file is
+ * A probe per decoder name (on first use, cached for the process) decodes a
+ * bundled clip with known patches through the same decoder and measures both
+ * (`ProbePatch`, `probe/ProbeClips.h`). This file is
  * the maths: fit the measured response, classify it, and plan how the input
  * stage reads such frames. Codes are the stream's code values (0..255 for
  * 8-bit, 0..1023 for 10-bit).
