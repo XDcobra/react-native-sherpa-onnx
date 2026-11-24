@@ -114,7 +114,9 @@ def all_cases():
                      L(v("perf_c.mp4"), 0, 10_000_000, 0.5, 0.75, 0.3, rotation=8,
                        border={"width": 0.01, "color": "#ffffff"})]),
         base("budget_over", "perf_main.mp4", toUs=1_000_000,
-             layers=[L(v("perf_a.mp4"), 0, 1_000_000, 0.1 + 0.08 * i, 0.5, 0.1) for i in range(12)]),
+             # 25 videos: over what a phone or the simulator runs at once.
+             layers=[L(v("perf_a.mp4"), 0, 1_000_000, 0.1 + 0.08 * (i % 12), 0.3 + 0.4 * (i // 12), 0.1)
+                     for i in range(24)]),
     ]
     for n in range(1, 9):
         cs.append(base(f"exif{n}", "lm_dark.mp4", toUs=1_000_000,

@@ -25,7 +25,8 @@ void RegisterImageIODecoder();
  * The decoder budget's numbers on Apple platforms (E24): VideoToolbox has no
  * instance or rate API, so the hardware rate is a table by RAM (4 / 6 / 8
  * streams of 1080p30 for up to 3 / 6 / more GB), the decoder present where
- * `VTIsHardwareDecodeSupported` says so.
+ * `VTIsHardwareDecodeSupported` says so (in the simulator, whose VideoToolbox
+ * decodes in software on the host, always).
  */
 void RegisterAppleDecoderBudget(uint64_t physicalMemoryBytes);
 

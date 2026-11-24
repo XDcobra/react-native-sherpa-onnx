@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
+#import <TargetConditionals.h>
 #import <VideoToolbox/VideoToolbox.h>
 
 #include "compose/DecoderBudget.h"
@@ -83,12 +84,20 @@ void RegisterAppleDecoderBudget(uint64_t physicalMemoryBytes) {
     CMVideoCodecType type = 0;
     if (s.codec == "h264") type = kCMVideoCodecType_H264;
     if (s.codec == "hevc") type = kCMVideoCodecType_HEVC;
-    if (type == 0 || !VTIsHardwareDecodeSupported(type)) return c;
+    if (type == 0) return c;
+#if TARGET_OS_SIMULATOR
+    // The simulator decodes with VideoToolbox in software on the host
+    // (`VTIsHardwareDecodeSupported` says no): its sessions take the table's
+    // place, not the FFmpeg count, which would hold two 720p videos.
+    c.source = "simulator-table";
+#else
+    if (!VTIsHardwareDecodeSupported(type)) return c;
+    c.source = "ram-table";
+#endif
     c.present = true;
     c.instances = 16;
     const double px = std::max(1.0, static_cast<double>(s.width) * s.height);
     c.fps = units * 30.0 * (1920.0 * 1080.0) / px;
-    c.source = "ram-table";
     return c;
   });
 }

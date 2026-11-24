@@ -565,7 +565,7 @@ function getMaxConcurrentVideoDecoders(stream?: { codec?: 'h264' | 'hevc' | 'vp9
 function getVideoDecoderBudget(stream?: VideoDecodeStream): Promise<VideoDecoderBudget>;
 ```
 
-How many videos of a stream (default H.264 1280×720 at 30 fps) this device decodes at once: the videos a composition can show together. `getVideoDecoderBudget` gives the parts: `hardware` (the platform's instances, and the frame rate its best hardware decoder sustains at that size over the stream's frame rate), `software` (FFmpeg decoders of that size by CPU cores), `byMemory` (the memory budget over what one decoder of that size holds), `capacity` (what the platform declares: on Android the vendor's measured rates, else the performance points, else the declared block rate; on iOS a table by RAM).
+How many videos of a stream (default H.264 1280×720 at 30 fps) this device decodes at once: the videos a composition can show together. `getVideoDecoderBudget` gives the parts: `hardware` (the platform's instances, and the frame rate its best hardware decoder sustains at that size over the stream's frame rate), `software` (FFmpeg decoders of that size by CPU cores), `byMemory` (the memory budget over what one decoder of that size holds), `capacity` (what the platform declares: on Android the vendor's measured rates, else the performance points, else the declared block rate; on iOS a table by RAM, also in the simulator, whose VideoToolbox decodes in software).
 
 **`format` / `options`** (`ExportVideoOptions`)
 
