@@ -1,0 +1,103 @@
+package com.sherpaonnx.fileio
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class ApkAssetCacheTest {
+  private lateinit var root: File
+  private val assets = mutableMapOf<String, ByteArray>()
+  private val opens = mutableListOf<String>()
+
+  private fun cache(stamp: String, purges: MutableList<String> = mutableListOf()) =
+    ApkAssetCache(root, stamp, { path ->
+      opens += path
+      ByteArrayInputStream(assets[path] ?: throw FileNotFoundException(path))
+    }, { purges += it })
+
+  @Before
+  fun setUp() {
+    root = File.createTempFile("apkasset", "").also { it.delete() }
+  }
+
+  @After
+  fun tearDown() {
+    root.deleteRecursively()
+  }
+
+  @Test
+  fun miss_copiesAssetAndHitDoesNotReopen() {
+    assets["a/b.mp4"] = byteArrayOf(1, 2, 3)
+    val c = cache("v1")
+    val first = c.resolve("a/b.mp4")
+    assertArrayEquals(byteArrayOf(1, 2, 3), first.readBytes())
+    c.resolve("a/b.mp4")
+    assertEquals(1, opens.size)
+  }
+
+  /** The reported regression: the same asset path holds other bytes in a newer APK. */
+  @Test
+  fun cacheFromAnOlderApkIsNotServed() {
+    assets["test_videos/clap.mp4"] = ByteArray(10) { 7 }
+    cache("build-1").resolve("test_videos/clap.mp4")
+    assets["test_videos/clap.mp4"] = ByteArray(24172) { 9 }
+    val purges = mutableListOf<String>()
+    val file = cache("build-2", purges).resolve("test_videos/clap.mp4")
+    assertEquals(24172L, file.length())
+    assertEquals(1, purges.size)
+    assertTrue(purges[0], purges[0].contains("test_videos/clap.mp4=10"))
+  }
+
+  @Test
+  fun cacheWithoutStampIsDropped() {
+    File(root, "x").mkdirs()
+    File(root, "x/y.bin").writeBytes(byteArrayOf(5))
+    assets["x/y.bin"] = byteArrayOf(1, 2)
+    assertArrayEquals(byteArrayOf(1, 2), cache("v1").resolve("x/y.bin").readBytes())
+  }
+
+  @Test
+  fun sameApkKeepsTheCache() {
+    assets["a.bin"] = byteArrayOf(1)
+    cache("v1").resolve("a.bin")
+    val purges = mutableListOf<String>()
+    cache("v1", purges).resolve("a.bin")
+    assertTrue(purges.isEmpty())
+    assertEquals(1, opens.size)
+  }
+
+  @Test
+  fun interruptedCopyLeavesNoCacheHit() {
+    val failing = ApkAssetCache(root, "v1", {
+      object : InputStream() {
+        var n = 0
+        override fun read(): Int = if (n++ < 4) 1 else throw IOException("disk full")
+      }
+    })
+    assertThrows(IOException::class.java) { failing.resolve("a/b.mp4") }
+    assertFalse(File(root, "a/b.mp4").exists())
+    assertFalse(File(root, "a/b.mp4.part").exists())
+    assets["a/b.mp4"] = byteArrayOf(1, 2, 3, 4, 5, 6)
+    assertEquals(6L, cache("v1").resolve("a/b.mp4").length())
+  }
+
+  @Test
+  fun pathEscapeIsRejected() {
+    assertThrows(SecurityException::class.java) { cache("v1").resolve("../evil") }
+  }
+
+  @Test
+  fun missingAssetIsNotFound() {
+    assertThrows(FileNotFoundException::class.java) { cache("v1").resolve("nope.bin") }
+  }
+}
