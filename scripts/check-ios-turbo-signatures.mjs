@@ -46,13 +46,20 @@ const SKIP_SPEC_METHODS = new Set([
 /** Internal helpers — not TurboModule API surface. */
 const SKIP_IMPL_PREFIXES = ['so_'];
 
-/** ObjC methods on SherpaOnnx that are not in the codegen spec. */
+/**
+ * ObjC methods on SherpaOnnx that are not in the codegen spec: internal helpers
+ * that other methods of the class call; JS never reaches them.
+ */
 const ALLOW_EXTRA_IMPL = new Set([
   'setBridge',
   'emitError',
   'emitFileIOProgress',
   'URLSession',
   'runForegroundDownload',
+  'emitLiveImageAppendEvents',
+  'emitLiveImageEvent',
+  'installJSIBindingsWithRuntime',
+  'runVideoFileProbe',
 ]);
 
 /**
@@ -65,6 +72,45 @@ function normalizeType(t) {
     .trim()
     .replace(/ \*/g, '*')
     .replace(/\* /g, '*');
+}
+
+/** ObjC scalar types a TurboModule passes as a raw value, not as an object. */
+const SCALAR_TYPES = new Set([
+  'BOOL',
+  'bool',
+  'double',
+  'float',
+  'int',
+  'NSInteger',
+  'NSUInteger',
+  'int32_t',
+  'int64_t',
+]);
+
+/**
+ * The part of a parameter type that decides how React Native passes the
+ * argument. RCTTurboModule reads the argument type from the implementation's
+ * own method signature (NSMethodSignature type encoding), so nullability
+ * annotations and lightweight generics (`NSArray<NSString*>*`) never matter,
+ * and a scalar in the implementation takes the value of an optional spec
+ * parameter (`NSNumber*`; nil becomes 0 / NO).
+ * @param {string} t normalized type
+ * @returns {string}
+ */
+function runtimeType(t) {
+  let r = t
+    .replace(/_Nullable|_Nonnull|nullable|nonnull/g, '')
+    .replace(/<[^<>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/ \*/g, '*');
+  if (SCALAR_TYPES.has(r)) {
+    return 'number-or-bool';
+  }
+  if (r === 'NSNumber*') {
+    return 'number-or-bool';
+  }
+  return r;
 }
 
 /**
@@ -180,6 +226,46 @@ function parseImplSignature(lines, start) {
 }
 
 /**
+ * Methods declared with RCT_EXPORT_METHOD(name : (T)arg label : (T)arg ...) { }.
+ * The macro defines the same ObjC method `- (void)name:(T)arg label:(T)arg`, and
+ * clang-format puts spaces around the colons, so the declaration is rewritten
+ * to the plain form first.
+ * @param {string} text
+ * @returns {Array<{ name: string, params: Array<{ name: string, type: string }> }>}
+ */
+function parseExportMacroMethods(text) {
+  const out = [];
+  const marker = 'RCT_EXPORT_METHOD(';
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(marker, from);
+    if (at < 0) {
+      break;
+    }
+    let depth = 1;
+    let i = at + marker.length;
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+      }
+      i += 1;
+    }
+    from = i;
+    const inner = text
+      .slice(at + marker.length, i - 1)
+      .replace(/\s*:\s*\(/g, ':(');
+    const nameM = inner.match(/^\s*(\w+):\(/);
+    if (nameM) {
+      out.push({ name: nameM[1], params: parseParamsFromDecl(inner) });
+    }
+  }
+  return out;
+}
+
+/**
  * @param {string} iosDir
  * @returns {Map<string, { file: string, params: Array<{ name: string, type: string }> }>}
  */
@@ -200,6 +286,12 @@ function parseImplMethods(iosDir) {
           continue;
         }
         const rel = path.relative(iosDir, full);
+        for (const m of parseExportMacroMethods(text)) {
+          const prev = methods.get(m.name);
+          if (!prev || m.params.length >= prev.params.length) {
+            methods.set(m.name, { file: rel, params: m.params });
+          }
+        }
         const lines = text.split('\n');
         for (let i = 0; i < lines.length; ) {
           const parsed = parseImplSignature(lines, i);
@@ -263,7 +355,7 @@ function compare(spec, impl) {
           `${name} (${ip.file}): parameter ${i + 1} name spec='${s.name}' impl='${im.name}'`,
         );
       }
-      if (s.type !== im.type) {
+      if (runtimeType(s.type) !== runtimeType(im.type)) {
         errors.push(
           `${name} (${ip.file}): parameter '${s.name}' type spec='${s.type}' impl='${im.type}'`,
         );
