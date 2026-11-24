@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -229,4 +230,73 @@ TEST(AudioExtract, RangeDeliversExactlyTheRequestedFrames) {
     }
   }
   EXPECT_GT(checked, 0);
+}
+
+namespace {
+
+std::vector<float> ReadF32(const std::string& path) {
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  std::vector<float> v;
+  if (!in) return v;
+  v.resize(static_cast<size_t>(in.tellg()) / sizeof(float));
+  in.seekg(0);
+  in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
+  return v;
+}
+
+}  // namespace
+
+// The audio timeline of an AAC clip starts before 0 (the encoder priming, about
+// -21333 us at 48 kHz): its first packet carries samples that are dropped. A range
+// that starts there starts at the first real sample, which is media time 0: the
+// same samples as a range from 0, `mediaStartUs` where the first sample is, and the
+// range's frame count counted from there.
+TEST(AudioExtract, AacPrimingRangeStartsAtTheFirstRealSample) {
+  int checked = 0;
+  for (const char* f : {"av_clicks_aac.mp4", "av_h264_aac.mp4", "av_ramp_aac.mp4", "audio_only.m4a",
+                        "av_clicks_aac_at.mp4"}) {
+    if (!Exists(Fixture(f))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(f), "/tmp");
+    if (!opened.ok() || opened.value->audioTimeline() == nullptr) continue;
+    const int64_t audioStart = opened.value->audioTimeline()->startUs();
+    if (audioStart >= 0) continue;  // no priming before 0 in this file
+    const int64_t endUs = 1000000;
+    const std::string outA = TmpF32();
+    const std::string outB = TmpF32();
+    AudioExtractOptions a;
+    a.rangeStartUs = audioStart;  // what the file reports as where its audio starts
+    a.rangeEndUs = endUs;
+    AudioExtractResult ra;
+    ASSERT_TRUE(VideoAudioExtractor::Run(opened.value, a, outA, nullptr, nullptr, &ra).ok) << f;
+    AudioExtractOptions b = a;
+    b.rangeStartUs = 0;
+    AudioExtractResult rb;
+    ASSERT_TRUE(VideoAudioExtractor::Run(opened.value, b, outB, nullptr, nullptr, &rb).ok) << f;
+    // Same sound, same position in media time, whichever way the range starts.
+    EXPECT_EQ(ra.mediaStartUs, rb.mediaStartUs) << f;
+    EXPECT_GE(ra.mediaStartUs, 0) << f << " the first real sample is not before 0";
+    EXPECT_EQ(ra.numSamples, rb.numSamples) << f;
+    const auto pa = ReadF32(outA);
+    const auto pb = ReadF32(outB);
+    ASSERT_EQ(pa.size(), pb.size()) << f;
+    EXPECT_EQ(pa, pb) << f;
+    // The range's frames from its first real sample to its end: exact.
+    const int64_t expected =
+        ((endUs - ra.mediaStartUs) * ra.sampleRate + 500000) / 1000000;
+    EXPECT_NEAR(static_cast<double>(ra.numSamples), static_cast<double>(expected), 1.0) << f;
+    // The clicks fixture has a click (2 ms of 4 kHz) at every 100 ms of source time,
+    // the first at 0: the first loud sample sits at its media time.
+    if (std::string(f) == "av_clicks_aac.mp4") {
+      size_t i = 0;
+      while (i < pa.size() && std::abs(pa[i]) < 0.3f) ++i;
+      ASSERT_LT(i, pa.size());
+      const double clickUs =
+          static_cast<double>(ra.mediaStartUs) + static_cast<double>(i) * 1e6 / ra.sampleRate;
+      EXPECT_NEAR(clickUs, 0.0, 2500.0);
+    }
+    std::remove(outA.c_str());
+    std::remove(outB.c_str());
+    ++checked;
+  }
+  EXPECT_GT(checked, 0) << "no AAC fixture with priming before 0";
 }

@@ -57,7 +57,7 @@ VideoBufferInfo OfflineVideoEntry::Info() const {
   if (auto* a = audioTrack()) {
     i.audio = *a;
     if (auto* tl = audioTimeline()) {
-      i.audioRange.startUs = tl->startUs();
+      i.audioRange.startUs = FirstRealAudioSampleUs(*a, tl->startUs());
       i.audioRange.endUs = tl->endUs();
     }
   }

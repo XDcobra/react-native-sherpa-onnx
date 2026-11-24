@@ -94,7 +94,11 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
 
   int64_t rangeStart = opts.rangeStartUs;
   int64_t rangeEnd = opts.rangeEndUs;
-  const int64_t audioStart = tl->startUs();
+  // The timeline starts at the first packet, which carries the encoder priming
+  // (before media time 0 for AAC). The decoder drops those samples, so the first
+  // real one is later: a range cannot start before it, and `mediaStartUs` is where
+  // the first sample is.
+  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
   const int64_t audioEnd = tl->endUs();
   if (rangeEnd < 0) {
     rangeEnd = audioEnd;
