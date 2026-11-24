@@ -27,6 +27,8 @@ inline const char* kErrNoVideoTrack = "VIDEO_NO_VIDEO_TRACK";
 inline const char* kErrCodecUnsupported = "VIDEO_CODEC_UNSUPPORTED";
 inline const char* kErrDecoderUnavailable = "VIDEO_DECODER_UNAVAILABLE";
 inline const char* kErrDecoderBusy = "VIDEO_DECODER_BUSY";
+/** E24: a composition needs more video decoders at once than the device runs (`DecoderBudget`). */
+inline const char* kErrDecoderBudget = "VIDEO_DECODER_BUDGET_EXCEEDED";
 inline const char* kErrDecodeFailed = "VIDEO_DECODE_FAILED";
 inline const char* kErrFrameOutOfRange = "VIDEO_FRAME_OUT_OF_RANGE";
 inline const char* kErrFrameEvicted = "VIDEO_FRAME_EVICTED";

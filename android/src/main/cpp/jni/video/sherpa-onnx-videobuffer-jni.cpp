@@ -23,6 +23,7 @@
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
 #include "platform/android/TextRasterizerAndroid.h"
+#include "platform/android/LayerMediaAndroid.h"
 
 #include <jni.h>
 
@@ -277,6 +278,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
   // The text engine of E26 texts (StaticLayout), resolved the same way.
   if (!sherpa_onnx::video::compose::text::InitTextRasterBridge(env)) {
     LOGI("VideoBuffer text engine bridge unavailable");
+  }
+  // E24: layer images (ImageDecoder / BitmapFactory) and the decoder budget's
+  // hardware numbers (MediaCodecInfo), resolved the same way.
+  if (!sherpa_onnx::video::compose::InitLayerMediaBridge(env, static_cast<int64_t>(totalRam))) {
+    LOGI("VideoBuffer layer media bridge unavailable");
   }
   // The export renders on the GPU compositor (G5); its device is made per export.
   sherpa_onnx::video::compose::RegisterAndroidGpuExportPlatform();

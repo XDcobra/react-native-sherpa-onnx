@@ -9,6 +9,7 @@
 #include "encode/EncoderBackend.h"
 #include "encode/VideoExportSession.h"
 #include "compose/AppleGpuExport.h"
+#include "compose/ImageIOImageDecoder.h"
 #include "encode/GpuExportVideo.h"
 #include "audio/LiveAudioTap.h"
 #include "audio/VideoAudioExtractor.h"
@@ -146,6 +147,9 @@ void EnsureVideoInit() {
     }
     // The export renders on the GPU compositor (G5): Metal, a device per export.
     sherpa_onnx::video::compose::RegisterAppleGpuExportPlatform();
+    // E24: layer images through ImageIO, and the decoder budget's numbers.
+    sherpa_onnx::video::compose::RegisterImageIODecoder();
+    sherpa_onnx::video::compose::RegisterAppleDecoderBudget(ram);
     // No GPU work in the background: the export pauses while the app is not active.
     SherpaVideoInstallExportGate();
     SherpaVideoInstallMemoryPressureObserver();

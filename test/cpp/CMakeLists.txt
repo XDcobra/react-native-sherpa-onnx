@@ -1383,6 +1383,8 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/ReadbackSink.cpp"
   "${VIDEO_CPP_ROOT}/compose/StillReadback.cpp"
   "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
@@ -1692,6 +1694,8 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_encode_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_text_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_layers_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_decoder_budget_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
@@ -1815,6 +1819,29 @@ if(APPLE)
     ${VIDEOBUFFER_GTEST_LIBS} "-framework CoreText" "-framework CoreGraphics"
     "-framework CoreFoundation" "-framework Foundation")
   add_test(NAME compose_text_host_test COMMAND $<TARGET_FILE:compose_text_host_test>)
+
+  # E24: layer images through ImageIO (EXIF orientation, alpha, maxSide).
+  add_executable(compose_image_host_test
+    "${COMPOSE_TEST_DIR}/compose_image_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+    "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
+    "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/compose_image_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_image_host_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose")
+  target_link_libraries(compose_image_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework ImageIO" "-framework CoreGraphics"
+    "-framework CoreFoundation" "-framework Foundation" "-framework VideoToolbox"
+    "-framework CoreMedia")
+  add_test(NAME compose_image_host_test COMMAND $<TARGET_FILE:compose_image_host_test>)
+  set_tests_properties(compose_image_host_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  )
 
   # Compositor golden tests on the real GPU (Metal backend): scenes rendered
   # and read back, compared with the CPU reference. The same suite runs on
