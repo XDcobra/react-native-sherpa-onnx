@@ -118,7 +118,7 @@ double CurveValue(FadeCurve curve, double t) {
   return t;
 }
 
-std::vector<SourceNeed> SourceNeeds(const MixPlan& plan) {
+std::vector<SourceMargin> SourceMargins(const MixPlan& plan) {
   std::vector<int64_t> pre(plan.clips.size(), 0);
   std::vector<int64_t> post(plan.clips.size(), 0);
   for (const Crossfade& x : plan.crossfades) {
@@ -130,14 +130,33 @@ std::vector<SourceNeed> SourceNeeds(const MixPlan& plan) {
       pre[static_cast<size_t>(x.to)] = std::max(pre[static_cast<size_t>(x.to)], x.durationUs);
     }
   }
+  std::vector<SourceMargin> margins(plan.clips.size());
+  for (size_t i = 0; i < plan.clips.size(); ++i) {
+    const Clip& c = plan.clips[i];
+    // The handles are on the timeline; the source holds `speed` times as much.
+    if (c.speed != 1.0) {
+      margins[i].beforeUs = static_cast<int64_t>(std::ceil(static_cast<double>(pre[i]) * c.speed)) +
+                            kStretchContextUs;
+      margins[i].afterUs = static_cast<int64_t>(std::ceil(static_cast<double>(post[i]) * c.speed)) +
+                           kStretchContextUs;
+    } else {
+      margins[i].beforeUs = pre[i];
+      margins[i].afterUs = post[i];
+    }
+  }
+  return margins;
+}
+
+std::vector<SourceNeed> SourceNeeds(const MixPlan& plan) {
+  const std::vector<SourceMargin> margins = SourceMargins(plan);
   std::vector<SourceNeed> needs;
   needs.reserve(plan.clips.size());
   for (size_t i = 0; i < plan.clips.size(); ++i) {
     const Clip& c = plan.clips[i];
     SourceNeed n;
     n.ref = c.source;
-    n.fromUs = std::max<int64_t>(0, c.sourceInUs - pre[i]);
-    n.toUs = c.sourceOutUs < 0 ? -1 : c.sourceOutUs + post[i];
+    n.fromUs = std::max<int64_t>(0, c.sourceInUs - margins[i].beforeUs);
+    n.toUs = c.sourceOutUs < 0 ? -1 : c.sourceOutUs + margins[i].afterUs;
     needs.push_back(n);
   }
   return needs;
@@ -156,6 +175,11 @@ Status CompileMix(const MixPlan& plan, const std::vector<SourcePtr>& sources,
   for (size_t i = 0; i < plan.clips.size(); ++i) {
     const Clip& c = plan.clips[i];
     const SourcePtr& src = sources[i];
+    if (c.speed != 1.0) {
+      return Status::Fail(kErrMixInvalidPlan,
+                          Name(plan, static_cast<int>(i)) +
+                              ": speed is resolved by PrepareMix before compiling");
+    }
     if (!src || src->sampleRate != R) {
       return Status::Fail(kErrMixInvalidPlan, Name(plan, static_cast<int>(i)) + ": source");
     }

@@ -83,7 +83,12 @@ struct Clip {
   Fade fadeOut;
   std::vector<GainPoint> gainPoints;
   std::vector<MuteRange> muteRanges;
-  /** Reserved for time-stretch (E22); only 1 is accepted until then. */
+  /**
+   * Playback speed 0.25..4: the clip covers `(out - in) / speed` of the
+   * timeline. `keepPitch` (default) time-stretches; without it the clip is
+   * resampled and the pitch follows the speed. Fades, gain points, mute
+   * ranges and ducking are on the timeline, not the source.
+   */
   double speed = 1.0;
   bool keepPitch = true;
 };
@@ -133,10 +138,7 @@ Status DecodeMixPlanWire(const std::vector<double>& numbers,
                          const std::vector<std::string>& strings,
                          MixPlan* out);
 
-/**
- * Checks ranges and references. `AUDIO_MIX_UNSUPPORTED` for `speed` != 1 or
- * `keepPitch` false (time-stretch comes with E22).
- */
+/** Checks ranges and references (`speed` 0.25..4). */
 Status ValidateMixPlan(const MixPlan& plan);
 
 /** Builds the wire arrays for `plan` (tests and native callers). */

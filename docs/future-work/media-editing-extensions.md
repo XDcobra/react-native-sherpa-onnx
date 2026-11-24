@@ -39,7 +39,7 @@ The rule is native first:
 | E20 | Blank segments: black picture and silence | done (whole frames) |
 | G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) and G2 backends (renderer, GLES 3.0 and Metal `GpuDevice`, golden tests on both) done; G3 inputs without copies (decoders into SurfaceTexture with a per-decoder colour probe, VideoToolbox pixel buffers through the texture cache, plane upload for FFmpeg frames) done; G4 outputs without copies (encoder input Surface on Android 8+ with a per-encoder colour probe, VideoToolbox pool buffers, PBO / blit readback for libvpx and Android 7, asynchronous stills, the encode pipeline) done; not yet driving export or preview (G5–G6) ([internals](../internal/videobuffer/compose-internal.md)) |
 | E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | done: `react-native-sherpa-onnx/audiomix` ([guide](../audiomix.md)), the export's sound (track, buffer, `audio: { mix }`); the preview can play a mixer for a clip with a track (segments, blanks and drift with E5) |
-| E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | open |
+| E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | done: `speed` / `keepPitch` per clip in the mixer ([guide](../audiomix.md)); stretched once when the plan is prepared, so the render stays cheap; live, offline and export alike |
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | open |
 | E24 | **Layers**: several videos and images at once (box, rotation, crop, shape, border, opacity, z); image and video sources per main-track segment; `getMaxConcurrentVideoDecoders` | open (absorbs E12, E15, E16) |
 | E25 | **Colour**: HDR→SDR tone mapping, keep HDR (10-bit, HLG/PQ), Log footage, `.cube` LUTs from a FileSource with strength, `getHdrExportSupport` | open |
@@ -129,14 +129,16 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
 
 ### New screens
 
-**Audio mix** (`screens/audio-mix`): E21, E10, E22. Built with E21 (the E22 preset comes with E22).
+**Audio mix** (`screens/audio-mix`): E21, E10, E22.
 - **Presets:**
   - "Duck music under speech"
   - "Crossfade seam"
   - "Mute a range"
   - "Half speed, keep pitch" (E22)
+  - "Double speed, no pitch keep" (E22)
   - "Mono voice + stereo music"
   - A load test with 4, 8 or 16 clip lanes over 10 minutes (render time per block, underruns).
+  - The same load test with 4 or 8 lanes time-stretched.
 - **Live:** plays the mix while the plan changes (one knob per preset), with no restart; can play as the sound of the video preview.
 - **Output:** renders to a file.
 - **Readouts:** length, channels, peak and RMS per region, native memory, underruns.

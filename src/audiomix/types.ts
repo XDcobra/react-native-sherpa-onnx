@@ -72,11 +72,18 @@ export interface MixClip {
    */
   pan?: number;
   /**
-   * Playback speed. Reserved for time-stretch (E22): only 1 is accepted yet
-   * (`AUDIO_MIX_UNSUPPORTED` otherwise).
+   * Playback speed, 0.25–4, default 1. The clip covers
+   * `(sourceOutUs − sourceInUs) / speed` of the timeline, sample-exact at its
+   * `startUs`. Fades, `gainPoints`, `muteRanges`, ducking and crossfades are on
+   * the timeline, not the source. A crossfade handle is `duration · speed` of
+   * source.
    */
   speed?: number;
-  /** Reserved for time-stretch (E22): only `true` is accepted yet. */
+  /**
+   * With a `speed` other than 1: `true` (default) time-stretches, so the pitch
+   * stays; `false` resamples, so the pitch moves with the speed (2× is one
+   * octave up). No effect at speed 1.
+   */
   keepPitch?: boolean;
 }
 
@@ -183,7 +190,6 @@ export interface AudioMixer {
    * Replaces the plan; a playing mix takes it at the next block, crossfaded
    * over 10 ms (no restart). Sources the plans share are kept.
    * @throws {Error} `AUDIO_MIX_INVALID_PLAN` — malformed plan, or a changed `sampleRate` / `channels`.
-   * @throws {Error} `AUDIO_MIX_UNSUPPORTED` — `speed` / `keepPitch` before time-stretch exists.
    * @throws {Error} `AUDIO_MIX_SOURCE_FAILED` — a source cannot be read or decoded.
    */
   updatePlan(plan: MixPlan): Promise<AudioMixerInfo>;
