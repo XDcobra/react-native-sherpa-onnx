@@ -57,7 +57,7 @@ A video draw names its frame (`frameIndex`, `framePtsUs`), and the renderer bind
 | Feature | In the model |
 | --- | --- |
 | E23 canvas | `CanvasSpec` (size, colour or blur background), `PieceLook` (fit, crop), `BackgroundKind::Blur` with its source, rect and transform |
-| E24 layers | `LayerInput` (source, timing, box, crop, mask, border, opacity, z); draws sorted by `z`; `sourceIndex` per draw |
+| E24 layers | `CompositionInput::sources` (further videos and stills, `VideoSourceInfo::image`); `PieceLook::sourceIndex` (a source per main-track piece); `LayerInput` (source, timing, box, crop, mask, border, opacity, z); draws sorted by `z`; `sourceIndex` per draw |
 | E25 colour | `ColorOps` (tone map, Log decode, 3D LUT with strength, input space and domain); `SourceColor::log`; HDR output transfers |
 | E26 text | `DrawKind::Text` with a `TextRun`; `TextInput` |
 
@@ -162,7 +162,7 @@ There is one GLSL 4.50 source per stage under `compose/shaders/`. `colour.glsl` 
 2. cross-compiles it with SPIRV-Cross to GLSL ES 3.00 (all highp; each output validated with glslang) and MSL 2.1;
 3. writes `generated/gles/*`, `generated/msl/*`, `generated/ShaderSources.h` (every source as a string literal), `layout.txt` and `MANIFEST`.
 
-The outputs are checked in, so app builds need no shader tools. The tools are pinned in the script header and in `MANIFEST`. Edit a source, run the script, and commit the sources and `generated/` together.
+The outputs are checked in, so app builds need no shader tools. The tools are pinned in `scripts/shaders/tools.sh` and recorded in `MANIFEST`. Edit a source, run the script, and commit the sources and `generated/` together.
 
 **Checks (ctest):**
 - `compose_shaders_current` (`scripts/shaders/check.sh`):

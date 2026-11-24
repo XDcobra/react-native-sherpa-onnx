@@ -20,11 +20,11 @@ have_out="$("$ROOT/scripts/shaders/hash.sh" outputs "$GEN")"
 [[ "$have_out" == "$want_out" ]] || fail "generated files were edited (outputs hash)"
 echo "shaders: hashes match"
 
+# shellcheck source=tools.sh
+source "$ROOT/scripts/shaders/tools.sh"
 pinned_glslang="$(sed -n 's/^glslang //p' "$MANIFEST")"
-pinned_rev="$(sed -n 's/^spirv-cross .* revision //p' "$MANIFEST")"
-if command -v glslang >/dev/null && command -v spirv-cross >/dev/null &&
-   [[ "$(glslang --version | sed -n 's/^Glslang Version: [0-9]*://p' | head -1)" == "$pinned_glslang" ]] &&
-   [[ "$(spirv-cross --revision 2>&1 | sed -n 's/.*Timestamp: *//p' | head -1)" == "$pinned_rev" ]]; then
+pinned_cross="$(sed -n 's/^spirv-cross //p' "$MANIFEST")"
+if [[ "$(glslang_version)" == "$pinned_glslang" && "$(spirv_cross_version)" == "$pinned_cross" ]]; then
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/compose-shaders-check.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   "$ROOT/scripts/shaders/build.sh" "$tmp/generated" >/dev/null
@@ -34,5 +34,5 @@ if command -v glslang >/dev/null && command -v spirv-cross >/dev/null &&
   }
   echo "shaders: fresh build identical"
 else
-  echo "shaders: pinned glslang $pinned_glslang / spirv-cross $pinned_rev not installed; full rebuild check skipped"
+  echo "shaders: pinned glslang $pinned_glslang / spirv-cross $pinned_cross not installed; full rebuild check skipped"
 fi
