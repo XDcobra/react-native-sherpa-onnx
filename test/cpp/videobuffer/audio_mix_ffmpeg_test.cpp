@@ -206,6 +206,61 @@ TEST(AudioMixFfmpeg, VideoTrackStaysStereoAndMatchesTheExtractor) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+TEST(AudioMixFfmpeg, StretchedVideoTrackClipStaysOnTheTimeline) {
+  // A video range does not start at 0 (its source time axis has an origin):
+  // the stretched clip must still cover (out - in) / speed from its start, and
+  // with keepPitch false it is the plain resampled reference, sample for
+  // sample in step (lag 0).
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto e = opened.value;
+  MixPlan base;
+  base.channels = 2;
+  Clip c;
+  c.id = "track";
+  c.source.kind = SourceKind::Video;
+  c.source.ref = e->id();
+  c.sourceInUs = 1'000'000;
+  c.sourceOutUs = 3'000'000;
+  c.startUs = 500'000;
+  base.clips = {c};
+  auto ref = Compile(base);  // speed 1: 2 s from 0.5 s
+  const auto refOut = RenderAll(*ref);
+  for (bool keepPitch : {true, false}) {
+    MixPlan p = base;
+    p.clips[0].speed = 2.0;
+    p.clips[0].keepPitch = keepPitch;
+    auto m = Compile(p);
+    ASSERT_TRUE(m);
+    EXPECT_EQ(m->frames, 24000 + 48000) << "1 s at 2x from 0.5 s";
+    EXPECT_EQ(m->clips[0].end - m->clips[0].start, 48000);
+    const auto out = RenderAll(*m);
+    // The reference read at 2x: frame t of the clip is the reference at 2t.
+    // Compare the envelopes (RMS per 20 ms) which the stretch must follow.
+    double num = 0;
+    double da = 0;
+    double db = 0;
+    for (int64_t k = 5; k < 45; ++k) {
+      const int64_t f0 = 24000 + k * 960;
+      double a = 0;
+      double b = 0;
+      for (int64_t i = 0; i < 960; ++i) {
+        const double x = out[static_cast<size_t>((f0 + i) * 2)];
+        a += x * x;
+        const double y = refOut[static_cast<size_t>((24000 + (k * 960 + i) * 2) * 2)];
+        b += y * y;
+      }
+      num += std::sqrt(a) * std::sqrt(b);
+      da += a;
+      db += b;
+    }
+    const double corr = num / std::sqrt(da * db);
+    EXPECT_GT(corr, 0.9) << (keepPitch ? "stretch" : "resample");
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
 TEST(AudioMixFfmpeg, TrackMixEqualsThePieceByPieceExtraction) {
   // The export's track sound used to be one extraction per piece laid back to
   // back (ConcatPcmSource): `lead` frames of silence, the piece's samples, and

@@ -202,10 +202,7 @@ export function encodeMixPlan(plan: MixPlan): MixPlanWire {
     const fadeOutUs = c.fadeOut
       ? wholeUs(c.fadeOut.durationUs, `${at}.fadeOut.durationUs`)
       : 0;
-    const speed = c.speed ?? 1;
-    if (typeof speed !== 'number' || !Number.isFinite(speed)) {
-      throw invalid(`${at}.speed must be a number`);
-    }
+    const speed = finite(c.speed ?? 1, `${at}.speed`, 0.25, 4);
     const points = c.gainPoints ?? [];
     const mutes = c.muteRanges ?? [];
     if (!Array.isArray(points))

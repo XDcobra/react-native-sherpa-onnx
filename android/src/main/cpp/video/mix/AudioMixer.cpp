@@ -8,10 +8,73 @@
 #include "PaOfflineEntry.h"
 #include "core/Uuid.h"
 #include "mix/MixPlayer.h"
+#include "mix/MixStretch.h"
 
 namespace sherpa_onnx {
 namespace video {
 namespace mix {
+
+namespace {
+
+/**
+ * Stretches the part of `src` clip `i` plays (plus handles and context) and
+ * rewrites `*clip` to play the result at speed 1: in / out divided by the
+ * speed, so the clip covers `(out - in) / speed` of the timeline.
+ */
+Result<SourcePtr> ResolveSpeed(const MixPlan& plan, int i, const SourceMargin& margin,
+                               const SourcePtr& src, SourceStore* store,
+                               std::atomic<bool>* cancel, Clip* clip) {
+  Result<SourcePtr> r;
+  const Clip& c = plan.clips[static_cast<size_t>(i)];
+  const int R = plan.sampleRate;
+  const double s = c.speed;
+  const std::string name = c.id.empty() ? "clip " + std::to_string(i) : "clip '" + c.id + "'";
+  if (!src || src->sampleRate != R) {
+    r.status = Status::Fail(kErrMixInvalidPlan, name + ": source");
+    return r;
+  }
+  const int64_t outUs = c.sourceOutUs >= 0 ? c.sourceOutUs : src->sourceEndUs;
+  if (outUs <= c.sourceInUs) {
+    r.status = Status::Fail(kErrMixInvalidPlan,
+                            name + ": sourceInUs is at or past the end of the source");
+    return r;
+  }
+  const int64_t inF = FramesAt(c.sourceInUs - src->originUs, R);
+  const int64_t outF = FramesAt(outUs - src->originUs, R);
+  const int64_t a = std::clamp<int64_t>(inF - FramesAt(margin.beforeUs, R), 0, src->frames);
+  const int64_t b = std::clamp<int64_t>(outF + FramesAt(margin.afterUs, R), 0, src->frames);
+  // The clip's new place on the stretched time axis.
+  const int64_t inP = static_cast<int64_t>(std::llround(static_cast<double>(c.sourceInUs) / s));
+  const int64_t lenP =
+      static_cast<int64_t>(std::llround(static_cast<double>(outUs - c.sourceInUs) / s));
+  clip->sourceInUs = inP;
+  clip->sourceOutUs = inP + lenP;
+  clip->speed = 1.0;
+  clip->keepPitch = true;
+  if (b <= a) {
+    // The source does not reach the clip: silence of the right length.
+    auto empty = std::make_shared<SourceData>();
+    empty->sampleRate = R;
+    empty->channels = src->channels;
+    empty->originUs = inP;
+    empty->sourceEndUs = inP + lenP;
+    r.value = std::move(empty);
+    return r;
+  }
+  const int64_t q = StretchedFrames(inF - a, s);
+  const int64_t originP =
+      inP - static_cast<int64_t>(std::llround(static_cast<double>(q) * 1e6 / R));
+  auto stretched =
+      store->Stretch(src, a, b, s, c.keepPitch, originP, inP + lenP, cancel);
+  if (!stretched.ok()) {
+    r.status = stretched.status;
+    r.status.errorMessage = name + ": " + r.status.errorMessage;
+    return r;
+  }
+  return stretched;
+}
+
+}  // namespace
 
 Result<CompiledPtr> PrepareMix(const MixPlan& plan, SourceStore* store,
                                std::atomic<bool>* cancel) {
@@ -44,11 +107,40 @@ Result<CompiledPtr> PrepareMix(const MixPlan& plan, SourceStore* store,
     }
     sources.push_back(std::move(src.value));
   }
+  // Clips with a speed become sources of their own on the timeline: the
+  // render never stretches, so it stays a pure function of the frame index
+  // (seek anywhere, any block split, the same samples live and offline).
+  MixPlan effective;
+  const MixPlan* use = &plan;
+  const std::vector<SourcePtr> bases = sources;
+  const auto margins = SourceMargins(plan);
+  for (size_t i = 0; i < plan.clips.size(); ++i) {
+    const Clip& c = plan.clips[i];
+    if (c.speed == 1.0) continue;
+    if (cancel != nullptr && cancel->load()) {
+      r.status = Status::Fail(kErrCancelled, "mix prepare");
+      return r;
+    }
+    if (use == &plan) {
+      effective = plan;
+      use = &effective;
+    }
+    auto resolved = ResolveSpeed(plan, static_cast<int>(i), margins[i], sources[i], store,
+                                 cancel, &effective.clips[i]);
+    if (!resolved.ok()) {
+      r.status = resolved.status;
+      return r;
+    }
+    sources[i] = std::move(resolved.value);
+  }
   auto compiled = std::make_shared<CompiledMix>();
-  st = CompileMix(plan, sources, compiled.get());
+  st = CompileMix(*use, sources, compiled.get());
   if (!st.ok) {
     r.status = st;
     return r;
+  }
+  for (size_t i = 0; i < plan.clips.size(); ++i) {
+    if (plan.clips[i].speed != 1.0) compiled->clips[i].base = bases[i];
   }
   r.value = std::move(compiled);
   return r;

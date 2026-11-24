@@ -194,11 +194,43 @@ describe('encodeMixPlan', () => {
     expect(bad({ clips: [], channels: 3 })).toThrow('channels must be 1 or 2');
   });
 
-  it('passes speed through for the native check (time-stretch comes later)', () => {
+  it('encodes speed and keepPitch', () => {
     const w = encodeMixPlan({
-      clips: [{ id: 'a', source: { buffer: MUSIC }, startUs: 0, speed: 0.5 }],
+      clips: [
+        {
+          id: 'a',
+          source: { buffer: MUSIC },
+          startUs: 0,
+          speed: 0.5,
+          keepPitch: false,
+        },
+      ],
     });
     expect(w.numbers[7 + 12]).toBe(0.5);
+    expect(w.numbers[7 + 13]).toBe(0);
+    const d = encodeMixPlan({
+      clips: [{ id: 'a', source: { buffer: MUSIC }, startUs: 0 }],
+    });
+    expect(d.numbers[7 + 12]).toBe(1);
+    expect(d.numbers[7 + 13]).toBe(1);
+  });
+
+  it('rejects a speed outside 0.25..4', () => {
+    for (const speed of [0.2, 4.5, 0, -1, NaN, Infinity]) {
+      expect(() =>
+        encodeMixPlan({
+          clips: [{ id: 'a', source: { buffer: MUSIC }, startUs: 0, speed }],
+        })
+      ).toThrow('speed must be 0.25..4');
+    }
+    expect(() =>
+      encodeMixPlan({
+        clips: [
+          { id: 'a', source: { buffer: MUSIC }, startUs: 0, speed: 0.25 },
+          { id: 'b', source: { buffer: MUSIC }, startUs: 0, speed: 4 },
+        ],
+      })
+    ).not.toThrow();
   });
 });
 

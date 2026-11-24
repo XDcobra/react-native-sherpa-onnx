@@ -100,6 +100,18 @@ class SourceStore {
    */
   void SetExactVideoRanges(bool exact) { exactVideo_ = exact; }
 
+  /**
+   * Frames `[fromFrame, toFrame)` of `base` played `speed` times as fast (see
+   * `StretchPcm`), as a source of its own. Stretching is done once here, so
+   * the render stays a pure function of the frame index and a seek lands
+   * anywhere. The result is kept for the next plan while it is in use: an
+   * unchanged clip is not stretched again. `originUs` / `sourceEndUs` are the
+   * result's own time axis (see `SourceData`).
+   */
+  Result<SourcePtr> Stretch(const SourcePtr& base, int64_t fromFrame, int64_t toFrame,
+                            double speed, bool keepPitch, int64_t originUs,
+                            int64_t sourceEndUs, std::atomic<bool>* cancel);
+
   /** Native memory of the sources still alive. */
   void Memory(size_t* ramBytes, size_t* mappedBytes);
 
@@ -117,6 +129,17 @@ class SourceStore {
     std::weak_ptr<const SourceData> data;
   };
 
+  struct StretchEntry {
+    std::weak_ptr<const SourceData> base;
+    int64_t from = 0;
+    int64_t to = 0;
+    double speed = 1.0;
+    bool keepPitch = true;
+    int64_t originUs = 0;
+    int64_t sourceEndUs = 0;
+    std::weak_ptr<const SourceData> data;
+  };
+
   const int rate_;
   const int maxChannels_;
   const std::string spoolDir_;
@@ -124,6 +147,7 @@ class SourceStore {
   std::mutex mu_;
   std::map<std::string, std::weak_ptr<const SourceData>> whole_;
   std::map<std::string, std::vector<VideoPiece>> video_;
+  std::vector<StretchEntry> stretched_;
 };
 
 /** Resamples interleaved PCM per channel with the band-limited resampler. */

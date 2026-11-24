@@ -211,13 +211,8 @@ Status ValidateMixPlan(const MixPlan& plan) {
     if (c.source.track != 0) {
       return Bad(name + ": only track 0 (the clip's audio track) exists");
     }
-    if (c.speed != 1.0) {
-      return Status::Fail(kErrMixUnsupported,
-                          name + ": speed other than 1 needs time-stretch (not built yet)");
-    }
-    if (!c.keepPitch) {
-      return Status::Fail(kErrMixUnsupported,
-                          name + ": keepPitch false needs time-stretch (not built yet)");
+    if (!std::isfinite(c.speed) || c.speed < 0.25 || c.speed > 4.0) {
+      return Bad(name + ": speed must be 0.25..4");
     }
     if (c.sourceInUs < 0) return Bad(name + ": sourceInUs must be >= 0");
     if (c.sourceOutUs >= 0 && c.sourceOutUs <= c.sourceInUs) {

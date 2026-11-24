@@ -1060,6 +1060,55 @@ TEST_F(ExportCompositionTest, StereoTrackAudioStaysStereo) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+TEST_F(ExportCompositionTest, StretchedMixClipsSetTheSoundTrackLength) {
+  // One second of 440 Hz at 0.5x from 0.5 s sounds over [0.5, 2.5) s; at 2x
+  // over [0.5, 1.0) s. The export reads the stretched sound like any mix (the
+  // file's audio is as long as its 3 s picture).
+  const int rate = 48000;
+  std::vector<float> tone(static_cast<size_t>(rate));
+  for (int i = 0; i < rate; ++i) {
+    tone[static_cast<size_t>(i)] = 0.5f * static_cast<float>(std::sin(2 * M_PI * 440.0 * i / rate));
+  }
+  const std::string id = OfflineBuffer(tone, rate, 1);
+  for (double speed : {0.5, 2.0}) {
+    mix::MixPlan plan;
+    plan.sampleRate = rate;
+    plan.channels = 2;
+    mix::Clip c;
+    c.id = "t";
+    c.source.ref = id;
+    c.startUs = 500'000;
+    c.speed = speed;
+    plan.clips = {c};
+    mix::SourceStore store(rate, 2, "/tmp");
+    auto compiled = mix::PrepareMix(plan, &store, nullptr);
+    ASSERT_TRUE(compiled.ok()) << compiled.status.errorMessage;
+    ASSERT_EQ(compiled.value->frames, static_cast<int64_t>((0.5 + 1.0 / speed) * rate));
+    auto e = MakeClip(90);
+    VideoExportOptions opts;
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::make_shared<mix::MixPcmSource>(compiled.value);
+    const std::string path = TempPath("compose_stretch.mp4");
+    unlink(path.c_str());
+    auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    const StreamFacts f = Probe(path);
+    EXPECT_EQ(f.audioChannels, 2);
+    EXPECT_LT(ChannelRms(path, 0, 100'000, 400'000), 0.01) << "before the clip, speed " << speed;
+    EXPECT_GT(ChannelRms(path, 0, 600'000, 900'000), 0.15) << "inside, speed " << speed;
+    const double later = ChannelRms(path, 0, 1'200'000, 1'500'000);
+    if (speed < 1) {
+      EXPECT_GT(later, 0.15) << "the slow clip is still sounding at 1.2 s";
+    } else {
+      EXPECT_LT(later, 0.01) << "the fast clip has ended by 1.2 s";
+    }
+    EXPECT_LT(ChannelRms(path, 0, 2'650'000, 2'900'000), 0.01) << "after the clip, speed " << speed;
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(e->id());
+  }
+  pa_release_buffer(id);
+}
+
 TEST_F(ExportCompositionTest, MixPlanBecomesTheSoundTrack) {
   // Stereo music (440 Hz left, 660 Hz right), a mono voice panned right at
   // [1, 2) s that ducks the music by 12 dB, and a muted range of the music.
