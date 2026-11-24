@@ -1665,3 +1665,337 @@ TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
   // The default keeps the clip preview's behaviour: the floor wins over the output.
   EXPECT_GT(WorstClockErrorUs(/*wallFloor=*/true, 600, out), oneFrameUs);
 }
+
+// --- E5 follow-up: the sound equals the export's, overlays, composition parity ------------
+
+namespace {
+
+/** The export's track sound for `plan` before it is encoded (VideoExportSession's `TrackMixSource`). */
+std::shared_ptr<mix::CompiledMix> ExportTrackMix(const mix::MixPlan& mp) {
+  mix::SourceStore store(mp.sampleRate, mp.channels, VideoRegistry::Instance().cacheDir());
+  store.SetExactVideoRanges(true);
+  const auto needs = mix::SourceNeeds(mp);
+  std::vector<mix::SourcePtr> sources;
+  for (const auto& n : needs) {
+    auto src = store.Acquire(n, nullptr);
+    EXPECT_TRUE(src.ok()) << src.status.errorMessage;
+    sources.push_back(std::move(src.value));
+  }
+  auto compiled = std::make_shared<mix::CompiledMix>();
+  EXPECT_TRUE(mix::CompileMix(mp, sources, compiled.get()).ok);
+  return compiled;
+}
+
+}  // namespace
+
+// The player's own track plan (PreviewPlayer::SetComposition: TrackMixPlan on the
+// snapped plan, exact ranges, a live mixer) renders the very samples the export
+// encodes for the same composition (segments with a seam and a blank).
+TEST(PreviewComposition, ThePlayersTrackSoundIsTheExportsTrackSoundSampleForSample) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  PreviewPlayerOptions popts;
+  auto player = PreviewRegistry::Instance().Create(entry, popts);
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  auto spec = MakeSpec({Seg(1'000'000, 1'500'000), Gap(300'000), Seg(200'000, 700'000),
+                        Seg(1'700'000, 2'000'000)});
+  ASSERT_TRUE(player->SetComposition(spec).ok);
+  auto mixer = mix::bridge::MixerOfProvider(player->audioProvider());
+  ASSERT_NE(mixer, nullptr);
+  auto live = mixer->plan();
+  ASSERT_NE(live, nullptr);
+
+  // The export's side: the same snapped plan through the export's code.
+  auto timing = BuildPreviewTiming(*entry, *spec);
+  ASSERT_TRUE(timing.ok());
+  const int rate = entry->audioTrack()->sampleRate;
+  const mix::MixPlan mp = mix::TrackMixPlan(timing.value.plan(), entry->id(), rate,
+                                            std::clamp(entry->audioTrack()->channels, 1, 2));
+  auto exported = ExportTrackMix(mp);
+  ASSERT_EQ(live->frames, exported->frames);
+  ASSERT_EQ(live->channels, exported->channels);
+  const int n = static_cast<int>(live->frames);
+  std::vector<float> a(static_cast<size_t>(n) * live->channels);
+  std::vector<float> b(a.size());
+  mix::RenderMix(*live, 0, n, a.data());
+  mix::RenderMix(*exported, 0, n, b.data());
+  size_t diff = a.size();
+  double energy = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    energy += std::abs(a[i]);
+    if (a[i] != b[i] && diff == a.size()) diff = i;
+  }
+  EXPECT_EQ(diff, a.size()) << "differs at frame " << diff / live->channels;
+  EXPECT_GT(energy, 0.0);
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+#if defined(__APPLE__)
+
+namespace {
+
+/** A solid 24-bit BMP file of `w` x `h` (an overlay image). */
+std::string WriteSolidBmp(const char* name, int w, int h, uint8_t r, uint8_t g, uint8_t b) {
+  const std::string path = std::string("/tmp/") + name;
+  const int row = (w * 3 + 3) & ~3;
+  const uint32_t size = 54 + row * h;
+  std::vector<uint8_t> f(size, 0);
+  auto put32 = [&](size_t at, uint32_t v) {
+    for (int i = 0; i < 4; ++i) f[at + i] = (v >> (8 * i)) & 0xFF;
+  };
+  f[0] = 'B';
+  f[1] = 'M';
+  put32(2, size);
+  put32(10, 54);
+  put32(14, 40);
+  put32(18, w);
+  put32(22, h);
+  f[26] = 1;
+  f[28] = 24;
+  put32(34, row * h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      uint8_t* p = &f[54 + y * row + x * 3];
+      p[0] = b;
+      p[1] = g;
+      p[2] = r;
+    }
+  }
+  FILE* fp = std::fopen(path.c_str(), "wb");
+  std::fwrite(f.data(), 1, f.size(), fp);
+  std::fclose(fp);
+  return path;
+}
+
+double MeanChannel(const CompositorRenderer::Capture& c, int ch) {
+  double s = 0;
+  const size_t n = static_cast<size_t>(c.width) * c.height;
+  for (size_t i = 0; i < n; ++i) s += c.rgba[i * 4 + ch];
+  return s / static_cast<double>(n);
+}
+
+ExportOverlaySpec FullOverlay(const std::string& path, int64_t fromUs, int64_t toUs) {
+  ExportOverlaySpec o;
+  o.imagePath = path;
+  o.fromUs = fromUs;
+  o.toUs = toUs;
+  o.x = 0;
+  o.y = 0;
+  o.w = 1;
+  o.h = 1;
+  return o;
+}
+
+}  // namespace
+
+// An overlay in a composition preview is drawn over the picture and over a blank,
+// and `UpdateComposition` swaps it for another one (and takes it away) in place.
+TEST(PreviewComposition, AnOverlayIsDrawnAndSwappedInPlace) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  const std::string red = WriteSolidBmp("p5_overlay_red.bmp", 8, 8, 255, 0, 0);
+  const std::string blue = WriteSolidBmp("p5_overlay_blue.bmp", 8, 8, 0, 0, 255);
+  auto withOverlay = [&](const std::string& img) {
+    auto s = MakeSpec({Seg(500'000, 800'000), Gap(300'000)});
+    s->overlays.push_back(FullOverlay(img, 0, 2'000'000));
+    return s;
+  };
+  auto spec = withOverlay(red);
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, /*realGpu=*/true, false, spec);
+  h.Open();
+  uint64_t gen = 1;
+  // `at`: the output time of the frame whose canvas is read back.
+  auto shownAt = [&](int64_t at, CompositorRenderer::Capture* cap) {
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      h.firstPts = -1;
+    }
+    h.r->Flush(++gen);
+    ASSERT_TRUE(h.r->StartSequence(at, gen, false).ok);
+    const int64_t end = SteadyNowNs() + 4'000'000'000LL;
+    for (;;) {
+      h.r->Drain(at, SteadyNowNs(), 16'666'667);
+      std::lock_guard<std::mutex> l(h.mu);
+      if (h.firstPts >= 0) break;
+      ASSERT_LT(SteadyNowNs(), end) << "no frame";
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    ASSERT_TRUE(h.r->CaptureLast(cap, 3'000'000).ok);
+  };
+  CompositorRenderer::Capture cap;
+  // Over the picture: red.
+  shownAt(100'000, &cap);
+  EXPECT_GT(MeanChannel(cap, 0), 240);
+  EXPECT_LT(MeanChannel(cap, 2), 15);
+  // Over the blank (output 0.3 s on): red on black, still red.
+  shownAt(400'000, &cap);
+  EXPECT_GT(MeanChannel(cap, 0), 240);
+  // Swapped while the renderer runs: blue; the frames are the same.
+  bool changed = true;
+  ASSERT_TRUE(h.r->UpdateComposition(withOverlay(blue), &changed).ok);
+  EXPECT_FALSE(changed);
+  shownAt(100'000, &cap);
+  EXPECT_GT(MeanChannel(cap, 2), 240);
+  EXPECT_LT(MeanChannel(cap, 0), 15);
+  // Taken away: the picture itself (not red, not blue).
+  auto none = MakeSpec({Seg(500'000, 800'000), Gap(300'000)});
+  ASSERT_TRUE(h.r->UpdateComposition(none, &changed).ok);
+  EXPECT_FALSE(changed);
+  shownAt(100'000, &cap);
+  EXPECT_LT(MeanChannel(cap, 0) + MeanChannel(cap, 2), 2 * 240.0);
+  h.r->Close();
+}
+
+// The composition's preview frame is the export's frame: inside a segment, in a
+// blank, on an overlay and right after the seam (RenderGpuExportStill of the same
+// description).
+TEST(PreviewCompositorParity, ACompositionFrameIsTheExportFrameAtThatOutputTime) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  const std::string red = WriteSolidBmp("p5_parity_overlay.bmp", 8, 8, 200, 40, 40);
+  ExportOverlaySpec ov = FullOverlay(red, 200'000, 700'000);
+  ov.x = 0.5;
+  ov.y = 0.1;
+  ov.w = 0.4;
+  ov.h = 0.3;
+  ov.opacity = 0.8;
+  auto spec = MakeSpec({Seg(1'000'000, 1'300'000), Gap(200'000), Seg(2'000'000, 2'300'000),
+                        Seg(500'000, 800'000)});
+  spec->overlays.push_back(ov);
+  // inside a segment, on the overlay in a segment, in the blank on the overlay, right
+  // after the seam, after the backwards seam.
+  for (const int64_t t : {int64_t{50'000}, int64_t{250'000}, int64_t{400'000}, int64_t{533'000},
+                          int64_t{800'000}}) {
+    SCOPED_TRACE("t=" + std::to_string(t));
+    Harness h("mkv_h264_bf_3s.mkv", false, 0, false, /*realGpu=*/true, false, spec);
+    h.Open();
+    ASSERT_TRUE(h.r->StartSequence(t, 1, false).ok);
+    const int64_t end = SteadyNowNs() + 5'000'000'000LL;
+    for (;;) {
+      h.r->Drain(t, SteadyNowNs(), 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(h.mu);
+        if (h.firstPts >= 0) break;
+      }
+      ASSERT_LT(SteadyNowNs(), end) << "no frame";
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CompositorRenderer::Capture cap;
+    ASSERT_TRUE(h.r->CaptureLast(&cap, 3'000'000).ok);
+    h.r->Close();
+    VideoExportOptions opts;
+    opts.segments = spec->segments;
+    opts.overlays = spec->overlays;
+    std::string img;
+    Status st = RenderGpuExportStill(h.entry->id(), t, opts, &img);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+    int w = 0, hh = 0;
+    const uint8_t* rgb = reg.GetFrameRgbPtr(img, 0, &w, &hh);
+    ASSERT_NE(rgb, nullptr);
+    ASSERT_EQ(w, cap.width);
+    ASSERT_EQ(hh, cap.height);
+    double se = 0;
+    int maxErr = 0;
+    for (size_t i = 0, n = static_cast<size_t>(w) * hh; i < n; ++i) {
+      for (int k = 0; k < 3; ++k) {
+        const int d = std::abs(int(cap.rgba[i * 4 + k]) - int(rgb[i * 3 + k]));
+        maxErr = std::max(maxErr, d);
+        se += double(d) * d;
+      }
+    }
+    const double mse = se / (static_cast<double>(w) * hh * 3);
+    const double psnr = mse <= 0 ? 99.0 : 10 * std::log10(255.0 * 255.0 / mse);
+    EXPECT_LE(maxErr, 1);
+    EXPECT_GE(psnr, 50.0);
+    std::printf("composition parity t=%lld psnr %.2f max %d\n", static_cast<long long>(t), psnr,
+                maxErr);
+    reg.Release(img);
+  }
+}
+
+#endif  // __APPLE__
+
+// `updateComposition` keeps the sound: the player's track mixer stays the same
+// object (no new provider, so no flush or restart of the feed) and its plan is
+// swapped live to the new frames.
+TEST(PreviewComposition, UpdatingTheCompositionSwapsTheTrackPlanInPlace) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  ASSERT_TRUE(player->SetComposition(MakeSpec({Seg(500'000, 1'000'000), Gap(300'000)})).ok);
+  auto provider = player->audioProvider();
+  auto mixer = mix::bridge::MixerOfProvider(provider);
+  ASSERT_NE(mixer, nullptr);
+  const int64_t before = mixer->plan()->frames;
+  ASSERT_TRUE(
+      player->SetComposition(MakeSpec({Seg(500'000, 1'000'000), Gap(600'000), Seg(0, 400'000)})).ok);
+  EXPECT_EQ(player->audioProvider(), provider);
+  EXPECT_EQ(mix::bridge::MixerOfProvider(player->audioProvider()), mixer);
+  EXPECT_GT(mixer->plan()->frames, before);
+  EXPECT_EQ(mixer->plan()->frames * 1'000'000 / mixer->sampleRate(),
+            player->compositionDurationUs());
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+// The parity preset of the example (clap clip: [2,4) s, 0.5 s blank, [0,2) s, [6,8) s):
+// a seek into the first piece shows the frame nearest to the target, not one of a later piece.
+TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) {
+  auto spec = MakeSpec({Seg(2'000'000, 4'000'000), Gap(500'000), Seg(0, 2'000'000),
+                        Seg(6'000'000, 8'000'000)});
+  Harness h("clap_sync_10s.mp4", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  h.Open();
+  uint64_t gen = 0;
+  for (const int64_t t : {int64_t{1'000'000}, int64_t{1'900'000}, int64_t{4'550'000}}) {
+    compose::OutputFrame want;
+    ASSERT_TRUE(timing.value.FrameNear(t, &want).ok);
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      h.firstPts = -1;
+    }
+    h.r->Flush(++gen);
+    ASSERT_TRUE(h.r->StartSequence(t, gen, false).ok);
+    const int64_t end = SteadyNowNs() + 6'000'000'000LL;
+    for (;;) {
+      h.r->Drain(t, SteadyNowNs(), 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(h.mu);
+        if (h.firstPts >= 0) break;
+      }
+      ASSERT_LT(SteadyNowNs(), end) << "no frame for t=" << t;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::lock_guard<std::mutex> l(h.mu);
+    EXPECT_EQ(h.firstPts, want.outPtsUs) << "t=" << t;
+  }
+  h.r->Close();
+}

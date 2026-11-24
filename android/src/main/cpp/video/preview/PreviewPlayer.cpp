@@ -1058,6 +1058,10 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     return Status::Fail(kErrGpuUnavailable,
                         "a composition needs the GPU compositor, which this device cannot start");
   }
+  if (!opts_.framing.empty()) {
+    return Status::Fail(kErrPreviewInvalidArgument,
+                        "a canvas / fit on a composition preview is not supported yet (E23 per piece)");
+  }
   if (video_ != nullptr && !video_->IsSequenceRenderer()) {
     return Status::Fail(kErrPreviewInvalidState,
                         "set the composition before a view is attached (the view runs the clip)");

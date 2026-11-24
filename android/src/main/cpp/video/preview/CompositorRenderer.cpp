@@ -900,7 +900,9 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  compose::MainInput(t, tl, plan, fps, 0, &in, &w, &h);
+  // A canvas and per-piece framing (E23) for a composition come with its own description; none yet.
+  st = compose::MainInput(t, tl, plan, fps, 0, {}, &in, &w, &h);
+  if (!st.ok) return st;
   compose::SetOutputColour(t, source_.range, &in);
   auto holder = std::make_unique<CompositionHolder>();
   holder->overlays = std::make_unique<compose::OverlayTextures>();
