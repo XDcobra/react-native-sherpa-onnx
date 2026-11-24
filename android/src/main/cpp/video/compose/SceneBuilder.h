@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,10 +80,11 @@ struct CropSpec {
   double zoom = 1.0;
 };
 
-/** Per-piece look (E23 framing, E24 source, E25 colour). Defaults are today's export. */
+/**
+ * Per-piece look (E23 framing, E25 colour). Defaults are today's export. The
+ * piece's source (E24 `segments[].source`) is `ExportPiece::source`.
+ */
 struct PieceLook {
-  /** E24 `segments[].source`: 0 = the main source, k >= 1 = `sources[k - 1]`. */
-  int sourceIndex = 0;
   Fit fit = Fit::Stretch;
   std::optional<CropSpec> crop;
   ColorOps colour;
@@ -95,22 +97,49 @@ struct OverlayInput {
   SourceRef image;
 };
 
-/** E24 layer (declared; the builder rejects layers until P7). */
+/** E24 `layers[].shape`. */
+enum class LayerShape {
+  /** The box; whole-pixel edges when it is not rotated (tiles meet without seams). */
+  Rect,
+  /** Rounded corners, `cornerRadius`. */
+  Round,
+  /** The largest circle in the box; the crop is narrowed to a square first. */
+  Circle,
+};
+
+/**
+ * E24 layer: a video or an image of `sources[sourceIndex - 1]` drawn over the
+ * segments for `[fromUs, toUs)` of the output timeline. Lengths are fractions,
+ * so a still, a thumbnail and the preview look like the export at any size.
+ */
 struct LayerInput {
+  /** k >= 1: `CompositionInput::sources[k - 1]`. */
   int sourceIndex = 1;
   int64_t fromUs = 0;
   int64_t toUs = 0;
+  /**
+   * The source time shown at `fromUs` (on the source's own timeline). Output
+   * time t shows the source frame nearest to `sourceInUs + (t - fromUs)` (the
+   * first frame whose midpoint is at or after it, as the export's frame rule);
+   * past the source's last frame that frame stays.
+   */
   int64_t sourceInUs = 0;
-  /** Box in canvas fractions; height follows the aspect. */
+  /** Box centre in fractions of the canvas, width in fractions of its width. */
   double cx = 0.5;
   double cy = 0.5;
-  double w = 1.0;
+  double w = 0.5;
+  /** Clockwise, degrees, about the box centre. */
   double rotationDeg = 0;
+  /** The part of the upright source shown, fractions of it; the box height follows its aspect. */
   std::optional<RectD> crop;
-  Mask mask;
-  Border border;
+  LayerShape shape = LayerShape::Rect;
+  /** `Round`: the corner radius as a fraction of the box's shorter side (0..0.5). */
+  double cornerRadius = 0;
+  /** A band inside the edge: width as a fraction of the canvas' shorter side, straight sRGB. */
+  double borderWidth = 0;
+  Rgba borderColor{1, 1, 1, 1};
   double opacity = 1.0;
-  int z = 1;
+  int z = 0;
   ColorOps colour;
 };
 
@@ -135,9 +164,9 @@ struct CompositionInput {
   ExportPlan plan;
   VideoSourceInfo main;
   /**
-   * E24: further sources (videos or stills), named by `sourceIndex` k >= 1 of
-   * layers and piece looks as `sources[k - 1]`. Each video gets its own decode
-   * session. Declared; rejected until P7.
+   * E24: further sources (videos, or images with `image` set), named by
+   * `ExportPiece::source` and `LayerInput::sourceIndex` k >= 1 as
+   * `sources[k - 1]`. Each video gets its own decode session.
    */
   std::vector<VideoSourceInfo> sources;
   /** Output frame rate of blanks; 0 = derived like the export. */
@@ -158,12 +187,22 @@ struct CompositionInput {
   OutputColor output;
 };
 
+/** A decoded frame one output frame needs (E24: of any video source). */
+struct SourceFrame {
+  int source = 0;
+  int64_t frame = -1;
+  int64_t ptsUs = 0;
+};
+
 /** One frame of the output timeline. */
 struct OutputFrame {
   int64_t index = -1;
   int64_t outPtsUs = 0;
   int piece = -1;
+  /** No decoded frame of the piece (a blank or an E16 still). */
   bool blank = false;
+  /** The piece's source (0 = the export's clip; a still's image source). */
+  int source = 0;
   /** Source pieces: presentation index on the source timeline, and its pts. */
   int64_t sourceFrame = -1;
   int64_t sourcePtsUs = 0;
@@ -278,6 +317,12 @@ void PieceFrameRange(const Timeline& timeline, int64_t fromUs, int64_t toUs,
 /** Puts every piece on whole frames and lays the pieces out again from 0. */
 void SnapPlanToFrames(const Timeline* timeline, int fps, ExportPlan* plan);
 
+/**
+ * E24: the same for a plan whose pieces name sources: piece `p` is snapped on
+ * `timelines[p.source]` (null for an image source).
+ */
+void SnapPlanToFrames(const std::vector<const Timeline*>& timelines, int fps, ExportPlan* plan);
+
 // --- Composition ----------------------------------------------------------------
 
 /**
@@ -318,6 +363,29 @@ class Composition {
   /** `FrameNear(tUs)`, then `SceneFor`. */
   Result<Scene> SceneAt(int64_t tUs) const;
 
+  /**
+   * E24: the decoded frames output frame `frame` shows, one per video source
+   * (the piece's and every visible video layer's), in source order.
+   */
+  void VideoFramesFor(const OutputFrame& frame, std::vector<SourceFrame>* out) const;
+
+  /** 1 + `sources.size()`: source 0 is the export's clip. */
+  int sourceCount() const { return 1 + static_cast<int>(input_.sources.size()); }
+  /** True for a video source some output frame shows (an image, or an unused source: false). */
+  bool UsesVideo(int source) const;
+  /** Source `k` (0 = the clip). */
+  const VideoSourceInfo& source(int k) const;
+  /** Output frames `[first, past)` in which source `k` is shown (empty for an unused one). */
+  void SourceSpan(int k, int64_t* first, int64_t* past) const;
+  /**
+   * The most video sources shown in one output frame, each counted from
+   * `leadFrames` before its first frame (a decoder opened ahead of its use)
+   * to its last: the decoders the composition runs at once.
+   */
+  int PeakVideoSources(int64_t leadFrames = 0) const;
+  /** The output frames `[*first, *past)` whose time lies in `[fromUs, toUs)`. */
+  void FrameSpanOf(int64_t fromUs, int64_t toUs, int64_t* first, int64_t* past) const;
+
  private:
   struct PieceFrames {
     int64_t firstOutFrame = 0;
@@ -327,7 +395,12 @@ class Composition {
   };
 
   Status FrameInPiece(size_t piece, int64_t k, OutputFrame* out) const;
+  const Timeline* TimelineOf(int source) const;
   Draw MainDraw(const OutputFrame& frame) const;
+  /** E24: the draw of layer `i` at output frame `frame` (false: not visible then). */
+  bool LayerDraw(size_t i, const OutputFrame& frame, Draw* out) const;
+  /** E24: the source frame layer `i` shows at output time `outPtsUs`. */
+  SourceFrame LayerFrame(size_t i, int64_t outPtsUs) const;
   /** E23: the blurred copy of the picture behind a letterboxed one. */
   BlurBackground BlurFor(const OutputFrame& frame) const;
 
@@ -346,13 +419,25 @@ class Composition {
   int height_ = 0;
   int64_t frameCount_ = 0;
   std::vector<PieceFrames> pieces_;
-  ColorStageDesc mainStage_;
+  /** One per source (0 = the clip): the stage from its colour to the output. */
+  std::vector<ColorStageDesc> sourceStages_;
+  /** One per source: its upright size. */
+  std::vector<std::array<int, 2>> upright_;
+  /** One per source: output frames [first, past) where it is shown, per use. */
+  std::vector<std::vector<std::array<int64_t, 2>>> spans_;
+  /** E24 layers resolved to canvas pixels (box, crop window, mask, border). */
+  struct LayerGeometry {
+    RectD codedWindow;
+    DestTransform dst;
+    Mask mask;
+    Border border;
+  };
+  std::vector<LayerGeometry> layerGeometry_;
+  std::vector<ColorStageDesc> layerStages_;
   std::vector<ColorStageDesc> overlayStages_;
   ColorStageDesc textStage_;
   std::shared_ptr<const text::TextRunList> textRuns_;
   Rgba background_;
-  int uprightWidth_ = 0;
-  int uprightHeight_ = 0;
   /** One per plan piece (blank pieces unused). */
   std::vector<PieceGeometry> geometry_;
   /** The blur's sigma in output canvas pixels (`CanvasSpec::blurRadius` scaled to the output). */

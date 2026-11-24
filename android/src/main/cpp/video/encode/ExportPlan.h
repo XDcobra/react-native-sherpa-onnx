@@ -20,10 +20,30 @@ struct ExportRange {
    * track); `fromUs` / `toUs` are ignored. 0: a source range.
    */
   int64_t blankUs = 0;
+  /**
+   * E24 `segments[].source`: 0 = the export's own clip, k >= 1 = source k of
+   * the composition (`CompositionInput::sources[k - 1]`). A range then lies on
+   * that source's timeline; a blank with a source is a still image shown for
+   * `blankUs` (E16).
+   */
+  int source = 0;
 
   static ExportRange Blank(int64_t us) {
     ExportRange r;
     r.blankUs = us;
+    return r;
+  }
+  static ExportRange Still(int source, int64_t us) {
+    ExportRange r;
+    r.blankUs = us;
+    r.source = source;
+    return r;
+  }
+  static ExportRange Of(int source, int64_t fromUs, int64_t toUs) {
+    ExportRange r;
+    r.fromUs = fromUs;
+    r.toUs = toUs;
+    r.source = source;
     return r;
   }
   bool isBlank() const { return blankUs > 0; }
@@ -31,8 +51,13 @@ struct ExportRange {
 
 /** One timeline entry placed on the output timeline. */
 struct ExportPiece {
-  /** Black picture and silent track audio; `srcFromUs` / `srcToUs` are 0. */
+  /**
+   * No decoded frame: black picture (or, with a `source`, a still image) and
+   * silent track audio; `srcFromUs` / `srcToUs` are 0. Timed like a blank.
+   */
   bool blank = false;
+  /** E24: 0 = the export's clip, k >= 1 = source k (a video range or a still). */
+  int source = 0;
   int64_t blankUs = 0;
   int64_t srcFromUs = 0;
   int64_t srcToUs = 0;
@@ -41,6 +66,8 @@ struct ExportPiece {
 
   int64_t durationUs() const { return blank ? blankUs : srcToUs - srcFromUs; }
   int64_t outEndUs() const { return outStartUs + durationUs(); }
+  /** E16: a still image segment (timed like a blank, draws its image). */
+  bool still() const { return blank && source > 0; }
 };
 
 /**
@@ -54,9 +81,18 @@ struct ExportPlan {
   /** Sum of all piece durations: the length of the exported file. */
   int64_t durationUs = 0;
 
-  /** True when at least one piece shows the clip (false: blanks only). */
+  /** True when at least one piece shows the export's own clip (false: blanks, stills, other sources only). */
   bool hasSource() const;
   bool hasBlank() const;
+  /** True when a piece shows a range of source `source` (0 = the export's clip). */
+  bool usesSource(int source) const;
+};
+
+/** The time range of one source of a composition (E24); `image` for a still. */
+struct PlanSourceBounds {
+  int64_t startUs = 0;
+  int64_t endUs = 0;
+  bool image = false;
 };
 
 /**
@@ -70,6 +106,16 @@ struct ExportPlan {
  */
 Status BuildExportPlan(const std::vector<ExportRange>& ranges,
                        int64_t clipStartUs, int64_t clipEndUs, ExportPlan* out);
+
+/**
+ * The same with ranges of several sources (E24): `sources[0]` is the export's
+ * clip, `sources[k]` source k. A range of source k is clamped to its bounds; a
+ * blank naming an image source is a still (E16); a range of an image, a still
+ * of a video, or a source index outside `sources` fails with
+ * `VIDEO_INVALID_ARGUMENT`.
+ */
+Status BuildCompositionPlan(const std::vector<ExportRange>& ranges,
+                            const std::vector<PlanSourceBounds>& sources, ExportPlan* out);
 
 }  // namespace video
 }  // namespace sherpa_onnx

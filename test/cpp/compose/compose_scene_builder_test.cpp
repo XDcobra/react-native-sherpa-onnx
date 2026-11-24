@@ -479,7 +479,7 @@ TEST(ComposeSceneBuilder, OverlayDrawsAreImagesOverTheVideoInSpecOrder) {
   ASSERT_TRUE(s.ok());
   ASSERT_EQ(s.value.draws.size(), 3u);
   EXPECT_EQ(s.value.draws[0].source.kind, DrawKind::Video);
-  EXPECT_LT(s.value.draws[0].z, s.value.draws[1].z);
+  EXPECT_LT(s.value.draws[0].tier, s.value.draws[1].tier);
   const Draw& o = s.value.draws[1];
   EXPECT_EQ(o.layer, 0);
   // x 0.25, y 0.5, w 0.5, h 0.25 of 400x200: 100..300 x 100..150, exact (the
@@ -568,7 +568,7 @@ TEST(ComposeSceneBuilder, SnappingIsIdempotent) {
 
 // --- Declared, not implemented yet (E23 canvas and framing: compose_canvas_test.cpp) -------------------------------------------------
 
-TEST(ComposeSceneBuilder, LaterFeaturesAreRejectedUntilTheirPhase) {
+TEST(ComposeSceneBuilder, InvalidInputsAndLaterFeaturesAreRejected) {
   Clip clip(Cfr(10));
   auto rejects = [&](void (*mutate)(CompositionInput*)) {
     CompositionInput in = Input(clip, {{0, 5 * kF}});
@@ -580,7 +580,7 @@ TEST(ComposeSceneBuilder, LaterFeaturesAreRejectedUntilTheirPhase) {
   rejects([](CompositionInput* in) { in->layers.push_back({}); });
   rejects([](CompositionInput* in) { in->sources.push_back({}); });
   rejects([](CompositionInput* in) { in->main.image = SourceRef{}; });
-  rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].sourceIndex = 1; });
+  rejects([](CompositionInput* in) { in->plan.pieces[0].source = 1; });  // no such source
   rejects([](CompositionInput* in) { in->texts.push_back({}); });
   rejects([](CompositionInput* in) { in->looks.resize(1); in->looks[0].colour.lut.enabled = true; });
   rejects([](CompositionInput* in) { in->looks.resize(2); });

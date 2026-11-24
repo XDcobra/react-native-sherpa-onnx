@@ -254,9 +254,16 @@ void PieceFrameRange(const Timeline& tl, int64_t fromUs, int64_t toUs,
 }
 
 void SnapPlanToFrames(const Timeline* tl, int fps, ExportPlan* plan) {
+  SnapPlanToFrames(std::vector<const Timeline*>{tl}, fps, plan);
+}
+
+void SnapPlanToFrames(const std::vector<const Timeline*>& timelines, int fps, ExportPlan* plan) {
   int64_t cursor = 0;
   for (ExportPiece& p : plan->pieces) {
     p.outStartUs = cursor;
+    const Timeline* tl = p.source >= 0 && static_cast<size_t>(p.source) < timelines.size()
+                             ? timelines[static_cast<size_t>(p.source)]
+                             : nullptr;
     if (p.blank) {
       p.blankUs = FrameGridUs(BlankFrameCount(p.blankUs, fps), fps);
     } else if (tl != nullptr && !tl->empty()) {
@@ -277,6 +284,62 @@ void SnapPlanToFrames(const Timeline* tl, int fps, ExportPlan* plan) {
 
 // --- Composition -------------------------------------------------------------------
 
+namespace {
+
+constexpr double kMaxLayerWidth = 4.0;
+
+bool Finite(double v) { return std::isfinite(v); }
+
+/** The crop window of a layer in upright source pixels (a circle: the centred square of it). */
+RectD LayerWindow(const LayerInput& l, double uw, double uh) {
+  RectD c = l.crop.value_or(RectD{0, 0, 1, 1});
+  RectD w{c.x * uw, c.y * uh, c.w * uw, c.h * uh};
+  if (l.shape == LayerShape::Circle && std::abs(w.w - w.h) > 1e-9) {
+    const double side = std::min(w.w, w.h);
+    w.x += (w.w - side) / 2.0;
+    w.y += (w.h - side) / 2.0;
+    w.w = side;
+    w.h = side;
+  }
+  return w;
+}
+
+Status ValidateLayer(const LayerInput& l, size_t i, size_t sources) {
+  const std::string at = "layer " + std::to_string(i) + ": ";
+  if (l.sourceIndex < 1 || static_cast<size_t>(l.sourceIndex) > sources) {
+    return Invalid(at + "source " + std::to_string(l.sourceIndex) + " does not exist");
+  }
+  if (l.toUs <= l.fromUs || l.fromUs < 0) return Invalid(at + "needs 0 <= fromUs < toUs");
+  if (l.sourceInUs < 0) return Invalid(at + "sourceInUs must be >= 0");
+  if (!Finite(l.cx) || !Finite(l.cy) || !Finite(l.rotationDeg)) {
+    return Invalid(at + "box cx, cy and rotation must be finite");
+  }
+  if (!Finite(l.w) || l.w <= 0 || l.w > kMaxLayerWidth) {
+    return Invalid(at + "box w must be > 0 and <= 4 (fractions of the frame width)");
+  }
+  if (l.crop) {
+    const RectD& c = *l.crop;
+    if (!ValidFraction(c.x) || !ValidFraction(c.y) || !ValidFraction(c.w) || !ValidFraction(c.h) ||
+        c.w <= 0 || c.h <= 0 || c.x + c.w > 1.0 + 1e-9 || c.y + c.h > 1.0 + 1e-9) {
+      return Invalid(at + "crop x, y, w, h must be fractions of the source inside it");
+    }
+  }
+  if (!Finite(l.cornerRadius) || l.cornerRadius < 0 || l.cornerRadius > 0.5) {
+    return Invalid(at + "cornerRadius must be 0..0.5 (of the box's shorter side)");
+  }
+  if (!Finite(l.borderWidth) || l.borderWidth < 0 || l.borderWidth > 0.5) {
+    return Invalid(at + "border width must be 0..0.5 (of the frame's shorter side)");
+  }
+  for (double v : {l.borderColor.r, l.borderColor.g, l.borderColor.b, l.borderColor.a}) {
+    if (!ValidFraction(v)) return Invalid(at + "border color channels must be 0..1");
+  }
+  if (!ValidFraction(l.opacity)) return Invalid(at + "opacity must be 0..1");
+  if (l.colour.any()) return NotYet("per-layer colour operations", "E25");
+  return Status::Ok();
+}
+
+}  // namespace
+
 Result<Composition> Composition::Prepare(CompositionInput input) {
   Result<Composition> r;
   auto fail = [&](Status st) {
@@ -286,11 +349,8 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   if (input.plan.pieces.empty()) {
     return fail(Invalid("composition: empty plan"));
   }
-  if (!input.layers.empty()) {
-    return fail(NotYet("layers", "E24"));
-  }
-  if (!input.sources.empty() || input.main.image.has_value()) {
-    return fail(NotYet("further sources and stills", "E24"));
+  if (input.main.image.has_value()) {
+    return fail(Invalid("composition: the export's own clip must be a video"));
   }
   if (!input.texts.empty() && input.textRasterizer == nullptr) {
     return fail(Invalid("composition: texts need a text rasteriser"));
@@ -314,9 +374,6 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     return fail(Invalid("composition: looks must have one entry per piece"));
   }
   for (const PieceLook& look : input.looks) {
-    if (look.sourceIndex != 0) {
-      return fail(NotYet("a per-piece source", "E24"));
-    }
     if (look.crop.has_value()) {
       const CropSpec& c = *look.crop;
       if (!ValidFraction(c.x) || !ValidFraction(c.y) || !std::isfinite(c.zoom) || c.zoom < 1.0 ||
@@ -333,8 +390,38 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   if (main.width <= 0 || main.height <= 0) {
     return fail(Invalid("composition: main source size"));
   }
-  const bool hasSource = input.plan.hasSource();
-  if (hasSource && (main.timeline == nullptr || main.timeline->empty())) {
+  // E24: every source and what names it.
+  for (size_t k = 0; k < input.sources.size(); ++k) {
+    const VideoSourceInfo& src = input.sources[k];
+    const std::string at = "source " + std::to_string(k + 1) + ": ";
+    if (src.width <= 0 || src.height <= 0) return fail(Invalid(at + "size"));
+    if (src.image.has_value()) {
+      if (src.image->texture == 0 || src.image->kind != DrawKind::Image) {
+        return fail(Invalid(at + "an image source needs its texture"));
+      }
+    } else if (src.timeline == nullptr || src.timeline->empty()) {
+      return fail(Invalid(at + "the video has no timeline"));
+    }
+  }
+  for (size_t i = 0; i < input.plan.pieces.size(); ++i) {
+    const ExportPiece& p = input.plan.pieces[i];
+    if (p.source < 0 || static_cast<size_t>(p.source) > input.sources.size()) {
+      return fail(Invalid("segment " + std::to_string(i) + ": source " + std::to_string(p.source) +
+                          " does not exist"));
+    }
+    const bool image = p.source > 0 && input.sources[p.source - 1].image.has_value();
+    if (p.blank && p.source > 0 && !image) {
+      return fail(Invalid("segment " + std::to_string(i) + ": a video source needs fromUs / toUs"));
+    }
+    if (!p.blank && image) {
+      return fail(Invalid("segment " + std::to_string(i) + ": an image source needs durationUs"));
+    }
+  }
+  for (size_t i = 0; i < input.layers.size(); ++i) {
+    Status st = ValidateLayer(input.layers[i], i, input.sources.size());
+    if (!st.ok) return fail(st);
+  }
+  if (input.plan.hasSource() && (main.timeline == nullptr || main.timeline->empty())) {
     return fail(Invalid("composition: the main source has no timeline"));
   }
   for (size_t i = 0; i < input.overlays.size(); ++i) {
@@ -356,25 +443,36 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   }
 
   Composition c;
-  c.fps_ = input.fps > 0 ? input.fps : ExportFps(main.timeline, main.nominalFps);
-  CanvasOutputSize(input.canvas, main.displayWidth, main.displayHeight, main.width, main.height,
-                   main.transform.rotationDegrees, input.maxSide, &c.width_, &c.height_);
-  UprightSize(main.displayWidth, main.displayHeight, main.width, main.height,
-              main.transform.rotationDegrees, &c.uprightWidth_, &c.uprightHeight_);
+  c.input_ = std::move(input);
+  CompositionInput& in = c.input_;
+  const VideoSourceInfo& m = in.main;
+  c.fps_ = in.fps > 0 ? in.fps : ExportFps(m.timeline, m.nominalFps);
+  CanvasOutputSize(in.canvas, m.displayWidth, m.displayHeight, m.width, m.height,
+                   m.transform.rotationDegrees, in.maxSide, &c.width_, &c.height_);
+  const int sourceCount = c.sourceCount();
+  c.upright_.resize(static_cast<size_t>(sourceCount));
+  for (int k = 0; k < sourceCount; ++k) {
+    const VideoSourceInfo& src = c.source(k);
+    UprightSize(src.displayWidth, src.displayHeight, src.width, src.height,
+                src.image ? 0 : src.transform.rotationDegrees, &c.upright_[k][0],
+                &c.upright_[k][1]);
+  }
   {
     // The blur's sigma follows the output size (a thumbnail looks like the export).
     int bw = 0;
     int bh = 0;
-    CanvasOutputSize(input.canvas, main.displayWidth, main.displayHeight, main.width, main.height,
-                     main.transform.rotationDegrees, 0, &bw, &bh);
-    c.blurSigma_ = input.canvas.blurRadius *
+    CanvasOutputSize(in.canvas, m.displayWidth, m.displayHeight, m.width, m.height,
+                     m.transform.rotationDegrees, 0, &bw, &bh);
+    c.blurSigma_ = in.canvas.blurRadius *
                    (static_cast<double>(c.width_) / bw + static_cast<double>(c.height_) / bh) / 2.0;
   }
-  SnapPlanToFrames(main.timeline, c.fps_, &input.plan);
+  std::vector<const Timeline*> timelines;
+  for (int k = 0; k < sourceCount; ++k) timelines.push_back(c.TimelineOf(k));
+  SnapPlanToFrames(timelines, c.fps_, &in.plan);
 
   int64_t total = 0;
-  c.pieces_.reserve(input.plan.pieces.size());
-  for (const ExportPiece& p : input.plan.pieces) {
+  c.pieces_.reserve(in.plan.pieces.size());
+  for (const ExportPiece& p : in.plan.pieces) {
     PieceFrames pf;
     pf.firstOutFrame = total;
     if (p.blank) {
@@ -382,7 +480,7 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     } else {
       int64_t first = 0;
       int64_t past = 0;
-      PieceFrameRange(*main.timeline, p.srcFromUs, p.srcToUs, &first, &past);
+      PieceFrameRange(*c.TimelineOf(p.source), p.srcFromUs, p.srcToUs, &first, &past);
       pf.firstSource = first;
       pf.count = past - first;
     }
@@ -391,73 +489,246 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   }
   c.frameCount_ = total;
 
-  // E23: where the picture goes on the canvas, per piece.
-  c.geometry_.resize(input.plan.pieces.size());
-  for (size_t i = 0; i < input.plan.pieces.size(); ++i) {
-    if (input.plan.pieces[i].blank) {
+  // E23: where the picture goes on the canvas, per piece (with its source's size).
+  c.geometry_.resize(in.plan.pieces.size());
+  for (size_t i = 0; i < in.plan.pieces.size(); ++i) {
+    const ExportPiece& p = in.plan.pieces[i];
+    if (p.blank && !p.still()) {
       continue;
     }
-    const bool framed = !input.looks.empty() &&
-                        (input.looks[i].fit != Fit::Stretch || input.looks[i].crop.has_value());
+    const VideoSourceInfo& src = c.source(p.source);
+    const double uw = c.upright_[p.source][0];
+    const double uh = c.upright_[p.source][1];
+    const bool framed = !in.looks.empty() &&
+                        (in.looks[i].fit != Fit::Stretch || in.looks[i].crop.has_value());
     PieceGeometry& g = c.geometry_[i];
-    if (!framed && input.canvas.width == 0) {
+    if (!framed && in.canvas.width == 0 && p.source == 0) {
       // Today's export: the whole picture on the whole canvas, exactly.
-      g.framing = ComputeFraming(Fit::Stretch, std::nullopt, c.uprightWidth_, c.uprightHeight_,
-                                 c.width_, c.height_);
+      g.framing = ComputeFraming(Fit::Stretch, std::nullopt, uw, uh, c.width_, c.height_);
     } else {
-      // A canvas or a crop without a fit fills (covers) the canvas.
-      const Fit fit = input.looks.empty() || input.looks[i].fit == Fit::Stretch
-                          ? Fit::Fill
-                          : input.looks[i].fit;
-      const std::optional<CropSpec> crop =
-          input.looks.empty() ? std::nullopt : input.looks[i].crop;
-      g.framing = ComputeFraming(fit, crop, c.uprightWidth_, c.uprightHeight_, c.width_,
-                                 c.height_);
+      // A canvas, a crop or another source without a fit fills (covers) the canvas.
+      const Fit fit = in.looks.empty() || in.looks[i].fit == Fit::Stretch ? Fit::Fill
+                                                                          : in.looks[i].fit;
+      const std::optional<CropSpec> crop = in.looks.empty() ? std::nullopt : in.looks[i].crop;
+      g.framing = ComputeFraming(fit, crop, uw, uh, c.width_, c.height_);
     }
-    g.codedWindow = UprightToCoded(g.framing.window, c.uprightWidth_, c.uprightHeight_,
-                                   main.transform.rotationDegrees,
-                                   main.transform.mirrorHorizontal, main.width, main.height);
+    const int rot = src.image ? 0 : src.transform.rotationDegrees;
+    const bool mirror = src.image ? false : src.transform.mirrorHorizontal;
+    g.codedWindow = UprightToCoded(g.framing.window, uw, uh, rot, mirror, src.width, src.height);
   }
 
-  if (hasSource) {
-    auto st = BuildColorStage(main.color, input.output,
-                              input.looks.empty() ? ColorOps{} : input.looks[0].colour,
-                              &c.mainStage_);
+  // Colour: one stage per source (the first piece's look keeps its E25 slot).
+  c.sourceStages_.resize(static_cast<size_t>(sourceCount));
+  for (int k = 0; k < sourceCount; ++k) {
+    const VideoSourceInfo& src = c.source(k);
+    if (k == 0 && !in.plan.hasSource()) continue;
+    const SourceColor color = src.image ? src.image->color : src.color;
+    auto st = BuildColorStage(color, in.output,
+                              k == 0 && !in.looks.empty() ? in.looks[0].colour : ColorOps{},
+                              &c.sourceStages_[static_cast<size_t>(k)]);
     if (!st.ok) {
       return fail(st);
     }
   }
-  c.overlayStages_.resize(input.overlays.size());
-  for (size_t i = 0; i < input.overlays.size(); ++i) {
-    auto st = BuildColorStage(input.overlays[i].image.color, input.output, {},
-                              &c.overlayStages_[i]);
+
+  // E24: the layers' boxes in canvas pixels.
+  const double shortSide = std::min(c.width_, c.height_);
+  c.layerGeometry_.resize(in.layers.size());
+  c.layerStages_.resize(in.layers.size());
+  for (size_t i = 0; i < in.layers.size(); ++i) {
+    const LayerInput& l = in.layers[i];
+    const VideoSourceInfo& src = c.source(l.sourceIndex);
+    const double uw = c.upright_[l.sourceIndex][0];
+    const double uh = c.upright_[l.sourceIndex][1];
+    const RectD window = LayerWindow(l, uw, uh);
+    const int rot = src.image ? 0 : NormalizedRotation(src.transform.rotationDegrees);
+    const bool mirror = src.image ? false : src.transform.mirrorHorizontal;
+    LayerGeometry& g = c.layerGeometry_[i];
+    g.codedWindow = UprightToCoded(window, uw, uh, rot, mirror, src.width, src.height);
+    // The box on the canvas (upright): width from the frame, height from the crop's aspect.
+    double bw = l.w * c.width_;
+    double bh = bw * window.h / window.w;
+    double cx = l.cx * c.width_;
+    double cy = l.cy * c.height_;
+    const double turn = std::fmod(std::fmod(l.rotationDeg, 360.0) + 360.0, 360.0);
+    if (l.shape == LayerShape::Rect && turn == 0.0) {
+      // Whole-pixel edges: tiles of a grid meet without a seam or an overlap.
+      // Half pixels round up, also a hair below one (a derived height's float error).
+      auto snap = [](double v) { return std::floor(v + 0.5 + 1e-6); };
+      const double x0 = snap(cx - bw / 2.0);
+      const double x1 = snap(cx + bw / 2.0);
+      const double y0 = snap(cy - bh / 2.0);
+      const double y1 = snap(cy + bh / 2.0);
+      cx = (x0 + x1) / 2.0;
+      cy = (y0 + y1) / 2.0;
+      bw = std::max(1.0, x1 - x0);
+      bh = std::max(1.0, y1 - y0);
+    }
+    const bool quarter = rot == 90 || rot == 270;
+    g.dst.cx = cx;
+    g.dst.cy = cy;
+    // The box is in the source's coded orientation; rotated it is upright.
+    g.dst.width = quarter ? bh : bw;
+    g.dst.height = quarter ? bw : bh;
+    g.dst.mirror = mirror;
+    g.dst.rotationDeg = (mirror ? (360 - rot) % 360 : rot) + l.rotationDeg;
+    g.mask.feather = 1.0;
+    switch (l.shape) {
+      case LayerShape::Rect:
+        g.mask.shape = MaskShape::Rect;
+        break;
+      case LayerShape::Round:
+        g.mask.shape = MaskShape::Rounded;
+        g.mask.cornerRadius = l.cornerRadius * std::min(bw, bh);
+        break;
+      case LayerShape::Circle:
+        g.mask.shape = MaskShape::Circle;
+        break;
+    }
+    if (l.borderWidth > 0 && l.borderColor.a > 0) {
+      Vec3 enc;
+      auto st = EncodeGraphicsColor({l.borderColor.r, l.borderColor.g, l.borderColor.b}, in.output,
+                                    &enc);
+      if (!st.ok) return fail(st);
+      g.border.width = l.borderWidth * shortSide;
+      g.border.color = {enc[0], enc[1], enc[2], l.borderColor.a};
+    }
+    c.layerStages_[i] = c.sourceStages_[static_cast<size_t>(l.sourceIndex)];
+  }
+
+  // Where every source is shown; one video source never twice in one frame.
+  c.spans_.assign(static_cast<size_t>(sourceCount), {});
+  for (size_t i = 0; i < in.plan.pieces.size(); ++i) {
+    const ExportPiece& p = in.plan.pieces[i];
+    if (p.blank && !p.still()) continue;
+    c.spans_[static_cast<size_t>(p.source)].push_back(
+        {c.pieces_[i].firstOutFrame, c.pieces_[i].firstOutFrame + c.pieces_[i].count});
+  }
+  for (size_t i = 0; i < in.layers.size(); ++i) {
+    const LayerInput& l = in.layers[i];
+    // The output frames whose time lies in [from, to).
+    int64_t first = -1;
+    int64_t past = -1;
+    c.FrameSpanOf(l.fromUs, l.toUs, &first, &past);
+    if (past > first) c.spans_[static_cast<size_t>(l.sourceIndex)].push_back({first, past});
+  }
+  for (int k = 1; k < sourceCount; ++k) {
+    if (c.source(k).image) continue;
+    auto spans = c.spans_[static_cast<size_t>(k)];
+    std::sort(spans.begin(), spans.end());
+    for (size_t j = 1; j < spans.size(); ++j) {
+      if (spans[j][0] < spans[j - 1][1]) {
+        return fail(Invalid("source " + std::to_string(k) +
+                            " is shown twice at once (output frame " + std::to_string(spans[j][0]) +
+                            "): give each use a source of its own"));
+      }
+    }
+  }
+
+  c.overlayStages_.resize(in.overlays.size());
+  for (size_t i = 0; i < in.overlays.size(); ++i) {
+    auto st = BuildColorStage(in.overlays[i].image.color, in.output, {}, &c.overlayStages_[i]);
     if (!st.ok) {
       return fail(st);
     }
   }
   {
     // Text is SDR graphics: sRGB, and on HDR output at graphics white (203 nits).
-    auto tst = BuildColorStage(ImageSourceColor(), input.output, {}, &c.textStage_);
+    auto tst = BuildColorStage(ImageSourceColor(), in.output, {}, &c.textStage_);
     if (!tst.ok) {
       return fail(tst);
     }
     auto runs = std::make_shared<text::TextRunList>();
-    tst = text::PrepareTextRuns(input.texts, c.width_, c.height_, input.textRasterizer,
-                                runs.get());
+    tst = text::PrepareTextRuns(in.texts, c.width_, c.height_, in.textRasterizer, runs.get());
     if (!tst.ok) {
       return fail(tst);
     }
     c.textRuns_ = std::move(runs);
   }
   Vec3 bg;
-  auto st = EncodeGraphicsColor(input.canvas.color, input.output, &bg);
+  auto st = EncodeGraphicsColor(in.canvas.color, in.output, &bg);
   if (!st.ok) {
     return fail(st);
   }
   c.background_ = {bg[0], bg[1], bg[2], 1.0};
-  c.input_ = std::move(input);
   r.value = std::move(c);
   return r;
+}
+
+const VideoSourceInfo& Composition::source(int k) const {
+  return k <= 0 ? input_.main : input_.sources[static_cast<size_t>(k - 1)];
+}
+
+const Timeline* Composition::TimelineOf(int k) const {
+  if (k < 0 || k >= sourceCount()) return nullptr;
+  const VideoSourceInfo& s = source(k);
+  return s.image ? nullptr : s.timeline;
+}
+
+void Composition::FrameSpanOf(int64_t fromUs, int64_t toUs, int64_t* first, int64_t* past) const {
+  *first = 0;
+  *past = 0;
+  if (frameCount_ <= 0 || fromUs >= toUs) return;
+  // Output frame times rise with the index: binary searches over FrameAt.
+  auto firstAtOrAfter = [&](int64_t t) {
+    int64_t lo = 0;
+    int64_t hi = frameCount_;
+    while (lo < hi) {
+      const int64_t mid = lo + (hi - lo) / 2;
+      OutputFrame f;
+      if (FrameAt(mid, &f).ok && f.outPtsUs < t) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  };
+  *first = firstAtOrAfter(fromUs);
+  *past = std::max(*first, firstAtOrAfter(toUs));
+}
+
+bool Composition::UsesVideo(int k) const {
+  if (k < 0 || k >= sourceCount() || source(k).image) return false;
+  return !spans_[static_cast<size_t>(k)].empty();
+}
+
+void Composition::SourceSpan(int k, int64_t* first, int64_t* past) const {
+  *first = 0;
+  *past = 0;
+  if (k < 0 || k >= sourceCount()) return;
+  bool any = false;
+  for (const auto& s : spans_[static_cast<size_t>(k)]) {
+    if (!any) {
+      *first = s[0];
+      *past = s[1];
+      any = true;
+    } else {
+      *first = std::min(*first, s[0]);
+      *past = std::max(*past, s[1]);
+    }
+  }
+}
+
+int Composition::PeakVideoSources(int64_t leadFrames) const {
+  std::vector<std::pair<int64_t, int>> events;
+  for (int k = 0; k < sourceCount(); ++k) {
+    if (!UsesVideo(k)) continue;
+    int64_t first = 0;
+    int64_t past = 0;
+    SourceSpan(k, &first, &past);
+    events.push_back({std::max<int64_t>(0, first - leadFrames), +1});
+    events.push_back({past, -1});
+  }
+  // Ends before starts at the same frame: a source that ends frees its decoder.
+  std::sort(events.begin(), events.end());
+  int now = 0;
+  int peak = 0;
+  for (const auto& e : events) {
+    now += e.second;
+    peak = std::max(peak, now);
+  }
+  return peak;
 }
 
 Status Composition::FrameInPiece(size_t piece, int64_t k, OutputFrame* out) const {
@@ -467,12 +738,13 @@ Status Composition::FrameInPiece(size_t piece, int64_t k, OutputFrame* out) cons
   f.index = pf.firstOutFrame + k;
   f.piece = static_cast<int>(piece);
   f.blank = p.blank;
+  f.source = p.source;
   if (p.blank) {
     f.outPtsUs = p.outStartUs + FrameGridUs(k, fps_);
   } else {
     f.sourceFrame = pf.firstSource + k;
     SampleEntry s;
-    auto st = input_.main.timeline->Get(f.sourceFrame, &s);
+    auto st = TimelineOf(p.source)->Get(f.sourceFrame, &s);
     if (!st.ok) {
       return st;
     }
@@ -530,8 +802,7 @@ Status Composition::FrameNear(int64_t tUs, OutputFrame* out) const {
     // next piece after the last kept frame's midpoint, never to a source frame
     // outside the piece.
     const int64_t s = p.srcFromUs + local;
-    k = std::max<int64_t>(0, input_.main.timeline->FirstSampleAtOrAfterMid(s) -
-                                 pf.firstSource);
+    k = std::max<int64_t>(0, TimelineOf(p.source)->FirstSampleAtOrAfterMid(s) - pf.firstSource);
   }
   if (k >= pf.count) {
     return FrameAt(std::min(pf.firstOutFrame + pf.count, frameCount_ - 1), out);
@@ -540,19 +811,25 @@ Status Composition::FrameNear(int64_t tUs, OutputFrame* out) const {
 }
 
 Draw Composition::MainDraw(const OutputFrame& frame) const {
-  const VideoSourceInfo& main = input_.main;
+  const int k = frame.source;
+  const VideoSourceInfo& src = source(k);
   const PieceGeometry& g = geometry_[static_cast<size_t>(frame.piece)];
   Draw d;
-  d.source.kind = DrawKind::Video;
-  d.source.sourceIndex = 0;
-  d.source.frameIndex = frame.sourceFrame;
-  d.source.framePtsUs = frame.sourcePtsUs;
-  d.source.width = main.width;
-  d.source.height = main.height;
-  d.source.color = main.color;
-  d.source.alpha = AlphaMode::Opaque;
+  if (src.image) {
+    d.source = *src.image;
+    d.source.sourceIndex = k;
+  } else {
+    d.source.kind = DrawKind::Video;
+    d.source.sourceIndex = k;
+    d.source.frameIndex = frame.sourceFrame;
+    d.source.framePtsUs = frame.sourcePtsUs;
+    d.source.width = src.width;
+    d.source.height = src.height;
+    d.source.color = src.color;
+    d.source.alpha = AlphaMode::Opaque;
+  }
   d.srcRect = g.codedWindow;
-  const int rot = NormalizedRotation(main.transform.rotationDegrees);
+  const int rot = src.image ? 0 : NormalizedRotation(src.transform.rotationDegrees);
   const bool quarter = rot == 90 || rot == 270;
   const RectD& dest = g.framing.dest;
   d.dst.cx = dest.x + dest.w / 2.0;
@@ -563,11 +840,12 @@ Draw Composition::MainDraw(const OutputFrame& frame) const {
   d.dst.height = quarter ? dest.w : dest.h;
   // The export rotates, then mirrors the upright picture. The box mirrors in
   // its own frame before rotating, which equals that with the opposite angle.
-  d.dst.mirror = main.transform.mirrorHorizontal;
+  d.dst.mirror = src.image ? false : src.transform.mirrorHorizontal;
   d.dst.rotationDeg = d.dst.mirror ? (360 - rot) % 360 : rot;
   d.mask.shape = MaskShape::None;
   d.opacity = 1.0;
-  d.colour = mainStage_;
+  d.colour = sourceStages_[static_cast<size_t>(k)];
+  d.tier = 0;
   d.z = 0;
   d.layer = -1;
   return d;
@@ -575,24 +853,88 @@ Draw Composition::MainDraw(const OutputFrame& frame) const {
 
 BlurBackground Composition::BlurFor(const OutputFrame& frame) const {
   const Draw main = MainDraw(frame);
+  const int k = frame.source;
+  const VideoSourceInfo& m = source(k);
+  const double uw = upright_[static_cast<size_t>(k)][0];
+  const double uh = upright_[static_cast<size_t>(k)][1];
   // The whole picture covering the canvas (no crop, no zoom).
-  const Framing cover = ComputeFraming(Fit::Fill, std::nullopt, uprightWidth_, uprightHeight_,
-                                       width_, height_);
-  const VideoSourceInfo& m = input_.main;
-  const int rot = NormalizedRotation(m.transform.rotationDegrees);
+  const Framing cover = ComputeFraming(Fit::Fill, std::nullopt, uw, uh, width_, height_);
+  const int rot = m.image ? 0 : NormalizedRotation(m.transform.rotationDegrees);
   const bool quarter = rot == 90 || rot == 270;
   BlurBackground b;
   b.radius = blurSigma_;
   b.source = main.source;
-  b.srcRect = UprightToCoded(cover.window, uprightWidth_, uprightHeight_, rot,
-                             m.transform.mirrorHorizontal, m.width, m.height);
+  b.srcRect = UprightToCoded(cover.window, uw, uh, rot,
+                             m.image ? false : m.transform.mirrorHorizontal, m.width, m.height);
   b.dst = main.dst;
   b.dst.cx = width_ / 2.0;
   b.dst.cy = height_ / 2.0;
   b.dst.width = quarter ? height_ : width_;
   b.dst.height = quarter ? width_ : height_;
-  b.colour = mainStage_;
+  b.colour = sourceStages_[static_cast<size_t>(k)];
   return b;
+}
+
+SourceFrame Composition::LayerFrame(size_t i, int64_t outPtsUs) const {
+  const LayerInput& l = input_.layers[i];
+  SourceFrame f;
+  f.source = l.sourceIndex;
+  const Timeline* tl = TimelineOf(l.sourceIndex);
+  if (tl == nullptr) return f;
+  const int64_t s = l.sourceInUs + (outPtsUs - l.fromUs);
+  const int64_t n = tl->frameCount();
+  f.frame = std::clamp<int64_t>(tl->FirstSampleAtOrAfterMid(s), 0, n - 1);
+  SampleEntry e;
+  if (tl->Get(f.frame, &e).ok) f.ptsUs = e.ptsUs;
+  return f;
+}
+
+bool Composition::LayerDraw(size_t i, const OutputFrame& frame, Draw* out) const {
+  const LayerInput& l = input_.layers[i];
+  if (frame.outPtsUs < l.fromUs || frame.outPtsUs >= l.toUs || l.opacity <= 0) return false;
+  const VideoSourceInfo& src = source(l.sourceIndex);
+  const LayerGeometry& g = layerGeometry_[i];
+  Draw d;
+  if (src.image) {
+    d.source = *src.image;
+    d.source.sourceIndex = l.sourceIndex;
+  } else {
+    const SourceFrame sf = LayerFrame(i, frame.outPtsUs);
+    d.source.kind = DrawKind::Video;
+    d.source.sourceIndex = l.sourceIndex;
+    d.source.frameIndex = sf.frame;
+    d.source.framePtsUs = sf.ptsUs;
+    d.source.width = src.width;
+    d.source.height = src.height;
+    d.source.color = src.color;
+    d.source.alpha = AlphaMode::Opaque;
+  }
+  d.srcRect = g.codedWindow;
+  d.dst = g.dst;
+  d.mask = g.mask;
+  d.border = g.border;
+  d.opacity = l.opacity;
+  d.colour = layerStages_[i];
+  d.tier = 1;
+  d.z = l.z;
+  d.layer = static_cast<int>(i);
+  *out = d;
+  return true;
+}
+
+void Composition::VideoFramesFor(const OutputFrame& frame, std::vector<SourceFrame>* out) const {
+  out->clear();
+  if (!frame.blank) {
+    out->push_back({frame.source, frame.sourceFrame, frame.sourcePtsUs});
+  }
+  for (size_t i = 0; i < input_.layers.size(); ++i) {
+    const LayerInput& l = input_.layers[i];
+    if (source(l.sourceIndex).image) continue;
+    if (frame.outPtsUs < l.fromUs || frame.outPtsUs >= l.toUs || l.opacity <= 0) continue;
+    out->push_back(LayerFrame(i, frame.outPtsUs));
+  }
+  std::stable_sort(out->begin(), out->end(),
+                   [](const SourceFrame& a, const SourceFrame& b) { return a.source < b.source; });
 }
 
 void Composition::AddTextDraws(const text::TextRun& run, size_t index, int64_t tUs,
@@ -616,7 +958,8 @@ void Composition::AddTextDraws(const text::TextRun& run, size_t index, int64_t t
     d.mask.shape = MaskShape::None;
     d.opacity = run.spec.opacity;
     d.colour = textStage_;
-    d.z = 2;
+    d.tier = 3;
+    d.z = 0;
     d.layer = static_cast<int>(input_.overlays.size() + index);
     d.text.runId = index;
     d.text.layer = static_cast<int>(layer);
@@ -641,23 +984,29 @@ Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
     return r;
   }
   Scene& s = r.value;
+  const bool still = input_.plan.pieces[static_cast<size_t>(frame.piece)].still();
   s.outPtsUs = frame.outPtsUs;
   s.outFrame = frame.index;
   s.piece = frame.piece;
-  s.blank = frame.blank;
+  s.blank = frame.blank && !still;
   s.canvas.width = width_;
   s.canvas.height = height_;
   s.canvas.background.kind = BackgroundKind::Color;
   s.canvas.background.color = background_;
   s.output = input_.output;
-  if (!frame.blank) {
+  if (!frame.blank || still) {
     s.draws.push_back(MainDraw(frame));
     // E23: a blurred copy of the picture where the picture leaves the canvas bare.
-    if (input_.canvas.background == BackgroundKind::Blur && blurSigma_ > 0 &&
+    if (!still && input_.canvas.background == BackgroundKind::Blur && blurSigma_ > 0 &&
         !geometry_[static_cast<size_t>(frame.piece)].framing.coversCanvas) {
       s.canvas.background.kind = BackgroundKind::Blur;
       s.canvas.background.blur = BlurFor(frame);
     }
+  }
+  // E24: layers over the segment, by z.
+  for (size_t i = 0; i < input_.layers.size(); ++i) {
+    Draw d;
+    if (LayerDraw(i, frame, &d)) s.draws.push_back(d);
   }
   // E3: visible for from <= pts < to on the output timeline, blanks
   // included; listed later = drawn on top.
@@ -677,7 +1026,8 @@ Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
     d.mask.shape = MaskShape::None;
     d.opacity = o.spec.opacity;
     d.colour = overlayStages_[i];
-    d.z = 1;
+    d.tier = 2;
+    d.z = 0;
     d.layer = static_cast<int>(i);
     s.draws.push_back(d);
   }
@@ -690,8 +1040,9 @@ Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
       AddTextDraws(run, i, frame.outPtsUs, &s.draws);
     }
   }
-  std::stable_sort(s.draws.begin(), s.draws.end(),
-                   [](const Draw& a, const Draw& b) { return a.z < b.z; });
+  std::stable_sort(s.draws.begin(), s.draws.end(), [](const Draw& a, const Draw& b) {
+    return a.tier != b.tier ? a.tier < b.tier : a.z < b.z;
+  });
   return r;
 }
 
