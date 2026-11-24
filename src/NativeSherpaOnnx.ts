@@ -3638,6 +3638,18 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
+   * exportVideoFrame: the composited still at `ptsUs` on the output timeline
+   * of a composition (options: segments as `[from, to, blank]` triples,
+   * fromUs, toUs, overlays, maxSide, decodePolicy), rendered on the GPU into
+   * a new image buffer.
+   */
+  renderVideoFrame(
+    bufferId: string,
+    ptsUs: number,
+    options?: Object
+  ): Promise<{ imageBufferId: string }>;
+
+  /**
    * HW-transcode a VideoBuffer clip to a FileDestination (mp4/mov/mkv/webm).
    * `destination` is a serialized FileDestination. `options`: codec, bitrate,
    * fromUs, toUs, maxSide, operationId. Returns `{ outputKind, outputPath }`.
@@ -3647,7 +3659,7 @@ export interface Spec extends TurboModule {
     destination: Object,
     format: string,
     options?: Object
-  ): Promise<{ outputKind: string; outputPath: string }>;
+  ): Promise<{ outputKind: string; outputPath: string; report?: string }>;
 
   createOfflineAudioBufferFromVideo(
     bufferId: string,

@@ -156,9 +156,21 @@ export interface LiveVideoBufferEvent {
 
 export interface ExportVideoFrameOptions {
   format?: 'jpeg' | 'png' | 'webp' | 'heic';
+  /** Longest side of the still; the frame is rendered at that size. */
   maxSide?: number;
   quality?: number;
   encodePolicy?: import('../codec/types').CodecPolicy;
+  decodePolicy?: import('../codec/types').CodecPolicy;
+  /**
+   * The composition the still comes from, as for `exportVideo`: `ptsUs` is
+   * then a time on its output timeline, and the still is the frame an export
+   * of the same options shows there (segments, blanks, overlays, rotation and
+   * `maxSide` included). Without these, `ptsUs` is a time of the clip.
+   */
+  segments?: ExportVideoSegment[];
+  fromUs?: number;
+  toUs?: number;
+  overlays?: ExportVideoOverlay[];
 }
 
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
@@ -256,8 +268,54 @@ export interface ExportVideoTextTrack {
   codec?: ExportVideoTextCodec;
 }
 
-/** What `exportVideo` is doing when it reports progress. */
-export type ExportVideoPhase = 'audio' | 'video' | 'finishing';
+/**
+ * What `exportVideo` is doing when it reports progress. `paused`: the GPU is
+ * not available (iOS: the app left the foreground; the export waits);
+ * `resumed`: it runs again.
+ */
+export type ExportVideoPhase =
+  | 'audio'
+  | 'video'
+  | 'finishing'
+  | 'paused'
+  | 'resumed';
+
+/** What an export ran on, returned with its file (`ExportVideoResult.report`). */
+export interface ExportVideoReport {
+  /** The compositor's GPU backend and device, e.g. `gles3 Mali-G57`, `metal Apple M4`. */
+  renderer: string;
+  /** How decoded frames reached the GPU: `surface-texture`, `yuv-target`, `pixel-buffer`, `upload`. */
+  decodePath: string;
+  /** The encoder's input: `surface`, `pixel-buffer-pool` or `buffers` (read back). */
+  encoderInput: string;
+  encoderInputReason: string;
+  /** What the encoder colour probe decided (Android Surface encoders). */
+  colourPlan: string;
+  /** The colour description written into the stream and the container (ITU-T H.273 codes; range 1 limited, 2 full). */
+  colour: {
+    primaries: number;
+    transfer: number;
+    matrix: number;
+    range: number;
+  };
+  width: number;
+  height: number;
+  durationUs: number;
+  frames: number;
+  /** Picture time (decode, compose, encode, mux), ms. */
+  videoMs: number;
+  decodedFrames: number;
+  decoderSeeks: number;
+  configAfterFrames: number;
+  configByFlush: boolean;
+  /** Times the export paused (iOS background). */
+  pauses: number;
+}
+
+/** The exported file, with what the export ran on. */
+export type ExportVideoResult = import('../fileio/types').ResolvedFileRef & {
+  report?: ExportVideoReport;
+};
 
 export interface ExportVideoProgress {
   /** 0..100 over the whole export, never goes back; 100 once at the end. */
@@ -298,6 +356,17 @@ export interface ExportVideoOptions {
   overlays?: ExportVideoOverlay[];
   /** Switchable subtitle tracks written into the file. */
   textTracks?: ExportVideoTextTrack[];
+  /**
+   * iOS: let the export go on in the background. iOS runs no GPU work in the
+   * background, so by default an export pauses (`paused` progress) when the
+   * app leaves the foreground and goes on when it returns. With this, iOS 26+
+   * submits a `BGContinuedProcessingTask` (with GPU resources where the device
+   * supports it) that shows the export's progress and keeps it running.
+   * `identifier` must be listed in the app's Info.plist under
+   * `BGTaskSchedulerPermittedIdentifiers` (a wildcard like
+   * `com.example.app.export.*` is fine). Ignored on Android and below iOS 26.
+   */
+  background?: { identifier: string; title?: string; subtitle?: string };
   onProgress?: (e: ExportVideoProgress) => void;
   signal?: AbortSignal;
 }

@@ -37,6 +37,10 @@ enum class ExportPhase {
   Video,
   /** Writing the end of the file. */
   Finishing,
+  /** Waiting: the GPU is not available (iOS, the app left the foreground). */
+  Paused,
+  /** Running again after a pause. */
+  Resumed,
 };
 
 const char* ExportPhaseName(ExportPhase phase);
@@ -62,7 +66,15 @@ struct ExportReport {
   double videoMs = 0;
   int configAfterFrames = 0;
   bool configByFlush = false;
+  int width = 0;
+  int height = 0;
+  int64_t durationUs = 0;
+  /** Times the export paused (iOS: the app left the foreground). */
+  int pauses = 0;
 };
+
+/** The report as JSON for the JS result (`ExportVideoReport`). */
+std::string ExportReportToJson(const ExportReport& report);
 
 struct VideoExportOptions {
   VideoCodec codec = VideoCodec::H264;

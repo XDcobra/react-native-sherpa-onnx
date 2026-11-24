@@ -138,6 +138,21 @@ internal object VideoBufferNative {
     textCueTexts: Array<String>?,
   ): HashMap<String, Any>?
 
+  /** exportVideoFrame (G5): a composited still into a new image buffer. */
+  external fun nativeRenderVideoFrame(
+    bufferId: String,
+    ptsUs: Long,
+    fromUs: Long,
+    toUs: Long,
+    maxSide: Int,
+    decodePolicy: String?,
+    /** `[from, to, blank]` per segment in µs, output order; null = fromUs/toUs. */
+    segments: LongArray?,
+    overlayPaths: Array<String>?,
+    overlayTimes: LongArray?,
+    overlayRects: DoubleArray?,
+  ): HashMap<String, Any>?
+
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)
 
   external fun nativeProbeVideoFile(path: String): HashMap<String, Any>?

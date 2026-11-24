@@ -134,6 +134,10 @@ Status ReadbackSink::Pump(int64_t waitUs, std::vector<EncodedPacket>* out) {
         return st;
       }
     }
+    if (dev->SubmissionFailed(s.fence)) {
+      // The GPU refused the frame (iOS background): its planes hold nothing.
+      return Status::Fail(kErrGpuPaused, "the GPU refused the frame (app in the background)");
+    }
     Status st = Deliver(&s, out);
     if (!st.ok) {
       return st;

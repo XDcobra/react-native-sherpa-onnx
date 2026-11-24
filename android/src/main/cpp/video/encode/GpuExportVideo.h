@@ -46,5 +46,16 @@ struct GpuExportJob {
 
 Status RunGpuExportVideo(const GpuExportJob& job);
 
+/**
+ * `exportVideoFrame` (G5): the composited still at output time `ptsUs` of the
+ * composition `opts` describes (`segments` or `fromUs` / `toUs`, `overlays`,
+ * `maxSide`), rendered on the GPU at the output size (`StillReadback`) and
+ * put into a new image buffer as RGB (one frame). The frame is the one an
+ * export of the same options shows at `ptsUs` (the midpoint rule on the
+ * output timeline).
+ */
+Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs,
+                            VideoExportOptions& opts, std::string* imageBufferId);
+
 }  // namespace video
 }  // namespace sherpa_onnx

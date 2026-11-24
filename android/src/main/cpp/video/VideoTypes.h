@@ -54,6 +54,10 @@ inline const char* kErrSwDecoderDisabled = "VIDEO_SW_DECODER_DISABLED";
 inline const char* kErrSwEncoderDisabled = "VIDEO_SW_ENCODER_DISABLED";
 /** The GPU compositor cannot run: no OpenGL ES 3.0 context, no Metal device. */
 inline const char* kErrGpuUnavailable = "VIDEO_GPU_UNAVAILABLE";
+/** Internal (G5): the GPU refused work (iOS background); the export pauses. */
+inline const char* kErrGpuPaused = "VIDEO_GPU_PAUSED";
+/** Internal (G5): an export broken by a pause starts over (one retry). */
+inline const char* kErrExportRestart = "VIDEO_EXPORT_RESTART";
 
 struct Status {
   bool ok = true;

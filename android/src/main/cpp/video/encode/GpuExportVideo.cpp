@@ -21,8 +21,12 @@
 #include "decode/DecoderBackend.h"
 #include "encode/EncoderConfigWait.h"
 #include "encode/EncoderInputMode.h"
+#include "encode/ExportGate.h"
 #include "encode/ExportMux.h"
 #include "encode/OverlayCompositor.h"
+#include "VideoRegistry.h"
+#include "compose/StillReadback.h"
+#include "image/ImageRegistry.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -155,10 +159,12 @@ class GpuFrameSource {
         return r;
       }
       // The binder left `raw` as it was: its previous image is still being read.
-      Status p = pipe->Poll(out);
-      if (!p.ok) {
-        r.status = p;
-        return r;
+      if (pipe != nullptr) {
+        Status p = pipe->Poll(out);
+        if (!p.ok) {
+          r.status = p;
+          return r;
+        }
       }
       std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
@@ -285,9 +291,96 @@ struct EncoderPick {
   VideoTrackInfo track;
 };
 
+/** The main source and the plan of a composition at today's export rules (E3 overlays added later). */
+void MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPlan& plan, int fps,
+               int maxSide, CompositionInput* in, int* outW, int* outH) {
+  const VideoTrackInfo& t = entry->packets()->track();
+  in->plan = plan;
+  in->main.timeline = entry->timeline();
+  in->main.width = t.codedWidth;
+  in->main.height = t.codedHeight;
+  in->main.displayWidth = t.displayWidth;
+  in->main.displayHeight = t.displayHeight;
+  in->main.transform = t.transform;
+  in->main.nominalFps = t.nominalFps;
+  in->fps = fps;
+  in->maxSide = maxSide;
+  in->output = compose::OutputColorForExport(t, t.range, true);
+  in->main.color = compose::SourceColorForTrack(t, t.range);
+  compose::ExportOutputSize(t.displayWidth, t.displayHeight, t.codedWidth, t.codedHeight,
+                            t.transform.rotationDegrees, maxSide, outW, outH);
+}
+
+/** The source frames of every output frame, in output order (blanks have none). */
+Status SourceSequence(const CompositionInput& in, std::vector<int64_t>* sequence) {
+  auto probe = Composition::Prepare(in);
+  if (!probe.ok()) {
+    return probe.status;
+  }
+  for (int64_t k = 0; k < probe.value.frameCount(); ++k) {
+    OutputFrame f;
+    auto st = probe.value.FrameAt(k, &f);
+    if (!st.ok) return st;
+    if (!f.blank) sequence->push_back(f.sourceFrame);
+  }
+  return Status::Ok();
+}
+
+/**
+ * The output colour: the source's primaries, curve and matrix in `pixelRange`
+ * (the range of the first decoder, as on the CPU path), every field written
+ * (bug B: untagged sources had no description).
+ */
+OutputColor SetOutputColour(const VideoTrackInfo& t, ColorRange pixelRange, CompositionInput* in) {
+  OutputColor declared = compose::OutputColorForExport(t, pixelRange, true);
+  compose::CompleteOutputTag(&declared);
+  in->output = declared;
+  in->main.color = compose::SourceColorForTrack(t, pixelRange);
+  in->main.color.bitDepth = t.bitDepth > 8 ? t.bitDepth : 8;
+  return declared;
+}
+
+/** E3 overlays: decoded, premultiplied, uploaded once, added to `in`. */
+Status UploadOverlays(const std::vector<ExportOverlaySpec>& overlays, int outW, int outH,
+                      OverlayTextures* textures, CompositionInput* in) {
+  GpuDevice* device = textures->device;
+  for (size_t i = 0; i < overlays.size(); ++i) {
+    OverlayImage img;
+    auto st = LoadOverlayImage(overlays[i], i, outW, outH, &img);
+    if (!st.ok) return st;
+    compose::TextureDesc td;
+    td.format = compose::TextureFormat::Rgba8;
+    td.width = img.width;
+    td.height = img.height;
+    auto tex = device->CreateTexture(td);
+    if (!tex.ok()) return tex.status;
+    textures->textures.push_back(tex.value);
+    compose::TextureUpload up;
+    up.data = img.rgba.data();
+    up.stride = static_cast<size_t>(img.width) * 4;
+    up.width = img.width;
+    up.height = img.height;
+    st = device->UploadTexture(tex.value, up);
+    if (!st.ok) return st;
+    compose::OverlayInput o;
+    o.spec = overlays[i];
+    o.image.kind = compose::DrawKind::Image;
+    o.image.width = img.width;
+    o.image.height = img.height;
+    o.image.color = compose::ImageSourceColor();
+    o.image.alpha = compose::AlphaMode::Premultiplied;
+    o.image.texture = tex.value;
+    in->overlays.push_back(o);
+  }
+  return Status::Ok();
+}
+
 }  // namespace
 
-Status RunGpuExportVideo(const GpuExportJob& job) {
+namespace {
+
+/** One attempt of the export; `RunGpuExportVideo` starts over once after a pause broke it. */
+Status RunGpuExportOnce(const GpuExportJob& job) {
   VideoExportOptions& opts = *job.opts;
   const ExportPlan& plan = *job.plan;
   const auto& entry = job.entry;
@@ -305,38 +398,13 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
 
   // The composition: which frame (or blank) every output frame shows.
   CompositionInput in;
-  in.plan = plan;
-  in.main.timeline = entry->timeline();
-  in.main.width = srcTrack.codedWidth;
-  in.main.height = srcTrack.codedHeight;
-  in.main.displayWidth = srcTrack.displayWidth;
-  in.main.displayHeight = srcTrack.displayHeight;
-  in.main.transform = srcTrack.transform;
-  in.main.nominalFps = srcTrack.nominalFps;
-  in.fps = job.fps;
-  in.maxSide = opts.maxSide;
-  // Sizes first (the overlays are scaled into their boxes on the output).
   int outW = 0;
   int outH = 0;
-  compose::ExportOutputSize(srcTrack.displayWidth, srcTrack.displayHeight, srcTrack.codedWidth,
-                            srcTrack.codedHeight, srcTrack.transform.rotationDegrees, opts.maxSide,
-                            &outW, &outH);
-
-  // The source frames in output order, for the decode-ahead.
+  MainInput(entry, plan, job.fps, opts.maxSide, &in, &outW, &outH);
   std::vector<int64_t> sequence;
   {
-    in.output = compose::OutputColorForExport(srcTrack, srcTrack.range, true);
-    in.main.color = compose::SourceColorForTrack(srcTrack, srcTrack.range);
-    auto probe = Composition::Prepare(in);
-    if (!probe.ok()) {
-      return probe.status;
-    }
-    for (int64_t k = 0; k < probe.value.frameCount(); ++k) {
-      OutputFrame f;
-      auto st = probe.value.FrameAt(k, &f);
-      if (!st.ok) return st;
-      if (!f.blank) sequence.push_back(f.sourceFrame);
-    }
+    auto st = SourceSequence(in, &sequence);
+    if (!st.ok) return st;
   }
 
   // The decoder first: the output range is the range the first decoder
@@ -351,45 +419,14 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
     opts.report.decodePath = source.path();
   }
   const ColorRange pixelRange = plan.hasSource() ? source.firstRange() : srcTrack.range;
-
-  // The output colour: the source's primaries, curve and matrix in that range,
-  // every field written (bug B: untagged sources had no description).
-  OutputColor declared = compose::OutputColorForExport(srcTrack, pixelRange, true);
-  compose::CompleteOutputTag(&declared);
-  in.output = declared;
-  in.main.color = compose::SourceColorForTrack(srcTrack, pixelRange);
-  in.main.color.bitDepth = srcTrack.bitDepth > 8 ? srcTrack.bitDepth : 8;
+  const OutputColor declared = SetOutputColour(srcTrack, pixelRange, &in);
 
   // E3 overlays: decoded, premultiplied, uploaded once.
   OverlayTextures overlayTextures;
   overlayTextures.device = device;
-  for (size_t i = 0; i < opts.overlays.size(); ++i) {
-    OverlayImage img;
-    auto st = LoadOverlayImage(opts.overlays[i], i, outW, outH, &img);
+  {
+    auto st = UploadOverlays(opts.overlays, outW, outH, &overlayTextures, &in);
     if (!st.ok) return st;
-    compose::TextureDesc td;
-    td.format = compose::TextureFormat::Rgba8;
-    td.width = img.width;
-    td.height = img.height;
-    auto tex = device->CreateTexture(td);
-    if (!tex.ok()) return tex.status;
-    overlayTextures.textures.push_back(tex.value);
-    compose::TextureUpload up;
-    up.data = img.rgba.data();
-    up.stride = static_cast<size_t>(img.width) * 4;
-    up.width = img.width;
-    up.height = img.height;
-    st = device->UploadTexture(tex.value, up);
-    if (!st.ok) return st;
-    compose::OverlayInput o;
-    o.spec = opts.overlays[i];
-    o.image.kind = compose::DrawKind::Image;
-    o.image.width = img.width;
-    o.image.height = img.height;
-    o.image.color = compose::ImageSourceColor();
-    o.image.alpha = compose::AlphaMode::Premultiplied;
-    o.image.texture = tex.value;
-    in.overlays.push_back(o);
   }
   auto prepared = Composition::Prepare(in);
   if (!prepared.ok()) {
@@ -492,10 +529,26 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
 
   const int64_t frames = comp.frameCount();
   int64_t next = 0;
+  int64_t mux_encodedUs = 0;
   const double t0 = NowMs();
+  ExportGate& gate = ExportGate::Instance();
   auto push = [&](std::vector<EncodedPacket>* out, bool* done) -> Status {
     if (Cancelled(job.cancel)) {
       return Status::Fail(kErrCancelled, "export");
+    }
+    if (!gate.open()) {
+      // iOS: the app left the foreground. The frames already submitted finish
+      // (the GPU may still run them), then the export waits for the GPU.
+      Status st = pipe.Poll(out);
+      if (!st.ok) return st;
+      ++opts.report.pauses;
+      VIDEO_LOGI("video.export paused at frame %lld", static_cast<long long>(next));
+      if (job.progress) job.progress(next > 0 ? mux_encodedUs : 0, ExportPhase::Paused);
+      if (!gate.WaitOpen(job.cancel)) {
+        return Status::Fail(kErrCancelled, "export");
+      }
+      VIDEO_LOGI("video.export resumed at frame %lld", static_cast<long long>(next));
+      if (job.progress) job.progress(next > 0 ? mux_encodedUs : 0, ExportPhase::Resumed);
     }
     if (next >= frames) {
       *done = true;
@@ -561,6 +614,7 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
       if (!st.ok) return st;
     }
     pkts->clear();
+    mux_encodedUs = mux.encodedUs();
     if (job.progress) job.progress(mux.encodedUs(), ExportPhase::Video);
     return Status::Ok();
   };
@@ -585,6 +639,9 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
   const double ms = NowMs() - t0;
   const auto& ps = pipe.stats();
   opts.report.frames = frames;
+  opts.report.width = outW;
+  opts.report.height = outH;
+  opts.report.durationUs = comp.durationUs();
   opts.report.videoMs = ms;
   opts.report.configAfterFrames = primed;
   opts.report.configByFlush = flushed;
@@ -612,6 +669,169 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
   return Status::Ok();
 }
 
+
+}  // namespace
+
+Status RunGpuExportVideo(const GpuExportJob& job) {
+  ExportGate& gate = ExportGate::Instance();
+  for (int attempt = 0;; ++attempt) {
+    const uint64_t closures = gate.closures();
+    Status st = RunGpuExportOnce(job);
+    if (st.ok || st.errorCode == kErrCancelled) return st;
+    // A pause broke the attempt: the GPU refused frames, or VideoToolbox came
+    // back with other parameter sets. The file of the attempt is gone (the
+    // muxer removes an unfinished file); start over once, from a clear state.
+    const bool broken = st.errorCode == kErrGpuPaused || st.errorCode == kErrExportRestart ||
+                        gate.closures() != closures;
+    if (!broken || attempt > 0) {
+      if (st.errorCode == kErrGpuPaused || st.errorCode == kErrExportRestart) {
+        return Status::Fail(kErrEncodeFailed, "export broken by the background: " + st.errorMessage);
+      }
+      return st;
+    }
+    VIDEO_LOGW("video.export starts over after a pause (%s: %s)", st.errorCode.c_str(),
+               st.errorMessage.c_str());
+    if (!gate.WaitOpen(job.cancel)) return Status::Fail(kErrCancelled, "export");
+    if (job.progress) job.progress(0, ExportPhase::Resumed);
+    const int pauses = job.opts->report.pauses;
+    job.opts->report = ExportReport();
+    job.opts->report.pauses = pauses;
+  }
+}
+
+Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExportOptions& opts,
+                            std::string* imageBufferId) {
+  auto entry = VideoRegistry::Instance().Get(bufferId);
+  if (!entry) {
+    return Status::Fail(kErrBufferNotFound, bufferId);
+  }
+  if (entry->state() == VideoBufferState::Recording) {
+    return Status::Fail(kErrInvalidState, "recording live has no export frame");
+  }
+  if (!entry->timeline() || entry->timeline()->empty()) {
+    return Status::Fail(kErrInvalidArgument, "empty timeline");
+  }
+  const Timeline* tl = entry->timeline();
+  std::vector<ExportRange> ranges = opts.segments;
+  // Without a composition, `ptsUs` is a time of the clip (as before G5).
+  const bool clipTime = ranges.empty() && opts.fromUs <= 0 && opts.toUs < 0;
+  if (ranges.empty()) {
+    ExportRange r;
+    r.fromUs = std::max(opts.fromUs, tl->startUs());
+    r.toUs = opts.toUs < 0 ? tl->endUs() : opts.toUs;
+    if (r.toUs <= r.fromUs) {
+      return Status::Fail(kErrInvalidArgument, "empty export range");
+    }
+    ranges.push_back(r);
+  }
+  ExportPlan plan;
+  {
+    auto st = BuildExportPlan(ranges, tl->startUs(), tl->endUs(), &plan);
+    if (!st.ok) return st;
+  }
+  const VideoTrackInfo& srcTrack = entry->packets()->track();
+  const int fps = compose::ExportFps(tl, srcTrack.nominalFps);
+  compose::SnapPlanToFrames(tl, fps, &plan);
+  if (clipTime) {
+    if (ptsUs < tl->startUs() || ptsUs >= tl->endUs()) {
+      return Status::Fail(kErrFrameOutOfRange, "ptsUs outside the clip");
+    }
+    ptsUs = std::max<int64_t>(0, ptsUs - plan.pieces.front().srcFromUs);
+  }
+  if (ptsUs < 0 || ptsUs >= plan.durationUs) {
+    return Status::Fail(kErrFrameOutOfRange, "ptsUs outside the composition");
+  }
+
+  auto created = compose::CreateGpuExportPlatform();
+  if (!created.ok()) {
+    return created.status;
+  }
+  std::unique_ptr<GpuExportPlatform> platform = std::move(created.value);
+  GpuDevice* device = platform->device();
+  Renderer renderer(device);
+  CompositionInput in;
+  int outW = 0;
+  int outH = 0;
+  MainInput(entry, plan, fps, opts.maxSide, &in, &outW, &outH);
+  OutputFrame frame;
+  {
+    auto c = Composition::Prepare(in);
+    if (!c.ok()) return c.status;
+    auto st = c.value.FrameNear(ptsUs, &frame);
+    if (!st.ok) return st;
+  }
+  GpuExportJob job;
+  job.bufferId = bufferId;
+  job.entry = entry;
+  job.opts = &opts;
+  GpuFrameSource source(job, platform.get(),
+                        frame.blank ? std::vector<int64_t>{} : std::vector<int64_t>{frame.sourceFrame});
+  if (!frame.blank) {
+    auto st = source.Open();
+    opts.decoderDecision = source.decision();
+    if (!st.ok) return st;
+  }
+  SetOutputColour(srcTrack, frame.blank ? srcTrack.range : source.firstRange(), &in);
+  OverlayTextures overlayTextures;
+  overlayTextures.device = device;
+  {
+    auto st = UploadOverlays(opts.overlays, outW, outH, &overlayTextures, &in);
+    if (!st.ok) return st;
+  }
+  auto prepared = Composition::Prepare(in);
+  if (!prepared.ok()) return prepared.status;
+  auto scene = prepared.value.SceneFor(frame);
+  if (!scene.ok()) return scene.status;
+  std::shared_ptr<FrameBinding> binding;
+  std::vector<std::shared_ptr<void>> leases;
+  if (!frame.blank) {
+    auto b = source.Next(frame.sourceFrame, nullptr, nullptr);
+    if (!b.ok()) return b.status;
+    binding = std::move(b.value);
+    leases.push_back(binding->lease);
+    leases.push_back(binding);
+  }
+  const FrameBinding* bp = binding.get();
+  std::vector<uint8_t> rgba(static_cast<size_t>(outW) * outH * 4);
+  {
+    compose::StillReadback still(&renderer);
+    auto ticket = still.Request(scene.value, [bp](const compose::Draw&) { return bp; },
+                                std::move(leases));
+    if (!ticket.ok()) return ticket.status;
+    const double t0 = NowMs();
+    for (;;) {
+      Status st = still.Read(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4);
+      if (st.ok) break;
+      if (st.errorCode != kErrTryAgain || NowMs() - t0 > 5000.0) return st;
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+  }
+  source.Close();
+  image::RgbFrame rgb;
+  rgb.width = outW;
+  rgb.height = outH;
+  rgb.sourceVideoBufferId = bufferId;
+  rgb.sourcePtsUs = frame.outPtsUs;
+  rgb.sourceFrameIndex = frame.blank ? -1 : frame.sourceFrame;
+  rgb.rgb.resize(static_cast<size_t>(outW) * outH * 3);
+  for (size_t i = 0, n = static_cast<size_t>(outW) * outH; i < n; ++i) {
+    rgb.rgb[i * 3] = rgba[i * 4];
+    rgb.rgb[i * 3 + 1] = rgba[i * 4 + 1];
+    rgb.rgb[i * 3 + 2] = rgba[i * 4 + 2];
+  }
+  const std::string img = image::ImageRegistry::Instance().CreateEmpty();
+  if (!image::ImageRegistry::Instance().AppendRgbFrame(img, std::move(rgb),
+                                                       image::ImageThresholdPathType::HeapOrigin)) {
+    image::ImageRegistry::Instance().Release(img);
+    return Status::Fail(kErrInvalidArgument, "append rgb");
+  }
+  *imageBufferId = img;
+  VIDEO_LOGI("video.still gpu %s %dx%d t=%lld frame=%lld%s", platform->description().c_str(), outW,
+             outH, static_cast<long long>(ptsUs), static_cast<long long>(frame.sourceFrame),
+             frame.blank ? " (blank)" : "");
+  return Status::Ok();
+}
+
 }  // namespace video
 }  // namespace sherpa_onnx
 
@@ -621,6 +841,9 @@ namespace sherpa_onnx {
 namespace video {
 Status RunGpuExportVideo(const GpuExportJob&) {
   return Status::Fail(kErrFfmpegDisabled, "exportVideo mux");
+}
+Status RenderGpuExportStill(const std::string&, int64_t, VideoExportOptions&, std::string*) {
+  return Status::Fail(kErrFfmpegDisabled, "exportVideoFrame");
 }
 }  // namespace video
 }  // namespace sherpa_onnx

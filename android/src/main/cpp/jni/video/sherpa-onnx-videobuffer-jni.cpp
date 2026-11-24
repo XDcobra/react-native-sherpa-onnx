@@ -1,4 +1,5 @@
 #include "platform/android/AndroidGpuExport.h"
+#include "encode/GpuExportVideo.h"
 #include "VideoFrameAccess.h"
 #include "jni/jni_utf8.h"
 #include "VideoImageBridge.h"
@@ -811,7 +812,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
                       : nullptr;
   jmethodID progressMid = nullptr;
   jobject progressGlobal = nullptr;
-  jstring phaseNames[3] = {nullptr, nullptr, nullptr};
+  jstring phaseNames[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
   if (progress) {
     jclass cls = env->GetObjectClass(progress);
     progressMid =
@@ -824,9 +825,10 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       VIDEO_LOGW("export progress callback has no onProgress(IJString)");
     } else {
       progressGlobal = env->NewGlobalRef(progress);
-      const ExportPhase phases[3] = {ExportPhase::Audio, ExportPhase::Video,
-                                     ExportPhase::Finishing};
-      for (int i = 0; i < 3; ++i) {
+      const ExportPhase phases[5] = {ExportPhase::Audio, ExportPhase::Video,
+                                     ExportPhase::Finishing, ExportPhase::Paused,
+                                     ExportPhase::Resumed};
+      for (int i = 0; i < 5; ++i) {
         jstring local = env->NewStringUTF(ExportPhaseName(phases[i]));
         phaseNames[i] = static_cast<jstring>(env->NewGlobalRef(local));
         env->DeleteLocalRef(local);
@@ -840,9 +842,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
-        const int pi = phase == ExportPhase::Audio
-                           ? 0
-                           : (phase == ExportPhase::Video ? 1 : 2);
+        const int pi = phase == ExportPhase::Audio     ? 0
+                       : phase == ExportPhase::Video   ? 1
+                       : phase == ExportPhase::Paused  ? 3
+                       : phase == ExportPhase::Resumed ? 4
+                                                       : 2;
         env->CallVoidMethod(progressGlobal, progressMid, percent,
                             static_cast<jlong>(encodedUs), phaseNames[pi]);
         if (env->ExceptionCheck()) {
@@ -874,6 +878,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     PutString(env, map, put, "encoder",
               sherpa_onnx::codec::DecisionToJson(opts.encoderDecision));
   }
+  PutString(env, map, put, "report",
+            sherpa_onnx::video::ExportReportToJson(opts.report));
   return map;
 }
 
@@ -899,6 +905,82 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   PutLong(env, map, put, "isExact", probe.durationExact ? 1 : 0);
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
+  }
+  return map;
+}
+
+/**
+ * exportVideoFrame (G5): the composited still at output time `ptsUs` of a
+ * composition (segments `[from, to, blank]` triples or fromUs / toUs,
+ * overlays, maxSide), rendered on the GPU into a new image buffer.
+ */
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
+    JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
+    jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
+    jlongArray jOverlayTimes, jdoubleArray jOverlayRects) {
+  using sherpa_onnx::video::ExportOverlaySpec;
+  using sherpa_onnx::video::ExportRange;
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  auto fail = [&](const char* code, const std::string& message) {
+    PutString(env, map, put, "errorCode", code);
+    PutString(env, map, put, "errorMessage", message);
+    return map;
+  };
+  sherpa_onnx::video::VideoExportOptions opts;
+  opts.fromUs = fromUs;
+  opts.toUs = toUs;
+  opts.maxSide = maxSide;
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    if (n % 3 != 0) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    }
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
+      opts.segments.push_back(r);
+    }
+  }
+  if (jOverlayPaths != nullptr && jOverlayTimes != nullptr && jOverlayRects != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayPaths);
+    if (env->GetArrayLength(jOverlayTimes) < n * 2 || env->GetArrayLength(jOverlayRects) < n * 5) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "overlay arrays");
+    }
+    std::vector<jlong> times(static_cast<size_t>(n) * 2);
+    std::vector<jdouble> rects(static_cast<size_t>(n) * 5);
+    env->GetLongArrayRegion(jOverlayTimes, 0, n * 2, times.data());
+    env->GetDoubleArrayRegion(jOverlayRects, 0, n * 5, rects.data());
+    for (jsize i = 0; i < n; ++i) {
+      auto jPath = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      ExportOverlaySpec s;
+      s.imagePath = JstringToStd(env, jPath);
+      env->DeleteLocalRef(jPath);
+      s.fromUs = times[static_cast<size_t>(i) * 2];
+      s.toUs = times[static_cast<size_t>(i) * 2 + 1];
+      const jdouble* r = rects.data() + static_cast<size_t>(i) * 5;
+      s.x = r[0];
+      s.y = r[1];
+      s.w = r[2];
+      s.h = r[3];
+      s.opacity = r[4];
+      opts.overlays.push_back(std::move(s));
+    }
+  }
+  std::string imageId;
+  auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
+  if (!st.ok) {
+    return fail(st.errorCode.c_str(), st.errorMessage);
+  }
+  PutString(env, map, put, "imageBufferId", imageId);
+  if (!opts.decoderDecision.provider.empty()) {
+    PutString(env, map, put, "decoder", sherpa_onnx::codec::DecisionToJson(opts.decoderDecision));
   }
   return map;
 }

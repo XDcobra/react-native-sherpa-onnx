@@ -45,10 +45,57 @@ const char* ExportPhaseName(ExportPhase phase) {
       return "audio";
     case ExportPhase::Finishing:
       return "finishing";
+    case ExportPhase::Paused:
+      return "paused";
+    case ExportPhase::Resumed:
+      return "resumed";
     case ExportPhase::Video:
     default:
       return "video";
   }
+}
+
+namespace {
+
+std::string JsonString(const std::string& v) {
+  std::string o = "\"";
+  for (char c : v) {
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      o += ' ';
+    } else {
+      o += c;
+    }
+  }
+  return o + "\"";
+}
+
+}  // namespace
+
+std::string ExportReportToJson(const ExportReport& r) {
+  std::string j = "{";
+  j += "\"renderer\":" + JsonString(r.renderer);
+  j += ",\"decodePath\":" + JsonString(r.decodePath);
+  j += ",\"encoderInput\":" + JsonString(r.encoderInput);
+  j += ",\"encoderInputReason\":" + JsonString(r.encoderInputWhy);
+  j += ",\"colourPlan\":" + JsonString(r.colourPlan);
+  j += ",\"colour\":{\"primaries\":" + std::to_string(r.color.primaries) +
+       ",\"transfer\":" + std::to_string(r.color.transfer) +
+       ",\"matrix\":" + std::to_string(r.color.matrix) +
+       ",\"range\":" + std::to_string(r.color.range) + "}";
+  j += ",\"width\":" + std::to_string(r.width);
+  j += ",\"height\":" + std::to_string(r.height);
+  j += ",\"durationUs\":" + std::to_string(r.durationUs);
+  j += ",\"frames\":" + std::to_string(r.frames);
+  j += ",\"videoMs\":" + std::to_string(static_cast<int64_t>(r.videoMs + 0.5));
+  j += ",\"decodedFrames\":" + std::to_string(r.decodedFrames);
+  j += ",\"decoderSeeks\":" + std::to_string(r.decoderSeeks);
+  j += ",\"configAfterFrames\":" + std::to_string(r.configAfterFrames);
+  j += ",\"configByFlush\":" + std::string(r.configByFlush ? "true" : "false");
+  j += ",\"pauses\":" + std::to_string(r.pauses);
+  return j + "}";
 }
 
 namespace {
@@ -566,7 +613,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
     job.cancel = cancel;
     const int64_t planUs = plan.durationUs;
     job.progress = [&progress, audioSpan, planUs](int64_t encodedUs, ExportPhase phase) {
-      if (phase == ExportPhase::Video) {
+      if (phase != ExportPhase::Finishing) {
         const int64_t clamped = std::clamp<int64_t>(encodedUs, 0, planUs);
         progress.Report(audioSpan + static_cast<int>((clamped * (99 - audioSpan)) /
                                                      std::max<int64_t>(planUs, 1)),

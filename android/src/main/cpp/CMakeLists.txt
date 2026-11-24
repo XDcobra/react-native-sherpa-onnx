@@ -449,6 +449,7 @@ list(APPEND SOURCES
     video/compose/DecodeAhead.cpp
     video/compose/GpuExportPlatform.cpp
     video/encode/ExportMux.cpp
+    video/encode/ExportGate.cpp
     video/encode/GpuExportVideo.cpp
     video/platform/android/AndroidGpuExport.cpp
 )

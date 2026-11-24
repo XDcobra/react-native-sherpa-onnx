@@ -41,8 +41,12 @@ class VideoToolboxEncoder : public EncoderBackend {
   Status DrainAvailable(std::vector<EncodedPacket>* out) override;
 
   static constexpr int kMaxPoolFramesInFlight = 6;
+  /** Sessions recreated after VideoToolbox invalidated one (iOS background). */
+  int recreations() const { return recreations_; }
 
  private:
+  bool RecreateSession();
+  int recreations_ = 0;
   struct Impl;
   std::unique_ptr<Impl> impl_;
   Mode mode_ = Mode::Hardware;
