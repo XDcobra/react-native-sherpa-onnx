@@ -40,7 +40,7 @@ for run in "${RUNS[@]}"; do
   R=$OUT/$preset-$ms
   mkdir -p $R
   $A shell rm -rf $DEV; $A shell mkdir -p $DEV
-  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000}" > $R/request.json
+  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000,\"functionChecks\":${FUNCTION:-false}}" > $R/request.json
   $A push $R/request.json $DEV/request.json >/dev/null
   $A logcat -c
   $A logcat -v time > $R/logcat.txt 2>&1 &

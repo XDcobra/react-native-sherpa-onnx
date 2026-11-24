@@ -55,7 +55,104 @@ export type SyncRequest = {
   preset?: PreviewPresetId;
   durationMs?: number;
   logEveryMs?: number;
+  /** Also drive the player through play, pause, seeks into a blank and a seam, a step and an update (function check). */
+  functionChecks?: boolean;
 };
+
+type FunctionLine = { step: string; ok: boolean; detail: string };
+
+/** The function check: what the controls do on the composition's output timeline. */
+async function runFunctionChecks(
+  player: VideoPreviewPlayer,
+  log: (l: FunctionLine) => void
+): Promise<void> {
+  const check = async (step: string, fn: () => Promise<string | true>) => {
+    try {
+      const r = await fn();
+      log({ step, ok: r === true, detail: r === true ? 'ok' : r });
+    } catch (e) {
+      log({
+        step,
+        ok: false,
+        detail: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+  const snap = () => player.getSnapshot();
+  await check('plays', async () => {
+    await player.play();
+    await sleep(1500);
+    const s = await snap();
+    return s.state === 'playing' && s.positionMs > 1000
+      ? true
+      : `${s.state} ${s.positionMs}`;
+  });
+  await check('pause holds the position', async () => {
+    await player.pause();
+    const a = await snap();
+    await sleep(800);
+    const b = await snap();
+    return b.state === 'paused' && Math.abs(b.positionMs - a.positionMs) < 50
+      ? true
+      : `${b.state} ${a.positionMs} -> ${b.positionMs}`;
+  });
+  await check('seek into the blank (2.4 s)', async () => {
+    const r = await player.seekTo(2400, { mode: 'exact' });
+    await sleep(500);
+    const s = await snap();
+    return s.state === 'paused' && s.positionMs >= 2300 && s.positionMs <= 2500
+      ? true
+      : `${s.state} ${s.positionMs} (${r.status})`;
+  });
+  await check('step crosses the blank', async () => {
+    const a = await snap();
+    await player.stepFrame(1);
+    await sleep(400);
+    const b = await snap();
+    return b.positionMs > a.positionMs && b.positionMs - a.positionMs < 100
+      ? true
+      : `${a.positionMs} -> ${b.positionMs}`;
+  });
+  await check('play across a seam (from 1.7 s)', async () => {
+    await player.seekTo(1700, { mode: 'exact' });
+    await player.play();
+    await sleep(2200);
+    const s = await snap();
+    return s.state === 'playing' &&
+      s.positionMs > 3500 &&
+      s.stats.audioUnderruns === 0
+      ? true
+      : `${s.state} ${s.positionMs} underruns ${s.stats.audioUnderruns}`;
+  });
+  await check('update while playing (1 s blank)', async () => {
+    const before = await snap();
+    const composition = before.composition;
+    if (!composition) return 'no composition';
+    await player.updateComposition({
+      segments: [
+        { fromUs: 2_000_000, toUs: 4_000_000 },
+        { blankUs: 1_000_000 },
+        { fromUs: 0, toUs: 2_000_000 },
+        { fromUs: 6_000_000, toUs: 8_000_000 },
+      ],
+      audio: { source: 'none' },
+    });
+    await sleep(1200);
+    const after = await snap();
+    return after.state === 'playing' &&
+      (after.composition?.durationMs ?? 0) > composition.durationMs + 400
+      ? true
+      : `${after.state} ${composition.durationMs} -> ${after.composition?.durationMs}`;
+  });
+  await check('plays to the end', async () => {
+    const s0 = await snap();
+    await player.seekTo((s0.durationMs ?? 0) - 400, { mode: 'exact' });
+    await player.play();
+    await sleep(1500);
+    const s = await snap();
+    return s.state === 'ended' ? true : `${s.state} ${s.positionMs}`;
+  });
+}
 
 export async function syncRequestExists(): Promise<boolean> {
   try {
@@ -120,6 +217,7 @@ export async function runSyncRequest(
   const durationMs = req.durationMs ?? 600_000;
   const every = req.logEveryMs ?? 10_000;
   const series: SeriesPoint[] = [];
+  const functionLines: FunctionLine[] = [];
   let error: string | undefined;
   let video: Awaited<
     ReturnType<typeof createOfflineVideoBufferFromFile>
@@ -131,7 +229,7 @@ export async function runSyncRequest(
     );
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
-      loop: preset !== 'long',
+      loop: preset !== 'long' && !req.functionChecks,
       pauseOnBackground: false,
       composition:
         preset === 'clip'
@@ -145,6 +243,14 @@ export async function runSyncRequest(
       await sleep(100);
     }
     await player.play();
+    if (req.functionChecks) {
+      await runFunctionChecks(player, (l) => {
+        functionLines.push(l);
+        console.log(
+          `[P5-SYNC] fn ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+        );
+      });
+    }
     console.log(`[P5-SYNC] start preset=${preset} durationMs=${durationMs}`);
     const t0 = Date.now();
     for (;;) {
@@ -188,7 +294,11 @@ export async function runSyncRequest(
   }
   await writeFile(
     `${dir}/result.json`,
-    JSON.stringify({ preset, durationMs, error, series }, null, 1),
+    JSON.stringify(
+      { preset, durationMs, error, functionLines, series },
+      null,
+      1
+    ),
     'utf8'
   );
   try {
