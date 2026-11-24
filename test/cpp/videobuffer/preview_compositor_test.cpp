@@ -334,8 +334,8 @@ struct Harness {
 
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
-                   std::vector<double> framing = {},
-                   std::shared_ptr<const PreviewCompositionSpec> composition = nullptr) {
+                   std::shared_ptr<const PreviewCompositionSpec> composition = nullptr,
+                   std::vector<double> framing = {}) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
     entry = opened.value;
@@ -1115,7 +1115,7 @@ TEST(PreviewCompositorParity, FramedPreviewFrameIsTheFramedExportFrame) {
                                              variant == 2 ? 1.5 : 1.0, variant == 2 ? 1.0 : 0.0};
         SCOPED_TRACE(clip + " " + std::to_string(c.w) + "x" + std::to_string(c.h) + " variant " +
                      std::to_string(variant));
-        Harness h(clip.c_str(), false, 0, false, /*realGpu=*/true, false, framing);
+        Harness h(clip.c_str(), false, 0, false, /*realGpu=*/true, false, nullptr, framing);
         h.Open();
         constexpr int64_t kT = 200'000;
         h.Seek(kT, 1);
