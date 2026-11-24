@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -100,6 +100,11 @@ export default function CompositionScreen({ route }: Props) {
   const trackWidth = useRef(1);
 
   const preset = COMPOSITION_PRESETS.find((p) => p.id === presetId)!;
+  // E26: the preset's texts (times are relative, so any clip range builds them).
+  const presetTexts = useMemo(
+    () => buildCompositionPreset(presetId, 0, 10_000_000).options.texts,
+    [presetId]
+  );
   // vp9 is written to webm only; webm carries vp9 only.
   const effectiveContainer: VideoExportContainer =
     codec === 'vp9' ? 'webm' : container;
@@ -406,7 +411,11 @@ export default function CompositionScreen({ route }: Props) {
             resizeMode="contain"
           />
         )}
-        <PreviewParity clip={preset.clip} timeUs={sliderUs} />
+        <PreviewParity
+          clip={preset.clip}
+          timeUs={sliderUs}
+          texts={presetTexts}
+        />
       </ScrollView>
     </SafeAreaView>
   );
