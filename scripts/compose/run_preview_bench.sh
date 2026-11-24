@@ -58,7 +58,7 @@ for name in $(cases names); do
   : > $OUT/latency_$name.txt
   grep -E "SurfaceView\[$PKG" $OUT/layers_$name.txt | tr -d '\r' | while IFS= read -r layer; do
     echo "== $layer" >> $OUT/latency_$name.txt
-    $A shell dumpsys SurfaceFlinger --latency "\"$layer\"" >> $OUT/latency_$name.txt 2>&1
+    $A shell dumpsys SurfaceFlinger --latency "\"$layer\"" >> $OUT/latency_$name.txt 2>&1 < /dev/null
   done
   log "measured $name"
 done
