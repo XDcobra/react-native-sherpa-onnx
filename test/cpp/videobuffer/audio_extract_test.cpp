@@ -1,12 +1,16 @@
 #include "OfflineVideoEntry.h"
 #include "VideoRegistry.h"
 #include "audio/VideoAudioExtractor.h"
+#include "preview/AudioFeeder.h"
+#include "preview/Renderers.h"
 #include "core/Uuid.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
@@ -299,4 +303,54 @@ TEST(AudioExtract, AacPrimingRangeStartsAtTheFirstRealSample) {
     ++checked;
   }
   EXPECT_GT(checked, 0) << "no AAC fixture with priming before 0";
+}
+
+namespace {
+
+/** Records what the feeder hands to the audio output. */
+class RecordingAudio : public sherpa_onnx::video::preview::IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float* data, int frames, int64_t ptsUs) override {
+    if (firstPtsUs == INT64_MIN) {
+      firstPtsUs = ptsUs;
+      firstBlock.assign(data, data + frames);  // mono fixtures
+    }
+    total += frames;
+    return frames;
+  }
+  void Close() override {}
+  int64_t firstPtsUs = INT64_MIN;
+  std::vector<float> firstBlock;
+  int64_t total = 0;
+};
+
+}  // namespace
+
+// The preview's audio path: a preview that starts at 0 gets the first real sample at
+// media time 0 (the encoder priming that sits before it is not played), the click
+// that the fixture has at 0 is on the first block.
+TEST(AudioFeeder, AacPreviewFromZeroStartsAtTheFirstRealSample) {
+  if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP();
+  auto opened = OfflineVideoEntry::OpenFile(Fixture("av_clicks_aac.mp4"), "/tmp");
+  ASSERT_TRUE(opened.ok());
+  const AudioTrackInfo* track = opened.value->audioTrack();
+  ASSERT_NE(track, nullptr);
+  ASSERT_LT(opened.value->audioTimeline()->startUs(), 0) << "fixture has priming before 0";
+  RecordingAudio audio;
+  sherpa_onnx::video::preview::AudioFeeder feeder(opened.value, &audio);
+  ASSERT_TRUE(feeder.Configure(*track).ok);
+  feeder.Start(0, 1);
+  for (int i = 0; i < 400 && audio.total < 4800; ++i) feeder.Pump();
+  ASSERT_NE(audio.firstPtsUs, INT64_MIN);
+  EXPECT_LE(std::llabs(audio.firstPtsUs), 1) << "the first block starts at media time 0";
+  size_t i = 0;
+  while (i < audio.firstBlock.size() && std::abs(audio.firstBlock[i]) < 0.3f) ++i;
+  ASSERT_LT(i, audio.firstBlock.size()) << "the click at 0 is in the first block";
+  EXPECT_LT(static_cast<double>(i) * 1e6 / track->sampleRate, 2500.0);
 }
