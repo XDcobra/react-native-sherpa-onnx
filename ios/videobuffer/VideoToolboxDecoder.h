@@ -22,14 +22,26 @@ class VideoToolboxDecoder : public DecoderBackend {
   ~VideoToolboxDecoder() override;
   Mode mode() const { return mode_; }
   bool usedHardware() const { return usedHardware_; }
+  /**
+   * GPU input mode (G3), set before `Configure`: the session hands out its
+   * IOSurface-backed, Metal-compatible pixel buffers without a copy
+   * (`DecodedRawFrame::gpuImage` holds the retained `CVPixelBufferRef`), in
+   * the stream's own range and bit depth: 420v / 420f for 8-bit, x420 / xf20
+   * (MSB-aligned 10-bit) for 10-bit. The CPU mode (default) is unchanged.
+   */
+  void SetGpuOutput(bool on) { gpuOutput_ = on; }
+  bool gpuOutput() const { return gpuOutput_; }
+
   Status Configure(const VideoTrackInfo& track) override;
-  /** Asked for video-range NV12 (see Configure); VideoToolbox rescales a
-   *  full-range stream to it, checked on a host VT session. */
-  ColorRange OutputRange(const VideoTrackInfo&) const override {
-    return ColorRange::Limited;
+  /** CPU mode: asked for video-range NV12 (see Configure); VideoToolbox
+   *  rescales a full-range stream to it, checked on a host VT session. GPU
+   *  mode: the stream's range. */
+  ColorRange OutputRange(const VideoTrackInfo& track) const override {
+    return gpuOutput_ ? track.range : ColorRange::Limited;
   }
-  /** The 8-bit output of a 10-bit stream: nothing shows that the curve stays. */
-  bool KeepsHdrTransfer(const VideoTrackInfo&) const override { return false; }
+  /** CPU mode: the 8-bit output of a 10-bit stream, nothing shows that the
+   *  curve stays. GPU mode keeps 10 bits. */
+  bool KeepsHdrTransfer(const VideoTrackInfo&) const override { return gpuOutput_; }
   Status Submit(const EncodedPacket& packet) override;
   Status Flush() override;
   bool Receive(DecodedRawFrame* out) override;
@@ -50,6 +62,7 @@ class VideoToolboxDecoder : public DecoderBackend {
   bool configured_ = false;
   Mode mode_ = Mode::Hardware;
   bool usedHardware_ = false;
+  bool gpuOutput_ = false;
 };
 
 }  // namespace video
