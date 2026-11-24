@@ -85,7 +85,7 @@ class PreviewPlayer {
    * thread kept calling into a freed display layer otherwise.
    */
   void DetachVideoRenderer();
-  /** Parks the arbiter lease of the display decoder (AttachSurface; tests). */
+  /** Takes over the arbiter lease of the display decoder (AttachSurface). */
   void SetDisplayLease(sherpa_onnx::codec::Lease lease);
   bool HoldsDisplayLease() const;
   IPlaybackClock* clock() { return clock_.get(); }

@@ -363,9 +363,6 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       }
       case PreviewEffectKind::ReleaseDecoder:
         displaySlot_.Reset();
-        // A renderer still open keeps its decoder (and so its lease); the
-        // detach path releases the lease once that renderer is closed.
-        if (video_ == nullptr && !ownedVideo_ && !vfeed_) displayLease_.Reset();
         break;
       case PreviewEffectKind::ClockSetRate:
         clockRate_ = e.rate;
@@ -648,7 +645,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
         failure = st;
         continue;
       }
-      displayLease_ = std::move(lease.value);
+      SetDisplayLease(std::move(lease.value));
       displayDecision_ = sherpa_onnx::codec::Decision();
       displayDecision_.tier = step->provider->tier;
       displayDecision_.origin = step->provider->origin;
@@ -722,7 +719,7 @@ void PreviewPlayer::HandleRendererFailure() {
         Status st = Status::Ok();
         auto made = MakeSurfaceRenderer(next, track, &st);
         if (made) {
-          displayLease_ = std::move(lease.value);
+          SetDisplayLease(std::move(lease.value));
           displayDecision_ = sherpa_onnx::codec::Decision();
           displayDecision_.tier = next->tier;
           displayDecision_.origin = next->origin;
