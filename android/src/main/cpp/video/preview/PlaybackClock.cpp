@@ -140,6 +140,10 @@ int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
   if (candidateUs < lastMediaUs) {
     candidateUs = lastMediaUs;
   }
+  if (!slew) {
+    lastMediaUs = candidateUs;
+    return lastMediaUs;
+  }
   const int64_t err = candidateUs - lastMediaUs;
   if (err > 80000) {
     lastMediaUs = candidateUs;

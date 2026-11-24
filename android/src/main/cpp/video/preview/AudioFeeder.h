@@ -66,6 +66,8 @@ class AudioFeeder {
     pendingFrames_ = 0;
     pendingOffset_ = 0;
     padFrame_ = provider_ ? (tUs * std::max(ring_.sampleRate(), 1)) / 1000000LL : -1;
+    startFrame_ = padFrame_ < 0 ? 0 : padFrame_;
+    readFrames_ = 0;
     packetsEos_ = false;
     eosNotified_ = false;
     if (provider_) {
@@ -116,6 +118,12 @@ class AudioFeeder {
     if (pendingFrames_ == 0) {
       pendingOffset_ = 0;
       pendingFrames_ = ring_.Read(pending_, 512, &pendingPtsUs_);
+      if (provider_ && pendingFrames_ > 0) {
+        // A provider's sound is contiguous from `Start`: its block times are the
+        // frame count (the ring adds truncated block lengths and drifts).
+        pendingPtsUs_ = ((startFrame_ + readFrames_) * 1000000LL) / std::max(ring_.sampleRate(), 1);
+        readFrames_ += pendingFrames_;
+      }
     }
     if (pendingFrames_ > 0 && renderer_) {
       const int ch = std::max(ring_.channels(), 1);
@@ -218,6 +226,8 @@ class AudioFeeder {
   int64_t durationUs_ = 0;
   /** Frame after the last the provider rendered (-1 before the first). */
   int64_t padFrame_ = -1;
+  int64_t startFrame_ = 0;
+  int64_t readFrames_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
 };

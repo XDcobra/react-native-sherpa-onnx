@@ -106,7 +106,7 @@ A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIE
 | `driftMsPerMin` | Slope of the offset over the run (least squares over one mean per 5 s). |
 | `frames` / `frameMs` | Frames measured, and the length of one frame. |
 
-The offset includes the display's own latency (a vsync or two) that the app cannot see; the drift (its slope) does not.
+A composition's clock follows the audio output's timestamps, so this readout shows how closely the frames were scheduled to it (it does not check the output's timestamps themselves, and it uses the time a frame was asked to be presented at, not the display's actual one). A bias of a frame or less and a drift near zero mean the picture keeps to the sound the output reports.
 
 ## View
 

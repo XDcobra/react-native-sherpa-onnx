@@ -1466,15 +1466,17 @@ struct SimulatedOutput {
 };
 
 /** Largest |clock - heard| over `seconds` of playback, in µs. */
-double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& out) {
+double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& out,
+                         double stepSec = 0.005) {
   AudioClockEstimator est;
   est.sampleRate = out.rate;
   est.wallFloor = wallFloor;
+  est.slew = wallFloor;  // the composition configuration follows the output exactly
   est.rate = 1;
   est.ResetSegment(0, 0, 0);
   double worst = 0;
   int64_t clockUs = 0;
-  for (double t = 0.005; t < seconds; t += 0.005) {
+  for (double t = stepSec; t < seconds; t += stepSec) {
     const int64_t nowNs = static_cast<int64_t>(t * 1e9);
     const int64_t fp = out.FramesPlayedAt(t);
     // The output reports its position every pump; the mix is written ahead of it.
@@ -1496,6 +1498,9 @@ TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
   const SimulatedOutput out;
   const double oneFrameUs = 1e6 / 30;
   EXPECT_LT(WorstClockErrorUs(/*wallFloor=*/false, 600, out), oneFrameUs);
+  // A pump slower than the 5 ms slew step must not make it lag.
+  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.008), oneFrameUs);
+  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.007), oneFrameUs);
   // The default keeps the clip preview's behaviour: the floor wins over the output.
   EXPECT_GT(WorstClockErrorUs(/*wallFloor=*/true, 600, out), oneFrameUs);
 }

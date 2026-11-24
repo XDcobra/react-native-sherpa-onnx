@@ -50,9 +50,11 @@ struct AudioClockEstimator {
    * output's latency (the sound starts later than the play command and sits in
    * the output's buffers): the picture then leads the sound by that latency.
    * False: the floor only applies until the first timestamp (a composition's
-   * preview, measured on a phone: the picture led by 110 to 190 ms with it).
+   * preview: the picture led by the output's latency with it).
    */
   bool wallFloor = true;
+  /** False: `ApplyGuards` follows the candidate (still monotonic, still below what was written) instead of slewing 5 ms per call, which lags a pump slower than 5 ms by up to its 80 ms snap. */
+  bool slew = true;
 
   void ResetSegment(int64_t ptsUs, int64_t writtenAtStart, int64_t nowNs = -1);
   void OnTimestamp(int64_t framePosition, int64_t nanoTime);
