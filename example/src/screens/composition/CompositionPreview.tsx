@@ -125,7 +125,10 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
       const p = await createVideoPreviewPlayer(video, {
         renderer: 'auto',
         loop,
-        composition: buildPreviewComposition(presetId, video),
+        composition:
+          presetId === 'clip'
+            ? undefined
+            : buildPreviewComposition(presetId, video),
       });
       opened.current = { video, player: p };
       setPlayer(p);

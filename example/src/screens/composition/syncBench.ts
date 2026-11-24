@@ -31,7 +31,8 @@ import {
  *
  *   { "preset": "bed", "durationMs": 600000, "logEveryMs": 10000 }
  *
- * The preset's composition loops in the screen's view for `durationMs`. Every
+ * The preset's composition plays in the screen's view for `durationMs` (the
+ * `long` preset is one composition that long, no loop). Every
  * `logEveryMs` the run logs `[P5-SYNC] t=…` with the preview's own A/V offset
  * (audio minus picture at the moment a frame goes to the display, from the
  * audio output's timestamps), its drift (slope over the run), dropped frames
@@ -130,9 +131,12 @@ export async function runSyncRequest(
     );
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
-      loop: true,
+      loop: preset !== 'long',
       pauseOnBackground: false,
-      composition: buildPreviewComposition(preset, video),
+      composition:
+        preset === 'clip'
+          ? undefined
+          : buildPreviewComposition(preset, video, durationMs + 5_000),
     });
     show(player);
     for (let i = 0; i < 50; i += 1) {

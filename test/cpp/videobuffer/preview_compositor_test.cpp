@@ -1439,3 +1439,63 @@ TEST(PreviewComposition, TheLiveSoundAcrossSeamsIsTheOfflineRenderOfTheSamePlan)
   EXPECT_GT(inPieces, 0.0);
   VideoRegistry::Instance().Release(entry->id());
 }
+
+// --- S1: the audio master clock against the output over a long run ------------------
+//
+// A simulated output that starts late (its buffers) and whose sample clock runs
+// off the monotonic clock by tens of ppm, reporting `(framePosition, nanoTime)`
+// like AudioTrack. The clock the picture is timed from must be what the output
+// plays, over ten minutes: within one frame of it at every step.
+namespace {
+
+struct SimulatedOutput {
+  int rate = 48000;
+  /** The output plays its first frame this long after the play command. */
+  double startupSec = 0.12;
+  /** Its sample clock against the monotonic clock (+ = fast). */
+  double ppm = -80;
+
+  int64_t FramesPlayedAt(double sec) const {
+    const double t = sec - startupSec;
+    return t <= 0 ? 0 : static_cast<int64_t>(t * rate * (1.0 + ppm * 1e-6));
+  }
+  /** Media time heard at host time `sec` (the segment starts at media 0). */
+  double HeardUs(double sec) const {
+    return static_cast<double>(FramesPlayedAt(sec)) * 1e6 / rate;
+  }
+};
+
+/** Largest |clock - heard| over `seconds` of playback, in µs. */
+double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& out) {
+  AudioClockEstimator est;
+  est.sampleRate = out.rate;
+  est.wallFloor = wallFloor;
+  est.rate = 1;
+  est.ResetSegment(0, 0, 0);
+  double worst = 0;
+  int64_t clockUs = 0;
+  for (double t = 0.005; t < seconds; t += 0.005) {
+    const int64_t nowNs = static_cast<int64_t>(t * 1e9);
+    const int64_t fp = out.FramesPlayedAt(t);
+    // The output reports its position every pump; the mix is written ahead of it.
+    est.OnTimestamp(fp, nowNs);
+    est.framesWritten = fp + out.rate / 2;
+    bool snapped = false;
+    clockUs = est.ApplyGuards(est.Media(nowNs), nowNs, &snapped);
+    if (t > 1.0) worst = std::max(worst, std::abs(static_cast<double>(clockUs) - out.HeardUs(t)));
+  }
+  return worst;
+}
+
+}  // namespace
+
+// The wall clock since the play command, kept as a floor, lifts the clock above
+// what is heard by the output's start-up latency and by its drift; the clock of a
+// composition's preview follows the output's own timestamps.
+TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
+  const SimulatedOutput out;
+  const double oneFrameUs = 1e6 / 30;
+  EXPECT_LT(WorstClockErrorUs(/*wallFloor=*/false, 600, out), oneFrameUs);
+  // The default keeps the clip preview's behaviour: the floor wins over the output.
+  EXPECT_GT(WorstClockErrorUs(/*wallFloor=*/true, 600, out), oneFrameUs);
+}

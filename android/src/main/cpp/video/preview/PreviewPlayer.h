@@ -255,6 +255,8 @@ class PreviewPlayer {
     double sumUs = 0;
     double maxAbsUs = 0;
     int64_t firstNs = 0;
+    /** Frames before this host time (ns) are not measured (a start or seek just happened). */
+    int64_t holdoffNs = 0;
     int64_t bucketStartNs = 0;
     double bucketSum = 0;
     int bucketN = 0;

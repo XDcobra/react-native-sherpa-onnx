@@ -608,6 +608,7 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
 
 void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
   gen_.store(e.gen);
+  sync_.holdoffNs = NowNs() + 1'500'000'000LL;
   if (video_ && entry_) {
     if (video_->IsSequenceRenderer()) {
       // E5: the compositor decodes the composition's output frames itself.
@@ -1041,6 +1042,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     spec = std::move(own);
   }
   const bool first = composition_ == nullptr;
+  // The sound master is what the output plays (its own timestamps), not the wall
+  // clock since the play command: see `AudioClockEstimator::wallFloor`.
+  audioClock_.wallFloor = false;
   const bool hadProvider = audioProvider_ != nullptr;
   const std::shared_ptr<const compose::Composition> before = timing_;
   const std::shared_ptr<const PreviewCompositionSpec> beforeSpec = composition_;
@@ -1086,6 +1090,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
 
 void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
   if (presentAtNs <= 0 || state_.state != PreviewState::Playing) return;
+  // A start or a seek restarts the sound and the picture: the first moments are
+  // not steady playback (they would read as drift).
+  if (NowNs() < sync_.holdoffNs) return;
   bool ok = false;
   int64_t heard = audioClock_.DeviceMedia(presentAtNs, &ok);
   if (!ok && clock_ && clock_->audioMastered()) {

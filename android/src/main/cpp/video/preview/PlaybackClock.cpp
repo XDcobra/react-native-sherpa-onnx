@@ -95,7 +95,7 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
   }
   int64_t media = deviceUs;
   lastSource = deviceSrc;
-  if (playNs >= 0) {
+  if (playNs >= 0 && (wallFloor || !haveTs)) {
     const int64_t elapsedUs = (nowNs - playNs) / 1000;
     const int64_t playUs =
         playPtsUs + static_cast<int64_t>(elapsedUs * rate);

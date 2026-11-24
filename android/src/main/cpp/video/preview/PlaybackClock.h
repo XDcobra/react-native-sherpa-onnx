@@ -43,6 +43,16 @@ struct AudioClockEstimator {
   int64_t playPtsUs = 0;
   int64_t playHeadFrame = 0;
   mutable const char* lastSource = "head";
+  /**
+   * The wall clock since the play command is a floor under the device's own
+   * position (it covers the start before the output reports a timestamp). With
+   * the output's timestamps it also lifts the clock above what is heard by the
+   * output's latency (the sound starts later than the play command and sits in
+   * the output's buffers): the picture then leads the sound by that latency.
+   * False: the floor only applies until the first timestamp (a composition's
+   * preview, measured on a phone: the picture led by 110 to 190 ms with it).
+   */
+  bool wallFloor = true;
 
   void ResetSegment(int64_t ptsUs, int64_t writtenAtStart, int64_t nowNs = -1);
   void OnTimestamp(int64_t framePosition, int64_t nanoTime);
