@@ -381,6 +381,8 @@ TEST(ComposeTextCoreText, RightToLeftTextRunsRightToLeft) {
   ASSERT_EQ(r.layout.wordRects[0].size(), 1u);
   EXPECT_GT(r.layout.wordRects[0][0].x, r.layout.wordRects[1][0].x)
       << "the first word is on the right";
+  EXPECT_GT(r.layout.wordRects[0][0].w, q.sizePx) << "a word rectangle has a positive width";
+  EXPECT_GT(r.layout.wordRects[1][0].w, q.sizePx);
   EXPECT_GT(CountInk(r, TextLayer::Text), 200);
   // Arabic shaping: joined letters give a narrower run than isolated forms would; at least it draws.
   TextRequest ar = Request(

@@ -416,6 +416,24 @@ TEST(ComposeText, DrawsAppearForTheirTimeWindowOnTopOfTheVideo) {
   EXPECT_TRUE(TextDraws(c.SceneFor(f).value).empty());
 }
 
+TEST(ComposeText, TheWindowEndsExactlyAtToUsAndStartsExactlyAtFromUs) {
+  Clip clip;
+  FakeTextRasterizer eng;
+  // Frame 3 is at 99999 us, frame 6 at 199998 us on the 30 fps clip.
+  Composition c = Prepare(clip, R"([{"text":"Hi","fromUs":99999,"toUs":199998}])", &eng);
+  OutputFrame f;
+  ASSERT_TRUE(c.FrameAt(2, &f).ok);
+  EXPECT_TRUE(TextDraws(c.SceneFor(f).value).empty());
+  ASSERT_TRUE(c.FrameAt(3, &f).ok);
+  ASSERT_EQ(f.outPtsUs, 99999);
+  EXPECT_EQ(TextDraws(c.SceneFor(f).value).size(), 1u) << "fromUs is inclusive";
+  ASSERT_TRUE(c.FrameAt(5, &f).ok);
+  EXPECT_EQ(TextDraws(c.SceneFor(f).value).size(), 1u);
+  ASSERT_TRUE(c.FrameAt(6, &f).ok);
+  ASSERT_EQ(f.outPtsUs, 199998);
+  EXPECT_TRUE(TextDraws(c.SceneFor(f).value).empty()) << "toUs is exclusive";
+}
+
 TEST(ComposeText, DrawMapsTheLayerOneToOneOntoWholePixels) {
   Clip clip;
   FakeTextRasterizer eng;
