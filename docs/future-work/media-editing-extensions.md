@@ -25,7 +25,7 @@ The rule is native first:
 
 | # | Extension | Status |
 |---|---|---|
-| E1 | `exportVideo` `audio: { buffer }`: an external buffer replaces the source sound | done |
+| E1 | `exportVideo` `audio: { buffer }`: an external buffer replaces the source sound | done (a one-clip mix since E21; mono or stereo) |
 | E2 | `exportVideo` `segments: [{ fromUs, toUs }]`, any order | done (midpoint frame rule, whole-frame seams) |
 | E3 | `exportVideo` `overlays: [{ image, fromUs, toUs, x, y, w, h, opacity }]` | done (CPU blend, moves to the compositor) |
 | E4 | `exportVideo` `textTracks` (mov_text, subrip, ass, webvtt); FFmpeg 9.1 | done |
@@ -34,11 +34,11 @@ The rule is native first:
 | E7 | Band-limited resampling and range copy | done |
 | E8 | `signal` cancel on offline engines | done, except speaker embedding |
 | E9 | Timing-true segmented audio → audio runs (`preserveTiming`, segment map) | done |
-| E10 | Stereo end to end | open |
+| E10 | Stereo end to end | done: clip tracks, stereo AudioBuffers and files keep two channels through decode, mix, export and the mixer's live output; mono stays mono |
 | E11 | `computeAudioPeaks` (min/max per bucket) | open |
 | E20 | Blank segments: black picture and silence | done (whole frames) |
 | G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) and G2 backends (renderer, GLES 3.0 and Metal `GpuDevice`, golden tests on both) done; G3 inputs without copies (decoders into SurfaceTexture with a per-decoder colour probe, VideoToolbox pixel buffers through the texture cache, plane upload for FFmpeg frames) done; G4 outputs without copies (encoder input Surface on Android 8+ with a per-encoder colour probe, VideoToolbox pool buffers, PBO / blit readback for libvpx and Android 7, asynchronous stills, the encode pipeline) done; not yet driving export or preview (G5–G6) ([internals](../internal/videobuffer/compose-internal.md)) |
-| E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | open |
+| E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | done: `react-native-sherpa-onnx/audiomix` ([guide](../audiomix.md)), the export's sound (track, buffer, `audio: { mix }`); the preview can play a mixer for a clip with a track (segments, blanks and drift with E5) |
 | E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | open |
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | open |
 | E24 | **Layers**: several videos and images at once (box, rotation, crop, shape, border, opacity, z); image and video sources per main-track segment; `getMaxConcurrentVideoDecoders` | open (absorbs E12, E15, E16) |
@@ -121,22 +121,23 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
 
 | Screen | Extensions | What it shows |
 |---|---|---|
-| File I/O (`screens/fileio`) | E1–E4, E6, E7, E20, G, E23, E24, E25 export | **exportVideo options:**<ul><li>buffer audio</li><li>reordered segments and blanks</li><li>an overlay PNG</li><li>text tracks per container</li><li>codec and `maxSide`</li><li>canvas presets</li><li>layers</li><li>Keep HDR</li><li>a LUT picker</li></ul>**exportVideoFrame** as a composited still.<br>**Readouts:**<ul><li>output size (checked against `getExportOutputSize`)</li><li>duration and frame count</li><li>tracks and colour tags</li><li>progress events</li></ul> |
+| File I/O (`screens/fileio`) | E1–E4, E6, E7, E10, E20, E21, G, E23, E24, E25 export | **exportVideo options:**<ul><li>buffer audio</li><li>mix audio (`audio: { mix }`)</li><li>reordered segments and blanks</li><li>an overlay PNG</li><li>text tracks per container</li><li>codec and `maxSide`</li><li>canvas presets</li><li>layers</li><li>Keep HDR</li><li>a LUT picker</li></ul>**exportVideoFrame** as a composited still.<br>**Readouts:**<ul><li>output size (checked against `getExportOutputSize`)</li><li>duration and frame count</li><li>tracks and colour tags</li><li>audio codec, rate and channels</li><li>progress events</li></ul> |
 | Video preview (`screens/video-preview`) | G, E5, E23, E25 preview | **Plays** segments and blanks with the mixer as sound.<br>**Canvas aspect** with crop and background, for portrait and landscape clips.<br>**Readouts:**<ul><li>renderer (fps, dropped frames, GPU time, decoders)</li><li>`onVideoSize`</li><li>colour</li><li>drift</li></ul> |
 | Audio visualization (`screens/audio-visualization`) | E11 | Peaks at several bucket sizes, for a long file, with a time and memory readout. |
-| Offline pipeline / segmentation showcase | E9 | `preserveTiming` and the segment map; the output length equals the input length. |
+| Speech enhancement (`screens/enhancement`, an audio→audio run with segmentation) | E9 | A "Keep timing" switch (`preserveTiming`) and the segment map; readouts of input and output length, which are equal with the switch on. |
 | Diarization / speaker identification | E8 | Cancel during speaker embedding. |
 
 ### New screens
 
-**Audio mix** (`screens/audio-mix`): E21, E10, E22.
+**Audio mix** (`screens/audio-mix`): E21, E10, E22. Built with E21 (the E22 preset comes with E22).
 - **Presets:**
   - "Duck music under speech"
   - "Crossfade seam"
   - "Mute a range"
-  - "Half speed, keep pitch"
+  - "Half speed, keep pitch" (E22)
   - "Mono voice + stereo music"
-- **Live:** plays the mix while the plan changes, with no restart.
+  - A load test with 4, 8 or 16 clip lanes over 10 minutes (render time per block, underruns).
+- **Live:** plays the mix while the plan changes (one knob per preset), with no restart; can play as the sound of the video preview.
 - **Output:** renders to a file.
 - **Readouts:** length, channels, peak and RMS per region, native memory, underruns.
 

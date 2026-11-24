@@ -163,6 +163,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 | [videobuffer-offline.md](./videobuffer-offline.md) | Offline video buffer — probe, FileSource open, image/audio extract, frame export, OCR `ptsMs`, [budgets](./videobuffer-offline.md#budgets) |
 | [videobuffer-streaming.md](./videobuffer-streaming.md) | Live video buffer — ring/spool, FileSource ingest, events, live audio tap |
 | [videopreview.md](./videopreview.md) | Player object + `<VideoPreviewView>` for VideoBuffer preview (A/V, seek, live edge) |
+| [audiomix.md](./audiomix.md) | Native audio mixer — mix plans (fades, automation, ducking, crossfades, pan), live playback with plan changes, render, `exportVideo` sound |
 
 ---
 

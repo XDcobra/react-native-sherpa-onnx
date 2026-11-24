@@ -48,6 +48,10 @@ When the buffer has no track, an unsupported codec (for example AC-3), or decode
 
 Strict mode: `audio: { source: 'track', required: true }` rejects create instead.
 
+## Mixer as sound
+
+`mixer.attachToPreview(player)` ([audiomix.md](./audiomix.md)) plays a mix instead of the clip's track: the preview's position is the mix position, play / pause / seek of the preview drive it, and plan updates apply while it plays. `attachToPreview(null)` gives the track back. The clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise). `snapshot.stats.audioUnderruns` is the platform's underrun count of the preview's audio output (Android; 0 where the platform does not report one).
+
 ## View
 
 | | ![Video preview player](./images/videobuffer-videopreview.png) | |
