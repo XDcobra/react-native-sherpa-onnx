@@ -294,6 +294,27 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 #endif
 }
 
+- (void)getSegmentLinkCount:(NSString *)linkMapId
+                    resolve:(RCTPromiseResolveBlock)resolve
+                     reject:(RCTPromiseRejectBlock)reject
+{
+#ifdef __cplusplus
+  @try {
+    PaSegmentLinkMapInfo info;
+    std::string err;
+    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err)) {
+      slmRejectFromError(reject, err);
+      return;
+    }
+    resolve(@(info.linkCount));
+  } @catch (NSException *exception) {
+    reject(@"SEGMENT_LINK_INTERNAL_ERROR", exception.reason, nil);
+  }
+#else
+  reject(@"SEGMENT_LINK_INTERNAL_ERROR", @"SegmentLinkMap unavailable", nil);
+#endif
+}
+
 - (void)getSegmentLinkMapInfo:(NSString *)linkMapId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
