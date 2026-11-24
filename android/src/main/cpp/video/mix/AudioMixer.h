@@ -37,6 +37,8 @@ class AudioMixer {
   ~AudioMixer();
 
   const std::string& id() const { return id_; }
+  /** The track sound of a composition cuts video ranges exactly (as the export does). */
+  void SetExactVideoRanges(bool exact) { store_.SetExactVideoRanges(exact); }
   int sampleRate() const { return rate_; }
   int channels() const { return channels_; }
 

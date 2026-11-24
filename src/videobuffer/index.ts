@@ -900,8 +900,11 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** Validates `segments`; returns them with integer µs, or `undefined` when absent. */
-function normalizeExportSegments(
+/**
+ * Validates `segments`; returns them with integer µs, or `undefined` when absent.
+ * @internal shared with the preview (`videopreview`), which takes the same description.
+ */
+export function normalizeExportSegments(
   segments: ExportVideoSegment[] | undefined
 ): ExportVideoSegment[] | undefined {
   if (segments === undefined) {
@@ -959,8 +962,13 @@ function normalizeExportSegments(
   });
 }
 
-/** Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip range). */
-function flattenExportSegments(segments: ExportVideoSegment[]): number[] {
+/**
+ * Native wire format: `[fromUs, toUs, blankUs]` per segment (`blankUs` 0 = clip range).
+ * @internal shared with the preview (`videopreview`).
+ */
+export function flattenExportSegments(
+  segments: ExportVideoSegment[]
+): number[] {
   return segments.flatMap((seg) =>
     seg.blankUs !== undefined ? [0, 0, seg.blankUs] : [seg.fromUs, seg.toUs, 0]
   );
@@ -1102,7 +1110,8 @@ function isFraction(v: unknown): v is number {
   return isFiniteNumber(v) && v >= 0 && v <= 1;
 }
 
-function normalizeExportOverlays(
+/** @internal shared with the preview (`videopreview`). */
+export function normalizeExportOverlays(
   overlays: ExportVideoOverlay[] | undefined
 ): ExportVideoOverlay[] | undefined {
   if (overlays === undefined) {

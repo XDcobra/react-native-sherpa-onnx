@@ -11,6 +11,9 @@
 #include "compose/SceneBuilder.h"
 #include "preview/CompositorRenderer.h"
 #include "preview/SurfaceHandOver.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixBridge.h"
+#include "VideoRegistry.h"
 
 #ifdef __ANDROID__
 #include "platform/android/EglPreviewPresenter.h"
@@ -152,7 +155,19 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     int64_t targetUs =
         input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1;
     const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
-    if (tl) {
+    if (timing_) {
+      // A composition steps over its output frames (blanks included).
+      compose::OutputFrame cur;
+      if (timing_->FrameNear(nowMediaUs, &cur).ok) {
+        const int64_t idx = cur.index + input.stepDir;
+        compose::OutputFrame next;
+        if (idx < 0 || idx >= timing_->frameCount() || !timing_->FrameAt(idx, &next).ok) {
+          atEdge = true;
+        } else {
+          targetUs = next.outPtsUs;
+        }
+      }
+    } else if (tl) {
       toIdx = tl->NeighborSample(nowMediaUs, input.stepDir, &atEdge);
       SampleEntry s;
       if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
@@ -265,6 +280,8 @@ std::string PreviewPlayer::SnapshotJson() const {
     << "\",\"positionMs\":" << posMs << ",\"durationMs\":";
   if (liveRec) {
     o << "null";
+  } else if (timing_) {
+    o << (timing_->durationUs() / 1000);
   } else {
     o << (info.seekableRange.endUs / 1000);
   }
@@ -285,11 +302,22 @@ std::string PreviewPlayer::SnapshotJson() const {
   o << st.rendered << ",\"framesDropped\":" << st.dropped
     << ",\"audioUnderruns\":" << (underruns > 0 ? underruns : 0)
     << ",\"mixAttached\":" << (audioProvider_ ? "true" : "false")
-    << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson() << "}";
+    << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson()
+    << ",\"sync\":" << SyncJson() << "}";
   int vw = 0;
   int vh = 0;
   if (VideoSize(&vw, &vh)) {
     o << ",\"videoSize\":{\"width\":" << vw << ",\"height\":" << vh << "}";
+  }
+  if (timing_) {
+    o << ",\"composition\":{\"durationMs\":" << (timing_->durationUs() / 1000)
+      << ",\"frames\":" << timing_->frameCount() << ",\"fps\":" << timing_->fps()
+      << ",\"pieces\":" << timing_->plan().pieces.size() << ",\"overlays\":"
+      << (composition_ ? composition_->overlays.size() : 0) << ",\"audio\":\""
+      << (composition_ && composition_->audio == CompositionAudio::None
+              ? "none"
+              : (audioProvider_ && !trackMixer_ ? "mix" : "track"))
+      << "\"}";
   }
   o << "}";
   return o.str();
@@ -400,6 +428,11 @@ std::string PreviewPlayer::RendererJson() const {
 }
 
 RendererMode PreviewPlayer::ResolvedRenderer() const {
+  if (composition_) {
+    // A composition needs the compositor (the legacy renderers cannot composite).
+    return ResolveRendererMode(opts_.renderer, PreviewHost::Other, compose::HasGpuExportPlatform(),
+                               false, state_.isLive, 0, true);
+  }
   if (forceLegacy_) return RendererMode::Legacy;
 #if defined(__ANDROID__)
   const PreviewHost host = PreviewHost::Android;
@@ -446,10 +479,15 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
-  b.zeroCopyOnly =
-      opts_.renderer == RendererMode::Auto && opts_.framing.empty() && opts_.textsJson.empty();
+  // A composition cannot go to the legacy renderer: never hand over on the upload path.
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.framing.empty() &&
+                   opts_.textsJson.empty() && composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
+  if (composition_) {
+    b.composition = [this] { return composition(); };
+    b.entry = entry_;
+  }
   b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
       sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
       entry_ ? entry_->decodePolicy() : std::nullopt);
@@ -517,7 +555,8 @@ void PreviewPlayer::HandleCompositorFailure() {
       return;
     }
   }
-  if (!decoderProblem && opts_.renderer == RendererMode::Auto && legacyFactory_ && !forceLegacy_) {
+  if (!decoderProblem && opts_.renderer == RendererMode::Auto && legacyFactory_ && !forceLegacy_ &&
+      composition_ == nullptr) {
     // The GPU path cannot run on this device: the legacy renderer, once.
     forceLegacy_ = true;
     vfeed_.reset();
@@ -598,12 +637,19 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
 
 void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
   gen_.store(e.gen);
+  sync_.holdoffNs = NowNs() + 1'500'000'000LL;
   if (video_ && entry_) {
-    vfeed_ = std::make_unique<VideoFeeder>(entry_, video_);
-    vfeed_->Start(e.tUs, e.mode, e.gen);
-    video_->SetPrerollUntil(e.mode == ::sherpa_onnx::video::SeekMode::Accurate
-                                ? vfeed_->targetUs()
-                                : e.tUs);
+    if (video_->IsSequenceRenderer()) {
+      // E5: the compositor decodes the composition's output frames itself.
+      vfeed_.reset();
+      (void)video_->StartSequence(e.tUs, e.gen, false);
+    } else {
+      vfeed_ = std::make_unique<VideoFeeder>(entry_, video_);
+      vfeed_->Start(e.tUs, e.mode, e.gen);
+      video_->SetPrerollUntil(e.mode == ::sherpa_onnx::video::SeekMode::Accurate
+                                  ? vfeed_->targetUs()
+                                  : e.tUs);
+    }
     video_->onFirstFrameShown = [this](uint64_t g, int64_t pts) {
       PreviewInput in;
       in.kind = PreviewInputKind::FirstFrameShown;
@@ -634,6 +680,9 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
     video_->onFrameShown = [this](uint64_t, int64_t) { RecordFrameShown(); };
+    video_->onFramePresented = [this](uint64_t g, int64_t pts, int64_t at) {
+      if (g == gen_.load()) RecordPresented(pts, at);
+    };
     video_->onFailed = [this](Status st) {
       bool switchable = usingCompositor_;
 #ifdef __ANDROID__
@@ -651,9 +700,13 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
   }
-  if (audio_ && entry_ && state_.audioPlayable && entry_->audioTrack()) {
+  if (audio_ && entry_ && state_.audioPlayable &&
+      (entry_->audioTrack() != nullptr || audioProvider_ != nullptr)) {
     afeed_ = std::make_unique<AudioFeeder>(entry_, audio_, audioProvider_);
-    (void)afeed_->Configure(*entry_->audioTrack());
+    // A composition's sound ends with its picture; a provider needs no clip track.
+    if (timing_) afeed_->SetDurationUs(timing_->durationUs());
+    const AudioTrackInfo none;
+    (void)afeed_->Configure(entry_->audioTrack() != nullptr ? *entry_->audioTrack() : none);
     if (AudioRate() > 0) {
       audioClock_.sampleRate = AudioRate();
     }
@@ -877,6 +930,14 @@ Status PreviewPlayer::SetAudioProvider(std::shared_ptr<IPcmProvider> provider) {
   afeed_.reset();
   if (audio_) audio_->Flush(gen_.load());
   audioProvider_ = std::move(provider);
+  if (composition_) {
+    // A mixer replaces the clip's cut track; none gives the track back.
+    trackMixer_.reset();
+    if (!audioProvider_) {
+      Status st = ApplyCompositionAudioLocked();
+      if (!st.ok) return st;
+    }
+  }
   // Restart the feeds where the preview is, with the new sound.
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
@@ -885,6 +946,265 @@ Status PreviewPlayer::SetAudioProvider(std::shared_ptr<IPcmProvider> provider) {
   // A preview that has not started yet takes the provider at its first start.
   (void)Post(in, state_.positionUs, NowNs());
   return Status::Ok();
+}
+
+// --- E5: the composition ---------------------------------------------------------
+
+std::shared_ptr<const PreviewCompositionSpec> PreviewPlayer::composition() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return composition_;
+}
+
+int64_t PreviewPlayer::compositionDurationUs() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return timing_ ? timing_->durationUs() : 0;
+}
+
+bool PreviewPlayer::CompositionAudioFormat(int* sampleRate, int* channels) const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (!composition_ || !state_.audioPlayable) return false;
+  if (audioProvider_) {
+    *sampleRate = audioProvider_->sampleRate();
+    *channels = std::min(audioProvider_->channels(), 2);
+    return true;
+  }
+  if (composition_->audio == CompositionAudio::Mix) {
+    // The mixer is attached later: its format is not known yet; stereo 48 kHz is
+    // what a mix plan defaults to, and the output follows the provider on open.
+    *sampleRate = 48000;
+    *channels = 2;
+    return true;
+  }
+  return false;
+}
+
+Status PreviewPlayer::ApplyCompositionAudioLocked() {
+  const CompositionAudio audio = composition_->audio;
+  const AudioTrackInfo* track = entry_->audioTrack();
+  const bool trackOk = track != nullptr && track->decodable && entry_->audioTimeline() != nullptr &&
+                       !entry_->audioTimeline()->empty();
+  if (audio == CompositionAudio::None) {
+    state_.audioDecision = AudioDecision::Off;
+    state_.audioOff = true;
+    state_.audioPlayable = false;
+    state_.noAudio = true;
+    trackMixer_.reset();
+    audioProvider_.reset();
+    afeed_.reset();
+    return Status::Ok();
+  }
+  state_.audioOff = false;
+  if (audio == CompositionAudio::Mix) {
+    // The sound is a mixer attached with `SetAudioProvider`.
+    state_.audioDecision = AudioDecision::Track;
+    state_.audioPlayable = true;
+    state_.noAudio = false;
+    if (trackMixer_) {
+      trackMixer_.reset();
+      audioProvider_.reset();
+      afeed_.reset();
+    }
+    return Status::Ok();
+  }
+  if (!trackOk) {
+    state_.audioDecision = track == nullptr ? AudioDecision::Absent : AudioDecision::Unsupported;
+    state_.audioPlayable = false;
+    state_.noAudio = true;
+    trackMixer_.reset();
+    audioProvider_.reset();
+    afeed_.reset();
+    return Status::Ok();
+  }
+  // The clip's track cut like the picture: a mix with one clip per source piece
+  // of the snapped plan (the export's `TrackMixPlan`), exact ranges.
+  const int rate = track->sampleRate > 0 ? track->sampleRate : 48000;
+  const mix::MixPlan plan = mix::TrackMixPlan(timing_->plan(), entry_->id(), rate,
+                                              std::clamp(track->channels, 1, 2));
+  state_.audioDecision = AudioDecision::Track;
+  state_.audioPlayable = true;
+  state_.noAudio = false;
+  if (trackMixer_) {
+    // Live swap at a block boundary: the sound neither flushes nor restarts.
+    return trackMixer_->Update(plan, nullptr);
+  }
+  auto created = mix::AudioMixer::Create(plan, VideoRegistry::Instance().cacheDir(), nullptr);
+  if (!created.ok()) return created.status;
+  trackMixer_ = created.value;
+  trackMixer_->SetExactVideoRanges(true);
+  // The exact-range flag is read when sources are acquired: rebuild with it set.
+  Status st = trackMixer_->Update(plan, nullptr);
+  if (!st.ok) {
+    trackMixer_.reset();
+    return st;
+  }
+  audioProvider_ = mix::bridge::MakePreviewProvider(trackMixer_);
+  afeed_.reset();
+  return Status::Ok();
+}
+
+Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpec> spec) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (!spec) return Status::Fail(kErrPreviewInvalidArgument, "composition is missing");
+  if (!entry_ || state_.isLive || entry_->timeline() == nullptr) {
+    return Status::Fail(kErrPreviewInvalidArgument,
+                        "a composition needs an offline video buffer");
+  }
+  if (opts_.renderer == RendererMode::Legacy) {
+    return Status::Fail(kErrPreviewInvalidArgument,
+                        "a composition needs the compositor: renderer 'legacy' cannot composite "
+                        "segments, blanks or overlays");
+  }
+  if (!compose::HasGpuExportPlatform()) {
+    return Status::Fail(kErrGpuUnavailable,
+                        "a composition needs the GPU compositor, which this device cannot start");
+  }
+  if (video_ != nullptr && !video_->IsSequenceRenderer()) {
+    return Status::Fail(kErrPreviewInvalidState,
+                        "set the composition before a view is attached (the view runs the clip)");
+  }
+  auto timing = BuildPreviewTiming(*entry_, *spec);
+  if (!timing.ok()) {
+    return Status::Fail(kErrPreviewInvalidArgument, timing.status.errorMessage);
+  }
+  // The overlay images are decoded here, for the canvas: their files are open
+  // only during this call (and the GPU may not be there yet).
+  {
+    auto own = std::make_shared<PreviewCompositionSpec>(*spec);
+    own->overlayImages.clear();
+    for (size_t i = 0; i < own->overlays.size(); ++i) {
+      OverlayImage img;
+      Status ist = LoadOverlayImage(own->overlays[i], i, timing.value.width(),
+                                    timing.value.height(), &img);
+      if (!ist.ok) return Status::Fail(kErrPreviewInvalidArgument, ist.errorMessage);
+      own->overlayImages.push_back(std::move(img));
+    }
+    spec = std::move(own);
+  }
+  const bool first = composition_ == nullptr;
+  // The sound master is what the output plays (its own timestamps), not the wall
+  // clock since the play command: see `AudioClockEstimator::wallFloor`.
+  audioClock_.wallFloor = false;
+  audioClock_.slew = false;
+  const bool hadProvider = audioProvider_ != nullptr;
+  const std::shared_ptr<const compose::Composition> before = timing_;
+  const std::shared_ptr<const PreviewCompositionSpec> beforeSpec = composition_;
+  composition_ = spec;
+  timing_ = std::make_shared<const compose::Composition>(std::move(timing.value));
+  Status st = ApplyCompositionAudioLocked();
+  if (!st.ok) {
+    composition_ = beforeSpec;
+    timing_ = before;
+    return st;
+  }
+  state_.seekableStartUs = 0;
+  state_.seekableEndUs = timing_->durationUs();
+  state_.positionUs = std::clamp<int64_t>(state_.positionUs, 0, timing_->durationUs());
+  if (auto* c = dynamic_cast<CompositorRenderer*>(video_)) {
+    // Playing: swap the scenes in place. Changed frames restart the video feed
+    // alone at the same output time; the sound was swapped live above.
+    bool changed = false;
+    Status u = c->UpdateComposition(spec, &changed);
+    if (!u.ok) return u;
+    if (changed) {
+      const uint64_t g = gen_.load();
+      video_->Flush(g);
+      (void)video_->StartSequence(state_.positionUs, g, state_.state == PreviewState::Playing);
+    }
+  }
+  const bool audioChanged = first || (audioProvider_ != nullptr) != hadProvider;
+  if (state_.state == PreviewState::Ready || state_.state == PreviewState::Paused ||
+      state_.state == PreviewState::Preparing || audioChanged) {
+    // Feeds start over at the (clamped) position: a view not yet attached, or a
+    // new kind of sound.
+    if (state_.state != PreviewState::Idle && state_.state != PreviewState::Preparing &&
+        state_.state != PreviewState::Released) {
+      PreviewInput in;
+      in.kind = PreviewInputKind::Seek;
+      in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
+      in.tUs = state_.positionUs;
+      (void)Post(in, state_.positionUs, NowNs());
+    }
+  }
+  return Status::Ok();
+}
+
+void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
+  if (presentAtNs <= 0 || state_.state != PreviewState::Playing) return;
+  // A start or a seek restarts the sound and the picture: the first moments are
+  // not steady playback (they would read as drift).
+  if (NowNs() < sync_.holdoffNs) return;
+  bool ok = false;
+  int64_t heard = audioClock_.DeviceMedia(presentAtNs, &ok);
+  if (!ok && clock_ && clock_->audioMastered()) {
+    // iOS: the synchronizer's media time is the audio.
+    heard = clock_->NowMediaUs() + (presentAtNs - NowNs()) / 1000;
+    ok = true;
+  }
+  if (!ok) return;
+  const double offsetUs = static_cast<double>(heard - ptsUs);
+  SyncStats& s = sync_;
+  const int64_t now = NowNs();
+  if (s.firstNs == 0) {
+    s.firstNs = now;
+    s.bucketStartNs = now;
+  }
+  s.window.push_back({now, offsetUs});
+  while (!s.window.empty() && now - s.window.front().atNs > 1'000'000'000LL) s.window.pop_front();
+  ++s.count;
+  if (s.count % 30 == 0) {
+    // For the host scripts: the display's own record (SurfaceFlinger's desired present time is
+    // `presentAtNs`) against this, frame by frame.
+    VIDEO_LOGI("video.preview.sync n=%lld pts=%lld at=%lld heard=%lld offsetUs=%.0f",
+               static_cast<long long>(s.count), static_cast<long long>(ptsUs),
+               static_cast<long long>(presentAtNs), static_cast<long long>(heard), offsetUs);
+  }
+  s.sumUs += offsetUs;
+  s.maxAbsUs = std::max(s.maxAbsUs, std::abs(offsetUs));
+  s.bucketSum += offsetUs;
+  ++s.bucketN;
+  if (now - s.bucketStartNs >= 5'000'000'000LL && s.bucketN > 0) {
+    s.trend.emplace_back(static_cast<double>(now - s.firstNs) / 1e9,
+                         s.bucketSum / s.bucketN / 1000.0);
+    s.bucketStartNs = now;
+    s.bucketSum = 0;
+    s.bucketN = 0;
+    if (s.trend.size() > 400) s.trend.erase(s.trend.begin(), s.trend.begin() + 100);
+  }
+}
+
+std::string PreviewPlayer::SyncJson() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  const SyncStats& s = sync_;
+  if (s.count == 0) return "{}";
+  double win = 0;
+  double winMax = 0;
+  for (const auto& x : s.window) {
+    win += x.offsetUs;
+    winMax = std::max(winMax, std::abs(x.offsetUs));
+  }
+  if (!s.window.empty()) win /= static_cast<double>(s.window.size());
+  // Least squares slope of the 5 s means: ms per minute.
+  double slope = 0;
+  if (s.trend.size() >= 3) {
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    const double n = static_cast<double>(s.trend.size());
+    for (const auto& p : s.trend) {
+      sx += p.first;
+      sy += p.second;
+      sxx += p.first * p.first;
+      sxy += p.first * p.second;
+    }
+    const double den = n * sxx - sx * sx;
+    if (den > 0) slope = (n * sxy - sx * sy) / den * 60.0;
+  }
+  const double fps = timing_ ? timing_->fps() : 30;
+  std::ostringstream o;
+  o << "{\"offsetMs\":" << Num(win / 1000.0) << ",\"windowMaxAbsMs\":" << Num(winMax / 1000.0)
+    << ",\"meanMs\":" << Num(s.sumUs / static_cast<double>(s.count) / 1000.0)
+    << ",\"maxAbsMs\":" << Num(s.maxAbsUs / 1000.0) << ",\"driftMsPerMin\":" << Num(slope)
+    << ",\"frames\":" << s.count << ",\"frameMs\":" << Num(1000.0 / fps)
+    << ",\"trendPoints\":" << s.trend.size() << "}";
+  return o.str();
 }
 
 void PreviewPlayer::EnsurePump() {
@@ -989,6 +1309,10 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
       o.framing = base.framing;
+      if (base.composition) {
+        o.composition = base.composition();
+        o.entry = base.entry;
+      }
       o.textsJson = base.textsJson;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {

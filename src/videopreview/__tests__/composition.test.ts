@@ -1,0 +1,216 @@
+jest.mock('../../videobuffer', () => {
+  const actual = jest.requireActual('../../videobuffer');
+  return {
+    normalizeExportSegments: actual.normalizeExportSegments,
+    flattenExportSegments: actual.flattenExportSegments,
+    normalizeExportOverlays: actual.normalizeExportOverlays,
+    resolvePipelineVideoBufferId: (source: unknown) => String(source),
+  };
+});
+
+jest.mock('../../imagebuffer', () => ({
+  getOfflineImageBufferInfo: jest.fn(),
+}));
+
+const mockMixers: Array<{
+  mixerId: string;
+  updatePlan: jest.Mock;
+  attachToPreview: jest.Mock;
+  release: jest.Mock;
+}> = [];
+jest.mock('../../audiomix', () => ({
+  createAudioMixer: jest.fn(async () => {
+    const m = {
+      mixerId: `mix_${mockMixers.length + 1}`,
+      updatePlan: jest.fn(async () => undefined),
+      attachToPreview: jest.fn(async () => ({})),
+      release: jest.fn(async () => undefined),
+    };
+    mockMixers.push(m);
+    return m;
+  }),
+}));
+
+jest.mock('react-native', () => {
+  const mockNative = {
+    createVideoPreviewPlayer: jest.fn(),
+    videoPreviewSetComposition: jest.fn(),
+    videoPreviewSnapshot: jest.fn(),
+    releaseVideoPreviewPlayer: jest.fn(async () => undefined),
+  };
+  return {
+    NativeModules: { SherpaOnnx: {} },
+    NativeEventEmitter: class {
+      addListener() {
+        return { remove: () => undefined };
+      }
+    },
+    TurboModuleRegistry: { getEnforcing: () => mockNative },
+    Platform: { OS: 'android' },
+    requireNativeComponent: () => 'View',
+    View: 'View',
+    __mockNative: mockNative,
+  };
+});
+
+import { createVideoPreviewPlayer, VideoPreviewError } from '../index';
+import { encodeComposition } from '../composition';
+import { __resetVideoPreviewEventsForTests } from '../events';
+
+const rn = jest.requireMock('react-native') as {
+  __mockNative: {
+    createVideoPreviewPlayer: jest.Mock;
+    videoPreviewSetComposition: jest.Mock;
+    videoPreviewSnapshot: jest.Mock;
+    releaseVideoPreviewPlayer: jest.Mock;
+  };
+};
+const native = rn.__mockNative;
+
+function snap(over: Record<string, unknown> = {}) {
+  return {
+    playerId: 'vprev_1',
+    bufferId: 'vid_off_x',
+    bufferKind: 'offlineVideoBuffer',
+    state: 'ready',
+    positionMs: 0,
+    durationMs: 5000,
+    seekableRange: { startMs: 0, endMs: 5000 },
+    liveEdgeMs: null,
+    atLiveEdge: false,
+    playbackRate: 1,
+    videoAttached: false,
+    audio: { status: 'playing', codec: 'aac', sampleRate: 48000, channels: 2 },
+    stats: {
+      framesRendered: 0,
+      framesDropped: 0,
+      audioUnderruns: 0,
+      avOffsetMs: 0,
+      renderer: null,
+      sync: { offsetMs: 1.5, frames: 12, frameMs: 33.3 },
+    },
+    composition: {
+      durationMs: 1800,
+      frames: 54,
+      fps: 30,
+      pieces: 3,
+      overlays: 0,
+      audio: 'track',
+    },
+    ...over,
+  };
+}
+
+describe('encodeComposition', () => {
+  it('flattens segments to [fromUs, toUs, blankUs] and keeps the track sound by default', () => {
+    const c = encodeComposition({
+      segments: [{ fromUs: 2_000_000, toUs: 3_000_000 }, { blankUs: 500_000 }],
+    });
+    expect(c.segments).toEqual([2_000_000, 3_000_000, 0, 0, 0, 500_000]);
+    expect(c.audio).toBe('track');
+    expect(c.overlays).toEqual([]);
+  });
+
+  it('is the whole clip without segments', () => {
+    expect(encodeComposition({}).segments).toEqual([]);
+  });
+
+  it('takes the export rules for segments', () => {
+    expect(() =>
+      encodeComposition({ segments: [{ fromUs: 5, toUs: 5 }] })
+    ).toThrow(VideoPreviewError);
+    expect(() => encodeComposition({ segments: [] })).toThrow(
+      VideoPreviewError
+    );
+    expect(() => encodeComposition({ segments: [{ blankUs: 0 }] })).toThrow(
+      VideoPreviewError
+    );
+  });
+
+  it('resolves the audio source', () => {
+    expect(encodeComposition({ audio: { source: 'none' } }).audio).toBe('none');
+    const plan = { clips: [] };
+    const mixed = encodeComposition({
+      audio: { mix: plan as never },
+    });
+    expect(mixed.audio).toBe('mix');
+    expect(mixed.resolved.mix).toBe(plan);
+    expect(() =>
+      encodeComposition({ audio: { source: 'buffer' } as never })
+    ).toThrow(VideoPreviewError);
+  });
+});
+
+describe('createVideoPreviewPlayer with a composition', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMixers.length = 0;
+    __resetVideoPreviewEventsForTests();
+    native.createVideoPreviewPlayer.mockResolvedValue(
+      snap({ composition: null })
+    );
+    native.videoPreviewSetComposition.mockResolvedValue(snap());
+  });
+
+  it('sets it natively and returns its snapshot', async () => {
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      composition: {
+        segments: [{ fromUs: 0, toUs: 1_000_000 }, { blankUs: 300_000 }],
+      },
+    });
+    expect(native.videoPreviewSetComposition).toHaveBeenCalledWith('vprev_1', {
+      segments: [0, 1_000_000, 0, 0, 0, 300_000],
+      overlays: [],
+      audio: 'track',
+    });
+    expect(player.initialSnapshot.composition?.durationMs).toBe(1800);
+    expect(player.initialSnapshot.stats.sync?.offsetMs).toBe(1.5);
+  });
+
+  it('releases the native player when the composition is refused', async () => {
+    native.videoPreviewSetComposition.mockResolvedValue({
+      errorCode: 'VIDEO_PREVIEW_INVALID_ARGUMENT',
+      message: 'legacy cannot composite',
+    });
+    await expect(
+      createVideoPreviewPlayer('vid_off_x', { composition: {} })
+    ).rejects.toMatchObject({ code: 'VIDEO_PREVIEW_INVALID_ARGUMENT' });
+    expect(native.releaseVideoPreviewPlayer).toHaveBeenCalledWith('vprev_1');
+  });
+
+  it('makes one mixer for a mix plan, updates it in place and releases it with the player', async () => {
+    const plan = { clips: [{ id: 'a' }] } as never;
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      composition: { audio: { mix: plan } },
+    });
+    expect(mockMixers).toHaveLength(1);
+    expect(native.videoPreviewSetComposition).toHaveBeenCalledWith(
+      'vprev_1',
+      expect.objectContaining({ audio: 'mix' })
+    );
+    expect(mockMixers[0]!.attachToPreview).toHaveBeenCalledTimes(1);
+    const next = { clips: [{ id: 'b' }] } as never;
+    await player.updateComposition({
+      segments: [{ fromUs: 0, toUs: 500_000 }],
+      audio: { mix: next },
+    });
+    // The sound swaps through the mixer's plan, never through a new attach.
+    expect(mockMixers).toHaveLength(1);
+    expect(mockMixers[0]!.updatePlan).toHaveBeenCalledWith(next);
+    expect(mockMixers[0]!.attachToPreview).toHaveBeenCalledTimes(1);
+    expect(native.videoPreviewSetComposition).toHaveBeenCalledTimes(2);
+    await player.release();
+    expect(mockMixers[0]!.release).toHaveBeenCalled();
+  });
+
+  it('updateComposition rejects a malformed composition before the native call', async () => {
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      composition: {},
+    });
+    native.videoPreviewSetComposition.mockClear();
+    await expect(
+      player.updateComposition({ segments: [{ fromUs: 9, toUs: 1 }] })
+    ).rejects.toBeInstanceOf(VideoPreviewError);
+    expect(native.videoPreviewSetComposition).not.toHaveBeenCalled();
+  });
+});

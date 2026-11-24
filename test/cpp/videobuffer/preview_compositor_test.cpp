@@ -14,6 +14,8 @@
 #include <atomic>
 #include <deque>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -24,6 +26,8 @@
 #include "compose/GpuExportPlatform.h"
 #include "decode/FfmpegVideoDecoder.h"
 #include "fake_gpu_device.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixBridge.h"
 #include "preview/CompositorRenderer.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
@@ -330,7 +334,8 @@ struct Harness {
 
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
-                   std::vector<double> framing = {}) {
+                   std::vector<double> framing = {},
+                   std::shared_ptr<const PreviewCompositionSpec> composition = nullptr) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
     entry = opened.value;
@@ -338,6 +343,8 @@ struct Harness {
     o.ownerKey = "preview-test";
     o.timeline = entry->timeline();
     o.framing = std::move(framing);
+    o.composition = composition;
+    o.entry = composition ? entry : nullptr;
     if (realGpu) {
       // The export's platform (Metal + VideoToolbox / upload on the macOS host).
       o.makePlatform = compose::CreateGpuExportPlatform;
@@ -1155,3 +1162,506 @@ TEST(PreviewCompositorParity, FramedPreviewFrameIsTheFramedExportFrame) {
   EXPECT_EQ(cases, 48);
 }
 #endif
+
+// --- E5: the preview of a composition ---------------------------------------------
+//
+// Segments, blanks and seams on the output timeline: the compositor decodes the
+// export's frame sequence (a DecodeAhead over the plan), shows every output frame
+// in order, blanks included, and the player's seeks, steps and loop work in output
+// time. Over the recording GPU device and the real FFmpeg decoder.
+
+namespace {
+
+ExportRange Seg(int64_t fromUs, int64_t toUs) {
+  ExportRange r;
+  r.fromUs = fromUs;
+  r.toUs = toUs;
+  return r;
+}
+
+ExportRange Gap(int64_t us) { return ExportRange::Blank(us); }
+
+std::shared_ptr<PreviewCompositionSpec> MakeSpec(std::vector<ExportRange> segments) {
+  auto s = std::make_shared<PreviewCompositionSpec>();
+  s->segments = std::move(segments);
+  return s;
+}
+
+/** The output frames' times of a composition, from frame `first`. */
+std::vector<int64_t> OutputTimes(const compose::Composition& c, int64_t first = 0) {
+  std::vector<int64_t> v;
+  for (int64_t k = first; k < c.frameCount(); ++k) {
+    compose::OutputFrame f;
+    EXPECT_TRUE(c.FrameAt(k, &f).ok);
+    v.push_back(f.outPtsUs);
+  }
+  return v;
+}
+
+/** Drives a sequence like the player's pump: drain against a clock `speed` times slower than real time. */
+template <class H>
+void PumpSequence(H& h, int64_t startUs, int speed, int64_t forMs) {
+  const int64_t t0 = SteadyNowNs();
+  const int64_t end = t0 + forMs * 1'000'000;
+  while (SteadyNowNs() < end) {
+    const int64_t now = SteadyNowNs();
+    h.r->Drain(startUs + (now - t0) / 1000 / speed, now, 16'666'667);
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      if (h.eos > 0 || !h.failures.empty()) return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+}
+
+}  // namespace
+
+// Segments with a backwards (non-contiguous) seam and a blank: every output
+// frame is shown once, in output order, at its output time.
+TEST(PreviewComposition, ShowsEverySegmentFrameAndBlankFrameInOutputOrder) {
+  auto spec = MakeSpec({Seg(500'000, 700'000), Gap(200'000), Seg(2'000'000, 2'200'000),
+                        Seg(1'000'000, 1'200'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  const std::vector<int64_t> expected = OutputTimes(timing.value);
+  ASSERT_EQ(expected.size(), 24u);  // 6 + 6 + 6 + 6 frames at 30 fps
+  EXPECT_EQ(timing.value.durationUs(), 800'000);
+  h.Open();
+  ASSERT_TRUE(h.r->IsSequenceRenderer());
+  ASSERT_TRUE(h.r->StartSequence(0, 1, false).ok);
+  PumpSequence(h, 0, 4, 12'000);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+  EXPECT_EQ(h.eos, 1);
+  EXPECT_EQ(h.shown, expected);
+  const CompositorReadouts ro = h.r->readouts();
+  EXPECT_EQ(ro.dropped, 0);
+  EXPECT_EQ(ro.presented, 24);
+  EXPECT_EQ(h.firstPts, 0);
+}
+
+// A seek into a blank, into the middle of a later segment (with the frames
+// before it decoded and never shown) and past the end.
+TEST(PreviewComposition, SeeksOnTheOutputTimelineIntoBlanksSegmentsAndPastTheEnd) {
+  auto spec = MakeSpec({Seg(500'000, 700'000), Gap(200'000), Seg(2'000'000, 2'200'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok());
+  const compose::Composition& c = timing.value;
+  h.Open();
+  struct Case {
+    int64_t t;
+    uint64_t gen;
+  };
+  // The frame nearest to t first, the rest in order to the end.
+  for (const Case& cs : {Case{300'000, 1}, Case{500'000, 2}, Case{15'000'000, 3}, Case{0, 4}}) {
+    compose::OutputFrame first;
+    ASSERT_TRUE(c.FrameNear(cs.t, &first).ok);
+    const std::vector<int64_t> expected = OutputTimes(c, first.index);
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      h.shown.clear();
+      h.firstPts = -1;
+      h.eos = 0;
+    }
+    h.r->Flush(cs.gen);
+    ASSERT_TRUE(h.r->StartSequence(cs.t, cs.gen, false).ok);
+    PumpSequence(h, first.outPtsUs, 4, 8'000);
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+    EXPECT_EQ(h.eos, 1) << "seek to " << cs.t;
+    EXPECT_EQ(h.firstPts, first.outPtsUs) << "seek to " << cs.t;
+    EXPECT_EQ(h.shown, expected) << "seek to " << cs.t;
+  }
+  EXPECT_EQ(h.r->readouts().dropped, 0);
+}
+
+// A composition of blanks only needs no decoder frames: the frames are the output grid.
+TEST(PreviewComposition, BlanksOnlyPlaysTheOutputGrid) {
+  auto spec = MakeSpec({Gap(300'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok());
+  h.Open();
+  ASSERT_TRUE(h.r->StartSequence(0, 1, false).ok);
+  PumpSequence(h, 0, 4, 6'000);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty());
+  EXPECT_EQ(h.eos, 1);
+  EXPECT_EQ(h.shown, OutputTimes(timing.value));
+}
+
+// `updateComposition`: the same frames with other overlays are not a timing
+// change; other segments are, and the picture then restarts at the new frames.
+TEST(PreviewComposition, UpdateReportsWhetherTheFramesChanged) {
+  auto spec = MakeSpec({Seg(500'000, 700'000), Gap(200'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  h.Open();
+  bool changed = true;
+  ASSERT_TRUE(h.r->UpdateComposition(MakeSpec({Seg(500'000, 700'000), Gap(200'000)}), &changed).ok);
+  EXPECT_FALSE(changed);
+  ASSERT_TRUE(h.r->UpdateComposition(MakeSpec({Seg(500'000, 700'000), Gap(300'000)}), &changed).ok);
+  EXPECT_TRUE(changed);
+  ASSERT_TRUE(h.r->UpdateComposition(MakeSpec({Seg(600'000, 800'000), Gap(300'000)}), &changed).ok);
+  EXPECT_TRUE(changed);
+  // A soft restart on the new frames: shown from the clock's position, in order.
+  auto now = BuildPreviewTiming(*h.entry, *MakeSpec({Seg(600'000, 800'000), Gap(300'000)}));
+  ASSERT_TRUE(now.ok());
+  ASSERT_TRUE(h.r->StartSequence(0, 5, false).ok);
+  PumpSequence(h, 0, 4, 8'000);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty());
+  EXPECT_EQ(h.shown, OutputTimes(now.value));
+}
+
+// The player on a composition: the duration, seeks and steps are on the output
+// timeline (a seek past the end clamps to it; stepping crosses the blank).
+TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  PreviewPlayerOptions popts;
+  popts.audioDecision = AudioDecision::Absent;
+  popts.controller.audioOff = true;
+  auto player = PreviewRegistry::Instance().Create(opened.value, popts);
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  auto spec = MakeSpec({Seg(500'000, 700'000), Gap(200'000), Seg(2'000'000, 2'200'000)});
+  spec->audio = CompositionAudio::None;
+  ASSERT_TRUE(player->SetComposition(spec).ok);
+  EXPECT_EQ(player->compositionDurationUs(), 600'000);
+  EXPECT_EQ(player->state().seekableEndUs, 600'000);
+  EXPECT_NE(player->SnapshotJson().find("\"durationMs\":600"), std::string::npos);
+  // Past the end: clamped to the output length.
+  PreviewInput seek;
+  seek.kind = PreviewInputKind::Seek;
+  seek.tUs = 9'000'000;
+  auto r = player->Post(seek, 0);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(player->state().positionUs, 600'000);
+  // Steps over output frames: from frame 5 (the last of the first segment) the
+  // next frame is the blank's first (200 ms), then back.
+  auto timing = BuildPreviewTiming(*opened.value, *spec);
+  ASSERT_TRUE(timing.ok());
+  compose::OutputFrame f5, f6;
+  ASSERT_TRUE(timing.value.FrameAt(5, &f5).ok);
+  ASSERT_TRUE(timing.value.FrameAt(6, &f6).ok);
+  EXPECT_TRUE(f6.blank);
+  EXPECT_EQ(f6.outPtsUs, 200'000);
+  seek.tUs = f5.outPtsUs;
+  player->Post(seek, 0);
+  PreviewInput step;
+  step.kind = PreviewInputKind::StepFrame;
+  step.stepDir = 1;
+  player->Post(step, player->state().positionUs);
+  EXPECT_EQ(player->state().positionUs, f6.outPtsUs);
+  step.stepDir = -1;
+  player->Post(step, player->state().positionUs);
+  EXPECT_EQ(player->state().positionUs, f5.outPtsUs);
+  // Before the first frame there is nothing to step to.
+  seek.tUs = 0;
+  player->Post(seek, 0);
+  const int64_t at = player->state().positionUs;
+  player->Post(step, at);
+  EXPECT_EQ(player->state().positionUs, at);
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+// A composition cannot go to the legacy renderer: the Auto rule, the explicit
+// request and the hand-overs all end in the compositor (or an error).
+TEST(RendererChoice, ACompositionIsAlwaysTheCompositor) {
+  for (RendererMode req : {RendererMode::Auto, RendererMode::Compositor, RendererMode::Legacy}) {
+    for (PreviewHost host : {PreviewHost::Android, PreviewHost::Apple, PreviewHost::Other}) {
+      // An unusable stream for Auto (software decode, above the rate cap, live).
+      EXPECT_EQ(ResolveRendererMode(req, host, true, false, true, 1e12, true),
+                RendererMode::Compositor);
+    }
+  }
+  // Without a GPU nothing composites: the player reports an error instead.
+  EXPECT_EQ(ResolveRendererMode(RendererMode::Auto, PreviewHost::Apple, false, true, false, 0, true),
+            RendererMode::Legacy);
+}
+
+// --- E5 / S1: the sound's time over a long run ---------------------------------------
+//
+// The audio feeder's block times (what the platform output is given with every
+// write) must stay on the frame count however the blocks are cut: adding each
+// block's truncated length lost up to a microsecond per block, 62 ppm at 512
+// frames and 48 kHz, which is 37 ms after ten minutes of playback.
+
+namespace {
+
+/** A mixer-like provider: frame i holds the value i (exact in a float up to 2^24, wrapped). */
+class CountingProvider : public IPcmProvider {
+ public:
+  explicit CountingProvider(int64_t totalFrames = -1, int rate = 48000)
+      : total_(totalFrames), rate_(rate) {}
+  int sampleRate() const override { return rate_; }
+  int channels() const override { return 2; }
+  void Seek(int64_t tUs) override { next_ = tUs * rate_ / 1000000; }
+  int Render(float* out, int frames, int64_t* ptsUs) override {
+    if (ptsUs) *ptsUs = next_ * 1000000LL / rate_;
+    int n = frames;
+    if (total_ >= 0) n = static_cast<int>(std::max<int64_t>(0, std::min<int64_t>(frames, total_ - next_)));
+    for (int i = 0; i < n; ++i) {
+      const float v = static_cast<float>((next_ + i) & 0xFFFFFF);
+      out[i * 2] = v;
+      out[i * 2 + 1] = -v;
+    }
+    next_ += n;
+    return n;
+  }
+
+ private:
+  int64_t total_;
+  int rate_;
+  int64_t next_ = 0;
+};
+
+/** An output that takes the writes in odd sizes (as a real one does) and notes their times. */
+class RecordingOutput : public IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float* data, int frames, int64_t ptsUs) override {
+    const int n = std::min(frames, take_);
+    take_ = take_ == 211 ? 509 : (take_ == 509 ? 128 : 211);  // partial, unequal writes
+    for (int i = 0; i < n; ++i) {
+      samples_.push_back(data[i * 2]);
+    }
+    if (n > 0) {
+      const int64_t expected = written_ * 1000000LL / 48000;
+      maxErrUs_ = std::max<int64_t>(maxErrUs_, std::abs(ptsUs - expected));
+    }
+    written_ += n;
+    return n;
+  }
+  void Close() override {}
+
+  int64_t written_ = 0;
+  int64_t maxErrUs_ = 0;
+  std::vector<float> samples_;
+
+ private:
+  int take_ = 211;
+};
+
+}  // namespace
+
+TEST(AudioFeederDrift, BlockTimesStayOnTheFrameCountOverTenMinutes) {
+  auto provider = std::make_shared<CountingProvider>();
+  RecordingOutput out;
+  AudioFeeder feeder(nullptr, &out, provider);
+  AudioTrackInfo none;
+  ASSERT_TRUE(feeder.Configure(none).ok);
+  feeder.Start(0, 1);
+  const int64_t total = 600LL * 48000;
+  // Ten minutes of audio, streamed (the samples are checked as they arrive).
+  int64_t checked = 0;  // index in samples_
+  int64_t dropped = 0;  // frames erased from the front
+  while (out.written_ < total) {
+    feeder.Pump();
+    for (; checked < static_cast<int64_t>(out.samples_.size()); ++checked) {
+      ASSERT_EQ(out.samples_[checked], static_cast<float>((dropped + checked) & 0xFFFFFF))
+          << "frame " << dropped + checked;
+    }
+    if (out.samples_.size() > 1'000'000) {
+      out.samples_.erase(out.samples_.begin(), out.samples_.begin() + 900'000);
+      checked -= 900'000;
+      dropped += 900'000;
+    }
+  }
+  // Every write's time is its frame count at 48 kHz (well under a microsecond of rounding).
+  EXPECT_LE(out.maxErrUs_, 1) << "block times drifted by " << out.maxErrUs_ << " us";
+}
+
+TEST(AudioFeederDuration, ASoundIsCutOrPaddedToTheLengthOfThePicture) {
+  for (const int64_t providerFrames : {int64_t{30'000}, int64_t{200'000}}) {
+    auto provider = std::make_shared<CountingProvider>(providerFrames);
+    RecordingOutput out;
+    AudioFeeder feeder(nullptr, &out, provider);
+    AudioTrackInfo none;
+    ASSERT_TRUE(feeder.Configure(none).ok);
+    int eos = 0;
+    feeder.onEos = [&](uint64_t) { ++eos; };
+    feeder.SetDurationUs(2'000'000);  // 96000 frames
+    feeder.Start(0, 1);
+    for (int i = 0; i < 100000 && eos == 0; ++i) feeder.Pump();
+    EXPECT_EQ(eos, 1);
+    ASSERT_EQ(out.written_, 96'000) << "provider " << providerFrames;
+    // The provider's frames as they are, then silence (a short sound) or nothing more (a long one).
+    for (int64_t i = 0; i < out.written_; ++i) {
+      const float want = i < providerFrames ? static_cast<float>(i & 0xFFFFFF) : 0.f;
+      ASSERT_EQ(out.samples_[static_cast<size_t>(i)], want) << "frame " << i;
+    }
+    EXPECT_LE(out.maxErrUs_, 1);
+  }
+}
+
+// No click at a seam: the sound the feeder writes live for a composition (the
+// clip's track cut like the picture, a backwards seam and a blank in it) is,
+// sample for sample, the offline render of the same plan. A hard cut in the
+// content is the export's too; the live path adds nothing to it.
+namespace {
+
+/** Keeps every sample written to it (any channel count). */
+class PcmCapture : public IAudioRenderer {
+ public:
+  Status Open(int, int channels) override {
+    channels_ = channels;
+    return Status::Ok();
+  }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float* data, int frames, int64_t) override {
+    const int n = std::min(frames, take_);
+    take_ = take_ == 333 ? 480 : 333;
+    samples_.insert(samples_.end(), data, data + static_cast<size_t>(n) * channels_);
+    return n;
+  }
+  void Close() override {}
+  int channels_ = 2;
+  std::vector<float> samples_;
+
+ private:
+  int take_ = 333;
+};
+
+}  // namespace
+
+TEST(PreviewComposition, TheLiveSoundAcrossSeamsIsTheOfflineRenderOfTheSamePlan) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  ASSERT_NE(entry->audioTrack(), nullptr);
+  auto spec = MakeSpec({Seg(1'000'000, 1'500'000), Gap(300'000), Seg(200'000, 700'000)});
+  auto timing = BuildPreviewTiming(*entry, *spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  const int rate = entry->audioTrack()->sampleRate;
+  const mix::MixPlan plan = mix::TrackMixPlan(timing.value.plan(), entry->id(), rate,
+                                              std::clamp(entry->audioTrack()->channels, 1, 2));
+  auto created = mix::AudioMixer::Create(plan, "", nullptr);
+  ASSERT_TRUE(created.ok()) << created.status.errorMessage;
+  auto mixer = created.value;
+  const int channels = mixer->channels();
+  const int64_t frames = timing.value.durationUs() * rate / 1000000;
+
+  // Live: the feeder cuts it to the picture's length.
+  PcmCapture out;
+  AudioFeeder feeder(nullptr, &out, mix::bridge::MakePreviewProvider(mixer));
+  AudioTrackInfo none;
+  ASSERT_TRUE(feeder.Configure(none).ok);
+  feeder.SetDurationUs(timing.value.durationUs());
+  int eos = 0;
+  feeder.onEos = [&](uint64_t) { ++eos; };
+  feeder.Start(0, 1);
+  for (int i = 0; i < 200000 && eos == 0; ++i) feeder.Pump();
+  ASSERT_EQ(eos, 1);
+  ASSERT_EQ(static_cast<int64_t>(out.samples_.size()), frames * channels);
+
+  // Offline: the plan rendered in one go.
+  std::vector<float> offline(static_cast<size_t>(frames) * channels);
+  mix::RenderMix(*mixer->plan(), 0, static_cast<int>(frames), offline.data());
+  size_t firstDiff = offline.size();
+  for (size_t i = 0; i < offline.size(); ++i) {
+    if (out.samples_[i] != offline[i]) {
+      firstDiff = i;
+      break;
+    }
+  }
+  EXPECT_EQ(firstDiff, offline.size()) << "live and offline differ at frame " << firstDiff / channels;
+
+  // The blank is silent and the pieces are not (so the test would notice an empty plan).
+  const int64_t blankFrom = timing.value.plan().pieces[1].outStartUs * rate / 1000000;
+  const int64_t blankTo = timing.value.plan().pieces[2].outStartUs * rate / 1000000;
+  double inBlank = 0;
+  double inPieces = 0;
+  for (int64_t f = 0; f < frames; ++f) {
+    const double v = std::abs(offline[static_cast<size_t>(f) * channels]);
+    (f >= blankFrom && f < blankTo ? inBlank : inPieces) += v;
+  }
+  EXPECT_EQ(inBlank, 0.0);
+  EXPECT_GT(inPieces, 0.0);
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+// --- S1: the audio master clock against the output over a long run ------------------
+//
+// A simulated output that starts late (its buffers) and whose sample clock runs
+// off the monotonic clock by tens of ppm, reporting `(framePosition, nanoTime)`
+// like AudioTrack. The clock the picture is timed from must be what the output
+// plays, over ten minutes: within one frame of it at every step.
+namespace {
+
+struct SimulatedOutput {
+  int rate = 48000;
+  /** The output plays its first frame this long after the play command. */
+  double startupSec = 0.12;
+  /** Its sample clock against the monotonic clock (+ = fast). */
+  double ppm = -80;
+
+  int64_t FramesPlayedAt(double sec) const {
+    const double t = sec - startupSec;
+    return t <= 0 ? 0 : static_cast<int64_t>(t * rate * (1.0 + ppm * 1e-6));
+  }
+  /** Media time heard at host time `sec` (the segment starts at media 0). */
+  double HeardUs(double sec) const {
+    return static_cast<double>(FramesPlayedAt(sec)) * 1e6 / rate;
+  }
+};
+
+/** Largest |clock - heard| over `seconds` of playback, in µs. */
+double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& out,
+                         double stepSec = 0.005) {
+  AudioClockEstimator est;
+  est.sampleRate = out.rate;
+  est.wallFloor = wallFloor;
+  est.slew = wallFloor;  // the composition configuration follows the output exactly
+  est.rate = 1;
+  est.ResetSegment(0, 0, 0);
+  double worst = 0;
+  int64_t clockUs = 0;
+  for (double t = stepSec; t < seconds; t += stepSec) {
+    const int64_t nowNs = static_cast<int64_t>(t * 1e9);
+    const int64_t fp = out.FramesPlayedAt(t);
+    // The output reports its position every pump; the mix is written ahead of it.
+    est.OnTimestamp(fp, nowNs);
+    est.framesWritten = fp + out.rate / 2;
+    bool snapped = false;
+    clockUs = est.ApplyGuards(est.Media(nowNs), nowNs, &snapped);
+    if (t > 1.0) worst = std::max(worst, std::abs(static_cast<double>(clockUs) - out.HeardUs(t)));
+  }
+  return worst;
+}
+
+}  // namespace
+
+// The wall clock since the play command, kept as a floor, lifts the clock above
+// what is heard by the output's start-up latency and by its drift; the clock of a
+// composition's preview follows the output's own timestamps.
+TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
+  const SimulatedOutput out;
+  const double oneFrameUs = 1e6 / 30;
+  EXPECT_LT(WorstClockErrorUs(/*wallFloor=*/false, 600, out), oneFrameUs);
+  // A pump slower than the 5 ms slew step must not make it lag.
+  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.008), oneFrameUs);
+  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.007), oneFrameUs);
+  // The default keeps the clip preview's behaviour: the floor wins over the output.
+  EXPECT_GT(WorstClockErrorUs(/*wallFloor=*/true, 600, out), oneFrameUs);
+}

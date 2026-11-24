@@ -29,7 +29,7 @@ The rule is native first:
 | E2 | `exportVideo` `segments: [{ fromUs, toUs }]`, any order | done (midpoint frame rule, whole-frame seams) |
 | E3 | `exportVideo` `overlays: [{ image, fromUs, toUs, x, y, w, h, opacity }]` | done (drawn by the GPU compositor since G5) |
 | E4 | `exportVideo` `textTracks` (mov_text, subrip, ass, webvtt); FFmpeg 9.1 | done |
-| E5 | `VideoPreview` playing the same description as the export, with the mixer as sound | open |
+| E5 | `VideoPreview` playing the same description as the export, with the mixer as sound | done: `createVideoPreviewPlayer(video, { composition })` and `player.updateComposition` ([guide](../videopreview.md#composition)); canvas, layers, text and colour join the description with E23..E26 |
 | E6 | Progress events while saving and encoding | done |
 | E7 | Band-limited resampling and range copy | done |
 | E8 | `signal` cancel on offline engines | done: `identify` and `extractFromOfflineAudio` stop in native code too; one model run is not interruptible |

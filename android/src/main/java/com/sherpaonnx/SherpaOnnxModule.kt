@@ -5354,6 +5354,70 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun videoPreviewSetComposition(playerId: String, composition: ReadableMap?, promise: Promise) {
+    val sources = mutableListOf<com.sherpaonnx.fileio.DemuxableOpenedSource>()
+    try {
+      com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
+      val segArr =
+        if (composition != null && composition.hasKey("segments") && !composition.isNull("segments")) {
+          composition.getArray("segments")
+        } else {
+          null
+        }
+      val segments = DoubleArray(segArr?.size() ?: 0) { segArr!!.getDouble(it) }
+      val overlayArr =
+        if (composition != null && composition.hasKey("overlays") && !composition.isNull("overlays")) {
+          composition.getArray("overlays")
+        } else {
+          null
+        }
+      val n = overlayArr?.size() ?: 0
+      val numbers = DoubleArray(n * 7)
+      val paths = ArrayList<String>(n)
+      for (i in 0 until n) {
+        val o = overlayArr!!.getMap(i)
+        val image = o?.getMap("image")
+          ?: throw com.sherpaonnx.fileio.FileIOException(
+            "VIDEO_INVALID_ARGUMENT",
+            "overlay $i: image is required",
+          )
+        val opened = fileIOHelper.resolveDemuxableSource(image)
+        sources.add(opened)
+        paths.add(opened.path)
+        fun num(key: String, def: Double) =
+          if (o.hasKey(key) && !o.isNull(key)) o.getDouble(key) else def
+        numbers[i * 7] = num("fromUs", 0.0)
+        numbers[i * 7 + 1] = num("toUs", 0.0)
+        numbers[i * 7 + 2] = num("x", 0.0)
+        numbers[i * 7 + 3] = num("y", 0.0)
+        numbers[i * 7 + 4] = num("w", 1.0)
+        numbers[i * 7 + 5] = num("h", 1.0)
+        numbers[i * 7 + 6] = num("opacity", 1.0)
+      }
+      val audio =
+        if (composition != null && composition.hasKey("audio") && !composition.isNull("audio")) {
+          composition.getString("audio") ?: "track"
+        } else {
+          "track"
+        }
+      val map = com.sherpaonnx.video.preview.VideoPreviewService.setComposition(
+        playerId, segments, numbers, paths.toTypedArray(), audio,
+      )
+      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
+      if (!err.isNullOrEmpty()) {
+        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
+        return
+      }
+      promise.resolve(map)
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      promise.reject(e.code, e.message, e)
+    } catch (e: Exception) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
+    } finally {
+      sources.forEach { runCatching { it.close() } }
+    }
+  }
+
   override fun videoPreviewPlay(playerId: String, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)

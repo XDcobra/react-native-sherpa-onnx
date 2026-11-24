@@ -13,7 +13,9 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <vector>
 #include <memory>
 #include <string>
 
@@ -380,6 +382,69 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
     JNIEnv* env, jclass, jstring jId, jboolean loop) {
   auto p = Player(env, jId);
   if (p) p->SetLoop(loop == JNI_TRUE);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
+    JNIEnv* env, jclass, jstring jId, jdoubleArray jSegments, jdoubleArray jOverlayNumbers,
+    jobjectArray jOverlayPaths, jstring jAudio) {
+  auto p = Player(env, jId);
+  if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
+  auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    std::vector<jdouble> v(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jSegments, 0, n, v.data());
+    // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      sherpa_onnx::video::ExportRange r;
+      r.fromUs = static_cast<int64_t>(v[i]);
+      r.toUs = static_cast<int64_t>(v[i + 1]);
+      r.blankUs = static_cast<int64_t>(v[i + 2]);
+      spec->segments.push_back(r);
+    }
+  }
+  if (jOverlayNumbers != nullptr && jOverlayPaths != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayNumbers);
+    std::vector<jdouble> v(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jOverlayNumbers, 0, n, v.data());
+    const jsize count = std::min<jsize>(n / 7, env->GetArrayLength(jOverlayPaths));
+    for (jsize i = 0; i < count; ++i) {
+      sherpa_onnx::video::ExportOverlaySpec o;
+      jstring path = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      o.imagePath = JstringToStd(env, path);
+      if (path != nullptr) env->DeleteLocalRef(path);
+      // [fromUs, toUs, x, y, w, h, opacity]
+      o.fromUs = static_cast<int64_t>(v[i * 7]);
+      o.toUs = static_cast<int64_t>(v[i * 7 + 1]);
+      o.x = v[i * 7 + 2];
+      o.y = v[i * 7 + 3];
+      o.w = v[i * 7 + 4];
+      o.h = v[i * 7 + 5];
+      o.opacity = v[i * 7 + 6];
+      spec->overlays.push_back(std::move(o));
+    }
+  }
+  const std::string audio = JstringToStd(env, jAudio);
+  if (audio == "none") {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
+  } else if (audio == "mix") {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::Mix;
+  }
+  auto st = p->SetComposition(spec);
+  if (!st.ok) return ErrorMap(env, st.errorCode.c_str(), st.errorMessage.c_str());
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  PutString(env, map, put, "snapshotJson", p->SnapshotJson());
+  int rate = 0;
+  int channels = 0;
+  const bool playable = p->CompositionAudioFormat(&rate, &channels);
+  PutString(env, map, put, "audioPlayable", playable ? "true" : "false");
+  if (playable) {
+    PutString(env, map, put, "audioSampleRate", std::to_string(rate));
+    PutString(env, map, put, "audioChannels", std::to_string(channels));
+  }
+  return map;
 }
 
 JNIEXPORT jstring JNICALL

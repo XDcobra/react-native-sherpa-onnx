@@ -1,6 +1,11 @@
 import type { ViewProps } from 'react-native';
 import type { PipelineVideoBufferKind } from '../videobuffer/types';
 import type { OfflineImageBufferRef } from '../imagebuffer/types';
+import type {
+  ExportVideoOverlay,
+  ExportVideoSegment,
+} from '../videobuffer/types';
+import type { AudioMixer, MixPlan } from '../audiomix/types';
 
 export type VideoPreviewPlayerId = string & {
   readonly __brand: 'VideoPreviewPlayerId';
@@ -9,6 +14,57 @@ export type VideoPreviewPlayerId = string & {
 export type VideoPreviewAudioOption =
   | { source: 'track'; required?: boolean }
   | { source: 'none' };
+
+/**
+ * What a preview shows and plays instead of the clip as it is: the same
+ * description `exportVideo` takes, on the output timeline, so the picture and
+ * sound at time t are what an export of it shows at t. Position, duration,
+ * seeks, steps, loop and the end are in output time. It needs the compositor
+ * (`renderer` `'auto'` or `'compositor'`; `'legacy'` is refused, the legacy
+ * renderers cannot composite) and an offline buffer.
+ *
+ * Canvas and framing, layers, text and colour join this object as those
+ * features reach the export.
+ */
+export interface VideoPreviewComposition {
+  /**
+   * Ranges of the clip and blanks played back to back, as `exportVideo`'s
+   * `segments`. Default: the whole clip.
+   */
+  segments?: ExportVideoSegment[];
+  /** Images blended over the picture on the output timeline, as `exportVideo`'s. */
+  overlays?: ExportVideoOverlay[];
+  /**
+   * The sound. `{ source: 'track' }` (default): the clip's track cut like the
+   * picture. `{ source: 'none' }`: a silent picture. `{ mix }`: a `MixPlan`
+   * (the preview makes and owns a mixer for it) or an `AudioMixer` you made,
+   * with its time 0 at output time 0; it is cut or padded with silence to the
+   * length of the picture, as in the export.
+   */
+  audio?:
+    | { source: 'track' }
+    | { source: 'none' }
+    | { source?: 'mix'; mix: MixPlan | AudioMixer };
+}
+
+/** A/V sync readouts of a composition preview (S1). */
+export interface VideoPreviewSyncStats {
+  /**
+   * Audio minus picture when a frame is handed to the display, from the audio
+   * output's own timestamps (ms, + = the sound is ahead). Mean of the last second.
+   */
+  offsetMs: number;
+  /** Largest |offset| in the last second. */
+  windowMaxAbsMs: number;
+  /** Mean over the whole run, and the largest |offset| seen. */
+  meanMs: number;
+  maxAbsMs: number;
+  /** Slope of the offset over the run (ms per minute): the drift. */
+  driftMsPerMin: number;
+  /** Frames measured, and the length of one frame (ms). */
+  frames: number;
+  frameMs: number;
+}
 
 export type VideoPreviewState =
   | 'idle'
@@ -76,6 +132,8 @@ export interface VideoPreviewSnapshot {
     avOffsetMs: number;
     /** The renderer in use and its readouts; null before a view attached. */
     renderer: VideoPreviewRendererStats | null;
+    /** Compositions: A/V offset and drift; null before a frame was shown. */
+    sync: VideoPreviewSyncStats | null;
   };
   /**
    * The size of the picture the preview shows, in pixels: the canvas
@@ -84,6 +142,15 @@ export interface VideoPreviewSnapshot {
    * out at this aspect.
    */
   videoSize: { width: number; height: number } | null;
+  /** Present when the preview plays a composition. */
+  composition: {
+    durationMs: number;
+    frames: number;
+    fps: number;
+    pieces: number;
+    overlays: number;
+    audio: 'track' | 'none' | 'mix';
+  } | null;
 }
 
 export type VideoPreviewEvent =
@@ -166,6 +233,12 @@ export interface VideoPreviewPlayerOptions {
   volume?: number;
   muted?: boolean;
   loop?: boolean;
+  /**
+   * Play a composition (segments, blanks, overlays, sound) instead of the clip.
+   * See `VideoPreviewComposition`; change it while playing with
+   * `player.updateComposition`.
+   */
+  composition?: VideoPreviewComposition;
   pauseOnBackground?: boolean;
   progressIntervalMs?: number;
   /**
@@ -333,6 +406,17 @@ export interface VideoPreviewPlayer {
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    */
   getSnapshot(): Promise<VideoPreviewSnapshot>;
+  /**
+   * Replace the composition while the preview runs. Overlay changes do not
+   * touch the feeds; changed frames restart the picture at the same output
+   * time (the sound is swapped live: a mix plan through `updatePlan`, never a
+   * flush). Resolves with the new snapshot.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — malformed composition, or the player was made without one.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   */
+  updateComposition(
+    composition: VideoPreviewComposition
+  ): Promise<VideoPreviewSnapshot>;
   /**
    * Read back the picture the compositor presented last (its canvas: the
    * export's picture of that frame, at the export's size) into a new offline

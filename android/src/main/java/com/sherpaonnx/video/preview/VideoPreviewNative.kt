@@ -26,6 +26,18 @@ internal object VideoPreviewNative {
 
   /** The size of the picture the preview shows (the canvas), `[width, height]`, or null. */
   external fun nativeVideoSize(playerId: String): IntArray?
+  /**
+   * E5: the composition the preview plays. `segments` is `[fromUs, toUs, blankUs]` per
+   * segment, `overlayNumbers` `[fromUs, toUs, x, y, w, h, opacity]` per overlay,
+   * `audio` is `track`, `none` or `mix`.
+   */
+  external fun nativeSetComposition(
+    playerId: String,
+    segments: DoubleArray,
+    overlayNumbers: DoubleArray,
+    overlayPaths: Array<String>,
+    audio: String,
+  ): HashMap<String, Any>?
 
   external fun nativeSnapshot(playerId: String): String
 
