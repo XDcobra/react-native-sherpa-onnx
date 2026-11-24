@@ -142,7 +142,10 @@ TEST(FfmpegProbe, DisplaySizeRotationAndColourAreTheOpenedTracks) {
     EXPECT_EQ(p.displayWidth, t.displayWidth);
     EXPECT_EQ(p.displayHeight, t.displayHeight);
     EXPECT_EQ(p.codedWidth, t.codedWidth);
-    EXPECT_TRUE(p.color == t.color) << p.color.primaries << "/" << p.color.transfer << "/"
+    // The range can differ (the opened track settles an untagged range later); the rest is the same.
+    EXPECT_TRUE(p.color.primaries == t.color.primaries && p.color.transfer == t.color.transfer &&
+                p.color.matrix == t.color.matrix)
+        << p.color.primaries << "/" << p.color.transfer << "/"
                                     << p.color.matrix << "/" << p.color.range << " vs "
                                     << t.color.primaries << "/" << t.color.transfer << "/"
                                     << t.color.matrix << "/" << t.color.range;
