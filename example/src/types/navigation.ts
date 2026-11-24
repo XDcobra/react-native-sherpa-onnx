@@ -26,6 +26,7 @@ export type RootStackParamList = {
   AudioVisualization: undefined;
   OCR: undefined;
   VideoPreview: undefined;
+  Composition: { autoMatrix?: boolean } | undefined;
   VideoOcrPipeline: undefined;
   Documents: undefined;
   Reader: undefined;
@@ -57,6 +58,7 @@ export type FeatureId =
   | 'audio_visualization'
   | 'ocr'
   | 'video_preview'
+  | 'composition'
   | 'video_ocr_pipeline'
   | 'documents'
   | 'reader';

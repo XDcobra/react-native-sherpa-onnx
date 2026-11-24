@@ -133,6 +133,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
     title: 'Video preview player',
     body: 'Loads a bundled H.264 + AAC clip from test_videos/ into an OfflineVideoBuffer, then attaches VideoPreviewView. Use play, pause, seek, and frame step to smoke-test the preview player. Unsupported audio keeps video playing and surfaces audioUnavailable.',
   },
+  Composition: {
+    title: 'Composition export harness',
+    body: 'Fixed presets (segments + blank, overlay, rotated clip) exported with exportVideo, with readouts from the export report, and a composited still at an output time. Run export matrix runs g5-matrix/request.json from the app documents directory.',
+  },
   VideoOcrPipeline: {
     title: 'Video to OCR pipeline',
     body: 'Developer pipeline for createOfflineImageBufferFromVideo: play a bundled clip with burned-in captions, sample frames (default fps=1) with live progress, optionally extract clip audio with createOfflineAudioBufferFromVideo, preview the ImageBuffer, initialize OCR, then recognize every frame into a TextBuffer.',

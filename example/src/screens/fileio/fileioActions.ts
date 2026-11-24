@@ -56,7 +56,13 @@ import { formatResolvedLocation } from '../../components/audioSaveUtils';
 import { describeFileSource } from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
 import {
+  describeExportReport,
+  expectedOutputSize,
+  probeUprightSize,
+} from './exportReport';
+import {
   buildFileioExportPreset,
+  presetStillOutputUs,
   type FileioExportPreset,
   type FileioExportPresetId,
 } from './fileioExportPresets';
@@ -194,6 +200,12 @@ export type FileioDecodeOptions = {
   maxSide?: number;
   /** Keep the video still on disk and return it. The caller must unlink it. */
   keepStill?: boolean;
+  /**
+   * Video: render the still of this export composition (segments, overlays,
+   * maxSide), at an output time that shows it.
+   */
+  preset?: FileioExportPresetId;
+  container?: VideoExportContainer;
 };
 
 /** Video still kept after a decode when `keepStill` is set. */
@@ -764,8 +776,22 @@ async function runVideoDecode(
   const maxSide = options?.maxSide ?? (options?.keepStill ? 0 : 256);
   let stillPath: string | undefined;
   let keep = false;
+  let preset: FileioExportPreset | null = null;
   try {
-    const ptsUs = video.info.seekableStartUs ?? 0;
+    let ptsUs = video.info.seekableStartUs ?? 0;
+    let compositionOptions: FileioExportPreset['options'] = {};
+    if (options?.preset && options.preset !== 'plain') {
+      const clipStartUs = ptsUs;
+      preset = await buildFileioExportPreset(
+        options.preset,
+        clipStartUs,
+        video.info.seekableEndUs ?? clipStartUs,
+        options.container ?? 'mp4'
+      );
+      compositionOptions = preset.options;
+      // With a composition the time is on the output timeline.
+      ptsUs = presetStillOutputUs(compositionOptions);
+    }
     const still = await exportVideoFrame(
       video,
       ptsUs,
@@ -774,6 +800,8 @@ async function runVideoDecode(
         format: 'jpeg',
         maxSide: maxSide > 0 ? maxSide : undefined,
         encodePolicy: options?.encodePolicy,
+        segments: compositionOptions.segments,
+        overlays: compositionOptions.overlays,
       }
     );
     const decodeElapsedMs = performance.now() - startedAt;
@@ -792,7 +820,9 @@ async function runVideoDecode(
         ptsUs,
       };
       keep = true;
-      stillLine = `still at ${ptsUs} µs: ${size.width}×${size.height} jpeg (kept)`;
+      stillLine = `still at ${ptsUs} µs${
+        preset ? ' (output time, composited)' : ''
+      }: ${size.width}×${size.height} jpeg (kept)`;
     }
     const durationUs =
       (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0);
@@ -831,6 +861,7 @@ async function runVideoDecode(
       await unlink(stillPath).catch(() => {});
     }
     await releaseVideoBuffer(video).catch(() => {});
+    await preset?.release();
   }
 }
 
@@ -1103,10 +1134,30 @@ async function describeVideoOutput(
 async function readoutLines(
   ref: ResolvedFileRef,
   progress: VideoProgressLog,
-  decodePolicy?: CodecPolicy
+  decodePolicy?: CodecPolicy,
+  reportLines: string[] = []
 ): Promise<string[]> {
   const out = await describeVideoOutput(ref, decodePolicy);
-  return [...out, describeProgress(progress)];
+  return [...out, describeProgress(progress), ...reportLines];
+}
+
+/** Report readouts of an export, with the expected output size. */
+async function exportReportLines(
+  video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
+  result: Awaited<ReturnType<typeof exportVideo>>,
+  maxSide: number,
+  phases: string[]
+): Promise<string[]> {
+  let expected = null;
+  try {
+    expected = expectedOutputSize(
+      await probeUprightSize(video, video.info.seekableStartUs ?? 0),
+      maxSide
+    );
+  } catch {
+    // The size check is a readout only.
+  }
+  return describeExportReport(result.report, expected, phases);
 }
 
 export async function runFileioVideoEncode(
@@ -1214,7 +1265,12 @@ export async function runFileioVideoEncode(
               `Video encode: exportVideo (${input.codec ?? 'h264'})`,
               ...presetLines,
               `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
-              ...(await readoutLines(staged, progress, input.decodePolicy)),
+              ...(await readoutLines(
+                staged,
+                progress,
+                input.decodePolicy,
+                await exportReportLines(video, staged, maxSide, progress.phases)
+              )),
               `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
               `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,
               `File input: ${input.inputLabel}`,
@@ -1249,7 +1305,12 @@ export async function runFileioVideoEncode(
         `Video encode: exportVideo (${input.codec ?? 'h264'})`,
         ...presetLines,
         `maxSide: ${maxSide > 0 ? maxSide : 'off'}`,
-        ...(await readoutLines(resolved, progress, input.decodePolicy)),
+        ...(await readoutLines(
+          resolved,
+          progress,
+          input.decodePolicy,
+          await exportReportLines(video, resolved, maxSide, progress.phases)
+        )),
         `decodePolicy: ${input.decodePolicy ?? 'preferHardware'}`,
         `encodePolicy: ${input.encodePolicy ?? 'preferHardware'}`,
         `File input: ${input.inputLabel}`,

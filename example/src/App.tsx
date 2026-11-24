@@ -1,9 +1,23 @@
 import { useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { Platform, PermissionsAndroid, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
+import { matrixRequestExists } from './screens/composition/compositionMatrix';
+import type { RootStackParamList } from './types/navigation';
+
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+// An export matrix request in the documents dir opens the Composition screen.
+async function openMatrixIfRequested() {
+  if (await matrixRequestExists()) {
+    navigationRef.navigate('Composition', { autoMatrix: true });
+  }
+}
 
 async function requestAndroidPermissions() {
   if (Platform.OS !== 'android') return;
@@ -35,7 +49,10 @@ export default function App() {
       <DeviceProvidersProvider>
         <View style={styles.container}>
           <View style={styles.content}>
-            <NavigationContainer>
+            <NavigationContainer
+              ref={navigationRef}
+              onReady={openMatrixIfRequested}
+            >
               <RootNavigator />
             </NavigationContainer>
           </View>

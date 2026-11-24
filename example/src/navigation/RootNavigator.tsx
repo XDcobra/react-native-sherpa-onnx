@@ -28,6 +28,7 @@ import FileIOScreen from '../screens/fileio/FileIOScreen';
 import AudioVisualizationScreen from '../screens/audio-visualization/AudioVisualizationScreen';
 import OCRScreen from '../screens/ocr/OCRScreen';
 import VideoPreviewScreen from '../screens/video-preview/VideoPreviewScreen';
+import CompositionScreen from '../screens/composition/CompositionScreen';
 import VideoOcrPipelineScreen from '../screens/video-ocr-pipeline/VideoOcrPipelineScreen';
 import DocumentsScreen from '../screens/documents/DocumentsScreen';
 import ReaderScreen from '../screens/reader/ReaderScreen';
@@ -235,6 +236,13 @@ export default function RootNavigator() {
         component={VideoPreviewScreen}
         options={{
           title: 'Video Preview',
+        }}
+      />
+      <Stack.Screen
+        name="Composition"
+        component={CompositionScreen}
+        options={{
+          title: 'Composition',
         }}
       />
       <Stack.Screen

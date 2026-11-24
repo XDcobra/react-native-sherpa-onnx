@@ -441,6 +441,8 @@ export default function FileIOScreen() {
             encodePolicy: codecPolicy,
             maxSide,
             keepStill: mediaMode === 'video',
+            preset: mediaMode === 'video' ? exportPreset : undefined,
+            container: videoOutputFormat,
           },
           mediaMode
         );
