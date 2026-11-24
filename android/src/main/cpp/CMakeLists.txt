@@ -364,6 +364,7 @@ set(SOURCES
     codec/CodecPolicy.cpp
     codec/CodecEvents.cpp
     codec/CodecRuntime.cpp
+    codec/CodecProfiles.cpp
     video/core/AlignedBuffer.cpp
     video/core/FileIo.cpp
     video/core/ColorConvert.cpp
@@ -422,6 +423,14 @@ set(SOURCES
     video/compose/CanvasFormat.cpp
     video/compose/ShaderUniforms.cpp
     video/compose/Renderer.cpp
+    video/compose/ExternalColour.cpp
+    video/compose/GpuDecodeSession.cpp
+    video/compose/FrameUpload.cpp
+    video/compose/probe/ProbeClips.cpp
+    video/compose/probe/ProbeClipData.cpp
+    video/platform/android/SurfaceTextureBridge.cpp
+    video/platform/android/SurfaceTextureDecoder.cpp
+    video/platform/android/SurfaceTextureInput.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp

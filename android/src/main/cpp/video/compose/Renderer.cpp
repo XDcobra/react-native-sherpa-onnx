@@ -127,12 +127,18 @@ Status Renderer::FullTargetPass(const TargetTexture& dst, ShaderProgram program,
 Status Renderer::InputPass(const Draw& d, const FrameBinding& f, const TargetTexture& dst) {
   DrawQuadCmd cmd;
   if (f.external) {
-    // TODO(G3): the probed driver matrix (undo) and GL_EXT_YUV_target.
     if (f.planeCount < 1 || f.planes[0] == 0) {
       return Invalid("external frame without a texture");
     }
-    const ExternalUniforms u = PackExternal(f.externalTransform, Identity3(), {0, 0, 0});
-    auto pipe = Pipeline(ShaderProgram::ExternalToRgb, dst.format, BlendMode::None);
+    if (f.externalMode == ExternalMode::Upload) {
+      return Invalid("external frame planned for upload");
+    }
+    const bool yuvTarget = f.externalMode == ExternalMode::YuvTarget;
+    const ExternalUniforms u =
+        yuvTarget ? PackExternalYuv(f.externalTransform, f.externalYuv)
+                  : PackExternal(f.externalTransform, f.externalUndo, f.externalUndoBias);
+    auto pipe = Pipeline(yuvTarget ? ShaderProgram::ExternalYuvToRgb : ShaderProgram::ExternalToRgb,
+                         dst.format, BlendMode::None);
     if (!pipe.ok()) {
       return pipe.status;
     }

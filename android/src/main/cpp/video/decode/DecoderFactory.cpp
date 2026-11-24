@@ -2,6 +2,7 @@
 
 #include "VideoLog.h"
 #include "codec/CodecCatalog.h"
+#include "codec/CodecProfiles.h"
 #include "codec/CodecTypes.h"
 #include "decode/FakeDecoder.h"
 #ifdef HAVE_FFMPEG
@@ -94,7 +95,8 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              bool hardware, int minW, int minH, int maxW,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
-                             int maxInstances, double fps1080Low) {
+                             int maxInstances, double fps1080Low,
+                             const std::vector<int>& profiles) {
   using sherpa_onnx::codec::CodecCatalog;
   using sherpa_onnx::codec::Direction;
   using sherpa_onnx::codec::Media;
@@ -123,6 +125,11 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   p.caps.blockW = blockW > 0 ? blockW : 16;
   p.caps.blockH = blockH > 0 ? blockH : 16;
   p.caps.maxInstancesHint = maxInstances;
+  if (!encoder) {
+    // The CPU sink keeps maxBitDepth 8 (an 8-bit AImageReader); the GPU
+    // input path takes the depth the decoder's profiles promise.
+    p.caps.maxBitDepthGpu = sherpa_onnx::codec::MaxBitDepthForProfiles(codec, profiles);
+  }
   if (!encoder && !hardware && IsGoogleSoftwareCodec(name)) {
     p.rank = sherpa_onnx::codec::kRankLastResort;
   }

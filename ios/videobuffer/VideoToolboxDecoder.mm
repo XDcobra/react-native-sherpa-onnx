@@ -23,6 +23,24 @@ void DecodeCallback(void* refcon, void* /*sourceFrameRefCon*/, OSStatus status,
     return;
   }
   CVPixelBufferRef pix = (CVPixelBufferRef)image;
+  if (self->gpuOutput()) {
+    // GPU input (G3): no copy; the frame keeps the pixel buffer alive.
+    DecodedRawFrame fr;
+    CVPixelBufferRetain(pix);
+    fr.gpuImage = std::shared_ptr<void>(pix, [](void* p) {
+      CVPixelBufferRelease(static_cast<CVPixelBufferRef>(p));
+    });
+    const OSType f = CVPixelBufferGetPixelFormatType(pix);
+    fr.bitDepth = (f == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
+                   f == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange)
+                      ? 10
+                      : 8;
+    fr.view.width = static_cast<int>(CVPixelBufferGetWidth(pix));
+    fr.view.height = static_cast<int>(CVPixelBufferGetHeight(pix));
+    fr.ptsUs = MicrosFromCMTime(pts);
+    self->PushDecoded(std::move(fr));
+    return;
+  }
   CVPixelBufferLockBaseAddress(pix, kCVPixelBufferLock_ReadOnly);
   const int w = (int)CVPixelBufferGetWidth(pix);
   const int h = (int)CVPixelBufferGetHeight(pix);
@@ -138,9 +156,25 @@ Status VideoToolboxDecoder::Configure(const VideoTrackInfo& track) {
   format_ = fmt;
   VTDecompressionOutputCallbackRecord cb = {DecodeCallback, this};
   CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
-      kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks,
+      kCFAllocatorDefault, 3, &kCFTypeDictionaryKeyCallBacks,
       &kCFTypeDictionaryValueCallBacks);
   int32_t pix = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+  if (gpuOutput_) {
+    // The stream's own range and depth, sampled in place by Metal (G3).
+    const bool full = track.range == ColorRange::Full;
+    if (track.bitDepth > 8) {
+      pix = full ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                 : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+    } else if (full) {
+      pix = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+    }
+    CFDictionaryRef none = CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0,
+                                              &kCFTypeDictionaryKeyCallBacks,
+                                              &kCFTypeDictionaryValueCallBacks);
+    CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, none);
+    CFRelease(none);
+    CFDictionarySetValue(attrs, kCVPixelBufferMetalCompatibilityKey, kCFBooleanTrue);
+  }
   CFNumberRef pixNum =
       CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pix);
   CFDictionarySetValue(attrs, kCVPixelBufferPixelFormatTypeKey, pixNum);
@@ -173,7 +207,7 @@ Status VideoToolboxDecoder::Configure(const VideoTrackInfo& track) {
   }
   session_ = session;
   configured_ = true;
-  VIDEO_LOGI("video.decode vt %s", VideoCodecName(track.codec));
+  VIDEO_LOGI("video.decode vt %s%s", VideoCodecName(track.codec), gpuOutput_ ? " gpu" : "");
 #if defined(__IPHONE_17_0)
   if (@available(iOS 17.0, *)) {
     CFTypeRef used = nullptr;

@@ -137,6 +137,8 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/jni/segmentbuffer/**/*",
     "android/src/main/cpp/jni/video/**/*",
     "android/src/main/cpp/video/platform/android/**/*",
+    # The SurfaceTexture colour-probe clips (Android only).
+    "android/src/main/cpp/video/compose/probe/**/*",
     "android/src/main/cpp/image/platform/android/**/*",
     "third_party/libyuv/source/*jpeg*",
     "third_party/libyuv/source/*mjpeg*",

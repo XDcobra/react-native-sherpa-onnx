@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "compose/ColorStage.h"
+#include "compose/ExternalColour.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -212,6 +213,16 @@ struct FrameBinding {
   bool external = false;
   /** External only: the SurfaceTexture transform (column-major), identity elsewhere. */
   float externalTransform[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  /**
+   * External only: how the input stage reads the texture, from the colour
+   * probe of the decoder that produced it (`ExternalPlan`): the driver's RGB
+   * as is or undone (`externalUndo` / `externalUndoBias`), or raw Y'CbCr with
+   * `GL_EXT_YUV_target` (`externalYuv`). `Upload` never reaches the renderer.
+   */
+  ExternalMode externalMode = ExternalMode::DriverAsIs;
+  Mat3 externalUndo = Identity3();
+  Vec3 externalUndoBias{};
+  YuvToRgbParams externalYuv{};
   YuvEncoding encoding;
   int bitDepth = 8;
   PlaneLayout layout = PlaneLayout::Unorm8;

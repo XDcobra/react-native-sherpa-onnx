@@ -1228,6 +1228,7 @@ set(CODEC_SOURCES
   "${CODEC_CPP_ROOT}/codec/CodecPolicy.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecEvents.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecRuntime.cpp"
+  "${CODEC_CPP_ROOT}/codec/CodecProfiles.cpp"
 )
 if(GTest_FOUND)
   set(CODEC_GTEST_LIBS GTest::gtest_main)
@@ -1334,6 +1335,9 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
   "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
   "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuDecodeSession.cpp"
+  "${VIDEO_CPP_ROOT}/compose/FrameUpload.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1445,6 +1449,9 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_probe_clips_test.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     ${COMPOSE_SOURCES}
@@ -1502,16 +1509,21 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_renderer_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_external_colour_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
   "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
   "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
 )
 target_include_directories(compose_host_test PRIVATE
   "${VIDEO_CPP_ROOT}"
   "${COMPOSE_TEST_DIR}"
+  "${VIDEOBUFFER_TEST_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${LIBYUV_ROOT}/include"
 )
 target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
@@ -1589,27 +1601,39 @@ if(APPLE)
   # Compositor golden tests on the real GPU (Metal backend): scenes rendered
   # and read back, compared with the CPU reference. The same suite runs on
   # GLES through scripts/compose/run_gles_goldens.sh.
+  # G3: golden_vt_metal.mm decodes the fixtures with VideoToolbox in its GPU
+  # output mode and binds the pixel buffers through the texture cache.
   add_executable(compose_metal_golden_test
     "${COMPOSE_TEST_DIR}/golden/compose_golden_test.cpp"
     "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/golden/golden_vt_metal.mm"
     "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
     ${COMPOSE_SOURCES}
     "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
     "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
   )
   set_source_files_properties(
     "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/golden/golden_vt_metal.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
     PROPERTIES COMPILE_FLAGS "-fobjc-arc")
   target_include_directories(compose_metal_golden_test PRIVATE
     "${VIDEO_CPP_ROOT}"
     "${COMPOSE_TEST_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   )
   target_link_libraries(compose_metal_golden_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
-    "-framework Foundation")
+    "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"
+    "-framework VideoToolbox")
   add_test(NAME compose_metal_golden_test COMMAND $<TARGET_FILE:compose_metal_golden_test>)
   set_tests_properties(compose_metal_golden_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."

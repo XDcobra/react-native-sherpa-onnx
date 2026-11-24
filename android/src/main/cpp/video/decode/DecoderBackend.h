@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "VideoTypes.h"
 #include "core/AlignedBuffer.h"
@@ -15,6 +16,17 @@ struct DecodedRawFrame {
   Nv12View view;
   int64_t ptsUs = 0;
   int64_t presentationIndex = -1;
+  /**
+   * GPU input path only (G3), set by decoders in a GPU output mode:
+   *  - a platform image instead of planes in `storage` (a retained
+   *    `CVPixelBuffer`, an unrendered MediaCodec output buffer), released
+   *    with this pointer;
+   *  - `bitDepth` 10 with 16-bit planes in `storage` (`view` strides in
+   *    bytes), MSB-aligned like P010.
+   * The CPU path never sees either: its decoders keep the defaults.
+   */
+  std::shared_ptr<void> gpuImage;
+  int bitDepth = 8;
 };
 
 class DecoderBackend {
@@ -76,12 +88,17 @@ void ResetDecoderFactoryForTest();
 /** Host tests only. Device init must not advertise this catalog row. */
 void RegisterFakeDecoderProvidersForTest();
 
-/** Register a platform MediaCodec / VT / fake provider into the codec catalog. */
+/**
+ * Register a platform MediaCodec / VT / fake provider into the codec catalog.
+ * `profiles`: the decoder's listed profiles (`MediaCodecInfo` numbering, see
+ * `codec/CodecProfiles.h`); they set the bit depth of the GPU input path.
+ */
 void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              bool hardware, int minW, int minH, int maxW,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
-                             int maxInstances, double fps1080Low);
+                             int maxInstances, double fps1080Low,
+                             const std::vector<int>& profiles = {});
 
 /** Open a decoder for a catalog provider (fake / ffmpeg / MediaCodec / VT). */
 std::unique_ptr<DecoderBackend> OpenDecoderForProvider(
