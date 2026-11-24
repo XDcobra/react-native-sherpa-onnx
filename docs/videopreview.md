@@ -360,7 +360,7 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 | `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / released | `state`, `previousState`, `positionMs` |
 | `progress` | while playing (interval `progressIntervalMs`, default 250) | `positionMs`, `seekableRange`, `liveEdgeMs` |
 | `firstFrameRendered` | first decoded frame after create or seek | `positionMs` |
-| `videoSize` | with the first frame (the size is also in `snapshot.videoSize` from create) | `width`, `height`: the canvas, or the clip's upright size; also `onVideoSize` |
+| `videoSize` | with the first frame, when the size changed since the last event (the size is also in `snapshot.videoSize` from create) | `width`, `height`: the canvas, or the clip's upright size; also `onVideoSize` |
 | `seekCompleted` | seek finished | `result`, `mode` |
 | `seekClamped` | request was clamped to the seekable window | `requestedMs`, `actualMs`, `reason` |
 | `positionEvicted` | live ring dropped the current PTS | `previousMs`, `newMs` |

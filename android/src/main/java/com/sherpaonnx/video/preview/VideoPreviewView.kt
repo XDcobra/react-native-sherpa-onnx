@@ -83,7 +83,8 @@ class VideoPreviewView(
       VideoPreviewService.detachSurface(playerId!!)
     }
     playerId = id
-    updateVideoSize()
+    // A player swapped on a mounted view lays out at its own picture's aspect.
+    if (updateVideoSize()) layoutChild()
     surface?.let { s ->
       if (id != null) VideoPreviewService.attachSurface(id, s, refreshHz())
     }

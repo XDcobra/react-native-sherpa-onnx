@@ -222,7 +222,7 @@ export default function VideoPreviewScreen({ route }: Props) {
           progressIntervalMs: 250,
           renderer,
           canvas,
-          fit: canvasFit,
+          fit: canvas ? canvasFit : undefined,
           onVideoSize: (size) =>
             setVideoSizeEvent(`${size.width}×${size.height}`),
           onError,

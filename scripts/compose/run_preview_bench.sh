@@ -16,6 +16,7 @@
 #                 clips from test/fixtures/videobuffer or $PREVIEW_EXTRA_FIXTURES
 #                 (the 1080p / 4K identity clips: id1080_h264_bf.mp4, ...).
 #   then: scripts/compose/preview_latency.py <out-dir>
+# PREVIEW_SHOTS=1 also saves a screenshot per case (shot_<case>.png) while it plays.
 # Refuses to run on a locked device (keyguard showing) and never wakes it.
 set -u
 S=$1; APK=$2; OUT=$3; REQ=$4; SKIP=${5:-}
@@ -53,6 +54,8 @@ $A shell am start -n $PKG/.MainActivity >/dev/null
 for name in $(cases names); do
   waitlog "G6-PREVIEW\\] measure $name\$" 120 || { log "no measure marker for $name"; continue; }
   $A shell dumpsys SurfaceFlinger --latency-clear >/dev/null 2>&1
+  # PREVIEW_SHOTS=1: a screenshot of the view while the case plays (the picture's aspect).
+  [[ -n "${PREVIEW_SHOTS:-}" ]] && $A exec-out screencap -p > $OUT/shot_$name.png 2>/dev/null
   waitlog "G6-PREVIEW\\] measured $name\$" 120 || { log "no measured marker for $name"; continue; }
   $A shell dumpsys SurfaceFlinger --list > $OUT/layers_$name.txt 2>&1
   : > $OUT/latency_$name.txt

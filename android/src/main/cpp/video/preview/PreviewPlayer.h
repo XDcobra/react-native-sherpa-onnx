@@ -229,6 +229,8 @@ class PreviewPlayer {
   bool forceLegacy_ = false;
   bool usingCompositor_ = false;
   std::atomic<bool> rendererFailPending_{false};
+  /** E23: the last picture size sent as a `videoSize` event (width << 32 | height). */
+  std::atomic<int64_t> videoSizeSent_{0};
   Status rendererFail_ = Status::Ok();
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;

@@ -612,7 +612,10 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Emit("firstFrameRendered", j.str());
       int vw = 0;
       int vh = 0;
-      if (VideoSize(&vw, &vh)) {
+      // Only a size that changed since the last event (a seek shows a first frame too).
+      if (VideoSize(&vw, &vh) &&
+          videoSizeSent_.exchange((static_cast<int64_t>(vw) << 32) | vh) !=
+              ((static_cast<int64_t>(vw) << 32) | vh)) {
         std::ostringstream sz;
         sz << "{\"width\":" << vw << ",\"height\":" << vh << "}";
         Emit("videoSize", sz.str());
