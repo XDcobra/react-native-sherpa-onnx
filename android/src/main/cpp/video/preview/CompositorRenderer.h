@@ -90,6 +90,13 @@ struct CompositorOptions {
   /** Owner of the codec arbiter lease (the preview's id). */
   std::string ownerKey = "preview";
   codec::Policy policy = codec::Policy::PreferHardware;
+  /**
+   * The `Auto` renderer: fail to open (`VIDEO_GPU_UNAVAILABLE`, so the player
+   * hands the view to the legacy renderer) when the decoder's frames would
+   * reach the GPU through the plane upload instead of a zero-copy path
+   * (SurfaceTexture, YUV target, pixel buffer).
+   */
+  bool zeroCopyOnly = false;
   /** After a decoder failure: software decoders only (one switch per preview). */
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */

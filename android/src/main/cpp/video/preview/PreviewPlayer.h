@@ -133,6 +133,8 @@ class PreviewPlayer {
     sherpa_onnx::codec::Policy policy = sherpa_onnx::codec::Policy::PreferHardware;
     const Timeline* timeline = nullptr;
     std::shared_ptr<VsyncGrid> vsync;
+    /** `renderer: auto`: the compositor only on a zero-copy decode path. */
+    bool zeroCopyOnly = false;
   };
   CompositorBase compositorBase() const;
   /**

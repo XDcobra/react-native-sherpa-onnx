@@ -45,15 +45,19 @@ enum class PreviewHost : uint8_t { Android, Apple, Other };
  * (`compose::HasGpuExportPlatform`); without one every mode is `Legacy`.
  *
  * `Auto` is the compositor only where it was measured at least as smooth as
- * the legacy renderer on the same clips:
- *  - Apple: the compositor.
+ * the legacy renderer on the same clips, which is where decoded frames reach
+ * the GPU without a CPU copy:
+ *  - Apple: the compositor (VideoToolbox pixel buffers).
  *  - Android: the compositor where the GPU path has the stream on a hardware
  *    decoder; the legacy renderer for streams whose GPU decode would be the
- *    bundled FFmpeg with plane uploads (`gpuHardwareDecode` false).
+ *    bundled FFmpeg (`gpuHardwareDecode` false).
  *  - Live (recording) buffers: the legacy renderer.
- * A compositor that fails to start on the GPU in `Auto` hands over to the
- * legacy renderer (once per preview); an explicit `Compositor` reports the
- * failure instead.
+ * Decided before the decoder opens. After it opened, `Auto`'s compositor
+ * still gives way when the decoder's frames would take the plane upload (a
+ * hardware decoder whose colour the SurfaceTexture cannot carry, FFmpeg after
+ * a decoder switch): `CompositorOptions::zeroCopyOnly`. A compositor that
+ * fails to start in `Auto` hands over to the legacy renderer (once per
+ * preview); an explicit `Compositor` reports the failure instead.
  */
 inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
                                         bool gpuAvailable, bool gpuHardwareDecode,

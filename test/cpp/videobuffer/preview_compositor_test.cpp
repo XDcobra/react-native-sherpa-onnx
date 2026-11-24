@@ -179,19 +179,29 @@ class CountingDecoder : public DecoderBackend {
   std::shared_ptr<DecodeCounts> c_;
 };
 
+/** A frame the decode-order fake keeps until `release` (pts -1: none). */
+struct HoldBack {
+  std::atomic<int64_t> ptsUs{-1};
+  std::atomic<bool> release{false};
+};
+
 /**
  * A decoder that hands its frames out in decode order, as VideoToolbox does
- * for B-frame streams: every second frame comes before the one ahead of it.
+ * for B-frame streams: after a flush the keyframe first (it decodes first),
+ * then every second frame before the one ahead of it.
  */
 class ReorderingDecoder : public DecoderBackend {
  public:
-  explicit ReorderingDecoder(std::shared_ptr<DecoderBackend> inner) : inner_(std::move(inner)) {}
+  ReorderingDecoder(std::shared_ptr<DecoderBackend> inner, std::shared_ptr<HoldBack> hold)
+      : inner_(std::move(inner)), hold_(std::move(hold)) {}
   Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
   Status Submit(const EncodedPacket& p) override { return inner_->Submit(p); }
   Status Flush() override {
     pending_.clear();
+    held_.reset();
     swapped_ = false;
     ended_ = false;
+    emitted_ = 0;
     return inner_->Flush();
   }
   Status SignalEnd() override {
@@ -199,8 +209,25 @@ class ReorderingDecoder : public DecoderBackend {
     return inner_->SignalEnd();
   }
   bool Receive(DecodedRawFrame* out) override {
+    if (held_ && hold_->release.load()) {
+      *out = std::move(*held_);
+      held_.reset();
+      return true;
+    }
     DecodedRawFrame f;
-    while (inner_->Receive(&f)) pending_.push_back(std::move(f));
+    while (inner_->Receive(&f)) {
+      if (hold_ && f.ptsUs == hold_->ptsUs.load() && !hold_->release.load()) {
+        held_ = std::make_unique<DecodedRawFrame>(std::move(f));
+        continue;
+      }
+      pending_.push_back(std::move(f));
+    }
+    if (emitted_ == 0 && !pending_.empty()) {
+      ++emitted_;
+      *out = std::move(pending_.front());
+      pending_.pop_front();
+      return true;
+    }
     if (swapped_ && !pending_.empty()) {
       *out = std::move(pending_.front());
       pending_.pop_front();
@@ -227,16 +254,20 @@ class ReorderingDecoder : public DecoderBackend {
 
  private:
   std::shared_ptr<DecoderBackend> inner_;
+  std::shared_ptr<HoldBack> hold_;
   std::deque<DecodedRawFrame> pending_;
+  std::unique_ptr<DecodedRawFrame> held_;
   bool swapped_ = false;
   bool ended_ = false;
+  int emitted_ = 0;
 };
 
 class FakePlatform : public compose::GpuExportPlatform {
  public:
   explicit FakePlatform(bool silent, std::shared_ptr<DecodeCounts> counts = nullptr,
-                        bool decodeOrder = false)
-      : silent_(silent), counts_(std::move(counts)), decodeOrder_(decodeOrder) {}
+                        bool decodeOrder = false, std::shared_ptr<HoldBack> hold = nullptr)
+      : silent_(silent), counts_(std::move(counts)), decodeOrder_(decodeOrder),
+        hold_(std::move(hold)) {}
   compose::GpuDevice* device() override { return &dev_; }
   std::string description() const override { return "fake gpu"; }
   Result<compose::GpuSourceDecoder> OpenDecoder(const std::string&,
@@ -257,7 +288,7 @@ class FakePlatform : public compose::GpuExportPlatform {
       r.value.decoder = std::make_shared<CountingDecoder>(r.value.decoder, counts_);
     }
     if (r.ok() && decodeOrder_) {
-      r.value.decoder = std::make_shared<ReorderingDecoder>(r.value.decoder);
+      r.value.decoder = std::make_shared<ReorderingDecoder>(r.value.decoder, hold_);
       r.value.presentationOrder = false;
     }
     return r;
@@ -276,6 +307,7 @@ class FakePlatform : public compose::GpuExportPlatform {
   bool silent_;
   std::shared_ptr<DecodeCounts> counts_;
   bool decodeOrder_;
+  std::shared_ptr<HoldBack> hold_;
 };
 
 struct Harness {
@@ -283,6 +315,7 @@ struct Harness {
   std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
   std::shared_ptr<VsyncGrid> vsync;
   std::shared_ptr<DecodeCounts> counts = std::make_shared<DecodeCounts>();
+  std::shared_ptr<HoldBack> hold = std::make_shared<HoldBack>();
   std::unique_ptr<CompositorRenderer> r;
   std::unique_ptr<VideoFeeder> feeder;
   std::mutex mu;
@@ -304,10 +337,11 @@ struct Harness {
       o.makePlatform = compose::CreateGpuExportPlatform;
     } else {
       auto counts = this->counts;
-      o.makePlatform = [silent, counts,
-                        decodeOrder]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+      auto hold = this->hold;
+      o.makePlatform = [silent, counts, decodeOrder,
+                        hold]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
         Result<std::unique_ptr<compose::GpuExportPlatform>> p;
-        p.value = std::make_unique<FakePlatform>(silent, counts, decodeOrder);
+        p.value = std::make_unique<FakePlatform>(silent, counts, decodeOrder, hold);
         return p;
       };
     }
@@ -350,12 +384,12 @@ struct Harness {
     ASSERT_TRUE(r->Configure(entry->packets()->track()).ok);
     ASSERT_TRUE(r->WaitOpen(5'000'000));
   }
-  /** A seek: flush, then the feed from `tUs` (exact). */
-  void Seek(int64_t tUs, uint64_t gen) {
+  /** A seek: flush, then the feed from `tUs` (exact by default), as the player starts it. */
+  void Seek(int64_t tUs, uint64_t gen, SeekMode mode = SeekMode::Accurate) {
     if (feeder) feeder->Flush(gen); else r->Flush(gen);
     feeder = std::make_unique<VideoFeeder>(entry, r.get());
-    feeder->Start(tUs, SeekMode::Accurate, gen);
-    r->SetPrerollUntil(feeder->targetUs());
+    feeder->Start(tUs, mode, gen);
+    r->SetPrerollUntil(mode == SeekMode::Accurate ? feeder->targetUs() : tUs);
   }
   /**
    * A seek while paused, as the player runs it: the clock stands at the
@@ -455,6 +489,56 @@ TEST(PreviewCompositor, ADecoderInDecodeOrderStillPlaysInPresentationOrder) {
   h.r->Close();
   std::lock_guard<std::mutex> l(h.mu);
   EXPECT_NEAR(static_cast<double>(h.firstPts), 1'000'000.0, 1500.0);
+}
+
+// The same from a keyframe seek (no target frame: the feed starts at the
+// keyframe, which can lie after the seek time).
+TEST(PreviewCompositor, ADecoderInDecodeOrderPlaysInOrderAfterAKeyframeSeek) {
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, /*decodeOrder=*/true);
+  h.Open();
+  h.Seek(1'000'000, 1, SeekMode::ClosestKeyframe);
+  const int64_t t0 = SteadyNowNs();
+  int64_t start = -1;
+  h.Pump(
+      [&](int64_t now) {
+        std::lock_guard<std::mutex> l(h.mu);
+        if (h.firstPts >= 0 && start < 0) start = h.firstPts;
+        return (start < 0 ? 1'000'000 : start) + (now - t0) / 1000;
+      },
+      1500);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+  ASSERT_GT(h.shown.size(), 10u);
+  for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+}
+
+// A frame a decode-order decoder lets out only after a later one was shown is
+// dropped: shown then, the picture would step back.
+TEST(PreviewCompositor, AFrameThatComesOutAfterALaterOneWasShownIsDropped) {
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, /*decodeOrder=*/true);
+  const Timeline* tl = h.entry->timeline();
+  SampleEntry f85, f86;
+  ASSERT_TRUE(tl->Get(85, &f85).ok);
+  ASSERT_TRUE(tl->Get(86, &f86).ok);
+  h.hold->ptsUs = f85.ptsUs;
+  h.Open();
+  h.Seek(2'500'000, 1);
+  // The clock stands just before frame 86: it is shown while 85 is held.
+  const int64_t clock = f86.ptsUs - 20'000;
+  h.Pump([&](int64_t) { return clock; }, 500);
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_FALSE(h.shown.empty());
+    EXPECT_EQ(h.shown.back(), f86.ptsUs);
+  }
+  // Frame 85 comes out now, 13 ms late: not late enough for the clock's drop.
+  h.hold->release = true;
+  h.Pump([&](int64_t) { return clock; }, 500);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+  EXPECT_EQ(std::count(h.shown.begin(), h.shown.end(), f85.ptsUs), 0);
 }
 
 TEST(PreviewCompositor, FirstFrameShowsAtOnceUnderAFrozenClockThenWaits) {
@@ -659,19 +743,22 @@ namespace {
 /** A compositor for the player-level tests: silent decoder unless `softwareOnly`, or no GPU. */
 std::unique_ptr<IVideoRenderer> MakeTestCompositor(std::shared_ptr<VideoEntry> entry,
                                                    std::shared_ptr<ViewLog> view,
-                                                   bool softwareOnly, bool noGpu) {
+                                                   bool softwareOnly, bool noGpu,
+                                                   bool zeroCopyOnly, bool uploadFirst) {
   CompositorOptions o;
   o.ownerKey = "vprev_g6_player";
   o.timeline = entry->timeline();
   o.softwareOnly = softwareOnly;
+  o.zeroCopyOnly = zeroCopyOnly;
   o.silenceTimeoutNs = 200'000'000;
-  o.makePlatform = [softwareOnly, noGpu]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+  o.makePlatform = [softwareOnly, noGpu,
+                    uploadFirst]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
     Result<std::unique_ptr<compose::GpuExportPlatform>> p;
     if (noGpu) {
       p.status = Status::Fail(kErrGpuUnavailable, "no GPU in this test");
       return p;
     }
-    p.value = std::make_unique<FakePlatform>(/*silent=*/!softwareOnly);
+    p.value = std::make_unique<FakePlatform>(/*silent=*/!softwareOnly && !uploadFirst);
     return p;
   };
   o.makePresenter = [view](compose::GpuDevice* d) -> Result<std::unique_ptr<PreviewPresenter>> {
@@ -689,7 +776,7 @@ struct PlayerRun {
   std::atomic<int> made{0};
   std::atomic<int> legacy{0};
 
-  PlayerRun(RendererMode mode, bool noGpu) {
+  PlayerRun(RendererMode mode, bool noGpu, bool uploadFirst = false) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
     EXPECT_TRUE(opened.ok());
     entry = opened.value;
@@ -702,9 +789,11 @@ struct PlayerRun {
     auto e = entry;
     auto v = view;
     Status st = player->AttachCompositor(
-        [this, e, v, noGpu](bool softwareOnly) {
+        [this, e, v, noGpu, uploadFirst](bool softwareOnly) {
           ++made;
-          return MakeTestCompositor(e, v, softwareOnly, noGpu);
+          // As the platform factories do: Auto takes only a zero-copy path.
+          return MakeTestCompositor(e, v, softwareOnly, noGpu,
+                                    player->compositorBase().zeroCopyOnly, uploadFirst);
         },
         [this]() {
           ++legacy;
@@ -764,6 +853,28 @@ TEST(PreviewPlayerCompositor, AutoHandsOverToLegacyWhenTheGpuFails) {
     EXPECT_EQ(run.made.load(), 1);
     EXPECT_EQ(run.legacy.load(), 0);
     EXPECT_EQ(run.player->state().state, PreviewState::Error);
+  }
+}
+
+// Auto takes the compositor only where decoded frames reach the GPU without
+// a CPU copy: a decoder on the plane upload (FFmpeg, a hardware decoder whose
+// colour the SurfaceTexture cannot carry) hands the view to the legacy
+// renderer, which plays those faster. An explicit `compositor` keeps it.
+TEST(PreviewPlayerCompositor, AutoTakesTheLegacyRendererForTheUploadPath) {
+  {
+    PlayerRun run(RendererMode::Auto, /*noGpu=*/false, /*uploadFirst=*/true);
+    run.RunFor(500);
+    EXPECT_EQ(run.made.load(), 1);
+    EXPECT_EQ(run.legacy.load(), 1);
+    EXPECT_NE(run.player->state().state, PreviewState::Error);
+  }
+  {
+    PlayerRun run(RendererMode::Compositor, /*noGpu=*/false, /*uploadFirst=*/true);
+    run.RunFor(800);
+    EXPECT_EQ(run.made.load(), 1);
+    EXPECT_EQ(run.legacy.load(), 0);
+    std::lock_guard<std::mutex> l(run.view->mu);
+    EXPECT_GT(run.view->frames, 5);
   }
 }
 

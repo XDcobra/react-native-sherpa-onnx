@@ -413,6 +413,7 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto;
   b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
       sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
       entry_ ? entry_->decodePolicy() : std::nullopt);
@@ -927,6 +928,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.softwareOnly = softwareOnly;
       o.timeline = base.timeline;
       o.vsync = base.vsync;
+      o.zeroCopyOnly = base.zeroCopyOnly;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

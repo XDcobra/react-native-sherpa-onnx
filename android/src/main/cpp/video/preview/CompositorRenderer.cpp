@@ -178,9 +178,6 @@ bool CompositorRenderer::ReadyForMore() const {
 void CompositorRenderer::SetPrerollUntil(int64_t tUs) {
   std::lock_guard<std::mutex> lock(mu_);
   prerollUntilUs_ = tUs;
-  // The first frame to show after the seek (a reordering decoder may emit a
-  // later one first).
-  expectedNext_ = opts_.timeline != nullptr && tUs > 0 ? opts_.timeline->SampleAtPts(tUs) : -1;
 }
 
 void CompositorRenderer::Flush(uint64_t gen) {
@@ -307,8 +304,8 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       failCb = onFailed;
     }
     if (decoder_ && !failed_) {
-      // Decoded frames, in presentation order (MediaCodec and FFmpeg emit so).
-      const bool gotOutput = PullLocked(kReadyDepth);
+      // Decoded frames, up to the queue depth (deeper for a decode-order decoder).
+      const bool gotOutput = PullLocked(readyDepth_);
       if (!gotOutput && watchdog_.Silent(Now())) {
         VIDEO_LOGW("video.preview compositor: decoder %s emitted no frame",
                    readouts_.decoder.c_str());
@@ -339,13 +336,26 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         }
         if (frameJobs >= kMaxFrameJobs) break;
         Ready& head = ready_.front();
+        // A decoder in decode order: the queue is sorted, and `expectedNext_`
+        // is the frame after the last one that left it (the first after a
+        // flush is the keyframe, which decodes first).
         if (!inOrder_ && expectedNext_ >= 0 && head.pres > expectedNext_ &&
             ready_.size() < readyDepth_ && !eosSignaled_) {
           break;  // an earlier frame is still inside the decoder
         }
+        const bool behind = !inOrder_ && expectedNext_ >= 0 && head.pres >= 0 &&
+                            head.pres < expectedNext_;
+        const int64_t waitingExpected = expectedNext_;
         if (head.pres >= 0) expectedNext_ = std::max(expectedNext_, head.pres + 1);
         if (!head.display) {
           ++prerollSkipped_;
+          ++stats_.dropped;
+          ready_.pop_front();
+          continue;
+        }
+        if (behind) {
+          // Came out after a later frame was shown: showing it now would step back.
+          ++dropped_;
           ++stats_.dropped;
           ready_.pop_front();
           continue;
@@ -360,7 +370,10 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
           firstQueued_ = true;
         } else {
           const auto d = FrameScheduler::Decide(head.frame.ptsUs, clockUs, nowNs, vs, 33333);
-          if (d.decision == FrameDecision::Wait) break;
+          if (d.decision == FrameDecision::Wait) {
+            expectedNext_ = waitingExpected;
+            break;
+          }
           if (d.decision == FrameDecision::Drop) {
             ++dropped_;
             ++stats_.dropped;
@@ -597,6 +610,17 @@ Status CompositorRenderer::OpenOnRenderThread() {
     source_ = std::move(*selected.backend);
     lease_ = std::move(selected.lease);
     decision_ = selected.decision;
+  }
+  if (opts_.zeroCopyOnly && source_.path == "upload") {
+    // Auto: frames that reach the GPU through a CPU copy and a plane upload
+    // play slower here than on the legacy renderer (measured), which takes them.
+    VIDEO_LOGI("video.preview compositor: decoder %s needs the upload path; legacy renderer",
+               decision_.provider.c_str());
+    if (source_.decoder) source_.decoder->Close();
+    source_ = compose::GpuSourceDecoder();
+    lease_.Reset();
+    return Status::Fail(kErrGpuUnavailable,
+                        "auto renderer: decoded frames would reach the GPU through an upload");
   }
   {
     std::lock_guard<std::mutex> jl(jobsMu_);
