@@ -1167,7 +1167,11 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
       (void)video_->StartSequence(state_.positionUs, g, state_.state == PreviewState::Playing);
     }
   }
-  const bool audioChanged = first || (audioProvider_ != nullptr) != hadProvider;
+  // The output's stream was ended (the sound reached its end): a new plan is swapped into
+  // the mixer, but the feeder is done and the output stopped, so the feeds restart at the
+  // position (flush, then start) to play what the new plan has from there.
+  const bool audioChanged =
+      first || (audioProvider_ != nullptr) != hadProvider || audioDrain_.ended();
   if (state_.state == PreviewState::Ready || state_.state == PreviewState::Paused ||
       state_.state == PreviewState::Preparing || audioChanged) {
     // Feeds start over at the (clamped) position: a view not yet attached, or a
