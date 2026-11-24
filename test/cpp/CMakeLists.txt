@@ -1585,6 +1585,35 @@ if(APPLE)
   target_link_libraries(compose_msl_host_test PRIVATE
     ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework Foundation")
   add_test(NAME compose_msl_host_test COMMAND $<TARGET_FILE:compose_msl_host_test>)
+
+  # Compositor golden tests on the real GPU (Metal backend): scenes rendered
+  # and read back, compared with the CPU reference. The same suite runs on
+  # GLES through scripts/compose/run_gles_goldens.sh.
+  add_executable(compose_metal_golden_test
+    "${COMPOSE_TEST_DIR}/golden/compose_golden_test.cpp"
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    ${COMPOSE_SOURCES}
+    "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_metal_golden_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${COMPOSE_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+  )
+  target_link_libraries(compose_metal_golden_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
+    "-framework Foundation")
+  add_test(NAME compose_metal_golden_test COMMAND $<TARGET_FILE:compose_metal_golden_test>)
+  set_tests_properties(compose_metal_golden_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  )
 endif()
 
 else()
