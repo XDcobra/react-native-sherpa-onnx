@@ -91,9 +91,10 @@ const SCALAR_TYPES = new Set([
  * The part of a parameter type that decides how React Native passes the
  * argument. RCTTurboModule reads the argument type from the implementation's
  * own method signature (NSMethodSignature type encoding), so nullability
- * annotations and lightweight generics (`NSArray<NSString*>*`) never matter,
- * and a scalar in the implementation takes the value of an optional spec
- * parameter (`NSNumber*`; nil becomes 0 / NO).
+ * annotations and lightweight generics (`NSArray<NSString*>*`) never matter.
+ * An optional spec parameter is `NSNumber*` and the implementation must say
+ * `NSNumber*` too: a scalar there is read from the wrong argument slot and
+ * corrupts resolve/reject (crash, seen with getAllSegmentLinks on iOS).
  * @param {string} t normalized type
  * @returns {string}
  */
@@ -105,9 +106,6 @@ function runtimeType(t) {
     .trim()
     .replace(/ \*/g, '*');
   if (SCALAR_TYPES.has(r)) {
-    return 'number-or-bool';
-  }
-  if (r === 'NSNumber*') {
     return 'number-or-bool';
   }
   return r;
