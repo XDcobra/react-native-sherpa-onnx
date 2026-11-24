@@ -67,10 +67,14 @@ Decoded Decode(const std::string& path, bool forceMono, int targetRate) {
   cfg.targetSampleRate = targetRate;
   Decoded d;
   std::atomic<bool> cancel{false};
+  int channels = 1;  // the chunk count is frames: n * channels interleaved floats
   d.result = sherpa::decodeFile(
       path.c_str(), cfg,
-      [&](const float* s, int n) { d.samples.insert(d.samples.end(), s, s + n); }, nullptr,
-      nullptr, cancel);
+      [&](const float* s, int n) {
+        d.samples.insert(d.samples.end(), s, s + static_cast<size_t>(n) * channels);
+      },
+      nullptr, [&](int, int sourceChannels) { channels = forceMono ? 1 : sourceChannels; },
+      cancel);
   return d;
 }
 

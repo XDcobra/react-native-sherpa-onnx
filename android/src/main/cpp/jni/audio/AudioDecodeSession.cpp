@@ -1449,11 +1449,11 @@ AudioDecodeResult decodeFileFFmpeg(
       int samplesOut = converted * outChannels;
       chunkBuf.insert(chunkBuf.end(), resampledBuf.data(), resampledBuf.data() + samplesOut);
 
-      // Deliver full chunks
-      while ((int)chunkBuf.size() >= chunkSize) {
+      // Deliver full chunks: chunkSize frames = chunkSize * outChannels interleaved samples
+      while ((int)chunkBuf.size() >= chunkSize * outChannels) {
         onChunk(chunkBuf.data(), chunkSize);
         totalFramesDecoded += chunkSize;
-        chunkBuf.erase(chunkBuf.begin(), chunkBuf.begin() + chunkSize);
+        chunkBuf.erase(chunkBuf.begin(), chunkBuf.begin() + chunkSize * outChannels);
 
         if (onProgress) {
           int pct = 0;
@@ -1517,8 +1517,9 @@ AudioDecodeResult decodeFileFFmpeg(
 
   // Deliver remaining samples
   if (!chunkBuf.empty()) {
-    onChunk(chunkBuf.data(), (int)chunkBuf.size());
-    totalFramesDecoded += (int)chunkBuf.size();
+    const int remainingFrames = (int)(chunkBuf.size() / outChannels);
+    onChunk(chunkBuf.data(), remainingFrames);
+    totalFramesDecoded += remainingFrames;
   }
 
   if (onProgress && totalFramesDecoded > 0) {
