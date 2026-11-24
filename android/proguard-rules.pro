@@ -45,3 +45,58 @@
 # GPU compositor input (G3): native code creates DecoderSurfaceTexture and
 # calls its methods by name through JNI.
 -keep class com.sherpaonnx.video.gpu.DecoderSurfaceTexture { *; }
+
+# ---------------------------------------------------------------------------
+# JNI: members that native code resolves by name (GetMethodID /
+# GetStaticMethodID) and calls back into. R8 renames or removes members that
+# only native code references, which aborts the process with
+# NoSuchMethodError at the first call. Native (`external`) methods are kept by
+# name here as well, because the Java_<class>_<method> symbol is bound by name.
+# ---------------------------------------------------------------------------
+-keepclasseswithmembernames class com.sherpaonnx.** {
+    native <methods>;
+}
+
+# Video preview audio output: JniAudioTrackRenderer binds the object passed to
+# nativeBindAudioTrack and calls these members through GetMethodID.
+-keepclassmembers class com.sherpaonnx.video.preview.VideoPreviewAudioTrack {
+    boolean open();
+    int write(java.nio.ByteBuffer, int);
+    void play();
+    void pause();
+    void flush();
+    boolean timestamp(long[]);
+    long headPosition();
+    void setVolume(float);
+    void release();
+}
+
+# Static callbacks: the class is found with FindClass (so its name must stay)
+# and the method with GetStaticMethodID.
+-keep class com.sherpaonnx.video.VideoBufferService {
+    public static void emitNative(java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+}
+-keep class com.sherpaonnx.image.ImageBufferService {
+    public static java.util.HashMap decodeHeicToRgbNative(byte[], int);
+}
+-keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge {
+    public static void emitFromNative(...);
+}
+-keep class com.sherpaonnx.ocr.OcrNative {
+    public static void onNativeProgress(java.lang.String, int, int, java.lang.String, int, int);
+}
+
+# Progress callback interfaces: native code calls the single method on whatever
+# object the Kotlin side passes in (lambda or object), by name.
+-keep interface com.sherpaonnx.VisualizationProgressCallback { *; }
+-keep interface com.sherpaonnx.document.NativeDocProgress { *; }
+-keep interface com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback { *; }
+-keep interface com.sherpaonnx.diarization.core.DiarizationProgressCallback { *; }
+
+# Anonymous progress/chunk callback objects inside the module (plain
+# `object { fun onProgress(..) }`, no interface): native code resolves
+# onProgress / onChunk on the object's own class.
+-keepclassmembers class com.sherpaonnx.SherpaOnnxModule$* {
+    void onProgress(...);
+    void onChunk(...);
+}
