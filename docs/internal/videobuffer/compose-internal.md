@@ -165,7 +165,7 @@ Decoders hand GPU frames out through `DecodedRawFrame::gpuImage` (a platform ima
 | --- | --- | --- | --- |
 | Android hardware / Codec2 decoder | `SurfaceTextureDecoder`: MediaCodec renders into a SurfaceTexture; frames are unrendered output buffers until shown | `SurfaceTextureInput` | one `GL_TEXTURE_EXTERNAL_OES` |
 | VideoToolbox | `VideoToolboxDecoder::SetGpuOutput`: IOSurface, Metal compatible, 420v / 420f / x420 / xf20 in the stream's range and depth | `MakePixelBufferBinder` | two planes through `CVMetalTextureCache` (R8 / RG8, R16 / RG16) |
-| FFmpeg, a CPU decoder, streams the probe rejects | the decoder's CPU frames | `FrameUploader` | R8 / RG8, R16 / RG16, or R16Uint / Rg16Uint without `EXT_texture_norm16` |
+| FFmpeg, a CPU decoder, streams the probe rejects | the decoder's CPU frames; `FfmpegVideoDecoder::SetKeepHighBitDepth` keeps 10-bit as P010 | `FrameUploader` | R8 / RG8, R16 / RG16, or R16Uint / Rg16Uint without `EXT_texture_norm16` |
 
 **SurfaceTexture.** One per decoder (`SurfaceTextureSink`): the Java `DecoderSurfaceTexture` on an external texture of the device's context, its `ANativeWindow` for `AMediaCodec_configure`, and a looper thread of its own for `onFrameAvailable`. Java through JNI works on API 24+; the class is resolved once in `VideoBufferNative.nativeInit` (the app class loader). Per frame:
 1. `releaseOutputBuffer(render = true)`;
@@ -346,6 +346,6 @@ Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 **Host** (no GPU):
 - `compose_external_colour_test`: the probe maths against synthetic drivers (emulator-like, matching, clamping, tone-mapping, 8-bit-only) and `reference_renderer`, and the crop shrink against the platform's formula.
 - `compose_gpu_input_test`: `GpuDecodeSession` over the fake decoder, `FrameUploader` pooling and lease lifetime through `InFlightFrames`, the renderer's external stage per plan.
-- `compose_probe_clips_test` (in `videobuffer_demux_host_test`): the bundled clips decode to their stored codes; the clip lookup.
+- `compose_probe_clips_test` (in `videobuffer_demux_host_test`): the bundled clips decode to their stored codes; the clip lookup; FFmpeg's P010 output for the GPU input (and its unchanged 8-bit CPU mode).
 - `codec_caps_test` / `codec_plan_test`: profiles to bit depth; the GPU-input request against the CPU and display requests.
 

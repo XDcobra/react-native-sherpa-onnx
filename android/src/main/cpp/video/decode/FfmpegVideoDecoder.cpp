@@ -134,6 +134,37 @@ Status FfmpegVideoDecoder::DrainReceived(int* gotOut) {
     const int w = fr->width;
     const int h = fr->height;
     const int64_t pts = fr->pts;
+    if (tenBit && keepHighBitDepth_) {
+      // GPU input: P010, 2 bytes per sample, for the plane upload.
+      DecodedRawFrame out;
+      const int stride = AlignUp(w * 2);
+      auto st = out.storage.Allocate(static_cast<size_t>(stride) * h +
+                                     static_cast<size_t>(stride) * ((h + 1) / 2));
+      if (!st.ok) {
+        av_frame_unref(fr);
+        return st;
+      }
+      auto* dstY = reinterpret_cast<uint16_t*>(out.storage.data());
+      auto* dstUv = reinterpret_cast<uint16_t*>(out.storage.data() + static_cast<size_t>(stride) * h);
+      const int rc = libyuv::I010ToP010(
+          reinterpret_cast<const uint16_t*>(fr->data[0]), fr->linesize[0] / 2,
+          reinterpret_cast<const uint16_t*>(fr->data[1]), fr->linesize[1] / 2,
+          reinterpret_cast<const uint16_t*>(fr->data[2]), fr->linesize[2] / 2, dstY, stride / 2,
+          dstUv, stride / 2, w, h);
+      av_frame_unref(fr);
+      if (rc != 0) {
+        return Status::Fail(kErrDecodeFailed, "YUV to P010");
+      }
+      out.bitDepth = 10;
+      out.view.y = {reinterpret_cast<const uint8_t*>(dstY), stride};
+      out.view.uv = {reinterpret_cast<const uint8_t*>(dstUv), stride};
+      out.view.width = w;
+      out.view.height = h;
+      out.ptsUs = pts;
+      std::lock_guard<std::mutex> lock(outMu_);
+      out_.push_back(std::move(out));
+      continue;
+    }
     const int yStride = AlignUp(w);
     const int uvStride = AlignUp(w);
     DecodedRawFrame out;

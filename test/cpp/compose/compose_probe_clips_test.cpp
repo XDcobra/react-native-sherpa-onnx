@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <string>
 
@@ -119,6 +120,52 @@ TEST(ComposeProbeClips, DetailClipsDecodeToTheirCodes) {
       EXPECT_LE(worst, 1.0) << c.name << " frame " << k;
     }
   }
+}
+
+// The FFmpeg decoder's GPU-input mode keeps 10 bits (P010, MSB-aligned) for
+// the plane upload; its default (CPU) mode narrows to 8 bits as before.
+TEST(ComposeProbeClips, FfmpegKeepsTenBitsForTheGpuInput) {
+  int count = 0;
+  const ProbeClip* clips = ProbeClips(&count);
+  int checked = 0;
+  for (int i = 0; i < count; ++i) {
+    const ProbeClip& c = clips[i];
+    if (c.bitDepth != 10) continue;
+    FfmpegVideoDecoder dec;
+    dec.SetKeepHighBitDepth(true);
+    ASSERT_TRUE(dec.Configure(ProbeTrack(c)).ok) << c.name;
+    EncodedPacket p;
+    p.flags = kSampleKey;
+    p.payload.assign(c.sample, c.sample + c.sampleSize);
+    ASSERT_TRUE(dec.Submit(p).ok);
+    dec.SignalEnd();
+    DecodedRawFrame f;
+    ASSERT_TRUE(dec.Receive(&f)) << c.name;
+    EXPECT_EQ(f.bitDepth, 10) << c.name;
+    for (int k = 0; k < c.patchCount; ++k) {
+      const ProbePatch& patch = c.patches[k];
+      const int x = patch.x + patch.width / 2, y = patch.y + patch.height / 2;
+      uint16_t ys, us, vs;
+      std::memcpy(&ys, f.view.y.data + static_cast<size_t>(y) * f.view.y.stride + x * 2, 2);
+      const uint8_t* uv = f.view.uv.data + static_cast<size_t>(y / 2) * f.view.uv.stride + (x / 2) * 4;
+      std::memcpy(&us, uv, 2);
+      std::memcpy(&vs, uv + 2, 2);
+      EXPECT_EQ(ys & 63, 0) << "MSB-aligned";
+      EXPECT_NEAR(ys >> 6, patch.code[0], 0.6) << c.name << " patch " << k;
+      EXPECT_NEAR(us >> 6, patch.code[1], 0.6) << c.name << " patch " << k;
+      EXPECT_NEAR(vs >> 6, patch.code[2], 0.6) << c.name << " patch " << k;
+    }
+    ++checked;
+    // The default mode still narrows.
+    FfmpegVideoDecoder cpu;
+    ASSERT_TRUE(cpu.Configure(ProbeTrack(c)).ok);
+    ASSERT_TRUE(cpu.Submit(p).ok);
+    cpu.SignalEnd();
+    DecodedRawFrame g;
+    ASSERT_TRUE(cpu.Receive(&g));
+    EXPECT_EQ(g.bitDepth, 8);
+  }
+  EXPECT_GE(checked, 3);
 }
 
 TEST(ComposeProbeClips, LookupPicksTheStreamsClip) {
