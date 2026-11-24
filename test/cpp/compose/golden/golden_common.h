@@ -69,7 +69,8 @@ struct Env {
 // --- Tolerances ----------------------------------------------------------------
 // The shaders compute in float, the reference in double. Every pass rounds to
 // its target format on both sides, so what is left is float rounding and the
-// hardware's filter weight precision: at most one code of the target.
+// hardware filter weight precision of the plane and canvas passes: at most one
+// code of the target.
 
 /** 8-bit targets (RGBA8 / R8 / RG8), in 8-bit codes. */
 inline constexpr double kMaxCodes8 = 1.0;
@@ -78,11 +79,12 @@ inline constexpr double kMinPsnr8 = 48.0;
 inline constexpr double kMaxCodes10 = 1.0;
 inline constexpr double kMinPsnr10 = 58.0;
 /**
- * Draws that resample a texture (scaled or rotated) onto a 10-bit target. The
- * hardware resolves bilinear filtering in fixed point; at 10-bit resolution
- * that shows as up to 2 codes on a few dozen high-contrast samples on Apple
- * GPUs. No rounding of the reference weights to 1/2^n reproduces it, so it is
- * a bound, not a model. Pixel-aligned 10-bit draws stay within 0.5 codes.
+ * Scenes of several blended draws onto a 10-bit target. Draw sources are
+ * filtered in the shader (exact), so what is left is the blend into an RGBA16F
+ * canvas: the GPU blends in half precision, every blended draw can add half an
+ * ulp (0.5 code between 0.5 and 1.0) that the reference's one rounding per
+ * draw does not have. RGB10_A2 canvases stay within 1 code. Pixel-aligned
+ * 10-bit draws stay within 0.5 codes.
  */
 inline constexpr double kMaxCodes10Resampled = 2.0;
 

@@ -278,7 +278,7 @@ TEST(ComposeGolden, TenBitCanvasesRgba16FAndRgb10A2) {
     const reference::Image inter = ReferenceIntermediate(
         p, ColorMatrix::Bt2020, Renderer::IntermediateFormat(dev.caps(), canvas, 10));
     const reference::Image ref = ReferenceRender(s, {&inter, &im.ref, &im.ref, &im.ref}, canvas);
-    // Every draw of this scene resamples its source (see kMaxCodes10Resampled).
+    // Four blended draws, all resampled (see kMaxCodes10Resampled).
     Expect(canvas == TextureFormat::Rgba16F ? "blend 10-bit rgba16f" : "blend 10-bit rgb10a2",
            Compare(gpu, ref.px, 1023, canvas == TextureFormat::Rgb10A2), kMaxCodes10Resampled,
            kMinPsnr10);
