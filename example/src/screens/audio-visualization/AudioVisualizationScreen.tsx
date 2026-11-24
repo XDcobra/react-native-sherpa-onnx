@@ -34,6 +34,7 @@ import {
   debugLogDisplayPipeline,
 } from './audioVisualizationDebug';
 import { styles } from './AudioVisualizationScreen.styles';
+import { PeaksPanel } from './PeaksPanel';
 
 type ViewMode = 'static' | 'animated' | 'heatmap' | '3d';
 
@@ -478,6 +479,8 @@ export default function AudioVisualizationScreen() {
             </Text>
           )}
         </View>
+
+        <PeaksPanel fileSource={selectedSource?.fileSource ?? null} />
 
         {loading ? (
           <View style={styles.section}>

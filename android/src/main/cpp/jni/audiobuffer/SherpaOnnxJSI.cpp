@@ -2,6 +2,7 @@
 
 #include "AudioRegistry.h"
 #include "PaResample.h"
+#include "peaks/PeaksStore.h"
 #include "../audio/AudioVisualization.h"
 
 #include <cstring>
@@ -275,6 +276,49 @@ jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
   return jsi::Value(copied);
 }
 
+// Audio peaks (E11): copies buckets of a native peaks result straight into a
+// caller-owned ArrayBuffer (the memory of a Float32Array), `channels * 2`
+// floats per bucket: min, max per channel. `mergeBuckets` > 1 gives a coarser
+// zoom level. Returns the buckets written.
+jsi::Value jsiCopyAudioPeaksInto(jsi::Runtime &rt, const jsi::Value &,
+                                 const jsi::Value *args, size_t count) {
+  if (count < 6) {
+    throw jsi::JSError(
+        rt, "[INVALID_ARGS] copyAudioPeaksInto requires 6 arguments");
+  }
+  const std::string peaks_id = requireStringArg(rt, args, 0, "peaksId");
+  const int from_bucket = requireIntArg(rt, args, 1, "fromBucket");
+  jsi::ArrayBuffer dest = requireArrayBufferArg(rt, args, 2, "dest");
+  const int byte_offset = requireIntArg(rt, args, 3, "byteOffset");
+  const int bucket_count = requireIntArg(rt, args, 4, "bucketCount");
+  const int merge = requireIntArg(rt, args, 5, "mergeBuckets");
+  const auto data = sherpa_onnx::video::peaks::PeaksStore::Instance().Get(peaks_id);
+  if (!data) {
+    throw jsi::JSError(
+        rt, "[AUDIO_PEAKS_NOT_FOUND] Peaks " + peaks_id + " were released or never existed");
+  }
+  const size_t dest_size = dest.size(rt);
+  if (byte_offset < 0 || (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
+      static_cast<size_t>(byte_offset) > dest_size) {
+    throw jsi::JSError(
+        rt, "[INVALID_ARGS] copyAudioPeaksInto: byteOffset is outside the ArrayBuffer");
+  }
+  const size_t dest_floats = (dest_size - static_cast<size_t>(byte_offset)) / sizeof(float);
+  if (bucket_count == 0) {
+    return jsi::Value(0);
+  }
+  float dummy = 0.f;
+  float *out = dest_floats > 0 ? reinterpret_cast<float *>(dest.data(rt) + byte_offset) : &dummy;
+  std::string error_code;
+  std::string error_message;
+  const int64_t copied = sherpa_onnx::video::peaks::CopyPeaksInto(
+      *data, from_bucket, bucket_count, merge, out, dest_floats, &error_code, &error_message);
+  if (copied < 0) {
+    throw jsi::JSError(rt, joinError(error_code, error_message));
+  }
+  return jsi::Value(static_cast<double>(copied));
+}
+
 }  // namespace
 
 namespace sherpa {
@@ -317,6 +361,12 @@ void installJSIBindings(jsi::Runtime &rt) {
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "takeVisualizationFrames"), 1,
           jsiTakeVisualizationFrames));
+
+  obj.setProperty(
+      rt, "copyAudioPeaksInto",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "copyAudioPeaksInto"), 6,
+          jsiCopyAudioPeaksInto));
 
   rt.global().setProperty(rt, "__SherpaOnnxJSI", std::move(obj));
 }

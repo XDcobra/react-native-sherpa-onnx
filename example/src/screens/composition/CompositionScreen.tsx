@@ -39,6 +39,7 @@ import {
   type MatrixProgress,
 } from './compositionMatrix';
 import { PreviewParity } from './PreviewParity';
+import { TimelineStrip } from './TimelineStrip';
 
 const BACKGROUND_ID = 'com.xdcobra.sherpaonnxexample.export.g5';
 const CODECS: VideoExportCodec[] = ['h264', 'hevc', 'vp9'];
@@ -50,7 +51,7 @@ const SLIDER_STEP_US = 100_000;
 let autoMatrixStarted = false;
 
 type Props = {
-  route?: { params?: { autoMatrix?: boolean } };
+  route?: { params?: { autoMatrix?: boolean; autoTimeline?: boolean } };
 };
 
 function Chips<T extends string | number>(props: {
@@ -415,6 +416,10 @@ export default function CompositionScreen({ route }: Props) {
           clip={preset.clip}
           timeUs={sliderUs}
           texts={presetTexts}
+        />
+        <TimelineStrip
+          autoRun={route?.params?.autoTimeline}
+          bundledClip={preset.clip}
         />
       </ScrollView>
     </SafeAreaView>

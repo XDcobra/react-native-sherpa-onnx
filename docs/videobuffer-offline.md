@@ -879,6 +879,7 @@ Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](vid
 - [Pipeline video buffers — live / streaming](videobuffer-streaming.md)
 - [Video preview](videopreview.md)
 - [Audio mixer](audiomix.md) (`exportVideo` `audio: { mix }`)
+- [Audio peaks](audiopeaks.md) (waveforms for a timeline; `renderVideoThumbnails` gives its thumbnails)
 - [Pipeline image buffers — offline](imagebuffer-offline.md) (`source.ptsUs` on sampled frames)
 - [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [OCR — offline](ocr-offline.md)

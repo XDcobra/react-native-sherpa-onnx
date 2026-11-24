@@ -9,6 +9,7 @@ import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
 import { matrixRequestExists } from './screens/composition/compositionMatrix';
 import { benchRequestExists } from './screens/video-preview/previewBench';
+import { timelineRequestExists } from './screens/composition/timelineBench';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -20,6 +21,8 @@ async function openMatrixIfRequested() {
     navigationRef.navigate('Composition', { autoMatrix: true });
   } else if (await benchRequestExists()) {
     navigationRef.navigate('VideoPreview', { autoBench: true });
+  } else if (await timelineRequestExists()) {
+    navigationRef.navigate('Composition', { autoTimeline: true });
   }
 }
 
