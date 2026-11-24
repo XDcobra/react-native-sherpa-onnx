@@ -46,6 +46,13 @@ class IAudioRenderer {
   virtual Status Open(int sampleRate, int channels) = 0;
   virtual void Start() = 0;
   virtual void Pause() = 0;
+  /**
+   * Everything of the current sound has been written: the output plays what it holds
+   * and then stops, without running dry while started (the platform counts that as an
+   * underrun). The next Flush + Start plays again. No-op where the output has no such
+   * notion.
+   */
+  virtual void EndOfStream() {}
   virtual void Flush(uint64_t gen) = 0;
   virtual void SetVolume(float v) = 0;
   virtual int64_t queuedFrames() const = 0;

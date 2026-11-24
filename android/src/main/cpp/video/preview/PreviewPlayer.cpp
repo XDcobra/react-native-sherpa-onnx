@@ -384,7 +384,9 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         }
         break;
       case PreviewEffectKind::AudioStart:
-        if (audio_) audio_->Start();
+        // An output whose stream ended has nothing left to play: a start would run
+        // it empty (an underrun) until the loop seek or the end.
+        if (audio_ && !audioDrain_.ended()) audio_->Start();
         break;
       case PreviewEffectKind::AudioPause:
         if (audio_) audio_->Pause();
@@ -393,6 +395,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         gen_.store(e.gen);
         if (video_) video_->Flush(e.gen);
         if (audio_) audio_->Flush(e.gen);
+        audioDrain_.Reset();
         if (vfeed_) vfeed_->Flush(e.gen);
         if (afeed_) afeed_->Flush(e.gen);
         break;
@@ -508,6 +511,13 @@ void PreviewPlayer::PumpOnce() {
   }
   if (vfeed_) vfeed_->Pump();
   if (afeed_) afeed_->Pump();
+  // The sound is over and all of it is in the output: tell the output now (it plays
+  // what it holds and stops) rather than leave it started until it runs empty before
+  // the picture ends (the platform counts that as an underrun, once per loop).
+  if (audio_ && state_.audioEos && state_.state == PreviewState::Playing &&
+      audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
+    audio_->EndOfStream();
+  }
   // A paused picture stays: the clock stands still, so the frame after it
   // would be one frame early and still be shown. Decoded frames wait in the
   // renderer until playback resumes or the next seek flushes them.

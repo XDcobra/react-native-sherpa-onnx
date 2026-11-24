@@ -24,6 +24,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   Status Open(int sampleRate, int channels) override;
   void Start() override;
   void Pause() override;
+  void EndOfStream() override;
   void Flush(uint64_t gen) override;
   void SetVolume(float v) override;
   int64_t queuedFrames() const override { return queued_.load(); }
@@ -45,6 +46,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   jmethodID write_ = nullptr;
   jmethodID play_ = nullptr;
   jmethodID pause_ = nullptr;
+  jmethodID stop_ = nullptr;
   jmethodID flush_ = nullptr;
   jmethodID timestamp_ = nullptr;
   jmethodID head_ = nullptr;
