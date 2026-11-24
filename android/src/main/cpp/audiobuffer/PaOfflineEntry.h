@@ -141,8 +141,11 @@ struct PaOfflineEntry {
   int numSamples() const {
     return isMmapBacked() ? mmapRegion->numSamples() : (int)samples.size();
   }
+  /** numSamples() counts interleaved samples (frames * channelCount). */
   double durationMs() const {
-    return sampleRate > 0 ? (double)numSamples() / sampleRate * 1000.0 : 0.0;
+    if (sampleRate <= 0) return 0.0;
+    const int channels = channelCount > 0 ? channelCount : 1;
+    return (double)numSamples() / channels / sampleRate * 1000.0;
   }
   const float *floatPtr() const {
     if (isMmapBacked()) return mmapRegion->floatPtr();

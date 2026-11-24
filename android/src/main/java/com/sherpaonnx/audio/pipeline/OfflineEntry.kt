@@ -16,8 +16,13 @@ sealed class OfflineEntry : Closeable {
   abstract val storageKind: String
 
   val kind: String = "offlinePcmBuffer"
+  /** [numSamples] counts interleaved samples (frames * [channelCount]). */
   val durationMs: Double
-    get() = if (sampleRate > 0) (numSamples.toDouble() / sampleRate) * 1000.0 else 0.0
+    get() = if (sampleRate > 0) {
+      (numSamples.toDouble() / maxOf(channelCount, 1) / sampleRate) * 1000.0
+    } else {
+      0.0
+    }
 
   fun toWritableMap(): WritableMap {
     val map = Arguments.createMap()

@@ -614,7 +614,8 @@ export interface Spec extends TurboModule {
    * @param source - Serialized FileSource (ReadableMap with `kind` discriminator)
    * @param targetSampleRateHz - 0 = keep source rate, >0 = force that rate.
    *                             Public API passes 16000 when omitted.
-   * @param forceMono - true = downmix to mono
+   * @param forceMono - true = downmix to mono; false = keep the source channels
+   *                    (interleaved; the result's `channelCount` is the source count)
    * @param operationId - For progress events + cancellation
    */
   decodeFileToOfflineBuffer(

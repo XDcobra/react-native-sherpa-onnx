@@ -317,6 +317,7 @@ AudioDecodeResult decodeWavFastPath(
   result.totalFramesDecoded = framesDecoded;
   result.sourceSampleRate = wav.sampleRate;
   result.sourceChannels = wav.channels;
+  result.outputChannels = 1;  // fast path is mono-only (see canUseWavFastPath)
   return result;
 }
 
@@ -1528,6 +1529,7 @@ AudioDecodeResult decodeFileFFmpeg(
   result.totalFramesDecoded = totalFramesDecoded;
   result.sourceSampleRate = srcSampleRate;
   result.sourceChannels = srcChannels;
+  result.outputChannels = outChannels;
   AUDIO_DECODE_DBG(
       "decode_done inputKind=%s iformat=%s totalFrames=%lld audioPackets=%d audioFrames=%d "
       "readAttempts=%d firstReadRet=%d nonAudio=%d outSr=%d srcSr=%d srcCh=%d pathHint=%s fd=%d",

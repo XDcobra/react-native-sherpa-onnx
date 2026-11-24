@@ -153,6 +153,15 @@ if(TARGET PkgConfig::LIBAV)
   target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}")
   target_compile_definitions(audio_f32le_to_format_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_f32le_to_format_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
+  add_executable(audio_decode_session_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/audio_decode/audio_decode_session_host_test.cpp"
+    "${AUDIO_JNI_DIR}/AudioDecodeSession.cpp"
+    "${AUDIO_JNI_DIR}/FfmpegFormatGuard.cpp"
+    "${AUDIO_JNI_DIR}/../diagnostic/NativeDiagnostic.cpp"
+  )
+  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_compile_definitions(audio_decode_session_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audio_decode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 else()
   message(STATUS "libav not found via pkg-config; skipping audio host tests (install libavcodec-dev libavformat-dev libavutil-dev libswresample-dev)")
 endif()
@@ -435,6 +444,10 @@ add_test(NAME ocr_instruction_host_test COMMAND $<TARGET_FILE:ocr_instruction_ho
 set_tests_properties(ocr_instruction_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+if(TARGET audio_decode_session_host_test)
+  add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
+endif()
 
 if(TARGET audio_f32le_to_format_host_test)
   add_test(NAME audio_f32le_to_format_host_test COMMAND $<TARGET_FILE:audio_f32le_to_format_host_test>)
