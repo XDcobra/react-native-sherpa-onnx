@@ -11,8 +11,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import {
+  addSegmentLink,
+  createSegmentLinkMap,
+  getAllSegmentLinks,
   getSegmentCount,
+  getSegmentLinkCount,
   getSegments,
+  releaseSegmentLinkMap,
   segmentOfflineBuffer,
   type SpeechSegment,
   type TextSegment,
@@ -45,6 +50,23 @@ const EXAMPLE_TEXT =
   'Hello world. This is a longer example text that will be segmented. The segmentation engine cuts text at sentence boundaries and respects length limits. You can adjust parameters to see how segments change.';
 const SEGMENT_PAGE_SIZE = 128;
 
+/** Creates a link map, adds one link and reads it back through the count and list calls. */
+async function runLinkMapSmoke(): Promise<string> {
+  const map = await createSegmentLinkMap();
+  try {
+    await addSegmentLink(map, {
+      textSegmentId: 'text-0',
+      speechSegmentId: 'speech-0',
+      linkType: 'user_defined',
+    });
+    const count = await getSegmentLinkCount(map);
+    const all = await getAllSegmentLinks(map);
+    return `link map: count ${count}, listed ${all.length}`;
+  } finally {
+    await releaseSegmentLinkMap(map).catch(() => {});
+  }
+}
+
 function normalizeErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
@@ -71,6 +93,7 @@ function payloadSourceLabel(segment: SpeechSegment): string | null {
 
 export default function SegmentationShowcaseScreen() {
   const [mode, setMode] = useState<Mode>('text');
+  const [linkMapResult, setLinkMapResult] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingMoreSegments, setLoadingMoreSegments] = useState(false);
@@ -304,6 +327,24 @@ export default function SegmentationShowcaseScreen() {
         style={styles.scrollView}
         contentContainerStyle={styles.contentContainer}
       >
+        <Pressable
+          style={styles.button}
+          accessibilityRole="button"
+          accessibilityLabel="Run link map smoke test"
+          onPress={() => {
+            setLinkMapResult('running…');
+            runLinkMapSmoke().then(setLinkMapResult, (e) =>
+              setLinkMapResult(`link map error: ${normalizeErrorMessage(e)}`)
+            );
+          }}
+        >
+          <Text style={styles.modeButtonTextActive}>Link map smoke test</Text>
+        </Pressable>
+        {linkMapResult !== '' && (
+          <Text accessibilityLabel={`Result ${linkMapResult}`} selectable>
+            {linkMapResult}
+          </Text>
+        )}
         <View style={styles.modeSelector}>
           <Pressable
             style={[

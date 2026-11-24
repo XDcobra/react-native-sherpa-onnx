@@ -49,6 +49,8 @@ class OutputSink {
   virtual Status Pump(int64_t waitUs, std::vector<EncodedPacket>* out) = 0;
   /** Every frame to the encoder, then the encoder's end of stream (`Flush`). */
   virtual Status Finish(std::vector<EncodedPacket>* out) = 0;
+  /** Time spent handing frames to the encoder on the caller's thread (a window swap), ms. */
+  virtual double presentMs() const { return 0; }
 };
 
 struct PipelineOptions {
@@ -68,6 +70,10 @@ struct PipelineStats {
   /** Waits for a free sink slot (the encoder was behind). */
   int slotWaits = 0;
   double renderMs = 0;
+  /** Parts of `renderMs`: the scene, `to_output` into the sink, the submission. */
+  double sceneMs = 0;
+  double recordMs = 0;
+  double submitMs = 0;
   double waitMs = 0;
   int maxInFlight = 0;
 };

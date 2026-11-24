@@ -163,6 +163,15 @@ if(TARGET PkgConfig::LIBAV)
   target_compile_definitions(audio_encode_session_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_encode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
   add_test(NAME audio_encode_session_host_test COMMAND $<TARGET_FILE:audio_encode_session_host_test>)
+  add_executable(audio_decode_session_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/audio_decode/audio_decode_session_host_test.cpp"
+    "${AUDIO_JNI_DIR}/AudioDecodeSession.cpp"
+    "${AUDIO_JNI_DIR}/FfmpegFormatGuard.cpp"
+    "${AUDIO_JNI_DIR}/../diagnostic/NativeDiagnostic.cpp"
+  )
+  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_compile_definitions(audio_decode_session_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audio_decode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 else()
   message(STATUS "libav not found via pkg-config; skipping audio host tests (install libavcodec-dev libavformat-dev libavutil-dev libswresample-dev)")
 endif()
@@ -445,6 +454,10 @@ add_test(NAME ocr_instruction_host_test COMMAND $<TARGET_FILE:ocr_instruction_ho
 set_tests_properties(ocr_instruction_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+if(TARGET audio_decode_session_host_test)
+  add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
+endif()
 
 if(TARGET audio_f32le_to_format_host_test)
   add_test(NAME audio_f32le_to_format_host_test COMMAND $<TARGET_FILE:audio_f32le_to_format_host_test>)
@@ -1516,6 +1529,93 @@ if(TARGET PkgConfig::LIBAV)
   set_tests_properties(videobuffer_demux_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
+  # G5: the export renders on the GPU compositor (Metal on the macOS host).
+  set(GPU_EXPORT_SOURCES
+    "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+    "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportMux.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportGate.cpp"
+    "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/gpu_export_host.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_gpu_pause_test.cpp"
+  )
+  target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_SOURCES})
+  if(APPLE)
+    enable_language(OBJCXX)
+    set(GPU_EXPORT_APPLE_SOURCES
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/AppleGpuExport.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxEncoder.mm"
+    )
+    target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_APPLE_SOURCES})
+    set_source_files_properties(
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(videobuffer_demux_host_test PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework Metal" "-framework CoreVideo" "-framework Foundation"
+      "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+
+    # G5 export matrix: VideoExportSession::Run with VideoToolbox / FFmpeg /
+    # libvpx on Metal over scripts/compose/export_matrix.py's cases, checked
+    # by its `verify` step (ffprobe / ffmpeg).
+    add_executable(export_matrix_host
+      "${VIDEOBUFFER_TEST_DIR}/export_matrix_host.mm"
+      "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+      "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportMux.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportGate.cpp"
+      "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
+      ${GPU_EXPORT_APPLE_SOURCES}
+      ${VIDEOBUFFER_CORE_SOURCES}
+      ${COMPOSE_SOURCES}
+      "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
+      "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
+      "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
+      "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
+      "${IMAGE_CPP_ROOT}/live/LiveImageEntry.cpp"
+      "${IMAGE_CPP_ROOT}/ImageFrameEncoder.cpp"
+      "${IMAGE_CPP_ROOT}/decode/ImageDecoder.cpp"
+      "${IMAGE_CPP_ROOT}/decode/ImageDecodeSelect.cpp"
+      "${IMAGE_CPP_ROOT}/encode/ImageEncodeSelect.cpp"
+      "${PDF_CPP_ROOT}/PdfDocument.cpp"
+      "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
+      "${PDF_CPP_ROOT}/PdfLazySession.cpp"
+    )
+    set_source_files_properties("${VIDEOBUFFER_TEST_DIR}/export_matrix_host.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(export_matrix_host PRIVATE
+      "${VIDEO_CPP_ROOT}"
+      "${VIDEOBUFFER_TEST_DIR}"
+      "${LIBYUV_ROOT}/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+      "${IMAGE_CPP_ROOT}"
+      "${IMAGE_CPP_ROOT}/decode"
+      "${PDF_CPP_ROOT}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_compile_definitions(export_matrix_host PRIVATE HAVE_FFMPEG=1)
+    target_link_libraries(export_matrix_host PRIVATE
+      PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads "-framework Accelerate"
+      "-framework Metal" "-framework CoreVideo" "-framework Foundation"
+      "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+    add_test(NAME export_matrix_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix")
+    set_tests_properties(export_matrix_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+  endif()
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
 
@@ -1549,6 +1649,11 @@ target_include_directories(compose_host_test PRIVATE
   "${VIDEOBUFFER_TEST_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${LIBYUV_ROOT}/include"
+)
+# G5: the export's decode-ahead and colour description.
+target_sources(compose_host_test PRIVATE
+  "${COMPOSE_TEST_DIR}/compose_gpu_export_test.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
 )
 target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
 add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)
@@ -1707,7 +1812,8 @@ if(APPLE)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
       "${LIBYUV_ROOT}/include"
     )
-    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1)
+    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1
+      ENCODE_OUT_DEFAULT="${CMAKE_CURRENT_BINARY_DIR}/compose-encode-out")
     target_link_libraries(compose_encode_metal_test PRIVATE
       PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv "-framework Metal" "-framework CoreVideo"
       "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"

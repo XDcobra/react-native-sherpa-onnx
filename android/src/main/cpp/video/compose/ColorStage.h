@@ -177,6 +177,17 @@ SourceColor SourceColorForTrack(const VideoTrackInfo& track, ColorRange pixelRan
 OutputColor OutputColorForExport(const VideoTrackInfo& track, ColorRange pixelRange,
                                  bool decoderKeepsHdrTransfer);
 
+/**
+ * Fills every unspecified field of `out->tag` with what the pixels are
+ * converted to (G5: every export writes its full description, VUI and
+ * container, also for untagged sources): the matrix the pipeline reads the
+ * source with (inferred from the size when untagged), the primaries and
+ * transfer that pair with it as MediaCodec's `color-standard` pairs them
+ * (BT.601 = SMPTE 170M primaries and curve, BT.709, BT.2020), and the output
+ * range. Fields the source tagged keep their values.
+ */
+void CompleteOutputTag(OutputColor* out);
+
 /** Image overlays (stb / platform decoders): sRGB, full-range RGB, graphics. */
 SourceColor ImageSourceColor();
 

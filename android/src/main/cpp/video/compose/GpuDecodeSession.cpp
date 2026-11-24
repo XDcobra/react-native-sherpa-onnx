@@ -88,15 +88,7 @@ bool GpuDecodeSession::Take(int64_t pres, DecodedRawFrame* out) {
   return true;
 }
 
-Result<FrameBinding> GpuDecodeSession::Acquire(int64_t pres) {
-  Result<FrameBinding> r;
-  r.status = Open();
-  if (!r.ok()) return r;
-  const int64_t n = timeline_->frameCount();
-  if (pres < 0 || pres >= n) {
-    r.status = Status::Fail(kErrFrameOutOfRange, "frame " + std::to_string(pres));
-    return r;
-  }
+bool GpuDecodeSession::NeedsSeek(int64_t pres) const {
   // A seek unless the decoder is positioned to reach `pres` going forward.
   const int64_t key = timeline_->KeyframeAtOrBefore(pres);
   bool seek = !started_ || pres <= lastAcquired_;
@@ -107,7 +99,19 @@ Result<FrameBinding> GpuDecodeSession::Acquire(int64_t pres) {
     const bool farAhead = key > keyPres_ && timeline_->DecodeIndexOf(key) > lastSubmitted_ + 1;
     seek = passed || farAhead;
   }
-  if (seek) {
+  return seek;
+}
+
+Result<FrameBinding> GpuDecodeSession::Acquire(int64_t pres) {
+  Result<FrameBinding> r;
+  r.status = Open();
+  if (!r.ok()) return r;
+  const int64_t n = timeline_->frameCount();
+  if (pres < 0 || pres >= n) {
+    r.status = Status::Fail(kErrFrameOutOfRange, "frame " + std::to_string(pres));
+    return r;
+  }
+  if (NeedsSeek(pres)) {
     r.status = Seek(pres);
     if (!r.ok()) return r;
   }

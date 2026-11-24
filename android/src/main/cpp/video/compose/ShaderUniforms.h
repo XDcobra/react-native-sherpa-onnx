@@ -84,6 +84,12 @@ struct ExternalUniforms {
   float m2[4];
   float scale[4];
   float bias[4];
+  /**
+   * YUV_target: where Cb / Cr are sampled relative to Y, in `vUv` units (xy),
+   * and the largest `vUv` they are sampled at (zw: the driver's last chroma
+   * sample, so a shift never reads the buffer's padding beyond the crop).
+   */
+  float chroma[4];
 };
 
 /** Shader codes of the mask shapes (MASK_* in draw_uniforms.glsl). */
@@ -126,8 +132,24 @@ OutputUniforms PackToOutputRgba(const Mat3& compensation, const Vec3& bias = {0,
  */
 ExternalUniforms PackExternal(const float transform[16], const Mat3& undo, const Vec3& undoBias);
 
-/** External stage with `GL_EXT_YUV_target`: raw Y'CbCr through `params`. */
-ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& params);
+/**
+ * External stage with `GL_EXT_YUV_target`: raw Y'CbCr through `params`. Its
+ * `chromaOffset` (chroma texels) is the probed shift of the driver's chroma
+ * reconstruction (`FitChromaPhase`); `width` / `height` are the frame's.
+ */
+ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& params,
+                                 int width = 0, int height = 0);
+
+/**
+ * External stage, driver-converted, with a probed chroma shift (luma px):
+ * `undo0..2` / `undoBias` carry `toCodes` (driver RGB -> codes), `m0..m2` /
+ * `bias` the stream's decode (codes -> RGB). The shader reads Y' at the pixel
+ * and Cb / Cr at the shifted position. A zero shift packs `PackExternal` with
+ * `stream * toCodes` (one sample, as before).
+ */
+ExternalUniforms PackExternalShifted(const float transform[16], const AffineMap& toCodes,
+                                     const AffineMap& stream, double shiftX, double shiftY,
+                                     int width, int height);
 
 }  // namespace compose
 }  // namespace video

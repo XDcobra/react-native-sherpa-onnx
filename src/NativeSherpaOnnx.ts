@@ -614,7 +614,8 @@ export interface Spec extends TurboModule {
    * @param source - Serialized FileSource (ReadableMap with `kind` discriminator)
    * @param targetSampleRateHz - 0 = keep source rate, >0 = force that rate.
    *                             Public API passes 16000 when omitted.
-   * @param forceMono - true = downmix to mono
+   * @param forceMono - true = downmix to mono; false = keep the source channels
+   *                    (interleaved; the result's `channelCount` is the source count)
    * @param operationId - For progress events + cancellation
    */
   decodeFileToOfflineBuffer(
@@ -3638,6 +3639,18 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
+   * exportVideoFrame: the composited still at `ptsUs` on the output timeline
+   * of a composition (options: segments as `[from, to, blank]` triples,
+   * fromUs, toUs, overlays, maxSide, decodePolicy), rendered on the GPU into
+   * a new image buffer.
+   */
+  renderVideoFrame(
+    bufferId: string,
+    ptsUs: number,
+    options?: Object
+  ): Promise<{ imageBufferId: string }>;
+
+  /**
    * HW-transcode a VideoBuffer clip to a FileDestination (mp4/mov/mkv/webm).
    * `destination` is a serialized FileDestination. `options`: codec, bitrate,
    * fromUs, toUs, maxSide, operationId. Returns `{ outputKind, outputPath }`.
@@ -3647,7 +3660,7 @@ export interface Spec extends TurboModule {
     destination: Object,
     format: string,
     options?: Object
-  ): Promise<{ outputKind: string; outputPath: string }>;
+  ): Promise<{ outputKind: string; outputPath: string; report?: string }>;
 
   createOfflineAudioBufferFromVideo(
     bufferId: string,

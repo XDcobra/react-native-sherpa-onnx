@@ -121,13 +121,58 @@ ExternalUniforms PackExternal(const float transform[16], const Mat3& undo, const
   return u;
 }
 
-ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& p) {
+namespace {
+
+/**
+ * `chroma.xy`: the shift in vUv units; `chroma.zw`: the largest vUv chroma is
+ * read at. The driver's own siting is the shift plus the stream's (left: 0,
+ * centre: 0.5 luma px), so its last chroma sample of the crop sits at
+ * W - 1.5 + s; reading beyond it would mix in the buffer's padding.
+ */
+void SetChromaShift(ExternalUniforms* u, double shiftX, double shiftY, int width, int height) {
+  double sx = 0, sy = 0, maxX = 1, maxY = 1;
+  if (width > 0 && shiftX != 0) {
+    sx = shiftX / width;
+    maxX = (width - 1.5 + shiftX) / width;
+  }
+  if (height > 0 && shiftY != 0) {
+    sy = shiftY / height;
+    maxY = (height - 1.0 + shiftY) / height;
+  }
+  Set(u->chroma, sx, sy, maxX, maxY);
+}
+
+}  // namespace
+
+ExternalUniforms PackExternalYuv(const float transform[16], const YuvToRgbParams& p, int width,
+                                 int height) {
   ExternalUniforms u = PackExternal(transform, Identity3(), {0, 0, 0});
   Row(u.m0, p.m, 0);
   Row(u.m1, p.m, 1);
   Row(u.m2, p.m, 2);
   Set(u.scale, p.scale[0], p.scale[1], p.scale[2], 0);
   Set(u.bias, p.bias[0], p.bias[1], p.bias[2], 0);
+  // chromaOffset is in chroma texels: 2 luma px each. The driver's own siting
+  // is the shift plus the stream's (left: 0, centre: 0.5 luma px), so its
+  // last chroma sample of the crop sits at W - 1.5 + s.
+  SetChromaShift(&u, 2.0 * p.chromaOffset[0], 2.0 * p.chromaOffset[1], width, height);
+  return u;
+}
+
+ExternalUniforms PackExternalShifted(const float transform[16], const AffineMap& toCodes,
+                                     const AffineMap& stream, double shiftX, double shiftY,
+                                     int width, int height) {
+  if (shiftX == 0 && shiftY == 0) {
+    const AffineMap undo = Compose(stream, toCodes);
+    return PackExternal(transform, undo.m, undo.bias);
+  }
+  ExternalUniforms u = PackExternal(transform, toCodes.m, toCodes.bias);
+  Row(u.m0, stream.m, 0);
+  Row(u.m1, stream.m, 1);
+  Row(u.m2, stream.m, 2);
+  Set(u.scale, 1, 1, 1, 0);
+  Set(u.bias, stream.bias[0], stream.bias[1], stream.bias[2], 0);
+  SetChromaShift(&u, shiftX, shiftY, width, height);
   return u;
 }
 

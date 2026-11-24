@@ -223,6 +223,15 @@ struct FrameBinding {
   Mat3 externalUndo = Identity3();
   Vec3 externalUndoBias{};
   YuvToRgbParams externalYuv{};
+  /**
+   * Driver RGB plans with a probed chroma shift (`ExternalPlan::chromaShiftX/Y`,
+   * luma px; 0 = none): the input stage takes Y' from the pixel and Cb / Cr
+   * from the shifted position, both read back to codes with
+   * `externalToCodes`, then converts them with `externalStream`.
+   */
+  double externalChromaShift[2] = {0, 0};
+  AffineMap externalToCodes{Identity3(), {0, 0, 0}};
+  AffineMap externalStream{Identity3(), {0, 0, 0}};
   YuvEncoding encoding;
   int bitDepth = 8;
   PlaneLayout layout = PlaneLayout::Unorm8;

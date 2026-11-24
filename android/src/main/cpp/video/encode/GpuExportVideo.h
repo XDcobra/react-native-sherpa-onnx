@@ -1,0 +1,61 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "VideoEntry.h"
+#include "encode/ExportAudio.h"
+#include "encode/ExportPlan.h"
+#include "encode/VideoExportSession.h"
+
+namespace sherpa_onnx {
+namespace video {
+
+/**
+ * The picture side of an export on the GPU compositor (G5): plan ->
+ * `SceneBuilder` -> renderer -> encoder input, pipelined, then muxed with the
+ * sound and the text tracks. `VideoExportSession::Run` prepares the plan
+ * (snapped to frames) and the sound, then hands over here.
+ *
+ * Per output frame: the scene of that frame (the clip's frame or a blank,
+ * rotated / mirrored / scaled to the output size, the E3 overlays on top), the
+ * decoded frame bound to the GPU (SurfaceTexture, VideoToolbox pixel buffer or
+ * plane upload), the render, `to_output` into the encoder's input (its
+ * Surface, its pool, or readback into NV12 buffers) and the encoder's packets
+ * into the muxer. Decoding runs ahead on its own thread; up to the sink's
+ * depth of frames are between the GPU and the encoder.
+ */
+struct GpuExportJob {
+  std::string bufferId;
+  std::shared_ptr<VideoEntry> entry;
+  std::string outPath;
+  std::string format;
+  VideoExportOptions* opts = nullptr;
+  /** As `BuildExportPlan` made it, snapped to frames (`compose::SnapPlanToFrames`). */
+  const ExportPlan* plan = nullptr;
+  int fps = 30;
+  /** The export's sound, or null (video only). */
+  ExportPcmSource* pcm = nullptr;
+  std::atomic<bool>* cancel = nullptr;
+  /** Output time encoded so far, and the phase (video, then finishing). */
+  std::function<void(int64_t encodedUs, ExportPhase phase)> progress;
+};
+
+Status RunGpuExportVideo(const GpuExportJob& job);
+
+/**
+ * `exportVideoFrame` (G5): the composited still at output time `ptsUs` of the
+ * composition `opts` describes (`segments` or `fromUs` / `toUs`, `overlays`,
+ * `maxSide`), rendered on the GPU at the output size (`StillReadback`) and
+ * put into a new image buffer as RGB (one frame). The frame is the one an
+ * export of the same options shows at `ptsUs` (the midpoint rule on the
+ * output timeline).
+ */
+Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs,
+                            VideoExportOptions& opts, std::string* imageBufferId);
+
+}  // namespace video
+}  // namespace sherpa_onnx

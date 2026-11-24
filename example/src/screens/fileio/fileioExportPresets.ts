@@ -218,3 +218,21 @@ export async function buildFileioExportPreset(
     },
   };
 }
+
+/**
+ * An output time (µs) that shows the preset's composition: the middle of the
+ * first blank, else the middle of the first overlay, else 0.
+ */
+export function presetStillOutputUs(
+  options: FileioExportPreset['options']
+): number {
+  let at = 0;
+  for (const s of options.segments ?? []) {
+    if (s.blankUs !== undefined) {
+      return at + Math.round(s.blankUs / 2);
+    }
+    at += s.toUs - s.fromUs;
+  }
+  const o = options.overlays?.[0];
+  return o ? Math.round((o.fromUs + o.toUs) / 2) : 0;
+}

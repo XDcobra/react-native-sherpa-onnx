@@ -76,14 +76,20 @@ Status EncodePipeline::Push(const Scene& scene, const FrameLookup& frames,
   if (!st.ok) {
     return st;
   }
+  const double t1 = NowMs();
   st = sink_->Record(*renderer_, canvas_, ptsUs);
   if (!st.ok) {
     return st;
   }
+  const double t2 = NowMs();
   auto fence = renderer_->device()->Submit();
   if (!fence.ok()) {
     return fence.status;
   }
+  const double t3 = NowMs();
+  stats_.sceneMs += t1 - t0;
+  stats_.recordMs += t2 - t1;
+  stats_.submitMs += t3 - t2;
   for (auto& l : leases) {
     held_.Hold(fence.value, std::move(l));
   }

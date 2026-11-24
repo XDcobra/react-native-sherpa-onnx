@@ -445,17 +445,30 @@ class MetalGpuDevice final : public GpuDevice {
     keep_.clear();
     keptIds_.clear();
     std::shared_ptr<Completion> done = done_;
-    [cb addCompletedHandler:^(id<MTLCommandBuffer>) {
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
       for (CVMetalTextureRef t : *keep) {
         CFRelease(t);
       }
+      // A command buffer the GPU refused (the app is in the background:
+      // notPermitted; the GPU was taken away: accessRevoked) completes with
+      // an error and ran nothing.
+      const bool refused = buffer.status == MTLCommandBufferStatusError;
+      std::vector<std::function<void()>> ready;
       {
         std::lock_guard<std::mutex> lock(done->mu);
         if (done->completed < fence) {
           done->completed = fence;
         }
+        if (refused) {
+          done->failed.insert(fence);
+          while (done->failed.size() > 64) done->failed.erase(done->failed.begin());
+        }
+        auto end = done->waiting.upper_bound(done->completed);
+        for (auto it = done->waiting.begin(); it != end; ++it) ready.push_back(std::move(it->second));
+        done->waiting.erase(done->waiting.begin(), end);
       }
       done->cv.notify_all();
+      for (auto& fn : ready) fn();
     }];
     [cb commit];
     inFlight_.push_back(cb);
@@ -467,6 +480,23 @@ class MetalGpuDevice final : public GpuDevice {
     CVMetalTextureCacheFlush(cache_, 0);
     r.value = fence;
     return r;
+  }
+
+  bool OnComplete(FenceValue fence, std::function<void()> fn) override {
+    {
+      std::lock_guard<std::mutex> lock(done_->mu);
+      if (fence > done_->completed) {
+        done_->waiting.emplace(fence, std::move(fn));
+        return true;
+      }
+    }
+    fn();
+    return true;
+  }
+
+  bool SubmissionFailed(FenceValue fence) override {
+    std::lock_guard<std::mutex> lock(done_->mu);
+    return done_->failed.count(fence) != 0;
   }
 
   bool IsComplete(FenceValue fence) override {
@@ -640,6 +670,10 @@ class MetalGpuDevice final : public GpuDevice {
     std::mutex mu;
     std::condition_variable cv;
     FenceValue completed = 0;
+    /** Callbacks waiting for a fence (`OnComplete`). */
+    std::multimap<FenceValue, std::function<void()>> waiting;
+    /** Submissions the GPU refused (iOS background); trimmed as they get old. */
+    std::set<FenceValue> failed;
   };
   FenceValue submitted_ = 0;
   std::shared_ptr<Completion> done_ = std::make_shared<Completion>();

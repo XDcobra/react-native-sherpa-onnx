@@ -193,105 +193,44 @@ TEST(ExportPlanTest, BlankIgnoresClipBoundsAndRejectsNegative) {
 }
 
 // --------------------------------------------------------------------------
-// OverlayCompositor
+// Overlay images (drawn by the GPU compositor since G5; the blend itself is
+// covered by the export tests and the GPU goldens)
 
-class OverlayTest : public ::testing::Test {
- protected:
-  static constexpr int kW = 64;
-  static constexpr int kH = 48;
-  void SetUp() override {
-    y_.assign(kW * kH, 120);
-    uv_.assign(kW * kH / 2, 128);
-    src_.width = kW;
-    src_.height = kH;
-    src_.y = {y_.data(), kW};
-    src_.uv = {uv_.data(), kW};
-  }
-  std::vector<uint8_t> y_;
-  std::vector<uint8_t> uv_;
-  Nv12View src_;
-};
-
-TEST_F(OverlayTest, OpaqueWhiteCoversItsRectOnly) {
-  OverlayCompositor c;
+TEST(OverlayImageTest, PremultipliedAndOpacityLeftToTheDraw) {
   ExportOverlaySpec s;
-  s.imagePath = WritePng("ov_white.png", 16, 16, 255, 255, 255, 255);
-  s.fromUs = 100;
-  s.toUs = 200;
-  s.x = 0.25;
-  s.y = 0.25;
-  s.w = 0.5;
-  s.h = 0.5;
-  ASSERT_TRUE(c.Init({s}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
-
-  Nv12View out;
-  auto r = c.Compose(50, src_, &out);
-  ASSERT_TRUE(r.ok());
-  EXPECT_FALSE(r.value) << "not visible before fromUs";
-  EXPECT_EQ(c.decodedCount(), 0) << "decoded lazily";
-
-  r = c.Compose(150, src_, &out);
-  ASSERT_TRUE(r.ok());
-  ASSERT_TRUE(r.value);
-  EXPECT_EQ(out.y.data[24 * out.y.stride + 32], 235) << "white, limited range";
-  EXPECT_EQ(out.y.data[2 * out.y.stride + 2], 120) << "outside untouched";
-  EXPECT_EQ(y_[24 * kW + 32], 120) << "source frame never modified";
-  const uint8_t* uv = out.uv.data + 12 * out.uv.stride + 16 * 2;
-  EXPECT_NEAR(uv[0], 128, 1);
-  EXPECT_NEAR(uv[1], 128, 1);
-
-  r = c.Compose(200, src_, &out);
-  ASSERT_TRUE(r.ok());
-  EXPECT_FALSE(r.value) << "gone at toUs";
+  s.imagePath = WritePng("ov_half_red.png", 8, 8, 255, 0, 0, 128);
+  s.opacity = 0.5;
+  OverlayImage img;
+  ASSERT_TRUE(LoadOverlayImage(s, 0, 64, 48, &img).ok);
+  EXPECT_EQ(img.width, 8);
+  EXPECT_EQ(img.height, 8);
+  ASSERT_EQ(img.rgba.size(), 8u * 8 * 4);
+  EXPECT_EQ(img.rgba[0], 128) << "red premultiplied by its alpha";
+  EXPECT_EQ(img.rgba[1], 0);
+  EXPECT_EQ(img.rgba[3], 128) << "the opacity is the draw's, not baked in";
 }
 
-TEST_F(OverlayTest, HalfAlphaAndOpacityBlend) {
-  OverlayCompositor c;
+TEST(OverlayImageTest, ALargeImageIsBoxFilteredToItsBox) {
   ExportOverlaySpec s;
-  s.imagePath = WritePng("ov_black_half.png", 8, 8, 0, 0, 0, 128);
-  s.fromUs = 0;
-  s.toUs = 1000;
-  s.opacity = 1.0;
-  ExportOverlaySpec t = s;
-  t.imagePath = WritePng("ov_black_full.png", 8, 8, 0, 0, 0, 255);
-  t.opacity = 0.5;
-  t.x = 0.5;
-  t.w = 0.5;
-  s.w = 0.5;
-  ASSERT_TRUE(c.Init({s, t}, kW, kH, ColorMatrix::Bt601, ColorRange::Limited).ok);
-  Nv12View out;
-  auto r = c.Compose(10, src_, &out);
-  ASSERT_TRUE(r.ok());
-  ASSERT_TRUE(r.value);
-  // Black at ~50 %: halfway from 120 down to 16.
-  EXPECT_NEAR(out.y.data[10 * out.y.stride + 10], 68, 1);
-  EXPECT_NEAR(out.y.data[10 * out.y.stride + 50], 68, 1);
+  s.imagePath = WritePng("ov_big_white.png", 200, 200, 255, 255, 255, 255);
+  s.w = 0.25;
+  s.h = 0.25;
+  OverlayImage img;
+  ASSERT_TRUE(LoadOverlayImage(s, 0, 64, 48, &img).ok);
+  EXPECT_EQ(img.width, 16);
+  EXPECT_EQ(img.height, 12);
+  EXPECT_EQ(img.rgba[0], 255);
+  EXPECT_EQ(img.rgba[3], 255);
 }
 
-TEST_F(OverlayTest, RejectsBadSpecsAndMissingFiles) {
-  OverlayCompositor c;
+TEST(OverlayImageTest, AMissingFileIsAnInvalidArgument) {
   ExportOverlaySpec s;
   s.imagePath = "/nonexistent/overlay.png";
-  s.fromUs = 0;
-  s.toUs = 10;
-  ASSERT_TRUE(c.Init({s}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
-  Nv12View out;
-  auto r = c.Compose(0, src_, &out);
-  EXPECT_FALSE(r.ok());
-  EXPECT_EQ(r.status.errorCode, kErrInvalidArgument);
-
-  ExportOverlaySpec bad = s;
-  bad.toUs = 0;
-  EXPECT_FALSE(c.Init({bad}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
-  bad = s;
-  bad.x = 1.5;
-  EXPECT_FALSE(c.Init({bad}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
-  bad = s;
-  bad.opacity = 2;
-  EXPECT_FALSE(c.Init({bad}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
-  bad = s;
-  bad.imagePath.clear();
-  EXPECT_FALSE(c.Init({bad}, kW, kH, ColorMatrix::Bt709, ColorRange::Limited).ok);
+  OverlayImage img;
+  auto st = LoadOverlayImage(s, 3, 64, 48, &img);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+  EXPECT_NE(st.errorMessage.find("overlay 3"), std::string::npos);
 }
 
 // --------------------------------------------------------------------------
