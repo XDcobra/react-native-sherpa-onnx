@@ -46,7 +46,8 @@ object PipelineAudioRegistry {
   ): OfflineEntry {
     require(sampleRate > 0)
     require(samples.isNotEmpty())
-    require(channelCount == 1)
+    require(channelCount >= 1)
+    require(samples.size % channelCount == 0) { "samples.size must be a multiple of channelCount" }
     val id =
       AudioBufferNative.nativeCreateOfflineFromSamples(samples, sampleRate, channelCount)
         ?: throw IllegalStateException("Failed to create offline buffer")

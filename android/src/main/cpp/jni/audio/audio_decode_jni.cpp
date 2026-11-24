@@ -169,6 +169,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToBuffer(
  *   "numSamples"       (Long)    — total float32 sample count
  *   "sourceSampleRate" (Integer) — source file sample rate
  *   "sourceChannels"   (Integer) — source file channel count
+ *   "outputChannels"   (Integer) — channel count of the written (interleaved) PCM
  *
  * On error throws a Java RuntimeException with DECODE_* error code prefix.
  */
@@ -344,6 +345,9 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         jobject srcCh = env->CallStaticObjectMethod(intClass, intValueOf, (jint)result.sourceChannels);
         putEntry("sourceChannels", srcCh);
         env->DeleteLocalRef(srcCh);
+        jobject outCh = env->CallStaticObjectMethod(intClass, intValueOf, (jint)result.outputChannels);
+        putEntry("outputChannels", outCh);
+        env->DeleteLocalRef(outCh);
         env->DeleteLocalRef(intClass);
         env->DeleteLocalRef(hashMapClass);
 

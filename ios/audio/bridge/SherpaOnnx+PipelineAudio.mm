@@ -788,7 +788,8 @@ static std::string pa_tempDir() {
         std::shared_ptr<PaOfflineEntry> entry = std::make_shared<PaOfflineEntry>();
         entry->bufferId = bufferId;
         entry->sampleRate = outSampleRate;
-        entry->channelCount = 1;
+        // Interleaved PCM written by decodeFile: 1 when forceMono, else the source channel count.
+        entry->channelCount = result.outputChannels > 0 ? result.outputChannels : 1;
 
         if (rawSize >= threshold) {
           auto region = PaMmapRegion::mapFile(outPathStr, 0, true);

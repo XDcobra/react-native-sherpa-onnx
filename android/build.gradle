@@ -45,6 +45,14 @@ if (project.extensions.findByName('kotlin') == null) {
 
 apply plugin: "com.facebook.react"
 
+// ABIs to build, from -PreactNativeArchitectures=arm64-v8a,x86_64 (gradle.properties or CLI), like
+// React Native's own modules. Defaults to every ABI this library supports.
+def reactNativeArchitectures() {
+  def value = project.findProperty("reactNativeArchitectures")
+  def abis = value ? value.toString().split(",").collect { it.trim() }.findAll { !it.isEmpty() } : []
+  return abis ? abis : ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+}
+
 android {
   namespace = "com.sherpaonnx"
 
@@ -97,7 +105,7 @@ android {
     }
 
     ndk {
-      abiFilters.addAll(["arm64-v8a", "armeabi-v7a", "x86", "x86_64"])
+      abiFilters.addAll(reactNativeArchitectures())
     }
   }
 

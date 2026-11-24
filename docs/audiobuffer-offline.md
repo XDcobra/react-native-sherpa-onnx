@@ -172,7 +172,7 @@ Options:
   - omit / `undefined` → `16000` Hz
   - `0` → keep source rate
   - `> 0` → resample to that exact rate
-- `forceMono`: downmix during decode; default `true`
+- `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationMs` is `numSamples / channelCount / sampleRate`. Offline resample and range merge accept mono buffers only
 - `onProgress`: receives `DecodeProgressEvent`
 - `signal`: aborts decode and rejects with `DECODE_CANCELLED`
 
