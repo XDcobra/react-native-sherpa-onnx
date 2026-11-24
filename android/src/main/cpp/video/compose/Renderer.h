@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -28,6 +29,19 @@ struct TargetTexture {
 using FrameLookup = std::function<const FrameBinding*(const Draw&)>;
 
 /**
+ * E26: where a text draw's bitmap comes from. The atlas rasterises a text the
+ * first time a scene shows it and keeps the textures for later frames.
+ */
+class TextTextureProvider {
+ public:
+  virtual ~TextTextureProvider() = default;
+  /** Called at the start of every `Render`: textures not used lately may be dropped. */
+  virtual void BeginScene() {}
+  /** The texture of `layer` of text `runId`; 0 (and `*error`) when it cannot be made. */
+  virtual uint32_t TextureFor(uint64_t runId, int layer, std::string* error) = 0;
+};
+
+/**
  * Renders a `Scene` through a `GpuDevice`. Backend-independent: everything a
  * backend does differently sits behind `GpuDevice` (and the y flip in
  * `GpuCaps`). Per scene:
@@ -51,14 +65,17 @@ class Renderer {
 
   GpuDevice* device() const { return device_; }
 
+  /** The source of text bitmaps (E26); not owned, must outlive the renderer's use. */
+  void SetTextProvider(TextTextureProvider* provider) { text_ = provider; }
+
   /** A renderable texture and its target. */
   Result<TargetTexture> CreateTarget(int width, int height, TextureFormat format);
   void ReleaseTarget(TargetTexture* target);
 
   /**
    * Draws `scene` into `canvas`, which has the scene's canvas size. A blur
-   * background (E23) and text draws without a texture (E26) fail with
-   * `VIDEO_INVALID_ARGUMENT` until their phases.
+   * background (E23) fails with `VIDEO_INVALID_ARGUMENT` until its phase; a
+   * text draw takes its texture from the text provider.
    */
   Status Render(const Scene& scene, const FrameLookup& frames, const TargetTexture& canvas);
 
@@ -112,6 +129,7 @@ class Renderer {
                         size_t bytes, uint32_t texture);
 
   GpuDevice* device_;
+  TextTextureProvider* text_ = nullptr;
   std::map<std::tuple<int, int, int>, uint32_t> pipelines_;
   std::vector<Pooled> pool_;
 };

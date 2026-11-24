@@ -34,6 +34,10 @@ SurfaceOutputPlan GpuExportPlatform::PlanSurfaceOutput(const std::string& encode
   return plan;
 }
 
+std::unique_ptr<text::TextRasterizer> GpuExportPlatform::CreateTextRasterizer() {
+  return nullptr;
+}
+
 void RegisterGpuExportPlatform(GpuExportPlatformFactory factory) {
   std::lock_guard<std::mutex> lock(gMu);
   gFactory = std::move(factory);
