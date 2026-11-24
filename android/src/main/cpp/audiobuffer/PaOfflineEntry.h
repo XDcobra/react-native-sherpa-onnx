@@ -141,11 +141,10 @@ struct PaOfflineEntry {
   int numSamples() const {
     return isMmapBacked() ? mmapRegion->numSamples() : (int)samples.size();
   }
-  /** numSamples() counts interleaved samples (frames * channelCount). */
   double durationMs() const {
-    if (sampleRate <= 0) return 0.0;
-    const int channels = channelCount > 0 ? channelCount : 1;
-    return (double)numSamples() / channels / sampleRate * 1000.0;
+    // Samples are interleaved: a stereo buffer holds two per frame.
+    return sampleRate > 0 ? (double)numSamples() / std::max(channelCount, 1) / sampleRate * 1000.0
+                          : 0.0;
   }
   const float *floatPtr() const {
     if (isMmapBacked()) return mmapRegion->floatPtr();

@@ -16,7 +16,6 @@ sealed class OfflineEntry : Closeable {
   abstract val storageKind: String
 
   val kind: String = "offlinePcmBuffer"
-  /** [numSamples] counts interleaved samples (frames * [channelCount]). */
   val durationMs: Double
     get() = if (sampleRate > 0) {
       (numSamples.toDouble() / maxOf(channelCount, 1) / sampleRate) * 1000.0
@@ -110,7 +109,8 @@ sealed class OfflineEntry : Closeable {
       if (sr <= 0) return null
       val kind = AudioBufferNative.nativeOfflineStorageKind(bufferId) ?: "ram"
       val path = AudioBufferNative.nativeOfflineFilePath(bufferId) ?: ""
-      val channels = AudioBufferNative.nativeOfflineChannelCount(bufferId).coerceAtLeast(1)
+      // Native buffers can be stereo (interleaved), e.g. a mixer render.
+      val channels = AudioBufferNative.nativeOfflineChannelCount(bufferId).takeIf { it > 0 } ?: 1
       return if (kind == "mmap" || path.isNotEmpty()) {
         MmapBacked(bufferId, sr, channels, path)
       } else {
