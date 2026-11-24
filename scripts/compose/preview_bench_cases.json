@@ -1,0 +1,16 @@
+{"cases": [
+  {"name": "leg720", "clip": "h264_720p_5s_b.mp4", "renderer": "legacy", "playMs": 3500},
+  {"name": "cmp720", "clip": "h264_720p_5s_b.mp4", "renderer": "compositor", "playMs": 3500, "parityAtMs": 1500, "thumbnails": {"count": 8, "maxSide": 120}},
+  {"name": "legav", "clip": "av_h264_aac.mp4", "renderer": "legacy", "playMs": 3000},
+  {"name": "cmpav", "clip": "av_h264_aac.mp4", "renderer": "compositor", "playMs": 3000, "parityAtMs": 1000},
+  {"name": "leg1080", "clip": "id1080_h264_bf.mp4", "renderer": "legacy", "playMs": 4000},
+  {"name": "cmp1080", "clip": "id1080_h264_bf.mp4", "renderer": "compositor", "playMs": 4000, "parityAtMs": 2000, "thumbnails": {"count": 8, "maxSide": 120}},
+  {"name": "leg1080h", "clip": "id1080_hevc_bf.mp4", "renderer": "legacy", "playMs": 4000},
+  {"name": "cmp1080h", "clip": "id1080_hevc_bf.mp4", "renderer": "compositor", "playMs": 4000, "parityAtMs": 2000},
+  {"name": "auto1080", "clip": "id1080_h264_bf.mp4", "renderer": "auto", "playMs": 2500},
+  {"name": "leg4k", "clip": "id4k_h264_bf.mp4", "renderer": "legacy", "playMs": 4000},
+  {"name": "cmp4k", "clip": "id4k_h264_bf.mp4", "renderer": "compositor", "playMs": 4000},
+  {"name": "auto4k", "clip": "id4k_h264_bf.mp4", "renderer": "auto", "playMs": 2500},
+  {"name": "leg720b", "clip": "h264_720p_5s_b.mp4", "renderer": "legacy", "playMs": 3500},
+  {"name": "cmp720b", "clip": "h264_720p_5s_b.mp4", "renderer": "compositor", "playMs": 3500}
+]}

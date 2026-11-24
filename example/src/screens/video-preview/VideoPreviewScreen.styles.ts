@@ -90,4 +90,13 @@ export const styles = StyleSheet.create({
     color: '#334155',
     lineHeight: 17,
   },
+  chipActive: {
+    borderColor: '#007AFF',
+    borderWidth: 2,
+  },
+  thumbnail: {
+    width: 52,
+    height: 30,
+    backgroundColor: '#000000',
+  },
 });

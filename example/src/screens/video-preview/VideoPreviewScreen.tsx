@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   createOfflineVideoBufferFromFile,
   releaseVideoBuffer,
+  renderVideoThumbnails,
   type OfflineVideoBufferRef,
+  type RenderVideoThumbnailsResult,
 } from 'react-native-sherpa-onnx/videobuffer';
+import {
+  OfflineImageBufferFrameView,
+  releaseOfflineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
   useVideoPreviewStatus,
@@ -13,14 +19,26 @@ import {
   type VideoPreviewAudioUnavailableEvent,
   type VideoPreviewError,
   type VideoPreviewPlayer,
+  type VideoPreviewRendererMode,
+  type VideoPreviewRendererStats,
 } from 'react-native-sherpa-onnx/videopreview';
 import { ExampleVideoPreviewPlayer } from '../../components/ExampleVideoPreviewPlayer';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import { TEST_VIDEO_FILES } from '../../videoConfig';
+import { benchRequestExists, runPreviewBench } from './previewBench';
 import { styles } from './VideoPreviewScreen.styles';
 
 const BUNDLED_VIDEO = TEST_VIDEO_FILES.PREVIEW_H264_AAC;
+const RENDERERS: VideoPreviewRendererMode[] = ['auto', 'compositor', 'legacy'];
+const THUMBNAILS = 6;
+
+/** The bench auto-runs once per app start. */
+let autoBenchStarted = false;
+
+type Props = {
+  route?: { params?: { autoBench?: boolean } };
+};
 
 function describeAudio(audio: VideoPreviewAudioStatus | undefined): string {
   if (audio == null) return '—';
@@ -36,13 +54,56 @@ function describeAudio(audio: VideoPreviewAudioStatus | undefined): string {
   return audio.status;
 }
 
-export default function VideoPreviewScreen() {
+function ms(v: number | null): string {
+  return v == null ? '—' : `${v.toFixed(2)} ms`;
+}
+
+function describeRenderer(
+  r: VideoPreviewRendererStats | null | undefined
+): string[] {
+  if (!r) return ['no view attached'];
+  const lines = [
+    `${r.kind} (asked: ${r.requested})${
+      r.fellBack ? ', switched to software' : ''
+    }`,
+    `fps ${r.fps.toFixed(0)} · presented ${r.framesPresented} · dropped ${
+      r.framesDropped
+    }` + (r.kind === 'compositor' ? ` · preroll ${r.prerollSkipped}` : ''),
+    `decoders: ${
+      r.decoders.length
+        ? r.decoders.map((d) => `${d.provider} (${d.path})`).join(', ')
+        : '—'
+    }`,
+  ];
+  if (r.kind === 'compositor') {
+    lines.push(
+      `GPU ${ms(r.gpuMsPerFrame)} / frame · render ${ms(
+        r.renderMsPerFrame
+      )} · bind ${ms(r.bindMsPerFrame)}`,
+      `${r.gpu ?? '—'} · canvas ${
+        r.canvas ? `${r.canvas.width}×${r.canvas.height}` : '—'
+      } · view ${r.view ? `${r.view.width}×${r.view.height}` : '—'}`
+    );
+  }
+  return lines;
+}
+
+export default function VideoPreviewScreen({ route }: Props) {
   const [buffer, setBuffer] = useState<OfflineVideoBufferRef | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
   const [audioHint, setAudioHint] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
+  const [renderer, setRenderer] = useState<VideoPreviewRendererMode>('auto');
+  const [thumbs, setThumbs] = useState<RenderVideoThumbnailsResult | null>(
+    null
+  );
+  const [thumbError, setThumbError] = useState<string | null>(null);
+  const [bench, setBench] = useState<string | null>(null);
+  const [benchPlayer, setBenchPlayer] = useState<VideoPreviewPlayer | null>(
+    null
+  );
 
   const onError = useCallback((error: VideoPreviewError) => {
     setPlayError(`${error.code}: ${error.message}`);
@@ -59,7 +120,8 @@ export default function VideoPreviewScreen() {
     []
   );
 
-  const status = useVideoPreviewStatus(player);
+  const shown = benchPlayer ?? player;
+  const status = useVideoPreviewStatus(shown);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +153,7 @@ export default function VideoPreviewScreen() {
     setLoadError(null);
     setPlayError(null);
     setAudioHint(null);
+    setPlayer(null);
 
     void (async () => {
       try {
@@ -106,6 +169,7 @@ export default function VideoPreviewScreen() {
         const createdPlayer = await createVideoPreviewPlayer(created, {
           audio: { source: 'track', required: false },
           progressIntervalMs: 250,
+          renderer,
           onError,
           onAudioUnavailable,
         });
@@ -130,7 +194,59 @@ export default function VideoPreviewScreen() {
       cancelled = true;
       void releaseAll();
     };
-  }, [onAudioUnavailable, onError]);
+  }, [onAudioUnavailable, onError, renderer]);
+
+  // Timeline thumbnails of the bundled clip (the compositor, read back small).
+  useEffect(() => {
+    if (!buffer) return undefined;
+    let cancelled = false;
+    let made: RenderVideoThumbnailsResult | null = null;
+    void (async () => {
+      try {
+        const start = buffer.info.seekableStartUs ?? 0;
+        const end = buffer.info.seekableEndUs ?? start;
+        const times = Array.from({ length: THUMBNAILS }, (_, i) =>
+          Math.floor(start + ((end - start) * (i + 0.5)) / THUMBNAILS)
+        );
+        made = await renderVideoThumbnails(buffer, times, { maxSide: 120 });
+        if (cancelled) {
+          await releaseOfflineImageBuffer(made.image).catch(() => {});
+          return;
+        }
+        setThumbs(made);
+        setThumbError(null);
+      } catch (e) {
+        if (!cancelled)
+          setThumbError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (made) void releaseOfflineImageBuffer(made.image).catch(() => {});
+      setThumbs(null);
+    };
+  }, [buffer]);
+
+  const onBench = useCallback(async () => {
+    if (!(await benchRequestExists())) {
+      setBench('No g6-preview/request.json in the app documents directory.');
+      return;
+    }
+    try {
+      await runPreviewBench(setBenchPlayer, setBench);
+    } catch (e) {
+      setBench(`Bench error: ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`[G6-PREVIEW] error ${e instanceof Error ? e.message : e}`);
+    }
+  }, []);
+
+  // The launcher navigates here when a bench request exists at app start.
+  useEffect(() => {
+    if (route?.params?.autoBench && !autoBenchStarted) {
+      autoBenchStarted = true;
+      void onBench();
+    }
+  }, [route?.params?.autoBench, onBench]);
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
@@ -146,6 +262,26 @@ export default function VideoPreviewScreen() {
           {buffer ? (
             <Text style={styles.mono}>buffer {buffer.bufferId}</Text>
           ) : null}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Renderer</Text>
+          <Text style={styles.sectionHint}>
+            compositor: the GPU compositor, the picture the export makes ·
+            legacy: decoder straight to the view (Android) / sample buffer layer
+            (iOS) · auto: the SDK's rule.
+          </Text>
+          <View style={styles.statusRow}>
+            {RENDERERS.map((r) => (
+              <Pressable
+                key={r}
+                onPress={() => setRenderer(r)}
+                style={[styles.statusChip, r === renderer && styles.chipActive]}
+              >
+                <Text style={styles.statusValue}>{r}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
 
         {loadError ? (
@@ -169,7 +305,7 @@ export default function VideoPreviewScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Preview</Text>
           <ExampleVideoPreviewPlayer
-            player={player}
+            player={shown}
             loading={loading}
             onPlayError={(message) => setPlayError(message)}
           />
@@ -204,6 +340,51 @@ export default function VideoPreviewScreen() {
             </View>
           </View>
         </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Renderer readouts</Text>
+          {describeRenderer(status?.stats.renderer).map((line) => (
+            <Text key={line} style={styles.mono}>
+              {line}
+            </Text>
+          ))}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Timeline thumbnails</Text>
+          <Text style={styles.sectionHint}>
+            renderVideoThumbnails: {THUMBNAILS} frames of the clip rendered
+            small by the compositor into one image buffer.
+          </Text>
+          {thumbs ? (
+            <>
+              <View style={styles.statusRow}>
+                {thumbs.frames.map((f, i) => (
+                  <OfflineImageBufferFrameView
+                    key={`${f.timeUs}`}
+                    buffer={thumbs.image}
+                    frameIndex={i}
+                    style={styles.thumbnail}
+                  />
+                ))}
+              </View>
+              <Text style={styles.mono}>
+                {thumbs.frames.length} × {thumbs.width}×{thumbs.height} in{' '}
+                {thumbs.ms.toFixed(0)} ms · {thumbs.renderer} ·{' '}
+                {thumbs.decodePath}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.mono}>{thumbError ?? '…'}</Text>
+          )}
+        </View>
+
+        {bench ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Preview bench</Text>
+            <Text style={styles.mono}>{bench}</Text>
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
