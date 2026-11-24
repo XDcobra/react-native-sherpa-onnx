@@ -200,8 +200,12 @@ export type ExportVideoSegment =
  * Sound of the exported file.
  * - `track`: the clip's own audio, cut like the picture (default).
  * - `none`: no audio stream.
- * - `buffer`: a mono offline AudioBuffer; its first sample is at output time 0.
- *   It is cut or padded with silence to the length of the export.
+ *   Mono or stereo like the clip's track.
+ * - `buffer`: a mono or stereo offline AudioBuffer; its first sample is at
+ *   output time 0. It is cut or padded with silence to the length of the export.
+ * - `mix`: a mix plan (or a mixer made with `createAudioMixer`), mixed natively;
+ *   its time 0 is output time 0, cut or padded like a buffer. Mono or stereo
+ *   like the plan's `channels`.
  */
 export type ExportVideoAudio =
   | { source: 'track' }
@@ -209,6 +213,12 @@ export type ExportVideoAudio =
   | {
       source: 'buffer';
       buffer: import('../audiobuffer/types').OfflineAudioBufferIdSource;
+    }
+  | {
+      source?: 'mix';
+      mix:
+        | import('../audiomix/types').MixPlan
+        | import('../audiomix/types').AudioMixer;
     };
 
 /**
