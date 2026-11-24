@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
 using namespace sherpa_onnx::codec;
 
 namespace {
@@ -113,4 +116,34 @@ TEST_F(CodecSelectorTest, EmptyPlanSoftwareDisabled) {
       });
   ASSERT_FALSE(result.ok());
   EXPECT_EQ(result.status.errorCode, kErrVideoSwDecoderDisabled);
+}
+
+TEST_F(CodecSelectorTest, WaitMsWaitsForABusySlotAndDefaultStaysFailFast) {
+  CodecCatalog::Instance().Register(Sw("sw.dec"));
+  auto open = [](const Provider& p) -> Result<std::unique_ptr<FakeBackend>> {
+    Result<std::unique_ptr<FakeBackend>> r;
+    r.value = std::make_unique<FakeBackend>();
+    r.value->name = p.name;
+    return r;
+  };
+  const int max = CodecArbiter::Instance().Max(ResourceClass::SwVideoDecode);
+  std::vector<Lease> held;
+  for (int i = 0; i < max; ++i) {
+    auto l = CodecArbiter::Instance().TryAcquire(ResourceClass::SwVideoDecode,
+                                                 "busy" + std::to_string(i));
+    ASSERT_TRUE(l.ok());
+    held.push_back(std::move(l.value));
+  }
+  Request req = CpuReq();
+  req.policy = Policy::Software;
+  EXPECT_FALSE(Select<FakeBackend>(req, CodecArbiter::Instance(), open).ok());
+
+  req.waitMs = 5000;
+  std::thread releaser([&held] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    held.clear();
+  });
+  auto waited = Select<FakeBackend>(req, CodecArbiter::Instance(), open);
+  releaser.join();
+  EXPECT_TRUE(waited.ok());
 }

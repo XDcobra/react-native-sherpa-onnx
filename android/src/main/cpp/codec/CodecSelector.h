@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <sstream>
@@ -69,6 +70,9 @@ SelectResult<Backend> Select(
     return out;
   }
 
+  // One deadline for all steps: they often share a resource class.
+  const auto waitDeadline = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(req.waitMs);
   bool sawHwFail = false;
   std::string fromCode;
   Reason fromReason = Reason::None;
@@ -78,7 +82,15 @@ SelectResult<Backend> Select(
     if (!p) continue;
     CODEC_LOGI("codec.try owner=%s provider=%s resource=%s",
                req.ownerKey.c_str(), p->name.c_str(), ResourceName(step.resource));
-    auto lease = arb.TryAcquire(step.resource, req.ownerKey);
+    int remainingMs = 0;
+    if (req.waitMs > 0) {
+      remainingMs = static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              waitDeadline - std::chrono::steady_clock::now())
+              .count());
+    }
+    auto lease = arb.TryAcquire(step.resource, req.ownerKey,
+                                remainingMs > 0 ? remainingMs : 0);
     if (!lease.ok()) {
       Attempt a;
       a.provider = p->name;

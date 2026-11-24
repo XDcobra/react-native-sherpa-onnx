@@ -54,10 +54,15 @@ std::vector<uint8_t> MinimalHeicBrand() {
 
 TEST_F(FileLazyFixture, CreateFromFiles_IsLazyUntilEnsure) {
   auto& reg = ImageRegistry::Instance();
+  // One hot frame turns the +-1 neighbour prefetch off: with it on, a worker
+  // thread decodes frame 1 right after the ensure of frame 0, and the counts
+  // below would depend on how fast that thread runs.
+  DecodeOptions opts;
+  opts.hotFrames = 1;
   const auto result = reg.CreateFromFiles(
       {FixturePath("solid_red_64x48.jpg"), FixturePath("solid_blue_64x48.png"),
        FixturePath("solid_red_64x48.webp")},
-      DecodeOptions{});
+      opts);
   ASSERT_TRUE(result.ok) << result.errorMessage;
   EXPECT_EQ(result.info.state, ImageBufferState::Lazy);
   EXPECT_EQ(result.info.frameCount, 3);

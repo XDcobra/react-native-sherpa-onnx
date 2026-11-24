@@ -4,6 +4,8 @@
 #include "codec/CodecEvents.h"
 #include "codec/CodecLog.h"
 
+#include <chrono>
+
 namespace sherpa_onnx {
 namespace codec {
 namespace {
@@ -58,13 +60,13 @@ int CodecArbiter::InUseLocked(ResourceClass cls) const {
 }
 
 Result<Lease> CodecArbiter::TryAcquire(ResourceClass cls,
-                                       const std::string& owner) {
+                                       const std::string& owner, int waitMs) {
   Result<Lease> r;
   if (owner.empty()) {
     r.status = Status::Fail(kErrCodecInvalidArgument, "owner empty");
     return r;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  std::unique_lock<std::mutex> lock(mu_);
   const std::string key = Key(cls, owner);
   auto it = slots_.find(key);
   if (it != slots_.end()) {
@@ -76,8 +78,28 @@ Result<Lease> CodecArbiter::TryAcquire(ResourceClass cls,
     r.value = std::move(lease);
     return r;
   }
-  const int max = CodecCaps::Instance().Limit(cls);
-  const int inUse = InUseLocked(cls);
+  int max = CodecCaps::Instance().Limit(cls);
+  int inUse = InUseLocked(cls);
+  if (inUse >= max && waitMs > 0) {
+    // Sleep until a lease of this class is released (or the owner already
+    // holds a slot), not a poll.
+    cv_.wait_for(lock, std::chrono::milliseconds(waitMs), [&] {
+      return slots_.count(key) > 0 ||
+             InUseLocked(cls) < CodecCaps::Instance().Limit(cls);
+    });
+    auto again = slots_.find(key);
+    if (again != slots_.end()) {
+      again->second.refs++;
+      Lease lease;
+      lease.resource_ = cls;
+      lease.owner_ = owner;
+      lease.owned_ = true;
+      r.value = std::move(lease);
+      return r;
+    }
+    max = CodecCaps::Instance().Limit(cls);
+    inUse = InUseLocked(cls);
+  }
   if (inUse >= max) {
     r.status = Status::Fail("pool-full", "pool-full");
     CODEC_LOGI("codec.skip owner=%s provider=- reason=pool-full inUse=%d max=%d",
@@ -113,6 +135,7 @@ void CodecArbiter::Release(ResourceClass cls, const std::string& owner) {
     }
     inUseAfter = InUseLocked(cls);
     max = CodecCaps::Instance().Limit(cls);
+    if (dropped) cv_.notify_all();
   }
   if (dropped) {
     CODEC_LOGI("codec.slot release resource=%s owner=%s inUse=%d max=%d",
@@ -158,6 +181,7 @@ std::vector<std::string> CodecArbiter::Holders(ResourceClass cls) const {
 void CodecArbiter::ResetForTest() {
   std::lock_guard<std::mutex> lock(mu_);
   slots_.clear();
+  cv_.notify_all();
 }
 
 }  // namespace codec

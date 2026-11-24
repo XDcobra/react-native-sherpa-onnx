@@ -156,6 +156,8 @@ struct Request {
   StreamCaps stream;
   Policy policy = Policy::PreferHardware;
   std::string ownerKey;
+  /** > 0: wait up to this many ms for a busy pool slot (default fail-fast). */
+  int waitMs = 0;
 };
 
 struct PlanStep {
