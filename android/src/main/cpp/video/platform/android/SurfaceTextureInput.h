@@ -98,6 +98,15 @@ struct ExternalProbeReport {
    */
   double detailLumaError = -1;
   double detailChromaError = -1;
+  /**
+   * The driver's chroma siting against the stream's (H.264 / HEVC: left,
+   * centre), x and y, as raw YUV_target samples and through its RGB; each is
+   * applied to its plan.
+   */
+  compose::ChromaPhase yuvChromaX;
+  compose::ChromaPhase yuvChromaY;
+  compose::ChromaPhase driverChromaX;
+  compose::ChromaPhase driverChromaY;
   /** One line for logs and the device report. */
   std::string Line() const;
 };

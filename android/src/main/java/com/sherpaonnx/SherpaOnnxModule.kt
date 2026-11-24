@@ -4825,6 +4825,109 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  /**
+   * exportVideoFrame (G5): the composited still at `ptsUs` on the output
+   * timeline of a composition (segments, overlays, maxSide), rendered on the
+   * GPU into a new image buffer. Resolves `{ imageBufferId }`.
+   */
+  override fun renderVideoFrame(
+    bufferId: String,
+    ptsUs: Double,
+    options: ReadableMap?,
+    promise: Promise
+  ) {
+    fun num(key: String, def: Double) =
+      if (options != null && options.hasKey(key) && !options.isNull(key)) options.getDouble(key) else def
+    val decodePolicy =
+      if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
+        options.getString("decodePolicy")
+      } else {
+        null
+      }
+    val segments =
+      if (options != null && options.hasKey("segments") && !options.isNull("segments")) {
+        val arr = options.getArray("segments")
+        if (arr == null) null else LongArray(arr.size()) { i -> arr.getDouble(i).toLong() }
+      } else {
+        null
+      }
+    val overlaySources = mutableListOf<com.sherpaonnx.fileio.DemuxableOpenedSource>()
+    val paths = ArrayList<String>()
+    val times = ArrayList<Long>()
+    val rects = ArrayList<Double>()
+    try {
+      val arr = if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
+        options.getArray("overlays")
+      } else {
+        null
+      }
+      if (arr != null) {
+        for (i in 0 until arr.size()) {
+          val o = arr.getMap(i) ?: continue
+          val image = o.getMap("image")
+            ?: throw com.sherpaonnx.fileio.FileIOException(
+              "VIDEO_INVALID_ARGUMENT",
+              "overlay $i: image is required",
+            )
+          val opened = fileIOHelper.resolveDemuxableSource(image)
+          overlaySources.add(opened)
+          paths.add(opened.path)
+          fun onum(key: String, def: Double) =
+            if (o.hasKey(key) && !o.isNull(key)) o.getDouble(key) else def
+          times.add(onum("fromUs", 0.0).toLong())
+          times.add(onum("toUs", 0.0).toLong())
+          rects.add(onum("x", 0.0))
+          rects.add(onum("y", 0.0))
+          rects.add(onum("w", 1.0))
+          rects.add(onum("h", 1.0))
+          rects.add(onum("opacity", 1.0))
+        }
+      }
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      overlaySources.forEach { runCatching { it.close() } }
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      overlaySources.forEach { runCatching { it.close() } }
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "overlay image", e)
+      return
+    }
+    decodeExecutor.execute {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        @Suppress("UNCHECKED_CAST")
+        val raw = com.sherpaonnx.video.VideoBufferNative.nativeRenderVideoFrame(
+          bufferId,
+          ptsUs.toLong(),
+          num("fromUs", 0.0).toLong(),
+          num("toUs", -1.0).toLong(),
+          num("maxSide", 0.0).toInt(),
+          decodePolicy,
+          segments,
+          if (paths.isEmpty()) null else paths.toTypedArray(),
+          if (times.isEmpty()) null else times.toLongArray(),
+          if (rects.isEmpty()) null else rects.toDoubleArray(),
+        ) as? HashMap<String, Any>
+        val err = raw?.get("errorCode") as? String
+        if (raw == null) {
+          promise.reject("VIDEO_INTERNAL", "null render result")
+        } else if (!err.isNullOrEmpty()) {
+          promise.reject(err, raw["errorMessage"] as? String ?: err)
+        } else {
+          promise.resolve(Arguments.createMap().apply {
+            putString("imageBufferId", raw["imageBufferId"] as? String)
+          })
+        }
+      } catch (e: Exception) {
+        val msg = e.message ?: "render failed"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        promise.reject(code, msg, e)
+      } finally {
+        overlaySources.forEach { runCatching { it.close() } }
+      }
+    }
+  }
+
   override fun exportVideo(
     bufferId: String,
     destination: ReadableMap,
@@ -5057,6 +5160,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val result = Arguments.createMap().apply {
           putString("outputKind", outputKind)
           putString("outputPath", outputPath)
+          (raw["report"] as? String)?.let { putString("report", it) }
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {

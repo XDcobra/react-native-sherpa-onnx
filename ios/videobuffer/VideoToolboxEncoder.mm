@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <vector>
 
@@ -151,6 +152,23 @@ struct VideoToolboxEncoder::Impl {
   int fps = 30;
   VideoCodec codec = VideoCodec::H264;
   ColorDescription color;
+  /** Makes `session` (again after VideoToolbox invalidated it, kVTInvalidSessionErr). */
+  std::function<OSStatus()> createSession;
+  CFDictionaryRef spec = nullptr;
+  CFDictionaryRef source = nullptr;
+  /**
+   * The session was recreated: the next frame is a forced keyframe, and the
+   * stream continues only when the new parameter sets equal the old ones
+   * (the muxer has the old ones in its header); else the export starts over.
+   */
+  bool recreated = false;
+  std::vector<uint8_t> configBefore;
+  bool restart = false;
+
+  ~Impl() {
+    if (spec) CFRelease(spec);
+    if (source) CFRelease(source);
+  }
 
   static void Callback(void* outputCallbackRefCon, void* /*sourceFrameRefCon*/,
                        OSStatus status, VTEncodeInfoFlags /*infoFlags*/,
@@ -165,6 +183,10 @@ struct VideoToolboxEncoder::Impl {
     }
     if (impl->codecConfig.empty()) {
       impl->codecConfig = ExtractAvcc(sampleBuffer, impl->codec);
+      if (impl->recreated && !impl->codecConfig.empty()) {
+        impl->restart = impl->codecConfig != impl->configBefore;
+        impl->recreated = false;
+      }
     }
     EncodedPacket pkt;
     pkt.payload = CopyBlockBuffer(sampleBuffer);
@@ -242,8 +264,10 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
   }
   // Pool input: the buffers the compositor renders into. Both planes are
   // ours (our matrix), so the format is YUV in the output's range.
+  // Buffer input takes its pixel buffers from the session's pool as well (no
+  // CVPixelBufferCreate per frame); it is NV12 in the track's range.
   NSDictionary* source = nil;
-  if (pool) {
+  {
     const bool full = track.color.range == 2;
     const OSType fmt = tenBit ? (full ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
                                       : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
@@ -257,62 +281,82 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
       (id)kCVPixelBufferMetalCompatibilityKey : @YES,
     };
   }
-  VTCompressionSessionRef session = nullptr;
-  OSStatus st = VTCompressionSessionCreate(
-      kCFAllocatorDefault, track.codedWidth, track.codedHeight, codecType,
-      spec, (__bridge CFDictionaryRef)source, nullptr, &Impl::Callback, impl_.get(), &session);
-  CFRelease(spec);
-  if (st != noErr || session == nullptr) {
+  // The session is made here and again after VideoToolbox invalidated it
+  // (iOS: the app was in the background, kVTInvalidSessionErr).
+  // The impl owns both dictionaries for as long as it may recreate the session.
+  impl_->spec = spec;
+  impl_->source = source ? static_cast<CFDictionaryRef>(CFBridgingRetain(source)) : nullptr;
+  Impl* impl = impl_.get();
+  CFDictionaryRef sourceRef = impl_->source;
+  impl_->createSession = [impl, track, bitrate, codecType, spec, sourceRef,
+                          tenBit]() -> OSStatus {
+    VTCompressionSessionRef session = nullptr;
+    OSStatus st = VTCompressionSessionCreate(
+        kCFAllocatorDefault, track.codedWidth, track.codedHeight, codecType,
+        spec, sourceRef, nullptr, &Impl::Callback, impl, &session);
+    if (st != noErr || session == nullptr) {
+      return st != noErr ? st : kVTParameterErr;
+    }
+    {
+      std::lock_guard<std::mutex> lock(impl->mu);
+      impl->session = session;
+    }
+
+    const int br = bitrate > 0 ? bitrate : 2'000'000;
+    CFNumberRef brNum =
+        CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &br);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_AverageBitRate, brNum);
+    CFRelease(brNum);
+
+    const int fps = impl->fps;
+    CFNumberRef fpsNum =
+        CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &fps);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_ExpectedFrameRate,
+                         fpsNum);
+    CFRelease(fpsNum);
+
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
+                         kCFBooleanFalse);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime,
+                         kCFBooleanFalse);
+    if (track.codec == VideoCodec::Hevc) {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
+                           tenBit ? kVTProfileLevel_HEVC_Main10_AutoLevel
+                                  : kVTProfileLevel_HEVC_Main_AutoLevel);
+    } else {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
+                           kVTProfileLevel_H264_Baseline_AutoLevel);
+    }
+    const int gop = fps;
+    CFNumberRef gopNum =
+        CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &gop);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                         gopNum);
+    CFRelease(gopNum);
+    // Colour description: the session properties make VideoToolbox write it into
+    // the bitstream VUI and the format description (colr atom); the same values
+    // are attached to every pixel buffer in Encode(). Range follows the pixel
+    // format of those buffers.
+    if (CFStringRef v = CvPrimaries(track.color.primaries)) {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, v);
+    }
+    if (CFStringRef v = CvTransfer(track.color.transfer)) {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, v);
+    }
+    if (CFStringRef v = CvMatrix(track.color.matrix)) {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, v);
+    }
+    VTCompressionSessionPrepareToEncodeFrames(session);
+    return noErr;
+  };
+  const OSStatus created = impl_->createSession();
+  if (created != noErr) {
     impl_.reset();
     return Status::Fail(kErrEncoderUnavailable, "VTCompressionSessionCreate");
   }
-  impl_->session = session;
-
+  VTCompressionSessionRef session = impl_->session;
   const int br = bitrate > 0 ? bitrate : 2'000'000;
-  CFNumberRef brNum =
-      CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &br);
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_AverageBitRate, brNum);
-  CFRelease(brNum);
-
   const int fps = impl_->fps;
-  CFNumberRef fpsNum =
-      CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &fps);
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_ExpectedFrameRate,
-                       fpsNum);
-  CFRelease(fpsNum);
-
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
-                       kCFBooleanFalse);
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime,
-                       kCFBooleanFalse);
-  if (track.codec == VideoCodec::Hevc) {
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
-                         tenBit ? kVTProfileLevel_HEVC_Main10_AutoLevel
-                                : kVTProfileLevel_HEVC_Main_AutoLevel);
-  } else {
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
-                         kVTProfileLevel_H264_Baseline_AutoLevel);
-  }
-  const int gop = fps;
-  CFNumberRef gopNum =
-      CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &gop);
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                       gopNum);
-  CFRelease(gopNum);
-  // Colour description: the session properties make VideoToolbox write it into
-  // the bitstream VUI and the format description (colr atom); the same values
-  // are attached to every pixel buffer in Encode(). Range follows the pixel
-  // format of those buffers.
-  if (CFStringRef v = CvPrimaries(track.color.primaries)) {
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, v);
-  }
-  if (CFStringRef v = CvTransfer(track.color.transfer)) {
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, v);
-  }
-  if (CFStringRef v = CvMatrix(track.color.matrix)) {
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, v);
-  }
-  VTCompressionSessionPrepareToEncodeFrames(session);
   VIDEO_LOGI("video.encode vt %dx%d fps=%d bitrate=%d", track.codedWidth,
              track.codedHeight, fps, br);
 #if defined(__IPHONE_17_4)
@@ -344,13 +388,17 @@ void* VideoToolboxEncoder::pixelBufferPool() const {
   if (!impl_ || !impl_->session || input_ != EncoderInput::PixelBufferPool) {
     return nullptr;
   }
-  // Not cached: VideoToolbox may replace its pool (a stale ref crashed in G0).
-  return VTCompressionSessionGetPixelBufferPool(impl_->session);
+  // Not cached: VideoToolbox may replace its pool (a stale ref crashed in G0),
+  // and the session itself is replaced after an invalidation.
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  return impl_->session ? VTCompressionSessionGetPixelBufferPool(impl_->session) : nullptr;
 }
 
 Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
                                               std::vector<EncodedPacket>* out) {
-  if (!impl_ || !impl_->session || out == nullptr || input_ != EncoderInput::PixelBufferPool) {
+  // `out` may be null: the caller collects the packets with DrainAvailable
+  // (the compositor hands buffers over on another thread than it drains on).
+  if (!impl_ || !impl_->session || input_ != EncoderInput::PixelBufferPool) {
     return Status::Fail(kErrInvalidState, "vt encoder has no pool input");
   }
   auto* pb = static_cast<CVPixelBufferRef>(pixelBuffer);
@@ -381,16 +429,48 @@ Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
       return Status::Fail(kErrEncodeFailed, "vt encoder stalled");
     }
     impl_->inFlight++;
-    impl_->DrainLocked(out);
+    if (out != nullptr) impl_->DrainLocked(out);
   }
-  const OSStatus st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
-                                                      kCMTimeInvalid, nullptr, nullptr, nullptr);
+  OSStatus st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
+                                                kCMTimeInvalid, nullptr, nullptr, nullptr);
+  if (st == kVTInvalidSessionErr && RecreateSession()) {
+    // A fresh session starts with a keyframe and its own parameter sets.
+    NSDictionary* key = @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame : @YES};
+    st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
+                                         kCMTimeInvalid, (__bridge CFDictionaryRef)key, nullptr,
+                                         nullptr);
+  }
   if (st != noErr) {
     std::lock_guard<std::mutex> lock(impl_->mu);
     impl_->inFlight = std::max(0, impl_->inFlight - 1);
     return Status::Fail(kErrEncodeFailed, "VTCompressionSessionEncodeFrame");
   }
   return Status::Ok();
+}
+
+bool VideoToolboxEncoder::RecreateSession() {
+  if (!impl_ || !impl_->createSession) return false;
+  VIDEO_LOGW("video.encode vt session invalidated (background); recreating it");
+  VTCompressionSessionRef dead = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    dead = impl_->session;
+    impl_->session = nullptr;
+  }
+  if (dead) {
+    VTCompressionSessionInvalidate(dead);
+    CFRelease(dead);
+  }
+  {
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    // Frames inside the dead session will not come back.
+    impl_->inFlight = 1;  // the frame about to be encoded again
+    impl_->configBefore = impl_->codecConfig;
+    impl_->codecConfig.clear();
+    impl_->recreated = true;
+    ++recreations_;
+  }
+  return impl_->createSession() == noErr;
 }
 
 Status VideoToolboxEncoder::DrainAvailable(std::vector<EncodedPacket>* out) {
@@ -403,6 +483,10 @@ Status VideoToolboxEncoder::DrainAvailable(std::vector<EncodedPacket>* out) {
   std::lock_guard<std::mutex> lock(impl_->mu);
   if (impl_->failed) {
     return Status::Fail(kErrEncodeFailed, "vt callback");
+  }
+  if (impl_->restart) {
+    return Status::Fail(kErrExportRestart,
+                        "the recreated VideoToolbox session has other parameter sets");
   }
   impl_->DrainLocked(out);
   return Status::Ok();
@@ -421,17 +505,14 @@ Status VideoToolboxEncoder::Encode(const RawFrame& frame,
     return Status::Fail(kErrInvalidArgument, "vt nv12 size");
   }
 
-  NSDictionary* attrs = @{
-    (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
-  };
+  // A buffer of the session's own pool (asked for every frame: VideoToolbox
+  // may replace it), not a new CVPixelBuffer per frame.
+  CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(impl_->session);
   CVPixelBufferRef pb = nullptr;
-  CVReturn cv = CVPixelBufferCreate(
-      kCFAllocatorDefault, impl_->width, impl_->height,
-      impl_->color.range == 2 ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                              : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-      (__bridge CFDictionaryRef)attrs, &pb);
-  if (cv != kCVReturnSuccess || pb == nullptr) {
-    return Status::Fail(kErrEncodeFailed, "CVPixelBufferCreate");
+  if (pool == nullptr ||
+      CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pb) != kCVReturnSuccess ||
+      pb == nullptr) {
+    return Status::Fail(kErrEncodeFailed, "CVPixelBufferPoolCreatePixelBuffer");
   }
   if (CFStringRef v = CvPrimaries(impl_->color.primaries)) {
     CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, v,
@@ -536,7 +617,7 @@ std::vector<uint8_t> VideoToolboxEncoder::CodecConfig() const {
     return {};
   }
   std::lock_guard<std::mutex> lock(impl_->mu);
-  return impl_->codecConfig;
+  return impl_->codecConfig.empty() ? impl_->configBefore : impl_->codecConfig;
 }
 
 }  // namespace video

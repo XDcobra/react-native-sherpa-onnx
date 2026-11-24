@@ -855,6 +855,46 @@ class RecordingEncoder : public FakeEncoder {
 }  // namespace
 
 /**
+ * The luma a picture keeps through an 8-bit RGB round trip (the compositor's
+ * canvas): Y'CbCr (BT.601 limited, chroma bilinear and left-sited) -> RGB,
+ * clamped and rounded to 8 bits -> Y'. This is the parity reference of the GPU
+ * export (G5): hard-edged saturated pixels leave the RGB cube and clip, which
+ * the CPU path's YUV-only rotation never did.
+ */
+std::vector<double> RgbRoundTripLuma(const VideoFrameView& v) {
+  const double kr = 0.299, kb = 0.114, kg = 1 - kr - kb;
+  const int cw = (v.width + 1) / 2, ch = (v.height + 1) / 2;
+  auto chroma = [&](int cx, int cy, int c) {
+    cx = std::clamp(cx, 0, cw - 1);
+    cy = std::clamp(cy, 0, ch - 1);
+    return static_cast<double>(v.plane[1][cy * v.stride[1] + cx * 2 + c]);
+  };
+  std::vector<double> out(static_cast<size_t>(v.width) * v.height);
+  for (int y = 0; y < v.height; ++y) {
+    for (int x = 0; x < v.width; ++x) {
+      const double tx = (x + 0.5) * 0.5 + 0.25 - 0.5;
+      const double ty = (y + 0.5) * 0.5 - 0.5;
+      const int x0 = static_cast<int>(std::floor(tx)), y0 = static_cast<int>(std::floor(ty));
+      const double fx = tx - x0, fy = ty - y0;
+      double cbcr[2];
+      for (int c = 0; c < 2; ++c) {
+        const double top = chroma(x0, y0, c) * (1 - fx) + chroma(x0 + 1, y0, c) * fx;
+        const double bot = chroma(x0, y0 + 1, c) * (1 - fx) + chroma(x0 + 1, y0 + 1, c) * fx;
+        cbcr[c] = (top * (1 - fy) + bot * fy - 128.0) / 224.0;
+      }
+      const double yy = (v.plane[0][y * v.stride[0] + x] - 16.0) / 219.0;
+      const double r = yy + 2 * (1 - kr) * cbcr[1];
+      const double b = yy + 2 * (1 - kb) * cbcr[0];
+      const double g = (yy - kr * r - kb * b) / kg;
+      auto q = [](double c) { return std::round(std::clamp(c, 0.0, 1.0) * 255.0) / 255.0; };
+      out[static_cast<size_t>(y) * v.width + x] =
+          16.0 + 219.0 * (kr * q(r) + kg * q(g) + kb * q(b));
+    }
+  }
+  return out;
+}
+
+/**
  * Real FFmpeg H.264 decode of a clip with a display rotation and a non-square
  * coded size, exported through a recording encoder.
  */
@@ -921,6 +961,36 @@ class RotatedExportTest : public ::testing::Test {
     ireq.maxSide = maxSide;
     ireq.applyTransform = true;
     ireq.packed = true;
+    // The parity reference: the source frame as decoded (coded orientation)
+    // through the RGB round trip, rotated upright, box-averaged to the output
+    // size (the draw's bilinear filter is a box at 2:1).
+    IterateRequest raw = ireq;
+    raw.maxSide = 0;
+    raw.applyTransform = false;
+    auto rawIt = VideoFrameAccess::Iterate(entry->id(), raw);
+    ASSERT_TRUE(rawIt.ok()) << rawIt.status.errorMessage;
+    std::vector<double> upright;
+    int uw = 0;
+    int uh = 0;
+    std::vector<int> uprightRaw;
+    {
+      auto f = rawIt.value.Next();
+      ASSERT_TRUE(f.ok()) << f.status.errorMessage;
+      const VideoFrameView& s = f.value.view();
+      const std::vector<double> rt = RgbRoundTripLuma(s);
+      // The display rotation of 90: upright (x, y) = coded (W - 1 - y, x).
+      uw = s.height;
+      uh = s.width;
+      upright.resize(static_cast<size_t>(uw) * uh);
+      uprightRaw.resize(upright.size());
+      for (int y = 0; y < uh; ++y) {
+        for (int x = 0; x < uw; ++x) {
+          upright[y * uw + x] = rt[x * s.width + (s.width - 1 - y)];
+          uprightRaw[y * uw + x] = s.plane[0][x * s.stride[0] + (s.width - 1 - y)];
+        }
+      }
+    }
+    rawIt.value = VideoFrameIterator();
     auto it = VideoFrameAccess::Iterate(entry->id(), ireq);
     ASSERT_TRUE(it.ok()) << it.status.errorMessage;
     {
@@ -930,14 +1000,42 @@ class RotatedExportTest : public ::testing::Test {
       ASSERT_EQ(v.width, expectW);
       ASSERT_EQ(v.height, expectH);
       ASSERT_EQ(log_.firstLuma.size(), static_cast<size_t>(expectW) * expectH);
-      double sum = 0;
-      for (int y = 0; y < v.height; ++y) {
-        for (int x = 0; x < v.width; ++x) {
-          sum += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
-                          static_cast<int>(log_.firstLuma[y * v.width + x]));
+      const int fx = uw / v.width;
+      const int fy = uh / v.height;
+      ASSERT_EQ(fx * v.width, uw);
+      ASSERT_EQ(fy * v.height, uh);
+      if (fx == 1) {
+        // The rotation convention matches libyuv's (CPU) rotation exactly.
+        for (int y = 0; y < v.height; ++y) {
+          for (int x = 0; x < v.width; ++x) {
+            ASSERT_EQ(uprightRaw[y * uw + x], v.plane[0][y * v.stride[0] + x]) << x << "," << y;
+          }
         }
       }
-      EXPECT_LT(sum / (v.width * v.height), 1.0);
+      std::vector<double> ref(static_cast<size_t>(v.width) * v.height);
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          double acc = 0;
+          for (int j = 0; j < fy; ++j) {
+            for (int i = 0; i < fx; ++i) acc += upright[(y * fy + j) * uw + x * fx + i];
+          }
+          ref[y * v.width + x] = std::round(acc / (fx * fy));
+        }
+      }
+      double sum = 0;
+      double sumCpu = 0;
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          sum += std::abs(ref[y * v.width + x] - log_.firstLuma[y * v.width + x]);
+          sumCpu += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
+                             static_cast<int>(log_.firstLuma[y * v.width + x]));
+        }
+      }
+      RecordProperty("meanAbsVsCpuRotation", std::to_string(sumCpu / (v.width * v.height)));
+      EXPECT_LT(sum / (v.width * v.height), 1.0)
+          << "against the RGB round trip of the CPU rotation; against the CPU "
+             "rotation itself: "
+          << sumCpu / (v.width * v.height);
     }
     unlink(path.c_str());
     VideoRegistry::Instance().Release(entry->id());
@@ -1108,6 +1206,7 @@ class LongClipExportTest : public ClipExportFixture,
       GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
     }
     ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    exportReport_ = opts.report;
 
     // Every source frame in range is exported once, in presentation order.
     ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), frames)
@@ -1135,11 +1234,19 @@ class LongClipExportTest : public ClipExportFixture,
     EXPECT_LE(audit_.peakBudgetBytes, MemoryBudget::Instance().limitBytes());
     EXPECT_LE(audit_.peakBudgetBytes, 24 * LongClipFrameBytes());
     EXPECT_LE(audit_.peakCached, 24);
+    // The GPU export decodes with its own session: the CPU frame cache stays
+    // untouched, and one forward pass decodes each frame once (a mid-GOP start
+    // also decodes the frames before it in its GOP).
+    EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, 0);
     if (c.expectSingleDecode) {
-      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, frames);
+      const int64_t lead = startFrame - entry->timeline()->KeyframeAtOrBefore(startFrame);
+      EXPECT_EQ(exportReport_.decodedFrames - lead, frames);
+      EXPECT_EQ(exportReport_.decoderSeeks, 1) << "one keyframe seek to start";
     }
     unlink(path.c_str());
   }
+
+  ExportReport exportReport_;
 };
 
 TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
@@ -1843,6 +1950,13 @@ namespace {
 struct ColorCase {
   const char* name;
   ColorDescription color;
+  /**
+   * What the export writes: every field, also where the source said nothing
+   * (the matrix the pixels were read with, inferred from the size for the
+   * 64x48 test clip: BT.601; the primaries and curve that pair with it; the
+   * range the decoder delivered).
+   */
+  ColorDescription expected;
 };
 
 ColorDescription ProbedColor(const std::string& path) {
@@ -1941,13 +2055,13 @@ TEST_P(ExportColorTest, ContainerCarriesTheSourceDescription) {
       VideoExportSession::Run(e->id(), path, fc.format, opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   const ColorDescription got = ProbedColor(path);
-  EXPECT_EQ(got.primaries, cc.color.primaries) << fc.format;
-  EXPECT_EQ(got.transfer, cc.color.transfer) << fc.format;
-  EXPECT_EQ(got.matrix, cc.color.matrix) << fc.format;
+  EXPECT_EQ(got.primaries, cc.expected.primaries) << fc.format;
+  EXPECT_EQ(got.transfer, cc.expected.transfer) << fc.format;
+  EXPECT_EQ(got.matrix, cc.expected.matrix) << fc.format;
   // The mov muxer writes a QuickTime `nclc` colr atom, which has no range
   // field; mp4 and mkv carry it.
   if (std::string(fc.format) != "mov") {
-    EXPECT_EQ(got.range, cc.color.range) << fc.format;
+    EXPECT_EQ(got.range, cc.expected.range) << fc.format;
   }
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
@@ -1960,12 +2074,12 @@ INSTANTIATE_TEST_SUITE_P(
                           ExportFormatCase{"mov", "mov", "mov"},
                           ExportFormatCase{"mkv", "mkv", "matroska"}),
         ::testing::Values(
-            ColorCase{"bt709", {1, 1, 1, 1}},
-            ColorCase{"bt601", {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
-            ColorCase{"matrix_only", {2, 2, 1, 1}},
-            ColorCase{"primaries_only", {1, 2, 2, 1}},
-            ColorCase{"untagged", {2, 2, 2, 0}})),
+            ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {9, 18, 9, 2}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
+            ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
       return std::string(std::get<0>(info.param).format) + "_" +
@@ -1995,20 +2109,17 @@ TEST_P(ExportColorVp9Test, WebmAndBitstreamCarryTheSourceDescription) {
 
   // Container (WebM Colour element).
   const ColorDescription got = ProbedColor(path);
-  EXPECT_EQ(got.primaries, cc.color.primaries);
-  EXPECT_EQ(got.transfer, cc.color.transfer);
-  EXPECT_EQ(got.matrix, cc.color.matrix);
+  EXPECT_EQ(got.primaries, cc.expected.primaries);
+  EXPECT_EQ(got.transfer, cc.expected.transfer);
+  EXPECT_EQ(got.matrix, cc.expected.matrix);
 
-  // Bitstream (VP9 colour config): matrix and range only. The VP9 sequence
-  // header always has a range bit and its default is limited, so an untagged
-  // source reads back as limited, never as full (the probe above sees it too:
-  // the decoder fills what the container leaves out).
-  const int expectedRange = cc.color.range == 0 ? 1 : cc.color.range;
+  // Bitstream (VP9 colour config): matrix and range only.
+  const int expectedRange = cc.expected.range;
   EXPECT_EQ(got.range, expectedRange);
   int matrix = -1;
   int range = -1;
   if (BitstreamColor(path, &matrix, &range)) {
-    EXPECT_EQ(matrix, cc.color.matrix) << "VP9 bitstream colour space";
+    EXPECT_EQ(matrix, cc.expected.matrix) << "VP9 bitstream colour space";
     EXPECT_EQ(range, expectedRange) << "VP9 bitstream colour range";
   } else {
     ADD_FAILURE() << "could not decode the first VP9 frame";
@@ -2022,12 +2133,12 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Combine(
         ::testing::Values(ExportFormatCase{"webm", "webm", "matroska"}),
         ::testing::Values(
-            ColorCase{"bt709", {1, 1, 1, 1}},
-            ColorCase{"bt601", {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
-            ColorCase{"matrix_only", {2, 2, 1, 1}},
-            ColorCase{"primaries_only", {1, 2, 2, 1}},
-            ColorCase{"untagged", {2, 2, 2, 0}})),
+            ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {9, 18, 9, 2}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
+            ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
       return std::string(std::get<1>(info.param).name);
@@ -2038,7 +2149,10 @@ INSTANTIATE_TEST_SUITE_P(
 struct ColorFileCase {
   const char* name;
   const char* file;
+  /** What the demuxer reads. */
   ColorDescription expected;
+  /** What the export writes (every field; see ColorCase). */
+  ColorDescription exported;
 };
 
 class ExportColorFileTest
@@ -2078,7 +2192,7 @@ TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
     GTEST_SKIP() << "no host decoder for " << c.file;
   }
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
-  EXPECT_EQ(ProbedColor(path), c.expected) << "exported mp4";
+  EXPECT_EQ(ProbedColor(path), c.exported) << "exported mp4";
   unlink(path.c_str());
   VideoRegistry::Instance().Release(opened.value->id());
 }
@@ -2086,12 +2200,14 @@ TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
 INSTANTIATE_TEST_SUITE_P(
     Files, ExportColorFileTest,
     ::testing::Values(
-        ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}},
-        ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}},
-        ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}},
-        // 10-bit HLG: decoded and narrowed to 8 bit without tone mapping, so
-        // the pixels still carry the HLG curve and the output still says so.
-        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}}),
+        ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
+        ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}, {6, 6, 6, 1}},
+        // Untagged: the export writes what it converted to (BT.601 for the
+        // 160x120 clip, SMPTE 170M primaries and curve, limited range).
+        ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}, {6, 6, 6, 1}},
+        // 10-bit HLG: rendered to 8 bit without tone mapping, so the pixels
+        // still carry the HLG curve and the output still says so.
+        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}, {9, 18, 9, 1}}),
     [](const ::testing::TestParamInfo<ColorFileCase>& info) {
       return std::string(info.param.name);
     });

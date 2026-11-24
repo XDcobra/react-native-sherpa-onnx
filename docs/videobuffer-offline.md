@@ -384,7 +384,21 @@ const file = await exportVideoFrame(video, 0, { kind: 'fs', path: '/tmp/frame.jp
 // file ≈ { kind: 'fs', path: '/tmp/frame.jpg' }
 ```
 
-Decodes the nearest frame at `ptsUs` and writes it via [fileio](fileio.md). Accepts **offline** and **finished live**. `ptsUs` outside the clip → `VIDEO_FRAME_OUT_OF_RANGE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
+Renders the frame at `ptsUs` on the GPU compositor and writes it via [fileio](fileio.md). Accepts **offline** and **finished live**.
+
+- **Without a composition**, `ptsUs` is a time of the clip and the still is its nearest frame (the midpoint rule), upright (display rotation and mirror applied) and at `maxSide`. `ptsUs` outside the clip → `VIDEO_FRAME_OUT_OF_RANGE`.
+- **With a composition** (`segments` or `fromUs` / `toUs`, `overlays`), `ptsUs` is a time on its **output** timeline and the still is the frame an `exportVideo` of the same options shows there: a blank is black, overlays are drawn on top. Outside the output → `VIDEO_FRAME_OUT_OF_RANGE`.
+
+```ts
+// The frame at 1.2 s of the cut, with its caption.
+const still = await exportVideoFrame(video, 1_200_000, { kind: 'fs', path: '/tmp/still.png' }, {
+  format: 'png',
+  segments: [{ fromUs: 20_000_000, toUs: 30_000_000 }, { blankUs: 2_000_000 }],
+  overlays: [{ image: caption, fromUs: 1_000_000, toUs: 3_500_000, x: 0.1, y: 0.8, w: 0.8, h: 0.12 }],
+});
+```
+
+Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. No GPU → `VIDEO_GPU_UNAVAILABLE`. For ML input frames use `createOfflineImageBufferFromVideo`, which stays on the CPU.
 
 **`options`** (`ExportVideoFrameOptions`)
 
@@ -392,7 +406,9 @@ Decodes the nearest frame at `ptsUs` and writes it via [fileio](fileio.md). Acce
 | --- | --- | --- |
 | `format` | `'jpeg'` | `'jpeg'` \| `'png'` \| `'webp'` \| `'heic'`. WebP/HEIC follow [imagebuffer-offline.md](imagebuffer-offline.md) encode rules. |
 | `quality` | encoder default | JPEG/WebP/HEIC quality. |
-| `maxSide` | no cap | Longest-edge cap before encode. |
+| `maxSide` | no cap | Longest side of the still; it is rendered at that size. |
+| `segments`, `fromUs` / `toUs`, `overlays` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
+| `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
 
 #### `exportVideo(video, output, format, options?)`
@@ -403,7 +419,7 @@ function exportVideo(
   output: FileDestination,
   format: 'mp4' | 'mov' | 'mkv' | 'webm',
   options?: ExportVideoOptions
-): Promise<ResolvedFileRef>;
+): Promise<ExportVideoResult>;
 ```
 
 ```ts
@@ -411,7 +427,7 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/out.mp4' }, 'mp4
 // file ≈ { kind: 'fs', path: '/tmp/out.mp4' }
 ```
 
-HW-transcodes the clip (decode NV12 → MediaCodec / VideoToolbox → FFmpeg mux). Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. The buffer is not mutated. Always transcodes (no packet-copy remux). FFmpeg compiled out → `VIDEO_FFMPEG_DISABLED` (mux only; encode stays HW).
+Renders the picture on the GPU compositor and encodes it (decoder → GPU → MediaCodec / VideoToolbox / libvpx → FFmpeg mux). Accepts **offline** and **finished live**. No usable GPU (GLES 3.0 on Android, Metal on iOS) → `VIDEO_GPU_UNAVAILABLE`; there is no CPU fallback. Recording live → `VIDEO_BUFFER_INVALID_STATE`. The buffer is not mutated. Always transcodes (no packet-copy remux). FFmpeg compiled out → `VIDEO_FFMPEG_DISABLED` (mux only; encode stays HW).
 
 The file's timeline starts at 0. It is built from **segments** of the clip and **blanks** (gaps of black picture), can take its **sound from an AudioBuffer or a mix plan**, and can have **overlay images** blended into the picture (burned-in captions):
 
@@ -436,14 +452,17 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4
 
 ```mermaid
 flowchart LR
-  V[VideoBuffer] -->|segments, in order| F[Frames on the output timeline]
-  K[Blanks] -->|black frames| F
-  O[Overlay PNGs + output times] --> B[Blend into a copy of the frame]
-  F --> B --> E[HW / SW encoder]
+  V[VideoBuffer] -->|decoded ahead| G[GPU frame<br/>SurfaceTexture / pixel buffer / upload]
+  P[segments, blanks, overlays] --> S[Scene per output frame]
+  G --> R[GPU compositor:<br/>rotate, scale, overlays, black]
+  S --> R
+  R -->|encoder Surface / pool / readback| E[HW / SW encoder]
   A[Sound: a mix: the clip track cut like the picture,<br/>an AudioBuffer, or a MixPlan] --> C[AAC / Opus]
   E --> M[FFmpeg mux, audio interleaved]
   C --> M --> Out[mp4 / mov / mkv / webm]
 ```
+
+The frames are decoded ahead on a thread of their own while the GPU draws the previous one and the encoder takes the one before. The result carries a `report` (`ExportVideoReport`): the GPU, how frames reached it (`decodePath`), the encoder input, the colour description written, the size, the frame count and the picture time.
 
 **`format` / `options`** (`ExportVideoOptions`)
 
@@ -460,13 +479,19 @@ flowchart LR
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
 | `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders (the SDK prebuilts have them from `9.1-1` on), else `VIDEO_ENCODER_UNAVAILABLE`. |
 | `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
+| `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
 Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
 
 A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
 
-**Colour description.** The export describes what its pixels are. Frames reach the encoder as the decoder's NV12 (scaling and 10-bit to 8-bit narrowing included) with no change of YUV matrix or transfer curve, so the output carries the source's colour primaries, transfer and matrix field by field. A field the source leaves unspecified stays unspecified in the output; nothing is guessed from the frame size. The range is the range **the decoder delivers**, not the one the stream declares: a decoder may rescale (VideoToolbox is asked for video range, an Android decoder reports its own `color-range`), so a source tagged full range that arrives as video-range pixels is tagged limited. A source that declared no range stays untagged. To know that range the export decodes the first frame of its first non-blank segment before it opens the encoder, and the encoder is configured once with that description (the later segments and the blanks follow it, they do not change it). If the decoder falls back midstream (hardware to FFmpeg) and the new decoder delivers another range, the later frames are converted to the configured range, so the tag stays true for every frame. Blank frames are generated in the configured range: black is Y = 16 in limited and Y = 0 in full range. The description is written in the bitstream (MediaCodec `color-standard` / `color-transfer` / `color-range`, VideoToolbox colour properties, libvpx colour space and range) and in the container (mp4 / mov `colr`, Matroska / WebM `Colour`); the container always carries the exact source fields. A 10-bit HDR source decoded by FFmpeg (Android) is narrowed to 8 bit without tone mapping: the pixels keep their PQ / HLG curve, so the output keeps that transfer tag (HDR handling proper is separate). On iOS the decoder is VideoToolbox, which hands out video-range 8-bit NV12: a full-range source is described as limited, and the transfer of a 10-bit source is left unspecified. Limits of the formats: mov's `colr` atom has no range field, and a VP9 bitstream always has a range bit (limited unless the source says full), so an untagged source reads back as limited there. MediaCodec's `color-standard` is one of four (primaries, matrix) pairs (BT.709, BT.601 PAL, BT.601 NTSC, BT.2020) and an encoder writes both fields of the pair into the stream, so the key is set only when the pair is exactly what the source declared. For a matrix without primaries (or primaries without a matrix), for primaries and matrix that disagree, and for values outside the four pairs (BT.470M, SMPTE 240M, constant-luminance BT.2020) no key is set: the stream says "unspecified" instead of something the source did not say, and the exact fields reach the container only (the mp4 / mov `colr` atom is written whenever any field is specified, not only when all three are).
+**Colour description.** Every export writes its full colour description, in the bitstream (VUI: MediaCodec `color-standard` / `color-transfer` / `color-range`, VideoToolbox colour properties, libvpx colour space and range) and in the container (mp4 / mov `colr`, Matroska / WebM `Colour`). It says what the pixels were converted to:
+- the fields the source tags keep their values: its primaries, transfer and matrix;
+- a field the source leaves unspecified is the one the compositor read the source with: the matrix inferred from the size (BT.601 below 720 lines, BT.709 from 720), the primaries and transfer that pair with it as MediaCodec's `color-standard` pairs them (BT.601 → SMPTE 170M, BT.709, BT.2020);
+- the range is the range of the first decoder that delivers frames (a decoder may rescale: VideoToolbox is asked for video range, an Android decoder reports its own `color-range`); every frame is converted to it, also after a midstream decoder fallback. Blank frames are black in it.
+
+On Android an encoder takes RGB through its input Surface and converts it with a matrix of its own, whatever the colour keys say. The SDK measures that conversion once per encoder (a frame of colour patches, encoded and decoded) and declares what the encoder really does, so the tag stays true (a converter that ignores the keys and uses BT.601 gets a BT.601 tag). An encoder whose conversion cannot be measured is fed NV12 buffers converted by the compositor instead. 10-bit HDR sources are rendered to 8 bit without tone mapping, so the output keeps their PQ / HLG transfer tag (HDR handling proper is separate). Limits of the formats: mov's `colr` atom has no range field.
 
 **Blanks.** A `{ blankUs }` segment is a gap in the output: black frames at the output size and frame rate for its length (black level of the clip's colour range). It can sit anywhere: at the start, between ranges, at the end, or alone, which gives a black picture for a sound-only export. The sound in a blank:
 
@@ -494,7 +519,9 @@ flowchart LR
 
 **Where subtitle tracks show.** AVFoundation (AVPlayer on iOS, QuickTime on macOS) lists mp4 and mov tracks as subtitle options with their language, and iOS Photos shows a Captions button for them. In mp4, AVFoundation also offers a "Forced" variant of each track and starts with forced-only subtitles, so the subtitles appear once the viewer picks a language; in mov the `default` track shows right away. AVFoundation cannot open mkv / webm: those need a Matroska-capable player (e.g. VLC, Media3).
 
-**Overlays and memory.** An overlay image is decoded when it first becomes visible and freed after its `toUs`; only the overlays visible at the current frame are held. Frames with an overlay are blended in a copy, so the decoded frame cache is never changed. Frames without one are encoded directly.
+**Overlays.** Every overlay image is decoded and premultiplied once at the start (an image more than twice its box is box-filtered down to it first) and drawn by the GPU with its opacity. The decoded frame cache is not used by the export.
+
+**iOS background.** iOS runs no GPU work in the background. When the app leaves the foreground the export lets the frames in flight finish, reports `paused` and waits; when the app is active again it reports `resumed` and goes on. If the system took the GPU away mid-frame, or VideoToolbox comes back with a new session whose parameter sets differ, the export starts over once from the beginning (`resumed`; the partial file is removed). To keep exporting in the background, pass `background: { identifier, title, subtitle? }`: on iOS 26+ the export runs as a `BGContinuedProcessingTask` that shows its progress, with GPU resources where the device supports them; `identifier` must be listed in the app's Info.plist under `BGTaskSchedulerPermittedIdentifiers` (a wildcard like `com.example.app.export.*` is fine). On Android the export goes on in the background.
 
 **Progress** (`ExportVideoProgress`): `percent` runs from 0 to 100 over the whole export and never goes back; 100 comes once, after the file is complete (on Android also after the copy to a `contentUri` destination). Events are sent only when the percent or the phase changes.
 
@@ -503,6 +530,8 @@ flowchart LR
 | `audio` | Decoding the clip's sound for the exported ranges (only with `audio: { source: 'track' }`). |
 | `video` | Encoding the picture; the sound is encoded alongside. `encodedUs` is the output time written. |
 | `finishing` | Writing the end of the file (and copying it to its destination). |
+| `paused` | iOS: the app left the foreground; the export waits for the GPU. |
+| `resumed` | iOS: the export goes on (or starts over once, see **iOS background**). |
 
 #### `createOfflineAudioBufferFromVideo(video, options?)`
 

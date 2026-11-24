@@ -74,7 +74,10 @@ mv "$STAGE/classes.dex" "$STAGE/enc_golden.dex"
 # name|fixture|start|count|codec|mode|serial|bits
 #   mode: auto (the rule: Surface on API 26+), readback (the API 24-25 path:
 #   NV12 buffers from a PBO ring), surface10force (a 10-bit Surface on an
-#   encoder without FEATURE_HdrEditing, to show what the refusal prevents).
+#   encoder without FEATURE_HdrEditing, to show what the refusal prevents),
+#   upload / upload_readback (CPU frames + plane upload instead of the
+#   SurfaceTexture, so the chroma is reconstructed by our shader, not the
+#   driver's external sampler).
 CASES="$STAGE/cases.txt"
 if [[ -n "${ENC_CASES:-}" ]]; then
   cp "$ENC_CASES" "$CASES"

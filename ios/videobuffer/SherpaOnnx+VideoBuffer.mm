@@ -8,6 +8,8 @@
 #include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/VideoExportSession.h"
+#include "compose/AppleGpuExport.h"
+#include "encode/GpuExportVideo.h"
 #include "audio/LiveAudioTap.h"
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
@@ -23,6 +25,7 @@
 
 #import "SherpaOnnx+VideoModule.h"
 #import "VideoMemoryPressure.h"
+#import "VideoExportBackground.h"
 #import "VideoToolboxDecoder.h"
 #import "VideoToolboxEncoder.h"
 
@@ -141,6 +144,10 @@ void EnsureVideoInit() {
             ios174 ? Reason::None : Reason::OsTooOld);
       }
     }
+    // The export renders on the GPU compositor (G5): Metal, a device per export.
+    sherpa_onnx::video::compose::RegisterAppleGpuExportPlatform();
+    // No GPU work in the background: the export pauses while the app is not active.
+    SherpaVideoInstallExportGate();
     SherpaVideoInstallMemoryPressureObserver();
     (void)reg.SweepOrphans();
     reg.SetEventSink([](const std::string &type, const std::string &bufferId,
@@ -1001,6 +1008,9 @@ void BindVideoModule(SherpaOnnx *mod) {
 
   __weak SherpaOnnx *weakSelf = self;
   NSString *opIdNs = operationId;
+  NSDictionary *background =
+      [options[@"background"] isKindOfClass:[NSDictionary class]] ? options[@"background"] : nil;
+  SherpaVideoExportBegin(opIdNs, background);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     // ObjC blocks capture locals as const; Run() writes decision fields.
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
@@ -1008,6 +1018,7 @@ void BindVideoModule(SherpaOnnx *mod) {
         idStr, pathStr, formatStr, mutOpts, cancelFlag.get(),
         [weakSelf, opIdNs](int percent, int64_t encodedUs,
                            sherpa_onnx::video::ExportPhase phase) {
+          SherpaVideoExportProgress(opIdNs, percent);
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
           NSString *phaseName =
@@ -1028,6 +1039,7 @@ void BindVideoModule(SherpaOnnx *mod) {
         });
     for (FileIOReadHandle *h in overlayHandles) [h cleanup];
     pa_unregister_decode_cancel(opId);
+    SherpaVideoExportEnd(opIdNs, st.ok);
     if (!st.ok) {
       [wh cleanup];
       [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
@@ -1044,16 +1056,109 @@ void BindVideoModule(SherpaOnnx *mod) {
       @"outputKind" : @"fs",
       @"outputPath" : resultPath ?: wh.filePath,
     } mutableCopy];
-    if (!opts.decoderDecision.provider.empty()) {
+    // `mutOpts` is what Run filled in (`opts` is the block's const copy).
+    if (!mutOpts.decoderDecision.provider.empty()) {
       out[@"decoder"] = [NSString stringWithUTF8String:
-          sherpa_onnx::codec::DecisionToJson(opts.decoderDecision).c_str()];
+          sherpa_onnx::codec::DecisionToJson(mutOpts.decoderDecision).c_str()];
     }
-    if (!opts.encoderDecision.provider.empty()) {
+    if (!mutOpts.encoderDecision.provider.empty()) {
       out[@"encoder"] = [NSString stringWithUTF8String:
-          sherpa_onnx::codec::DecisionToJson(opts.encoderDecision).c_str()];
+          sherpa_onnx::codec::DecisionToJson(mutOpts.encoderDecision).c_str()];
     }
+    out[@"report"] = [NSString stringWithUTF8String:
+        sherpa_onnx::video::ExportReportToJson(mutOpts.report).c_str()];
     dispatch_async(dispatch_get_main_queue(), ^{
       resolve(out);
+    });
+  });
+}
+
+/**
+ * exportVideoFrame (G5): the composited still at `ptsUs` on the output
+ * timeline of a composition (segments `[from, to, blank]` triples or fromUs /
+ * toUs, overlays, maxSide), rendered on the GPU into a new image buffer.
+ */
+- (void)renderVideoFrame:(NSString *)bufferId
+                   ptsUs:(double)ptsUs
+                 options:(NSDictionary *)options
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject {
+  EnsureVideoInit();
+  sherpa_onnx::video::VideoExportOptions opts;
+  auto num = ^double(NSDictionary *d, NSString *key, double def) {
+    id v = d[key];
+    return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
+  };
+  opts.fromUs = static_cast<int64_t>(num(options, @"fromUs", 0));
+  opts.toUs = static_cast<int64_t>(num(options, @"toUs", -1));
+  opts.maxSide = static_cast<int>(num(options, @"maxSide", 0));
+  opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
+  NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
+                          ? options[@"segments"]
+                          : nil;
+  if (segments.count % 3 != 0) {
+    reject(@"VIDEO_INVALID_ARGUMENT", @"segment array", nil);
+    return;
+  }
+  for (NSUInteger i = 0; i + 2 < segments.count; i += 3) {
+    sherpa_onnx::video::ExportRange r;
+    r.fromUs = [segments[i] longLongValue];
+    r.toUs = [segments[i + 1] longLongValue];
+    r.blankUs = [segments[i + 2] longLongValue];
+    opts.segments.push_back(r);
+  }
+  NSMutableArray<FileIOReadHandle *> *overlayHandles = [NSMutableArray array];
+  NSArray *overlays = [options[@"overlays"] isKindOfClass:[NSArray class]]
+                          ? options[@"overlays"]
+                          : nil;
+  for (NSUInteger i = 0; i < overlays.count; ++i) {
+    NSDictionary *o = [overlays[i] isKindOfClass:[NSDictionary class]] ? overlays[i] : nil;
+    NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
+    NSString *oCode = nil;
+    NSString *oMsg = nil;
+    FileIOReadHandle *rh =
+        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
+    NSString *imagePath =
+        rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                  source:image
+                                                   error:&oCode
+                                                 message:&oMsg]
+           : nil;
+    if (imagePath.length == 0) {
+      [rh cleanup];
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
+             oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
+                                                (unsigned long)i],
+             nil);
+      return;
+    }
+    [overlayHandles addObject:rh];
+    sherpa_onnx::video::ExportOverlaySpec spec;
+    spec.imagePath = [imagePath UTF8String];
+    spec.fromUs = static_cast<int64_t>(num(o, @"fromUs", 0));
+    spec.toUs = static_cast<int64_t>(num(o, @"toUs", 0));
+    spec.x = num(o, @"x", 0);
+    spec.y = num(o, @"y", 0);
+    spec.w = num(o, @"w", 1);
+    spec.h = num(o, @"h", 1);
+    spec.opacity = num(o, @"opacity", 1);
+    opts.overlays.push_back(std::move(spec));
+  }
+  std::string idStr = bufferId ? [bufferId UTF8String] : "";
+  const int64_t pts = static_cast<int64_t>(ptsUs);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    sherpa_onnx::video::VideoExportOptions mutOpts = opts;
+    std::string imageId;
+    auto st = sherpa_onnx::video::RenderGpuExportStill(idStr, pts, mutOpts, &imageId);
+    for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!st.ok) {
+        reject([NSString stringWithUTF8String:st.errorCode.c_str()],
+               [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
+        return;
+      }
+      resolve(@{@"imageBufferId" : [NSString stringWithUTF8String:imageId.c_str()]});
     });
   });
 }

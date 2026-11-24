@@ -45,6 +45,8 @@ import type {
   ExportVideoOptions,
   ExportVideoOverlay,
   ExportVideoPhase,
+  ExportVideoReport,
+  ExportVideoResult,
   ExportVideoSegment,
   ExportVideoTextCodec,
   ExportVideoTextTrack,
@@ -806,7 +808,23 @@ export async function createLiveAudioBufferFromLiveVideo(
 }
 
 function toExportPhase(phase: string | undefined): ExportVideoPhase {
-  return phase === 'audio' || phase === 'finishing' ? phase : 'video';
+  return phase === 'audio' ||
+    phase === 'finishing' ||
+    phase === 'paused' ||
+    phase === 'resumed'
+    ? phase
+    : 'video';
+}
+
+function parseExportReport(raw: unknown): ExportVideoReport | undefined {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(raw) as ExportVideoReport;
+  } catch {
+    return undefined;
+  }
 }
 
 function isFiniteNumber(v: unknown): v is number {
@@ -1073,7 +1091,7 @@ export async function exportVideo(
   output: FileDestination,
   format: VideoExportContainer,
   options?: ExportVideoOptions
-): Promise<ResolvedFileRef> {
+): Promise<ExportVideoResult> {
   const id = resolveOfflineVideoBufferId(video);
   if (!(VIDEO_EXPORT_FORMATS as readonly string[]).includes(format)) {
     throw new Error(
@@ -1198,12 +1216,17 @@ export async function exportVideo(
         segments: segments ? flattenExportSegments(segments) : undefined,
         overlays,
         textTracks,
+        background: options?.background,
       }
     );
     if (__DEV__) {
       console.log('[SherpaOnnx:video] exportVideo', id, format, codec, result);
     }
-    return parseResolvedFileRef(result);
+    const report = parseExportReport(
+      (result as { report?: string } | null)?.report
+    );
+    const file = parseResolvedFileRef(result);
+    return report ? { ...file, report } : file;
   } finally {
     progressSubscription?.remove();
     if (abortHandler && options?.signal) {
@@ -1231,11 +1254,38 @@ export async function exportVideoFrame(
   destination: FileDestination,
   options?: ExportVideoFrameOptions
 ): Promise<ResolvedFileRef> {
-  const img = await createOfflineImageBufferFromVideo(video, {
-    sampling: 'times',
-    timesUs: [ptsUs],
-    maxSide: options?.maxSide,
-  });
+  if (!Number.isFinite(ptsUs) || ptsUs < 0) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: ptsUs must be a finite number >= 0'
+    );
+  }
+  const segments = normalizeExportSegments(options?.segments);
+  if (
+    segments &&
+    (options?.fromUs !== undefined || options?.toUs !== undefined)
+  ) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    );
+  }
+  const overlays = normalizeExportOverlays(options?.overlays);
+  // The still is rendered by the GPU compositor: the frame an export of the
+  // same composition shows at `ptsUs` (without one: the clip's frame nearest
+  // to `ptsUs`, at `maxSide`).
+  const rendered = await getNative().renderVideoFrame(
+    resolveOfflineVideoBufferId(video),
+    Math.trunc(ptsUs),
+    {
+      maxSide: Math.trunc(options?.maxSide ?? 0),
+      decodePolicy: options?.decodePolicy,
+      fromUs:
+        options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
+      toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
+      segments: segments ? flattenExportSegments(segments) : undefined,
+      overlays,
+    }
+  );
+  const img = { imageBufferId: rendered.imageBufferId };
   try {
     return await exportOfflineImageBufferFrame(
       img.imageBufferId,
@@ -1265,6 +1315,8 @@ export type {
   ExportVideoOverlay,
   ExportVideoPhase,
   ExportVideoProgress,
+  ExportVideoReport,
+  ExportVideoResult,
   ExportVideoBlankSegment,
   ExportVideoClipSegment,
   ExportVideoSegment,

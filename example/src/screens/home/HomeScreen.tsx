@@ -101,6 +101,16 @@ const FEATURES: HomeFeature[] = [
     implemented: true,
   },
   {
+    id: 'composition',
+    sectionTitle: 'Vision',
+    title: 'Composition',
+    description:
+      'Export test harness: segments, blanks, overlay, rotated clip; composited still, report readouts, export matrix',
+    icon: 'layers-outline',
+    screen: 'Composition',
+    implemented: true,
+  },
+  {
     id: 'audio_mix',
     sectionTitle: 'Pipelines & Demos',
     title: 'Audio mix',

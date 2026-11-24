@@ -392,7 +392,11 @@ TEST(EncGolden, Cases) {
     // The encoder, with its input chosen before Configure.
     EncoderInputQuery q;
     q.host = EncoderHost::Android;
-    q.androidApi = c.mode == "readback" ? 25 : api;  // readback: the API 24-25 path
+    // readback: the API 24-25 path; upload*: CPU frames + plane upload instead
+    // of the SurfaceTexture (our own chroma reconstruction, not the driver's).
+    const bool readback = c.mode == "readback" || c.mode == "upload_readback";
+    const bool forceUpload = c.mode == "upload" || c.mode == "upload_readback";
+    q.androidApi = readback ? 25 : api;
     q.platformEncoder = true;
     q.encoderName = enc->name;
     q.codec = outCodec;
@@ -474,6 +478,7 @@ TEST(EncGolden, Cases) {
 
     // The decoder: SurfaceTexture where the probe allows it, else CPU frames + upload.
     ExternalProbeReport st = ExternalPlanFor(gles, dec->name, t);
+    if (forceUpload) st.chosen.mode = ExternalMode::Upload;
     std::unique_ptr<SurfaceTextureInput> stIn;
     std::shared_ptr<AMediaCodecDecoder> cpu;
     std::unique_ptr<FrameUploader> uploader;

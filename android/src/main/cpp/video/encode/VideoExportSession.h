@@ -37,9 +37,57 @@ enum class ExportPhase {
   Video,
   /** Writing the end of the file. */
   Finishing,
+  /** Waiting: the GPU is not available (iOS, the app left the foreground). */
+  Paused,
+  /** Running again after a pause. */
+  Resumed,
 };
 
 const char* ExportPhaseName(ExportPhase phase);
+
+/** What a GPU export ran on (filled by the export; logs and the JS result). */
+struct ExportReport {
+  /** The compositor's device ("gles3 <GPU>", "metal <GPU>"). */
+  std::string renderer;
+  /** How decoded frames reached the GPU ("surface-texture", "yuv-target", "pixel-buffer", "upload"). */
+  std::string decodePath;
+  /** The encoder's input ("surface", "pixel-buffer-pool", "buffers") and why. */
+  std::string encoderInput;
+  std::string encoderInputWhy;
+  /** What the encoder colour plan decided (Surface encoders: the probe). */
+  std::string colourPlan;
+  /** The description written into the stream and the container. */
+  ColorDescription color;
+  int64_t frames = 0;
+  /** Frames the decoder(s) produced, and their seeks (segments, fallback). */
+  int64_t decodedFrames = 0;
+  int decoderSeeks = 0;
+  /** Picture time: decode + compose + encode + mux, ms. */
+  double videoMs = 0;
+  /** Before the first frame: device, decoder, colour probes, encoder, ms. */
+  double setupMs = 0;
+  /** Recording the frames on the GPU, waiting for a free encoder slot, binding decoded frames, ms. */
+  double renderMs = 0;
+  double encoderWaitMs = 0;
+  /** Parts of `renderMs` (scene, `to_output`, submission) and the window swaps, ms. */
+  double sceneMs = 0;
+  double recordMs = 0;
+  double submitMs = 0;
+  double presentMs = 0;
+  double bindMs = 0;
+  /** Frames the export had to wait for from the decoder (decode was the limit). */
+  int64_t decodeWaits = 0;
+  int configAfterFrames = 0;
+  bool configByFlush = false;
+  int width = 0;
+  int height = 0;
+  int64_t durationUs = 0;
+  /** Times the export paused (iOS: the app left the foreground). */
+  int pauses = 0;
+};
+
+/** The report as JSON for the JS result (`ExportVideoReport`). */
+std::string ExportReportToJson(const ExportReport& report);
 
 struct VideoExportOptions {
   VideoCodec codec = VideoCodec::H264;
@@ -60,6 +108,7 @@ struct VideoExportOptions {
   std::optional<sherpa_onnx::codec::Policy> encodePolicy;
   sherpa_onnx::codec::Decision decoderDecision;
   sherpa_onnx::codec::Decision encoderDecision;
+  ExportReport report;
 };
 
 class VideoExportSession {

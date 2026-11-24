@@ -79,7 +79,8 @@ class EncoderBackend {
   /**
    * Pool input: encodes a rendered `CVPixelBufferRef` (the encoder retains it
    * for as long as it needs it). Does not wait for the frame's output; that
-   * comes through `DrainAvailable` or `Flush`.
+   * comes through `DrainAvailable` or `Flush`. VideoToolbox takes a null `out`
+   * (the GPU export hands buffers over on another thread than it drains on).
    */
   virtual Status EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
                                    std::vector<EncodedPacket>* out) {

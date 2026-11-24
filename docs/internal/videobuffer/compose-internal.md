@@ -4,7 +4,7 @@ The compositor draws every picture the user sees: export frames, the preview, st
 
 Roadmap and status: [media-editing-extensions.md](../../future-work/media-editing-extensions.md), row G.
 
-**Status:** the core, the renderer, both backends, the GPU inputs (G3: decoders into SurfaceTexture, VideoToolbox pixel buffers, plane upload) and the GPU outputs (G4: encoder input Surface, VideoToolbox pool buffers, readback, stills, the encode pipeline) exist and pass their tests on Metal, GLES and real encoders. Nothing in the SDK drives them yet: today's export and preview still use the CPU path (`VideoExportSession`, `OverlayCompositor`) until G5 and G6 move them over.
+**Status:** the core, the renderer, both backends, the GPU inputs (G3), the GPU outputs (G4) and the export on top of them (G5: `exportVideo` and `exportVideoFrame` render here) exist and pass their tests on Metal, GLES and real encoders. The preview still uses its own renderers until G6.
 
 ## Pipeline
 
@@ -44,6 +44,10 @@ flowchart LR
 | `ReadbackSink.{h,cpp}` | Output for NV12-buffer encoders: `to_output` planes read back through a ring of PBOs / blits |
 | `StillReadback.{h,cpp}` | Stills and thumbnails: rendered at their size, read back asynchronously |
 | `EncoderColour.{h,cpp}` | A Surface encoder's RGB → Y'CbCr conversion: probe maths, compensation, `PlanSurfaceOutput` |
+| `DecodeAhead.{h,cpp}` | G5: a source's frames decoded ahead on a thread of their own, in output order, bound on the export thread |
+| `GpuExportPlatform.{h,cpp}` | G5: the platform side of the export (device, decoders with GPU output, encoder colour probe, sinks) and its registry |
+| `encode/GpuExportVideo.{h,cpp}`, `encode/ExportMux.{h,cpp}`, `encode/ExportGate.{h,cpp}` | G5: the export driver and the composited still; the muxer; the pause gate (iOS background) |
+| `platform/android/AndroidGpuExport.{h,cpp}`, `ios/videobuffer/compose/AppleGpuExport.{h,mm}`, `ios/videobuffer/VideoExportBackground.{h,mm}` | G5: the Android and Apple platforms; the iOS lifecycle gate and `BGContinuedProcessingTask` hook |
 | `encode/EncoderInputMode.{h,cpp}`, `encode/EncoderConfigWait.h`, `encode/CodecConfigProfile.h` | Encoder input per candidate, the shared bounded config wait, the Main10 check on the parameter sets |
 | `platform/android/SurfaceEncodeSink.{h,cpp}`, `platform/android/EncoderColourProbe.{h,cpp}` | Output into a MediaCodec input Surface; the per-encoder colour probe |
 | `ios/videobuffer/compose/PixelBufferSink.{h,mm}` | Output into VideoToolbox pool buffers |
@@ -105,7 +109,7 @@ Then:
 
 Overlay rectangles are exact fractions of the canvas. The CPU path's even snap came from NV12 chroma pairs; the GPU path blends in RGB, so it does not need the snap.
 
-The plan-timing helpers repeat the export's private ones. `compose_export_parity_test` runs the real export and checks every frame against the builder: count, pts, source frame or blank, overlay visibility and size. G5 deletes the export's copies.
+The plan-timing helpers are the export's only copy (G5 deleted the export's private ones). `compose_export_parity_test` runs the real export (now on the GPU) and checks every frame against the builder: count, pts, the source frame's or blank's content, overlay visibility and size.
 
 ## Colour and blend model
 
@@ -198,6 +202,13 @@ A **probe per decoder name** measures it before a stream uses the path. `Externa
    - else **`Upload`**.
 
 Seven check patches (the stream's own 100 % bars and a 75 % red) must come back within 2 codes. A driver that clips them cannot be undone. A 10-bit stream needs a fit residual that proves 10-bit precision (`fitRmsTenBit`), and a textured clip (rate control) must reproduce every code of a reference decode within 3 codes: luma everywhere, chroma where it is flat.
+
+**Chroma siting.** The driver also reconstructs the chroma plane to the luma grid itself, at a siting it picks. H.264 / HEVC (chroma location 0) site chroma left horizontally and centred vertically, as the plane path models it. The A03's Mali-G57 reconstructs centre-sited, in raw `GL_EXT_YUV_target` samples and in its RGB alike, so every chroma edge lands half a pixel off: on 160 × 120 colour bars that was 4.1–4.6 codes off the reference round trip (verify bound 3.0), whatever the encoder, and only 28 dB RGB against ffmpeg's decode. The probe measures it from its own clip (`FitChromaPhase`):
+1. across every patch edge where the chroma steps, it reads the Cb / Cr profile with linear filtering, as the input stage samples (the edges sit on chroma texel boundaries);
+2. it fits the siting `s` of a bilinear reconstruction whose chroma samples sit at luma `2j + 0.5 + s`;
+3. the shift `s − target` (target 0 horizontally, 0.5 vertically) goes into the plan.
+
+The input stage then reads Y′ at the pixel and Cb / Cr at the shifted position (`ExternalUniforms::chroma`, clamped to the driver's last chroma sample so the buffer's padding is never read). With `GL_EXT_YUV_target` it is two raw samples; on the driver-RGB plans both samples go back to codes with the measured response (`driverToCodes`) and are decoded with the stream's matrix (`streamDecode`). A clip without chroma edges, or a reconstruction that is not bilinear (nearest neighbour, fit residual above 0.1), gives no shift. Measured on the A03: +0.5 px horizontally, 0 vertically, on every 8-bit clip of every decoder (`OMX.sprd.*`, `c2.android.*`, `OMX.google.*`), both samplers. The probe line prints it (`chromaShift=yuv x/y driver x/y`).
 
 Streams without a probe clip, a failed probe and any check over its bound take the upload path. The plan travels with the binding (`FrameBinding::externalMode`, `externalUndo`, `externalYuv`). The renderer picks `ExternalToRgb` or `ExternalYuvToRgb` from it.
 
@@ -432,3 +443,33 @@ Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 - the sample entry (`avc1` / `hvc1`), and Main 10 for 10-bit.
 
 On Android the file is the platform muxer's: the SDK's own `hvc1` muxing stays the export's until G5.
+
+
+## The export on the compositor (G5)
+
+```mermaid
+flowchart LR
+  run["VideoExportSession::Run<br/>plan snapped, sound prepared"] --> gpu["RunGpuExportVideo"]
+  gpu --> comp["Composition<br/>output frame k → scene"]
+  gpu --> src["GpuFrameSource<br/>codec selector (gpuInput)"]
+  src --> ahead["DecodeAhead thread<br/>GpuDecodeSession, 3 ready"]
+  ahead -->|DecodedRawFrame| bind["binder (export thread)<br/>SurfaceTexture / pixel buffer / upload"]
+  comp --> pipe["EncodePipeline"]
+  bind --> pipe
+  pipe --> sink["sink: Surface / pool / readback"]
+  sink --> mux["ExportMuxer<br/>+ sound + text"]
+```
+
+**Order before the encoder exists** (as the CPU path): the platform (device) is created on the export thread; the decoder is selected (`codec::Select` with `StreamCaps::gpuInput`, the entry's CPU session dropped first so it does not hold the only slot) and opened in its GPU mode; its output range decides the output range; the output colour is completed (`CompleteOutputTag`); overlays are decoded (`LoadOverlayImage`) and uploaded; then the encoder selector runs. In its lambda each candidate gets `ChooseEncoderInput`; a Surface candidate first gets the cached encoder colour probe (`PlanSurfaceOutput`): a trusted plan retags or compensates, an untrusted one sets `EncoderInputQuery::surfaceUntrusted`, so the candidate takes NV12 buffers by readback with our matrix. The config wait is `PrimeEncoderConfig`.
+
+**Decode-ahead.** `DecodeAhead` runs a `GpuDecodeSession` over the source frames in output order (repeats and jumps included) with a pass-through binder, so the thread never touches GL; it holds up to 3 frames. The export thread takes them in order and binds them; a SurfaceTexture still in flight answers `VIDEO_TRY_AGAIN`, and the pipeline is polled until its lease is released. A decoder that fails stops the thread at its position: the frames before it still come out, then the source falls back once to the software decoder from that position (`TryMidstreamSoftwareFallback`).
+
+**Hand-over on Apple.** `PixelBufferSink` hands a pool buffer to VideoToolbox from the GPU's completion: the command buffer's completion handler (`GpuDevice::OnComplete`) queues a hand-over on a serial queue of the sink, which passes every finished frame, oldest first. The export thread only releases textures of frames already handed over and collects packets; it never waits for the GPU to hand a frame over.
+
+**Pause (iOS).** `ExportGate` is closed while the app is not active (`VideoExportBackground.mm`), unless a `BGContinuedProcessingTask` with GPU resources runs. Between frames a closed gate makes the export poll its frames in flight, report `paused`, wait and report `resumed`. A command buffer the GPU refused (`MTLCommandBufferStatusError`: `notPermitted`, `accessRevoked`) is `SubmissionFailed`; the sink returns `VIDEO_GPU_PAUSED`. VideoToolbox's `kVTInvalidSessionErr` recreates the session and forces a keyframe; parameter sets that differ from the first ones give `VIDEO_EXPORT_RESTART`. Either breaks the attempt: `RunGpuExportVideo` waits for the gate and starts over once (the muxer removes the partial file; the PCM source is read from 0 again).
+
+**Stills.** `RenderGpuExportStill` builds the same composition, takes the frame nearest to the output time (`FrameNear`), renders it through `StillReadback` at the output size and stores it as RGB in an image buffer. Without a composition the time is a clip time.
+
+**Colour description** (`CompleteOutputTag`): tagged fields stay; an unspecified matrix is the one the source was read with, primaries and transfer pair with it as MediaCodec's `color-standard` does (BT.601 → SMPTE 170M), the range is the output range. VUI and container always carry all four.
+
+**Tests.** `videobuffer_demux_host_test` runs every export test on Metal (`gpu_export_host.cpp` registers the Apple platform; other hosts filter the export suites out); `export_gpu_pause_test.cpp` covers the pause, the start-over and the stills; `compose_gpu_export_test.cpp` the decode-ahead and the colour tag; `export_matrix_host_test` runs `scripts/compose/export_matrix.py`'s cases through the real export with VideoToolbox and libvpx and checks the files with ffprobe / ffmpeg (frame count, pts, per-frame content, the full colour description, sound and text tracks). The example app's Composition screen runs the same cases on devices (`g5-matrix/request.json`).

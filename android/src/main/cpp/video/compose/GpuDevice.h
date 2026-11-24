@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "VideoTypes.h"
@@ -250,6 +251,26 @@ class GpuDevice {
   virtual bool IsComplete(FenceValue fence) = 0;
   /** Blocks up to `timeoutUs`; `VIDEO_TRY_AGAIN` on timeout. */
   virtual Status Wait(FenceValue fence, int64_t timeoutUs) = 0;
+  /**
+   * Calls `fn` once the submission with `fence` completed, on a thread of the
+   * backend (Metal: the command buffer's completion handler), never with a
+   * lock of the device held. False when the backend has no such callbacks
+   * (the caller then polls `IsComplete`).
+   */
+  virtual bool OnComplete(FenceValue fence, std::function<void()> fn) {
+    (void)fence;
+    (void)fn;
+    return false;
+  }
+  /**
+   * True when the submission with `fence` completed without running: the GPU
+   * refused it (Metal `notPermitted` / `accessRevoked`: iOS in the
+   * background). Its targets hold nothing.
+   */
+  virtual bool SubmissionFailed(FenceValue fence) {
+    (void)fence;
+    return false;
+  }
 
   /**
    * Asynchronous readback of a render target (stills, thumbnails, the

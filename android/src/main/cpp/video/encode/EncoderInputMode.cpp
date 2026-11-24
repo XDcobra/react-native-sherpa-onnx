@@ -83,6 +83,11 @@ EncoderInputChoice ChooseEncoderInput(const EncoderInputQuery& q) {
       }
       return Pick(EncoderInput::Surface, false, "input Surface, RGBA1010102");
     }
+    if (q.surfaceUntrusted) {
+      return Pick(EncoderInput::Buffers, true,
+                  "the Surface probe could not measure this encoder's colour conversion: "
+                  "NV12 buffers by readback");
+    }
     return Pick(EncoderInput::Surface, false, "input Surface, RGBA8888");
   }
   if (tenBit) {

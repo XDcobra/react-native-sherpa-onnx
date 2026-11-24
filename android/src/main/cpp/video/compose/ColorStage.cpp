@@ -246,6 +246,38 @@ OutputColor OutputColorForExport(const VideoTrackInfo& track, ColorRange pixelRa
   return o;
 }
 
+void CompleteOutputTag(OutputColor* out) {
+  ColorDescription& t = out->tag;
+  if (t.matrix == h273::kUnspecified) {
+    t.matrix = out->matrix;
+  }
+  if (t.primaries == h273::kUnspecified) {
+    switch (t.matrix) {
+      case h273::kMatrixBt470bg:
+        t.primaries = h273::kPrimariesBt601_625;
+        break;
+      case h273::kMatrixBt601:
+        t.primaries = h273::kPrimariesBt601_525;
+        break;
+      case h273::kMatrixBt2020Ncl:
+      case h273::kMatrixBt2020Cl:
+        t.primaries = h273::kPrimariesBt2020;
+        break;
+      default:
+        t.primaries = h273::kPrimariesBt709;
+        break;
+    }
+  }
+  if (t.transfer == h273::kUnspecified) {
+    t.transfer = (t.matrix == h273::kMatrixBt601 || t.matrix == h273::kMatrixBt470bg)
+                     ? h273::kTransferBt601
+                     : h273::kTransferBt709;
+  }
+  if (t.range == 0) {
+    t.range = out->range == ColorRange::Full ? 2 : 1;
+  }
+}
+
 SourceColor ImageSourceColor() {
   SourceColor s;
   s.primaries = h273::kPrimariesBt709;

@@ -48,7 +48,7 @@ class SurfaceEncodeSink final : public OutputSink {
   int width() const { return window_.width; }
   int height() const { return window_.height; }
   /** Milliseconds spent in present (swap back-pressure included). */
-  double presentMs() const { return presentMs_; }
+  double presentMs() const override { return presentMs_; }
 
  private:
   SurfaceEncodeSink(GlesGpuDevice* device, EncoderBackend* encoder) : device_(device), encoder_(encoder) {}
