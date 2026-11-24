@@ -15,7 +15,8 @@
 #      ST_GTEST_FILTER (passed as --gtest_filter), ST_FIXTURES (a subset),
 #      ST_FORCE_DRIVER=1 (the driver-RGB plan even where GL_EXT_YUV_target fits,
 #      so a device with the extension covers the driver path too),
-#      ST_FORCE_NDK=1 (the NDK ASurfaceTexture latch wherever it exists).
+#      ST_FORCE_NDK=1 (the NDK ASurfaceTexture latch wherever it exists),
+#      ST_UNDO_IDENTITY=1 (red run of the undo checks: the undo left out).
 # Refuses to run on a locked device (keyguard showing) and never wakes it.
 set -euo pipefail
 
@@ -122,7 +123,7 @@ trap cleanup EXIT
 
 echo "== run"
 set +e
-"${ADB[@]}" shell "cd $REMOTE && ${ST_FORCE_DRIVER:+ST_FORCE_DRIVER=1} ${ST_FORCE_NDK:+ST_FORCE_NDK=1} LD_LIBRARY_PATH=$REMOTE CLASSPATH=$REMOTE/st_golden.dex \
+"${ADB[@]}" shell "cd $REMOTE && ${ST_FORCE_DRIVER:+ST_FORCE_DRIVER=1} ${ST_FORCE_NDK:+ST_FORCE_NDK=1} ${ST_UNDO_IDENTITY:+ST_UNDO_IDENTITY=1} LD_LIBRARY_PATH=$REMOTE CLASSPATH=$REMOTE/st_golden.dex \
   app_process $REMOTE com.sherpaonnx.video.gpu.test.StGoldenMain $REMOTE \
   ${ST_GTEST_FILTER:+--gtest_filter=$ST_GTEST_FILTER}" | tr -d '\r' >"$OUT/run.txt"
 rc=${PIPESTATUS[0]}
