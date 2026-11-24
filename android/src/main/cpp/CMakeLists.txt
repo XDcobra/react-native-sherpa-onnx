@@ -384,6 +384,7 @@ set(SOURCES
     video/decode/DecoderFactory.cpp
     video/encode/EncoderFactory.cpp
     video/encode/FakeEncoder.cpp
+    video/encode/EncoderInputMode.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
     video/encode/ExportPlan.cpp

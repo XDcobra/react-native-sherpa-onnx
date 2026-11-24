@@ -127,8 +127,16 @@ struct ProviderCaps {
    * Android decoders set it from their listed profiles (`CodecProfiles.h`):
    * their CPU sink (an 8-bit `AImageReader`) keeps the 8-bit rule, while the
    * GPU input path takes what the decoder really decodes (HEVC Main10).
+   * Android encoders set it from their profiles as well: the depth the
+   * compositor's output (G4) can ask of them.
    */
   int maxBitDepthGpu = 0;
+  /**
+   * Android encoders: `FEATURE_HdrEditing` (API 33+). Only such an encoder
+   * takes a 10-bit RGBA input Surface (RGBA1010102) and converts it to 10-bit
+   * YUV; a Main10 encoder without it takes 10-bit only as P010 buffers.
+   */
+  bool hdrEditing = false;
   int maxInstancesHint = 0;
   double measuredFps1080Low = 0;
 };
