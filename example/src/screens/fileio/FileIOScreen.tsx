@@ -189,6 +189,7 @@ export default function FileIOScreen() {
   const [imageOutputFormat, setImageOutputFormat] =
     useState<ImageExportFormat>('jpeg');
   const [maxSide, setMaxSide] = useState(0);
+  const [keepChannels, setKeepChannels] = useState(false);
   const [videoStill, setVideoStill] = useState<FileioDecodedStill | null>(null);
   const videoStillRef = useRef<FileioDecodedStill | null>(null);
 
@@ -435,6 +436,7 @@ export default function FileIOScreen() {
             encodePolicy: codecPolicy,
             maxSide,
             keepStill: mediaMode === 'video',
+            keepChannels,
           },
           mediaMode
         );
@@ -517,6 +519,7 @@ export default function FileIOScreen() {
     codecPolicy,
     batchAllImageSamples,
     maxSide,
+    keepChannels,
     replaceVideoStill,
   ]);
 
@@ -1234,6 +1237,23 @@ export default function FileIOScreen() {
               </View>
             )}
           </>
+        )}
+
+        {mediaMode === 'audio' && operation === 'decode' && (
+          <View style={styles.batchToggleRow}>
+            <View style={styles.batchToggleTextCol}>
+              <Text style={styles.batchToggleLabel}>Keep channels</Text>
+              <Text style={styles.batchToggleHint}>
+                forceMono off: stereo sources keep their channel count
+                (interleaved)
+              </Text>
+            </View>
+            <Switch
+              value={keepChannels}
+              onValueChange={setKeepChannels}
+              accessibilityLabel="Keep source channels on audio decode"
+            />
+          </View>
         )}
 
         {mediaMode === 'video' && operation !== 'probe' && (
