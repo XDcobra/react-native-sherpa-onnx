@@ -150,6 +150,9 @@ TEST_F(CodecSelectorTest, UnsupportedStreamErrorNamesTheLimit) {
         return {};
       });
   ASSERT_FALSE(result.ok());
+  // A size reject on a platform software encoder is "unavailable"; the
+  // *_SW_ENCODER_DISABLED code is for a bundled codec missing from the build.
+  EXPECT_EQ(result.status.errorCode, kErrVideoEncoderUnavailable);
   EXPECT_EQ(result.status.errorMessage,
             "unsupported-stream: c2.android.hevc.encoder max-width 640>512");
 
@@ -163,4 +166,29 @@ TEST_F(CodecSelectorTest, UnsupportedStreamErrorNamesTheLimit) {
   ASSERT_FALSE(big.ok());
   EXPECT_EQ(big.status.errorMessage,
             "unsupported-stream: c2.android.hevc.encoder max-width 1280>512");
+}
+
+TEST_F(CodecSelectorTest, ErrorCodeForKeepsSwDisabledForAMissingBundledCodec) {
+  Request enc = CpuReq();
+  enc.dir = Direction::Encode;
+  enc.use = Use::Export;
+  for (Tier tier : {Tier::Hardware, Tier::Software}) {
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::UnsupportedStream, tier),
+                 kErrVideoEncoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::ConfigureFailed, tier),
+                 kErrVideoEncoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(enc, Reason::NotPresent, tier),
+                 kErrVideoEncoderUnavailable);
+  }
+  EXPECT_STREQ(ErrorCodeFor(enc, Reason::Disabled, Tier::Software),
+               kErrVideoSwEncoderDisabled);
+  Request dec = CpuReq();
+  for (Tier tier : {Tier::Hardware, Tier::Software}) {
+    EXPECT_STREQ(ErrorCodeFor(dec, Reason::UnsupportedStream, tier),
+                 kErrVideoDecoderUnavailable);
+    EXPECT_STREQ(ErrorCodeFor(dec, Reason::ConfigureFailed, tier),
+                 kErrVideoDecoderUnavailable);
+  }
+  EXPECT_STREQ(ErrorCodeFor(dec, Reason::Disabled, Tier::Software),
+               kErrVideoSwDecoderDisabled);
 }
