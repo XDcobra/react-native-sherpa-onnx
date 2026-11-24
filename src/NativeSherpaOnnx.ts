@@ -3717,6 +3717,15 @@ export interface Spec extends TurboModule {
   stopLiveVideoAudioTap(videoBufferId: string): Promise<void>;
 
   createVideoPreviewPlayer(bufferId: string, options?: Object): Promise<Object>;
+  /**
+   * E5: the composition a preview plays (segments as `[fromUs, toUs, blankUs]`
+   * triples, overlays like `exportVideo`'s, `audio`: `track` | `none` | `mix`).
+   * Also the update while it plays. Returns the new snapshot.
+   */
+  videoPreviewSetComposition(
+    playerId: string,
+    composition: Object
+  ): Promise<Object>;
   videoPreviewPlay(playerId: string, requestId: string): Promise<void>;
   videoPreviewPause(playerId: string, requestId: string): Promise<void>;
   videoPreviewSeek(

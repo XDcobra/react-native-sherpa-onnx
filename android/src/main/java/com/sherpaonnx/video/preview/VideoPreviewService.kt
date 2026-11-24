@@ -68,6 +68,35 @@ internal object VideoPreviewService : LifecycleEventListener {
     return snapshotFromRaw(raw)
   }
 
+  /**
+   * E5: the composition the preview plays (the same description as `exportVideo`). The overlay
+   * images are decoded during this call, so their paths only need to stay valid until it returns.
+   * Opens the audio output when the composition has sound and the clip had no playable track.
+   */
+  fun setComposition(
+    playerId: String,
+    segments: DoubleArray,
+    overlayNumbers: DoubleArray,
+    overlayPaths: Array<String>,
+    audio: String,
+  ): WritableMap {
+    val raw =
+      VideoPreviewNative.nativeSetComposition(playerId, segments, overlayNumbers, overlayPaths, audio)
+        ?: emptyMap()
+    val err = raw["errorCode"] as? String
+    if (!err.isNullOrEmpty()) {
+      return errorMap(err, raw["message"] as? String ?: err)
+    }
+    if (raw["audioPlayable"] == "true" && !audioTracks.containsKey(playerId)) {
+      val sr = (raw["audioSampleRate"] as? String)?.toIntOrNull() ?: 48000
+      val ch = (raw["audioChannels"] as? String)?.toIntOrNull() ?: 2
+      val track = VideoPreviewAudioTrack(playerId, sr, ch)
+      audioTracks[playerId] = track
+      VideoPreviewNative.nativeBindAudioTrack(playerId, track)
+    }
+    return snapshotFromRaw(raw)
+  }
+
   fun command(playerId: String, command: String, arg: String = ""): WritableMap {
     val raw = VideoPreviewNative.nativeCommand(playerId, command, arg) ?: emptyMap()
     return snapshotFromRaw(raw)

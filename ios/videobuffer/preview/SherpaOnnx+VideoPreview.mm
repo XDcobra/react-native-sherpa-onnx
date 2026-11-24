@@ -1,6 +1,7 @@
 #import "SherpaOnnx.h"
 #import "PaAudioSessionCoordinator.h"
 #import "videobuffer/SherpaOnnx+VideoModule.h"
+#import "../../fileio/FileIOResolver.h"
 
 #include "SampleBufferAudioRenderer.h"
 #include "VideoRegistry.h"
@@ -133,6 +134,100 @@ void InstallPreviewSink(SherpaOnnx *mod) {
   prepared.kind = PreviewInputKind::Prepared;
   player->Post(prepared, 0);
   resolve(JsonToId([NSString stringWithUTF8String:player->SnapshotJson().c_str()]));
+}
+
+- (void)videoPreviewSetComposition:(NSString *)playerId
+                      composition:(NSDictionary *)composition
+                          resolve:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject {
+  auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
+  if (!p) {
+    reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
+    return;
+  }
+  auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
+  NSArray *segments = [composition[@"segments"] isKindOfClass:[NSArray class]]
+                          ? composition[@"segments"]
+                          : nil;
+  // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+  for (NSUInteger i = 0; i + 2 < segments.count; i += 3) {
+    sherpa_onnx::video::ExportRange r;
+    r.fromUs = [segments[i] longLongValue];
+    r.toUs = [segments[i + 1] longLongValue];
+    r.blankUs = [segments[i + 2] longLongValue];
+    spec->segments.push_back(r);
+  }
+  // Overlay images are decoded during this call: resolve every FileSource to a path.
+  NSMutableArray<FileIOReadHandle *> *handles = [NSMutableArray array];
+  NSArray *overlays = [composition[@"overlays"] isKindOfClass:[NSArray class]]
+                          ? composition[@"overlays"]
+                          : nil;
+  for (NSUInteger i = 0; i < overlays.count; ++i) {
+    NSDictionary *o = [overlays[i] isKindOfClass:[NSDictionary class]] ? overlays[i] : nil;
+    NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
+    NSString *oCode = nil;
+    NSString *oMsg = nil;
+    FileIOReadHandle *rh =
+        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
+    NSString *imagePath = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                                    source:image
+                                                                     error:&oCode
+                                                                   message:&oMsg]
+                             : nil;
+    if (imagePath.length == 0) {
+      [rh cleanup];
+      for (FileIOReadHandle *h in handles) [h cleanup];
+      reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
+             oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
+                                                (unsigned long)i],
+             nil);
+      return;
+    }
+    [handles addObject:rh];
+    auto num = ^double(NSString *key, double def) {
+      id v = o[key];
+      return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
+    };
+    sherpa_onnx::video::ExportOverlaySpec ov;
+    ov.imagePath = [imagePath UTF8String];
+    ov.fromUs = static_cast<int64_t>(num(@"fromUs", 0));
+    ov.toUs = static_cast<int64_t>(num(@"toUs", 0));
+    ov.x = num(@"x", 0);
+    ov.y = num(@"y", 0);
+    ov.w = num(@"w", 1);
+    ov.h = num(@"h", 1);
+    ov.opacity = num(@"opacity", 1);
+    spec->overlays.push_back(std::move(ov));
+  }
+  NSString *audio = [composition[@"audio"] isKindOfClass:[NSString class]] ? composition[@"audio"]
+                                                                          : @"track";
+  if ([audio isEqualToString:@"none"]) {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
+  } else if ([audio isEqualToString:@"mix"]) {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::Mix;
+  }
+  auto st = p->SetComposition(spec);
+  for (FileIOReadHandle *h in handles) [h cleanup];
+  if (!st.ok) {
+    reject(@(st.errorCode.c_str()), @(st.errorMessage.c_str()), nil);
+    return;
+  }
+  int rate = 0;
+  int channels = 0;
+  if (p->CompositionAudioFormat(&rate, &channels) && p->audioRenderer() == nullptr) {
+    // A clip without sound plays a composition's: the audio output (and its
+    // synchronizer, the clock) opens now, in the mixer's format.
+    auto ar = std::make_unique<SampleBufferAudioRenderer>();
+    (void)ar->Open(rate, channels);
+    p->SetClock(std::make_unique<SynchronizerClock>(ar->synchronizer()));
+    NSString *owner = [NSString stringWithFormat:@"vprev:%s", p->id().c_str()];
+    [[PaAudioSessionCoordinator shared]
+        acquireIntent:[PaAudioSessionIntent intentWithOwnerId:owner
+                                                   needsInput:NO
+                                                  needsOutput:YES]];
+    p->TakeAudioRenderer(std::move(ar));
+  }
+  resolve(JsonToId([NSString stringWithUTF8String:p->SnapshotJson().c_str()]));
 }
 
 - (void)videoPreviewPlay:(NSString *)playerId

@@ -21,6 +21,7 @@ class MixPreviewProvider : public preview::IPcmProvider {
  public:
   explicit MixPreviewProvider(std::shared_ptr<AudioMixer> m) : mixer_(std::move(m)) {}
   const std::string& mixerId() const { return mixer_->id(); }
+  const std::shared_ptr<AudioMixer>& mixer() const { return mixer_; }
   int sampleRate() const override { return mixer_->sampleRate(); }
   int channels() const override { return mixer_->channels(); }
   void Seek(int64_t tUs) override {
@@ -97,6 +98,15 @@ void DetachFromPreviews(const std::string& id) {
 }
 
 }  // namespace
+
+std::shared_ptr<preview::IPcmProvider> MakePreviewProvider(std::shared_ptr<AudioMixer> mixer) {
+  return std::make_shared<MixPreviewProvider>(std::move(mixer));
+}
+
+std::shared_ptr<AudioMixer> MixerOfProvider(const std::shared_ptr<preview::IPcmProvider>& p) {
+  auto* mine = dynamic_cast<MixPreviewProvider*>(p.get());
+  return mine != nullptr ? mine->mixer() : nullptr;
+}
 
 std::string JsonEscape(const std::string& s) {
   std::string o;

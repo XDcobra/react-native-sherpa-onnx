@@ -58,6 +58,7 @@ inline constexpr double kAutoMaxPixelsPerSecond = 1920.0 * 1080.0 * 30.0 * 1.02;
  *    reference phone the compositor's frame took longer than a 60 fps frame
  *    interval at 1080p and dropped frames the legacy renderer showed).
  *  - Live (recording) buffers: the legacy renderer.
+ * A composition is always the compositor (see below).
  * Decided before the decoder opens. After it opened, `Auto`'s compositor
  * still gives way when the decoder's frames would take the plane upload (a
  * hardware decoder whose colour the SurfaceTexture cannot carry, FFmpeg after
@@ -68,8 +69,15 @@ inline constexpr double kAutoMaxPixelsPerSecond = 1920.0 * 1080.0 * 30.0 * 1.02;
  */
 inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
                                         bool gpuAvailable, bool gpuHardwareDecode,
-                                        bool live = false, double pixelsPerSecond = 0) {
+                                        bool live = false, double pixelsPerSecond = 0,
+                                        bool composition = false) {
   if (!gpuAvailable) return RendererMode::Legacy;
+  // E5: segments, blanks and overlays exist only in the compositor. Whatever
+  // the request (`Auto` included) a composition is the compositor; the player
+  // refuses `Legacy` with a composition, and `Auto`'s other ways to the legacy
+  // renderer (the upload path after the open, the hand-over when the compositor
+  // fails) do not apply: the preview reports the failure instead.
+  if (composition) return RendererMode::Compositor;
   if (requested != RendererMode::Auto) return requested;
   // A live (recording) buffer grows under the compositor's composition,
   // which is rebuilt when a frame falls past it; not measured yet.

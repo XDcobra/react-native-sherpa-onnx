@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 
@@ -52,11 +53,19 @@ class AudioFeeder {
     return Status::Ok();
   }
 
+  /**
+   * E5: the sound of a composition is cut or padded with silence to the length
+   * of the picture (`durationUs` on the output timeline), as the export does,
+   * so the sound ends with the picture and the audio clock runs to the end.
+   */
+  void SetDurationUs(int64_t durationUs) { durationUs_ = durationUs; }
+
   void Start(int64_t tUs, uint64_t gen) {
     gen_ = gen;
     targetUs_ = tUs;
     pendingFrames_ = 0;
     pendingOffset_ = 0;
+    padFrame_ = provider_ ? (tUs * std::max(ring_.sampleRate(), 1)) / 1000000LL : -1;
     packetsEos_ = false;
     eosNotified_ = false;
     if (provider_) {
@@ -77,7 +86,8 @@ class AudioFeeder {
     if (!renderer_) return;
     while (provider_ && !packetsEos_ && ring_.availableWrite() > 1024) {
       int64_t pts = 0;
-      const int n = provider_->Render(scratch_, 512, &pts);
+      int n = provider_->Render(scratch_, 512, &pts);
+      if (durationUs_ > 0) n = FitToDuration(n, &pts);
       if (n <= 0) {
         packetsEos_ = true;
         break;
@@ -110,11 +120,12 @@ class AudioFeeder {
     if (pendingFrames_ > 0 && renderer_) {
       const int ch = std::max(ring_.channels(), 1);
       const int remain = pendingFrames_ - pendingOffset_;
-      const int w = renderer_->Write(pending_ + pendingOffset_ * ch, remain,
-                                     pendingPtsUs_);
+      // From the block's own time and the frames already written: adding the
+      // truncated time of every partial write drifts.
+      const int64_t at = pendingPtsUs_ + (static_cast<int64_t>(pendingOffset_) * 1000000LL) /
+                                             std::max(ring_.sampleRate(), 1);
+      const int w = renderer_->Write(pending_ + pendingOffset_ * ch, remain, at);
       if (w > 0) {
-        pendingPtsUs_ += (static_cast<int64_t>(w) * 1000000LL) /
-                         std::max(ring_.sampleRate(), 1);
         pendingOffset_ += w;
         if (pendingOffset_ >= pendingFrames_) {
           pendingFrames_ = 0;
@@ -143,6 +154,33 @@ class AudioFeeder {
   PcmRing& ring() { return ring_; }
 
  private:
+  /**
+   * Cuts `n` rendered frames at `durationUs_` and, when the provider ended
+   * before it, makes silence up to it. Frames are counted, never summed in
+   * microseconds.
+   */
+  int FitToDuration(int n, int64_t* ptsUs) {
+    const int rate = std::max(ring_.sampleRate(), 1);
+    const int ch = std::max(ring_.channels(), 1);
+    const int64_t limit = (durationUs_ * rate) / 1000000LL;
+    int64_t frame = padFrame_;
+    if (n > 0) {
+      // The provider's time is its frame divided into microseconds: back to the
+      // nearest frame (truncating lands one frame early on most blocks).
+      frame = (*ptsUs * rate + 500000LL) / 1000000LL;
+      padFrame_ = frame + n;
+    } else {
+      if (padFrame_ < 0) return 0;
+      frame = padFrame_;
+      n = 512;
+      std::memset(scratch_, 0, sizeof(float) * static_cast<size_t>(n) * ch);
+      *ptsUs = (frame * 1000000LL) / rate;
+      padFrame_ = frame + n;
+    }
+    if (frame >= limit) return 0;
+    return static_cast<int>(std::min<int64_t>(n, limit - frame));
+  }
+
   void Drain(bool) {
     PcmChunk chunk;
     while (decoder_.Receive(&chunk)) {
@@ -177,6 +215,9 @@ class AudioFeeder {
   int pendingFrames_ = 0;
   int pendingOffset_ = 0;
   int64_t pendingPtsUs_ = 0;
+  int64_t durationUs_ = 0;
+  /** Frame after the last the provider rendered (-1 before the first). */
+  int64_t padFrame_ = -1;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
 };

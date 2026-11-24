@@ -48,6 +48,12 @@ struct AudioClockEstimator {
   void OnTimestamp(int64_t framePosition, int64_t nanoTime);
   void OnHead(int64_t playbackHeadFrames);
   int64_t Media(int64_t nowNs, int64_t* correctionUs = nullptr) const;
+  /**
+   * The media time the audio output plays at host time `nowNs`, from its own
+   * timestamps only (no wall-clock floor, no guards). `*ok` is false until the
+   * output reported one. Independent of what the video was scheduled against.
+   */
+  int64_t DeviceMedia(int64_t nowNs, bool* ok) const;
   int64_t ApplyGuards(int64_t candidateUs, int64_t nowNs, bool* snapped);
 };
 

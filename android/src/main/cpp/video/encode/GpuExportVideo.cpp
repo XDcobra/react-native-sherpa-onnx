@@ -13,6 +13,7 @@
 #include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "codec/CodecSelector.h"
+#include "compose/CompositionDescription.h"
 #include "compose/DecodeAhead.h"
 #include "compose/EncodePipeline.h"
 #include "compose/GpuExportPlatform.h"
@@ -43,7 +44,11 @@ using compose::GpuExportPlatform;
 using compose::GpuSourceDecoder;
 using compose::OutputColor;
 using compose::OutputFrame;
+using compose::MainInput;
 using compose::OutputSink;
+using compose::OverlayTextures;
+using compose::SetOutputColour;
+using compose::UploadOverlays;
 using compose::Renderer;
 using compose::SurfaceOutputPlan;
 
@@ -281,41 +286,12 @@ class GpuFrameSource {
   int64_t starved_ = 0;
 };
 
-/** Overlay textures of one export, released through the device. */
-struct OverlayTextures {
-  GpuDevice* device = nullptr;
-  std::vector<uint32_t> textures;
-  ~OverlayTextures() {
-    for (uint32_t t : textures) device->ReleaseTexture(t);
-  }
-};
-
 /** What one encoder candidate was opened with. */
 struct EncoderPick {
   EncoderInputChoice choice;
   SurfaceOutputPlan plan;
   VideoTrackInfo track;
 };
-
-/** The main source and the plan of a composition at today's export rules (E3 overlays added later). */
-void MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPlan& plan, int fps,
-               int maxSide, CompositionInput* in, int* outW, int* outH) {
-  const VideoTrackInfo& t = entry->packets()->track();
-  in->plan = plan;
-  in->main.timeline = entry->timeline();
-  in->main.width = t.codedWidth;
-  in->main.height = t.codedHeight;
-  in->main.displayWidth = t.displayWidth;
-  in->main.displayHeight = t.displayHeight;
-  in->main.transform = t.transform;
-  in->main.nominalFps = t.nominalFps;
-  in->fps = fps;
-  in->maxSide = maxSide;
-  in->output = compose::OutputColorForExport(t, t.range, true);
-  in->main.color = compose::SourceColorForTrack(t, t.range);
-  compose::ExportOutputSize(t.displayWidth, t.displayHeight, t.codedWidth, t.codedHeight,
-                            t.transform.rotationDegrees, maxSide, outW, outH);
-}
 
 /** The source frames of every output frame, in output order (blanks have none). */
 Status SourceSequence(const CompositionInput& in, std::vector<int64_t>* sequence) {
@@ -328,55 +304,6 @@ Status SourceSequence(const CompositionInput& in, std::vector<int64_t>* sequence
     auto st = probe.value.FrameAt(k, &f);
     if (!st.ok) return st;
     if (!f.blank) sequence->push_back(f.sourceFrame);
-  }
-  return Status::Ok();
-}
-
-/**
- * The output colour: the source's primaries, curve and matrix in `pixelRange`
- * (the range of the first decoder, as on the CPU path), every field written
- * (bug B: untagged sources had no description).
- */
-OutputColor SetOutputColour(const VideoTrackInfo& t, ColorRange pixelRange, CompositionInput* in) {
-  OutputColor declared = compose::OutputColorForExport(t, pixelRange, true);
-  compose::CompleteOutputTag(&declared);
-  in->output = declared;
-  in->main.color = compose::SourceColorForTrack(t, pixelRange);
-  in->main.color.bitDepth = t.bitDepth > 8 ? t.bitDepth : 8;
-  return declared;
-}
-
-/** E3 overlays: decoded, premultiplied, uploaded once, added to `in`. */
-Status UploadOverlays(const std::vector<ExportOverlaySpec>& overlays, int outW, int outH,
-                      OverlayTextures* textures, CompositionInput* in) {
-  GpuDevice* device = textures->device;
-  for (size_t i = 0; i < overlays.size(); ++i) {
-    OverlayImage img;
-    auto st = LoadOverlayImage(overlays[i], i, outW, outH, &img);
-    if (!st.ok) return st;
-    compose::TextureDesc td;
-    td.format = compose::TextureFormat::Rgba8;
-    td.width = img.width;
-    td.height = img.height;
-    auto tex = device->CreateTexture(td);
-    if (!tex.ok()) return tex.status;
-    textures->textures.push_back(tex.value);
-    compose::TextureUpload up;
-    up.data = img.rgba.data();
-    up.stride = static_cast<size_t>(img.width) * 4;
-    up.width = img.width;
-    up.height = img.height;
-    st = device->UploadTexture(tex.value, up);
-    if (!st.ok) return st;
-    compose::OverlayInput o;
-    o.spec = overlays[i];
-    o.image.kind = compose::DrawKind::Image;
-    o.image.width = img.width;
-    o.image.height = img.height;
-    o.image.color = compose::ImageSourceColor();
-    o.image.alpha = compose::AlphaMode::Premultiplied;
-    o.image.texture = tex.value;
-    in->overlays.push_back(o);
   }
   return Status::Ok();
 }

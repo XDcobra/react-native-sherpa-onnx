@@ -110,6 +110,19 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
   return media;
 }
 
+int64_t AudioClockEstimator::DeviceMedia(int64_t nowNs, bool* ok) const {
+  if (!haveTs || sampleRate <= 0 || rate <= 0) {
+    if (ok) *ok = false;
+    return lastMediaUs;
+  }
+  int64_t frame = tsFrame;
+  if (frame < anchorFrame) frame = anchorFrame;
+  if (frame > framesWritten) frame = framesWritten;
+  if (ok) *ok = true;
+  return anchorPtsUs + ((frame - anchorFrame) * 1000000LL) / sampleRate +
+         (nowNs - tsNanoTime) / 1000;
+}
+
 int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
                                          bool* snapped) {
   (void)nowNs;

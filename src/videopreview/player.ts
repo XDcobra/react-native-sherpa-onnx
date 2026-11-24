@@ -6,9 +6,13 @@ import type {
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
+import { createAudioMixer } from '../audiomix';
+import type { AudioMixer } from '../audiomix/types';
+import { encodeComposition } from './composition';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
 import type {
+  VideoPreviewComposition,
   VideoPreviewEventOf,
   VideoPreviewEventType,
   VideoPreviewFrameCapture,
@@ -75,8 +79,56 @@ function parseSnapshot(raw: Record<string, unknown>): VideoPreviewSnapshot {
       renderer: parseRendererStats(
         (raw.stats as { renderer?: unknown } | undefined)?.renderer
       ),
+      sync: parseSyncStats((raw.stats as { sync?: unknown } | undefined)?.sync),
     },
+    composition: parseCompositionInfo(raw.composition),
   };
+}
+
+function parseSyncStats(raw: unknown): VideoPreviewSnapshot['stats']['sync'] {
+  if (raw == null || typeof raw !== 'object') {
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+  if (r.frames == null) {
+    return null;
+  }
+  return {
+    offsetMs: Number(r.offsetMs ?? 0),
+    windowMaxAbsMs: Number(r.windowMaxAbsMs ?? 0),
+    meanMs: Number(r.meanMs ?? 0),
+    maxAbsMs: Number(r.maxAbsMs ?? 0),
+    driftMsPerMin: Number(r.driftMsPerMin ?? 0),
+    frames: Number(r.frames ?? 0),
+    frameMs: Number(r.frameMs ?? 0),
+  };
+}
+
+function parseCompositionInfo(
+  raw: unknown
+): VideoPreviewSnapshot['composition'] {
+  if (raw == null || typeof raw !== 'object') {
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+  const audio = String(r.audio ?? 'track');
+  return {
+    durationMs: Number(r.durationMs ?? 0),
+    frames: Number(r.frames ?? 0),
+    fps: Number(r.fps ?? 0),
+    pieces: Number(r.pieces ?? 0),
+    overlays: Number(r.overlays ?? 0),
+    audio: audio === 'none' || audio === 'mix' ? audio : 'track',
+  };
+}
+
+/**
+ * The sound of a composition on the native side: a mix plan gets a mixer the
+ * player owns (released with it), a mixer you made is attached as it is.
+ */
+interface CompositionMixState {
+  owned: AudioMixer | null;
+  attached: AudioMixer | null;
 }
 
 function numOrNull(v: unknown): number | null {
@@ -126,7 +178,8 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
 
 function wrapPlayer(
   snapshot: VideoPreviewSnapshot,
-  options: VideoPreviewPlayerOptions | undefined
+  options: VideoPreviewPlayerOptions | undefined,
+  mixState: CompositionMixState
 ): VideoPreviewPlayer {
   let released = false;
   const id = snapshot.playerId;
@@ -283,6 +336,13 @@ function wrapPlayer(
           >
         )
       ),
+    updateComposition: (composition) =>
+      guard(async () => {
+        const raw = await applyComposition(id, composition, mixState);
+        const s = parseSnapshot(raw);
+        await publishSnapshot('updateComposition', raw);
+        return s;
+      }),
     captureFrame: (opts) =>
       guard(async (): Promise<VideoPreviewFrameCapture> => {
         const raw = (await NativeSherpaOnnx.videoPreviewCaptureFrame(id, {
@@ -339,6 +399,7 @@ function wrapPlayer(
       released = true;
       offEnded();
       await NativeSherpaOnnx.releaseVideoPreviewPlayer(id);
+      await mixState.owned?.release().catch(() => undefined);
     },
   };
 
@@ -361,6 +422,55 @@ function wrapPlayer(
     player.play().catch(() => undefined);
   });
   return player;
+}
+
+/**
+ * Hands a composition to the native player. A mix plan goes to the mixer the
+ * player owns (made on the first plan, updated in place afterwards: the sound
+ * never flushes); a mixer you made is attached when it is a new one.
+ */
+async function applyComposition(
+  playerId: string,
+  composition: VideoPreviewComposition,
+  mixState: CompositionMixState
+): Promise<Record<string, unknown>> {
+  const wire = encodeComposition(composition);
+  const mix = wire.resolved.mix;
+  let toAttach: AudioMixer | null = null;
+  if (wire.resolved.kind === 'mix' && mix != null) {
+    if ('updatePlan' in mix) {
+      toAttach = mix;
+    } else if (mixState.owned) {
+      await mixState.owned.updatePlan(mix);
+      toAttach = mixState.owned;
+    } else {
+      mixState.owned = await createAudioMixer(mix);
+      toAttach = mixState.owned;
+    }
+  }
+  const raw = (await NativeSherpaOnnx.videoPreviewSetComposition(playerId, {
+    segments: wire.segments,
+    overlays: wire.overlays,
+    audio: wire.audio,
+  })) as Record<string, unknown>;
+  if (raw.errorCode) {
+    throw new VideoPreviewError(
+      String(raw.errorCode) as never,
+      String(raw.message ?? raw.errorCode)
+    );
+  }
+  if (toAttach && mixState.attached?.mixerId !== toAttach.mixerId) {
+    await toAttach.attachToPreview({ playerId } as unknown as VideoPreviewPlayer);
+    mixState.attached = toAttach;
+  } else if (!toAttach && mixState.attached) {
+    mixState.attached = null;
+  }
+  if (wire.resolved.kind !== 'mix' && mixState.owned) {
+    const owned = mixState.owned;
+    mixState.owned = null;
+    await owned.release().catch(() => undefined);
+  }
+  return raw;
 }
 
 /**
@@ -405,7 +515,24 @@ export async function createVideoPreviewPlayer(
         String(raw.message ?? raw.errorCode)
       );
     }
-    const player = wrapPlayer(parseSnapshot(raw), options);
+    const mixState: CompositionMixState = { owned: null, attached: null };
+    let initial = raw;
+    if (options?.composition) {
+      try {
+        initial = await applyComposition(
+          String(raw.playerId),
+          options.composition,
+          mixState
+        );
+      } catch (e) {
+        await NativeSherpaOnnx.releaseVideoPreviewPlayer(
+          String(raw.playerId)
+        ).catch(() => undefined);
+        await mixState.owned?.release().catch(() => undefined);
+        throw e;
+      }
+    }
+    const player = wrapPlayer(parseSnapshot(initial), options, mixState);
     if (
       player.initialSnapshot.audio.status === 'unavailable' &&
       options?.onAudioUnavailable
