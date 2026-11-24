@@ -14,7 +14,8 @@
 # Env: ANDROID_NDK_HOME, GOOGLETEST_SOURCE_DIR (as run_gles_goldens.sh),
 #      ST_GTEST_FILTER (passed as --gtest_filter), ST_FIXTURES (a subset),
 #      ST_FORCE_DRIVER=1 (the driver-RGB plan even where GL_EXT_YUV_target fits,
-#      so a device with the extension covers the driver path too).
+#      so a device with the extension covers the driver path too),
+#      ST_FORCE_NDK=1 (the NDK ASurfaceTexture latch wherever it exists).
 # Refuses to run on a locked device (keyguard showing) and never wakes it.
 set -euo pipefail
 
@@ -121,12 +122,12 @@ trap cleanup EXIT
 
 echo "== run"
 set +e
-"${ADB[@]}" shell "cd $REMOTE && ${ST_FORCE_DRIVER:+ST_FORCE_DRIVER=1} LD_LIBRARY_PATH=$REMOTE CLASSPATH=$REMOTE/st_golden.dex \
+"${ADB[@]}" shell "cd $REMOTE && ${ST_FORCE_DRIVER:+ST_FORCE_DRIVER=1} ${ST_FORCE_NDK:+ST_FORCE_NDK=1} LD_LIBRARY_PATH=$REMOTE CLASSPATH=$REMOTE/st_golden.dex \
   app_process $REMOTE com.sherpaonnx.video.gpu.test.StGoldenMain $REMOTE \
   ${ST_GTEST_FILTER:+--gtest_filter=$ST_GTEST_FILTER}" | tr -d '\r' >"$OUT/run.txt"
 rc=${PIPESTATUS[0]}
 set -e
-grep -E "^(GPU|CAPS|DECODER|PROBE|GOLDEN|STATS|FATAL)|\[  (PASSED|FAILED|SKIPPED) |tests ran" "$OUT/run.txt" || true
+grep -E "^(GPU|CAPS|DECODER|PROBE|GOLDEN|STATS|UNDO|FATAL)|\[  (PASSED|FAILED|SKIPPED) |tests ran" "$OUT/run.txt" || true
 {
   echo "device $SERIAL ($("${ADB[@]}" shell getprop ro.product.model | tr -d '\r'), API $("${ADB[@]}" shell getprop ro.build.version.sdk | tr -d '\r'), $ABI)"
   grep -hE "^(GPU|CAPS|DECODER|PROBE)" "$OUT/run.txt" | sort -u

@@ -172,15 +172,13 @@ Decoders hand GPU frames out through `DecodedRawFrame::gpuImage` (a platform ima
 2. wait for `onFrameAvailable`;
 3. `updateTexImage`, then `getTimestamp` and `getTransformMatrix`.
 
-A second render before the latch would replace the queued buffer, so there is one rendered buffer at a time. `getTimestamp()` is the decoder's pts × 1000 on the emulator and the phone. The binder counts mismatches; none has been seen. The latch is the Java call or the NDK `ASurfaceTexture` (API 28+, weak-linked). The probe times both and picks the faster per decoder.
+A second render before the latch would replace the queued buffer, so there is one rendered buffer at a time. `getTimestamp()` is the decoder's pts × 1000; the binder counts mismatches. The latch is the Java call or the NDK `ASurfaceTexture` (API 28+, weak-linked). The probe times both and picks the faster per decoder.
 
-**The crop shrink.** When a buffer is larger than its crop, the platform's transform maps the crop shrunk by half a texel (RGB) or a texel (YUV) on each side, for bilinear filtering. For a pixel-exact picture that is a 2-pixel stretch. `RemoveCropShrink` solves for the buffer size and the shrink from the matrix and the crop size and returns the exact mapping. It leaves rotated matrices and ones that do not fit the model alone. On the phone the software decoders (`c2.android.*`) hand out such buffers (160 × 120 in a 256-wide buffer); the MediaTek decoders' matrices are a pure y flip, 1080p included.
+**The crop shrink.** When a buffer is larger than its crop, the platform's transform maps the crop shrunk by half a texel (RGB) or a texel (YUV) on each side, for bilinear filtering. For a pixel-exact picture that is a 2-pixel stretch. `RemoveCropShrink` solves for the buffer size and the shrink from the matrix and the crop size and returns the exact mapping. It leaves rotated matrices and ones that do not fit the model alone. Software decoders typically hand out such buffers (aligned wider than the picture).
 
 **Colour on the SurfaceTexture path.** What the external sampler returns is the driver's choice:
-- `samplerExternalOES` converts with a matrix and range the driver picks:
-  - the emulator uses BT.601 limited for every stream and clamps to 0..1, so the saturated colours of other streams cannot be undone and those streams take the upload path there;
-  - the MediaTek phone follows the stream's tags for H.264 and HEVC, uses BT.601 limited for every VP9 stream, and does not clamp.
-- `__samplerExternal2DY2YEXT` (`GL_EXT_YUV_target`) returns raw Y'CbCr. On the phone: code / 255 for 8-bit, code / 1020 with full 10-bit precision for Main10.
+- `samplerExternalOES` converts with a matrix and range the driver picks. Some drivers follow the stream's tags, some use BT.601 limited for every stream (or for every stream of one codec), and some clamp to 0..1, which loses the saturated colours of a stream in another matrix for good.
+- `__samplerExternal2DY2YEXT` (`GL_EXT_YUV_target`) returns raw Y'CbCr, normalised as the driver likes (for 10-bit, not always code / 1023).
 
 A **probe per decoder name** measures it before a stream uses the path. `ExternalPlanFor` picks the bundled clip tagged like the stream: codec, bit depth, matrix, range; untagged by size class, since a driver may pick by size. It probes on first use only, never at start-up, and caches the result per decoder and clip for the process. The probe:
 1. decodes the clip's one frame through the same decoder and SurfaceTexture;
@@ -192,11 +190,13 @@ A **probe per decoder name** measures it before a stream uses the path. `Externa
    - else **`DriverUndo`**: the shader maps the driver's RGB back to codes with the measured matrix, then to RGB with the stream's (`undo = S · D⁻¹`);
    - else **`Upload`**.
 
-Seven check patches (the stream's own 100 % bars and a 75 % red) must come back within 2 codes. A driver that clips them cannot be undone. A 10-bit stream needs a fit residual that proves 10-bit precision (`fitRmsTenBit`), and a textured three-frame clip (rate control, B-frames) must reproduce every code of a reference decode within 3 codes: luma everywhere, chroma where it is flat.
+Seven check patches (the stream's own 100 % bars and a 75 % red) must come back within 2 codes. A driver that clips them cannot be undone. A 10-bit stream needs a fit residual that proves 10-bit precision (`fitRmsTenBit`), and a textured clip (rate control) must reproduce every code of a reference decode within 3 codes: luma everywhere, chroma where it is flat.
 
 Streams without a probe clip, a failed probe and any check over its bound take the upload path. The plan travels with the binding (`FrameBinding::externalMode`, `externalUndo`, `externalYuv`). The renderer picks `ExternalToRgb` or `ExternalYuvToRgb` from it.
 
-**Decoder choice.** Android decoders register their `MediaCodecInfo` profiles (`codec/CodecProfiles.h`, one numbering). `ProviderCaps::maxBitDepthGpu` is the depth they promise: 10 with HEVC Main10, AVC High 10 or VP9 Profile 2. A GPU-input request (`StreamCaps::gpuInput`) checks against it. Today's CPU and display requests keep `maxBitDepth` 8, because their sink is an 8-bit `AImageReader` or surface, so their choice is unchanged. On the emulator no decoder lists Main10, so FFmpeg is chosen for both kinds of request. On the phone the MediaTek decoders list Main10 for the GPU input.
+**Decoder choice.** Android decoders register their `MediaCodecInfo` profiles (`codec/CodecProfiles.h`, one numbering). `ProviderCaps::maxBitDepthGpu` is the depth they promise: 10 with HEVC Main10, AVC High 10 or VP9 Profile 2. A GPU-input request (`StreamCaps::gpuInput`) checks against it. Today's CPU and display requests keep `maxBitDepth` 8, because their sink is an 8-bit `AImageReader` or surface, so their choice is unchanged. Where no decoder lists Main10, FFmpeg is chosen for both kinds of request.
+
+**Not wired yet.** Nothing in the SDK sets `StreamCaps::gpuInput`, `SetGpuOutput` or `SetKeepHighBitDepth`, or chains selector → probe → upload fallback yet; the export (G5) and the preview (G6) do that when they move over.
 
 ## Shaders
 
@@ -278,7 +278,7 @@ The caller submits the work and holds the frame leases in `InFlightFrames` with 
 - **Fences** are `glFenceSync` + `glFlush`.
 - **Readback** goes through a pixel pack buffer, mapped once its fence completed. It reads RGBA / `UNSIGNED_BYTE` for 8-bit targets, `UNSIGNED_INT_2_10_10_10_REV` for RGB10_A2, half float or float for RGBA16F, `UNSIGNED_SHORT` for norm16 and `RGBA_INTEGER` for integer targets, then repacks to the target format.
 - **External images:** `ImportExternal` binds an `EGLImageKHR` to a `GL_TEXTURE_EXTERNAL_OES` texture. With a null image it creates a bare OES texture for a SurfaceTexture to attach to (G3; `GlName` hands out its name).
-- **The external stage** is the hand-written `external_to_rgb.es.frag`, either driver-converted with an undo matrix or with `GL_EXT_YUV_target`. G2 binds it with an identity undo; G3 adds the probed driver matrix.
+- **The external stage** is the hand-written `external_to_rgb.es.frag`, either driver-converted with an undo matrix or with `GL_EXT_YUV_target`; the frame's probed plan picks the variant and its uniforms (see "GPU input").
 
 **Metal** (`MetalGpuDevice`):
 - **Setup:** the system default device, one command queue and a `CVMetalTextureCache`. No device gives `VIDEO_GPU_UNAVAILABLE`.
@@ -337,6 +337,7 @@ Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 - `ProbeEveryDecoder`: the probe on every decoder and every bundled clip it takes. It prints one `PROBE` line each: plan, measured matrix, fit, check error, timestamps, latch times, the transform.
 - `FixturesThroughEveryDecoder`: every fixture on every decoder that takes it (size range, profile depth), through the probed SurfaceTexture plan and through the upload path (the same decoder's CPU frames, `FrameUploader`). 10-bit fixtures also run P010 planes through the uploader. `ST_FORCE_DRIVER=1` uses the driver-RGB plan where YUV_target fits, so a device with the extension covers both. The bounds:
   - SurfaceTexture: flat regions within 3 codes; luma within 40 dB (Y' recomputed from the RGB, so the driver's chroma filter does not count); the whole RGB frame within 24 dB (the driver upsamples chroma its own way);
+  - `DriverUndoWhereNothingClamped`: the undo of a driver matrix on the device, judged on flat pixels the driver did not clip; one image per SurfaceTexture (the next frame waits while a lease is held); `ST_FORCE_NDK=1` latches through `ASurfaceTexture`;
   - upload: 1 code, 48 dB.
 
 **Apple** (`golden_vt_metal.mm`, in `compose_metal_golden_test` and in `run_metal_goldens_ios_sim.sh`): the fixtures through VideoToolbox in its GPU mode, the texture cache and the renderer, read from AVAssetReader passthrough. Each frame is compared with two references, both within 1 code / 48 dB:
@@ -344,7 +345,7 @@ Blur has no golden yet: the CPU reference has no blur, and P6 adds both.
 - the ffmpeg command line's decode (macOS host only).
 
 **Host** (no GPU):
-- `compose_external_colour_test`: the probe maths against synthetic drivers (emulator-like, matching, clamping, tone-mapping, 8-bit-only) and `reference_renderer`, and the crop shrink against the platform's formula.
+- `compose_external_colour_test`: the probe maths against synthetic drivers (fixed BT.601, matching, clamping, tone-mapping, 8-bit-only) and `reference_renderer`, and the crop shrink against the platform's formula.
 - `compose_gpu_input_test`: `GpuDecodeSession` over the fake decoder, `FrameUploader` pooling and lease lifetime through `InFlightFrames`, the renderer's external stage per plan.
 - `compose_probe_clips_test` (in `videobuffer_demux_host_test`): the bundled clips decode to their stored codes; the clip lookup; FFmpeg's P010 output for the GPU input (and its unchanged 8-bit CPU mode).
 - `codec_caps_test` / `codec_plan_test`: profiles to bit depth; the GPU-input request against the CPU and display requests.

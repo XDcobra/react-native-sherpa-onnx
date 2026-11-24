@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -298,9 +299,12 @@ struct FrameResult {
 };
 
 /** Renders `binding` in `scene` and compares with the reference of frame `i`. */
+/** `keep`: counts a flat pixel only when it holds for its reference codes (8-bit). */
+using CodeFilter = std::function<bool(const Vec3& code)>;
+
 bool CheckFrame(GpuDevice& dev, Renderer& renderer, const Fixture& fx, size_t i,
                 const Scene& scene, const FrameBinding& binding, InFlightFrames* inflight,
-                FrameResult* out, std::string* err) {
+                FrameResult* out, std::string* err, const CodeFilter& keep = nullptr) {
   auto canvas = renderer.CreateTarget(scene.canvas.width, scene.canvas.height, TextureFormat::Rgba8);
   if (!canvas.ok()) {
     *err = canvas.status.errorMessage;
@@ -337,6 +341,13 @@ bool CheckFrame(GpuDevice& dev, Renderer& renderer, const Fixture& fx, size_t i,
       const int sy = static_cast<int>(std::floor(box[1] + d.dst.height / 2));
       if (sx < 0 || sy < 0 || sx >= planes.width || sy >= planes.height) continue;
       if (!flat[static_cast<size_t>(sy) * planes.width + sx]) continue;
+      if (keep) {
+        const int cw = planes.width / 2;
+        const size_t c = (static_cast<size_t>(sy / 2) * cw + sx / 2) * 2;
+        const Vec3 code = {planes.y[static_cast<size_t>(sy) * planes.width + sx] * 255.0,
+                           planes.uv[c] * 255.0, planes.uv[c + 1] * 255.0};
+        if (!keep(code)) continue;
+      }
       ++out->flatPixels;
       for (int c = 0; c < 3; ++c) {
         const size_t k = (static_cast<size_t>(y) * scene.canvas.width + x) * 4 + c;
@@ -503,7 +514,9 @@ TEST(StGolden, FixturesThroughEveryDecoder) {
         std::printf("GOLDEN %-58s skipped: probe plans upload (%s)\n", ("st " + base).c_str(),
                     probe.chosen.why.c_str());
       } else {
-        auto in = SurfaceTextureInput::Create(gles, d.name, probe.chosen, t, probe.latchPath);
+        // ST_FORCE_NDK=1: the NDK latch wherever it exists (API 28+).
+        const LatchPath latch = std::getenv("ST_FORCE_NDK") ? LatchPath::Ndk : probe.latchPath;
+        auto in = SurfaceTextureInput::Create(gles, d.name, probe.chosen, t, latch);
         ASSERT_TRUE(in.ok()) << base << ": " << in.status.errorMessage;
         GpuDecodeSession session(&fx.source, &fx.source.timeline(), in.value->decoder(),
                                  in.value->binder());
@@ -518,6 +531,11 @@ TEST(StGolden, FixturesThroughEveryDecoder) {
         for (size_t i = 0; i < fx.ref.size(); ++i) {
           auto b = session.Acquire(static_cast<int64_t>(i));
           ASSERT_TRUE(b.ok()) << base << " frame " << i << ": " << b.status.errorMessage;
+          if (i == 0 && fx.ref.size() > 1) {
+            // One image per SurfaceTexture: while frame 0's lease is held the
+            // next frame waits, and stays in the session.
+            EXPECT_EQ(session.Acquire(1).status.errorCode, kErrTryAgain) << base;
+          }
           for (int rot : {0, 90}) {
             if (rot == 90 && i != 0) continue;
             FrameResult r;
@@ -593,6 +611,70 @@ TEST(StGolden, FixturesThroughEveryDecoder) {
       }
     }
   }
+}
+
+// The undo of a driver matrix on a device. A driver that converts a BT.709
+// stream with BT.601 (the emulator) clamps saturated colours, so the probe
+// sends such streams to upload; here the undo runs anyway and is judged only
+// on flat pixels whose BT.601 decode stays inside 0..1 (nothing clamped).
+TEST(StGolden, DriverUndoWhereNothingClamped) {
+  GOLDEN_DEVICE_OR_SKIP();
+  auto* gles = static_cast<GlesGpuDevice*>(&dev);
+  int ran = 0;
+  for (const std::string& file : FixtureList()) {
+    Fixture fx;
+    std::string err;
+    ASSERT_TRUE(LoadFixture(file, &fx, &err)) << err;
+    const VideoTrackInfo& t = fx.track;
+    if (t.bitDepth != 8) continue;
+    for (const DecoderInfo& d : gDecoders) {
+      if (d.mime != MimeOf(t.codec) || !d.Fits(t.codedWidth, t.codedHeight)) continue;
+      const ExternalProbeReport probe = ExternalPlanFor(gles, d.name, t);
+      const DriverMatch& m = probe.driverRgb.driver;
+      if (!probe.decoded || m.error > ProbeTolerance().match) continue;
+      LumaCoeffs a, b;
+      CoeffsForMatrix(m.matrix, &a);
+      CoeffsForMatrix(MatrixCode(t.matrix), &b);
+      if (a.kr == b.kr && a.kb == b.kb && m.range == t.range) continue;  // nothing to undo
+      AffineMap stream, driver;
+      StandardDecode(MatrixCode(t.matrix), t.range, 8, &stream);
+      StandardDecode(m.matrix, m.range, 8, &driver);
+      ExternalPlan plan;
+      plan.mode = ExternalMode::DriverUndo;
+      const AffineMap undo = Compose(stream, Inverse(driver));
+      plan.undo = undo.m;
+      plan.undoBias = undo.bias;
+      auto in = SurfaceTextureInput::Create(gles, d.name, plan, t);
+      ASSERT_TRUE(in.ok()) << in.status.errorMessage;
+      GpuDecodeSession session(&fx.source, &fx.source.timeline(), in.value->decoder(),
+                               in.value->binder());
+      const CodeFilter inGamut = [&](const Vec3& code) {
+        const Vec3 v = Apply(driver, code);
+        for (double x : v) {
+          if (x < 0.5 / 255 || x > 1 - 0.5 / 255) return false;
+        }
+        return true;
+      };
+      FrameResult worst;
+      worst.whole.psnr = 200;
+      for (size_t i = 0; i < fx.ref.size(); ++i) {
+        auto bnd = session.Acquire(static_cast<int64_t>(i));
+        ASSERT_TRUE(bnd.ok()) << bnd.status.errorMessage;
+        FrameResult r;
+        ASSERT_TRUE(CheckFrame(dev, renderer, fx, i, FillScene(t, static_cast<int64_t>(i), 0),
+                               bnd.value, nullptr, &r, &err, inGamut))
+            << err;
+        Merge(&worst, r);
+      }
+      std::printf("GOLDEN %-58s flat (unclamped) max %.2f codes (%d px), driver matrix %d %s\n",
+                  ("undo " + file + " " + d.name).c_str(), worst.flatMax, worst.flatPixels, m.matrix,
+                  m.range == ColorRange::Full ? "full" : "limited");
+      EXPECT_GT(worst.flatPixels, 0) << file << " " << d.name;
+      EXPECT_LE(worst.flatMax, 3.0 + 1e-6) << file << " " << d.name;
+      ++ran;
+    }
+  }
+  std::printf("UNDO cases run: %d\n", ran);
 }
 
 }  // namespace golden
