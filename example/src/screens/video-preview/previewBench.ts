@@ -145,7 +145,12 @@ async function runCase(
     const after = await player.getSnapshot();
     const measuredMs = Date.now() - t0;
     console.log(`[G6-PREVIEW] measured ${c.name}`);
-    await player.pause();
+    // A clip shorter than the measurement has ended by now.
+    try {
+      await player.pause();
+    } catch (e) {
+      if ((await player.getSnapshot()).state !== 'ended') throw e;
+    }
     const rb = before.stats.renderer;
     const ra = after.stats.renderer;
     result.snapshot = after;
