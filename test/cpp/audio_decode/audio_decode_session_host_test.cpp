@@ -121,3 +121,71 @@ TEST(AudioDecodeChannels, MonoWavFastPathReportsOneChannel) {
   EXPECT_EQ(d.result.outputChannels, 1);
   EXPECT_EQ(d.samples.size(), static_cast<size_t>(frames));
 }
+
+// The chunk callback's count is frames (one sample per channel), as documented:
+// a stereo chunk of N frames points at N * 2 interleaved floats.
+namespace {
+
+struct FrameCounts {
+  sherpa::AudioDecodeResult result;
+  std::vector<int> chunkFrames;
+  std::vector<float> samples;  // N * channels floats per chunk, as the contract says
+  int64_t lastProgressFrames = 0;
+};
+
+FrameCounts DecodeCountingFrames(const std::string& path, int targetRate, int chunkSize) {
+  sherpa::AudioDecodeConfig cfg;
+  cfg.forceMono = false;
+  cfg.targetSampleRate = targetRate;
+  cfg.chunkSize = chunkSize;
+  FrameCounts out;
+  int channels = 1;
+  std::atomic<bool> cancel{false};
+  out.result = sherpa::decodeFile(
+      path.c_str(), cfg,
+      [&](const float* s, int frames) {
+        out.chunkFrames.push_back(frames);
+        out.samples.insert(out.samples.end(), s, s + static_cast<size_t>(frames) * channels);
+      },
+      [&](int64_t framesDecoded, int64_t, int) { out.lastProgressFrames = framesDecoded; },
+      [&](int, int sourceChannels) { channels = sourceChannels; }, cancel);
+  return out;
+}
+
+}  // namespace
+
+TEST(AudioDecodeChunkFrames, StereoChunkCountIsFramesNotInterleavedSamples) {
+  const int frames = 4800;
+  const std::string wav = WriteWav("dec_frames_a.wav", 48000, 2, frames, {8192, -16384});
+  const FrameCounts d = DecodeCountingFrames(wav, /*targetRate=*/0, /*chunkSize=*/1000);
+  std::remove(wav.c_str());
+  ASSERT_EQ(d.result.outputChannels, 2);
+  int64_t total = 0;
+  for (int n : d.chunkFrames) {
+    EXPECT_LE(n, 1000) << "chunkSize is frames per callback";
+    total += n;
+  }
+  EXPECT_EQ(total, frames);
+  EXPECT_EQ(d.result.totalFramesDecoded, frames);
+  EXPECT_EQ(d.lastProgressFrames, frames);
+  ASSERT_EQ(d.samples.size(), static_cast<size_t>(frames) * 2);
+  // The whole delivered stream is interleaved L, R pairs (middle: filters settled).
+  const size_t mid = static_cast<size_t>(frames) / 2 * 2;
+  EXPECT_NEAR(d.samples[mid], 0.25f, 0.01f);
+  EXPECT_NEAR(d.samples[mid + 1], -0.5f, 0.01f);
+}
+
+TEST(AudioDecodeChunkFrames, StereoResampledChunkCountIsFrames) {
+  const int frames = 4800;  // 0.1 s at 48 kHz -> about 1600 frames at 16 kHz
+  const std::string wav = WriteWav("dec_frames_b.wav", 48000, 2, frames, {8192, -16384});
+  const FrameCounts d = DecodeCountingFrames(wav, /*targetRate=*/16000, /*chunkSize=*/512);
+  std::remove(wav.c_str());
+  int64_t total = 0;
+  for (int n : d.chunkFrames) {
+    EXPECT_LE(n, 512);
+    total += n;
+  }
+  EXPECT_NEAR(static_cast<double>(total), 1600.0, 32.0);
+  EXPECT_EQ(d.result.totalFramesDecoded, total);
+  EXPECT_EQ(d.samples.size(), static_cast<size_t>(total) * 2);
+}
