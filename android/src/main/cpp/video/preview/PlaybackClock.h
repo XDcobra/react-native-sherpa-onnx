@@ -42,6 +42,8 @@ struct AudioClockEstimator {
   int64_t playNs = -1;
   int64_t playPtsUs = 0;
   int64_t playHeadFrame = 0;
+  /** Host time of the previous `ApplyGuards` (-1: none yet in this segment). */
+  int64_t guardNs = -1;
   mutable const char* lastSource = "head";
 
   void ResetSegment(int64_t ptsUs, int64_t writtenAtStart, int64_t nowNs = -1);

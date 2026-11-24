@@ -57,6 +57,7 @@ void AudioClockEstimator::ResetSegment(int64_t ptsUs, int64_t writtenAtStart,
   playPtsUs = ptsUs;
   playHeadFrame = writtenAtStart;
   playNs = nowNs;
+  guardNs = nowNs;
   lastSource = nowNs >= 0 ? "play" : "head";
 }
 
@@ -95,7 +96,13 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
   }
   int64_t media = deviceUs;
   lastSource = deviceSrc;
-  if (playNs >= 0) {
+  // The wall clock since the play command only covers the start, until the output
+  // has played a frame of this segment. After that the output's own position is the
+  // clock: the wall floor would hold it above what is heard by the output's start-up
+  // latency (the sound starts later than the command) and by its clock skew, and the
+  // picture would lead the sound by that.
+  const bool outputPlayed = frame > anchorFrame;
+  if (playNs >= 0 && !outputPlayed) {
     const int64_t elapsedUs = (nowNs - playNs) / 1000;
     const int64_t playUs =
         playPtsUs + static_cast<int64_t>(elapsedUs * rate);
@@ -112,8 +119,14 @@ int64_t AudioClockEstimator::Media(int64_t nowNs, int64_t* correctionUs) const {
 
 int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
                                          bool* snapped) {
-  (void)nowNs;
   if (snapped) *snapped = false;
+  // Time since the previous call: the correction is paced by it, not by the number
+  // of calls (a pump slower than 5 ms would otherwise lag up to the snap).
+  int64_t sinceUs = 5000;
+  if (nowNs >= 0 && guardNs >= 0 && nowNs > guardNs) {
+    sinceUs = (nowNs - guardNs) / 1000;
+  }
+  if (nowNs >= 0) guardNs = nowNs;
   if (rate <= 0) {
     lastMediaUs = candidateUs;
     return lastMediaUs;
@@ -133,7 +146,12 @@ int64_t AudioClockEstimator::ApplyGuards(int64_t candidateUs, int64_t nowNs,
     if (snapped) *snapped = true;
     return lastMediaUs;
   }
-  const int64_t slew = std::min<int64_t>(err, 5000);
+  // At most 1.25 times the elapsed time (but never less than the old 5 ms): the
+  // clock follows a candidate that moves in real time and still closes an offset
+  // gradually instead of jumping.
+  const int64_t maxStep =
+      std::max<int64_t>(5000, static_cast<int64_t>(sinceUs * 1.25 * std::max(rate, 1.0)));
+  const int64_t slew = std::min<int64_t>(err, maxStep);
   lastMediaUs += slew;
   return lastMediaUs;
 }
