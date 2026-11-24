@@ -485,7 +485,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   feeder["VideoFeeder<br/>(pump thread)"] -->|packets| dec["decoder<br/>(GPU output mode)"]
-  dec -->|unbound frames, 3| decide["Drain: FrameScheduler<br/>drop / wait / due"]
+  dec -->|unbound frames, 3 or 6| decide["Drain: FrameScheduler<br/>drop / wait / due"]
   clock["player clock<br/>audio / synchronizer"] --> decide
   vsync["VsyncGrid<br/>Choreographer / CADisplayLink"] --> decide
   decide -->|frame + present time| rt["render thread<br/>bind → scene → canvas"]
@@ -495,7 +495,9 @@ flowchart LR
 ```
 
 **Threads.** Each preview has one compositor and three threads with one job each:
-- The player's **pump thread** (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds the decoder from the `VideoFeeder`, collects its frames unbound (a MediaCodec output buffer, a `CVPixelBuffer`, CPU planes; at most 3) and decides per frame with the legacy renderers' rules (`FrameScheduler`): late frames are dropped, early ones wait, the first frame after a flush goes at once (a seek freezes the clock). A due frame goes to the render thread with the time it is presented at.
+- The player's **pump thread** (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds the decoder from the `VideoFeeder`, collects its frames unbound (a MediaCodec output buffer, a `CVPixelBuffer`, CPU planes) and decides per frame with the legacy renderers' rules (`FrameScheduler`): late frames are dropped, early ones wait, the first frame after a flush goes at once (a seek freezes the clock). A due frame goes to the render thread with the time it is presented at.
+  - Every submit takes out what the decoder made: a CPU decoder (FFmpeg) keeps each decoded frame until it is taken, so the feed only stops at the queue's depth (3 frames) when the frames inside the decoder count too. Without that, 4K frames piled up inside FFmpeg until the low-memory killer ended the app.
+  - MediaCodec and FFmpeg hand frames out in presentation order. VideoToolbox hands B-frame streams out in decode order (`GpuSourceDecoder::presentationOrder` false): the queue is then sorted by pts and 6 deep, and its head waits while the frame before it can still come out (the queue is not full and the input has not ended). A frame that comes out after a later one was shown is dropped, so the picture never steps back. Shown in arrival order, every reordered frame made the one before it late (a quarter of the frames dropped on the simulator) and an exact seek could show the frame after its target.
 - The **render thread** owns the GPU. It creates the export platform (`CreateGpuExportPlatform`: the device and `OpenDecoder`, the SurfaceTexture / pixel buffer / upload paths with their colour probes), opens the decoder through the codec selector with a GPU-input display request (`MakeDisplayRequest` + `gpuInput`), and the presenter. Per frame it binds the frame, builds its scene through `Composition` (the clip as one piece, so rotation, mirror and the output size are the export's), renders the canvas at the export's size, scales it into the view with `to_output` RGBA and presents it.
 - The platform's **vsync source** only writes the `VsyncGrid`.
 
@@ -527,8 +529,21 @@ A flush (seek, loop) drops the unbound frames and the frames handed to the rende
 
 **Thumbnails** (`renderVideoThumbnails`, `RenderGpuThumbnails`): the composition's frames at a list of output times, rendered at `maxSide` and read back into one image buffer, for a timeline strip (P10). One device and one decode-ahead session for the batch: the source frames are decoded in the order asked, forward, seeking only where the times jump back or past a GOP. Each still is read before the next frame binds (a SurfaceTexture holds one image). Overlays are not drawn.
 
-**Renderer choice** (`RendererChoice.h`): `Auto` is the compositor on Apple, and on Android where the GPU path has the stream on a hardware decoder; streams whose GPU decode would be FFmpeg with plane uploads keep the legacy renderer. Without a GPU platform every mode is legacy.
+**Renderer choice** (`RendererChoice.h`, `CompositorOptions::zeroCopyOnly`): `Auto` is the compositor where decoded frames reach the GPU without a CPU copy (VideoToolbox pixel buffers; a hardware decoder's SurfaceTexture or YUV target). Before the decoder opens the rule goes by the catalog and the stream: Apple → compositor; Android → compositor when a hardware decoder takes the stream and its pixel rate is at most 1080p at 30 fps; live buffers → legacy. Once the decoder opened, a decoder on the plane upload (a hardware decoder whose colour the SurfaceTexture cannot carry, FFmpeg after a decoder switch) still gives way to the legacy renderer. Without a GPU platform every mode is legacy.
 
-**Removal gate.** `MediaCodecSurfaceRenderer` and `FfmpegSurfaceRenderer` (and the iOS sample buffer renderers) are deleted only once the compositor shows at least their frame rate with no more dropped frames at 1080p and 4K on the reference phone. Until then they are `renderer: 'legacy'` and `Auto`'s fallback.
+What the rule rests on (the preview bench, the same clips through both renderers, the display's own frame record where the device has one):
 
-**Tests** (`preview_compositor_test.cpp` in `videobuffer_demux_host_test`): over a recording GPU device and the real FFmpeg decoder with the plane upload, fed by the real `VideoFeeder`: in order from the seek target to the end (EOS after the last frame), the first frame under a frozen clock, late frames dropped, the silence watchdog, a flush that never shows an older frame, `Close` giving the view back before it returns, presentation times on the vsync grid, the capture; the vsync grid; the `Auto` rule. On Apple the parity gate runs on Metal: the preview's frame at t (exact seek, capture) is the export still's frame at t (same source frame, then at most 1 code apart). `export_gpu_pause_test.cpp` covers the thumbnails. The example app's Video preview screen runs `g6-preview/request.json` cases (renderer comparisons, parity, thumbnails) on devices; the session script reads the display's own frame timing (`dumpsys SurfaceFlinger --latency`) for the measured span.
+| Case | Compositor against legacy |
+| --- | --- |
+| Low-end phone, hardware decode, 720p / 1080p H.264 and HEVC at 30 fps | the same frames shown (within 2 %), none dropped; the preview's frame at t is the export's frame at t, pixel for pixel |
+| Low-end phone, 1080p at 60 fps | 10 % of the frames dropped (the compositor's frame takes longer than the 60 fps interval there); legacy none |
+| Low-end phone, 4K H.264 through FFmpeg | 24 % more frames shown, both far below the clip's rate |
+| Emulator, hardware decoder on the upload path, 1080p | half the frames dropped; legacy none |
+| Emulator, SurfaceTexture path | a few drops on either (up to 5 of 90 frames over two runs) |
+| Simulator, 720p to 4K | the same frames shown, none dropped (after the decode-order sort) |
+
+FFmpeg streams stay on the legacy renderer although the one 4K case was better on the compositor: one case is too few. The mid-range phone and a real iPhone are not measured yet.
+
+**Removal gate.** `MediaCodecSurfaceRenderer` and `FfmpegSurfaceRenderer` (and the iOS sample buffer renderers) are deleted only once the compositor shows at least their frame rate with no more dropped frames at 1080p and 4K on the reference phones. Not met: 1080p at 60 fps drops on the low-end phone, 4K plays in real time on neither renderer there, and the mid-range phone and a real iPhone are not measured. Until then they are `renderer: 'legacy'` and `Auto`'s fallback.
+
+**Tests** (`preview_compositor_test.cpp` in `videobuffer_demux_host_test`): over a recording GPU device and the real FFmpeg decoder with the plane upload, fed by the real `VideoFeeder`: in order from the seek target to the end (EOS after the last frame), the first frame under a frozen clock, late frames dropped, the silence watchdog, a flush that never shows an older frame, `Close` giving the view back before it returns, presentation times on the vsync grid, the capture, the decoded-frame bound inside a CPU decoder, a decoder in decode order (presentation order after an exact and a keyframe seek, a frame that comes out after a later one dropped); the vsync grid; the `Auto` rule, and at player level the software switch, `Auto`'s hand-over when the GPU fails and when the decoder takes the upload path. On Apple the parity gate runs on Metal: the preview's frame at t (exact seek, capture) is the export still's frame at t (same source frame, then at most 1 code apart). `export_gpu_pause_test.cpp` covers the thumbnails. The example app's Video preview screen runs `g6-preview/request.json` cases (renderer comparisons, parity, thumbnails) on devices; the session script reads the display's own frame timing (`dumpsys SurfaceFlinger --latency`) for the measured span.

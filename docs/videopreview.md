@@ -75,7 +75,7 @@ The picture goes through one of two renderers, chosen with `renderer` at create:
 | --- | --- |
 | `'compositor'` | The GPU compositor: the same picture `exportVideo` makes (rotation, mirror, the export's frame rule). Android draws into the view's surface with GLES, iOS into a `CAMetalLayer` with Metal. Frames are presented at the player's clock, on the display's vsync. |
 | `'legacy'` | The renderers from before the compositor: Android decodes straight to the surface (or draws FFmpeg frames), iOS uses `AVSampleBufferDisplayLayer`. |
-| `'auto'` (default) | The compositor on iOS, and on Android for streams a hardware decoder takes; the legacy renderer for streams only FFmpeg decodes there, and whenever the compositor cannot start on the device's GPU. |
+| `'auto'` (default) | The compositor where decoded frames reach the GPU without a copy: on iOS, and on Android for streams a hardware decoder takes into its SurfaceTexture or YUV target, up to 1080p at 30 fps (or the same pixel rate). The legacy renderer for streams only FFmpeg decodes on Android, above that rate, for recording live buffers, and whenever the compositor cannot start on the device's GPU. |
 
 `snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 
