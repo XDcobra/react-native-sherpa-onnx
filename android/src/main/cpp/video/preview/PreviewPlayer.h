@@ -43,6 +43,12 @@ struct PreviewPlayerOptions {
   int progressIntervalMs = 250;
   /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
+  /**
+   * E23: the canvas, fit and crop of the preview's picture, in the wire format
+   * of `compose::ParseFraming` with one piece (the clip). Empty = the clip as
+   * it is. A framed preview needs the compositor (`Auto` resolves to it).
+   */
+  std::vector<double> framing;
 };
 
 class CompositorRenderer;
@@ -135,8 +141,16 @@ class PreviewPlayer {
     std::shared_ptr<VsyncGrid> vsync;
     /** `renderer: auto`: the compositor only on a zero-copy decode path. */
     bool zeroCopyOnly = false;
+    /** E23: see `PreviewPlayerOptions::framing`. */
+    std::vector<double> framing;
   };
   CompositorBase compositorBase() const;
+  /**
+   * E23: the size of the picture the preview shows (the canvas: the clip's
+   * upright size, or the framing's canvas), known before a view attached.
+   * False for a clip without a video track yet.
+   */
+  bool VideoSize(int* width, int* height) const;
   /**
    * G6 `captureFrame`: the compositor's last presented canvas into a new
    * offline image buffer, compared with `compareTo` (an image buffer id) when

@@ -24,6 +24,9 @@ internal object VideoPreviewNative {
 
   external fun nativeSetLoop(playerId: String, loop: Boolean)
 
+  /** The size of the picture the preview shows (the canvas), `[width, height]`, or null. */
+  external fun nativeVideoSize(playerId: String): IntArray?
+
   external fun nativeSnapshot(playerId: String): String
 
   external fun nativeCaptureFrame(playerId: String, compareTo: String): String

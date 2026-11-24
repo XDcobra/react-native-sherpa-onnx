@@ -20,8 +20,10 @@ class VideoPreviewView(
 ) : FrameLayout(context) {
   private var playerId: String? = null
   private var resizeMode: String = "contain"
-  private var videoW = 16
-  private var videoH = 9
+  // The picture's size: the canvas of the player (E23), asked from native code
+  // when a player is set. Until it is known the view fills its bounds.
+  private var videoW = 0
+  private var videoH = 0
   private var surface: Surface? = null
   private val surfaceView: SurfaceView?
   private val textureView: TextureView?
@@ -81,6 +83,7 @@ class VideoPreviewView(
       VideoPreviewService.detachSurface(playerId!!)
     }
     playerId = id
+    updateVideoSize()
     surface?.let { s ->
       if (id != null) VideoPreviewService.attachSurface(id, s, refreshHz())
     }
@@ -122,11 +125,29 @@ class VideoPreviewView(
     return if (r > 1f) r.toDouble() else 60.0
   }
 
+  /** Takes the picture's size (the player's canvas) for the layout; true when it changed. */
+  private fun updateVideoSize(): Boolean {
+    val id = playerId
+    val size = if (id != null) VideoPreviewService.videoSize(id) else null
+    val w = size?.getOrNull(0) ?: 0
+    val h = size?.getOrNull(1) ?: 0
+    if (w == videoW && h == videoH) return false
+    videoW = w
+    videoH = h
+    return true
+  }
+
   private fun layoutChild() {
     val child: View = (surfaceView ?: textureView) ?: return
     val vw = width
     val vh = height
     if (vw <= 0 || vh <= 0) return
+    // The size can arrive after the first layout (a live buffer's first frame).
+    if (videoW <= 0 || videoH <= 0) updateVideoSize()
+    if (videoW <= 0 || videoH <= 0) {
+      child.layout(0, 0, vw, vh)
+      return
+    }
     val ar = videoW.toFloat() / videoH.toFloat().coerceAtLeast(1f)
     when (resizeMode) {
       "stretch" -> {

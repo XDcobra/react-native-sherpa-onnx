@@ -97,6 +97,11 @@ struct CompositorOptions {
    * (SurfaceTexture, YUV target, pixel buffer).
    */
   bool zeroCopyOnly = false;
+  /**
+   * E23: the canvas, fit and crop of the picture (`compose::ParseFraming`
+   * wire format, one piece); empty = the clip's own size.
+   */
+  std::vector<double> framing;
   /** After a decoder failure: software decoders only (one switch per preview). */
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */

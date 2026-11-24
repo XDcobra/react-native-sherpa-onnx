@@ -77,6 +77,13 @@ export interface VideoPreviewSnapshot {
     /** The renderer in use and its readouts; null before a view attached. */
     renderer: VideoPreviewRendererStats | null;
   };
+  /**
+   * The size of the picture the preview shows, in pixels: the canvas
+   * (`canvas` option) or the clip's upright size (rotation applied). `null`
+   * while unknown (a live buffer before its first frame). The view lays itself
+   * out at this aspect.
+   */
+  videoSize: { width: number; height: number } | null;
 }
 
 export type VideoPreviewEvent =
@@ -94,6 +101,7 @@ export type VideoPreviewEvent =
       nativeTimestampMs: number;
     }
   | { type: 'firstFrameRendered'; positionMs: number }
+  | { type: 'videoSize'; width: number; height: number }
   | {
       type: 'seekCompleted';
       result: VideoPreviewSeekResult;
@@ -172,6 +180,21 @@ export interface VideoPreviewPlayerOptions {
    *   compositor cannot start on this GPU.
    */
   renderer?: VideoPreviewRendererMode;
+  /**
+   * The picture's frame, as for `exportVideo` (E23): the preview shows the
+   * clip on this canvas with `fit` and `crop`, exactly what an export of the
+   * same options shows. A framed preview needs the compositor: `'auto'`
+   * resolves to it, `'legacy'` is rejected.
+   */
+  canvas?: import('../videobuffer/types').ExportVideoCanvas;
+  fit?: import('../videobuffer/types').ExportVideoFit;
+  crop?: import('../videobuffer/types').ExportVideoCrop;
+  /**
+   * The size of the picture changed or became known: the canvas, or the
+   * clip's upright size (E23). Called with the initial size right after the
+   * player is created, and again from native code when it changes.
+   */
+  onVideoSize?: (size: { width: number; height: number }) => void;
   onAudioUnavailable?: (event: VideoPreviewAudioUnavailableEvent) => void;
   onError?: (error: VideoPreviewError) => void;
 }

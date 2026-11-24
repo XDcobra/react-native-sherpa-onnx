@@ -8,6 +8,7 @@
 #include "core/Uuid.h"
 #include "image/ImageRegistry.h"
 #include "compose/GpuExportPlatform.h"
+#include "compose/SceneBuilder.h"
 #include "preview/CompositorRenderer.h"
 #include "preview/SurfaceHandOver.h"
 
@@ -284,8 +285,28 @@ std::string PreviewPlayer::SnapshotJson() const {
   o << st.rendered << ",\"framesDropped\":" << st.dropped
     << ",\"audioUnderruns\":" << (underruns > 0 ? underruns : 0)
     << ",\"mixAttached\":" << (audioProvider_ ? "true" : "false")
-    << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson() << "}}";
+    << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson() << "}";
+  int vw = 0;
+  int vh = 0;
+  if (VideoSize(&vw, &vh)) {
+    o << ",\"videoSize\":{\"width\":" << vw << ",\"height\":" << vh << "}";
+  }
+  o << "}";
   return o.str();
+}
+
+bool PreviewPlayer::VideoSize(int* width, int* height) const {
+  if (!entry_ || !entry_->packets()) return false;
+  const VideoTrackInfo& t = entry_->packets()->track();
+  if (t.codedWidth <= 0 || t.codedHeight <= 0) return false;
+  compose::FramingSpec spec;
+  if (!compose::ParseFraming(opts_.framing, 1, &spec).ok ||
+      !compose::ValidateCanvas(spec.canvas).ok) {
+    spec = compose::FramingSpec{};
+  }
+  compose::CanvasOutputSize(spec.canvas, t.displayWidth, t.displayHeight, t.codedWidth,
+                            t.codedHeight, t.transform.rotationDegrees, 0, width, height);
+  return true;
 }
 
 namespace {
@@ -410,7 +431,12 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware,
+  // A framed picture (E23) is the compositor's: Auto resolves to it.
+  RendererMode requested = opts_.renderer;
+  if (!opts_.framing.empty() && requested == RendererMode::Auto) {
+    requested = RendererMode::Compositor;
+  }
+  return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
                              state_.isLive, pixelsPerSecond);
 }
 
@@ -419,7 +445,8 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.framing.empty();
+  b.framing = opts_.framing;
   b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
       sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
       entry_ ? entry_->decodePolicy() : std::nullopt);
@@ -583,6 +610,13 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       std::ostringstream j;
       j << "{\"positionMs\":" << (pts / 1000) << "}";
       Emit("firstFrameRendered", j.str());
+      int vw = 0;
+      int vh = 0;
+      if (VideoSize(&vw, &vh)) {
+        std::ostringstream sz;
+        sz << "{\"width\":" << vw << ",\"height\":" << vh << "}";
+        Emit("videoSize", sz.str());
+      }
     };
     video_->onEos = [this](uint64_t g) {
       const uint64_t current = gen_.load();
@@ -935,6 +969,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.timeline = base.timeline;
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
+      o.framing = base.framing;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

@@ -682,6 +682,13 @@ Status CompositorRenderer::BuildComposition() {
   in.main.nominalFps = t.nominalFps;
   in.fps = fps;
   in.maxSide = 0;
+  {
+    compose::FramingSpec spec;
+    st = compose::ParseFraming(opts_.framing, plan.pieces.size(), &spec);
+    if (!st.ok) return st;
+    in.canvas = spec.canvas;
+    in.looks = spec.looks;
+  }
   // As the export: the source's colour in the range the decoder delivers, so
   // the colour stage is the identity and the canvas is the export's picture.
   compose::OutputColor out = compose::OutputColorForExport(t, source_.range, true);

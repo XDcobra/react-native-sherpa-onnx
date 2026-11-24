@@ -14,6 +14,7 @@ function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
+    videoSize: null,
     audio: { status: 'playing', codec: 'aac', sampleRate: 48000, channels: 2 },
     stats: {
       framesRendered: 0,

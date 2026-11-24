@@ -90,6 +90,11 @@ void InstallPreviewSink(SherpaOnnx *mod) {
     popts.renderer =
         sherpa_onnx::video::preview::ParseRendererMode([options[@"renderer"] UTF8String]);
   }
+  if ([options[@"framing"] isKindOfClass:[NSArray class]]) {
+    for (id n in (NSArray *)options[@"framing"]) {
+      popts.framing.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+    }
+  }
   if ([options[@"decodePolicy"] isKindOfClass:[NSString class]]) {
     popts.decodePolicy =
         sherpa_onnx::codec::ParsePolicy([options[@"decodePolicy"] UTF8String]);

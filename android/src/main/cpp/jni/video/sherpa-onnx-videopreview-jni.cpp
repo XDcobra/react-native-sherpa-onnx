@@ -191,6 +191,24 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
   }
   {
+    // E23: "framing":[w, h, bg, r, g, b, radius, fit, x, y, zoom, hasCrop].
+    const auto pos = opt.find("\"framing\":[");
+    if (pos != std::string::npos) {
+      const char* base = opt.c_str();
+      const char* p = base + pos + 11;
+      while (*p != '\0' && *p != ']') {
+        char* end = nullptr;
+        const double v = std::strtod(p, &end);
+        if (end == p) {
+          ++p;
+          continue;
+        }
+        popts.framing.push_back(v);
+        p = end;
+      }
+    }
+  }
+  {
     const auto pos = opt.find("\"decodePolicy\"");
     if (pos != std::string::npos) {
       if (opt.find("software", pos) != std::string::npos &&
@@ -319,6 +337,20 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetMuted(
     JNIEnv* env, jclass, jstring jId, jboolean muted) {
   auto p = Player(env, jId);
   if (p) p->SetMuted(muted == JNI_TRUE);
+}
+
+/** E23: the size of the picture the preview shows, `[width, height]`, or null. */
+JNIEXPORT jintArray JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeVideoSize(
+    JNIEnv* env, jclass, jstring jId) {
+  auto p = Player(env, jId);
+  int w = 0;
+  int h = 0;
+  if (!p || !p->VideoSize(&w, &h)) return nullptr;
+  jintArray out = env->NewIntArray(2);
+  const jint v[2] = {w, h};
+  env->SetIntArrayRegion(out, 0, 2, v);
+  return out;
 }
 
 JNIEXPORT void JNICALL

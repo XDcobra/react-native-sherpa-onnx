@@ -96,6 +96,9 @@ internal object VideoPreviewService : LifecycleEventListener {
     VideoPreviewNative.nativeSetMuted(playerId, muted)
   }
 
+  /** The size of the picture the preview shows (E23: the canvas), or null while unknown. */
+  fun videoSize(playerId: String): IntArray? = VideoPreviewNative.nativeVideoSize(playerId)
+
   fun setLoop(playerId: String, loop: Boolean) {
     VideoPreviewNative.nativeSetLoop(playerId, loop)
   }
