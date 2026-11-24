@@ -8,7 +8,7 @@
 #include "core/MemoryBudget.h"
 #include "decode/DecoderBackend.h"
 #include "decode/DecoderPool.h"
-#include "encode/AudioBufferPcmSource.h"
+#include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/ExportAudio.h"
 #include "encode/ExportPlan.h"
@@ -234,20 +234,44 @@ TEST(OverlayImageTest, AMissingFileIsAnInvalidArgument) {
 }
 
 // --------------------------------------------------------------------------
-// ConcatPcmSource / AudioBufferPcmSource
+// The export's PCM sources are mixes (mix::MixPcmSource). These two replaced
+// the ConcatPcmSource / AudioBufferPcmSource tests with the same expectations.
 
-TEST(ExportPcmTest, ConcatPadsLeadAndTail) {
-  const std::string path = TempPath("concat_part.f32");
-  {
-    FILE* f = fopen(path.c_str(), "wb");
-    ASSERT_NE(f, nullptr);
-    const float v[3] = {1.f, 2.f, 3.f};
-    fwrite(v, sizeof(float), 3, f);
-    fclose(f);
-  }
-  ConcatPcmSource src(16000);
-  ASSERT_TRUE(src.Append({"", 0, 0, 2}).ok);
-  ASSERT_TRUE(src.Append({path, 1, 3, 6}).ok);
+namespace {
+
+std::string MakeOfflineBuffer(const std::vector<float>& samples, int rate, int channels) {
+  pa_configure_cache_dir(::testing::TempDir());
+  pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+  std::string json, code, msg;
+  EXPECT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), rate,
+                                             channels, &json, &code, &msg))
+      << code << " " << msg;
+  const auto at = json.find("off_");
+  EXPECT_NE(at, std::string::npos) << json;
+  return json.substr(at, json.find('"', at) - at);
+}
+
+}  // namespace
+
+TEST(ExportPcmTest, MixPadsLeadAndTail) {
+  // Was ConcatPadsLeadAndTail: a silent part of 2 frames, then a part with a
+  // lead of 1 frame, 3 frames of material and 6 frames in all.
+  const std::string id = MakeOfflineBuffer({1.f, 2.f, 3.f}, 8000, 1);
+  mix::MixPlan plan;
+  plan.sampleRate = 8000;
+  plan.channels = 1;
+  plan.durationUs = 8 * 125;  // 8 frames
+  mix::Clip c;
+  c.id = "part";
+  c.source.kind = mix::SourceKind::Buffer;
+  c.source.ref = id;
+  c.startUs = 3 * 125;  // 2 silent frames + a lead of 1
+  c.sourceOutUs = 5 * 125;  // 5 frames asked for, 3 there: silence after
+  plan.clips.push_back(c);
+  mix::SourceStore store(8000, 1, "");
+  auto compiled = mix::PrepareMix(plan, &store, nullptr);
+  ASSERT_TRUE(compiled.ok()) << compiled.status.errorMessage;
+  mix::MixPcmSource src(compiled.value);
   ASSERT_EQ(src.frameCount(), 8);
   std::vector<float> out(8, -1.f);
   ASSERT_EQ(src.Read(0, out.data(), 8), 8);
@@ -256,33 +280,27 @@ TEST(ExportPcmTest, ConcatPadsLeadAndTail) {
   std::vector<float> mid(3, -1.f);
   ASSERT_EQ(src.Read(3, mid.data(), 3), 3);
   EXPECT_EQ(mid, (std::vector<float>{1, 2, 3}));
-  src.RemoveFiles();
-  EXPECT_NE(access(path.c_str(), F_OK), 0) << "part file deleted";
+  pa_release_buffer(id);
 }
 
-TEST(ExportPcmTest, AudioBufferSourceReadsInPlace) {
-  pa_configure_cache_dir(::testing::TempDir());
-  pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+TEST(ExportPcmTest, AudioBufferMixReadsInPlace) {
+  // Was AudioBufferSourceReadsInPlace: `audio: { buffer }` is a one-clip mix.
   std::vector<float> samples(1600);
   for (size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<float>(i);
-  std::string json, code, msg;
-  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000,
-                                             1, &json, &code, &msg))
-      << code << " " << msg;
-  const auto at = json.find("off_");
-  ASSERT_NE(at, std::string::npos) << json;
-  const std::string id = json.substr(at, json.find('"', at) - at);
+  const std::string id = MakeOfflineBuffer(samples, 16000, 1);
 
-  auto opened = AudioBufferPcmSource::Open(id);
+  auto opened = mix::BufferMixSource(id);
   ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
   EXPECT_EQ(opened.value->sampleRate(), 16000);
+  EXPECT_EQ(opened.value->channels(), 1);
   EXPECT_EQ(opened.value->frameCount(), 1600);
   std::vector<float> out(10);
   ASSERT_EQ(opened.value->Read(1595, out.data(), 10), 5);
   EXPECT_EQ(out[0], 1595.f);
 
-  auto missing = AudioBufferPcmSource::Open("off_missing");
+  auto missing = mix::BufferMixSource("off_missing");
   EXPECT_FALSE(missing.ok());
   EXPECT_EQ(missing.status.errorCode, kErrInvalidArgument);
+  pa_release_buffer(id);
 }
 

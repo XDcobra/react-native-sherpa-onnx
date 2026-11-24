@@ -6,6 +6,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import type {
   ExportVideoOptions,
+  OfflineVideoBufferIdSource,
   VideoExportContainer,
 } from 'react-native-sherpa-onnx/videobuffer';
 
@@ -19,6 +20,7 @@ export type FileioExportPresetId =
   | 'overlay'
   | 'text'
   | 'bufferAudio'
+  | 'mixAudio'
   | 'all';
 
 export const FILEIO_EXPORT_PRESETS: {
@@ -46,6 +48,11 @@ export const FILEIO_EXPORT_PRESETS: {
     id: 'bufferAudio',
     label: 'Buffer audio',
     hint: 'Sound from an AudioBuffer of test_wavs/0-en.wav instead of the clip.',
+  },
+  {
+    id: 'mixAudio',
+    label: 'Mix audio',
+    hint: "audio: { mix }: the stereo music bed under a voice (ducked by 12 dB), the clip's own track faded in at 0.5 s.",
   },
   {
     id: 'all',
@@ -83,7 +90,9 @@ export async function buildFileioExportPreset(
   id: FileioExportPresetId,
   clipStartUs: number,
   clipEndUs: number,
-  container: VideoExportContainer
+  container: VideoExportContainer,
+  /** The clip's video buffer, for the mix preset's `{ video }` source. */
+  mixVideo?: OfflineVideoBufferIdSource
 ): Promise<FileioExportPreset> {
   const options: FileioExportPreset['options'] = {};
   const summary: string[] = [
@@ -151,6 +160,43 @@ export async function buildFileioExportPreset(
     ];
     summary.push(
       `text tracks: eng (default), deu as ${TEXT_CODEC_BY_CONTAINER[container]}`
+    );
+  }
+  if (id === 'mixAudio') {
+    // The video clip itself is the third source: its own track, faded in.
+    options.audio = {
+      mix: {
+        clips: [
+          {
+            id: 'music',
+            source: { file: bundled('test_wavs/mix_music_stereo.m4a') },
+            startUs: 0,
+            gain: 0.6,
+            fadeOut: { durationUs: 300_000 },
+          },
+          {
+            id: 'voice',
+            source: { file: bundled('test_wavs/0-en.wav') },
+            startUs: 200_000,
+          },
+          ...(mixVideo
+            ? [
+                {
+                  id: 'track',
+                  source: { video: mixVideo },
+                  startUs: 500_000,
+                  sourceInUs: clipStartUs,
+                  fadeIn: { durationUs: 200_000, curve: 'equalPower' as const },
+                },
+              ]
+            : []),
+        ],
+        ducking: [{ targets: ['music'], triggers: ['voice'], amountDb: -12 }],
+        durationUs: Math.max(clipEndUs - clipStartUs, 1),
+      },
+    };
+    summary.push(
+      'audio: mix of mix_music_stereo.m4a (stereo, ducked -12 dB) + 0-en.wav (mono, centred) + the clip track from 0.5 s'
     );
   }
   if (id === 'bufferAudio' || all) {

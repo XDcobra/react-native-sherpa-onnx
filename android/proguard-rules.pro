@@ -61,6 +61,8 @@
 # nativeBindAudioTrack and calls these members through GetMethodID.
 -keepclassmembers class com.sherpaonnx.video.preview.VideoPreviewAudioTrack {
     boolean open();
+    void configure(int, int);
+    long underrunCount();
     int write(java.nio.ByteBuffer, int);
     void play();
     void pause();

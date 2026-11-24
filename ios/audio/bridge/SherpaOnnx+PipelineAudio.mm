@@ -2512,8 +2512,9 @@ static std::string pa_encodeViaDecodeFile(
 
   // Resolve destination
   NSString *errCode = nil, *errMsg = nil;
+  // Parent directories are created, as on Android, so an app-relative path in a new folder works.
   FileIOWriteHandle *wh = [FileIOResolver resolveDestination:destination overwrite:YES
-                                     createParentDirectories:NO error:&errCode message:&errMsg];
+                                     createParentDirectories:YES error:&errCode message:&errMsg];
   if (!wh) {
     {
       std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
@@ -2695,8 +2696,9 @@ static std::string pa_encodeViaDecodeFile(
 
   // Resolve destination
   NSString *dstErrCode = nil, *dstErrMsg = nil;
+  // Parent directories are created, as on Android, so an app-relative path in a new folder works.
   FileIOWriteHandle *wh = [FileIOResolver resolveDestination:destination overwrite:YES
-                                     createParentDirectories:NO error:&dstErrCode message:&dstErrMsg];
+                                     createParentDirectories:YES error:&dstErrCode message:&dstErrMsg];
   if (!wh) {
     [rh cleanup];
     {

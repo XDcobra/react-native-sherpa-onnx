@@ -1,0 +1,463 @@
+// Native mixer with FFmpeg: mixed sample rates through the band-limited
+// resampler, video audio tracks as sources (stereo kept), and the export's
+// track sound as a mix, checked sample for sample against the piece-by-piece
+// extraction it replaced.
+
+#include "AudioRegistry.h"
+#include "OfflineVideoEntry.h"
+#include "PaResample.h"
+#include "VideoRegistry.h"
+#include "audio/VideoAudioExtractor.h"
+#include "core/Uuid.h"
+#include "encode/ExportPlan.h"
+#include "mix/AudioMixer.h"
+#include "mix/MixFileDecode.h"
+#include "mix/MixRender.h"
+#include "mix/MixSource.h"
+#include "preview/AudioFeeder.h"
+#include "preview/PreviewPlayer.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace sherpa_onnx::video;
+using namespace sherpa_onnx::video::mix;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+std::string Fixture(const char* name) {
+  return std::string("test/fixtures/videobuffer/") + name;
+}
+
+bool Exists(const std::string& p) { return access(p.c_str(), F_OK) == 0; }
+
+std::string Buffer(const std::vector<float>& samples, int rate, int channels = 1) {
+  pa_configure_cache_dir(::testing::TempDir());
+  pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+  std::string json, code, msg;
+  EXPECT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), rate,
+                                             channels, &json, &code, &msg))
+      << code << " " << msg;
+  const auto at = json.find("off_");
+  return json.substr(at, json.find('"', at) - at);
+}
+
+std::vector<float> Sine(int64_t frames, double hz, float amp, int rate) {
+  std::vector<float> v(static_cast<size_t>(frames));
+  for (int64_t i = 0; i < frames; ++i) {
+    v[static_cast<size_t>(i)] = amp * static_cast<float>(std::sin(2 * kPi * hz * i / rate));
+  }
+  return v;
+}
+
+CompiledPtr Compile(const MixPlan& plan) {
+  SourceStore store(plan.sampleRate, 2, "/tmp");
+  auto r = PrepareMix(plan, &store, nullptr);
+  EXPECT_TRUE(r.ok()) << r.status.errorCode << " " << r.status.errorMessage;
+  return r.value;
+}
+
+std::vector<float> RenderAll(const CompiledMix& m) {
+  std::vector<float> out(static_cast<size_t>(m.frames * m.channels));
+  RenderMix(m, 0, static_cast<int>(m.frames), out.data());
+  return out;
+}
+
+/** Positive-going zero crossings of channel `c` in `[from, to)`. */
+int Crossings(const std::vector<float>& v, int channels, int c, int64_t from, int64_t to) {
+  int n = 0;
+  for (int64_t i = from + 1; i < to; ++i) {
+    if (v[static_cast<size_t>((i - 1) * channels + c)] < 0 &&
+        v[static_cast<size_t>(i * channels + c)] >= 0) {
+      ++n;
+    }
+  }
+  return n;
+}
+
+double Rms(const std::vector<float>& v, int channels, int c, int64_t from, int64_t to) {
+  double s = 0;
+  for (int64_t i = from; i < to; ++i) {
+    const double x = v[static_cast<size_t>(i * channels + c)];
+    s += x * x;
+  }
+  return std::sqrt(s / static_cast<double>(to - from));
+}
+
+std::vector<float> ReadF32(const std::string& path) {
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  const auto bytes = static_cast<size_t>(in.tellg());
+  std::vector<float> v(bytes / sizeof(float));
+  in.seekg(0);
+  in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(bytes));
+  return v;
+}
+
+}  // namespace
+
+TEST(AudioMixFfmpeg, MixedSampleRatesAreResampledBandLimited) {
+  ASSERT_TRUE(pa_resampler_is_band_limited());
+  const std::string a = Buffer(Sine(44100, 1000.0, 0.5f, 44100), 44100);
+  const std::string b = Buffer(Sine(16000, 500.0, 0.5f, 16000), 16000);
+  MixPlan p;
+  p.channels = 2;
+  Clip ca;
+  ca.id = "a";
+  ca.source.ref = a;
+  ca.pan = -1;  // left only
+  Clip cb;
+  cb.id = "b";
+  cb.source.ref = b;
+  cb.pan = 1;  // right only
+  p.clips = {ca, cb};
+  auto m = Compile(p);
+  ASSERT_EQ(m->frames, 48000) << "1 s at 48 kHz from both";
+  EXPECT_EQ(m->clips[0].source->frames, 48000);
+  EXPECT_EQ(m->clips[1].source->frames, 48000);
+  const auto out = RenderAll(*m);
+  // Frequencies kept: 1 kHz left, 500 Hz right (over the middle 0.8 s).
+  EXPECT_NEAR(Crossings(out, 2, 0, 4800, 43200), 800, 1);
+  EXPECT_NEAR(Crossings(out, 2, 1, 4800, 43200), 400, 1);
+  // Level kept within 0.05 dB (0.5 peak → RMS 0.3536).
+  const double want = 0.5 / std::sqrt(2.0);
+  EXPECT_NEAR(20 * std::log10(Rms(out, 2, 0, 4800, 43200) / want), 0.0, 0.05);
+  EXPECT_NEAR(20 * std::log10(Rms(out, 2, 1, 4800, 43200) / want), 0.0, 0.05);
+  size_t ram = 0, mapped = 0;
+  SourceStore store(48000, 2, "/tmp");
+  SourceNeed need;
+  need.ref = ca.source;
+  auto src = store.Acquire(need, nullptr);
+  ASSERT_TRUE(src.ok());
+  store.Memory(&ram, &mapped);
+  EXPECT_EQ(ram, 48000 * sizeof(float)) << "a resampled source is held in RAM";
+  pa_release_buffer(a);
+  pa_release_buffer(b);
+}
+
+TEST(AudioMixFfmpeg, HighFrequenciesDoNotFoldBackWhenDownsampling) {
+  // 20 kHz at 48 kHz mixed at 16 kHz: above the new Nyquist, so it is filtered
+  // out instead of aliasing to 4 kHz.
+  const std::string a = Buffer(Sine(48000, 20000.0, 0.5f, 48000), 48000);
+  MixPlan p;
+  p.sampleRate = 16000;
+  p.channels = 1;
+  Clip c;
+  c.id = "hf";
+  c.source.ref = a;
+  p.clips = {c};
+  const auto out = RenderAll(*Compile(p));
+  EXPECT_LT(Rms(out, 1, 0, 1600, 14400), 0.005) << "suppressed by > 37 dB";
+  pa_release_buffer(a);
+}
+
+TEST(AudioMixFfmpeg, VideoTrackStaysStereoAndMatchesTheExtractor) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto e = opened.value;
+  ASSERT_EQ(e->audioTrack()->channels, 2);
+  MixPlan p;
+  Clip c;
+  c.id = "track";
+  c.source.kind = SourceKind::Video;
+  c.source.ref = e->id();
+  c.sourceInUs = 1'000'000;
+  c.sourceOutUs = 2'000'000;
+  c.startUs = 500'000;
+  p.clips = {c};
+  auto m = Compile(p);
+  ASSERT_EQ(m->clips[0].source->channels, 2);
+  ASSERT_EQ(m->frames, 72000);
+  const auto out = RenderAll(*m);
+
+  const std::string path = std::string("/tmp/mix_ref_") + UuidV4() + ".f32";
+  AudioExtractOptions o;
+  o.rangeStartUs = 1'000'000;
+  o.rangeEndUs = 2'000'000;
+  o.targetSampleRate = 48000;
+  o.channels = 2;
+  AudioExtractResult res;
+  ASSERT_TRUE(VideoAudioExtractor::Run(e, o, path, nullptr, nullptr, &res).ok);
+  EXPECT_EQ(res.channels, 2);
+  const auto ref = ReadF32(path);
+  std::remove(path.c_str());
+  ASSERT_GE(ref.size(), 48000u * 2);
+  for (int64_t f = 0; f < 24000; ++f) {
+    ASSERT_EQ(out[static_cast<size_t>(f * 2)], 0.f);
+  }
+  for (int64_t f = 0; f < 48000; ++f) {
+    ASSERT_EQ(out[static_cast<size_t>((24000 + f) * 2)], ref[static_cast<size_t>(f * 2)]) << f;
+    ASSERT_EQ(out[static_cast<size_t>((24000 + f) * 2 + 1)],
+              ref[static_cast<size_t>(f * 2 + 1)])
+        << f;
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
+TEST(AudioMixFfmpeg, TrackMixEqualsThePieceByPieceExtraction) {
+  // The export's track sound used to be one extraction per piece laid back to
+  // back (ConcatPcmSource): `lead` frames of silence, the piece's samples, and
+  // silence up to the piece's length. The mix must give the same samples.
+  for (const char* name : {"av_clicks_aac.mp4", "av_audio_late.mp4", "av_h264_aac.mp4"}) {
+    if (!Exists(Fixture(name))) GTEST_SKIP() << "fixture missing " << name;
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(name));
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    auto e = opened.value;
+    const int rate = e->audioTrack()->sampleRate;
+    ExportPlan plan;
+    // Ranges that overlap, nest ([200, 600) ms inside [100, 700) ms) and repeat.
+    ASSERT_TRUE(BuildExportPlan({{900'000, 1'433'333, 0}, ExportRange::Blank(250'000),
+                                 {100'000, 700'000, 0}, {0, 366'666, 0},
+                                 {200'000, 600'000, 0}, {100'000, 700'000, 0}},
+                                e->timeline()->startUs(), e->timeline()->endUs(), &plan)
+                    .ok);
+    // Reference: the old algorithm, mono.
+    std::vector<float> ref;
+    for (const ExportPiece& piece : plan.pieces) {
+      const int64_t length =
+          FramesAt(piece.outEndUs(), rate) - FramesAt(piece.outStartUs, rate);
+      std::vector<float> part(static_cast<size_t>(length), 0.f);
+      if (!piece.blank) {
+        const std::string path = std::string("/tmp/mix_old_") + UuidV4() + ".f32";
+        AudioExtractOptions o;
+        o.rangeStartUs = piece.srcFromUs;
+        o.rangeEndUs = piece.srcToUs;
+        o.targetSampleRate = rate;
+        AudioExtractResult res;
+        if (VideoAudioExtractor::Run(e, o, path, nullptr, nullptr, &res).ok) {
+          const auto got = ReadF32(path);
+          const int64_t lead =
+              std::max<int64_t>(0, FramesAt(res.mediaStartUs - piece.srcFromUs, rate));
+          for (int64_t i = 0; i < res.numSamples && lead + i < length; ++i) {
+            part[static_cast<size_t>(lead + i)] = got[static_cast<size_t>(i)];
+          }
+        }
+        std::remove(path.c_str());
+      }
+      ref.insert(ref.end(), part.begin(), part.end());
+    }
+    SourceStore store(rate, 1, "/tmp");
+    store.SetExactVideoRanges(true);  // as the export does
+    auto prepared = PrepareMix(TrackMixPlan(plan, e->id(), rate, 1), &store, nullptr);
+    ASSERT_TRUE(prepared.ok()) << prepared.status.errorMessage;
+    auto m = prepared.value;
+    ASSERT_EQ(m->frames, static_cast<int64_t>(ref.size())) << name;
+    const auto out = RenderAll(*m);
+    int64_t diff = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+      if (out[i] != ref[i]) ++diff;
+    }
+    EXPECT_EQ(diff, 0) << name << ": samples that differ from the old export sound";
+    VideoRegistry::Instance().Release(e->id());
+  }
+}
+
+TEST(AudioMixFfmpeg, RenderToBufferGivesAnInterleavedStereoAudioBuffer) {
+  const std::string a = Buffer(Sine(4800, 440.0, 0.5f, 48000), 48000);
+  MixPlan p;
+  Clip c;
+  c.id = "a";
+  c.source.ref = a;
+  p.clips = {c};
+  auto m = Compile(p);
+  auto rendered = RenderMixToBuffer(*m, 480, 4800, "/tmp", nullptr);
+  ASSERT_TRUE(rendered.ok()) << rendered.status.errorMessage;
+  PaOfflineSampleView view;
+  std::string code, msg;
+  ASSERT_TRUE(pa_acquire_offline_sample_view(rendered.value, -1, -1, &view, &code, &msg));
+  EXPECT_EQ(view.entry->channelCount, 2);
+  EXPECT_EQ(view.sampleRate, 48000);
+  ASSERT_EQ(view.count, (4800u - 480u) * 2u);
+  EXPECT_DOUBLE_EQ(view.entry->durationMs(), (4800.0 - 480.0) / 48.0)
+      << "a stereo buffer's duration counts frames, not samples";
+  const auto all = RenderAll(*m);
+  EXPECT_EQ(view.data[0], all[480 * 2]);
+  EXPECT_EQ(view.data[1], all[480 * 2 + 1]);
+  pa_release_buffer(rendered.value);
+  pa_release_buffer(a);
+}
+
+namespace {
+
+/** A 16-bit PCM WAV: interleaved `samples` (−1..1), `channels` per frame. */
+std::string WriteWav(const std::vector<float>& samples, int rate, int channels) {
+  const std::string path = std::string("/tmp/mix_src_") + UuidV4() + ".wav";
+  FILE* f = std::fopen(path.c_str(), "wb");
+  const uint32_t dataBytes = static_cast<uint32_t>(samples.size() * 2);
+  auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+  auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+  std::fwrite("RIFF", 1, 4, f);
+  u32(36 + dataBytes);
+  std::fwrite("WAVEfmt ", 1, 8, f);
+  u32(16);
+  u16(1);
+  u16(static_cast<uint16_t>(channels));
+  u32(static_cast<uint32_t>(rate));
+  u32(static_cast<uint32_t>(rate * channels * 2));
+  u16(static_cast<uint16_t>(channels * 2));
+  u16(16);
+  std::fwrite("data", 1, 4, f);
+  u32(dataBytes);
+  for (float s : samples) {
+    const int16_t v = static_cast<int16_t>(std::lround(std::clamp(s, -1.f, 1.f) * 32767.f));
+    std::fwrite(&v, 2, 1, f);
+  }
+  std::fclose(f);
+  return path;
+}
+
+}  // namespace
+
+TEST(AudioMixFfmpeg, FileSourcesAreDecodedStereoAtTheMixRate) {
+  InstallMixFileDecoder();
+  std::vector<float> lr;
+  for (int i = 0; i < 44100; ++i) {
+    lr.push_back(0.5f * static_cast<float>(std::sin(2 * kPi * 441.0 * i / 44100)));
+    lr.push_back(0.25f * static_cast<float>(std::sin(2 * kPi * 882.0 * i / 44100)));
+  }
+  const std::string wav = WriteWav(lr, 44100, 2);
+  MixPlan p;
+  Clip c;
+  c.id = "music";
+  c.source.kind = SourceKind::File;
+  c.source.ref = wav;
+  c.sourceInUs = 100'000;
+  c.sourceOutUs = 900'000;
+  p.clips = {c};
+  auto m = Compile(p);
+  ASSERT_TRUE(m);
+  EXPECT_EQ(m->clips[0].source->channels, 2);
+  EXPECT_NEAR(static_cast<double>(m->clips[0].source->frames), 48000.0, 2.0);
+  EXPECT_EQ(m->frames, 38400);
+  const auto out = RenderAll(*m);
+  EXPECT_NEAR(Crossings(out, 2, 0, 0, 38400), 353, 1) << "441 Hz left";
+  EXPECT_NEAR(Crossings(out, 2, 1, 0, 38400), 706, 1) << "882 Hz right";
+  EXPECT_NEAR(Rms(out, 2, 0, 0, 38400), 0.5 / std::sqrt(2.0), 0.005);
+  EXPECT_NEAR(Rms(out, 2, 1, 0, 38400), 0.25 / std::sqrt(2.0), 0.005);
+
+  // The identity keys the decoded file: the same file at a new path (a fresh
+  // temp copy) is reused, a different file behind the same path is not.
+  {
+    SourceStore store(48000, 2, "/tmp");
+    SourceNeed a;
+    a.ref.kind = SourceKind::File;
+    a.ref.ref = "file:one\n" + wav;
+    auto first = store.Acquire(a, nullptr);
+    ASSERT_TRUE(first.ok()) << first.status.errorMessage;
+    const std::string copy = wav + ".copy.wav";
+    {
+      std::ifstream in(wav, std::ios::binary);
+      std::ofstream out(copy, std::ios::binary);
+      out << in.rdbuf();
+    }
+    SourceNeed again = a;
+    again.ref.ref = "file:one\n" + copy;
+    auto second = store.Acquire(again, nullptr);
+    ASSERT_TRUE(second.ok());
+    EXPECT_EQ(second.value.get(), first.value.get()) << "same identity: decoded once";
+    std::vector<float> mono(48000, 0.1f);
+    const std::string other = WriteWav(mono, 48000, 1);
+    std::rename(other.c_str(), copy.c_str());  // another file behind the same path
+    SourceNeed different;
+    different.ref.kind = SourceKind::File;
+    different.ref.ref = "file:two\n" + copy;
+    auto third = store.Acquire(different, nullptr);
+    ASSERT_TRUE(third.ok());
+    EXPECT_NE(third.value.get(), first.value.get());
+    EXPECT_EQ(third.value->channels, 1);
+    std::remove(copy.c_str());
+  }
+  std::remove(wav.c_str());
+
+  // A missing file is a clear error.
+  Clip bad = c;
+  bad.source.ref = "/tmp/no_such_file.wav";
+  p.clips = {bad};
+  SourceStore store(48000, 2, "/tmp");
+  auto r = PrepareMix(p, &store, nullptr);
+  EXPECT_FALSE(r.ok());
+  EXPECT_EQ(r.status.errorCode, kErrMixSourceFailed);
+}
+
+namespace {
+
+/** Counts the blocks a preview asks it for. */
+class CountingProvider : public preview::IPcmProvider {
+ public:
+  int sampleRate() const override { return 48000; }
+  int channels() const override { return 2; }
+  void Seek(int64_t tUs) override { pos_ = tUs * 48000 / 1000000; }
+  int Render(float* out, int frames, int64_t* ptsUs) override {
+    ++renders;
+    std::fill(out, out + frames * 2, 0.f);
+    if (ptsUs) *ptsUs = pos_ * 1000000 / 48000;
+    pos_ += frames;
+    return frames;
+  }
+  std::atomic<int> renders{0};
+
+ private:
+  int64_t pos_ = 0;
+};
+
+/** An audio output that takes everything. */
+class SinkAudio : public preview::IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float*, int frames, int64_t) override { return frames; }
+  void Close() override {}
+};
+
+}  // namespace
+
+TEST(AudioMixPreview, DetachingTheMixStopsItsRenderingAtOnce) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  preview::PreviewPlayerOptions opts;
+  opts.audioDecision = preview::AudioDecision::Track;
+  auto player = std::make_shared<preview::PreviewPlayer>("vprev_mix_test", entry, opts);
+  ASSERT_TRUE(player->Post({preview::PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({preview::PreviewInputKind::Prepared}, 0).status.ok);
+  player->TakeAudioRenderer(std::make_unique<SinkAudio>());
+
+  for (const bool playing : {true, false}) {
+    auto mix = std::make_shared<CountingProvider>();
+    ASSERT_TRUE(player->SetAudioProvider(mix).ok);
+    player->Post({preview::PreviewInputKind::Play}, player->state().positionUs);
+    for (int i = 0; i < 20; ++i) player->PumpOnce();
+    EXPECT_GT(mix->renders.load(), 0) << "the preview plays the mix";
+    if (!playing) {
+      player->Post({preview::PreviewInputKind::Pause}, player->state().positionUs);
+      for (int i = 0; i < 5; ++i) player->PumpOnce();
+    }
+    ASSERT_TRUE(player->SetAudioProvider(nullptr).ok);
+    const int after = mix->renders.load();
+    for (int i = 0; i < 20; ++i) player->PumpOnce();
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(mix->renders.load(), after)
+        << (playing ? "playing" : "paused") << ": rendered after detach";
+    EXPECT_FALSE(player->hasAudioProvider());
+  }
+  player->Post({preview::PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}

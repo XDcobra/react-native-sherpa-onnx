@@ -44,3 +44,21 @@ ffmpeg -f lavfi -i "color=c=0xFF8000@0.6:s=128x64,format=rgba,geq=r='255':g='128
 ```
 
 Android: `assets/test_videos/`. iOS: `sherpa_models/test_videos/` (copied into the app bundle at build time).
+
+## Audio mix sources
+
+The Audio mix screen and the File I/O "Mix audio" export preset use these (in `test_wavs/`):
+
+| File | Format | Licence | Notes |
+|------|--------|---------|-------|
+| `test_wavs/mix_music_stereo.m4a` | AAC LC stereo, 44.1 kHz, 12 s, 201 KB | CC0 (synthesised for this repository) | Music bed: an arpeggio on the left, a pad and bass on the right, so the two channels differ. |
+| `test_wavs/1-two-speakers-en.wav` | PCM mono 16 kHz, 16 s | upstream sherpa-onnx test data (already bundled) | Two-speaker speech for the ducking preset. |
+| `test_wavs/0-en.wav` | PCM mono 16 kHz | upstream sherpa-onnx test data, from LibriSpeech (CC BY 4.0) | The mono voice (also a 16 kHz → 48 kHz mixed-rate source). |
+| `test_videos/preview_h264_aac.mp4` | see above | — | Its stereo track is the `{ video }` source and the clip for "Play with video preview". |
+
+Regenerate the music bed (Homebrew `ffmpeg`):
+
+```bash
+ffmpeg -f lavfi -i "aevalsrc='0.22*sin(2*PI*(261.63*pow(2,(floor(mod(t*4,4))*4)/12))*t)*exp(-3*mod(t,0.25))+0.08*sin(2*PI*130.81*t)|0.18*sin(2*PI*(329.63*pow(2,(floor(mod(t*2,4))*3)/12))*t)*exp(-1.5*mod(t,0.5))+0.12*sin(2*PI*65.41*pow(2,floor(mod(t/2,4))*5/12)*t)':s=44100:d=12" \
+  -c:a aac -b:a 128k -ac 2 mix_music_stereo.m4a
+```

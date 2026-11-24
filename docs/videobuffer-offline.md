@@ -429,7 +429,7 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/out.mp4' }, 'mp4
 
 Renders the picture on the GPU compositor and encodes it (decoder → GPU → MediaCodec / VideoToolbox / libvpx → FFmpeg mux). Accepts **offline** and **finished live**. No usable GPU (GLES 3.0 on Android, Metal on iOS) → `VIDEO_GPU_UNAVAILABLE`; there is no CPU fallback. Recording live → `VIDEO_BUFFER_INVALID_STATE`. The buffer is not mutated. Always transcodes (no packet-copy remux). FFmpeg compiled out → `VIDEO_FFMPEG_DISABLED` (mux only; encode stays HW).
 
-The file's timeline starts at 0. It is built from **segments** of the clip and **blanks** (gaps of black picture), can take its **sound from an AudioBuffer**, and can have **overlay images** blended into the picture (burned-in captions):
+The file's timeline starts at 0. It is built from **segments** of the clip and **blanks** (gaps of black picture), can take its **sound from an AudioBuffer or a mix plan**, and can have **overlay images** blended into the picture (burned-in captions):
 
 ```ts
 const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4', {
@@ -439,7 +439,8 @@ const file = await exportVideo(video, { kind: 'fs', path: '/tmp/cut.mp4' }, 'mp4
     { blankUs: 2_000_000 },
     { fromUs: 0, toUs: 5_000_000 },
   ],
-  // Mixed sound for the whole output (sample 0 = output time 0).
+  // Sound for the whole output (sample 0 = output time 0): an AudioBuffer,
+  // or a mix plan / mixer (react-native-sherpa-onnx/audiomix).
   audio: { source: 'buffer', buffer: mixed },
   // A caption image over the bottom of the frame from 1.0 s to 3.5 s of the output.
   overlays: [
@@ -456,7 +457,7 @@ flowchart LR
   G --> R[GPU compositor:<br/>rotate, scale, overlays, black]
   S --> R
   R -->|encoder Surface / pool / readback| E[HW / SW encoder]
-  A[Sound: clip track cut like the picture,<br/>or an AudioBuffer] --> C[AAC / Opus]
+  A[Sound: a mix: the clip track cut like the picture,<br/>an AudioBuffer, or a MixPlan] --> C[AAC / Opus]
   E --> M[FFmpeg mux, audio interleaved]
   C --> M --> Out[mp4 / mov / mkv / webm]
 ```
@@ -473,7 +474,7 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 | `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
 | `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (µs), with the same rule as `fromUs` / `toUs`; any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. Every segment lasts whole frames, see **Segment seams** below. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode. |
-| `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio). `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. |
+| `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio), mono or stereo like the track. `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono or stereo offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. `{ mix }` (or `{ source: 'mix', mix }`): a `MixPlan` or an `AudioMixer` from `react-native-sherpa-onnx/audiomix` ([audiomix.md](./audiomix.md)), time 0 = output time 0, cut or padded like a buffer; a plan gets a mixer for this export only. |
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
 | `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders (the SDK prebuilts have them from `9.1-1` on), else `VIDEO_ENCODER_UNAVAILABLE`. |
@@ -481,7 +482,7 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 | `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
-Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), mono. Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
+Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
 
 A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
 
@@ -808,6 +809,7 @@ Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](vid
 
 - [Pipeline video buffers — live / streaming](videobuffer-streaming.md)
 - [Video preview](videopreview.md)
+- [Audio mixer](audiomix.md) (`exportVideo` `audio: { mix }`)
 - [Pipeline image buffers — offline](imagebuffer-offline.md) (`source.ptsUs` on sampled frames)
 - [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [OCR — offline](ocr-offline.md)

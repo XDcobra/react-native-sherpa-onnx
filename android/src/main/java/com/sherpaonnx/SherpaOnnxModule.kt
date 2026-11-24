@@ -4996,7 +4996,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "track"
       }
     val audioBufferId =
-      if (options != null && options.hasKey("audioBufferId") && !options.isNull("audioBufferId")) {
+      if (audioSource == "mix" && options != null && options.hasKey("audioMixerId") &&
+        !options.isNull("audioMixerId")
+      ) {
+        // The native side reads the mixer id from the buffer-id slot for `mix`.
+        options.getString("audioMixerId")
+      } else if (options != null && options.hasKey("audioBufferId") && !options.isNull("audioBufferId")) {
         options.getString("audioBufferId")
       } else {
         null
@@ -5323,6 +5328,59 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
+  }
+
+  // ==================== Audio mixer (E21) ====================
+
+  /** A mixer file source as a path FFmpeg opens (fd sources through /proc/self/fd). */
+  private fun resolveMixFile(source: ReadableMap): com.sherpaonnx.audiomix.AudioMixService.ResolvedFile {
+    val handle = fileIOHelper.resolveSource(source)
+    val decodable = try {
+      resolveDecodableSource(handle, source)
+    } catch (e: Exception) {
+      try { handle.close() } catch (_: Exception) {}
+      throw e
+    }
+    val path = decodable.path ?: "/proc/self/fd/${decodable.fd}"
+    return com.sherpaonnx.audiomix.AudioMixService.ResolvedFile(path) {
+      try { handle.close() } catch (_: Exception) {}
+      try { decodable.tempFile?.delete() } catch (_: Exception) {}
+    }
+  }
+
+  private fun mixSpoolDir(): String =
+    (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.cacheDir ?: reactApplicationContext.cacheDir).absolutePath
+
+  override fun createAudioMixer(plan: ReadableMap, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.create(plan, mixSpoolDir(), ::resolveMixFile, promise)
+  }
+
+  override fun updateAudioMixer(mixerId: String, plan: ReadableMap, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.update(mixerId, plan, ::resolveMixFile, promise)
+  }
+
+  override fun renderAudioMixerToBuffer(mixerId: String, fromUs: Double, toUs: Double, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.renderToBuffer(mixerId, fromUs, toUs, mixSpoolDir(), promise)
+  }
+
+  override fun measureAudioMixer(mixerId: String, ranges: ReadableArray, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.measure(mixerId, ranges, promise)
+  }
+
+  override fun audioMixerCommand(mixerId: String, command: String, arg: Double, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.command(mixerId, command, arg, promise)
+  }
+
+  override fun getAudioMixerStatus(mixerId: String, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.status(mixerId, promise)
+  }
+
+  override fun attachAudioMixerToPreview(mixerId: String, playerId: String, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.attachPreview(mixerId, playerId, promise)
+  }
+
+  override fun releaseAudioMixer(mixerId: String, promise: Promise) {
+    com.sherpaonnx.audiomix.AudioMixService.release(mixerId, promise)
   }
 
   override fun createOfflineImageBufferFromVideo(bufferId: String, options: ReadableMap?, promise: Promise) {

@@ -129,6 +129,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
     title: 'Offline OCR demo',
     body: 'Showcase for extractPdfTextLayer and createOCR / recognize over OfflineImageBuffer → OfflineTextBuffer. Switch ppocr, doctr, doc_vlm, nemotron_parse, or paddleocr_vl packs, pick bundled images or PDFs, and inspect text plus spatial boxes (ocr pixels or mapped text-layer quads) on OfflineImageBufferAnnotatedView.',
   },
+  AudioMix: {
+    title: 'Audio mix',
+    body: 'Test harness for the native mixer: pick a preset (ducking, crossfade, mute range, mono voice over stereo music) or a 4 / 8 / 16 clip load test. Play changes the plan live with no restart; the readouts show length, channels, levels per region, native memory and underruns.',
+  },
   VideoPreview: {
     title: 'Video preview player',
     body: 'Loads a bundled H.264 + AAC clip from test_videos/ into an OfflineVideoBuffer, then attaches VideoPreviewView. Use play, pause, seek, and frame step to smoke-test the preview player. Unsupported audio keeps video playing and surfaces audioUnavailable.',
