@@ -15,6 +15,7 @@
 #include "codec/CodecTypes.h"
 #include "decode/DecoderBackend.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/DisplayLayerGeometry.h"
 #include "preview/PreviewPlayer.h"
 
 using sherpa_onnx::video::OpenDecoderForProvider;
@@ -146,16 +147,17 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
  */
 - (void)layoutDisplayLayer {
   const CGRect b = self.bounds;
-  const BOOL quarter = _rotationDegrees == 90 || _rotationDegrees == 270;
+  // The placement is `PlaceDisplayLayer` (checked by `DisplayLayerGeometry` in the host tests).
+  const auto place = sherpa_onnx::video::preview::PlaceDisplayLayer(
+      b.size.width, b.size.height, _rotationDegrees, _mirror);
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   _displayLayer.transform = CATransform3DIdentity;
-  _displayLayer.bounds =
-      quarter ? CGRectMake(0, 0, b.size.height, b.size.width) : CGRectMake(0, 0, b.size.width, b.size.height);
+  _displayLayer.bounds = CGRectMake(0, 0, place.boundsWidth, place.boundsHeight);
   _displayLayer.position = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
   // Clockwise display rotation, then the horizontal mirror (the SDK's order).
-  CGAffineTransform t = CGAffineTransformMakeRotation(_rotationDegrees * M_PI / 180.0);
-  if (_mirror) t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(-1, 1));
+  CGAffineTransform t = CGAffineTransformMakeRotation(place.angleRadians);
+  if (place.mirrorHorizontal) t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(-1, 1));
   _displayLayer.affineTransform = t;
   [CATransaction commit];
 }
