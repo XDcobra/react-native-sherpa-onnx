@@ -349,3 +349,45 @@ TEST(PreviewController, SeekLiveEdgeOnOfflineIllegal) {
   auto r = PlaybackController::Handle(s, in, 0);
   EXPECT_EQ(r.status.errorCode, kErrPreviewInvalidState);
 }
+
+// The sound ends before the picture (real clips often keep the picture 0.5-1 s
+// longer). The clock then runs on the wall from the moment the sound ended, whether
+// the output is dry or was paused at its end: nothing here pauses or stops the
+// preview, and the end of the picture ends it or loops it.
+TEST(PreviewController, SoundEndingBeforeThePictureMovesTheClockOn) {
+  auto s = Playing();
+  s.positionUs = 9'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioEos;
+  auto r = PlaybackController::Handle(s, in, 9'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  EXPECT_TRUE(r.state.audioEos);
+  ASSERT_TRUE(Has(r, PreviewEffectKind::ClockSetRate));
+  for (const auto& e : r.effects) {
+    if (e.kind != PreviewEffectKind::ClockSetRate) continue;
+    EXPECT_EQ(e.rate, 1);
+    EXPECT_EQ(e.tUs, 9'000'000);
+  }
+  EXPECT_FALSE(Has(r, PreviewEffectKind::AudioPause));
+  EXPECT_FALSE(Has(r, PreviewEffectKind::AudioStart));
+  // The last pictures are still shown; at their end the preview ends.
+  in.kind = PreviewInputKind::VideoEos;
+  auto end = PlaybackController::Handle(r.state, in, 10'000'000);
+  EXPECT_EQ(end.state.state, PreviewState::Ended);
+  EXPECT_TRUE(Has(end, PreviewEffectKind::EmitEnded));
+}
+
+TEST(PreviewController, SoundEndingBeforeThePictureStillLoops) {
+  auto s = Playing();
+  s.loop = true;
+  s.positionUs = 9'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioEos;
+  auto r = PlaybackController::Handle(s, in, 9'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  in.kind = PreviewInputKind::VideoEos;
+  r = PlaybackController::Handle(r.state, in, 10'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Seeking);
+  EXPECT_TRUE(r.state.resumeAfter);
+  EXPECT_TRUE(Has(r, PreviewEffectKind::FlushAll));
+}
