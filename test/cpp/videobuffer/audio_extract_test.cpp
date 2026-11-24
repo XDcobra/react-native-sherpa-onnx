@@ -3,6 +3,7 @@
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -185,4 +186,47 @@ TEST(AudioExtract, NoAudioTrack) {
   auto st = VideoAudioExtractor::Run(opened.value, {}, out, nullptr, nullptr, &r);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.errorCode, kErrNoAudioTrack);
+}
+
+// The extractor hands over exactly the frames of the requested range
+// [start, end): a range of N frames at the output rate gives N frames, not N + 1.
+TEST(AudioExtract, RangeDeliversExactlyTheRequestedFrames) {
+  const char* files[] = {"av_h264_aac.mp4", "av_clicks_aac.mp4", "av_clicks_opus.mkv",
+                         "av_clicks_mp3.mp4", "av_ramp_aac.mp4", "audio_only.m4a"};
+  int checked = 0;
+  for (const char* f : files) {
+    if (!Exists(Fixture(f))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(f), "/tmp");
+    if (!opened.ok() || opened.value->audioTimeline() == nullptr) continue;
+    const int64_t audioStart = opened.value->audioTimeline()->startUs();
+    const int64_t audioEnd = opened.value->audioTimeline()->endUs();
+    for (int rate : {0, 16000, 44100}) {
+      for (int64_t offset : {0LL, 100000LL, 78667LL, 1000000LL}) {
+        for (int64_t len : {500000LL, 1000000LL}) {
+          // Codec priming sits before pts 0 and is not decodable; start at 0.
+          const int64_t s = std::max<int64_t>(audioStart, 0) + offset;
+          if (s + len > audioEnd) continue;
+          const std::string out = TmpF32();
+          AudioExtractOptions opts;
+          opts.rangeStartUs = s;
+          opts.rangeEndUs = s + len;
+          opts.targetSampleRate = rate;
+          AudioExtractResult r;
+          auto st = VideoAudioExtractor::Run(opened.value, opts, out, nullptr, nullptr, &r);
+          ASSERT_TRUE(st.ok) << f << " " << st.errorMessage;
+          const int64_t expected = len * r.sampleRate / 1000000;
+          printf("RANGE %s rate=%d src=%d start=%lld len=%lld got=%lld expected=%lld diff=%lld\n",
+                 f, r.sampleRate, r.sourceSampleRate, (long long)s, (long long)len,
+                 (long long)r.numSamples, (long long)expected,
+                 (long long)(r.numSamples - expected));
+          EXPECT_EQ(r.numSamples, expected)
+              << f << " rate=" << r.sampleRate << " start=" << s << " len=" << len;
+          EXPECT_EQ(FileSamples(out), r.numSamples);
+          std::remove(out.c_str());
+          ++checked;
+        }
+      }
+    }
+  }
+  EXPECT_GT(checked, 0);
 }
