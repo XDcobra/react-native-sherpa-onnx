@@ -129,6 +129,9 @@ void MixPlayer::ApplyCommands() {
     out_->Pause();
     out_->Flush(0);
     mixer->engine().RequestSeek(seek);
+    // The engine moves its playhead at its next block; until then its cursor
+    // still says where it was (e.g. the end, for a play after the end).
+    seekPending_ = seek;
     baseFrame_ = seek;
     written_ = 0;
     pendingFrames_ = 0;
@@ -169,7 +172,7 @@ void MixPlayer::Fill() {
   bool refused = false;
   for (int guard = 0; guard < 64; ++guard) {
     if (pendingFrames_ == 0) {
-      const int64_t at = engine.cursor();
+      const int64_t at = seekPending_ >= 0 ? seekPending_ : engine.cursor();
       const int64_t total = engine.frames();
       if (baseFrame_ + written_ - PositionFrames() >= aheadMax) break;
       if (engine.swaps() > 0 && at >= total) {
@@ -188,6 +191,7 @@ void MixPlayer::Fill() {
       if (engine.swaps() > 0) n = static_cast<int>(std::min<int64_t>(n, total - at));
       const double t0 = NowMs();
       pendingFrame_ = engine.Render(pending_.data(), n);
+      seekPending_ = -1;
       const double dt = NowMs() - t0;
       pendingFrames_ = n;
       pendingOffset_ = 0;

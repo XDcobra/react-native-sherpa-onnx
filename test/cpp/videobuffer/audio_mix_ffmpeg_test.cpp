@@ -280,6 +280,8 @@ TEST(AudioMixFfmpeg, RenderToBufferGivesAnInterleavedStereoAudioBuffer) {
   EXPECT_EQ(view.entry->channelCount, 2);
   EXPECT_EQ(view.sampleRate, 48000);
   ASSERT_EQ(view.count, (4800u - 480u) * 2u);
+  EXPECT_DOUBLE_EQ(view.entry->durationMs(), (4800.0 - 480.0) / 48.0)
+      << "a stereo buffer's duration counts frames, not samples";
   const auto all = RenderAll(*m);
   EXPECT_EQ(view.data[0], all[480 * 2]);
   EXPECT_EQ(view.data[1], all[480 * 2 + 1]);

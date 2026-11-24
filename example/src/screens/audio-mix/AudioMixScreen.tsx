@@ -200,7 +200,13 @@ export default function AudioMixScreen() {
         if (!m || preset === 'load') return;
         const plan = planFor(preset, value, loadCount);
         if (!plan) return;
+        const started = Date.now();
         await m.updatePlan(plan);
+        console.log(
+          `[AudioMix] updatePlan ${preset.knob.label}=${value} in ${
+            Date.now() - started
+          } ms`
+        );
         setKnob(value);
         await measure(m, preset);
       }),
@@ -307,21 +313,21 @@ export default function AudioMixScreen() {
           <Text style={styles.sectionTitle}>Live</Text>
           <View style={styles.row}>
             <Button
-              label="Play"
+              label="Play mix"
               disabled={!mixer || preview != null}
               onPress={() =>
                 void run('play', async () => setStatus(await mixer!.play()))
               }
             />
             <Button
-              label="Pause"
+              label="Pause mix"
               disabled={!mixer || preview != null}
               onPress={() =>
                 void run('pause', async () => setStatus(await mixer!.pause()))
               }
             />
             <Button
-              label="Seek 0"
+              label="Seek mix to 0"
               disabled={!mixer || preview != null}
               onPress={() =>
                 void run('seek', async () => setStatus(await mixer!.seekTo(0)))

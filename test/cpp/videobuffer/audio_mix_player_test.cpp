@@ -149,6 +149,8 @@ bool WaitFor(F f, int ms) {
 TEST(AudioMixPlayer, PlaysTheMixToTheEndSampleForSample) {
   const std::string id = Buffer(RampSamples(kRate * 3 / 10));  // 300 ms
   auto mixer = Mixer(id, kRate * 3 / 10);
+  std::vector<float> ref(static_cast<size_t>(kRate * 3 / 10));
+  RenderMix(*mixer->plan(), 0, static_cast<int>(ref.size()), ref.data());
   auto* out = new FakeOutput();
   MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
   ASSERT_TRUE(player.Open().ok);
@@ -157,14 +159,23 @@ TEST(AudioMixPlayer, PlaysTheMixToTheEndSampleForSample) {
   const auto st = player.Stats();
   EXPECT_EQ(st.underruns, 0);
   EXPECT_EQ(st.positionUs, 300000);
-  player.Stop();
-  std::vector<float> ref(static_cast<size_t>(kRate * 3 / 10));
-  RenderMix(*mixer->plan(), 0, static_cast<int>(ref.size()), ref.data());
+  const size_t once = out->CapturedSize();
   // The mix, then silence the output played until it was paused at the end.
-  ASSERT_GE(out->captured.size(), ref.size());
+  ASSERT_GE(once, ref.size());
   EXPECT_TRUE(std::equal(ref.begin(), ref.end(), out->captured.begin()));
   EXPECT_TRUE(std::all_of(out->captured.begin() + static_cast<long>(ref.size()),
-                          out->captured.end(), [](float v) { return v == 0.f; }));
+                          out->captured.begin() + static_cast<long>(once),
+                          [](float v) { return v == 0.f; }));
+
+  // Play after the end starts over and plays the whole mix again.
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return out->CapturedSize() > once + ref.size(); }, 3000))
+      << "the second play rendered the mix";
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000));
+  EXPECT_EQ(player.Stats().positionUs, 300000);
+  player.Stop();
+  EXPECT_TRUE(std::equal(ref.begin(), ref.end(),
+                         out->captured.begin() + static_cast<long>(once)));
   pa_release_buffer(id);
 }
 

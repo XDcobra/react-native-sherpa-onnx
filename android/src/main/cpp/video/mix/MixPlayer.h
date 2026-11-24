@@ -95,6 +95,8 @@ class MixPlayer {
   int pendingFrames_ = 0;
   int pendingOffset_ = 0;
   int64_t pendingFrame_ = 0;
+  /** A seek the engine has not applied yet (-1: none). */
+  int64_t seekPending_ = -1;
   /** Frame where the mix ends once it is all written (-1 before that). */
   int64_t endFrame_ = -1;
 

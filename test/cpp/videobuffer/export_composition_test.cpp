@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <unistd.h>
@@ -1117,6 +1118,12 @@ TEST_F(ExportCompositionTest, MixPlanBecomesTheSoundTrack) {
     const double rightWant =
         std::sqrt(0.4 * 0.4 / 2 + (0.5 * 0.5 / 2) * std::pow(10.0, -12.0 / 10.0));
     EXPECT_NEAR(Db(ChannelRms(path, 1, 1'150'000, 1'950'000) / rightWant), 0.0, 0.5) << format;
+    // MIX_EXPORT_KEEP=<dir> keeps the files for a check with ffprobe / ffmpeg.
+    if (const char* keep = std::getenv("MIX_EXPORT_KEEP")) {
+      std::ifstream in(path, std::ios::binary);
+      std::ofstream kept(std::string(keep) + "/mix_export." + format, std::ios::binary);
+      kept << in.rdbuf();
+    }
     unlink(path.c_str());
     VideoRegistry::Instance().Release(e->id());
   }
