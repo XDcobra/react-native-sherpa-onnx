@@ -334,6 +334,16 @@ Status Renderer::ToOutputRgba(const TargetTexture& canvas, const Mat3& compensat
   return FullTargetPass(rgba, ShaderProgram::ToOutputRgba, &u, sizeof(u), canvas.texture);
 }
 
+Status Renderer::ToViewRgba(const TargetTexture& canvas, const TargetTexture& view) {
+  if (canvas.texture == 0 || view.width <= 0 || view.height <= 0) {
+    return Invalid("view output needs a canvas and a sized view");
+  }
+  // The RGBA stage samples the canvas by normalised position, bilinear: any
+  // view size scales the whole canvas onto the whole view.
+  const OutputUniforms u = PackToOutputRgba(Identity3(), Vec3{0, 0, 0});
+  return FullTargetPass(view, ShaderProgram::ToOutputRgba, &u, sizeof(u), canvas.texture);
+}
+
 }  // namespace compose
 }  // namespace video
 }  // namespace sherpa_onnx

@@ -1345,6 +1345,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/CompositorRenderer.cpp"
 )
 
 # GPU compositor core (compose/): host-only, no GPU.
@@ -1420,6 +1421,11 @@ target_sources(videobuffer_core_host_test PRIVATE
   "${PDF_CPP_ROOT}/PdfDocument.cpp"
   "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
   "${PDF_CPP_ROOT}/PdfLazySession.cpp"
+)
+# G6: the preview player builds the compositor renderer (no GPU platform here).
+target_sources(videobuffer_core_host_test PRIVATE
+  ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
 )
 target_include_directories(videobuffer_core_host_test PRIVATE
   "${VIDEO_CPP_ROOT}"
@@ -1538,6 +1544,13 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_gpu_pause_test.cpp"
   )
   target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_SOURCES})
+  # G6: the preview on the compositor (fake GPU + FFmpeg upload; Metal parity on Apple).
+  target_sources(videobuffer_demux_host_test PRIVATE
+    "${VIDEOBUFFER_TEST_DIR}/preview_compositor_test.cpp"
+  )
+  target_include_directories(videobuffer_demux_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose"
+  )
   if(APPLE)
     enable_language(OBJCXX)
     set(GPU_EXPORT_APPLE_SOURCES

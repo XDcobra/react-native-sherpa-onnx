@@ -86,6 +86,10 @@ void InstallPreviewSink(SherpaOnnx *mod) {
   popts.controller.pauseOnBackground = options[@"pauseOnBackground"] == nil ||
                                        [options[@"pauseOnBackground"] boolValue];
   popts.muted = [options[@"muted"] boolValue];
+  if ([options[@"renderer"] isKindOfClass:[NSString class]]) {
+    popts.renderer =
+        sherpa_onnx::video::preview::ParseRendererMode([options[@"renderer"] UTF8String]);
+  }
   if ([options[@"decodePolicy"] isKindOfClass:[NSString class]]) {
     popts.decodePolicy =
         sherpa_onnx::codec::ParsePolicy([options[@"decodePolicy"] UTF8String]);
@@ -295,6 +299,25 @@ void InstallPreviewSink(SherpaOnnx *mod) {
     return;
   }
   resolve(JsonToId([NSString stringWithUTF8String:p->SnapshotJson().c_str()]));
+}
+
+// G6: the compositor's last presented canvas into a new image buffer.
+- (void)videoPreviewCaptureFrame:(NSString *)playerId
+                         options:(NSDictionary *)options
+                         resolve:(RCTPromiseResolveBlock)resolve
+                          reject:(RCTPromiseRejectBlock)reject {
+  auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
+  if (!p) {
+    reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
+    return;
+  }
+  NSString *compareTo =
+      [options[@"compareTo"] isKindOfClass:[NSString class]] ? options[@"compareTo"] : @"";
+  // The capture waits for the render thread; off the module's queue.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const std::string json = p->CaptureFrameJson([compareTo UTF8String]);
+    resolve(JsonToId([NSString stringWithUTF8String:json.c_str()]));
+  });
 }
 
 - (void)releaseVideoPreviewPlayer:(NSString *)playerId

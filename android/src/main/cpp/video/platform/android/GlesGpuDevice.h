@@ -95,6 +95,11 @@ class GlesGpuDevice final : public GpuDevice {
    * may block while the consumer's queue is full.
    */
   Status PresentWindow(uint32_t target, int64_t ptsNs);
+  /**
+   * The current size of a window target's surface, stored for its next pass
+   * (G6: a preview's view resizes; an encoder's Surface keeps its size).
+   */
+  Status RefreshWindowSize(uint32_t target, int* width, int* height);
   /** Window targets presented so far (tests, logs). */
   int64_t presented() const { return presented_; }
 

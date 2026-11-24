@@ -1,0 +1,568 @@
+// G6: the preview on the GPU compositor (`CompositorRenderer`), over a
+// recording GPU device and the real FFmpeg decoder with the plane upload, fed
+// by the preview's own `VideoFeeder` from a real clip. Covers the legacy
+// renderers' rules the compositor keeps: the first frame after a seek shows at
+// once under a frozen clock, late frames are dropped, early ones wait, the
+// exact-seek preroll is never shown, EOS only after the last frame, the
+// silence watchdog, a flush never shows a frame handed out before it, and the
+// hand-over (the view is given back before `Close` returns). Plus the vsync
+// grid and the `Auto` renderer rule.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "OfflineVideoEntry.h"
+#include "VideoRegistry.h"
+#include "compose/GpuExportPlatform.h"
+#include "decode/FfmpegVideoDecoder.h"
+#include "fake_gpu_device.h"
+#include "preview/CompositorRenderer.h"
+#include "preview/RendererChoice.h"
+#include "preview/VideoFeeder.h"
+#include "preview/VsyncGrid.h"
+
+#if defined(__APPLE__)
+#include <cmath>
+
+#include "ImageRegistry.h"
+#include "encode/GpuExportVideo.h"
+#endif
+
+using namespace sherpa_onnx::video;
+using namespace sherpa_onnx::video::preview;
+namespace compose = sherpa_onnx::video::compose;
+
+namespace {
+
+std::string Fixture(const char* name) { return std::string("test/fixtures/videobuffer/") + name; }
+
+int64_t SteadyNowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+/** A decoder that takes every packet and never emits a frame. */
+class SilentDecoder : public DecoderBackend {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&) override {
+    ++n_;
+    return Status::Ok();
+  }
+  Status Flush() override { return Status::Ok(); }
+  bool Receive(DecodedRawFrame*) override { return false; }
+  void Close() override {}
+  int submitCount() const override { return n_; }
+  int flushCount() const override { return 0; }
+
+ private:
+  int n_ = 0;
+};
+
+/** What the fake view saw. Read only after the renderer closed (or under `mu`). */
+struct ViewLog {
+  std::mutex mu;
+  std::vector<int64_t> presentAt;
+  int frames = 0;
+  std::atomic<int> closes{0};
+  // Never a clip's size: the canvas is scaled into the view.
+  int width = 301;
+  int height = 173;
+};
+
+class FakePresenter : public PreviewPresenter {
+ public:
+  FakePresenter(compose::GpuDevice* d, std::shared_ptr<ViewLog> log) : d_(d), log_(std::move(log)) {}
+  ~FakePresenter() override { Close(); }
+  Result<compose::TargetTexture> BeginFrame(int, int) override {
+    Result<compose::TargetTexture> r;
+    if (tex_ == 0) {
+      compose::TextureDesc td;
+      td.width = log_->width;
+      td.height = log_->height;
+      td.renderable = true;
+      auto t = d_->CreateTexture(td);
+      if (!t.ok()) {
+        r.status = t.status;
+        return r;
+      }
+      tex_ = t.value;
+      auto rt = d_->CreateRenderTarget(tex_);
+      if (!rt.ok()) {
+        r.status = rt.status;
+        return r;
+      }
+      target_ = rt.value;
+    }
+    compose::TargetTexture tt;
+    tt.texture = tex_;
+    tt.target = target_;
+    tt.width = log_->width;
+    tt.height = log_->height;
+    r.value = tt;
+    return r;
+  }
+  Status SubmitAndPresent(int64_t at, compose::FenceValue* fence) override {
+    auto f = d_->Submit();
+    if (!f.ok()) return f.status;
+    *fence = f.value;
+    std::lock_guard<std::mutex> l(log_->mu);
+    log_->presentAt.push_back(at);
+    ++log_->frames;
+    return Status::Ok();
+  }
+  void Close() override {
+    if (closed_) return;
+    closed_ = true;
+    if (target_ != 0) d_->ReleaseRenderTarget(target_);
+    if (tex_ != 0) d_->ReleaseTexture(tex_);
+    ++log_->closes;
+  }
+
+ private:
+  compose::GpuDevice* d_;
+  std::shared_ptr<ViewLog> log_;
+  uint32_t tex_ = 0;
+  uint32_t target_ = 0;
+  bool closed_ = false;
+};
+
+/** The export platform's decoder side on a recording device: FFmpeg + plane upload. */
+class FakePlatform : public compose::GpuExportPlatform {
+ public:
+  explicit FakePlatform(bool silent) : silent_(silent) {}
+  compose::GpuDevice* device() override { return &dev_; }
+  std::string description() const override { return "fake gpu"; }
+  Result<compose::GpuSourceDecoder> OpenDecoder(const std::string&,
+                                                const VideoTrackInfo& track) override {
+    if (silent_) {
+      Result<compose::GpuSourceDecoder> r;
+      r.value.decoder = std::make_shared<SilentDecoder>();
+      r.value.binder = [](DecodedRawFrame&&) -> Result<compose::FrameBinding> {
+        Result<compose::FrameBinding> b;
+        b.status = Status::Fail(kErrDecodeFailed, "never");
+        return b;
+      };
+      r.value.path = "silent";
+      return r;
+    }
+    return compose::OpenUploadDecoder(&dev_, std::make_unique<FfmpegVideoDecoder>(), track);
+  }
+  Result<std::unique_ptr<compose::OutputSink>> MakeSink(EncoderBackend*, EncoderInput,
+                                                        const compose::OutputColor&,
+                                                        const compose::AffineMap&, int,
+                                                        int) override {
+    Result<std::unique_ptr<compose::OutputSink>> r;
+    r.status = Status::Fail(kErrInvalidState, "no encoder in the preview");
+    return r;
+  }
+
+ private:
+  compose::test::FakeGpuDevice dev_;
+  bool silent_;
+};
+
+struct Harness {
+  std::shared_ptr<VideoEntry> entry;
+  std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
+  std::shared_ptr<VsyncGrid> vsync;
+  std::unique_ptr<CompositorRenderer> r;
+  std::unique_ptr<VideoFeeder> feeder;
+  std::mutex mu;
+  std::vector<int64_t> shown;
+  int64_t firstPts = -1;
+  int eos = 0;
+  std::vector<Status> failures;
+
+  explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
+                   bool withVsync = false, bool realGpu = false) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    entry = opened.value;
+    CompositorOptions o;
+    o.ownerKey = "preview-test";
+    o.timeline = entry->timeline();
+    if (realGpu) {
+      // The export's platform (Metal + VideoToolbox / upload on the macOS host).
+      o.makePlatform = compose::CreateGpuExportPlatform;
+    } else {
+      o.makePlatform = [silent]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+        Result<std::unique_ptr<compose::GpuExportPlatform>> p;
+        p.value = std::make_unique<FakePlatform>(silent);
+        return p;
+      };
+    }
+    auto view = this->view;
+    o.makePresenter = [view](compose::GpuDevice* d) -> Result<std::unique_ptr<PreviewPresenter>> {
+      Result<std::unique_ptr<PreviewPresenter>> p;
+      p.value = std::make_unique<FakePresenter>(d, view);
+      return p;
+    };
+    if (silenceNs > 0) o.silenceTimeoutNs = silenceNs;
+    if (withVsync) {
+      vsync = std::make_shared<VsyncGrid>();
+      o.vsync = vsync;
+    }
+    r = std::make_unique<CompositorRenderer>(o);
+    r->onFirstFrameShown = [this](uint64_t, int64_t pts) {
+      std::lock_guard<std::mutex> l(mu);
+      firstPts = pts;
+    };
+    r->onFrameShown = [this](uint64_t, int64_t pts) {
+      std::lock_guard<std::mutex> l(mu);
+      shown.push_back(pts);
+    };
+    r->onEos = [this](uint64_t) {
+      std::lock_guard<std::mutex> l(mu);
+      ++eos;
+    };
+    r->onFailed = [this](Status st) {
+      std::lock_guard<std::mutex> l(mu);
+      failures.push_back(st);
+    };
+  }
+  ~Harness() {
+    feeder.reset();
+    if (r) r->Close();
+    if (entry) VideoRegistry::Instance().Release(entry->id());
+  }
+
+  void Open() {
+    ASSERT_TRUE(r->Configure(entry->packets()->track()).ok);
+    ASSERT_TRUE(r->WaitOpen(5'000'000));
+  }
+  /** A seek: flush, then the feed from `tUs` (exact). */
+  void Seek(int64_t tUs, uint64_t gen) {
+    if (feeder) feeder->Flush(gen); else r->Flush(gen);
+    feeder = std::make_unique<VideoFeeder>(entry, r.get());
+    feeder->Start(tUs, SeekMode::Accurate, gen);
+    r->SetPrerollUntil(feeder->targetUs());
+  }
+  /**
+   * A seek while paused, as the player runs it: the clock stands at the
+   * target until the first frame's event arrives, then the player pauses and
+   * drains no more. True when the first frame was shown.
+   */
+  bool PumpUntilFirst(int64_t clockUs, int64_t forMs) {
+    const int64_t end = SteadyNowNs() + forMs * 1'000'000;
+    while (SteadyNowNs() < end) {
+      feeder->Pump();
+      r->Drain(clockUs, SteadyNowNs(), 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(mu);
+        if (firstPts >= 0 || !failures.empty()) return firstPts >= 0;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+  }
+  /** Pumps like the player: feed, then drain against `clockUs(now)`. */
+  template <class Clock>
+  void Pump(Clock clockUs, int64_t forMs) {
+    const int64_t end = SteadyNowNs() + forMs * 1'000'000;
+    while (SteadyNowNs() < end) {
+      feeder->Pump();
+      const int64_t now = SteadyNowNs();
+      r->Drain(clockUs(now), now, 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(mu);
+        if (eos > 0 || !failures.empty()) return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  }
+};
+
+}  // namespace
+
+TEST(PreviewCompositor, PlaysInOrderFromTheSeekTargetAndEndsAfterTheLastFrame) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.Open();
+  // Frame 75 of 90 (30 fps): an exact seek shows it first, never the preroll.
+  const int64_t target = 2'500'000;
+  h.Seek(target, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return target + (now - t0) / 1000; }, 3000);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+  EXPECT_EQ(h.eos, 1);
+  ASSERT_FALSE(h.shown.empty());
+  EXPECT_NEAR(static_cast<double>(h.firstPts), 2'500'000.0, 1500.0);
+  EXPECT_EQ(h.shown.front(), h.firstPts);
+  for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+  const Timeline* tl = h.entry->timeline();
+  SampleEntry last;
+  ASSERT_TRUE(tl->Get(tl->frameCount() - 1, &last).ok);
+  EXPECT_EQ(h.shown.back(), last.ptsUs);
+  // Frames 75..89, on time on an idle host: all shown, none late.
+  const CompositorReadouts ro = h.r->readouts();
+  EXPECT_EQ(ro.presented, static_cast<int64_t>(h.shown.size()));
+  EXPECT_EQ(h.shown.size() + static_cast<size_t>(ro.dropped), 15u);
+  EXPECT_GT(ro.prerollSkipped, 0);  // the GOP from its keyframe up to frame 75
+  EXPECT_EQ(ro.decodePath, "upload");
+  EXPECT_EQ(ro.gpu, "fake gpu");
+  EXPECT_EQ(ro.canvasWidth, h.entry->packets()->track().codedWidth);
+  EXPECT_EQ(ro.viewWidth, 301);
+  EXPECT_EQ(h.view->closes.load(), 1);
+}
+
+TEST(PreviewCompositor, FirstFrameShowsAtOnceUnderAFrozenClockThenWaits) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.Open();
+  h.Seek(1'000'000, 1);
+  // Seeking: the clock stands at 0 (as the player's is while seeking).
+  h.Pump([](int64_t) { return int64_t{0}; }, 600);
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_EQ(h.shown.size(), 1u);
+    EXPECT_NEAR(static_cast<double>(h.firstPts), 1'000'000.0, 1500.0);
+  }
+  {
+    std::lock_guard<std::mutex> vl(h.view->mu);
+    ASSERT_EQ(h.view->presentAt.size(), 1u);
+    EXPECT_EQ(h.view->presentAt[0], 0);  // as soon as possible
+  }
+  // A paused exact seek: the clock stands at the target itself, so the next
+  // frame is within two vsyncs of it. Until the player saw the first frame
+  // (and paused), nothing else may be presented: the target frame is what
+  // the paused preview shows, not the one after it.
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    h.firstPts = -1;
+    h.shown.clear();
+  }
+  h.Seek(2'000'000, 2);
+  ASSERT_TRUE(h.PumpUntilFirst(2'000'000, 2000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));  // render thread idle
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_EQ(h.shown.size(), 1u);
+  EXPECT_NEAR(static_cast<double>(h.shown[0]), 2'000'000.0, 1500.0);
+  std::lock_guard<std::mutex> vl(h.view->mu);
+  EXPECT_EQ(h.view->presentAt.size(), 2u) << "presented after the target frame";
+}
+
+TEST(PreviewCompositor, LateFramesAreDroppedNotShown) {
+  Harness h("mkv_h264_bf_10s.mkv");
+  h.Open();
+  h.Seek(0, 1);
+  // After 300 ms the clock jumps a second ahead (a stall elsewhere): the
+  // frames of that second are late and dropped, never shown.
+  const int64_t t0 = SteadyNowNs();
+  h.Pump(
+      [&](int64_t now) {
+        const int64_t e = (now - t0) / 1000;
+        return e < 300'000 ? e : e + 1'000'000;
+      },
+      1000);
+  h.r->Close();
+  const CompositorReadouts ro = h.r->readouts();
+  EXPECT_GT(ro.dropped, 0) << "presented " << ro.presented << " preroll " << ro.prerollSkipped
+                           << " shown " << h.shown.size();
+  std::lock_guard<std::mutex> l(h.mu);
+  for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+  // Nothing from the skipped second (roughly 0.35 .. 1.3 s) was shown late.
+  const auto skipped = std::count_if(h.shown.begin(), h.shown.end(), [](int64_t p) {
+    return p > 450'000 && p < 1'250'000;
+  });
+  EXPECT_EQ(skipped, 0);
+}
+
+TEST(PreviewCompositor, SilentDecoderIsReportedForTheSoftwareSwitch) {
+  Harness h("mkv_h264_bf_3s.mkv", /*silent=*/true, /*silenceNs=*/200'000'000);
+  h.Open();
+  h.Seek(0, 1);
+  h.Pump([](int64_t) { return int64_t{0}; }, 2000);
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_EQ(h.failures.size(), 1u);
+  EXPECT_EQ(h.failures[0].errorCode, kErrCodecUnsupported);
+  EXPECT_TRUE(h.shown.empty());
+}
+
+TEST(PreviewCompositor, AFlushNeverShowsAFrameFromBeforeIt) {
+  Harness h("mkv_h264_bf_10s.mkv");
+  h.Open();
+  h.Seek(0, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 300);
+  size_t before = 0;
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    before = h.shown.size();
+  }
+  ASSERT_GT(before, 0u);
+  // Seek to 8 s: whatever was decoded or handed to the render thread is gone.
+  h.Seek(8'000'000, 2);
+  const int64_t t1 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return 8'000'000 + (now - t1) / 1000; }, 300);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_GT(h.shown.size(), before);
+  EXPECT_NEAR(static_cast<double>(h.shown[before]), 8'000'000.0, 1500.0);
+  for (size_t i = before; i < h.shown.size(); ++i) EXPECT_GE(h.shown[i], 8'000'000 - 1500);
+}
+
+TEST(PreviewCompositor, CloseGivesTheViewBackBeforeItReturns) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.Open();
+  h.Seek(0, 1);
+  h.Pump([](int64_t) { return int64_t{0}; }, 200);
+  EXPECT_EQ(h.view->closes.load(), 0);
+  h.r->Close();
+  // The next producer (a legacy decoder, the next compositor) may connect now.
+  EXPECT_EQ(h.view->closes.load(), 1);
+  // Nothing renders after the close.
+  const int frames = h.view->frames;
+  h.r->Drain(0, SteadyNowNs(), 16'666'667);
+  EXPECT_EQ(h.view->frames, frames);
+}
+
+TEST(PreviewCompositor, PresentsOnTheVsyncGrid) {
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, /*withVsync=*/true);
+  const int64_t period = 16'666'667;
+  const int64_t phase = SteadyNowNs();
+  h.vsync->OnVsync(phase, period);
+  h.Open();
+  h.Seek(0, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 500);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.view->mu);
+  ASSERT_GT(h.view->presentAt.size(), 5u);
+  // After the first (as soon as possible): half a period before a vsync.
+  for (size_t i = 1; i < h.view->presentAt.size(); ++i) {
+    const int64_t at = h.view->presentAt[i] + period / 2 - phase;
+    EXPECT_EQ(((at % period) + period) % period, 0) << i;
+  }
+}
+
+TEST(PreviewCompositorCapture, ReadsBackTheLastPresentedCanvas) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.Open();
+  CompositorRenderer::Capture cap;
+  EXPECT_EQ(h.r->CaptureLast(&cap, 1'000'000).errorCode, kErrInvalidState);
+  h.Seek(1'000'000, 1);
+  h.Pump([](int64_t) { return int64_t{0}; }, 400);
+  ASSERT_TRUE(h.r->CaptureLast(&cap, 2'000'000).ok);
+  EXPECT_EQ(cap.frameIndex, 30);
+  EXPECT_NEAR(static_cast<double>(cap.ptsUs), 1'000'000.0, 1500.0);
+  EXPECT_EQ(cap.width, h.entry->packets()->track().codedWidth);
+  EXPECT_EQ(cap.rgba.size(), static_cast<size_t>(cap.width) * cap.height * 4);
+}
+
+TEST(VsyncGrid, NearestVsyncAndPresentTime) {
+  VsyncGrid g;
+  EXPECT_EQ(g.PresentTimeFor(123), 123);  // no vsync yet
+  g.OnVsync(1'000'000'000, 10'000'000);
+  EXPECT_EQ(g.VsyncNear(1'004'000'000), 1'000'000'000);
+  EXPECT_EQ(g.VsyncNear(1'006'000'000), 1'010'000'000);
+  EXPECT_EQ(g.VsyncNear(1'034'000'000), 1'030'000'000);
+  EXPECT_EQ(g.VsyncNear(996'000'000), 1'000'000'000);
+  EXPECT_EQ(g.VsyncNear(994'000'000), 990'000'000);
+  // Half a period before the vsync: taken there, not one earlier.
+  EXPECT_EQ(g.PresentTimeFor(1'026'000'000), 1'025'000'000);
+  EXPECT_EQ(g.PresentTimeFor(1'024'000'000), 1'015'000'000);
+  g.OnVsync(1'040'000'000, 0);  // keeps the period
+  EXPECT_EQ(g.periodNs(), 10'000'000);
+}
+
+TEST(RendererChoice, AutoRule) {
+  using M = RendererMode;
+  EXPECT_EQ(ParseRendererMode("compositor"), M::Compositor);
+  EXPECT_EQ(ParseRendererMode("legacy"), M::Legacy);
+  EXPECT_EQ(ParseRendererMode(""), M::Auto);
+  EXPECT_EQ(ParseRendererMode("bogus"), M::Auto);
+  // No GPU: always the legacy renderer.
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, false, true), M::Legacy);
+  // An explicit choice stands.
+  EXPECT_EQ(ResolveRendererMode(M::Legacy, PreviewHost::Apple, true, true), M::Legacy);
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, true, false), M::Compositor);
+  // Auto.
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, false), M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true), M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, false), M::Legacy);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Other, true, true), M::Legacy);
+}
+
+#if defined(__APPLE__)
+// The parity gate of G6: what the preview shows at time t is the export's
+// frame at t. The preview seeks exactly to t (paused), shows its first frame,
+// and its canvas is read back; `exportVideoFrame` renders the still at t. The
+// same source frame (hard gate), then the same pixels within tolerance.
+TEST(PreviewCompositorParity, PreviewFrameAtTIsTheExportFrameAtT) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  // Real decoders for real clips (FFmpeg through the upload, both sides).
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  struct Case {
+    const char* clip;
+    int64_t tUs;
+  };
+  // Plain, B-frames mid-GOP, a time between two frames, rotated 90 degrees, HEVC.
+  for (const Case c : {Case{"mkv_h264_bf_3s.mkv", 0}, Case{"mkv_h264_bf_3s.mkv", 1'250'000},
+                       Case{"mkv_h264_bf_3s.mkv", 2'016'000}, Case{"h264_rot90.mp4", 250'000},
+                       Case{"hevc_basic.mp4", 400'000}}) {
+    SCOPED_TRACE(std::string(c.clip) + " t=" + std::to_string(c.tUs));
+    Harness h(c.clip, false, 0, false, /*realGpu=*/true);
+    h.Open();
+    h.Seek(c.tUs, 1);
+    // A paused exact seek: the clock at the target until the first frame shows.
+    ASSERT_TRUE(h.PumpUntilFirst(c.tUs, 3000));
+    CompositorRenderer::Capture cap;
+    {
+      Status cs = h.r->CaptureLast(&cap, 3'000'000);
+      ASSERT_TRUE(cs.ok) << cs.errorMessage << " / " << h.r->readouts().openError << " / failures " << h.failures.size()
+                         << (h.failures.empty() ? "" : " " + h.failures[0].errorMessage);
+    }
+    const std::string path = h.r->readouts().decodePath;
+    // The preview's decoder slot goes back first (one software decoder at a time here).
+    h.r->Close();
+
+    VideoExportOptions opts;
+    std::string img;
+    Status st = RenderGpuExportStill(h.entry->id(), c.tUs, opts, &img);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+    sherpa_onnx::image::ImageFrameInfo info;
+    ASSERT_TRUE(reg.GetFrameInfo(img, 0, info));
+    // Frame identity: the same source frame.
+    EXPECT_EQ(cap.frameIndex, info.sourceFrameIndex);
+    int w = 0, hh = 0;
+    const uint8_t* rgb = reg.GetFrameRgbPtr(img, 0, &w, &hh);
+    ASSERT_NE(rgb, nullptr);
+    ASSERT_EQ(w, cap.width);
+    ASSERT_EQ(hh, cap.height);
+    double se = 0;
+    int maxErr = 0;
+    for (size_t i = 0, n = static_cast<size_t>(w) * hh; i < n; ++i) {
+      for (int k = 0; k < 3; ++k) {
+        const int d = std::abs(int(cap.rgba[i * 4 + k]) - int(rgb[i * 3 + k]));
+        maxErr = std::max(maxErr, d);
+        se += double(d) * d;
+      }
+    }
+    const double mse = se / (static_cast<double>(w) * hh * 3);
+    const double psnr = mse <= 0 ? 99.0 : 10 * std::log10(255.0 * 255.0 / mse);
+    EXPECT_LE(maxErr, 1);
+    EXPECT_GE(psnr, 50.0);
+    std::printf("parity %s t=%lld frame %lld/%lld psnr %.2f max %d (%s)\n", c.clip,
+                static_cast<long long>(c.tUs), static_cast<long long>(cap.frameIndex),
+                static_cast<long long>(info.sourceFrameIndex), psnr, maxErr,
+                path.c_str());
+    reg.Release(img);
+  }
+}
+#endif

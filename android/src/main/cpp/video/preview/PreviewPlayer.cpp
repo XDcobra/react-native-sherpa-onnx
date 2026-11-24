@@ -6,16 +6,22 @@
 #include "codec/CodecRuntime.h"
 #include "core/Timeline.h"
 #include "core/Uuid.h"
+#include "image/ImageRegistry.h"
+#include "compose/GpuExportPlatform.h"
+#include "preview/CompositorRenderer.h"
+#include "preview/SurfaceHandOver.h"
 
 #ifdef __ANDROID__
+#include "platform/android/EglPreviewPresenter.h"
 #include "platform/android/FfmpegSurfaceRenderer.h"
 #include "platform/android/MediaCodecSurfaceRenderer.h"
-#include "preview/SurfaceHandOver.h"
 #include <android/native_window.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 
 #if defined(__APPLE__)
@@ -244,6 +250,8 @@ void PreviewPlayer::SetLoop(bool loop) {
 }
 
 std::string PreviewPlayer::SnapshotJson() const {
+  // The renderer can be replaced on another thread (view attach / detach).
+  std::lock_guard<std::recursive_mutex> lock(mu_);
   VideoBufferInfo info;
   if (entry_) info = entry_->Info();
   const int64_t posMs = state_.positionUs / 1000;
@@ -276,8 +284,278 @@ std::string PreviewPlayer::SnapshotJson() const {
   o << st.rendered << ",\"framesDropped\":" << st.dropped
     << ",\"audioUnderruns\":" << (underruns > 0 ? underruns : 0)
     << ",\"mixAttached\":" << (audioProvider_ ? "true" : "false")
-    << ",\"avOffsetMs\":" << st.avOffsetMsMean << "}}";
+    << ",\"avOffsetMs\":" << st.avOffsetMsMean << ",\"renderer\":" << RendererJson() << "}}";
   return o.str();
+}
+
+namespace {
+
+std::string JsonEscape(const std::string& s) {
+  std::string o;
+  o.reserve(s.size() + 2);
+  for (char c : s) {
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      o += ' ';
+    } else {
+      o += c;
+    }
+  }
+  return o;
+}
+
+std::string Num(double v) {
+  if (!std::isfinite(v)) return "null";
+  char b[48];
+  std::snprintf(b, sizeof(b), "%.3f", v);
+  return b;
+}
+
+std::string ErrorJson(const char* code, const std::string& message) {
+  return std::string("{\"errorCode\":\"") + code + "\",\"message\":\"" + JsonEscape(message) +
+         "\"}";
+}
+
+}  // namespace
+
+void PreviewPlayer::RecordFrameShown() {
+  const int64_t now = NowNs();
+  std::lock_guard<std::mutex> l(shownMu_);
+  ++shownTotal_;
+  shownNs_.push_back(now);
+  while (!shownNs_.empty() && now - shownNs_.front() > 1'000'000'000LL) shownNs_.pop_front();
+}
+
+std::string PreviewPlayer::RendererJson() const {
+  if (video_ == nullptr) return "null";
+  double fps = 0;
+  {
+    const int64_t now = NowNs();
+    std::lock_guard<std::mutex> l(shownMu_);
+    for (int64_t t : shownNs_) fps += now - t <= 1'000'000'000LL ? 1 : 0;
+  }
+  std::ostringstream o;
+  o << "{\"requested\":\"" << RendererModeName(opts_.renderer) << "\",\"fps\":" << fps;
+  if (const auto* c = dynamic_cast<const CompositorRenderer*>(video_)) {
+    const CompositorReadouts r = c->readouts();
+    o << ",\"kind\":\"compositor\",\"framesPresented\":" << r.presented
+      << ",\"framesDropped\":" << r.dropped << ",\"prerollSkipped\":" << r.prerollSkipped
+      << ",\"gpuMsPerFrame\":" << Num(r.gpuMsPerFrame)
+      << ",\"renderMsPerFrame\":" << Num(r.renderMsPerFrame)
+      << ",\"bindMsPerFrame\":" << Num(r.bindMsPerFrame) << ",\"gpu\":\"" << JsonEscape(r.gpu)
+      << "\",\"decoders\":[";
+    if (!r.decoder.empty()) {
+      o << "{\"provider\":\"" << JsonEscape(r.decoder) << "\",\"path\":\""
+        << JsonEscape(r.decodePath) << "\"}";
+    }
+    o << "],\"canvas\":{\"width\":" << r.canvasWidth << ",\"height\":" << r.canvasHeight
+      << "},\"view\":{\"width\":" << r.viewWidth << ",\"height\":" << r.viewHeight
+      << "},\"fellBack\":" << (r.fellBack ? "true" : "false");
+    if (!r.openError.empty()) o << ",\"error\":\"" << JsonEscape(r.openError) << "\"";
+    o << "}";
+    return o.str();
+  }
+  const VideoRenderStats st = video_->stats();
+  std::string provider = legacyDecoder_;
+  std::string path = "display-layer";
+#ifdef __ANDROID__
+  provider = displayDecision_.provider;
+  path = dynamic_cast<const FfmpegSurfaceRenderer*>(video_) != nullptr ? "ffmpeg-cpu" : "surface";
+  const bool fellBack = displayDecision_.fellBack;
+#else
+  const bool fellBack = false;
+#endif
+  o << ",\"kind\":\"legacy\",\"framesPresented\":" << st.rendered
+    << ",\"framesDropped\":" << st.dropped
+    << ",\"prerollSkipped\":0,\"gpuMsPerFrame\":null,\"renderMsPerFrame\":null,"
+       "\"bindMsPerFrame\":null,\"gpu\":null,\"decoders\":[";
+  if (!provider.empty()) {
+    o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
+  }
+  o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false") << "}";
+  return o.str();
+}
+
+RendererMode PreviewPlayer::ResolvedRenderer() const {
+  if (forceLegacy_) return RendererMode::Legacy;
+#if defined(__ANDROID__)
+  const PreviewHost host = PreviewHost::Android;
+#elif defined(__APPLE__)
+  const PreviewHost host = PreviewHost::Apple;
+#else
+  const PreviewHost host = PreviewHost::Other;
+#endif
+  bool hardware = false;
+  if (entry_ && entry_->packets()) {
+    // Would the GPU path decode this stream in hardware (the Auto rule)?
+    auto req = MakeDisplayRequest(
+        entry_->packets()->track(),
+        sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+            sherpa_onnx::codec::Use::Display, opts_.decodePolicy, entry_->decodePolicy()),
+        id_);
+    req.stream.gpuInput = true;
+    const auto plan =
+        sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
+    for (const auto& step : plan.steps) {
+      if (step.provider == nullptr) continue;
+      hardware = step.provider->tier == sherpa_onnx::codec::Tier::Hardware;
+      break;
+    }
+  }
+  return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware);
+}
+
+PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
+  CompositorBase b;
+  b.ownerKey = id_;
+  b.timeline = entry_ ? entry_->timeline() : nullptr;
+  b.vsync = vsync_;
+  b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+      sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
+      entry_ ? entry_->decodePolicy() : std::nullopt);
+  return b;
+}
+
+Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, LegacyFactory legacy) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  compositorFactory_ = std::move(compositor);
+  legacyFactory_ = std::move(legacy);
+  rendererFailPending_.store(false);
+  // The previous renderer gives the view back before the compositor opens on it.
+  vfeed_.reset();
+  video_ = nullptr;
+  CloseHeld(ownedVideo_);
+  usingCompositor_ = false;
+  if (!entry_ || !entry_->packets() || !compositorFactory_) {
+    return Status::Fail(kErrPreviewRenderFailed, "compositor preview without a clip");
+  }
+  auto r = compositorFactory_(compositorSwitched_);
+  Status st = r ? r->Configure(entry_->packets()->track())
+                : Status::Fail(kErrPreviewRenderFailed, "no compositor");
+  if (!st.ok) {
+    if (r) r->Close();
+    VIDEO_LOGW("video.preview compositor did not start: %s", st.errorMessage.c_str());
+    if (opts_.renderer == RendererMode::Auto && legacyFactory_) {
+      forceLegacy_ = true;
+      return legacyFactory_();
+    }
+    return st;
+  }
+  ownedVideo_ = std::move(r);
+  video_ = ownedVideo_.get();
+  usingCompositor_ = true;
+  VIDEO_LOGI("video.preview renderer=compositor requested=%s", RendererModeName(opts_.renderer));
+  PreviewInput in;
+  in.kind = PreviewInputKind::SurfaceAttached;
+  Post(in, state_.positionUs, NowNs());
+  return Status::Ok();
+}
+
+void PreviewPlayer::HandleCompositorFailure() {
+  const Status fail = rendererFail_;
+  const bool decoderProblem = fail.errorCode == kErrCodecUnsupported ||
+                              fail.errorCode == kErrDecodeFailed ||
+                              fail.errorCode == kErrDecoderUnavailable ||
+                              fail.errorCode == kErrSwDecoderDisabled;
+  VIDEO_LOGW("video.preview compositor failed (%s: %s)", fail.errorCode.c_str(),
+             fail.errorMessage.c_str());
+  if (decoderProblem && compositorFactory_ && !compositorSwitched_ && entry_ &&
+      entry_->packets()) {
+    // One switch per preview, to a software decoder from the current position.
+    compositorSwitched_ = true;
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    auto r = compositorFactory_(true);
+    if (r && r->Configure(entry_->packets()->track()).ok) {
+      ownedVideo_ = std::move(r);
+      video_ = ownedVideo_.get();
+      VIDEO_LOGW("video.preview compositor: switching to a software decoder");
+      PreviewInput in;
+      in.kind = PreviewInputKind::SurfaceAttached;
+      Post(in, state_.positionUs, NowNs());
+      return;
+    }
+  }
+  if (!decoderProblem && opts_.renderer == RendererMode::Auto && legacyFactory_ && !forceLegacy_) {
+    // The GPU path cannot run on this device: the legacy renderer, once.
+    forceLegacy_ = true;
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    usingCompositor_ = false;
+    VIDEO_LOGW("video.preview compositor: handing the view to the legacy renderer");
+    if (legacyFactory_().ok) return;
+  }
+  PreviewInput in;
+  in.kind = PreviewInputKind::RendererFailed;
+  Post(in, state_.positionUs, NowNs());
+}
+
+std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  auto* c = dynamic_cast<CompositorRenderer*>(video_);
+  if (c == nullptr) {
+    return ErrorJson(kErrPreviewInvalidState,
+                     video_ == nullptr ? "the preview has no view"
+                                       : "captureFrame needs the compositor renderer");
+  }
+  CompositorRenderer::Capture cap;
+  Status st = c->CaptureLast(&cap, 3'000'000);
+  if (!st.ok) return ErrorJson(kErrPreviewInvalidState, st.errorMessage);
+  const size_t n = static_cast<size_t>(cap.width) * cap.height;
+  image::RgbFrame rgb;
+  rgb.width = cap.width;
+  rgb.height = cap.height;
+  rgb.sourceVideoBufferId = entry_ ? entry_->id() : "";
+  rgb.sourcePtsUs = cap.ptsUs;
+  rgb.sourceFrameIndex = cap.frameIndex;
+  rgb.rgb.resize(n * 3);
+  for (size_t i = 0; i < n; ++i) {
+    rgb.rgb[i * 3] = cap.rgba[i * 4];
+    rgb.rgb[i * 3 + 1] = cap.rgba[i * 4 + 1];
+    rgb.rgb[i * 3 + 2] = cap.rgba[i * 4 + 2];
+  }
+  std::ostringstream o;
+  if (!compareTo.empty()) {
+    int w = 0, h = 0;
+    auto pin = image::ImageRegistry::Instance().PinFrame(compareTo, 0);
+    if (!pin || pin.width() != cap.width || pin.height() != cap.height) {
+      return ErrorJson(kErrPreviewInvalidArgument,
+                       "compareTo must be an image of " + std::to_string(cap.width) + "x" +
+                           std::to_string(cap.height) +
+                           (pin ? " (it is " + std::to_string(pin.width()) + "x" +
+                                      std::to_string(pin.height()) + ")"
+                                : " (not found)"));
+    }
+    (void)w;
+    (void)h;
+    double se = 0, sa = 0;
+    int maxErr = 0;
+    for (size_t i = 0; i < n * 3; ++i) {
+      const int d = std::abs(static_cast<int>(rgb.rgb[i]) - static_cast<int>(pin.data()[i]));
+      maxErr = std::max(maxErr, d);
+      se += static_cast<double>(d) * d;
+      sa += d;
+    }
+    const double mse = se / static_cast<double>(n * 3);
+    const double psnr = mse <= 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+    o << ",\"psnrDb\":" << Num(psnr) << ",\"maxError\":" << maxErr
+      << ",\"meanError\":" << Num(sa / static_cast<double>(n * 3));
+  }
+  const std::string img = image::ImageRegistry::Instance().CreateEmpty();
+  if (!image::ImageRegistry::Instance().AppendRgbFrame(img, std::move(rgb),
+                                                       image::ImageThresholdPathType::HeapOrigin)) {
+    image::ImageRegistry::Instance().Release(img);
+    return ErrorJson(kErrPreviewInvalidState, "could not store the captured frame");
+  }
+  std::ostringstream j;
+  j << "{\"imageBufferId\":\"" << img << "\",\"width\":" << cap.width
+    << ",\"height\":" << cap.height << ",\"sourcePtsUs\":" << cap.ptsUs
+    << ",\"sourceFrameIndex\":" << cap.frameIndex << o.str() << "}";
+  return j.str();
 }
 
 void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
@@ -307,18 +585,19 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       in.kind = PreviewInputKind::VideoEos;
       Post(in, state_.positionUs, NowNs());
     };
+    video_->onFrameShown = [this](uint64_t, int64_t) { RecordFrameShown(); };
     video_->onFailed = [this](Status st) {
+      bool switchable = usingCompositor_;
 #ifdef __ANDROID__
-      if (window_ != nullptr) {
+      switchable = switchable || window_ != nullptr;
+#endif
+      if (switchable) {
         // Runs on the pump thread: PumpOnce decides between a decoder switch
-        // and the generic renderer failure.
+        // (or the compositor's hand-over) and the generic renderer failure.
         rendererFail_ = std::move(st);
         rendererFailPending_.store(true);
         return;
       }
-#else
-      (void)st;
-#endif
       PreviewInput in;
       in.kind = PreviewInputKind::RendererFailed;
       Post(in, state_.positionUs, NowNs());
@@ -480,9 +759,15 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
 
 void PreviewPlayer::PumpOnce() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (rendererFailPending_.exchange(false)) {
+    if (usingCompositor_) {
+      HandleCompositorFailure();
+    } else {
 #ifdef __ANDROID__
-  if (rendererFailPending_.exchange(false)) HandleRendererFailure();
+      HandleRendererFailure();
 #endif
+    }
+  }
   int64_t clockUs = state_.positionUs;
   if (clock_) clockUs = clock_->NowMediaUs();
   // An audio-mastered clock (iOS synchronizer) already is the audio time. The
@@ -572,17 +857,19 @@ void PreviewPlayer::StopPump() {
 
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
-#ifdef __ANDROID__
   rendererFailPending_.store(false);
-#endif
   if (video_ != nullptr || ownedVideo_ || vfeed_) {
     PreviewInput in;
     in.kind = PreviewInputKind::SurfaceDetached;
     Post(in, state_.positionUs, NowNs());
     vfeed_.reset();
     video_ = nullptr;
-    ownedVideo_.reset();
+    // A compositor gives the view back on its render thread before this returns.
+    CloseHeld(ownedVideo_);
   }
+  usingCompositor_ = false;
+  compositorFactory_ = nullptr;
+  legacyFactory_ = nullptr;
 #ifdef __ANDROID__
   // The window reference from nativeAttachSurface ends with the renderer.
   if (window_ != nullptr) {
@@ -618,13 +905,44 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeSurfaceRenderer(
 Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   refreshHz_ = refreshHz > 1 ? refreshHz : 60.0;
+  vsync_->SetPeriod(static_cast<int64_t>(1e9 / refreshHz_));
   // A renderer still holding the previous window lets go of it first: the
   // next decoder can only connect to a window nothing else produces to.
   vfeed_.reset();
   video_ = nullptr;
   CloseHeld(ownedVideo_);
+  usingCompositor_ = false;
   if (window_ != nullptr && window_ != window) ANativeWindow_release(window_);
   window_ = window;
+  if (ResolvedRenderer() == RendererMode::Compositor && entry_ && entry_->packets() &&
+      entry_->timeline() != nullptr) {
+    // G6: the compositor draws into the window through EGL.
+    ANativeWindow* w = window_;
+    const CompositorBase base = compositorBase();
+    auto factory = [w, base](bool softwareOnly) -> std::unique_ptr<IVideoRenderer> {
+      CompositorOptions o;
+      o.ownerKey = base.ownerKey;
+      o.policy = base.policy;
+      o.softwareOnly = softwareOnly;
+      o.timeline = base.timeline;
+      o.vsync = base.vsync;
+      auto vs = base.vsync;
+      o.makePresenter = [w, vs](compose::GpuDevice* d) {
+        return EglPreviewPresenter::Create(d, w, vs);
+      };
+      return std::make_unique<CompositorRenderer>(std::move(o));
+    };
+    return AttachCompositor(factory, [this]() { return AttachSurfaceLegacy(); });
+  }
+  return AttachSurfaceLegacy();
+}
+
+Status PreviewPlayer::AttachSurfaceLegacy() {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  vfeed_.reset();
+  video_ = nullptr;
+  CloseHeld(ownedVideo_);
+  usingCompositor_ = false;
   std::unique_ptr<IVideoRenderer> r;
   Status failure = Status::Ok();
   if (entry_ && entry_->packets()) {
@@ -764,6 +1082,7 @@ void PreviewPlayer::DetachSurface() { DetachVideoRenderer(); }
 
 void PreviewPlayer::SetRefreshHz(double hz) {
   refreshHz_ = hz > 1 ? hz : 60.0;
+  vsync_->SetPeriod(static_cast<int64_t>(1e9 / refreshHz_));
   auto* s = dynamic_cast<MediaCodecSurfaceRenderer*>(video_);
   if (s) s->SetRefreshHz(refreshHz_);
 }

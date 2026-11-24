@@ -104,6 +104,11 @@ internal object VideoPreviewService : LifecycleEventListener {
     return jsonToMap(json)
   }
 
+  /** G6: the compositor's last presented canvas into a new image buffer (JSON result). */
+  fun captureFrame(playerId: String, compareTo: String): WritableMap {
+    return jsonToMap(VideoPreviewNative.nativeCaptureFrame(playerId, compareTo))
+  }
+
   fun release(playerId: String) {
     audioTracks.remove(playerId)?.release()
     VideoPreviewNative.nativeRelease(playerId)

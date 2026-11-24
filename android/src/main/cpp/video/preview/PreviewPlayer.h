@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -20,7 +21,9 @@
 #include "preview/PlaybackClock.h"
 #include "preview/PlaybackController.h"
 #include "preview/Renderers.h"
+#include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
+#include "preview/VsyncGrid.h"
 
 #ifdef __ANDROID__
 struct ANativeWindow;
@@ -38,7 +41,11 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
+  /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
+  RendererMode renderer = RendererMode::Auto;
 };
+
+class CompositorRenderer;
 
 class PreviewPlayer {
  public:
@@ -99,6 +106,44 @@ class PreviewPlayer {
 
   void ExecuteEffects(const std::vector<PreviewEffect>& fx);
 
+  /**
+   * G6: makes a compositor renderer for this preview (`softwareOnly` after a
+   * decoder failure), presenting through the platform's view. Set by the
+   * platform when it attaches a view in compositor mode.
+   */
+  using CompositorFactory = std::function<std::unique_ptr<IVideoRenderer>(bool softwareOnly)>;
+  /**
+   * G6: installs the legacy renderer on the same view and posts
+   * `SurfaceAttached` (Auto hands over to it when the GPU path fails).
+   */
+  using LegacyFactory = std::function<Status()>;
+  /**
+   * Installs the compositor as the video renderer (configured; it opens on
+   * its own thread), with the factories for its one software switch and the
+   * Auto mode's hand-over to the legacy renderer. Posts `SurfaceAttached`.
+   */
+  Status AttachCompositor(CompositorFactory compositor, LegacyFactory legacy);
+  /** The renderer this preview uses for a view now (Compositor or Legacy). */
+  RendererMode ResolvedRenderer() const;
+  /** The display's vsync grid, shared with the compositor's presenter. */
+  std::shared_ptr<VsyncGrid> vsyncGrid() const { return vsync_; }
+  /** The options the compositor gets (owner, policy, timeline, vsync). */
+  struct CompositorBase {
+    std::string ownerKey;
+    sherpa_onnx::codec::Policy policy = sherpa_onnx::codec::Policy::PreferHardware;
+    const Timeline* timeline = nullptr;
+    std::shared_ptr<VsyncGrid> vsync;
+  };
+  CompositorBase compositorBase() const;
+  /**
+   * G6 `captureFrame`: the compositor's last presented canvas into a new
+   * offline image buffer, compared with `compareTo` (an image buffer id) when
+   * given. JSON `{ imageBufferId, width, height, sourcePtsUs,
+   * sourceFrameIndex, psnrDb?, maxError?, meanError? }` or `{ errorCode,
+   * message }`.
+   */
+  std::string CaptureFrameJson(const std::string& compareTo);
+
   void SetVolume(float v);
   void SetMuted(bool muted);
   void SetLoop(bool loop);
@@ -127,7 +172,12 @@ class PreviewPlayer {
       const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
       Status* st);
   void HandleRendererFailure();
+  Status AttachSurfaceLegacy();
 #endif
+  /** A compositor failure: one software switch, the Auto hand-over, or the generic failure. */
+  void HandleCompositorFailure();
+  void RecordFrameShown();
+  std::string RendererJson() const;
 
   std::string id_;
   std::shared_ptr<VideoEntry> entry_;
@@ -155,6 +205,19 @@ class PreviewPlayer {
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;
   int64_t lastEmittedPosMs_ = -1;
+  // G6: renderer choice and readouts.
+  std::shared_ptr<VsyncGrid> vsync_ = std::make_shared<VsyncGrid>();
+  CompositorFactory compositorFactory_;
+  LegacyFactory legacyFactory_;
+  bool compositorSwitched_ = false;
+  bool forceLegacy_ = false;
+  bool usingCompositor_ = false;
+  std::atomic<bool> rendererFailPending_{false};
+  Status rendererFail_ = Status::Ok();
+  mutable std::mutex shownMu_;
+  std::deque<int64_t> shownNs_;
+  int64_t shownTotal_ = 0;
+  std::string legacyDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
@@ -165,8 +228,6 @@ class PreviewPlayer {
   DisplayFallback displayFallback_;
   // The decoder the preview switched to; a re-attached surface starts there.
   std::string fallbackProvider_;
-  std::atomic<bool> rendererFailPending_{false};
-  Status rendererFail_ = Status::Ok();
 #endif
 };
 

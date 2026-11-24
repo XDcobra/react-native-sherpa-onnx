@@ -1,0 +1,76 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace sherpa_onnx {
+namespace video {
+namespace preview {
+
+/**
+ * Which renderer a preview's picture goes through (G6, `renderer` option).
+ *  - `Compositor`: the GPU compositor (`CompositorRenderer`), the picture the
+ *    export makes.
+ *  - `Legacy`: the renderers from before G6, kept selectable until the
+ *    removal gate (P2 G6): Android `MediaCodecSurfaceRenderer` (decoder
+ *    straight to the view's surface) / `FfmpegSurfaceRenderer`, iOS
+ *    `AVSampleBufferDisplayLayer`.
+ *  - `Auto`: the rule below.
+ */
+enum class RendererMode : uint8_t { Auto = 0, Compositor, Legacy };
+
+inline RendererMode ParseRendererMode(const std::string& s) {
+  if (s == "compositor") return RendererMode::Compositor;
+  if (s == "legacy") return RendererMode::Legacy;
+  return RendererMode::Auto;
+}
+
+inline const char* RendererModeName(RendererMode m) {
+  switch (m) {
+    case RendererMode::Compositor:
+      return "compositor";
+    case RendererMode::Legacy:
+      return "legacy";
+    case RendererMode::Auto:
+      return "auto";
+  }
+  return "auto";
+}
+
+/** Where the preview runs, for the `Auto` rule. */
+enum class PreviewHost : uint8_t { Android, Apple, Other };
+
+/**
+ * The renderer `Auto` resolves to. The compositor needs a GPU platform
+ * (`compose::HasGpuExportPlatform`); without one every mode is `Legacy`.
+ *
+ * `Auto` is the compositor where measurements showed it at least as smooth
+ * as the legacy renderer on the same clips (G6 results in the plan):
+ *  - Apple: the compositor (iOS simulator: same frame rate, no drops; the
+ *    display layer path had no frame-exact seek parity with the export).
+ *  - Android: the compositor where the GPU path has the stream on a hardware
+ *    decoder; the legacy renderer stays the default for streams whose GPU
+ *    decode would be the bundled FFmpeg with plane uploads, which the
+ *    measurements did not justify yet (`gpuHardwareDecode` false).
+ * A compositor that fails to start on the GPU in `Auto` hands over to the
+ * legacy renderer (once per preview); an explicit `Compositor` reports the
+ * failure instead.
+ */
+inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
+                                        bool gpuAvailable, bool gpuHardwareDecode) {
+  if (!gpuAvailable) return RendererMode::Legacy;
+  if (requested != RendererMode::Auto) return requested;
+  switch (host) {
+    case PreviewHost::Apple:
+      return RendererMode::Compositor;
+    case PreviewHost::Android:
+      return gpuHardwareDecode ? RendererMode::Compositor : RendererMode::Legacy;
+    case PreviewHost::Other:
+      return RendererMode::Legacy;
+  }
+  return RendererMode::Legacy;
+}
+
+}  // namespace preview
+}  // namespace video
+}  // namespace sherpa_onnx
