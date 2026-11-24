@@ -4,10 +4,11 @@ import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import type {
-  ExportVideoOptions,
-  OfflineVideoBufferIdSource,
-  VideoExportContainer,
+import {
+  getVideoDecoderBudget,
+  type ExportVideoOptions,
+  type OfflineVideoBufferIdSource,
+  type VideoExportContainer,
 } from 'react-native-sherpa-onnx/videobuffer';
 
 /**
@@ -21,6 +22,7 @@ export type FileioExportPresetId =
   | 'text'
   | 'bufferAudio'
   | 'mixAudio'
+  | 'layers'
   | 'all';
 
 export const FILEIO_EXPORT_PRESETS: {
@@ -55,6 +57,11 @@ export const FILEIO_EXPORT_PRESETS: {
     hint: "audio: { mix }: the stereo music bed under a voice (ducked by 12 dB), the clip's own track faded in at 0.5 s.",
   },
   {
+    id: 'layers',
+    label: 'Layers',
+    hint: 'E24: the clicks clip as a circle top right (its sound at half volume), overlay_badge.png at 70 % bottom left.',
+  },
+  {
     id: 'all',
     label: 'All',
     hint: 'Segments + blank, overlay, text tracks and buffer audio together.',
@@ -64,7 +71,7 @@ export const FILEIO_EXPORT_PRESETS: {
 export type FileioExportPreset = {
   options: Pick<
     ExportVideoOptions,
-    'segments' | 'overlays' | 'textTracks' | 'audio'
+    'segments' | 'overlays' | 'textTracks' | 'audio' | 'layers'
   >;
   /** Readout lines describing what the preset asked for. */
   summary: string[];
@@ -199,6 +206,40 @@ export async function buildFileioExportPreset(
       'audio: mix of mix_music_stereo.m4a (stereo, ducked -12 dB) + 0-en.wav (mono, centred) + the clip track from 0.5 s'
     );
   }
+  if (id === 'layers') {
+    const d = Math.max(clipEndUs - clipStartUs, 1);
+    options.layers = [
+      {
+        source: { video: bundled('test_videos/av_clicks_counter.mp4') },
+        fromUs: 0,
+        toUs: d,
+        box: { cx: 0.8, cy: 0.25, w: 0.3 },
+        shape: 'circle',
+        border: { width: 0.01, color: '#ffffff' },
+        volume: 0.5,
+      },
+      {
+        source: { image: bundled('test_images/overlay_badge.png') },
+        fromUs: 0,
+        toUs: d,
+        box: { cx: 0.25, cy: 0.8, w: 0.3 },
+        shape: 'round',
+        cornerRadius: 0.2,
+        opacity: 0.7,
+      },
+    ];
+    summary.push(
+      'layers: av_clicks_counter.mp4 circle top right (volume 0.5), overlay_badge.png 70 % bottom left'
+    );
+    const b = await getVideoDecoderBudget({ width: 1280, height: 720 });
+    summary.push(
+      `decoder budget (720p H.264): ${b.max} at once (${b.hardware} hardware, ${
+        b.software
+      } software, ${b.byMemory} by memory; platform: ${
+        b.capacity.instances
+      } instances, ${b.capacity.fps.toFixed(0)} fps ${b.capacity.source})`
+    );
+  }
   if (id === 'bufferAudio' || all) {
     audioBuffer = await createOfflineAudioBufferFromFile(
       bundled('test_wavs/0-en.wav'),
@@ -230,6 +271,10 @@ export function presetStillOutputUs(
   for (const s of options.segments ?? []) {
     if (s.blankUs !== undefined) {
       return at + Math.round(s.blankUs / 2);
+    }
+    if (s.durationUs !== undefined) {
+      at += s.durationUs;
+      continue;
     }
     at += s.toUs - s.fromUs;
   }

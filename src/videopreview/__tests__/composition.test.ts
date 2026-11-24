@@ -5,8 +5,27 @@ jest.mock('../../videobuffer', () => {
     flattenExportSegments: actual.flattenExportSegments,
     normalizeExportOverlays: actual.normalizeExportOverlays,
     resolvePipelineVideoBufferId: (source: unknown) => String(source),
+    prepareExportComposition: jest.fn(
+      async (
+        _main: string,
+        _segments: unknown,
+        layers: unknown[] | undefined
+      ) => {
+        const release = jest.fn(async () => undefined);
+        mockPrepared.push(release);
+        return {
+          wire: layers?.length
+            ? { sources: [{ video: 'vid_off_layer' }], layers: [{ source: 1 }] }
+            : undefined,
+          opened: [],
+          release,
+        };
+      }
+    ),
   };
 });
+
+const mockPrepared: jest.Mock[] = [];
 
 jest.mock('../../imagebuffer', () => ({
   getOfflineImageBufferInfo: jest.fn(),
@@ -212,5 +231,67 @@ describe('createVideoPreviewPlayer with a composition', () => {
       player.updateComposition({ segments: [{ fromUs: 9, toUs: 1 }] })
     ).rejects.toBeInstanceOf(VideoPreviewError);
     expect(native.videoPreviewSetComposition).not.toHaveBeenCalled();
+  });
+});
+
+describe('E24 layers in a composition preview', () => {
+  beforeEach(() => {
+    mockPrepared.length = 0;
+    native.createVideoPreviewPlayer.mockResolvedValue(snap());
+    native.videoPreviewSetComposition.mockResolvedValue(snap());
+  });
+
+  it('sends the layers and the framing, keeps the files until the next composition and the release', async () => {
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      canvas: { width: 1080, height: 1920 },
+      composition: {
+        segments: [{ fromUs: 0, toUs: 1_000_000 }],
+        layers: [
+          {
+            source: { video: { kind: 'fs', path: '/tmp/cam.mp4' } },
+            fromUs: 0,
+            toUs: 1_000_000,
+            box: { cx: 0.5, cy: 0.5, w: 0.5 },
+          },
+        ],
+      },
+    });
+    const wire = native.videoPreviewSetComposition.mock.calls[0][1];
+    expect(wire.composition.layers).toHaveLength(1);
+    // The player's canvas, one look for the one segment (P6 framing in a composition).
+    expect(wire.framing.slice(0, 2)).toEqual([1080, 1920]);
+    expect(wire.framing).toHaveLength(7 + 5);
+    expect(mockPrepared[0]).not.toHaveBeenCalled();
+    await player.updateComposition({
+      segments: [{ fromUs: 0, toUs: 500_000 }],
+    });
+    expect(mockPrepared[0]).toHaveBeenCalledTimes(1);
+    expect(
+      native.videoPreviewSetComposition.mock.calls[1][1].composition
+    ).toBeUndefined();
+    await player.release();
+    expect(mockPrepared[1]).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the files when the native side refuses the composition', async () => {
+    native.videoPreviewSetComposition.mockResolvedValue({
+      errorCode: 'VIDEO_DECODER_BUDGET_EXCEEDED',
+      message: 'too many',
+    });
+    await expect(
+      createVideoPreviewPlayer('vid_off_x', {
+        composition: {
+          layers: [
+            {
+              source: { image: { kind: 'fs', path: '/tmp/a.png' } },
+              fromUs: 0,
+              toUs: 10,
+              box: { cx: 0.5, cy: 0.5, w: 0.2 },
+            },
+          ],
+        },
+      })
+    ).rejects.toBeInstanceOf(VideoPreviewError);
+    expect(mockPrepared[0]).toHaveBeenCalledTimes(1);
   });
 });

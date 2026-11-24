@@ -1,0 +1,393 @@
+// E24 / E15 / E16 on the real export (GPU compositor, Metal on the host):
+// layers of other files over the clip (circle with a border, opacity, z
+// order), two videos one after another, a still segment, the layers' sound in
+// the mix with its volume, and the decoder budget's failure. The fixtures are
+// flat clips of known luma and tone (scripts/compose/make_layer_fixtures.py),
+// so every picture is checked by its luma at known places of every frame and
+// the sound by its tones in the written file.
+
+#include "VideoRegistry.h"
+#include "codec/CodecArbiter.h"
+#include "codec/CodecRuntime.h"
+#include "compose/DecoderBudget.h"
+#include "core/MemoryBudget.h"
+#include "decode/DecoderBackend.h"
+#include "decode/DecoderPool.h"
+#include "decode/FfmpegVideoDecoder.h"
+#include "encode/EncoderBackend.h"
+#include "encode/FakeEncoder.h"
+#include "encode/GpuExportVideo.h"
+#include "image/ImageRegistry.h"
+#include "encode/VideoExportSession.h"
+#if defined(__APPLE__)
+#include "ImageIOImageDecoder.h"
+#endif
+
+#include "image/decode/vendor/stb_image_write.h"
+
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#ifdef HAVE_FFMPEG
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+}
+#endif
+
+using namespace sherpa_onnx::video;
+
+#ifdef HAVE_FFMPEG
+
+namespace {
+
+std::string Fixture(const std::string& name) { return "test/fixtures/layers/" + name; }
+std::string TempPath(const std::string& name) { return std::string(::testing::TempDir()) + name; }
+
+/** Every frame the encoder got: size, pts and the luma plane. */
+struct Frames {
+  std::vector<int64_t> pts;
+  std::vector<std::vector<uint8_t>> luma;
+  int w = 0;
+  int h = 0;
+};
+
+class LumaEncoder : public FakeEncoder {
+ public:
+  explicit LumaEncoder(Frames* out) : out_(out) {}
+  Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    out_->pts.push_back(frame.ptsUs);
+    out_->w = frame.nv12.width;
+    out_->h = frame.nv12.height;
+    std::vector<uint8_t> y(static_cast<size_t>(frame.nv12.width) * frame.nv12.height);
+    for (int r = 0; r < frame.nv12.height; ++r) {
+      std::memcpy(y.data() + static_cast<size_t>(r) * frame.nv12.width,
+                  frame.nv12.y.data + static_cast<size_t>(r) * frame.nv12.y.stride,
+                  static_cast<size_t>(frame.nv12.width));
+    }
+    out_->luma.push_back(std::move(y));
+    return FakeEncoder::Encode(frame, out);
+  }
+
+ private:
+  Frames* out_;
+};
+
+std::string WritePng(const std::string& name, int w, int h, uint8_t v, uint8_t a) {
+  std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
+  for (size_t i = 0; i < px.size(); i += 4) {
+    px[i] = px[i + 1] = px[i + 2] = v;
+    px[i + 3] = a;
+  }
+  const std::string path = TempPath(name);
+  FILE* f = fopen(path.c_str(), "wb");
+  EXPECT_NE(f, nullptr);
+  stbi_write_png_to_func(
+      [](void* ctx, void* data, int size) {
+        fwrite(data, 1, static_cast<size_t>(size), static_cast<FILE*>(ctx));
+      },
+      f, w, h, 4, px.data(), w * 4);
+  fclose(f);
+  return path;
+}
+
+/** Mono samples of the first audio stream of `path` (from its first sample). */
+bool DecodeAudio(const std::string& path, int* rate, std::vector<float>* out) {
+  AVFormatContext* fmt = nullptr;
+  if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) return false;
+  std::unique_ptr<AVFormatContext, void (*)(AVFormatContext*)> hold(
+      fmt, [](AVFormatContext* c) { avformat_close_input(&c); });
+  if (avformat_find_stream_info(fmt, nullptr) < 0) return false;
+  const int ai = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+  if (ai < 0) return false;
+  AVStream* st = fmt->streams[ai];
+  const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+  AVCodecContext* ctx = avcodec_alloc_context3(codec);
+  avcodec_parameters_to_context(ctx, st->codecpar);
+  if (avcodec_open2(ctx, codec, nullptr) < 0) {
+    avcodec_free_context(&ctx);
+    return false;
+  }
+  *rate = ctx->sample_rate;
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* frame = av_frame_alloc();
+  auto drain = [&]() {
+    while (avcodec_receive_frame(ctx, frame) >= 0) {
+      const int ch = frame->ch_layout.nb_channels;
+      for (int i = 0; i < frame->nb_samples; ++i) {
+        float v = 0;
+        if (frame->format == AV_SAMPLE_FMT_FLTP) {
+          for (int c = 0; c < ch; ++c) v += reinterpret_cast<const float*>(frame->extended_data[c])[i];
+          v /= ch;
+        } else if (frame->format == AV_SAMPLE_FMT_FLT) {
+          for (int c = 0; c < ch; ++c) v += reinterpret_cast<const float*>(frame->extended_data[0])[i * ch + c];
+          v /= ch;
+        }
+        out->push_back(v);
+      }
+      av_frame_unref(frame);
+    }
+  };
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == ai) {
+      avcodec_send_packet(ctx, pkt);
+      drain();
+    }
+    av_packet_unref(pkt);
+  }
+  avcodec_send_packet(ctx, nullptr);
+  drain();
+  av_frame_free(&frame);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  return !out->empty();
+}
+
+/** Amplitude of the tone `hz` in samples [a, b) (Goertzel). */
+double Tone(const std::vector<float>& s, int rate, double hz, double fromS, double toS) {
+  const size_t a = static_cast<size_t>(fromS * rate);
+  const size_t b = std::min(s.size(), static_cast<size_t>(toS * rate));
+  if (b <= a) return 0;
+  const double w = 2 * M_PI * hz / rate;
+  double re = 0;
+  double im = 0;
+  for (size_t i = a; i < b; ++i) {
+    re += s[i] * std::cos(w * i);
+    im += s[i] * std::sin(w * i);
+  }
+  return 2 * std::sqrt(re * re + im * im) / static_cast<double>(b - a);
+}
+
+class ExportLayersTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ResetDecoderFactoryForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterEncoderFactory([this]() {
+      return std::unique_ptr<EncoderBackend>(new LumaEncoder(&frames_));
+    });
+    RegisterFakeEncoderProvidersForTest();
+    DecoderPool::Instance().CloseAll();
+    VideoRegistry::Instance().SetCacheDir("/tmp");
+    sherpa_onnx::codec::CodecRuntime::Instance().Init(8LL * 1024 * 1024 * 1024);
+#if defined(__APPLE__)
+    compose::RegisterImageIODecoder();
+#endif
+    auto& budget = compose::DecoderBudget::Instance();
+    budget.ResetForTest();
+    budget.SetDevice(8LL << 30, 8);
+    budget.SetHardwareCapacity([](const compose::DecodeStream&) {
+      compose::HardwareDecodeCapacity c;
+      c.present = true;
+      c.instances = 8;
+      c.fps = 1000;
+      return c;
+    });
+  }
+  void TearDown() override {
+    for (const auto& id : ids_) VideoRegistry::Instance().Release(id);
+    DecoderPool::Instance().CloseAll();
+    ResetDecoderFactoryForTest();
+    ResetEncoderFactoryForTest();
+    MemoryBudget::Instance().ResetUsedForTest();
+    sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
+    compose::DecoderBudget::Instance().ResetForTest();
+  }
+
+  std::string Open(const std::string& fixture) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(fixture));
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    if (!opened.ok()) return "";
+    ids_.push_back(opened.value->id());
+    return opened.value->id();
+  }
+
+  Status Export(const std::string& id, VideoExportOptions& opts, const std::string& name) {
+    frames_ = Frames();
+    path_ = TempPath(name);
+    unlink(path_.c_str());
+    opts.bitrate = 400000;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    return VideoExportSession::Run(id, path_, "mp4", opts, nullptr, nullptr);
+  }
+
+  int Y(size_t frame, int x, int y) const {
+    return frames_.luma[frame][static_cast<size_t>(y) * frames_.w + x];
+  }
+
+  Frames frames_;
+  std::string path_;
+  std::vector<std::string> ids_;
+};
+
+}  // namespace
+
+TEST_F(ExportLayersTest, FacecamCircleWithABorderOverTheClip) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  // A circle top right: 0.3 of 160 = 48 px across, centred on (120, 27).
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + cam +
+                         "\"}],\"layers\":[{\"source\":1,\"fromUs\":0,\"toUs\":2000000,"
+                         "\"cx\":0.75,\"cy\":0.3,\"w\":0.3,\"shape\":\"circle\","
+                         "\"border\":{\"width\":0.05,\"color\":\"#000000\"}}]}";
+  auto st = Export(main, opts, "layers_circle.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(frames_.pts.size(), 60u) << "the clip's frames";
+  ASSERT_EQ(frames_.w, 160);
+  ASSERT_EQ(frames_.h, 90);
+  EXPECT_EQ(opts.report.decoders, 2);
+  for (size_t f = 0; f < frames_.pts.size(); f += 7) {
+    EXPECT_NEAR(Y(f, 120, 27), 208, 8) << "the camera in the circle, frame " << f;
+    EXPECT_NEAR(Y(f, 20, 60), 43, 8) << "the clip outside the box, frame " << f;
+    EXPECT_NEAR(Y(f, 98, 7), 43, 10) << "the clip in the box's corner (outside the circle), frame " << f;
+    // The border: 0.05 of 90 = 4.5 px inside the circle's edge (radius 24).
+    EXPECT_LT(Y(f, 120 + 22, 27), 60) << "the black border, frame " << f;
+  }
+}
+
+TEST_F(ExportLayersTest, ImageLayerWithOpacityAndZOrder) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string mid = Open("layer_mid_96x96_60.mp4");
+  const std::string white = WritePng("layers_white.png", 32, 32, 255, 255);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.toUs = 1000000;
+  // The mid-grey 60 fps clip on the left half (z 1), the white image at half
+  // opacity over its right part and beyond (z 2, drawn later).
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + mid + "\"},{\"image\":\"" + white +
+                         "\"}],\"layers\":["
+                         "{\"source\":1,\"fromUs\":0,\"toUs\":1000000,\"cx\":0.25,\"cy\":0.5,"
+                         "\"w\":0.5,\"crop\":[0,0.125,1,0.75],\"z\":1},"
+                         "{\"source\":2,\"fromUs\":0,\"toUs\":1000000,\"cx\":0.5,\"cy\":0.5,"
+                         "\"w\":0.4,\"opacity\":0.5,\"z\":2}]}";
+  auto st = Export(main, opts, "layers_opacity.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(frames_.pts.size(), 30u);
+  const size_t f = 15;
+  EXPECT_NEAR(Y(f, 10, 45), 126, 8) << "the mid clip alone";
+  EXPECT_NEAR(Y(f, 150, 45), 43, 8) << "the dark clip alone";
+  // White at half over mid grey, and over the dark clip (RGB blend, then Y').
+  EXPECT_NEAR(Y(f, 70, 45), 16 + 219 * (0.5 * 1.0 + 0.5 * 0.5), 8) << "image over the mid clip";
+  EXPECT_NEAR(Y(f, 90, 45), 16 + 219 * (0.5 * 1.0 + 0.5 * 0.125), 8) << "image over the dark clip";
+}
+
+TEST_F(ExportLayersTest, TwoVideosOneAfterAnother) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string other = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.segments = {{0, 1000000}, ExportRange::Of(1, 0, 1000000)};
+  opts.compositionJson =
+      "{\"sources\":[{\"video\":\"" + other + "\"}],\"pieces\":[0,1]}";
+  auto st = Export(main, opts, "layers_two_videos.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(frames_.pts.size(), 30u + 24u);
+  for (size_t f = 1; f < frames_.pts.size(); ++f) EXPECT_GT(frames_.pts[f], frames_.pts[f - 1]);
+  EXPECT_NEAR(static_cast<double>(frames_.pts[30]), 1e6, 2) << "the second video starts at 1 s";
+  EXPECT_NEAR(Y(10, 80, 45), 43, 8);
+  EXPECT_NEAR(Y(40, 80, 45), 208, 8) << "the second video fills the canvas";
+  EXPECT_NEAR(Y(40, 2, 2), 208, 8);
+}
+
+TEST_F(ExportLayersTest, StillSegmentThenTheClip) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string white = WritePng("layers_still.png", 64, 36, 255, 255);
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.segments = {ExportRange::Still(1, 500000), {0, 500000}};
+  opts.compositionJson = "{\"sources\":[{\"image\":\"" + white + "\"}],\"pieces\":[1,0]}";
+  auto st = Export(main, opts, "layers_still.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(frames_.pts.size(), 15u + 15u);
+  EXPECT_NEAR(Y(3, 80, 45), 235, 6) << "the still";
+  EXPECT_NEAR(Y(20, 80, 45), 43, 8) << "then the clip";
+  EXPECT_EQ(opts.report.decoders, 1) << "the image needs no decoder";
+}
+
+TEST_F(ExportLayersTest, LayerSoundIsMixedWithItsVolume) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::Track;
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + cam +
+                         "\"}],\"layers\":[{\"source\":1,\"fromUs\":500000,\"toUs\":1500000,"
+                         "\"cx\":0.5,\"cy\":0.5,\"w\":0.5,\"volume\":0.5}]}";
+  auto st = Export(main, opts, "layers_sound.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  int rate = 0;
+  std::vector<float> s;
+  ASSERT_TRUE(DecodeAudio(path_, &rate, &s));
+  // The fixtures' tones have an amplitude of 0.075 (ffmpeg's sine at 1/8,
+  // times 0.6). The clip's 440 Hz all along; the layer's 880 Hz at half of
+  // that only while the layer is on.
+  EXPECT_NEAR(Tone(s, rate, 440, 0.1, 0.4), 0.075, 0.01);
+  EXPECT_NEAR(Tone(s, rate, 440, 0.7, 1.3), 0.075, 0.01);
+  EXPECT_LT(Tone(s, rate, 880, 0.1, 0.4), 0.003) << "before the layer";
+  EXPECT_NEAR(Tone(s, rate, 880, 0.7, 1.3), 0.0375, 0.006) << "the layer at volume 0.5";
+  EXPECT_LT(Tone(s, rate, 880, 1.6, 1.9), 0.003) << "after the layer";
+}
+
+TEST_F(ExportLayersTest, OverTheDecoderBudgetFailsBeforeAnyFrame) {
+  auto& budget = compose::DecoderBudget::Instance();
+  budget.SetHardwareCapacity(nullptr);
+  budget.SetDevice(8LL << 30, 1);  // one software decoder, no hardware
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + cam +
+                         "\"}],\"layers\":[{\"source\":1,\"fromUs\":0,\"toUs\":2000000,"
+                         "\"cx\":0.5,\"cy\":0.5,\"w\":0.5}]}";
+  auto st = Export(main, opts, "layers_budget.mp4");
+  ASSERT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrDecoderBudget) << st.errorMessage;
+  EXPECT_NE(st.errorMessage.find("decodes 2 videos at once"), std::string::npos) << st.errorMessage;
+  EXPECT_NE(st.errorMessage.find("runs 1"), std::string::npos) << st.errorMessage;
+  EXPECT_TRUE(frames_.pts.empty()) << "nothing was encoded";
+  // One after another still fits (opened at its first frame instead of ahead).
+  VideoExportOptions seq;
+  seq.audioSource = ExportAudioSource::None;
+  seq.segments = {{0, 1000000}, ExportRange::Of(1, 0, 1000000)};
+  seq.compositionJson = "{\"sources\":[{\"video\":\"" + cam + "\"}],\"pieces\":[0,1]}";
+  st = Export(main, seq, "layers_budget_seq.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(frames_.pts.size(), 54u);
+  EXPECT_EQ(seq.report.decoders, 1);
+}
+
+TEST_F(ExportLayersTest, AStillOfTheCompositionIsItsExportFrame) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + cam +
+                         "\"}],\"layers\":[{\"source\":1,\"fromUs\":0,\"toUs\":2000000,"
+                         "\"cx\":0.75,\"cy\":0.3,\"w\":0.3,\"shape\":\"round\",\"cornerRadius\":0.3}]}";
+  std::string img;
+  auto st = RenderGpuExportStill(main, 1000000, opts, &img);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_FALSE(img.empty());
+  auto st2 = Export(main, opts, "layers_still_parity.mp4");
+  ASSERT_TRUE(st2.ok) << st2.errorMessage;
+  // The still at 1 s is output frame 30 of the export.
+  int w = 0;
+  int h = 0;
+  const uint8_t* rgb = sherpa_onnx::image::ImageRegistry::Instance().GetFrameRgbPtr(img, 0, &w, &h);
+  ASSERT_NE(rgb, nullptr);
+  EXPECT_EQ(w, 160);
+  const uint8_t* centre = rgb + (static_cast<size_t>(27) * 160 + 120) * 3;
+  EXPECT_NEAR(centre[0], 224, 8) << "the layer in the still";
+  EXPECT_NEAR(Y(30, 120, 27), 208, 8) << "the layer in the export frame";
+  sherpa_onnx::image::ImageRegistry::Instance().Release(img);
+}
+
+#endif  // HAVE_FFMPEG

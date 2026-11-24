@@ -23,12 +23,14 @@
 
 #include "OfflineVideoEntry.h"
 #include "VideoRegistry.h"
+#include "compose/DecoderBudget.h"
 #include "compose/GpuExportPlatform.h"
 #include "decode/FfmpegVideoDecoder.h"
 #include "fake_gpu_device.h"
 #include "mix/AudioMixer.h"
 #include "mix/MixBridge.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/LayerSources.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
@@ -1658,6 +1660,266 @@ TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
   // A pump slower than the 5 ms step must not make it lag.
   EXPECT_LT(WorstClockErrorUs(600, out, 0.008), oneFrameUs);
   EXPECT_LT(WorstClockErrorUs(600, out, 0.007), oneFrameUs);
+}
+
+
+// --- E24: layers in a composition preview -------------------------------------------
+//
+// Further sources decode in sessions of their own (LayerSources): every output
+// frame is shown once with every layer's frame, a 24 fps and a 60 fps layer
+// over a 30 fps clip (a frame shown twice is decoded once), late frames
+// dropped without losing a layer's frame, and on Apple the preview's picture
+// at t is the export's still at t.
+
+namespace {
+
+struct LayerSpec {
+  std::shared_ptr<PreviewCompositionSpec> spec;
+  std::vector<std::string> ids;
+  std::shared_ptr<VideoEntry> main;
+};
+
+/** A composition of the dark clip's first second with two video layers (24 and 60 fps). */
+LayerSpec MakeLayerSpec(int64_t untilUs = 1'000'000) {
+  // The host's decoders are software only: a budget that holds the three.
+  compose::DecoderBudget::Instance().ResetForTest();
+  compose::DecoderBudget::Instance().SetDevice(8LL << 30, 8);
+  compose::DecoderBudget::Instance().SetHardwareCapacity([](const compose::DecodeStream&) {
+    compose::HardwareDecodeCapacity c;
+    c.present = true;
+    c.instances = 8;
+    c.fps = 1000;
+    return c;
+  });
+  LayerSpec ls;
+  auto& reg = VideoRegistry::Instance();
+  auto main = reg.CreateOfflineFromFile("test/fixtures/layers/layer_dark_160x90_30.mp4");
+  auto a = reg.CreateOfflineFromFile("test/fixtures/layers/layer_bright_120x90_24.mp4");
+  auto b = reg.CreateOfflineFromFile("test/fixtures/layers/layer_mid_96x96_60.mp4");
+  EXPECT_TRUE(main.ok() && a.ok() && b.ok());
+  ls.main = main.value;
+  ls.ids = {main.value->id(), a.value->id(), b.value->id()};
+  ls.spec = std::make_shared<PreviewCompositionSpec>();
+  ls.spec->segments = {Seg(0, untilUs)};
+  ls.spec->audio = CompositionAudio::None;
+  ls.spec->compositionJson =
+      "{\"sources\":[{\"video\":\"" + a.value->id() + "\"},{\"video\":\"" + b.value->id() +
+      "\"}],\"layers\":[{\"source\":1,\"fromUs\":0,\"toUs\":" + std::to_string(untilUs) +
+      ",\"cx\":0.7,\"cy\":0.3,\"w\":0.4,\"shape\":\"circle\",\"border\":{\"width\":0.02,"
+      "\"color\":\"#ff0000\"}},{\"source\":2,\"fromUs\":100000,\"toUs\":" +
+      std::to_string(untilUs) + ",\"cx\":0.3,\"cy\":0.6,\"w\":0.3,\"rotation\":15,\"opacity\":0.7}]}";
+  auto loaded = std::make_shared<LoadedComposition>();
+  Status st = LoadComposition(ls.spec->compositionJson, ls.main, ls.main->id(), loaded.get());
+  EXPECT_TRUE(st.ok) << st.errorMessage;
+  ls.spec->loaded = loaded;
+  return ls;
+}
+
+void ReleaseLayerSpec(LayerSpec* ls) {
+  for (const auto& id : ls->ids) VideoRegistry::Instance().Release(id);
+  compose::DecoderBudget::Instance().ResetForTest();
+}
+
+}  // namespace
+
+TEST(PreviewLayers, EveryOutputFrameWithEveryLayerInOrder) {
+  LayerSpec ls = MakeLayerSpec();
+  {
+    Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, false, false, ls.spec);
+    auto timing = BuildPreviewTiming(*h.entry, *ls.spec);
+    ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+    const std::vector<int64_t> expected = OutputTimes(timing.value);
+    ASSERT_EQ(expected.size(), 30u);
+    h.Open();
+    ASSERT_TRUE(h.r->StartSequence(0, 1, false).ok);
+    PumpSequence(h, 0, 4, 12'000);
+    const CompositorReadouts ro = h.r->readouts();
+    h.r->Close();
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+    EXPECT_EQ(h.eos, 1);
+    EXPECT_EQ(h.shown, expected);
+    EXPECT_EQ(ro.dropped, 0);
+    EXPECT_EQ(ro.decodersInUse, 3) << "the clip and one per video layer";
+    EXPECT_NE(ro.sourceDecoders.find("1:"), std::string::npos) << ro.sourceDecoders;
+    EXPECT_NE(ro.sourceDecoders.find("2:"), std::string::npos) << ro.sourceDecoders;
+  }
+  ReleaseLayerSpec(&ls);
+}
+
+TEST(PreviewLayers, LateFramesAreDroppedWithoutLosingALayersFrame) {
+  LayerSpec ls = MakeLayerSpec(2'000'000);
+  {
+    Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, false, false, ls.spec);
+    h.Open();
+    ASSERT_TRUE(h.r->StartSequence(0, 1, false).ok);
+    // The clock jumps to 1 s after the first frame: the frames before it are late.
+    const int64_t t0 = SteadyNowNs();
+    const int64_t end = t0 + 8'000'000'000LL;
+    bool first = false;
+    while (SteadyNowNs() < end) {
+      const int64_t now = SteadyNowNs();
+      {
+        std::lock_guard<std::mutex> l(h.mu);
+        first = h.firstPts >= 0;
+      }
+      h.r->Drain(first ? 1'000'000 + (now - t0) / 1000 : 0, now, 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(h.mu);
+        if (h.eos > 0 || !h.failures.empty()) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    const CompositorReadouts ro = h.r->readouts();
+    // A seek back after the drops: the layers' frames start over from there.
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      h.shown.clear();
+      h.firstPts = -1;
+      h.eos = 0;
+    }
+    h.r->Flush(2);
+    ASSERT_TRUE(h.r->StartSequence(500'000, 2, false).ok);
+    PumpSequence(h, 500'000, 4, 12'000);
+    h.r->Close();
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+    EXPECT_GT(ro.dropped, 0) << "the fast clock drops frames";
+    EXPECT_EQ(h.eos, 1);
+    ASSERT_FALSE(h.shown.empty());
+    EXPECT_NEAR(static_cast<double>(h.shown.front()), 500'000.0, 34'000.0);
+    for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+  }
+  ReleaseLayerSpec(&ls);
+}
+
+#if defined(__APPLE__)
+TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  LayerSpec ls = MakeLayerSpec();
+  // E23 in the composition: a square canvas, the clip fitted on a colour.
+  ls.spec->framing = {200, 200, 0, 0.1, 0.4, 0.9, 0, 2, 0.5, 0.5, 1, 0};
+  for (int64_t t : {0LL, 400'000LL, 700'000LL}) {
+    SCOPED_TRACE("t=" + std::to_string(t));
+    Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, /*realGpu=*/true, false,
+              ls.spec);
+    h.Open();
+    h.r->Flush(1);
+    ASSERT_TRUE(h.r->StartSequence(t, 1, false).ok);
+    const int64_t until = SteadyNowNs() + 3'000'000'000LL;
+    while (SteadyNowNs() < until) {
+      h.r->Drain(t, SteadyNowNs(), 16'666'667);
+      std::lock_guard<std::mutex> l(h.mu);
+      if (h.firstPts >= 0 || !h.failures.empty()) break;
+    }
+    CompositorRenderer::Capture cap;
+    Status cs = h.r->CaptureLast(&cap, 3'000'000);
+    ASSERT_TRUE(cs.ok) << cs.errorMessage << " " << h.r->readouts().openError;
+    h.r->Close();
+    VideoExportOptions opts;
+    opts.segments = ls.spec->segments;
+    opts.framing = ls.spec->framing;
+    opts.compositionJson = ls.spec->compositionJson;
+    std::string img;
+    Status st = RenderGpuExportStill(ls.main->id(), t, opts, &img);
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+    int w = 0, hh = 0;
+    const uint8_t* rgb = reg.GetFrameRgbPtr(img, 0, &w, &hh);
+    ASSERT_NE(rgb, nullptr);
+    ASSERT_EQ(w, cap.width);
+    ASSERT_EQ(hh, cap.height);
+    EXPECT_EQ(w, 200);
+    int maxErr = 0;
+    for (size_t i = 0, n = static_cast<size_t>(w) * hh; i < n; ++i) {
+      for (int k = 0; k < 3; ++k) {
+        maxErr = std::max(maxErr, std::abs(int(cap.rgba[i * 4 + k]) - int(rgb[i * 3 + k])));
+      }
+    }
+    EXPECT_LE(maxErr, 1);
+    reg.Release(img);
+  }
+  ReleaseLayerSpec(&ls);
+}
+#endif
+
+// Over the decoder budget a composition is refused by `SetComposition` (with
+// the limit), not later by the view; under it, it is taken.
+TEST(PreviewLayers, OverTheBudgetSetCompositionRefusesWithTheLimit) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  LayerSpec ls = MakeLayerSpec();
+  auto spec = std::make_shared<PreviewCompositionSpec>(*ls.spec);
+  spec->loaded.reset();  // loaded by SetComposition from the JSON
+  {
+    compose::DecoderBudget::Instance().ResetForTest();
+    compose::DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+    compose::DecoderBudget::Instance().SetDevice(8LL << 30, 4);  // one software decoder
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_budget", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    ASSERT_FALSE(st.ok);
+    EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+    EXPECT_NE(st.errorMessage.find("decodes 2 videos at once"), std::string::npos)
+        << st.errorMessage;
+  }
+  {
+    compose::DecoderBudget::Instance().SetDevice(8LL << 30, 16);  // four software decoders
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_budget_ok", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  }
+  compose::DecoderBudget::Instance().ResetForTest();
+  ReleaseLayerSpec(&ls);
+}
+
+// An update of a composition at the limit: what the player's own preview holds
+// is handed over (not counted), another preview's reservation is.
+TEST(PreviewLayers, AnUpdateAtTheLimitReplacesThePlayersOwnDecoders) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  LayerSpec ls = MakeLayerSpec();
+  compose::DecoderBudget::Instance().ResetForTest();
+  compose::DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+  compose::DecoderBudget::Instance().SetDevice(8LL << 30, 12);  // three software decoders
+  auto timing = BuildPreviewTiming(*ls.main, *ls.spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  const auto uses = LayerSources::Uses(*ls.spec->loaded, timing.value);
+  ASSERT_EQ(uses.size(), 3u);
+  compose::DecoderPlan held;
+  ASSERT_TRUE(compose::DecoderBudget::Instance().Plan(uses, &held).ok);
+  auto spec = std::make_shared<PreviewCompositionSpec>(*ls.spec);
+  spec->loaded.reset();
+  {
+    // The player's composition holds all three; the update replaces it.
+    compose::DecoderBudget::Instance().Reserve(LayerSources::ReservationKey("vprev_e24_upd"), held);
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_upd", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    compose::DecoderBudget::Instance().Release(LayerSources::ReservationKey("vprev_e24_upd"));
+  }
+  {
+    // Another player's preview holds them: no room.
+    compose::DecoderBudget::Instance().Reserve(LayerSources::ReservationKey("vprev_e24_other"), held);
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_upd2", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_FALSE(st.ok);
+    EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+    compose::DecoderBudget::Instance().Release(LayerSources::ReservationKey("vprev_e24_other"));
+  }
+  compose::DecoderBudget::Instance().ResetForTest();
+  ReleaseLayerSpec(&ls);
 }
 
 // --- E5 follow-up: the sound equals the export's, overlays, composition parity ------------

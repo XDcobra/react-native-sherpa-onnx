@@ -19,6 +19,7 @@ import {
   type ExportVideoCanvas,
   type ExportVideoCrop,
   type ExportVideoFit,
+  type ExportVideoLayer,
   type ExportVideoOptions,
   type ExportVideoProgress,
   type ExportVideoReport,
@@ -62,6 +63,31 @@ export type MatrixOverlay = {
   opacity?: number;
 };
 
+/** E24: a source of a layer or segment, by file name inside `g5-matrix/in/`. */
+export type MatrixSource = { video: string } | { image: string };
+
+/** E24: a layer of a matrix case (its `source` a file name inside `in/`). */
+export type MatrixLayer = Omit<ExportVideoLayer, 'source'> & {
+  source: MatrixSource;
+};
+
+/** A segment of a matrix case: as `exportVideo`'s, with a source by file name. */
+export type MatrixSegment =
+  | (Omit<ExportVideoSegment, 'source'> & { source?: undefined })
+  | {
+      fromUs: number;
+      toUs: number;
+      source: { video: string };
+      fit?: ExportVideoFit;
+      crop?: ExportVideoCrop;
+    }
+  | {
+      durationUs: number;
+      source: { image: string };
+      fit?: ExportVideoFit;
+      crop?: ExportVideoCrop;
+    };
+
 export type MatrixCase = {
   name: string;
   /** File name inside `g5-matrix/in/`. */
@@ -69,11 +95,13 @@ export type MatrixCase = {
   format: VideoExportContainer;
   codec: VideoExportCodec;
   bitrate?: number;
-  segments?: ExportVideoSegment[];
+  segments?: MatrixSegment[];
   fromUs?: number;
   toUs?: number;
   maxSide?: number;
   overlays?: MatrixOverlay[];
+  /** E24 layers. */
+  layers?: MatrixLayer[];
   /** E26 burned-in texts. */
   texts?: VideoText[];
   textTracks?: ExportVideoTextTrack[];
@@ -155,6 +183,21 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
       ...o,
       image: { kind: 'fs', path: `${dir}/in/${o.image}` } as FileSource,
     }));
+    const fs = (name: string): FileSource => ({
+      kind: 'fs',
+      path: `${dir}/in/${name}`,
+    });
+    const source = (m: MatrixSource) =>
+      'video' in m ? { video: fs(m.video) } : { image: fs(m.image) };
+    const segments = c.segments?.map(
+      (seg) =>
+        (seg.source
+          ? { ...seg, source: source(seg.source) }
+          : seg) as ExportVideoSegment
+    );
+    const layers = c.layers?.map(
+      (l) => ({ ...l, source: source(l.source) } as ExportVideoLayer)
+    );
     const maxSide = c.maxSide && c.maxSide > 0 ? c.maxSide : undefined;
     if (c.canvas || c.maxSide) {
       result.expectedSize = await getExportOutputSize(video, {
@@ -165,7 +208,8 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
     const options: ExportVideoOptions = {
       codec: c.codec,
       bitrate: c.bitrate,
-      segments: c.segments,
+      segments,
+      layers,
       fromUs: c.fromUs,
       toUs: c.toUs,
       maxSide,
@@ -218,7 +262,8 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
             canvas: c.canvas,
             fit: c.fit,
             crop: c.crop,
-            segments: c.segments,
+            segments,
+            layers,
             fromUs: c.fromUs,
             toUs: c.toUs,
             overlays,

@@ -10,6 +10,8 @@ import { buildFraming } from '../videobuffer/framing';
 import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
+import { prepareExportComposition } from '../videobuffer';
+import type { PreparedComposition } from '../videobuffer/layers';
 import { videoTextsToJson } from '../videobuffer/texts';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
@@ -132,6 +134,10 @@ function parseCompositionInfo(
 interface CompositionMixState {
   owned: AudioMixer | null;
   attached: AudioMixer | null;
+  /** E24: the clip's buffer, and the VideoBuffers opened for the composition's files. */
+  bufferId: string;
+  sources: PreparedComposition | null;
+  defaults: import('./composition').CompositionFramingDefaults;
 }
 
 function numOrNull(v: unknown): number | null {
@@ -157,6 +163,8 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
     ? (r.decoders as Array<Record<string, unknown>>).map((d) => ({
         provider: String(d.provider ?? ''),
         path: String(d.path ?? ''),
+        ...(typeof d.source === 'number' ? { source: d.source } : {}),
+        ...(typeof d.tier === 'string' ? { tier: d.tier } : {}),
       }))
     : [];
   const requested = String(r.requested ?? 'auto');
@@ -403,6 +411,8 @@ function wrapPlayer(
       offEnded();
       await NativeSherpaOnnx.releaseVideoPreviewPlayer(id);
       await mixState.owned?.release().catch(() => undefined);
+      await mixState.sources?.release();
+      mixState.sources = null;
     },
   };
 
@@ -449,7 +459,13 @@ async function applyComposition(
   composition: VideoPreviewComposition,
   mixState: CompositionMixState
 ): Promise<Record<string, unknown>> {
-  const wire = encodeComposition(composition);
+  const wire = encodeComposition(composition, mixState.defaults);
+  // E24: the composition's video files open as VideoBuffers for as long as it plays.
+  const sources = await prepareExportComposition(
+    mixState.bufferId,
+    wire.normalizedSegments,
+    wire.layers
+  );
   const mix = wire.resolved.mix;
   let toAttach: AudioMixer | null = null;
   if (wire.resolved.kind === 'mix' && mix != null) {
@@ -463,17 +479,30 @@ async function applyComposition(
       toAttach = mixState.owned;
     }
   }
-  const raw = (await NativeSherpaOnnx.videoPreviewSetComposition(playerId, {
-    segments: wire.segments,
-    overlays: wire.overlays,
-    audio: wire.audio,
-  })) as Record<string, unknown>;
+  let raw: Record<string, unknown>;
+  try {
+    raw = (await NativeSherpaOnnx.videoPreviewSetComposition(playerId, {
+      segments: wire.segments,
+      overlays: wire.overlays,
+      audio: wire.audio,
+      framing: wire.framing,
+      composition: sources.wire,
+    })) as Record<string, unknown>;
+  } catch (e) {
+    await sources.release();
+    throw e;
+  }
   if (raw.errorCode) {
+    await sources.release();
     throw new VideoPreviewError(
       String(raw.errorCode) as never,
       String(raw.message ?? raw.errorCode)
     );
   }
+  // The player plays the new composition: the files of the one before go.
+  const before = mixState.sources;
+  mixState.sources = sources;
+  await before?.release();
   if (toAttach && mixState.attached?.mixerId !== toAttach.mixerId) {
     await toAttach.attachToPreview({
       playerId,
@@ -553,7 +582,17 @@ export async function createVideoPreviewPlayer(
         String(raw.message ?? raw.errorCode)
       );
     }
-    const mixState: CompositionMixState = { owned: null, attached: null };
+    const mixState: CompositionMixState = {
+      owned: null,
+      attached: null,
+      bufferId,
+      sources: null,
+      defaults: {
+        canvas: options?.canvas,
+        fit: options?.fit,
+        crop: options?.crop,
+      },
+    };
     let initial = raw;
     if (options?.composition) {
       try {
@@ -567,6 +606,7 @@ export async function createVideoPreviewPlayer(
           String(raw.playerId)
         ).catch(() => undefined);
         await mixState.owned?.release().catch(() => undefined);
+        await mixState.sources?.release();
         throw e;
       }
     }

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "compose/Renderer.h"
 #include "compose/SceneBuilder.h"
 #include "decode/DecoderBackend.h"
+#include "encode/CompositionSources.h"
 #include "encode/EncoderConfigWait.h"
 #include "encode/EncoderInputMode.h"
 #include "encode/ExportGate.h"
@@ -90,26 +92,34 @@ codec::Request DecodeRequest(const std::string& owner, const VideoTrackInfo& tra
 }
 
 /**
- * The export's source frames, decoded ahead and bound on the export thread.
- * Picks the decoder with the codec selector (a GPU-input request), opens it in
- * its GPU output mode through the platform, and runs it on a `DecodeAhead`
- * over the frames in output order. A hardware decoder that fails midstream
- * hands over once to the software decoder from the frame it failed at, as the
- * CPU path's entry does (`VideoEntry::TryMidstreamSoftwareFallback`).
+ * The frames of one video source of a GPU job, decoded ahead and bound on the
+ * export thread. Picks the decoder with the codec selector (a GPU-input
+ * request), opens it in its GPU output mode through the platform, and runs it
+ * on a `DecodeAhead` over the source's frames in output order. A hardware
+ * decoder that fails midstream hands over once to the software decoder from
+ * the frame it failed at, as the CPU path's entry does
+ * (`VideoEntry::TryMidstreamSoftwareFallback`).
  */
 class GpuFrameSource {
  public:
-  GpuFrameSource(const GpuExportJob& job, GpuExportPlatform* platform,
+  GpuFrameSource(std::shared_ptr<VideoEntry> entry, std::string owner,
+                 std::optional<codec::Policy> decodePolicy, GpuExportPlatform* platform,
                  std::vector<int64_t> sequence)
-      : job_(job), platform_(platform), sequence_(std::move(sequence)) {}
+      : entry_(std::move(entry)),
+        owner_(std::move(owner)),
+        decodePolicy_(decodePolicy),
+        platform_(platform),
+        sequence_(std::move(sequence)) {}
   ~GpuFrameSource() { Close(); }
 
-  Status Open() {
+  /** `softwareOnly`: the decoder budget gave this source a software decoder (E24). */
+  Status Open(bool softwareOnly = false) {
     // The export decodes with a decoder of its own; a CPU session the buffer
     // still holds (frame iteration, a still) would keep the only decoder slot.
-    job_.entry->DropStickySession();
-    const auto policy = codec::CodecRuntime::Instance().ResolveVideo(
-        codec::Use::Cpu, job_.opts->decodePolicy, job_.entry->decodePolicy());
+    entry_->DropStickySession();
+    const auto policy = softwareOnly ? codec::Policy::Software
+                                     : codec::CodecRuntime::Instance().ResolveVideo(
+                                           codec::Use::Cpu, decodePolicy_, entry_->decodePolicy());
     return OpenWith(policy, 0);
   }
 
@@ -206,7 +216,7 @@ class GpuFrameSource {
     if (fallbackUsed_ || decision_.tier == codec::Tier::Software) {
       return false;
     }
-    return job_.entry->TryMidstreamSoftwareFallback(&cause);
+    return entry_->TryMidstreamSoftwareFallback(&cause);
   }
 
   /** Stops the decode-ahead, keeping its counts. */
@@ -228,7 +238,7 @@ class GpuFrameSource {
     dec_ = GpuSourceDecoder();
     lease_.Reset();
     if (start > 0) fallbackUsed_ = true;
-    const VideoTrackInfo track = job_.entry->packets()->track();
+    const VideoTrackInfo track = entry_->packets()->track();
     const auto found = codec::CodecCatalog::Instance().Find(
         codec::Media::Video, codec::Direction::Decode, VideoCodecName(track.codec));
     if (found.empty()) {
@@ -238,7 +248,7 @@ class GpuFrameSource {
       dec_ = std::move(opened.value);
       decision_ = codec::Decision();
     } else {
-      auto req = DecodeRequest("export:" + job_.bufferId, track, policy);
+      auto req = DecodeRequest(owner_, track, policy);
       auto selected = codec::Select<GpuSourceDecoder>(
           req, codec::CodecArbiter::Instance(), [&](const codec::Provider& p) {
             codec::Result<std::unique_ptr<GpuSourceDecoder>> o;
@@ -266,13 +276,15 @@ class GpuFrameSource {
     VIDEO_LOGI("video.export decode %s path=%s range=%s from=%zu",
                decision_.provider.empty() ? "factory" : decision_.provider.c_str(),
                dec_.path.c_str(), dec_.range == ColorRange::Full ? "full" : "limited", start);
-    ahead_ = std::make_unique<DecodeAhead>(job_.entry->packets(), job_.entry->timeline(),
-                                           dec_.decoder, sequence_, start);
+    ahead_ = std::make_unique<DecodeAhead>(entry_->packets(), entry_->timeline(), dec_.decoder,
+                                           sequence_, start);
     ahead_->Start();
     return Status::Ok();
   }
 
-  const GpuExportJob& job_;
+  std::shared_ptr<VideoEntry> entry_;
+  std::string owner_;
+  std::optional<codec::Policy> decodePolicy_;
   GpuExportPlatform* platform_;
   std::vector<int64_t> sequence_;
   GpuSourceDecoder dec_;
@@ -287,6 +299,268 @@ class GpuFrameSource {
   int64_t starved_ = 0;
 };
 
+/**
+ * E24: the decoded frames of every video source of a composition, for a list
+ * of output frames bound in order (the export: all of them; a still: one;
+ * thumbnails: the asked ones). One `GpuFrameSource` per source over the frames
+ * it shows (a frame shown by consecutive output frames is decoded once and
+ * bound again), opened `leadFrames` positions before its first use and closed
+ * `kRetireAfter` positions after its last (the frames it gave are then done on
+ * the GPU), so sources that follow each other share the device's decoders.
+ * With more than one video source the sources share one arbiter owner and the
+ * decoder budget decides which are hardware; a single clip decodes as before.
+ */
+class SourceFrameSet {
+ public:
+  struct Bound {
+    std::map<int, std::shared_ptr<FrameBinding>> frames;
+    /** The presentation index each binding holds (a draw gets its frame only when they match). */
+    std::map<int, int64_t> frameIndex;
+    std::vector<std::shared_ptr<void>> leases;
+    compose::FrameLookup Lookup() const {
+      return [this](const compose::Draw& d) -> const FrameBinding* {
+        auto it = frames.find(d.source.sourceIndex);
+        if (it == frames.end()) return nullptr;
+        auto fi = frameIndex.find(d.source.sourceIndex);
+        if (fi != frameIndex.end() && fi->second != d.source.frameIndex) return nullptr;
+        return it->second.get();
+      };
+    }
+  };
+
+  SourceFrameSet(GpuExportPlatform* platform, const LoadedComposition& loaded, std::string owner,
+                 std::optional<codec::Policy> decodePolicy, int64_t leadPositions)
+      : platform_(platform),
+        loaded_(loaded),
+        owner_(std::move(owner)),
+        decodePolicy_(decodePolicy),
+        lead_(leadPositions) {}
+  ~SourceFrameSet() { Close(); }
+
+  /** Which frames of which sources `frames` (in binding order) need; plans the decoders. */
+  Status Prepare(const Composition& comp, const std::vector<OutputFrame>& frames) {
+    states_.clear();
+    states_.resize(loaded_.sourceCount());
+    needs_.assign(frames.size(), {});
+    std::vector<compose::SourceFrame> vf;
+    for (size_t i = 0; i < frames.size(); ++i) {
+      comp.VideoFramesFor(frames[i], &vf);
+      for (const compose::SourceFrame& f : vf) {
+        if (f.source < 0 || static_cast<size_t>(f.source) >= states_.size() ||
+            !loaded_.videos[static_cast<size_t>(f.source)]) {
+          return Status::Fail(kErrInvalidArgument, "composition frame of an unknown video source");
+        }
+        State& s = states_[static_cast<size_t>(f.source)];
+        if (s.sequence.empty() || s.sequence.back() != f.frame || s.lastPos + 1 != i) {
+          s.sequence.push_back(f.frame);
+        }
+        if (s.firstPos < 0) s.firstPos = static_cast<int64_t>(i);
+        s.lastPos = static_cast<int64_t>(i);
+        needs_[i].push_back({f.source, f.frame});
+      }
+    }
+    multi_ = loaded_.hasLayersOrSources();
+    if (multi_) {
+      std::vector<compose::SourceUse> uses;
+      auto plan = [&](int64_t lead) {
+        uses.clear();
+        for (size_t k = 0; k < states_.size(); ++k) {
+          if (states_[k].firstPos < 0) continue;
+          compose::SourceUse u;
+          u.source = static_cast<int>(k);
+          u.stream = StreamOf(loaded_.videos[k]->packets()->track());
+          u.first = std::max<int64_t>(0, states_[k].firstPos - lead);
+          // Open until the GPU is done with its last frame (`kRetireAfter`).
+          u.past = states_[k].lastPos + 1 + (lead > 0 ? kRetireAfter : 0);
+          uses.push_back(u);
+        }
+        return compose::DecoderBudget::Instance().Plan(uses, &plan_);
+      };
+      Status st = plan(lead_);
+      if (!st.ok && lead_ > 0 && st.errorCode == kErrDecoderBudget) {
+        // Opened ahead the sources do not fit: each at its first frame then
+        // (a short wait at the seam), closed right after its last.
+        Status again = plan(0);
+        if (again.ok) {
+          lead_ = 0;
+          retireAfter_ = 0;
+          st = again;
+        }
+      }
+      if (!st.ok) return st;
+      for (size_t j = 0; j < uses.size(); ++j) {
+        states_[static_cast<size_t>(uses[j].source)].software =
+            plan_.tiers[j] == compose::DecodeTier::Software;
+      }
+      static std::atomic<uint64_t> jobs{0};
+      reservation_.Hold(owner_ + "#" + std::to_string(++jobs), plan_);
+    }
+    return Status::Ok();
+  }
+
+  /** Opens the sources the first positions need (so the first range is known before the encoder). */
+  Status OpenAhead(size_t position) {
+    for (size_t k = 0; k < states_.size(); ++k) {
+      State& s = states_[k];
+      if (s.firstPos < 0 || s.source || s.done) continue;
+      if (s.firstPos - lead_ > static_cast<int64_t>(position)) continue;
+      // Several sources share the composition's arbiter lease (its owner).
+      s.source = std::make_unique<GpuFrameSource>(loaded_.videos[k], owner_, decodePolicy_,
+                                                  platform_, s.sequence);
+      Status st = s.source->Open(s.software);
+      if (!st.ok) {
+        decision_ = s.source->decision();
+        return st;
+      }
+      if (!opened_) {
+        opened_ = true;
+        decision_ = s.source->decision();
+        path_ = s.source->path();
+        firstRange_ = s.source->firstRange();
+      }
+      ++openedCount_;
+      VIDEO_LOGI("video.export source %zu opened at position %zu (%s, %s)", k, position,
+                 s.software ? "software" : "hardware", s.source->path().c_str());
+    }
+    return Status::Ok();
+  }
+
+  /** The frames of position `i`, bound; closes the sources it is done with. */
+  Status Bind(size_t i, EncodePipeline* pipe, std::vector<EncodedPacket>* out, Bound* bound) {
+    bound->frames.clear();
+    bound->frameIndex.clear();
+    bound->leases.clear();
+    if (retireAfter_ == 0) {
+      // Opened at their first frame: a source that ended goes before the next
+      // opens, once the GPU finished what it gave (the pipeline drained).
+      for (State& s : states_) {
+        if (s.source && s.lastPos < static_cast<int64_t>(i) && pipe != nullptr) {
+          s.current.reset();
+          Status d = pipe->WaitIdle(out);
+          if (!d.ok) return d;
+          Retire(&s);
+        } else if (s.source && s.lastPos < static_cast<int64_t>(i)) {
+          s.current.reset();
+          Retire(&s);
+        }
+      }
+    }
+    Status st = OpenAhead(i);
+    if (!st.ok) return st;
+    for (const auto& need : needs_[i]) {
+      State& s = states_[static_cast<size_t>(need.first)];
+      if (!s.source) return Status::Fail(kErrInvalidState, "composition source not open");
+      if (!s.current || s.currentFrame != need.second || s.currentPos + 1 != static_cast<int64_t>(i)) {
+        // A one-image source (a SurfaceTexture) takes its next frame only once
+        // the previous one is released: drop ours first.
+        s.current.reset();
+        auto b = s.source->Next(need.second, pipe, out);
+        if (!b.ok()) return b.status;
+        s.current = std::move(b.value);
+        s.currentFrame = need.second;
+      }
+      s.currentPos = static_cast<int64_t>(i);
+      bound->frames[need.first] = s.current;
+      bound->frameIndex[need.first] = s.currentFrame;
+      bound->leases.push_back(s.current->lease);
+      bound->leases.push_back(s.current);
+    }
+    for (State& s : states_) {
+      if (s.source && s.lastPos + retireAfter_ < static_cast<int64_t>(i)) {
+        s.current.reset();
+        Retire(&s);
+      }
+    }
+    return Status::Ok();
+  }
+
+  void Close() {
+    for (State& s : states_) {
+      s.current.reset();
+      Retire(&s);
+    }
+    reservation_.Reset();
+  }
+
+  bool opened() const { return opened_; }
+  ColorRange firstRange() const { return firstRange_; }
+  const codec::Decision& decision() const { return decision_; }
+  const std::string& path() const { return path_; }
+  int peakDecoders() const { return multi_ ? plan_.peakDecoders : (opened_ ? 1 : 0); }
+  int opened_count() const { return openedCount_; }
+  int64_t decoded() const { return Sum([](const GpuFrameSource& s) { return s.decoded(); }, decoded_); }
+  int64_t starved() const { return Sum([](const GpuFrameSource& s) { return s.starved(); }, starved_); }
+  double bindMs() const {
+    double v = bindMs_;
+    for (const State& s : states_) v += s.source ? s.source->bindMs() : 0;
+    return v;
+  }
+  int seeks() const {
+    return static_cast<int>(Sum([](const GpuFrameSource& s) { return s.seeks(); }, seeks_));
+  }
+  std::string Stats() const {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "bind %.1f ms, %d decoder(s)", bindMs(), openedCount_);
+    return buf;
+  }
+
+ private:
+  /** Positions after its last use until a source closes (its frames are done on the GPU). */
+  static constexpr int64_t kRetireAfter = 8;
+
+  struct State {
+    std::vector<int64_t> sequence;
+    int64_t firstPos = -1;
+    int64_t lastPos = -1;
+    bool software = false;
+    bool done = false;
+    std::unique_ptr<GpuFrameSource> source;
+    std::shared_ptr<FrameBinding> current;
+    int64_t currentFrame = -1;
+    int64_t currentPos = -2;
+  };
+
+  template <class F>
+  int64_t Sum(F f, int64_t retired) const {
+    int64_t v = retired;
+    for (const State& s : states_) v += s.source ? static_cast<int64_t>(f(*s.source)) : 0;
+    return v;
+  }
+
+  void Retire(State* s) {
+    if (!s->source) return;
+    s->source->Close();
+    decoded_ += s->source->decoded();
+    starved_ += s->source->starved();
+    seeks_ += s->source->seeks();
+    bindMs_ += s->source->bindMs();
+    s->source.reset();
+    s->done = true;
+  }
+
+  GpuExportPlatform* platform_;
+  const LoadedComposition& loaded_;
+  std::string owner_;
+  std::optional<codec::Policy> decodePolicy_;
+  int64_t lead_;
+  /** Positions after its last use until a source closes (0: at once, the pipeline drained). */
+  int64_t retireAfter_ = kRetireAfter;
+  std::vector<State> states_;
+  std::vector<std::vector<std::pair<int, int64_t>>> needs_;
+  bool multi_ = false;
+  compose::DecoderPlan plan_;
+  compose::DecoderReservation reservation_;
+  bool opened_ = false;
+  int openedCount_ = 0;
+  ColorRange firstRange_ = ColorRange::Limited;
+  codec::Decision decision_;
+  std::string path_;
+  int64_t decoded_ = 0;
+  int64_t starved_ = 0;
+  int64_t seeks_ = 0;
+  double bindMs_ = 0;
+};
+
 /** What one encoder candidate was opened with. */
 struct EncoderPick {
   EncoderInputChoice choice;
@@ -294,17 +568,15 @@ struct EncoderPick {
   VideoTrackInfo track;
 };
 
-/** The source frames of every output frame, in output order (blanks have none). */
-Status SourceSequence(const CompositionInput& in, std::vector<int64_t>* sequence) {
-  auto probe = Composition::Prepare(in);
-  if (!probe.ok()) {
-    return probe.status;
-  }
-  for (int64_t k = 0; k < probe.value.frameCount(); ++k) {
+/** Every output frame of `comp`, in output order. */
+Status AllFrames(const Composition& comp, std::vector<OutputFrame>* frames) {
+  frames->clear();
+  frames->reserve(static_cast<size_t>(comp.frameCount()));
+  for (int64_t k = 0; k < comp.frameCount(); ++k) {
     OutputFrame f;
-    auto st = probe.value.FrameAt(k, &f);
+    auto st = comp.FrameAt(k, &f);
     if (!st.ok) return st;
-    if (!f.blank) sequence->push_back(f.sourceFrame);
+    frames->push_back(f);
   }
   return Status::Ok();
 }
@@ -340,24 +612,38 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     auto st = MainInput(entry, plan, job.fps, opts.maxSide, opts.framing, &in, &outW, &outH);
     if (!st.ok) return st;
   }
-  std::vector<int64_t> sequence;
+  const LoadedComposition& loaded = *job.loaded;
+  // E24: the sources' images go on the device once; their videos get decoders below.
+  SourceTextures sourceTextures;
+  sourceTextures.device = device;
   {
-    auto st = SourceSequence(in, &sequence);
+    auto st = AddLoadedSources(loaded, outW, outH, &sourceTextures, &in);
+    if (!st.ok) return st;
+  }
+  std::vector<OutputFrame> outFrames;
+  // One decoder per video source, opened a second ahead of its first frame.
+  SourceFrameSet source(platform.get(), loaded, "export:" + job.bufferId, opts.decodePolicy,
+                        job.fps);
+  {
+    auto probe = Composition::Prepare(in);
+    if (!probe.ok()) return probe.status;
+    auto st = AllFrames(probe.value, &outFrames);
+    if (!st.ok) return st;
+    st = source.Prepare(probe.value, outFrames);
     if (!st.ok) return st;
   }
 
-  // The decoder first: the output range is the range the first decoder
+  // The decoders first: the output range is the range the first decoder
   // delivers (as on the CPU path), known before the encoder is configured.
-  GpuFrameSource source(job, platform.get(), sequence);
-  if (plan.hasSource()) {
-    auto st = source.Open();
+  {
+    auto st = source.OpenAhead(0);
     opts.decoderDecision = source.decision();
     if (!st.ok) {
       return st;
     }
     opts.report.decodePath = source.path();
   }
-  const ColorRange pixelRange = plan.hasSource() ? source.firstRange() : srcTrack.range;
+  const ColorRange pixelRange = source.opened() ? source.firstRange() : srcTrack.range;
   const OutputColor declared = SetOutputColour(srcTrack, pixelRange, &in);
 
   // E3 overlays: decoded, premultiplied, uploaded once.
@@ -503,18 +789,10 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     if (!st.ok) return st;
     auto scene = comp.SceneFor(f);
     if (!scene.ok()) return scene.status;
-    std::shared_ptr<FrameBinding> binding;
-    std::vector<std::shared_ptr<void>> leases;
-    if (!f.blank) {
-      auto b = source.Next(f.sourceFrame, &pipe, out);
-      if (!b.ok()) return b.status;
-      binding = std::move(b.value);
-      leases.push_back(binding->lease);
-      leases.push_back(binding);
-    }
-    const FrameBinding* bp = binding.get();
-    st = pipe.Push(scene.value, [bp](const compose::Draw&) { return bp; }, std::move(leases),
-                   f.outPtsUs, out);
+    SourceFrameSet::Bound bound;
+    st = source.Bind(static_cast<size_t>(next), &pipe, out, &bound);
+    if (!st.ok) return st;
+    st = pipe.Push(scene.value, bound.Lookup(), std::move(bound.leases), f.outPtsUs, out);
     if (!st.ok) return st;
     ++next;
     return Status::Ok();
@@ -611,7 +889,8 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   opts.report.decodeWaits = source.starved();
   opts.report.bindMs = source.bindMs();
   opts.report.decoderSeeks = source.seeks();
-  opts.decoderDecision = plan.hasSource() ? source.decision() : opts.decoderDecision;
+  opts.report.decoders = source.peakDecoders();
+  opts.decoderDecision = source.opened() ? source.decision() : opts.decoderDecision;
 
   if (job.progress) job.progress(comp.durationUs(), ExportPhase::Finishing);
   auto st = mux.Finish(job.cancel);
@@ -674,12 +953,17 @@ Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
   return Status::Ok();
 }
 
-Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExportOptions& opts,
-                            std::string* imageBufferId) {
-  auto entry = VideoRegistry::Instance().Get(bufferId);
-  if (!entry) {
-    return Status::Fail(kErrBufferNotFound, bufferId);
-  }
+namespace {
+
+/**
+ * The plan of a still or a thumbnail batch (`exportVideoFrame`,
+ * `renderVideoThumbnails`): the composition of `opts` (segments with their
+ * sources, or one range) on whole frames. `*clipTime`: no composition was
+ * given, the times are clip times.
+ */
+Status StillPlan(const std::shared_ptr<VideoEntry>& entry, const std::string& bufferId,
+                 const VideoExportOptions& opts, LoadedComposition* loaded, ExportPlan* plan,
+                 int* fps, bool* clipTime) {
   if (entry->state() == VideoBufferState::Recording) {
     return Status::Fail(kErrInvalidState, "recording live has no export frame");
   }
@@ -687,9 +971,11 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     return Status::Fail(kErrInvalidArgument, "empty timeline");
   }
   const Timeline* tl = entry->timeline();
+  auto st = LoadComposition(opts.compositionJson, entry, bufferId, loaded);
+  if (!st.ok) return st;
   std::vector<ExportRange> ranges = opts.segments;
-  // Without a composition, `ptsUs` is a time of the clip (as before G5).
-  const bool clipTime = ranges.empty() && opts.fromUs <= 0 && opts.toUs < 0;
+  // Without a composition, the times are times of the clip (as before G5).
+  *clipTime = ranges.empty() && opts.fromUs <= 0 && opts.toUs < 0;
   if (ranges.empty()) {
     ExportRange r;
     r.fromUs = std::max(opts.fromUs, tl->startUs());
@@ -699,14 +985,41 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     }
     ranges.push_back(r);
   }
+  *fps = compose::ExportFps(tl, entry->packets()->track().nominalFps);
+  return BuildLoadedPlan(*loaded, std::move(ranges), *fps, plan);
+}
+
+/** RGBA readback of a canvas into an RGB frame of a new or given image buffer. */
+image::RgbFrame RgbOf(const std::vector<uint8_t>& rgba, int w, int h) {
+  image::RgbFrame rgb;
+  rgb.width = w;
+  rgb.height = h;
+  rgb.rgb.resize(static_cast<size_t>(w) * h * 3);
+  for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i) {
+    rgb.rgb[i * 3] = rgba[i * 4];
+    rgb.rgb[i * 3 + 1] = rgba[i * 4 + 1];
+    rgb.rgb[i * 3 + 2] = rgba[i * 4 + 2];
+  }
+  return rgb;
+}
+
+}  // namespace
+
+Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExportOptions& opts,
+                            std::string* imageBufferId) {
+  auto entry = VideoRegistry::Instance().Get(bufferId);
+  if (!entry) {
+    return Status::Fail(kErrBufferNotFound, bufferId);
+  }
+  LoadedComposition loaded;
   ExportPlan plan;
+  int fps = 30;
+  bool clipTime = false;
   {
-    auto st = BuildExportPlan(ranges, tl->startUs(), tl->endUs(), &plan);
+    auto st = StillPlan(entry, bufferId, opts, &loaded, &plan, &fps, &clipTime);
     if (!st.ok) return st;
   }
-  const VideoTrackInfo& srcTrack = entry->packets()->track();
-  const int fps = compose::ExportFps(tl, srcTrack.nominalFps);
-  compose::SnapPlanToFrames(tl, fps, &plan);
+  const Timeline* tl = entry->timeline();
   if (clipTime) {
     if (ptsUs < tl->startUs() || ptsUs >= tl->endUs()) {
       return Status::Fail(kErrFrameOutOfRange, "ptsUs outside the clip");
@@ -716,6 +1029,7 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
   if (ptsUs < 0 || ptsUs >= plan.durationUs) {
     return Status::Fail(kErrFrameOutOfRange, "ptsUs outside the composition");
   }
+  const VideoTrackInfo& srcTrack = entry->packets()->track();
 
   auto created = compose::CreateGpuExportPlatform();
   if (!created.ok()) {
@@ -732,25 +1046,26 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     auto st = MainInput(entry, plan, fps, opts.maxSide, opts.framing, &in, &outW, &outH);
     if (!st.ok) return st;
   }
+  SourceTextures sourceTextures;
+  sourceTextures.device = device;
+  {
+    auto st = AddLoadedSources(loaded, outW, outH, &sourceTextures, &in);
+    if (!st.ok) return st;
+  }
   OutputFrame frame;
+  SourceFrameSet source(platform.get(), loaded, "export:" + bufferId, opts.decodePolicy, 0);
   {
     auto c = Composition::Prepare(in);
     if (!c.ok()) return c.status;
     auto st = c.value.FrameNear(ptsUs, &frame);
     if (!st.ok) return st;
-  }
-  GpuExportJob job;
-  job.bufferId = bufferId;
-  job.entry = entry;
-  job.opts = &opts;
-  GpuFrameSource source(job, platform.get(),
-                        frame.blank ? std::vector<int64_t>{} : std::vector<int64_t>{frame.sourceFrame});
-  if (!frame.blank) {
-    auto st = source.Open();
+    st = source.Prepare(c.value, {frame});
+    if (!st.ok) return st;
+    st = source.OpenAhead(0);
     opts.decoderDecision = source.decision();
     if (!st.ok) return st;
   }
-  SetOutputColour(srcTrack, frame.blank ? srcTrack.range : source.firstRange(), &in);
+  SetOutputColour(srcTrack, source.opened() ? source.firstRange() : srcTrack.range, &in);
   OverlayTextures overlayTextures;
   overlayTextures.device = device;
   {
@@ -766,21 +1081,15 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
   texts.Attach(prepared.value, device, &renderer);
   auto scene = prepared.value.SceneFor(frame);
   if (!scene.ok()) return scene.status;
-  std::shared_ptr<FrameBinding> binding;
-  std::vector<std::shared_ptr<void>> leases;
-  if (!frame.blank) {
-    auto b = source.Next(frame.sourceFrame, nullptr, nullptr);
-    if (!b.ok()) return b.status;
-    binding = std::move(b.value);
-    leases.push_back(binding->lease);
-    leases.push_back(binding);
+  SourceFrameSet::Bound bound;
+  {
+    auto st = source.Bind(0, nullptr, nullptr, &bound);
+    if (!st.ok) return st;
   }
-  const FrameBinding* bp = binding.get();
   std::vector<uint8_t> rgba(static_cast<size_t>(outW) * outH * 4);
   {
     compose::StillReadback still(&renderer);
-    auto ticket = still.Request(scene.value, [bp](const compose::Draw&) { return bp; },
-                                std::move(leases));
+    auto ticket = still.Request(scene.value, bound.Lookup(), std::move(bound.leases));
     if (!ticket.ok()) return ticket.status;
     const double t0 = NowMs();
     for (;;) {
@@ -790,19 +1099,12 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
       std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
   }
+  bound.frames.clear();
   source.Close();
-  image::RgbFrame rgb;
-  rgb.width = outW;
-  rgb.height = outH;
+  image::RgbFrame rgb = RgbOf(rgba, outW, outH);
   rgb.sourceVideoBufferId = bufferId;
   rgb.sourcePtsUs = frame.outPtsUs;
-  rgb.sourceFrameIndex = frame.blank ? -1 : frame.sourceFrame;
-  rgb.rgb.resize(static_cast<size_t>(outW) * outH * 3);
-  for (size_t i = 0, n = static_cast<size_t>(outW) * outH; i < n; ++i) {
-    rgb.rgb[i * 3] = rgba[i * 4];
-    rgb.rgb[i * 3 + 1] = rgba[i * 4 + 1];
-    rgb.rgb[i * 3 + 2] = rgba[i * 4 + 2];
-  }
+  rgb.sourceFrameIndex = frame.blank || frame.source != 0 ? -1 : frame.sourceFrame;
   const std::string img = image::ImageRegistry::Instance().CreateEmpty();
   if (!image::ImageRegistry::Instance().AppendRgbFrame(img, std::move(rgb),
                                                        image::ImageThresholdPathType::HeapOrigin)) {
@@ -810,9 +1112,10 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     return Status::Fail(kErrInvalidArgument, "append rgb");
   }
   *imageBufferId = img;
-  VIDEO_LOGI("video.still gpu %s %dx%d t=%lld frame=%lld%s", platform->description().c_str(), outW,
-             outH, static_cast<long long>(ptsUs), static_cast<long long>(frame.sourceFrame),
-             frame.blank ? " (blank)" : "");
+  VIDEO_LOGI("video.still gpu %s %dx%d t=%lld frame=%lld source=%d%s decoders=%d",
+             platform->description().c_str(), outW, outH, static_cast<long long>(ptsUs),
+             static_cast<long long>(frame.sourceFrame), frame.source, frame.blank ? " (blank)" : "",
+             source.opened_count());
   return Status::Ok();
 }
 
@@ -826,33 +1129,19 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
   if (entry->state() == VideoBufferState::Recording) {
     return Status::Fail(kErrInvalidState, "recording live has no thumbnails");
   }
-  if (!entry->timeline() || entry->timeline()->empty()) {
-    return Status::Fail(kErrInvalidArgument, "empty timeline");
-  }
   if (timesUs.empty()) {
     return Status::Fail(kErrInvalidArgument, "no thumbnail times");
   }
-  const Timeline* tl = entry->timeline();
-  std::vector<ExportRange> ranges = opts.segments;
-  // Without a composition the times are clip times (as `exportVideoFrame`).
-  const bool clipTime = ranges.empty() && opts.fromUs <= 0 && opts.toUs < 0;
-  if (ranges.empty()) {
-    ExportRange r;
-    r.fromUs = std::max(opts.fromUs, tl->startUs());
-    r.toUs = opts.toUs < 0 ? tl->endUs() : opts.toUs;
-    if (r.toUs <= r.fromUs) {
-      return Status::Fail(kErrInvalidArgument, "empty export range");
-    }
-    ranges.push_back(r);
-  }
+  LoadedComposition loaded;
   ExportPlan plan;
+  int fps = 30;
+  bool clipTime = false;
   {
-    auto st = BuildExportPlan(ranges, tl->startUs(), tl->endUs(), &plan);
+    auto st = StillPlan(entry, bufferId, opts, &loaded, &plan, &fps, &clipTime);
     if (!st.ok) return st;
   }
+  const Timeline* tl = entry->timeline();
   const VideoTrackInfo& srcTrack = entry->packets()->track();
-  const int fps = compose::ExportFps(tl, srcTrack.nominalFps);
-  compose::SnapPlanToFrames(tl, fps, &plan);
   std::vector<int64_t> times = timesUs;
   for (int64_t& t : times) {
     if (clipTime) {
@@ -879,9 +1168,15 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
     auto st = MainInput(entry, plan, fps, opts.maxSide, opts.framing, &in, &outW, &outH);
     if (!st.ok) return st;
   }
-  // The output frames to show, and the source frames to decode for them in that order.
+  SourceTextures sourceTextures;
+  sourceTextures.device = platform->device();
+  {
+    auto st = AddLoadedSources(loaded, outW, outH, &sourceTextures, &in);
+    if (!st.ok) return st;
+  }
+  // The output frames to show; each source's frames are decoded for them in that order.
   std::vector<OutputFrame> frames;
-  std::vector<int64_t> sequence;
+  SourceFrameSet source(platform.get(), loaded, "export:" + bufferId, opts.decodePolicy, 0);
   {
     auto c = Composition::Prepare(in);
     if (!c.ok()) return c.status;
@@ -890,20 +1185,14 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
       auto st = c.value.FrameNear(t, &f);
       if (!st.ok) return st;
       frames.push_back(f);
-      if (!f.blank) sequence.push_back(f.sourceFrame);
     }
-  }
-  GpuExportJob job;
-  job.bufferId = bufferId;
-  job.entry = entry;
-  job.opts = &opts;
-  GpuFrameSource source(job, platform.get(), sequence);
-  if (!sequence.empty()) {
-    auto st = source.Open();
+    auto st = source.Prepare(c.value, frames);
+    if (!st.ok) return st;
+    st = source.OpenAhead(0);
     opts.decoderDecision = source.decision();
     if (!st.ok) return st;
   }
-  SetOutputColour(srcTrack, sequence.empty() ? srcTrack.range : source.firstRange(), &in);
+  SetOutputColour(srcTrack, source.opened() ? source.firstRange() : srcTrack.range, &in);
   auto prepared = Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
   const Composition comp = std::move(prepared.value);
@@ -915,22 +1204,16 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
   };
   std::vector<uint8_t> rgba(static_cast<size_t>(outW) * outH * 4);
   compose::StillReadback still(&renderer);
-  for (const OutputFrame& frame : frames) {
+  for (size_t i = 0; i < frames.size(); ++i) {
+    const OutputFrame& frame = frames[i];
     auto scene = comp.SceneFor(frame);
     if (!scene.ok()) return fail(scene.status);
-    std::shared_ptr<FrameBinding> binding;
-    std::vector<std::shared_ptr<void>> leases;
-    if (!frame.blank) {
-      auto b = source.Next(frame.sourceFrame, nullptr, nullptr);
-      if (!b.ok()) return fail(b.status);
-      binding = std::move(b.value);
-      leases.push_back(binding->lease);
-      leases.push_back(binding);
+    SourceFrameSet::Bound bound;
+    {
+      auto st = source.Bind(i, nullptr, nullptr, &bound);
+      if (!st.ok) return fail(st);
     }
-    const FrameBinding* bp = binding.get();
-    auto ticket = still.Request(scene.value, [bp](const compose::Draw&) { return bp; },
-                                std::move(leases));
-    binding.reset();
+    auto ticket = still.Request(scene.value, bound.Lookup(), std::move(bound.leases));
     if (!ticket.ok()) return fail(ticket.status);
     // Read before the next frame binds: a SurfaceTexture holds one image, and
     // its lease goes back only once this still's GPU work completed.
@@ -941,27 +1224,22 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
       if (st.errorCode != kErrTryAgain || NowMs() - w0 > 5000.0) return fail(st);
       std::this_thread::sleep_for(std::chrono::microseconds(300));
     }
-    image::RgbFrame rgb;
-    rgb.width = outW;
-    rgb.height = outH;
+    const bool own = !frame.blank && frame.source == 0;
+    image::RgbFrame rgb = RgbOf(rgba, outW, outH);
     rgb.sourceVideoBufferId = bufferId;
-    rgb.sourcePtsUs = frame.blank ? -1 : frame.sourcePtsUs;
-    rgb.sourceFrameIndex = frame.blank ? -1 : frame.sourceFrame;
-    rgb.rgb.resize(static_cast<size_t>(outW) * outH * 3);
-    for (size_t i = 0, n = static_cast<size_t>(outW) * outH; i < n; ++i) {
-      rgb.rgb[i * 3] = rgba[i * 4];
-      rgb.rgb[i * 3 + 1] = rgba[i * 4 + 1];
-      rgb.rgb[i * 3 + 2] = rgba[i * 4 + 2];
-    }
+    rgb.sourcePtsUs = own ? frame.sourcePtsUs : -1;
+    rgb.sourceFrameIndex = own ? frame.sourceFrame : -1;
     if (!image::ImageRegistry::Instance().AppendRgbFrame(
             img, std::move(rgb), image::ImageThresholdPathType::HeapOrigin)) {
       return fail(Status::Fail(kErrInvalidArgument, "append rgb"));
     }
     out->outPtsUs.push_back(frame.outPtsUs);
-    out->sourceFrames.push_back(frame.blank ? -1 : frame.sourceFrame);
-    out->sourcePtsUs.push_back(frame.blank ? -1 : frame.sourcePtsUs);
+    out->sourceFrames.push_back(own ? frame.sourceFrame : -1);
+    out->sourcePtsUs.push_back(own ? frame.sourcePtsUs : -1);
   }
-  out->decodePath = sequence.empty() ? "" : source.path();
+  out->decodePath = source.path();
+  const int64_t decoded = source.decoded();
+  const int seeks = source.seeks();
   source.Close();
   out->imageBufferId = img;
   out->width = outW;
@@ -969,8 +1247,8 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
   out->renderer = platform->description();
   out->ms = NowMs() - t0;
   VIDEO_LOGI("video.thumbnails gpu %s %dx%d n=%zu decoded=%lld seeks=%d %.1f ms",
-             out->renderer.c_str(), outW, outH, frames.size(),
-             static_cast<long long>(source.decoded()), source.seeks(), out->ms);
+             out->renderer.c_str(), outW, outH, frames.size(), static_cast<long long>(decoded),
+             seeks, out->ms);
   return Status::Ok();
 }
 

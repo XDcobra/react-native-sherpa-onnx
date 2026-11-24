@@ -387,6 +387,7 @@ set(SOURCES
     video/encode/EncoderInputMode.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
+    video/encode/CompositionSources.cpp
     video/encode/ExportPlan.cpp
     video/encode/ExportAudio.cpp
     video/encode/OverlayCompositor.cpp
@@ -445,12 +446,16 @@ set(SOURCES
     video/compose/ReadbackSink.cpp
     video/compose/StillReadback.cpp
     video/compose/EncoderColour.cpp
+    video/compose/DecoderBudget.cpp
+    video/compose/ImageDecode.cpp
+    video/compose/CompositionSpec.cpp
     video/compose/text/MiniJson.cpp
     video/compose/text/TextSpec.cpp
     video/compose/text/TextRuns.cpp
     video/compose/text/TextAtlas.cpp
     video/compose/text/TextStage.cpp
     video/platform/android/TextRasterizerAndroid.cpp
+    video/platform/android/LayerMediaAndroid.cpp
     video/compose/probe/ProbeClips.cpp
     video/compose/probe/ProbeClipData.cpp
     video/platform/android/SurfaceTextureBridge.cpp
@@ -479,6 +484,7 @@ list(APPEND SOURCES
 # G6: the preview on the GPU compositor (the legacy surface renderers stay selectable).
 list(APPEND SOURCES
     video/preview/CompositorRenderer.cpp
+    video/preview/LayerSources.cpp
     video/platform/android/EglPreviewPresenter.cpp
 )
 

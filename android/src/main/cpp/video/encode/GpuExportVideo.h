@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "VideoEntry.h"
+#include "encode/CompositionSources.h"
 #include "encode/ExportAudio.h"
 #include "encode/ExportPlan.h"
 #include "encode/VideoExportSession.h"
@@ -35,8 +36,10 @@ struct GpuExportJob {
   std::string outPath;
   std::string format;
   VideoExportOptions* opts = nullptr;
-  /** As `BuildExportPlan` made it, snapped to frames (`compose::SnapPlanToFrames`). */
+  /** As `BuildLoadedPlan` made it, snapped to frames (each piece on its source). */
   const ExportPlan* plan = nullptr;
+  /** E24: the composition's sources and layers (source 0 = `entry`). */
+  const LoadedComposition* loaded = nullptr;
   int fps = 30;
   /** The export's sound, or null (video only). */
   ExportPcmSource* pcm = nullptr;

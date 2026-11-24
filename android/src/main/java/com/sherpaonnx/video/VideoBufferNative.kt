@@ -144,6 +144,8 @@ internal object VideoBufferNative {
     textsJson: String?,
     /** E23 canvas and per-segment framing, see `framing` of `exportVideo` (null = none). */
     framing: DoubleArray?,
+    /** E24 sources, segment sources and layers as one JSON object (`VideoExportComposition`). */
+    compositionJson: String?,
   ): HashMap<String, Any>?
 
   /** exportVideoFrame (G5): a composited still into a new image buffer. */
@@ -161,7 +163,16 @@ internal object VideoBufferNative {
     overlayRects: DoubleArray?,
     textsJson: String?,
     framing: DoubleArray?,
+    compositionJson: String?,
   ): HashMap<String, Any>?
+
+  /** getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream, JSON. */
+  external fun nativeGetMaxConcurrentVideoDecoders(
+    codec: String,
+    width: Int,
+    height: Int,
+    fps: Double,
+  ): String
 
   /** getExportOutputSize (E23): `{ width, height }` or `{ errorCode, errorMessage }`. */
   external fun nativeGetExportOutputSize(
@@ -181,6 +192,7 @@ internal object VideoBufferNative {
     /** `[from, to, blank]` per segment in µs, output order; null = fromUs/toUs. */
     segments: LongArray?,
     framing: DoubleArray?,
+    compositionJson: String?,
   ): String
 
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)

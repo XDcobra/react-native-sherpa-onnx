@@ -13,7 +13,8 @@ export type PreviewPresetId =
   | 'overlay'
   | 'long'
   | 'clip'
-  | 'parity';
+  | 'parity'
+  | 'layers';
 
 export const CLAP_CLIP = 'test_videos/clap_sync_10s.mp4';
 
@@ -58,6 +59,34 @@ function bundled(path: string): FileSource {
   return Platform.OS === 'android'
     ? { kind: 'app', base: 'apkAsset', path }
     : { kind: 'app', base: 'appBundle', path };
+}
+
+/**
+ * S6: the whole clip (`clipUs` long) with one video layer per file of
+ * `layers`, in a row of boxes 0.3 of the frame wide (a second row from the
+ * fourth), the clip's own sound. Every layer decodes in a session of its own.
+ */
+export function buildLayersComposition(
+  clipUs: number,
+  layers: FileSource[]
+): VideoPreviewComposition {
+  return {
+    segments: [{ fromUs: 0, toUs: clipUs }],
+    layers: layers.map((file, i) => ({
+      source: { video: file },
+      fromUs: 0,
+      toUs: clipUs,
+      box: {
+        cx: 0.2 + 0.3 * (i % 3),
+        cy: i < 3 ? 0.27 : 0.73,
+        w: 0.3,
+      },
+      shape: i % 3 === 1 ? ('circle' as const) : ('round' as const),
+      cornerRadius: 0.15,
+      border: { width: 0.008, color: '#ffffff' },
+      volume: 0,
+    })),
+  };
 }
 
 /** The output timeline: 2 s, 0.5 s blank, 2 s, 2 s = 6.5 s. */

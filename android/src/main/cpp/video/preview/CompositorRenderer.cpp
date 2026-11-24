@@ -66,6 +66,8 @@ struct CompositorRenderer::CompositionHolder {
   int64_t frames = 0;
   /** E5: the overlays of a composition, uploaded; released through the device with the holder. */
   std::unique_ptr<compose::OverlayTextures> overlays;
+  /** E24: the images of the composition's sources. */
+  std::unique_ptr<SourceTextures> sources;
 };
 
 CompositorRenderer::CompositorRenderer(CompositorOptions options)
@@ -239,6 +241,12 @@ void CompositorRenderer::Flush(uint64_t gen) {
 }
 
 void CompositorRenderer::StopSequenceLocked() {
+  if (mainCarry_) {
+    mainCarry_ = false;
+    mainCarryFrame_ = DecodedRawFrame();
+    if (ahead_) ahead_->Bound();
+  }
+  layers_.Stop();
   if (ahead_) {
     ahead_->Stop();
     ahead_.reset();
@@ -267,9 +275,53 @@ Status CompositorRenderer::StartSequence(int64_t tUs, uint64_t gen, bool soft) {
   return Status::Ok();
 }
 
+bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of, Ready* r) {
+  // The clip's frame first (it waits in the carry while a layer's is not decoded).
+  const bool clip = !of.blank && of.source == 0;
+  if (clip && !mainCarry_) {
+    if (!ahead_) {
+      FailLocked(Status::Fail(kErrInvalidState, "composition without the clip's decoder"));
+      return false;
+    }
+    int64_t pres = -1;
+    DecodedRawFrame f;
+    Status st = ahead_->Take(&pres, &f, 0);
+    if (!st.ok) {
+      // Nothing ready yet, or the decoder failed (then `failedAt` says so).
+      if (ahead_->failedAt() >= 0) FailLocked(st);
+      return false;
+    }
+    if (pres != of.sourceFrame) {
+      FailLocked(Status::Fail(kErrDecodeFailed, "composition decode out of order"));
+      return false;
+    }
+    mainCarry_ = true;
+    mainCarryPres_ = pres;
+    mainCarryFrame_ = std::move(f);
+  }
+  Status fail = Status::Ok();
+  if (!layers_.Pull(*seqComp_, of, &r->parts, &fail)) {
+    if (!fail.ok) FailLocked(fail);
+    return false;
+  }
+  // No decoded frame of the clip: a blank, a still, or a segment of another source.
+  r->blank = !clip;
+  if (clip) {
+    r->pres = mainCarryPres_;
+    r->frame = std::move(mainCarryFrame_);
+    r->ahead = ahead_;
+    mainCarry_ = false;
+  }
+  if (clip || !r->parts.empty()) {
+    watchdog_.OnOutput();
+    lastOutputNs_ = Now();
+  }
+  return true;
+}
+
 bool CompositorRenderer::PullSequenceLocked(size_t limit) {
   bool got = false;
-  if (!seqActive_ || !ahead_ || !seqComp_) return false;
+  if (!seqActive_ || !seqComp_) return false;
   const int64_t total = seqComp_->frameCount();
   while (!failed_ && ready_.size() < limit && nextOut_ < total) {
     compose::OutputFrame of;
@@ -281,27 +333,7 @@ bool CompositorRenderer::PullSequenceLocked(size_t limit) {
     Ready r;
     r.outIndex = nextOut_;
     r.schedPtsUs = of.outPtsUs;
-    if (of.blank) {
-      r.blank = true;
-    } else {
-      int64_t pres = -1;
-      DecodedRawFrame f;
-      st = ahead_->Take(&pres, &f, 0);
-      if (!st.ok) {
-        // Nothing ready yet, or the decoder failed (then `failedAt` says so).
-        if (ahead_->failedAt() >= 0) FailLocked(st);
-        break;
-      }
-      if (pres != of.sourceFrame) {
-        FailLocked(Status::Fail(kErrDecodeFailed, "composition decode out of order"));
-        break;
-      }
-      watchdog_.OnOutput();
-      lastOutputNs_ = Now();
-      r.pres = pres;
-      r.frame = std::move(f);
-      r.ahead = ahead_;
-    }
+    if (!TakeSequenceFrameLocked(of, &r)) break;
     ready_.push_back(std::move(r));
     ++nextOut_;
     got = true;
@@ -347,6 +379,25 @@ void CompositorRenderer::ReleaseReady(Ready* r) {
   // A dropped composition frame is as good as bound for its decode-ahead.
   if (r->ahead && !r->blank) r->ahead->Bound();
   r->ahead.reset();
+  if (!r->parts.empty()) {
+    // E24: a layer frame decoded once for several output frames goes on to the next.
+    std::vector<std::vector<LayerPart>*> later;
+    for (size_t i = 1; i < ready_.size(); ++i) later.push_back(&ready_[i].parts);
+    layers_.Drop(&r->parts, later);
+  }
+}
+
+bool CompositorRenderer::LayerSourcesChanged(const PreviewCompositionSpec& spec) const {
+  std::vector<std::string> want;
+  if (spec.loaded) {
+    for (size_t k = 1; k < spec.loaded->ids.size(); ++k) {
+      if (!spec.loaded->ids[k].empty()) want.push_back(spec.loaded->ids[k]);
+    }
+  }
+  std::vector<std::string> open = layers_.openIds();
+  std::sort(want.begin(), want.end());
+  std::sort(open.begin(), open.end());
+  return want != open;
 }
 
 void CompositorRenderer::FailLocked(Status st) {
@@ -425,10 +476,12 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
           for (int64_t k = first.index; k < total; ++k) {
             compose::OutputFrame of;
             if (!seqComp_->FrameAt(k, &of).ok) break;
-            if (of.blank) continue;
+            // The clip's decoder decodes the clip's frames; other sources have their own (E24).
+            if (of.blank || of.source != 0) continue;
             sequence_pres.push_back(of.sourceFrame);
             seqOut_.push_back(k);
           }
+          layers_.Start(layers_.published(), *seqComp_, first.index);
           nextOut_ = first.index;
           eosWanted_ = eosSignaled_ = eosFired_ = false;
           if (sequence_pres.empty()) {
@@ -443,7 +496,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         }
       }
       // With a sequence of blanks only there is no DecodeAhead: `ahead_` stays null.
-      const bool noSource = sequence && seqActive_ && ahead_ == nullptr;
+      const bool noSource = sequence && seqActive_ && ahead_ == nullptr && !layers_.running();
       bool gotOutput = false;
       if (sequence) {
         if (noSource) {
@@ -555,6 +608,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         job.blank = head.blank;
         job.schedPtsUs = head.schedPtsUs;
         job.ahead = std::move(head.ahead);
+        job.parts = std::move(head.parts);
         ready_.pop_front();
         EnqueueJob(std::move(job));
         // Nothing after the first frame until the player has seen it shown.
@@ -817,7 +871,15 @@ Status CompositorRenderer::OpenOnRenderThread() {
              source_.range == ColorRange::Full ? "full" : "limited");
   Status st = BuildComposition();
   if (!st.ok) return st;
+  if (opts_.composition != nullptr && opts_.composition->loaded && comp_) {
+    // E24: a decoder per further video source, under the decoder budget.
+    st = layers_.Open(platform_.get(), *opts_.composition->loaded, comp_->comp, opts_.ownerKey,
+                      opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
+    if (!st.ok) return st;
+  }
   std::lock_guard<std::mutex> jl(jobsMu_);
+  readouts_.decodersInUse = 1 + layers_.decoderCount();
+  readouts_.sourceDecoders = layers_.Describe();
   published_ = source_.decoder;
   publishedInOrder_ = source_.presentationOrder;
   return Status::Ok();
@@ -900,13 +962,20 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  // A canvas and per-piece framing (E23) for a composition come with its own description; none yet.
-  st = compose::MainInput(t, tl, plan, fps, 0, {}, &in, &w, &h);
+  // E23: the composition's canvas and looks, as the export takes them.
+  st = compose::MainInput(t, tl, plan, fps, 0, spec.framing, &in, &w, &h);
   if (!st.ok) return st;
   compose::SetOutputColour(t, source_.range, &in);
   auto holder = std::make_unique<CompositionHolder>();
   holder->overlays = std::make_unique<compose::OverlayTextures>();
   holder->overlays->device = platform_->device();
+  if (spec.loaded) {
+    // E24: the sources' images on the device, the videos' tracks and the layers.
+    holder->sources = std::make_unique<SourceTextures>();
+    holder->sources->device = platform_->device();
+    st = AddLoadedSources(*spec.loaded, w, h, holder->sources.get(), &in);
+    if (!st.ok) return st;
+  }
   if (spec.overlayImages.size() == spec.overlays.size()) {
     for (size_t i = 0; i < spec.overlays.size() && st.ok; ++i) {
       st = compose::UploadOverlayImage(spec.overlays[i], spec.overlayImages[i],
@@ -950,8 +1019,29 @@ bool SameTiming(const compose::Composition& a, const compose::Composition& b) {
     const ExportPiece& x = a.plan().pieces[i];
     const ExportPiece& y = b.plan().pieces[i];
     if (x.blank != y.blank || x.blankUs != y.blankUs || x.srcFromUs != y.srcFromUs ||
-        x.srcToUs != y.srcToUs || x.outStartUs != y.outStartUs) {
+        x.srcToUs != y.srcToUs || x.outStartUs != y.outStartUs || x.source != y.source) {
       return false;
+    }
+  }
+  // E24: the frames the layers show (a box, an opacity or a border do not change them).
+  if (a.sourceCount() != b.sourceCount()) return false;
+  for (int k = 1; k < a.sourceCount(); ++k) {
+    int64_t af = 0, ap = 0, bf = 0, bp = 0;
+    a.SourceSpan(k, &af, &ap);
+    b.SourceSpan(k, &bf, &bp);
+    if (af != bf || ap != bp) return false;
+  }
+  for (int64_t k = 0; k < a.frameCount(); k += std::max<int64_t>(1, a.frameCount() / 64)) {
+    compose::OutputFrame fa;
+    compose::OutputFrame fb;
+    if (!a.FrameAt(k, &fa).ok || !b.FrameAt(k, &fb).ok) return false;
+    std::vector<compose::SourceFrame> va;
+    std::vector<compose::SourceFrame> vb;
+    a.VideoFramesFor(fa, &va);
+    b.VideoFramesFor(fb, &vb);
+    if (va.size() != vb.size()) return false;
+    for (size_t i = 0; i < va.size(); ++i) {
+      if (va[i].source != vb[i].source || va[i].frame != vb[i].frame) return false;
     }
   }
   return true;
@@ -966,11 +1056,25 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
     std::lock_guard<std::mutex> jl(jobsMu_);
     before = publishedComp_;
   }
+  const bool sourcesChanged = LayerSourcesChanged(*job.spec);
+  if (sourcesChanged) {
+    // E24: other videos: the pump stopped their decode-aheads (`UpdateComposition`).
+    if (inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
+    layers_.Close();
+  }
   Status st = BuildSequenceComposition(*job.spec);
   if (!st.ok) return st;
+  if (sourcesChanged && job.spec->loaded && comp_) {
+    st = layers_.Open(platform_.get(), *job.spec->loaded, comp_->comp, opts_.ownerKey,
+                      opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
+    if (!st.ok) return st;
+  }
   std::lock_guard<std::mutex> jl(jobsMu_);
+  readouts_.decodersInUse = 1 + layers_.decoderCount();
+  readouts_.sourceDecoders = layers_.Describe();
   if (job.timingChanged != nullptr) {
-    *job.timingChanged = before == nullptr || !SameTiming(*before, *publishedComp_);
+    *job.timingChanged =
+        sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
   }
   return Status::Ok();
 }
@@ -979,6 +1083,12 @@ Status CompositorRenderer::UpdateComposition(std::shared_ptr<const PreviewCompos
                                              bool* timingChanged) {
   if (!spec || opts_.composition == nullptr) {
     return Status::Fail(kErrInvalidState, "compositor without a composition");
+  }
+  if (LayerSourcesChanged(*spec)) {
+    // E24: the decoders of other videos change: their decode-aheads stop first.
+    std::lock_guard<std::mutex> lock(mu_);
+    StopSequenceLocked();
+    ready_.clear();
   }
   Status result = Status::Fail(kErrTryAgain, "pending");
   bool changed = false;
@@ -1038,6 +1148,17 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
                           : (opts_.timeline != nullptr ? opts_.timeline->SampleAtPts(ptsUs) : -1));
   // Bind: a one-image source (a SurfaceTexture) answers TRY_AGAIN while its
   // previous image is still read by the GPU. A blank frame has nothing to bind.
+  auto releaseParts = [&job]() {
+    for (LayerPart& p : job.parts) {
+      if (p.ahead) p.ahead->Bound();
+      p.ahead.reset();
+    }
+  };
+  if (job.gen != boundGen_) {
+    // A flush or seek: the layers' frames bound so far are not the next ones.
+    layers_.ResetBindings();
+    boundGen_ = job.gen;
+  }
   Result<compose::FrameBinding> b;
   if (!job.blank) {
     for (int tries = 0;; ++tries) {
@@ -1046,6 +1167,7 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
       inflight_->Collect(*device);
       if (job.gen != renderGen_.load()) {
         if (job.ahead) job.ahead->Bound();
+        releaseParts();
         return Status::Ok();  // flushed meanwhile
       }
       std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -1053,8 +1175,25 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
     // The decode-ahead may flush its decoder once what it handed out is bound.
     if (job.ahead) job.ahead->Bound();
     if (!b.ok()) {
+      releaseParts();
       if (job.gen != renderGen_.load()) return Status::Ok();
       return b.status;
+    }
+  }
+  // E24: the further sources' frames (a frame shown again is bound once).
+  for (size_t i = 0; i < job.parts.size(); ++i) {
+    Status ps = layers_.Bind(job.parts[i], [&] { inflight_->Collect(*device); });
+    if (!ps.ok) {
+      for (size_t j = i + 1; j < job.parts.size(); ++j) {
+        if (job.parts[j].ahead) job.parts[j].ahead->Bound();
+      }
+      if (ps.errorCode == kErrTryAgain || job.gen != renderGen_.load()) {
+        // Its frame went with an output frame that was not shown: this one is dropped too.
+        std::lock_guard<std::mutex> jl(jobsMu_);
+        ++droppedRender_;
+        return Status::Ok();
+      }
+      return ps;
     }
   }
   const double bindMs = MsSince(t0);
@@ -1081,7 +1220,13 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
     canvas_ = c.value;
   }
   const compose::FrameBinding* bp = binding.get();
-  st = renderer_->Render(scene, [bp](const compose::Draw&) { return bp; }, canvas_);
+  st = renderer_->Render(
+      scene,
+      [this, bp](const compose::Draw& d) -> const compose::FrameBinding* {
+        return d.source.sourceIndex == 0 ? bp
+                                         : layers_.Lookup(d.source.sourceIndex, d.source.frameIndex);
+      },
+      canvas_);
   if (!st.ok) return st;
   auto target = presenter_->BeginFrame(canvas_.width, canvas_.height);
   if (!target.ok()) {
@@ -1101,6 +1246,7 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (!st.ok) return st;
   inflight_->Hold(fence, binding->lease);
   inflight_->Hold(fence, binding);
+  layers_.HoldBindings(inflight_.get(), fence);
   // GPU time: the submission until its fence (the thread has nothing else to do).
   double gpuMs = -1;
   if (device->Wait(fence, 100'000).ok) gpuMs = MsSince(tSubmit);
@@ -1169,6 +1315,7 @@ void CompositorRenderer::CloseOnRenderThread() {
   if (source_.decoder) source_.decoder->Close();
   source_ = compose::GpuSourceDecoder();
   lease_.Reset();
+  layers_.Close();
   comp_.reset();
   if (renderer_ && canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
   canvas_ = compose::TargetTexture();

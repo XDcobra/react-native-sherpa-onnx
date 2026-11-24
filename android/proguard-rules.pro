@@ -27,6 +27,8 @@
 # JNI: the compositor's text stage calls TextRaster.run and reads TextRaster$Out's fields (E26).
 -keep class com.sherpaonnx.video.text.TextRaster { *; }
 -keep class com.sherpaonnx.video.text.TextRaster$Out { *; }
+# JNI: E24 layer images and the decoder budget call LayerMedia's static methods by name.
+-keep class com.sherpaonnx.video.image.LayerMedia { *; }
 -keep class com.sherpaonnx.image.ImageBufferService { *; }
 -keep class com.sherpaonnx.ocr.OcrNative { *; }
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge { *; }

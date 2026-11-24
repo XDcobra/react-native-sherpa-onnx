@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -21,12 +22,14 @@ import {
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
+  type VideoPreviewComposition,
   type VideoPreviewPlayer,
   type VideoPreviewSnapshot,
 } from 'react-native-sherpa-onnx/videopreview';
 import { computeAudioPeaks } from 'react-native-sherpa-onnx/audiopeaks';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import {
+  buildLayersComposition,
   buildPreviewComposition,
   CLAP_CLIP,
   type PreviewPresetId,
@@ -64,6 +67,9 @@ export type SyncRequest = {
   logEveryMs?: number;
   /** Also drive the player through play, pause, seeks into a blank and a seam, a step and an update (function check). */
   functionChecks?: boolean;
+  /** `layers` (S6): the clip and the layer clips, file names inside `p5-sync/in/`. */
+  clip?: string;
+  layerClips?: string[];
   /** Picture parity: the preview's frame against exportVideoFrame of the same composition at chosen output times. */
   parityChecks?: boolean;
   /** A clip file pushed next to the request (instead of the bundled asset). */
@@ -210,7 +216,7 @@ async function runUpdateChecks(
 async function runParityChecks(
   player: VideoPreviewPlayer,
   video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
-  composition: ReturnType<typeof buildPreviewComposition>,
+  composition: VideoPreviewComposition,
   log: (l: ParityLine) => void
 ): Promise<void> {
   for (const c of PARITY_TIMES) {
@@ -239,6 +245,7 @@ async function runParityChecks(
       maxSide: 0,
       segments: composition.segments,
       overlays: composition.overlays,
+      layers: composition.layers,
     });
     const image = await createOfflineImageBufferFromFiles(ref);
     try {
@@ -417,6 +424,10 @@ type SeriesPoint = {
   presented: number;
   underruns: number;
   fps: number;
+  /** Render thread and GPU per frame (ms), decoders open (S6). */
+  renderMs: number | null;
+  gpuMs: number | null;
+  decoders: string[];
 };
 
 function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
@@ -436,6 +447,12 @@ function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
     presented: r?.framesPresented ?? 0,
     underruns: s.stats.audioUnderruns,
     fps: r?.fps ?? 0,
+    renderMs: r?.renderMsPerFrame ?? null,
+    gpuMs: r?.gpuMsPerFrame ?? null,
+    decoders: (r?.decoders ?? []).map(
+      (d) =>
+        `${d.source ?? 0}:${d.provider}/${d.path}${d.tier ? `/${d.tier}` : ''}`
+    ),
   };
 }
 
@@ -465,11 +482,27 @@ export async function runSyncRequest(
   let player: VideoPreviewPlayer | null = null;
   try {
     if (req.peaksClip) await runPeaksCheck(dir, req.peaksClip);
+    const inFile = (name: string): FileSource => ({
+      kind: 'fs',
+      path: `${dir}/in/${name}`,
+    });
     video = await createOfflineVideoBufferFromFile(
-      req.clipFile
+      preset === 'layers' && req.clip
+        ? inFile(req.clip)
+        : req.clipFile
         ? { kind: 'fs', path: `${dir}/${req.clipFile}` }
         : fileSourceFromBundledPath(CLAP_CLIP)
     );
+    const clipUs = Math.max(
+      1,
+      (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
+    );
+    const composition =
+      preset === 'clip'
+        ? undefined
+        : preset === 'layers'
+        ? buildLayersComposition(clipUs, (req.layerClips ?? []).map(inFile))
+        : buildPreviewComposition(preset, video, durationMs + 5_000);
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
       loop:
@@ -478,10 +511,7 @@ export async function runSyncRequest(
         !req.parityChecks &&
         !req.updateChecks,
       pauseOnBackground: false,
-      composition:
-        preset === 'clip'
-          ? undefined
-          : buildPreviewComposition(preset, video, durationMs + 5_000),
+      composition,
     });
     show(player);
     for (let i = 0; i < 50; i += 1) {
@@ -502,7 +532,8 @@ export async function runSyncRequest(
       await runParityChecks(
         player,
         video,
-        buildPreviewComposition(preset, video, durationMs + 5_000),
+        composition ??
+          buildPreviewComposition(preset, video, durationMs + 5_000),
         (l) => {
           parityLines.push(l);
           console.log(
@@ -545,7 +576,8 @@ export async function runSyncRequest(
           `mean=${p.meanMs?.toFixed(2)} max=${p.maxAbsMs?.toFixed(2)} ` +
           `drift=${p.driftMsPerMin?.toFixed(3)} frames=${p.frames} ` +
           `dropped=${p.dropped} presented=${p.presented} underruns=${p.underruns} ` +
-          `fps=${p.fps.toFixed(1)}`
+          `fps=${p.fps.toFixed(1)} renderMs=${p.renderMs?.toFixed(1)} ` +
+          `gpuMs=${p.gpuMs?.toFixed(1)} decoders=${p.decoders.join(',')}`
       );
       report([
         `sync run: ${t.toFixed(0)} / ${(durationMs / 1000).toFixed(0)} s`,

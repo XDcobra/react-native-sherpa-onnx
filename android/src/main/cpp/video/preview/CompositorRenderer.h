@@ -25,6 +25,7 @@
 #include "core/Timeline.h"
 #include "decode/DecoderBackend.h"
 #include "preview/DisplayDecoderChoice.h"
+#include "preview/LayerSources.h"
 #include "preview/PreviewComposition.h"
 #include "preview/Renderers.h"
 #include "preview/VsyncGrid.h"
@@ -81,6 +82,8 @@ struct CompositorReadouts {
   std::string decoder;
   std::string decodePath;
   int decodersInUse = 0;
+  /** E24: the further sources' decoders, `k:provider/path/tier;…` (empty: the clip alone). */
+  std::string sourceDecoders;
   bool fellBack = false;
   int canvasWidth = 0;
   int canvasHeight = 0;
@@ -228,6 +231,8 @@ class CompositorRenderer : public IVideoRenderer {
     /** The time the frame is due on the player's clock (the decoded pts for a clip). */
     int64_t schedPtsUs = 0;
     std::shared_ptr<compose::DecodeAhead> ahead;
+    /** E24: the frames of the further sources this output frame shows. */
+    std::vector<LayerPart> parts;
   };
   enum class JobKind { Frame, Capture, Reopen, Recompose };
   struct Job {
@@ -240,6 +245,7 @@ class CompositorRenderer : public IVideoRenderer {
     bool blank = false;
     int64_t schedPtsUs = 0;
     std::shared_ptr<compose::DecodeAhead> ahead;
+    std::vector<LayerPart> parts;
     std::shared_ptr<const PreviewCompositionSpec> spec;
     bool* timingChanged = nullptr;
     Capture* capture = nullptr;
@@ -268,7 +274,12 @@ class CompositorRenderer : public IVideoRenderer {
   /** E5 (pump thread, `mu_`): the next frames of the sequence into `ready_` (at most `limit` there). */
   bool PullSequenceLocked(size_t limit);
   void StopSequenceLocked();
+  /** A frame of `ready_` that is not shown (`r` is its front). */
   void ReleaseReady(Ready* r);
+  /** E24: the clip's frame and the layers' of output frame `of` into `r`, all or none. */
+  bool TakeSequenceFrameLocked(const compose::OutputFrame& of, Ready* r);
+  /** E24: the layer sources the composition `spec` needs differ from the open ones. */
+  bool LayerSourcesChanged(const PreviewCompositionSpec& spec) const;
   void FailLocked(Status st);
   void EnqueueJob(Job job);
   /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
@@ -313,6 +324,10 @@ class CompositorRenderer : public IVideoRenderer {
 
   // E5 sequence state (pump thread, `mu_`).
   std::shared_ptr<compose::DecodeAhead> ahead_;
+  /** E24: the clip's next frame, taken while a layer's was not decoded yet. */
+  bool mainCarry_ = false;
+  int64_t mainCarryPres_ = -1;
+  DecodedRawFrame mainCarryFrame_;
   /** The pump side's copy of the composition (frame order, blanks); swapped by `UpdateComposition`. */
   std::shared_ptr<const compose::Composition> seqComp_;
   /** Output frame the next taken frame belongs to, and the sequence's non-blank output frames. */
@@ -367,6 +382,13 @@ class CompositorRenderer : public IVideoRenderer {
   codec::Decision decision_;
   compose::TargetTexture canvas_;
   std::unique_ptr<compose::InFlightFrames> inflight_;
+  /**
+   * E24: the further video sources (layers, segments of other files). Render
+   * thread: decoders and bindings; pump thread (`mu_`): their decode-aheads.
+   */
+  LayerSources layers_;
+  /** The generation the layers' bindings belong to (render thread). */
+  uint64_t boundGen_ = 0;
   struct CompositionHolder;
   std::unique_ptr<CompositionHolder> comp_;
 };

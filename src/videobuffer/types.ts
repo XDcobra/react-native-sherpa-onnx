@@ -177,6 +177,8 @@ export interface ExportVideoFrameOptions {
   crop?: ExportVideoCrop;
   /** Texts and captions drawn on the compositor (E26), as for `exportVideo`. */
   texts?: import('./texts').VideoText[];
+  /** Layers (E24), as for `exportVideo`. */
+  layers?: ExportVideoLayer[];
 }
 
 export interface RenderVideoThumbnailsOptions {
@@ -195,6 +197,8 @@ export interface RenderVideoThumbnailsOptions {
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
+  /** Layers (E24), as for `exportVideo` (a strip of a composition shows them). */
+  layers?: ExportVideoLayer[];
 }
 
 /** One thumbnail of `renderVideoThumbnails`. */
@@ -203,7 +207,7 @@ export interface VideoThumbnailFrame {
   timeUs: number;
   /** The output frame shown at that time (its start on the output timeline). */
   outPtsUs: number;
-  /** The source frame it shows; -1 for a blank. */
+  /** The frame of the exported clip it shows; -1 for a blank, a still or another source. */
   sourceFrameIndex: number;
   sourcePtsUs: number;
 }
@@ -303,6 +307,15 @@ export interface ExportVideoClipSegment {
   fromUs: number;
   toUs: number;
   blankUs?: never;
+  durationUs?: never;
+  /**
+   * E15: a range of another video instead of the exported clip (`fromUs` /
+   * `toUs` are then on that video's timeline). Default: the exported clip.
+   * The output keeps the exported clip's frame rate and, without a canvas,
+   * its size; another video fills the frame (`fit: 'fill'`) unless `fit`
+   * says otherwise. Its sound comes along like the clip's.
+   */
+  source?: ExportVideoVideoSource;
   /**
    * Zoom into the picture: the visible part is `1 / zoom` of the picture (or
    * of the canvas-aspect window of it with `fit: 'fill'`), centred on (`x`,
@@ -326,14 +339,115 @@ export interface ExportVideoBlankSegment {
   blankUs: number;
   fromUs?: never;
   toUs?: never;
+  durationUs?: never;
+  source?: never;
   crop?: never;
   fit?: never;
 }
 
-/** One entry of the output timeline: a clip range or a blank. */
+/**
+ * E16: an image shown for `durationUs` (µs, > 0), rounded to whole output
+ * frames like a blank; silent with `audio: { source: 'track' }`. The image
+ * meets the frame like a clip segment (`fit`, `crop`; default `fill`).
+ */
+export interface ExportVideoStillSegment {
+  durationUs: number;
+  source: ExportVideoImageSource;
+  fromUs?: never;
+  toUs?: never;
+  blankUs?: never;
+  crop?: ExportVideoCrop;
+  fit?: ExportVideoFit;
+}
+
+/** One entry of the output timeline: a clip range, a blank or a still image. */
 export type ExportVideoSegment =
   | ExportVideoClipSegment
-  | ExportVideoBlankSegment;
+  | ExportVideoBlankSegment
+  | ExportVideoStillSegment;
+
+/**
+ * A video of a composition (E15 / E24): a file, opened natively for the call
+ * (for a preview: for the player's lifetime), or an offline VideoBuffer the
+ * app already opened. Each video decodes in a session of its own; how many run
+ * at once is `getMaxConcurrentVideoDecoders`.
+ */
+export type ExportVideoVideoSource = {
+  video:
+    | import('../fileio/types').FileSource
+    | import('./index').OfflineVideoBufferIdSource;
+  image?: never;
+};
+
+/**
+ * An image of a composition (E16 / E24): JPEG, PNG, HEIC, WebP, … decoded
+ * natively (Android `ImageDecoder` / `BitmapFactory`, iOS ImageIO) with its
+ * EXIF orientation applied, straight into a texture.
+ */
+export type ExportVideoImageSource = {
+  image: import('../fileio/types').FileSource;
+  video?: never;
+};
+
+/** Where a layer's box sits: fractions of the output frame. */
+export interface ExportVideoLayerBox {
+  /** Centre, fractions of the frame's width / height. */
+  cx: number;
+  cy: number;
+  /** Width, a fraction of the frame's width (> 0, at most 4). The height follows the cropped picture's aspect. */
+  w: number;
+  /** Clockwise, degrees, about the centre. Default 0. */
+  rotation?: number;
+}
+
+/** The part of a layer's picture shown: fractions of the upright picture. */
+export interface ExportVideoLayerCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * E24: a video or an image drawn over the segments for `[fromUs, toUs)` of the
+ * output timeline. Layouts (side by side, grids, picture in picture) are boxes
+ * the app computes. Layers draw above the segment's picture in order of `z`
+ * (lower first; equal `z` keeps the list order), below `overlays`; `texts` are
+ * drawn above everything.
+ */
+export interface ExportVideoLayer {
+  source: ExportVideoVideoSource | ExportVideoImageSource;
+  fromUs: number;
+  toUs: number;
+  /**
+   * Video: the time of the source shown at `fromUs` (default 0). Output time t
+   * shows the source frame nearest to `sourceInUs + (t - fromUs)`; past the
+   * source's last frame that frame stays.
+   */
+  sourceInUs?: number;
+  box: ExportVideoLayerBox;
+  /** Default: the whole picture. `shape: 'circle'` narrows it to its centred square. */
+  crop?: ExportVideoLayerCrop;
+  /**
+   * `rect` (default; straight edges on whole pixels, so boxes that touch meet
+   * without a seam), `round` (corners of `cornerRadius`), `circle` (the
+   * largest circle in the box). Edges are anti-aliased.
+   */
+  shape?: 'rect' | 'round' | 'circle';
+  /** `round`: a fraction of the box's shorter side, 0..0.5. */
+  cornerRadius?: number;
+  /** A band inside the edge: `width` a fraction of the frame's shorter side (0..0.5), `color` `#rrggbb` or `#rrggbbaa`. */
+  border?: { width: number; color: string };
+  /** 0..1, default 1. */
+  opacity?: number;
+  /** Drawing order among layers, default 0. */
+  z?: number;
+  /**
+   * Video: the gain of its sound in the mix with `audio: { source: 'track' }`
+   * (0..4, default 1; 0 = silent). Ignored for images and other `audio` sources.
+   */
+  volume?: number;
+}
 
 /**
  * Sound of the exported file.
@@ -450,6 +564,8 @@ export interface ExportVideoReport {
   /** Frames the export waited for from the decoder. */
   decodeWaits: number;
   decodedFrames: number;
+  /** Video decoders open at once at the peak (E24: one per video shown together). */
+  decoders: number;
   decoderSeeks: number;
   configAfterFrames: number;
   configByFlush: boolean;
@@ -508,6 +624,8 @@ export interface ExportVideoOptions {
   includeAudio?: boolean;
   /** Images blended over the picture before encoding (e.g. burned-in captions). */
   overlays?: ExportVideoOverlay[];
+  /** E24: videos and images over the segments (picture in picture, side by side, grids). */
+  layers?: ExportVideoLayer[];
   /**
    * Texts and captions burned into the picture (E26): laid out and drawn
    * natively on the GPU compositor, so the preview (`createVideoPreview`

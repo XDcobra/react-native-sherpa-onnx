@@ -8,11 +8,14 @@
 // masks with anti-aliasing, border, opacity, rotation); rotation 90 / 180 / 270
 // with mirror, maxSide scaling, an E3 overlay and a blank through the real
 // SceneBuilder; to_output Y / CbCr planes (8- and 10-bit) and RGBA; the RGBA16F
-// and RGB10_A2 canvases; a non-identity colour stage (SDR on PQ). Blur waits for
-// P6 (the reference has none yet).
+// and RGB10_A2 canvases; a non-identity colour stage (SDR on PQ); E23 framing
+// and blur; E24 layers of several sources (z-order, masks, border, opacity,
+// rotation, a seamless grid) and E16 still segments.
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <vector>
 
 #include "compose/ColorStage.h"
@@ -559,6 +562,265 @@ TEST(ComposeGolden, BuilderBlurBackground) {
                           std::to_string(c.rot),
                       c.radius >= 100 ? 2.0 : kMaxCodes8);
   }
+}
+
+// --- E24 layers through the real SceneBuilder ----------------------------------------------
+
+namespace {
+
+/** A video source of its own planes for a multi-source golden. */
+struct GoldenSource {
+  TestPlanes planes;
+  std::unique_ptr<UploadedPlanes> up;
+  reference::Image inter;
+  Timeline timeline;
+  VideoSourceInfo info;
+};
+
+std::unique_ptr<GoldenSource> MakeSource(GpuDevice& dev, int w, int h, int frames, int rotation,
+                                         std::string* err) {
+  auto s = std::make_unique<GoldenSource>();
+  s->planes = MakePlanes(w, h, 8, ColorRange::Limited);
+  s->up = UploadPlanes(dev, s->planes, ColorMatrix::Bt709, false, err);
+  if (!s->up) return nullptr;
+  s->inter = ReferenceIntermediate(s->planes, ColorMatrix::Bt709, TextureFormat::Rgba8);
+  std::vector<SampleEntry> samples(static_cast<size_t>(frames));
+  for (int i = 0; i < frames; ++i) {
+    samples[i].ptsUs = i * kF;
+    samples[i].dtsUs = samples[i].ptsUs;
+    samples[i].flags = i == 0 ? kSampleKey : 0;
+  }
+  s->timeline.AssignImmutable(std::move(samples));
+  s->info.timeline = &s->timeline;
+  s->info.width = w;
+  s->info.height = h;
+  const bool q = rotation == 90 || rotation == 270;
+  s->info.displayWidth = q ? h : w;
+  s->info.displayHeight = q ? w : h;
+  s->info.transform.rotationDegrees = rotation;
+  s->info.nominalFps = {30, 1};
+  s->info.color.matrix = MatrixCodeOf(ColorMatrix::Bt709);
+  s->info.color.range = ColorRange::Limited;
+  return s;
+}
+
+VideoSourceInfo ImageSource(const TestImage& im, uint32_t tex) {
+  VideoSourceInfo s;
+  s.width = im.width;
+  s.height = im.height;
+  s.displayWidth = im.width;
+  s.displayHeight = im.height;
+  SourceRef r;
+  r.kind = DrawKind::Image;
+  r.width = im.width;
+  r.height = im.height;
+  r.texture = tex;
+  r.alpha = AlphaMode::Premultiplied;
+  r.color = ImageSourceColor();
+  s.image = r;
+  return s;
+}
+
+/**
+ * Renders a scene of several sources: video draws bind the planes of their
+ * source (`videos[sourceIndex]`), image draws sample their texture, and the
+ * reference takes each draw's own picture.
+ */
+void CheckSourcesScene(GpuDevice& dev, Renderer& renderer, const Scene& s,
+                       const std::map<int, GoldenSource*>& videos,
+                       const std::map<uint32_t, const TestImage*>& images,
+                       const std::string& name, Readout* keep = nullptr) {
+  Readout gpu;
+  auto canvas = renderer.CreateTarget(s.canvas.width, s.canvas.height, TextureFormat::Rgba8);
+  ASSERT_TRUE(canvas.ok()) << name;
+  Status st = renderer.Render(
+      s,
+      [&](const Draw& d) -> const FrameBinding* {
+        auto it = videos.find(d.source.sourceIndex);
+        return it == videos.end() ? nullptr : &it->second->up->binding;
+      },
+      canvas.value);
+  if (st.ok) st = ReadTarget(dev, canvas.value, &gpu);
+  renderer.ReleaseTarget(&canvas.value);
+  ASSERT_TRUE(st.ok) << name << ": " << st.errorMessage;
+  std::vector<const reference::Image*> sources;
+  for (const Draw& d : s.draws) {
+    if (d.source.kind == DrawKind::Video) {
+      sources.push_back(&videos.at(d.source.sourceIndex)->inter);
+    } else {
+      sources.push_back(&images.at(d.source.texture)->ref);
+    }
+  }
+  const reference::Image ref = ReferenceRender(s, sources, TextureFormat::Rgba8);
+  Expect(name, Compare(gpu, ref.px, 255, true), kMaxCodes8, kMinPsnr8);
+  if (keep != nullptr) *keep = gpu;
+}
+
+}  // namespace
+
+// z-order across layers of three sources and an image, anti-aliased rounded and
+// circle masks, a border, opacity, rotation (also on a rotated source), over a
+// framed main picture; then the same composition at a smaller maxSide.
+TEST(ComposeGolden, BuilderLayersZOrderMasksBorderOpacityRotation) {
+  GOLDEN_DEVICE_OR_SKIP();
+  std::string err;
+  auto main = MakeSource(dev, kW, kH, 3, 0, &err);
+  ASSERT_NE(main, nullptr) << err;
+  auto cam = MakeSource(dev, 48, 36, 3, 0, &err);
+  ASSERT_NE(cam, nullptr) << err;
+  auto phone = MakeSource(dev, 40, 24, 3, 90, &err);
+  ASSERT_NE(phone, nullptr) << err;
+  const TestImage im = MakeImage(30, 20);
+  const uint32_t tex = UploadImage(dev, im);
+  ASSERT_NE(tex, 0u);
+  for (int maxSide : {0, 72}) {
+    CompositionInput in;
+    in.main = main->info;
+    in.sources = {cam->info, phone->info, ImageSource(im, tex)};
+    in.canvas.width = 120;
+    in.canvas.height = 80;
+    in.canvas.color = {0.1, 0.2, 0.3};
+    in.maxSide = maxSide;
+    ASSERT_TRUE(BuildCompositionPlan({{0, 3 * kF}},
+                                     {{0, main->timeline.endUs(), false},
+                                      {0, cam->timeline.endUs(), false},
+                                      {0, phone->timeline.endUs(), false},
+                                      {0, 0, true}},
+                                     &in.plan)
+                    .ok);
+    LayerInput a;  // the camera: rounded, bordered, rotated, on top
+    a.sourceIndex = 1;
+    a.fromUs = 0;
+    a.toUs = 3 * kF;
+    a.cx = 0.62;
+    a.cy = 0.45;
+    a.w = 0.42;
+    a.rotationDeg = 25;
+    a.shape = LayerShape::Round;
+    a.cornerRadius = 0.25;
+    a.borderWidth = 0.04;
+    a.borderColor = {1.0, 0.85, 0.1, 0.9};
+    a.z = 3;
+    LayerInput b;  // the rotated phone clip: a circle with a border, translucent, under `a`
+    b.sourceIndex = 2;
+    b.fromUs = 0;
+    b.toUs = 3 * kF;
+    b.cx = 0.42;
+    b.cy = 0.55;
+    b.w = 0.35;
+    b.shape = LayerShape::Circle;
+    b.borderWidth = 0.03;
+    b.borderColor = {0.2, 1.0, 0.4, 1.0};
+    b.opacity = 0.8;
+    b.z = 1;
+    LayerInput c;  // the image with its own alpha at 60 %, straight, lowest
+    c.sourceIndex = 3;
+    c.fromUs = 0;
+    c.toUs = 3 * kF;
+    c.cx = 0.3;
+    c.cy = 0.35;
+    c.w = 0.5;
+    c.opacity = 0.6;
+    c.z = -1;
+    in.layers = {a, b, c};
+    auto s = BuilderScene(std::move(in), kF);
+    ASSERT_TRUE(s.ok()) << s.status.errorMessage;
+    ASSERT_EQ(s.value.draws.size(), 4u);
+    EXPECT_EQ(s.value.draws[1].source.kind, DrawKind::Image) << "z -1 first";
+    EXPECT_EQ(s.value.draws[3].source.sourceIndex, 1) << "z 3 last";
+    CheckSourcesScene(dev, renderer, s.value, {{0, main.get()}, {1, cam.get()}, {2, phone.get()}},
+                      {{tex, &im}}, "layers maxSide " + std::to_string(maxSide));
+  }
+  dev.ReleaseTexture(tex);
+}
+
+// A grid of straight layers (3 x 2 on a 100 x 74 canvas: the column edges
+// fall inside pixels) meets on whole pixels: no background shows between the
+// tiles and none overlaps.
+TEST(ComposeGolden, BuilderLayerGridMeetsWithoutSeams) {
+  GOLDEN_DEVICE_OR_SKIP();
+  std::string err;
+  auto main = MakeSource(dev, kW, kH, 3, 0, &err);
+  ASSERT_NE(main, nullptr) << err;
+  std::vector<std::unique_ptr<GoldenSource>> tiles;
+  for (int i = 0; i < 6; ++i) {
+    tiles.push_back(MakeSource(dev, 32 + 8 * i, 18 + 6 * i, 3, 0, &err));
+    ASSERT_NE(tiles.back(), nullptr) << err;
+  }
+  CompositionInput in;
+  in.main = main->info;
+  in.canvas.width = 101;  // made even: 100 x 74
+  in.canvas.height = 75;
+  in.canvas.color = {1.0, 0.0, 1.0};
+  std::vector<PlanSourceBounds> bounds = {{0, main->timeline.endUs(), false}};
+  for (auto& t : tiles) {
+    in.sources.push_back(t->info);
+    bounds.push_back({0, t->timeline.endUs(), false});
+  }
+  ASSERT_TRUE(BuildCompositionPlan({ExportRange::Blank(3 * kF)}, bounds, &in.plan).ok);
+  // Each tile is a sixth of the canvas; the crop gives every source the tile's aspect.
+  const double tileAspect = (74.0 / 2) / (100.0 / 3);
+  for (int i = 0; i < 6; ++i) {
+    LayerInput l;
+    l.sourceIndex = i + 1;
+    l.fromUs = 0;
+    l.toUs = 3 * kF;
+    l.cx = (1 + 2 * (i % 3)) / 6.0;
+    l.cy = (i / 3 == 0) ? 0.25 : 0.75;
+    l.w = 1.0 / 3.0;
+    const double srcAspect = static_cast<double>(tiles[i]->info.height) / tiles[i]->info.width;
+    const double r = tileAspect / srcAspect;  // crop h / crop w
+    l.crop = RectD{0, 0, std::min(1.0, 1.0 / r), std::min(1.0, r)};
+    in.layers.push_back(l);
+  }
+  auto s = BuilderScene(std::move(in), 0);
+  ASSERT_TRUE(s.ok()) << s.status.errorMessage;
+  ASSERT_EQ(s.value.canvas.width, 100);
+  ASSERT_EQ(s.value.canvas.height, 74);
+  std::map<int, GoldenSource*> videos;
+  for (int i = 0; i < 6; ++i) videos[i + 1] = tiles[i].get();
+  Readout gpu;
+  CheckSourcesScene(dev, renderer, s.value, videos, {}, "grid 3x2", &gpu);
+  // Every pixel is a tile's, never the magenta background.
+  int bare = 0;
+  for (int y = 0; y < gpu.height; ++y) {
+    for (int x = 0; x < gpu.width; ++x) {
+      const bool magenta =
+          gpu.At(x, y, 0) > 0.95 && gpu.At(x, y, 1) < 0.05 && gpu.At(x, y, 2) > 0.95;
+      if (magenta) ++bare;
+    }
+  }
+  EXPECT_EQ(bare, 0) << "background showing between tiles";
+  // Neighbouring boxes share their edge exactly.
+  for (int i = 0; i + 1 < 6; ++i) {
+    if (i % 3 == 2) continue;
+    const Draw& a = s.value.draws[static_cast<size_t>(i)];
+    const Draw& b = s.value.draws[static_cast<size_t>(i + 1)];
+    EXPECT_DOUBLE_EQ(a.dst.cx + a.dst.width / 2, b.dst.cx - b.dst.width / 2) << "tile " << i;
+  }
+}
+
+// E16: a still segment fills the canvas with its image like a clip segment.
+TEST(ComposeGolden, BuilderStillSegment) {
+  GOLDEN_DEVICE_OR_SKIP();
+  std::string err;
+  auto main = MakeSource(dev, kW, kH, 3, 0, &err);
+  ASSERT_NE(main, nullptr) << err;
+  const TestImage im = MakeImage(40, 30);
+  const uint32_t tex = UploadImage(dev, im);
+  ASSERT_NE(tex, 0u);
+  CompositionInput in;
+  in.main = main->info;
+  in.sources = {ImageSource(im, tex)};
+  ASSERT_TRUE(BuildCompositionPlan({ExportRange::Still(1, 3 * kF), {0, 3 * kF}},
+                                   {{0, main->timeline.endUs(), false}, {0, 0, true}}, &in.plan)
+                  .ok);
+  auto s = BuilderScene(std::move(in), kF);
+  ASSERT_TRUE(s.ok()) << s.status.errorMessage;
+  ASSERT_EQ(s.value.draws.size(), 1u);
+  EXPECT_EQ(s.value.draws[0].source.kind, DrawKind::Image);
+  CheckSourcesScene(dev, renderer, s.value, {{0, main.get()}}, {{tex, &im}}, "still segment");
+  dev.ReleaseTexture(tex);
 }
 
 // --- to_output ------------------------------------------------------------------------------

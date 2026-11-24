@@ -9,6 +9,7 @@
 #include "VideoTypes.h"
 #include "compose/CompositionDescription.h"
 #include "compose/SceneBuilder.h"
+#include "encode/CompositionSources.h"
 #include "encode/ExportPlan.h"
 #include "encode/OverlayCompositor.h"
 
@@ -45,7 +46,20 @@ struct PreviewCompositionSpec {
    */
   std::vector<OverlayImage> overlayImages;
   CompositionAudio audio = CompositionAudio::Track;
+  /**
+   * E23: the canvas and one look per segment (`compose::ParseFraming`'s wire
+   * format, as `exportVideo` sends it); empty = the clip's own size.
+   */
+  std::vector<double> framing;
+  /** E24: further sources, segment sources and layers (`compose::ParseCompositionJson`). */
+  std::string compositionJson;
+  /**
+   * The sources of `compositionJson` resolved at `SetComposition` (their video
+   * entries stay alive with the composition); null = the clip alone.
+   */
+  std::shared_ptr<const LoadedComposition> loaded;
 };
+
 
 /**
  * The plan of a composition on the clip: `segments` (or the whole clip),
@@ -64,7 +78,47 @@ inline Status BuildPreviewPlan(VideoEntry& entry, const PreviewCompositionSpec& 
     whole.toUs = tl->endUs();
     ranges.push_back(whole);
   }
+  if (spec.loaded) {
+    // E24: each segment on its own source (snapped later by `Composition::Prepare`).
+    const int fps = compose::ExportFps(tl, entry.packets()->track().nominalFps);
+    return BuildLoadedPlan(*spec.loaded, std::move(ranges), fps, plan);
+  }
   return BuildExportPlan(ranges, tl->startUs(), tl->endUs(), plan);
+}
+
+/**
+ * E24: the composition's sources and layers for its timing only (no GPU): the
+ * videos' tracks, the images as placeholders of their own size (their pixels
+ * do not change the timing).
+ */
+inline void AddTimingSources(const LoadedComposition& loaded, compose::CompositionInput* in) {
+  in->sources.clear();
+  for (size_t k = 1; k < loaded.sourceCount(); ++k) {
+    compose::VideoSourceInfo s;
+    if (loaded.videos[k]) {
+      const VideoTrackInfo& t = loaded.videos[k]->packets()->track();
+      s.timeline = loaded.videos[k]->timeline();
+      s.width = t.codedWidth;
+      s.height = t.codedHeight;
+      s.displayWidth = t.displayWidth;
+      s.displayHeight = t.displayHeight;
+      s.transform = t.transform;
+      s.nominalFps = t.nominalFps;
+      s.color = compose::SourceColorForTrack(t, t.range);
+    } else {
+      s.width = s.height = s.displayWidth = s.displayHeight = 16;
+      compose::SourceRef r;
+      r.kind = compose::DrawKind::Image;
+      r.width = r.height = 16;
+      r.texture = 1;  // timing only: never drawn
+      r.color = compose::ImageSourceColor();
+      r.alpha = compose::AlphaMode::Premultiplied;
+      s.image = r;
+    }
+    in->sources.push_back(s);
+  }
+  in->layers.clear();
+  for (const auto& l : loaded.spec.layers) in->layers.push_back(l.layer);
 }
 
 /**
@@ -89,12 +143,13 @@ inline Result<compose::Composition> BuildPreviewTiming(VideoEntry& entry,
   compose::CompositionInput in;
   int w = 0;
   int h = 0;
-  st = compose::MainInput(t, tl, plan, fps, 0, {}, &in, &w, &h);
+  st = compose::MainInput(t, tl, plan, fps, 0, spec.framing, &in, &w, &h);
   if (!st.ok) {
     r.status = st;
     return r;
   }
   compose::SetOutputColour(t, t.range, &in);
+  if (spec.loaded) AddTimingSources(*spec.loaded, &in);
   return compose::Composition::Prepare(std::move(in));
 }
 

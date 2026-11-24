@@ -13,6 +13,7 @@
 #include "encode/EncoderBackend.h"
 #include "compose/SceneBuilder.h"
 #include "encode/ExportMux.h"
+#include "encode/CompositionSources.h"
 #include "encode/GpuExportVideo.h"
 #include "live/LiveVideoEntry.h"
 
@@ -102,6 +103,7 @@ std::string ExportReportToJson(const ExportReport& r) {
   j += ",\"decodeWaits\":" + std::to_string(r.decodeWaits);
   j += ",\"decodedFrames\":" + std::to_string(r.decodedFrames);
   j += ",\"decoderSeeks\":" + std::to_string(r.decoderSeeks);
+  j += ",\"decoders\":" + std::to_string(r.decoders);
   j += ",\"configAfterFrames\":" + std::to_string(r.configAfterFrames);
   j += ",\"configByFlush\":" + std::string(r.configByFlush ? "true" : "false");
   j += ",\"pauses\":" + std::to_string(r.pauses);
@@ -146,19 +148,19 @@ class ProgressReporter {
   ExportPhase phase_ = ExportPhase::Audio;
 };
 
+bool HasAudio(const std::shared_ptr<VideoEntry>& e) { return SourceHasAudio(e); }
+
 /**
- * The clip's own sound cut like the picture: a mix with one clip per source
- * piece of the plan, placed where the piece starts on the output timeline.
- * Blanks and ranges the track does not cover are silence. Mono or stereo
- * like the track, at the track's rate.
+ * The composition's own sound cut like the picture: a mix with one clip per
+ * source piece of the plan (from that piece's source), placed where the piece
+ * starts on the output timeline, and one clip per video layer with its volume
+ * (E24). Blanks, stills and ranges no track covers are silence. Mono or
+ * stereo like the tracks, at the clip's rate (48 kHz when only layers sound).
  */
-Status TrackMixSource(const std::string& bufferId,
-                      const std::shared_ptr<VideoEntry>& entry,
-                      const ExportPlan& plan, int rate, std::atomic<bool>* cancel,
-                      ProgressReporter* progress, int phaseSpan,
-                      std::shared_ptr<ExportPcmSource>* out) {
-  const mix::MixPlan mp = mix::TrackMixPlan(
-      plan, bufferId, rate, std::clamp(entry->audioTrack()->channels, 1, 2));
+Status TrackMixSource(const LoadedComposition& loaded, const ExportPlan& plan, int rate,
+                      int channels, std::atomic<bool>* cancel, ProgressReporter* progress,
+                      int phaseSpan, std::shared_ptr<ExportPcmSource>* out) {
+  const mix::MixPlan mp = CompositionTrackMix(loaded, plan, rate, channels);
   auto st = mix::ValidateMixPlan(mp);
   if (!st.ok) {
     return st;
@@ -247,6 +249,14 @@ Status VideoExportSession::Run(const std::string& bufferId,
 
   const int64_t tlStart = entry->timeline()->startUs();
   const int64_t tlEnd = entry->timeline()->endUs();
+  // E24: the further sources (videos, images) and the layers.
+  LoadedComposition loaded;
+  {
+    auto st = LoadComposition(opts.compositionJson, entry, bufferId, &loaded);
+    if (!st.ok) {
+      return st;
+    }
+  }
   std::vector<ExportRange> ranges = opts.segments;
   if (ranges.empty()) {
     ExportRange r;
@@ -257,21 +267,19 @@ Status VideoExportSession::Run(const std::string& bufferId,
     }
     ranges.push_back(r);
   }
-  ExportPlan plan;
-  {
-    auto st = BuildExportPlan(ranges, tlStart, tlEnd, &plan);
-    if (!st.ok) {
-      return st;
-    }
-  }
-
   const VideoTrackInfo& srcTrack = entry->packets()->track();
   const int fps = compose::ExportFps(entry->timeline(), srcTrack.nominalFps);
   // Range rule (see Timeline::FirstSampleAtOrAfterMid): a piece is the whole
   // frames whose midpoint lies in its range. Picture and sound are both cut
   // at the edges of those frames, so every piece's audio is exactly as long as
   // its picture and A/V stays aligned at every seam.
-  compose::SnapPlanToFrames(entry->timeline(), fps, &plan);
+  ExportPlan plan;
+  {
+    auto st = BuildLoadedPlan(loaded, ranges, fps, &plan);
+    if (!st.ok) {
+      return st;
+    }
+  }
 
   // Sound first: decoding the clip's track for the exported ranges.
   std::shared_ptr<ExportPcmSource> pcm;
@@ -279,15 +287,20 @@ Status VideoExportSession::Run(const std::string& bufferId,
   if (opts.audioSource == ExportAudioSource::Pcm) {
     pcm = opts.audioPcm;
   } else if (opts.audioSource == ExportAudioSource::Track &&
-             entry->audioTrack() != nullptr && entry->audioTrack()->decodable &&
-             entry->audioTimeline() != nullptr &&
-             !entry->audioTimeline()->empty()) {
+             std::any_of(loaded.videos.begin(), loaded.videos.end(), HasAudio)) {
     audioSpan = 5;
-    const int rate = entry->audioTrack()->sampleRate > 0
+    // The clip's rate and channels; with sources or layers stereo, and 48 kHz
+    // when the clip itself has no track.
+    const bool own = HasAudio(entry);
+    const int rate = own && entry->audioTrack()->sampleRate > 0
                          ? entry->audioTrack()->sampleRate
                          : 48000;
+    int channels = own ? std::clamp(entry->audioTrack()->channels, 1, 2) : 1;
+    for (const auto& v : loaded.videos) {
+      if (v != entry && HasAudio(v)) channels = std::max(channels, std::clamp(v->audioTrack()->channels, 1, 2));
+    }
     progress.Report(0, 0, ExportPhase::Audio);
-    auto st = TrackMixSource(bufferId, entry, plan, rate, cancel, &progress,
+    auto st = TrackMixSource(loaded, plan, rate, channels, cancel, &progress,
                              audioSpan, &pcm);
     if (!st.ok) {
       return st;
@@ -302,6 +315,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   job.format = format;
   job.opts = &opts;
   job.plan = &plan;
+  job.loaded = &loaded;
   job.fps = fps;
   job.pcm = pcm.get();
   job.cancel = cancel;

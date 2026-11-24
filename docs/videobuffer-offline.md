@@ -516,7 +516,56 @@ flowchart LR
   C --> M --> Out[mp4 / mov / mkv / webm]
 ```
 
-The frames are decoded ahead on a thread of their own while the GPU draws the previous one and the encoder takes the one before. The result carries a `report` (`ExportVideoReport`): the GPU, how frames reached it (`decodePath`), the encoder input, the colour description written, the size, the frame count and the picture time.
+The frames are decoded ahead on a thread of their own while the GPU draws the previous one and the encoder takes the one before. The result carries a `report` (`ExportVideoReport`): the GPU, how frames reached it (`decodePath`), the encoder input, the colour description written, the size, the frame count, the picture time and the video decoders open at once (`decoders`).
+
+##### Layers, several videos and still images
+
+A composition can show other files than the exported clip (E24 / E15 / E16):
+
+- **`segments[].source`**: a segment of another video (`{ fromUs, toUs, source: { video } }`, times on that video) or a still image (`{ durationUs, source: { image } }`, timed like a blank, silent). They meet the frame like the clip's segments (`fit`, `crop`; default `fill`) and keep the clip's frame rate.
+- **`layers`**: videos or images drawn over the segments for `[fromUs, toUs)` of the output: a `box { cx, cy, w, rotation }` in fractions of the frame (the height follows the cropped picture), `crop { x, y, w, h }` of the picture, `shape: 'rect' | 'round' | 'circle'` (anti-aliased; a straight `rect` sits on whole pixels so tiles meet without a seam), `cornerRadius` (of the box's shorter side), `border { width, color }` (width of the frame's shorter side), `opacity`, `z`, and for videos `sourceInUs` and `volume`.
+- **Order:** the segment's picture, then the layers by `z` (equal `z` keeps the list order), then `overlays`, then `texts`: captions are above every layer.
+- **Time:** output time t shows the layer frame nearest to `sourceInUs + (t - fromUs)` (the export's frame rule), so a 24 or 60 fps layer on a 30 fps output shows the right frames; past its last frame the last one stays.
+- **Sound:** with `audio: { source: 'track' }` the mix has every segment's sound from its own file and every video layer's sound at its `volume` (`0` = silent). Images and `audio: { mix }` / `{ buffer }` exports take no layer sound.
+- **Sources:** a `{ video }` is a FileSource (opened natively for the call) or an offline VideoBuffer you opened. Images (JPEG, PNG, HEIC, WebP…) are decoded natively with their EXIF orientation applied (Android `ImageDecoder`, `BitmapFactory` + `ExifInterface` below API 28; iOS ImageIO), straight into a texture, at most the frame's longer side. Layouts (side by side, grids, picture in picture) are boxes the app computes.
+
+```ts
+await exportVideo(game, { kind: 'fs', path: '/tmp/facecam.mp4' }, 'mp4', {
+  layers: [
+    {
+      source: { video: { kind: 'fs', path: '/tmp/cam.mp4' } },
+      fromUs: 0,
+      toUs: 30_000_000,
+      box: { cx: 0.82, cy: 0.22, w: 0.26 },
+      shape: 'circle',
+      border: { width: 0.012, color: '#ffffff' },
+      volume: 0.8,
+    },
+  ],
+});
+```
+
+```mermaid
+flowchart LR
+  C[clip segments] --> D0[decoder 1]
+  L1[video layer] --> D1[decoder 2]
+  L2[video layer] --> D2[decoder 3]
+  I[image layer / still] --> T[texture, decoded once]
+  B[decoder budget] -. plans .-> D0 & D1 & D2
+  D0 & D1 & D2 & T --> S[scene: segment, layers by z, overlays, texts]
+  S --> E[encoder]
+```
+
+Each video decodes in a session of its own, opened a second before its first frame and closed after its last, so videos that follow each other share the device's decoders. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
+
+#### `getMaxConcurrentVideoDecoders(stream?)` / `getVideoDecoderBudget(stream?)`
+
+```ts
+function getMaxConcurrentVideoDecoders(stream?: { codec?: 'h264' | 'hevc' | 'vp9' | 'av1'; width?: number; height?: number; fps?: number }): Promise<number>;
+function getVideoDecoderBudget(stream?: VideoDecodeStream): Promise<VideoDecoderBudget>;
+```
+
+How many videos of a stream (default H.264 1280×720 at 30 fps) this device decodes at once: the videos a composition can show together. `getVideoDecoderBudget` gives the parts: `hardware` (the platform's instances, and the frame rate its best hardware decoder sustains at that size over the stream's frame rate), `software` (FFmpeg decoders of that size by CPU cores), `byMemory` (the memory budget over what one decoder of that size holds), `capacity` (what the platform declares: on Android the vendor's measured rates, else the performance points, else the declared block rate; on iOS a table by RAM, also in the simulator, whose VideoToolbox decodes in software).
 
 **`format` / `options`** (`ExportVideoOptions`)
 
@@ -855,6 +904,24 @@ How many decode / preview / encode sessions may run at once. Defaults follow the
 
 `configureCodecs({ budgets: { hwVideoDecode: 2 } })` changes a slot in **1–4**. That does not raise the decoded-frame MiB cap. Preview uses `hwVideoDisplay`; OCR, image-from-video, and export decode use `hwVideoDecode`. A full slot → `VIDEO_DECODER_BUSY` / `VIDEO_ENCODER_BUSY` / `VIDEO_PREVIEW_DECODER_BUSY`: wait or run one job at a time. No decoder for the policy → `VIDEO_DECODER_UNAVAILABLE` / `VIDEO_ENCODER_UNAVAILABLE` — change policy, do not retry the same call.
 
+### Decoder budget for compositions
+
+A composition with layers or segments of other videos decodes every video in a session of its own, under one budget for all of them (export, stills, thumbnails, the preview):
+
+1. **Hardware** while the summed load (each stream's frame rate over the rate the hardware sustains at its size) stays at most 1 and the platform's instances last.
+2. **Software** (FFmpeg) after that, up to a count by CPU cores (a quarter of the cores at 720p, one at 1080p, none at 4K).
+3. **Memory:** everything within a budget by RAM (192 MB up to 3 GB, 384 MB up to 6 GB, 768 MB up to 12 GB, else 1.5 GB), one decoder of w × h counted as 21 × w × h bytes.
+
+Previews and exports that run at the same time share it. The composition's sources keep one codec slot of their class (they share the call's owner), so the slots above do not limit them. A composition with the clip alone is not planned (one decoder, as before). Over the budget → `VIDEO_DECODER_BUDGET_EXCEEDED`, with what it needs and what the device runs:
+
+```
+VIDEO_DECODER_BUDGET_EXCEEDED: the composition decodes 9 videos at once (output frame 0, source 8 h264 1280x720@30); this device runs 8 such decoders at once (getMaxConcurrentVideoDecoders: 6 hardware, 2 software, 9 by memory)
+```
+
+The preview keeps each video of its composition open for the whole composition (the export opens them in turn), so a preview holds at most `getMaxConcurrentVideoDecoders` videos in all; `setComposition` refuses a composition over that with the same error.
+
+The reported count is what a device sustains: as many 720p layers as it leaves room for preview at full frame rate without dropped frames, and one more is refused. An export with three 720p layers takes about twice as long as the clip alone. On Android the count comes from the vendor's measured decoding rates when the platform has them; the declared block rate alone would allow far fewer.
+
 ### If a budget code is thrown
 
 JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` (`not-present`, `configure-failed`, …) is extra detail on unavailable — see [codecs.md](codecs.md).
@@ -931,6 +998,7 @@ Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native rejec
 | `VIDEO_AUDIO_CODEC_UNSUPPORTED` | Audio codec not in the SDK FFmpeg build. |
 | `VIDEO_DECODER_BUSY` | Decode slot full. See [Budgets](#budgets). |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy. See [Budgets](#budgets). |
+| `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition shows more videos at once than the device decodes. See [Decoder budget for compositions](#decoder-budget-for-compositions). |
 | `VIDEO_SW_DECODER_DISABLED` | Bundled SW decode requested but `ffmpeg-vsw` is not present / `avcodec_find_decoder` failed. |
 | `VIDEO_DECODE_FAILED` | Decode error on a frame. |
 | `VIDEO_AUDIO_DECODE_FAILED` | Audio extract produced no PCM in range / decode error. |

@@ -109,6 +109,11 @@ class EncodePipeline {
               std::vector<EncodedPacket>* out);
   /** Never waits: releases finished leases and pumps the sink. */
   Status Poll(std::vector<EncodedPacket>* out);
+  /**
+   * Waits until the GPU finished every frame pushed so far and releases their
+   * leases (E24: before a source's decoder closes), then pumps the sink.
+   */
+  Status WaitIdle(std::vector<EncodedPacket>* out);
   /** Every frame to the encoder and its end of stream; releases every lease. */
   Status Finish(std::vector<EncodedPacket>* out);
 

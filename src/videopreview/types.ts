@@ -1,5 +1,11 @@
 import type { ViewProps } from 'react-native';
-import type { PipelineVideoBufferKind } from '../videobuffer/types';
+import type {
+  PipelineVideoBufferKind,
+  ExportVideoLayer,
+  ExportVideoCanvas,
+  ExportVideoFit,
+  ExportVideoCrop,
+} from '../videobuffer/types';
 import type { OfflineImageBufferRef } from '../imagebuffer/types';
 import type {
   ExportVideoOverlay,
@@ -34,6 +40,21 @@ export interface VideoPreviewComposition {
   segments?: ExportVideoSegment[];
   /** Images blended over the picture on the output timeline, as `exportVideo`'s. */
   overlays?: ExportVideoOverlay[];
+  /**
+   * E24: videos and images over the segments, as `exportVideo`'s `layers`
+   * (and `segments[].source`). Their files are opened for the player's
+   * lifetime (until the composition is replaced or the player released). The
+   * preview keeps one decoder per video of the composition open:
+   * `getMaxConcurrentVideoDecoders` tells how many videos a preview holds.
+   */
+  layers?: ExportVideoLayer[];
+  /**
+   * E23: the frame of the picture and how each segment meets it, as
+   * `exportVideo`'s. Default: the player's `canvas` / `fit` / `crop`.
+   */
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
   /**
    * The sound. `{ source: 'track' }` (default): the clip's track cut like the
    * picture. `{ source: 'none' }`: a silent picture. `{ mix }`: a `MixPlan`
@@ -288,6 +309,10 @@ export interface VideoPreviewRendererDecoder {
   provider: string;
   /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the legacy MediaCodec renderer. */
   path: string;
+  /** E24: the composition source it decodes (0 = the clip; a layer or a segment of another video). */
+  source?: number;
+  /** E24: `'hardware'` or `'software'`, as the decoder budget opened it (further sources). */
+  tier?: string;
 }
 
 /** Readouts of the renderer in use (`snapshot.stats.renderer`). */

@@ -4,7 +4,13 @@ import {
   normalizeExportOverlays,
   normalizeExportSegments,
 } from '../videobuffer';
+import { buildFraming } from '../videobuffer/framing';
+import { normalizeExportLayers } from '../videobuffer/layers';
 import type {
+  ExportVideoCanvas,
+  ExportVideoCrop,
+  ExportVideoFit,
+  ExportVideoLayer,
   ExportVideoOverlay,
   ExportVideoSegment,
 } from '../videobuffer/types';
@@ -17,6 +23,15 @@ export interface NativeComposition {
   segments: number[];
   overlays: ExportVideoOverlay[];
   audio: 'track' | 'none' | 'mix';
+  /** E23: canvas and one look per segment (`exportVideo`'s framing), or none. */
+  framing?: number[];
+}
+
+/** The player's own canvas, fit and crop: a composition without its own takes these. */
+export interface CompositionFramingDefaults {
+  canvas?: ExportVideoCanvas;
+  fit?: ExportVideoFit;
+  crop?: ExportVideoCrop;
 }
 
 /** The sound of a composition, resolved: the mix (plan or mixer) when it has one. */
@@ -39,16 +54,32 @@ function invalid(message: string, cause?: unknown): VideoPreviewError {
  * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT`
  */
 export function encodeComposition(
-  c: VideoPreviewComposition
-): NativeComposition & { resolved: ResolvedCompositionAudio } {
+  c: VideoPreviewComposition,
+  defaults?: CompositionFramingDefaults
+): NativeComposition & {
+  resolved: ResolvedCompositionAudio;
+  normalizedSegments: ExportVideoSegment[] | undefined;
+  layers: ExportVideoLayer[] | undefined;
+} {
   if (c == null || typeof c !== 'object') {
     throw invalid('composition must be an object');
   }
   let segments: ExportVideoSegment[] | undefined;
   let overlays: ExportVideoOverlay[] | undefined;
+  let layers: ExportVideoLayer[] | undefined;
+  let framing: number[] | undefined;
   try {
     segments = normalizeExportSegments(c.segments);
     overlays = normalizeExportOverlays(c.overlays);
+    layers = normalizeExportLayers(c.layers);
+    framing = buildFraming(
+      {
+        canvas: c.canvas ?? defaults?.canvas,
+        fit: c.fit ?? defaults?.fit,
+        crop: c.crop ?? defaults?.crop,
+      },
+      segments
+    );
   } catch (e) {
     throw invalid(e instanceof Error ? e.message : String(e), e);
   }
@@ -83,6 +114,9 @@ export function encodeComposition(
     segments: segments ? flattenExportSegments(segments) : [],
     overlays: overlays ?? [],
     audio: resolved.kind,
+    framing,
     resolved,
+    normalizedSegments: segments,
+    layers,
   };
 }

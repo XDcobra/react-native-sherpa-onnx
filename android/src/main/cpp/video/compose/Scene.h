@@ -147,7 +147,12 @@ struct Draw {
   Border border;
   double opacity = 1.0;
   ColorStageDesc colour;
-  /** Layer order (E24): lower z first; equal z keeps the list order. */
+  /**
+   * Drawing order: by `tier` (0 the segment's picture, 1 E24 layers, 2 E3
+   * overlays, 3 E26 texts, so captions are above every layer), then by `z`
+   * inside a tier (lower first; equal keeps the list order).
+   */
+  int tier = 0;
   int z = 0;
   /** Which layer / overlay of the input produced this draw (-1: main track). */
   int layer = -1;
