@@ -436,6 +436,8 @@ set(SOURCES
     video/platform/android/SurfaceTextureBridge.cpp
     video/platform/android/SurfaceTextureDecoder.cpp
     video/platform/android/SurfaceTextureInput.cpp
+    video/platform/android/SurfaceEncodeSink.cpp
+    video/platform/android/EncoderColourProbe.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp

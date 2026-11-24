@@ -477,3 +477,68 @@ TEST(ComposeEncoderColour, ProbeLayoutFitsEveryEncoder) {
   EXPECT_LE(l.height, 512);
   EXPECT_GT(l.patch - 2 * l.margin, 8);
 }
+
+TEST(ComposeEncoderColour, SurfaceOutputPlanFollowsTheProbe) {
+  const auto patches = EncoderProbePatches();
+  const OutputColor d601 = Declared(h273::kMatrixBt601, ColorRange::Limited);
+  // The MediaTek encoders (G4 phone probe): BT.709 whatever was declared.
+  auto codes = Encode(patches, h273::kMatrixBt709, ColorRange::Limited, 8);
+  auto plan = PlanSurfaceOutput(PlanEncoderCompensation(patches, codes, d601), d601);
+  EXPECT_TRUE(plan.trusted);
+  EXPECT_TRUE(plan.retagged) << plan.why;
+  EXPECT_EQ(plan.output.matrix, h273::kMatrixBt709);
+  EXPECT_EQ(plan.compensation.m, Identity3());
+  // As declared.
+  codes = Encode(patches, h273::kMatrixBt601, ColorRange::Limited, 8);
+  plan = PlanSurfaceOutput(PlanEncoderCompensation(patches, codes, d601), d601);
+  EXPECT_FALSE(plan.retagged);
+  EXPECT_EQ(plan.output.matrix, h273::kMatrixBt601);
+  EXPECT_EQ(plan.compensation.m, Identity3());
+  // The primaries follow a retagged matrix (MediaCodec pairs them in its
+  // color-standard): BT.601 = SMPTE 170M, BT.709 = BT.709.
+  const OutputColor d709 = Declared(h273::kMatrixBt709, ColorRange::Limited);
+  codes = Encode(patches, h273::kMatrixBt601, ColorRange::Limited, 8);
+  plan = PlanSurfaceOutput(PlanEncoderCompensation(patches, codes, d709), d709);
+  EXPECT_TRUE(plan.retagged);
+  EXPECT_EQ(plan.output.matrix, h273::kMatrixBt601);
+  EXPECT_EQ(plan.output.primaries, h273::kPrimariesBt601_525);
+  EXPECT_EQ(plan.output.tag.primaries, h273::kPrimariesBt601_525);
+  // A full-range converter: declared as full range.
+  codes = Encode(patches, h273::kMatrixBt709, ColorRange::Full, 8);
+  plan = PlanSurfaceOutput(PlanEncoderCompensation(patches, codes, d709), d709);
+  EXPECT_TRUE(plan.retagged);
+  EXPECT_EQ(plan.output.range, ColorRange::Full);
+  EXPECT_EQ(plan.compensation.m, Identity3());
+  // A converter that clamps saturated chroma still has a clear matrix (the
+  // Unisoc HEVC encoder): retagged, not refused.
+  codes = Encode(patches, h273::kMatrixBt601, ColorRange::Limited, 8, 88.0);
+  auto probe = PlanEncoderCompensation(patches, codes, d709);
+  plan = PlanSurfaceOutput(probe, d709);
+  EXPECT_TRUE(plan.trusted) << plan.why;
+  EXPECT_TRUE(plan.retagged);
+  EXPECT_EQ(plan.output.matrix, h273::kMatrixBt601);
+  // A non-standard affine converter (luma gain and lift): compensated.
+  {
+    AffineMap c;
+    ASSERT_TRUE(StandardEncode(h273::kMatrixBt709, ColorRange::Limited, 8, &c));
+    std::vector<Vec3> odd;
+    for (const auto& p : patches) {
+      Vec3 v = Apply(c, p.rgb);
+      v[0] = (v[0] - 16) * 1.06 + 16 - 5;
+      for (double& x : v) x = std::round(x);
+      odd.push_back(v);
+    }
+    probe = PlanEncoderCompensation(patches, odd, d709);
+    EXPECT_FALSE(probe.standard) << probe.codec.errorCodes;
+    plan = PlanSurfaceOutput(probe, d709);
+    EXPECT_TRUE(plan.trusted) << plan.why << " | " << probe.why << " check=" << probe.checkErrorCodes
+                              << " oor=" << probe.maxOutOfRange << " exact=" << probe.exact;
+    EXPECT_FALSE(plan.retagged);
+    EXPECT_NE(plan.compensation.m, Identity3());
+  }
+  // An untrusted probe changes nothing and says so.
+  codes = Encode(patches, h273::kMatrixBt709, ColorRange::Limited, 8, 1e9, 1.6);
+  plan = PlanSurfaceOutput(PlanEncoderCompensation(patches, codes, d709), d709);
+  EXPECT_FALSE(plan.trusted);
+  EXPECT_EQ(plan.output.matrix, h273::kMatrixBt709);
+}

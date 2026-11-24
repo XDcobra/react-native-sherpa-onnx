@@ -113,11 +113,13 @@ EncoderCompensation PlanEncoderCompensation(const std::vector<EncoderPatch>& pat
     return plan;
   }
   plan.codec = ClassifyEncoder(codec, declared.bitDepth);
+  plan.standard = plan.codec.errorCodes <= tol.classifyCodes;
   if (plan.fitRmsCodes > tol.fitRmsCodes) {
     plan.why = "the encoder's conversion is not affine (fit rms " +
                std::to_string(plan.fitRmsCodes) + " codes)";
     return plan;
   }
+  plan.affine = true;
   AffineMap want;
   if (!StandardEncode(declared.matrix, declared.range, declared.bitDepth, &want)) {
     plan.why = "unsupported declared matrix " + std::to_string(declared.matrix);
@@ -150,7 +152,7 @@ EncoderCompensation PlanEncoderCompensation(const std::vector<EncoderPatch>& pat
     plan.checkErrorCodes = std::max(plan.checkErrorCodes, model);
   }
   plan.maxOutOfRange = std::max(0.0, plan.maxOutOfRange);
-  if (linearity > tol.checkCodes) {
+  if (linearity > tol.linearityCodes) {
     plan.why = "check patches off the fitted conversion by " + std::to_string(linearity) +
                " codes (the converter clamps or bends saturated colours)";
     return plan;
@@ -161,6 +163,58 @@ EncoderCompensation PlanEncoderCompensation(const std::vector<EncoderPatch>& pat
              : plan.exact  ? "to_output pre-compensates the codec"
                            : "to_output pre-compensates mid-gamut colours; saturated ones clip "
                              "(declare the codec's own conversion instead)";
+  return plan;
+}
+
+namespace {
+
+bool SameMatrix(int a, int b) {
+  auto norm = [](int m) { return m == h273::kMatrixBt470bg ? h273::kMatrixBt601 : m; };
+  return norm(a) == norm(b);
+}
+
+}  // namespace
+
+SurfaceOutputPlan PlanSurfaceOutput(const EncoderCompensation& probe, const OutputColor& declared) {
+  SurfaceOutputPlan plan;
+  plan.output = declared;
+  plan.compensation.m = Identity3();
+  plan.trusted = probe.affine && (probe.standard || probe.ok);
+  if (!plan.trusted) {
+    plan.why = "probe not trusted (" + probe.why + "): written as declared";
+    return plan;
+  }
+  if (probe.standard) {
+    if (SameMatrix(probe.codec.matrix, declared.matrix) && probe.codec.range == declared.range) {
+      plan.why = "the codec converts as declared";
+      return plan;
+    }
+    plan.output.matrix = probe.codec.matrix;
+    plan.output.range = probe.codec.range;
+    if (probe.codec.matrix == h273::kMatrixBt601) {
+      plan.output.primaries = h273::kPrimariesBt601_525;
+      plan.output.transfer = h273::kTransferBt601;
+    } else if (probe.codec.matrix == h273::kMatrixBt709) {
+      plan.output.primaries = h273::kPrimariesBt709;
+      plan.output.transfer = h273::kTransferBt709;
+    } else if (probe.codec.matrix == h273::kMatrixBt2020Ncl) {
+      plan.output.primaries = h273::kPrimariesBt2020;
+    }
+    plan.output.tag.matrix = plan.output.matrix;
+    plan.output.tag.primaries = plan.output.primaries;
+    plan.output.tag.transfer = plan.output.transfer;
+    plan.output.tag.range = plan.output.range == ColorRange::Full ? 2 : 1;
+    plan.retagged = true;
+    plan.why = "declared as the codec converts";
+    return plan;
+  }
+  if (probe.ok && probe.exact && !probe.identity) {
+    plan.compensation = probe.map;
+    plan.why = "to_output compensates the codec's (non-standard) conversion";
+    return plan;
+  }
+  plan.trusted = false;
+  plan.why = "non-standard conversion a compensation cannot reach: written as declared";
   return plan;
 }
 

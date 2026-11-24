@@ -475,3 +475,69 @@ TEST(EncoderConfigWait, BoundedByFramesAndBytes) {
   EXPECT_FALSE(run.status.ok);
   EXPECT_LT(run.framesIn, 10);
 }
+
+// --- The 10-bit check on the parameter sets ---------------------------------------------
+
+#include "encode/CodecConfigProfile.h"
+
+TEST(EncoderConfigProfile, ReadsAnnexBAndHvcc) {
+  // Parameter sets of the MediaTek HEVC encoder (G4 phone probe): asked for
+  // Main10, P010 input wrote general_profile_idc 2, NV12 input 1.
+  const std::vector<uint8_t> vps = {0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01};
+  std::vector<uint8_t> main10 = vps;
+  for (uint8_t b : {0, 0, 0, 1, 0x42, 0x01, 0x01, 0x02, 0x20, 0x00, 0x00}) main10.push_back(b);
+  std::vector<uint8_t> main8 = vps;
+  for (uint8_t b : {0, 0, 0, 1, 0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00}) main8.push_back(b);
+  EXPECT_EQ(HevcProfileIdcFromConfig(main10), 2);
+  EXPECT_TRUE(HevcConfigIsTenBit(main10));
+  EXPECT_EQ(HevcProfileIdcFromConfig(main8), 1);
+  EXPECT_FALSE(HevcConfigIsTenBit(main8));
+  std::vector<uint8_t> hvcc(23, 0);
+  hvcc[0] = 1;
+  hvcc[1] = 0x02;
+  EXPECT_EQ(HevcProfileIdcFromConfig(hvcc), 2);
+  EXPECT_EQ(HevcProfileIdcFromConfig({}), -1);
+  EXPECT_EQ(HevcProfileIdcFromConfig(vps), -1);
+}
+
+// --- The catalog carries what the 10-bit rule needs ---------------------------------------
+
+#include "decode/DecoderBackend.h"
+
+TEST(EncoderInputCatalog, EncoderProfilesAndHdrEditingReachTheProvider) {
+  // HEVCProfileMain = 1, HEVCProfileMain10 = 2.
+  RegisterNamedVideoCodec("c2.vendor.hevc.encoder", "hevc", true, true, 128, 128, 4096, 4096, 2,
+                          2, 0, 16, 16, 4, 0, {1, 2}, true);
+  RegisterNamedVideoCodec("c2.mtk.hevc.encoder", "hevc", true, true, 160, 128, 3840, 2176, 2, 2,
+                          0, 16, 16, 10, 0, {1}, false);
+  // A decoder never claims the encoder-only feature.
+  RegisterNamedVideoCodec("c2.vendor.hevc.decoder", "hevc", false, true, 64, 64, 4096, 4096, 2,
+                          2, 0, 16, 16, 4, 0, {1, 2}, true);
+  const codec::Provider* vendor = nullptr;
+  const codec::Provider* mtk = nullptr;
+  const codec::Provider* dec = nullptr;
+  const auto all = codec::CodecCatalog::Instance().All();
+  for (const auto& p : all) {
+    if (p.name == "c2.vendor.hevc.encoder") vendor = &p;
+    if (p.name == "c2.mtk.hevc.encoder") mtk = &p;
+    if (p.name == "c2.vendor.hevc.decoder") dec = &p;
+  }
+  ASSERT_TRUE(vendor && mtk && dec);
+  EXPECT_EQ(vendor->caps.maxBitDepthGpu, 10);
+  EXPECT_TRUE(vendor->caps.hdrEditing);
+  EXPECT_EQ(mtk->caps.maxBitDepthGpu, 8);
+  EXPECT_FALSE(mtk->caps.hdrEditing);
+  EXPECT_FALSE(dec->caps.hdrEditing);
+  EXPECT_EQ(dec->caps.maxBitDepthGpu, 10);
+  // Today's encoder rule is unchanged: the CPU depth stays 8.
+  EXPECT_EQ(vendor->caps.maxBitDepth, 8);
+
+  auto q = EncoderInputQueryFor(*vendor, VideoCodec::Hevc, 10);
+  q.host = EncoderHost::Android;
+  q.androidApi = 33;
+  EXPECT_TRUE(ChooseEncoderInput(q).status.ok);
+  q = EncoderInputQueryFor(*mtk, VideoCodec::Hevc, 10);
+  q.host = EncoderHost::Android;
+  q.androidApi = 36;
+  EXPECT_FALSE(ChooseEncoderInput(q).status.ok);
+}

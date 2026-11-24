@@ -48,18 +48,6 @@ void RegisterFakeEncoderProviders() {
 
 }  // namespace
 
-const char* EncoderInputName(EncoderInput mode) {
-  switch (mode) {
-    case EncoderInput::Buffers:
-      return "buffers";
-    case EncoderInput::Surface:
-      return "surface";
-    case EncoderInput::PixelBufferPool:
-      return "pixel-buffer-pool";
-  }
-  return "unknown";
-}
-
 void RegisterEncoderFactory(EncoderFactory factory) {
   std::lock_guard<std::mutex> lock(gMu);
   gFactory = std::move(factory);

@@ -72,6 +72,14 @@ struct EncoderTolerance {
   double fitRmsCodes = 1.5;
   /** Largest error on the check patches after compensation. */
   double checkCodes = 2.0;
+  /**
+   * Largest distance of the measured check patches from the fit: above, the
+   * converter clamps or bends saturated colours (a software encoder's rate
+   * control at the probe size leaves about 2.5 codes; a clamp is 20+).
+   */
+  double linearityCodes = 4.0;
+  /** A fit within this of a standard conversion is that standard. */
+  double classifyCodes = 3.0;
 };
 
 struct EncoderCompensation {
@@ -88,6 +96,10 @@ struct EncoderCompensation {
    * (`codec`) instead of compensating.
    */
   bool exact = false;
+  /** The fit is affine (the probe measured a matrix at all). */
+  bool affine = false;
+  /** The measured conversion is a standard one (`codec`, within `classifyCodes`). */
+  bool standard = false;
   /** The codec already converts as declared: `to_output` writes RGB as is. */
   bool identity = true;
   /** `rgb' = map(rgb)`, the `to_output` RGBA uniforms (m0..m2, bias). */
@@ -112,6 +124,31 @@ EncoderCompensation PlanEncoderCompensation(const std::vector<EncoderPatch>& pat
                                             const std::vector<Vec3>& codes,
                                             const OutputColor& declared,
                                             const EncoderTolerance& tol = {});
+
+/**
+ * What a Surface output writes and says, from the probe and the declared
+ * output (G4; the export applies it in G5, before the encoder is configured,
+ * so the colour keys and the VUI say what the pixels are):
+ *  - the codec converts with a standard matrix and range: declare those
+ *    (`retagged` when they differ from `declared`), write RGB as is. BT.601,
+ *    BT.709 and unspecified primaries are one gamut class, so the colour stage
+ *    stays the identity; the primaries and transfer follow the matrix
+ *    (MediaCodec's `color-standard` pairs them), e.g. BT.601 = SMPTE 170M.
+ *    Measured on devices: MediaTek and Unisoc encoders convert with one
+ *    matrix whatever the keys say (BT.709 / BT.601);
+ *  - a non-standard but affine converter that a compensation reaches
+ *    exactly: compensate in `to_output`;
+ *  - a probe that failed or measured no matrix: as declared, uncompensated
+ *    (`trusted` false; the caller decides whether that is acceptable).
+ */
+struct SurfaceOutputPlan {
+  OutputColor output;
+  AffineMap compensation;
+  bool retagged = false;
+  bool trusted = false;
+  std::string why;
+};
+SurfaceOutputPlan PlanSurfaceOutput(const EncoderCompensation& probe, const OutputColor& declared);
 
 /** The codes the codec gives for `rgb` written through `comp` (clamped to 0..1 first). */
 Vec3 PredictEncodedCodes(const AffineMap& codec, const AffineMap& comp, const Vec3& rgb);
