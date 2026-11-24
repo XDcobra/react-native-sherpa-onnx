@@ -113,9 +113,12 @@ class DecoderBudget {
   /**
    * Assigns a tier to every use (in order of `first`; a use frees its decoder
    * at `past`) against the device minus what other compositions reserved.
+   * `replacing`: an owner whose reservation the plan takes over (a preview's
+   * new composition while the old one still plays), not counted.
    * Fails with `VIDEO_DECODER_BUDGET_EXCEEDED`.
    */
-  Status Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan);
+  Status Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan,
+              const std::string& replacing = std::string());
 
   /** Holds a plan's peak for `owner` until `Release` (one per owner; again = replace). */
   void Reserve(const std::string& owner, const DecoderPlan& plan);

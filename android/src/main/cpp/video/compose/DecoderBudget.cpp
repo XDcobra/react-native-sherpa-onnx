@@ -132,7 +132,8 @@ DecoderCount DecoderBudget::MaxConcurrent(const DecodeStream& stream) {
   return c;
 }
 
-Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan) {
+Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan,
+                          const std::string& replacing) {
   *plan = DecoderPlan();
   plan->tiers.assign(uses.size(), DecodeTier::Hardware);
   std::vector<HardwareDecodeCapacity> caps(uses.size());
@@ -142,6 +143,7 @@ Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan
     std::lock_guard<std::mutex> lock(mu_);
     for (size_t i = 0; i < uses.size(); ++i) caps[i] = CapacityLocked(uses[i].stream);
     for (const auto& kv : held_) {
+      if (!replacing.empty() && kv.first == replacing) continue;
       others.hwLoad += kv.second.hwLoad;
       others.hwCount += kv.second.hwCount;
       others.sw += kv.second.sw;

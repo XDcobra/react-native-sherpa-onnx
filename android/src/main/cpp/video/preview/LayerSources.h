@@ -63,8 +63,15 @@ class LayerSources {
   /** The decoders a preview of `comp` keeps open (the clip's and every used video source). */
   static std::vector<compose::SourceUse> Uses(const LoadedComposition& loaded,
                                               const compose::Composition& comp);
-  /** Plans them against the decoder budget without opening anything (`VIDEO_DECODER_BUDGET_EXCEEDED`). */
-  static Status Check(const LoadedComposition& loaded, const compose::Composition& comp);
+  /**
+   * Plans them against the decoder budget without opening anything
+   * (`VIDEO_DECODER_BUDGET_EXCEEDED`); what `owner`'s preview holds now is
+   * not counted (its new composition replaces it).
+   */
+  static Status Check(const LoadedComposition& loaded, const compose::Composition& comp,
+                      const std::string& owner);
+  /** The budget reservation a preview of `owner` holds. */
+  static std::string ReservationKey(const std::string& owner);
   /** Closes the decoders (the pump stopped first); drops the bindings. */
   void Close();
   /** The buffers the open decoders read (to tell a changed composition). */

@@ -30,6 +30,7 @@
 #include "mix/AudioMixer.h"
 #include "mix/MixBridge.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/LayerSources.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
@@ -1875,6 +1876,47 @@ TEST(PreviewLayers, OverTheBudgetSetCompositionRefusesWithTheLimit) {
     PreviewPlayer p("vprev_e24_budget_ok", ls.main, opts);
     const Status st = p.SetComposition(spec);
     EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  }
+  compose::DecoderBudget::Instance().ResetForTest();
+  ReleaseLayerSpec(&ls);
+}
+
+// An update of a composition at the limit: what the player's own preview holds
+// is handed over (not counted), another preview's reservation is.
+TEST(PreviewLayers, AnUpdateAtTheLimitReplacesThePlayersOwnDecoders) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  LayerSpec ls = MakeLayerSpec();
+  compose::DecoderBudget::Instance().ResetForTest();
+  compose::DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+  compose::DecoderBudget::Instance().SetDevice(8LL << 30, 12);  // three software decoders
+  auto timing = BuildPreviewTiming(*ls.main, *ls.spec);
+  ASSERT_TRUE(timing.ok()) << timing.status.errorMessage;
+  const auto uses = LayerSources::Uses(*ls.spec->loaded, timing.value);
+  ASSERT_EQ(uses.size(), 3u);
+  compose::DecoderPlan held;
+  ASSERT_TRUE(compose::DecoderBudget::Instance().Plan(uses, &held).ok);
+  auto spec = std::make_shared<PreviewCompositionSpec>(*ls.spec);
+  spec->loaded.reset();
+  {
+    // The player's composition holds all three; the update replaces it.
+    compose::DecoderBudget::Instance().Reserve(LayerSources::ReservationKey("vprev_e24_upd"), held);
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_upd", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    compose::DecoderBudget::Instance().Release(LayerSources::ReservationKey("vprev_e24_upd"));
+  }
+  {
+    // Another player's preview holds them: no room.
+    compose::DecoderBudget::Instance().Reserve(LayerSources::ReservationKey("vprev_e24_other"), held);
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    PreviewPlayer p("vprev_e24_upd2", ls.main, opts);
+    const Status st = p.SetComposition(spec);
+    EXPECT_FALSE(st.ok);
+    EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+    compose::DecoderBudget::Instance().Release(LayerSources::ReservationKey("vprev_e24_other"));
   }
   compose::DecoderBudget::Instance().ResetForTest();
   ReleaseLayerSpec(&ls);

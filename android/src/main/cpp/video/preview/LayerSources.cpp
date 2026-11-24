@@ -40,12 +40,16 @@ std::vector<compose::SourceUse> LayerSources::Uses(const LoadedComposition& load
   return uses;
 }
 
-Status LayerSources::Check(const LoadedComposition& loaded, const compose::Composition& comp) {
+Status LayerSources::Check(const LoadedComposition& loaded, const compose::Composition& comp,
+                           const std::string& owner) {
   const auto uses = Uses(loaded, comp);
   if (uses.size() <= 1) return Status::Ok();
   compose::DecoderPlan plan;
-  return compose::DecoderBudget::Instance().Plan(uses, &plan);
+  // The composition it replaces gives its decoders up when this one opens.
+  return compose::DecoderBudget::Instance().Plan(uses, &plan, ReservationKey(owner));
 }
+
+std::string LayerSources::ReservationKey(const std::string& owner) { return owner + "#preview"; }
 
 Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComposition& loaded,
                           const compose::Composition& comp, const std::string& owner,
@@ -56,7 +60,7 @@ Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComp
   compose::DecoderPlan plan;
   Status st = compose::DecoderBudget::Instance().Plan(uses, &plan);
   if (!st.ok) return st;
-  reservation_.Hold(owner + "#preview", plan);
+  reservation_.Hold(ReservationKey(owner), plan);
   for (size_t j = 0; j < uses.size(); ++j) {
     const int k = uses[j].source;
     if (k == 0) continue;

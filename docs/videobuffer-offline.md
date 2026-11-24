@@ -920,7 +920,7 @@ VIDEO_DECODER_BUDGET_EXCEEDED: the composition decodes 9 videos at once (output 
 
 The preview keeps each video of its composition open for the whole composition (the export opens them in turn), so a preview holds at most `getMaxConcurrentVideoDecoders` videos in all; `setComposition` refuses a composition over that with the same error.
 
-On a low-end phone (8 cores, 2.6 GB RAM, H.264 720p30) the reported count held: the preview of a clip with 7 video layers ran at 30 fps with no frame dropped (6 hardware decoders and 2 FFmpeg ones), the eighth layer was refused. There an export with three 720p layers took about 2.1 times as long as the clip alone. The count comes from the vendor's measured decoding rates when the platform has them; the declared block rate alone would have allowed far fewer.
+The reported count is what a device sustains: as many 720p layers as it leaves room for preview at full frame rate without dropped frames, and one more is refused. An export with three 720p layers takes about twice as long as the clip alone. On Android the count comes from the vendor's measured decoding rates when the platform has them; the declared block rate alone would allow far fewer.
 
 ### If a budget code is thrown
 

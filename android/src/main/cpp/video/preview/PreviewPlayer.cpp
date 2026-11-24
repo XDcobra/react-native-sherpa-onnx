@@ -1110,7 +1110,7 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
   }
   if (loaded) {
     // E24: over the decoder budget the composition is refused here, not by the view.
-    Status bst = LayerSources::Check(*loaded, timing.value);
+    Status bst = LayerSources::Check(*loaded, timing.value, id_);
     if (!bst.ok) return bst;
     // The images are decoded now, while their files are open (as the overlays).
     Status ist = DecodeLoadedImages(loaded.get(), timing.value.width(), timing.value.height());

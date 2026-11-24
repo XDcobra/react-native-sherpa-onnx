@@ -22,6 +22,7 @@ import {
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
+  type VideoPreviewComposition,
   type VideoPreviewPlayer,
   type VideoPreviewSnapshot,
 } from 'react-native-sherpa-onnx/videopreview';
@@ -215,7 +216,7 @@ async function runUpdateChecks(
 async function runParityChecks(
   player: VideoPreviewPlayer,
   video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
-  composition: ReturnType<typeof buildPreviewComposition>,
+  composition: VideoPreviewComposition,
   log: (l: ParityLine) => void
 ): Promise<void> {
   for (const c of PARITY_TIMES) {
@@ -244,6 +245,7 @@ async function runParityChecks(
       maxSide: 0,
       segments: composition.segments,
       overlays: composition.overlays,
+      layers: composition.layers,
     });
     const image = await createOfflineImageBufferFromFiles(ref);
     try {
@@ -495,6 +497,12 @@ export async function runSyncRequest(
       1,
       (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
     );
+    const composition =
+      preset === 'clip'
+        ? undefined
+        : preset === 'layers'
+        ? buildLayersComposition(clipUs, (req.layerClips ?? []).map(inFile))
+        : buildPreviewComposition(preset, video, durationMs + 5_000);
     player = await createVideoPreviewPlayer(video, {
       renderer: 'auto',
       loop:
@@ -503,12 +511,7 @@ export async function runSyncRequest(
         !req.parityChecks &&
         !req.updateChecks,
       pauseOnBackground: false,
-      composition:
-        preset === 'clip'
-          ? undefined
-          : preset === 'layers'
-          ? buildLayersComposition(clipUs, (req.layerClips ?? []).map(inFile))
-          : buildPreviewComposition(preset, video, durationMs + 5_000),
+      composition,
     });
     show(player);
     for (let i = 0; i < 50; i += 1) {
@@ -529,7 +532,8 @@ export async function runSyncRequest(
       await runParityChecks(
         player,
         video,
-        buildPreviewComposition(preset, video, durationMs + 5_000),
+        composition ??
+          buildPreviewComposition(preset, video, durationMs + 5_000),
         (l) => {
           parityLines.push(l);
           console.log(
