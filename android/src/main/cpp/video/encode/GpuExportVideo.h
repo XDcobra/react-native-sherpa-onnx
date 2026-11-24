@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "VideoEntry.h"
 #include "encode/ExportAudio.h"
@@ -56,6 +57,34 @@ Status RunGpuExportVideo(const GpuExportJob& job);
  */
 Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs,
                             VideoExportOptions& opts, std::string* imageBufferId);
+
+/** What `RenderGpuThumbnails` made. */
+struct GpuThumbnails {
+  /** One offline image buffer, frame i = the thumbnail of `timesUs[i]` (RGB). */
+  std::string imageBufferId;
+  int width = 0;
+  int height = 0;
+  /** Per thumbnail: the output frame's time, the source frame (-1: a blank) and its pts. */
+  std::vector<int64_t> outPtsUs;
+  std::vector<int64_t> sourceFrames;
+  std::vector<int64_t> sourcePtsUs;
+  std::string renderer;
+  std::string decodePath;
+  double ms = 0;
+};
+
+/**
+ * Timeline thumbnails (G6, for P10's strip): the composition's frames at the
+ * output times `timesUs` (the export's frame rule, as `exportVideoFrame`), each
+ * rendered small on the GPU at `opts.maxSide` (the composition's size scaled
+ * to it) and read back, into one image buffer. One device and one decode
+ * session for the whole batch: the source frames are decoded ahead in the
+ * order asked (forward reads, a seek only where the times jump back or past a
+ * GOP). Without a composition the times are clip times. Overlays are not
+ * drawn. `VIDEO_FRAME_OUT_OF_RANGE` for a time outside the composition.
+ */
+Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_t>& timesUs,
+                           VideoExportOptions& opts, GpuThumbnails* out);
 
 }  // namespace video
 }  // namespace sherpa_onnx

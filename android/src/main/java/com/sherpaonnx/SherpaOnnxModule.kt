@@ -4928,6 +4928,59 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  /**
+   * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small,
+   * rendered on the GPU into one image buffer (frame i = thumbnail i).
+   */
+  override fun renderVideoThumbnails(
+    bufferId: String,
+    timesUs: ReadableArray,
+    options: ReadableMap?,
+    promise: Promise
+  ) {
+    fun num(key: String, def: Double) =
+      if (options != null && options.hasKey(key) && !options.isNull(key)) options.getDouble(key) else def
+    val decodePolicy =
+      if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
+        options.getString("decodePolicy")
+      } else {
+        null
+      }
+    val segments =
+      if (options != null && options.hasKey("segments") && !options.isNull("segments")) {
+        val arr = options.getArray("segments")
+        if (arr == null) null else LongArray(arr.size()) { i -> arr.getDouble(i).toLong() }
+      } else {
+        null
+      }
+    val times = LongArray(timesUs.size()) { i -> timesUs.getDouble(i).toLong() }
+    decodeExecutor.execute {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        val json = com.sherpaonnx.video.VideoBufferNative.nativeRenderVideoThumbnails(
+          bufferId,
+          times,
+          num("fromUs", 0.0).toLong(),
+          num("toUs", -1.0).toLong(),
+          num("maxSide", 160.0).toInt(),
+          decodePolicy,
+          segments,
+        )
+        val map = com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json)
+        val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
+        if (!err.isNullOrEmpty()) {
+          promise.reject(err, if (map.hasKey("errorMessage")) map.getString("errorMessage") else err)
+        } else {
+          promise.resolve(map)
+        }
+      } catch (e: Exception) {
+        val msg = e.message ?: "thumbnails failed"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        promise.reject(code, msg, e)
+      }
+    }
+  }
+
   override fun exportVideo(
     bufferId: String,
     destination: ReadableMap,
@@ -5318,6 +5371,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.snapshot(playerId))
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_NOT_FOUND", e.message, e)
+    }
+  }
+
+  override fun videoPreviewCaptureFrame(playerId: String, options: ReadableMap?, promise: Promise) {
+    try {
+      com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
+      val compareTo =
+        if (options != null && options.hasKey("compareTo") && !options.isNull("compareTo")) {
+          options.getString("compareTo") ?: ""
+        } else {
+          ""
+        }
+      promise.resolve(
+        com.sherpaonnx.video.preview.VideoPreviewService.captureFrame(playerId, compareTo)
+      )
+    } catch (e: Exception) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
   }
 

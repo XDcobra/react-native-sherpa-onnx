@@ -153,6 +153,18 @@ internal object VideoBufferNative {
     overlayRects: DoubleArray?,
   ): HashMap<String, Any>?
 
+  /** renderVideoThumbnails (G6): the composition's frames at `timesUs`, small; JSON result. */
+  external fun nativeRenderVideoThumbnails(
+    bufferId: String,
+    timesUs: LongArray,
+    fromUs: Long,
+    toUs: Long,
+    maxSide: Int,
+    decodePolicy: String?,
+    /** `[from, to, blank]` per segment in µs, output order; null = fromUs/toUs. */
+    segments: LongArray?,
+  ): String
+
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)
 
   external fun nativeProbeVideoFile(path: String): HashMap<String, Any>?

@@ -1,5 +1,6 @@
 import type { ViewProps } from 'react-native';
 import type { PipelineVideoBufferKind } from '../videobuffer/types';
+import type { OfflineImageBufferRef } from '../imagebuffer/types';
 
 export type VideoPreviewPlayerId = string & {
   readonly __brand: 'VideoPreviewPlayerId';
@@ -73,6 +74,8 @@ export interface VideoPreviewSnapshot {
     framesDropped: number;
     audioUnderruns: number;
     avOffsetMs: number;
+    /** The renderer in use and its readouts; null before a view attached. */
+    renderer: VideoPreviewRendererStats | null;
   };
 }
 
@@ -157,8 +160,72 @@ export interface VideoPreviewPlayerOptions {
   loop?: boolean;
   pauseOnBackground?: boolean;
   progressIntervalMs?: number;
+  /**
+   * Which renderer draws the picture:
+   * - `'compositor'`: the GPU compositor, the same picture `exportVideo` makes
+   *   (rotation, `exportVideoFrame`'s frame rule). Android: GLES into the
+   *   view's surface; iOS: Metal into a `CAMetalLayer`.
+   * - `'legacy'`: the renderers from before the compositor (Android: decoder
+   *   straight to the surface, or FFmpeg frames; iOS: `AVSampleBufferDisplayLayer`).
+   * - `'auto'` (default): the compositor on iOS, and on Android for streams a
+   *   hardware decoder takes; the legacy renderer otherwise, and whenever the
+   *   compositor cannot start on this GPU.
+   */
+  renderer?: VideoPreviewRendererMode;
   onAudioUnavailable?: (event: VideoPreviewAudioUnavailableEvent) => void;
   onError?: (error: VideoPreviewError) => void;
+}
+
+export type VideoPreviewRendererMode = 'auto' | 'compositor' | 'legacy';
+
+/** One decoder the renderer uses, and how its frames reach the GPU. */
+export interface VideoPreviewRendererDecoder {
+  provider: string;
+  /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the legacy MediaCodec renderer. */
+  path: string;
+}
+
+/** Readouts of the renderer in use (`snapshot.stats.renderer`). */
+export interface VideoPreviewRendererStats {
+  /** The renderer in use. */
+  kind: 'compositor' | 'legacy';
+  /** The option asked for. */
+  requested: VideoPreviewRendererMode;
+  /** Frames shown per second over the last second of playback. */
+  fps: number;
+  /** Frames presented (compositor) or released to the surface (legacy) since the renderer started. */
+  framesPresented: number;
+  /** Decoded frames dropped because they were late. */
+  framesDropped: number;
+  /** Compositor only: decoded frames before an exact seek's target (never meant to be shown). */
+  prerollSkipped: number;
+  /** Compositor only: GPU time per frame (submission to completion), ms. */
+  gpuMsPerFrame: number | null;
+  /** Compositor only: render-thread time per frame (bind, record, present), ms. */
+  renderMsPerFrame: number | null;
+  /** Compositor only: of that, binding the decoded frame (latch or upload), ms. */
+  bindMsPerFrame: number | null;
+  /** Compositor only: the GPU (`'gles3 Mali-G57'`, `'metal Apple M4'`). */
+  gpu: string | null;
+  decoders: VideoPreviewRendererDecoder[];
+  /** Compositor only: the picture's size (the export's output size) and the view's. */
+  canvas: { width: number; height: number } | null;
+  view: { width: number; height: number } | null;
+  /** The decoder was switched once to software after the first one failed. */
+  fellBack: boolean;
+}
+
+/** What the preview shows now, read back (`player.captureFrame`). */
+export interface VideoPreviewFrameCapture {
+  /** A new offline image buffer (one frame, RGB): the picture the compositor presented last. Release it when done. */
+  image: OfflineImageBufferRef;
+  width: number;
+  height: number;
+  /** Presentation time and index of the source frame it shows. */
+  sourcePtsMs: number;
+  sourceFrameIndex: number;
+  /** With `compareTo`: the difference to that image (same size), per RGB channel. */
+  difference?: { psnrDb: number; maxError: number; meanError: number };
 }
 
 export interface VideoPreviewPlayer {
@@ -234,6 +301,19 @@ export interface VideoPreviewPlayer {
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    */
   getSnapshot(): Promise<VideoPreviewSnapshot>;
+  /**
+   * Read back the picture the compositor presented last (its canvas: the
+   * export's picture of that frame, at the export's size) into a new offline
+   * image buffer. With `compareTo` (an image of the same size, e.g. from
+   * `exportVideoFrame`'s composited still) the difference is measured
+   * natively. Compositor renderer only.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — no view, the legacy renderer, or no frame shown yet.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `compareTo` is not an image of the same size.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   */
+  captureFrame(options?: {
+    compareTo?: OfflineImageBufferRef;
+  }): Promise<VideoPreviewFrameCapture>;
   /**
    * Subscribe to a preview event. Never throws.
    */

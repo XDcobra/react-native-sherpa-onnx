@@ -993,4 +993,61 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
   return map;
 }
 
+/**
+ * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small, on
+ * the GPU, into one image buffer. Returns JSON (the result or `errorCode`).
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
+    JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
+    jstring jDecodePolicy, jlongArray jSegments) {
+  using sherpa_onnx::video::ExportRange;
+  auto fail = [&](const std::string& code, const std::string& message) {
+    std::string m;
+    for (char c : message) m += (c == '"' || c == '\\') ? ' ' : c;
+    return env->NewStringUTF(("{\"errorCode\":\"" + code + "\",\"errorMessage\":\"" + m + "\"}").c_str());
+  };
+  sherpa_onnx::video::VideoExportOptions opts;
+  opts.fromUs = fromUs;
+  opts.toUs = toUs;
+  opts.maxSide = maxSide;
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    if (n % 3 != 0) return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
+      opts.segments.push_back(r);
+    }
+  }
+  std::vector<int64_t> times;
+  if (jTimes != nullptr) {
+    const jsize n = env->GetArrayLength(jTimes);
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jTimes, 0, n, v.data());
+    times.assign(v.begin(), v.end());
+  }
+  sherpa_onnx::video::GpuThumbnails th;
+  auto st = sherpa_onnx::video::RenderGpuThumbnails(JstringToStd(env, jId), times, opts, &th);
+  if (!st.ok) return fail(st.errorCode, st.errorMessage);
+  std::string j = "{\"imageBufferId\":\"" + th.imageBufferId +
+                  "\",\"width\":" + std::to_string(th.width) +
+                  ",\"height\":" + std::to_string(th.height) + ",\"renderer\":\"" + th.renderer +
+                  "\",\"decodePath\":\"" + th.decodePath + "\",\"ms\":" +
+                  std::to_string(static_cast<int64_t>(th.ms)) + ",\"frames\":[";
+  for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
+    if (i) j += ",";
+    j += "{\"outPtsUs\":" + std::to_string(th.outPtsUs[i]) +
+         ",\"sourceFrameIndex\":" + std::to_string(th.sourceFrames[i]) +
+         ",\"sourcePtsUs\":" + std::to_string(th.sourcePtsUs[i]) + "}";
+  }
+  j += "]}";
+  return env->NewStringUTF(j.c_str());
+}
+
 }  // extern "C"

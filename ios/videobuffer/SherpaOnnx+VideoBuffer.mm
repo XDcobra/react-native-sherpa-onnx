@@ -1163,4 +1163,73 @@ void BindVideoModule(SherpaOnnx *mod) {
   });
 }
 
+/**
+ * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small, on
+ * the GPU into one image buffer (frame i = thumbnail i).
+ */
+- (void)renderVideoThumbnails:(NSString *)bufferId
+                      timesUs:(NSArray *)timesUs
+                      options:(NSDictionary *)options
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject {
+  EnsureVideoInit();
+  sherpa_onnx::video::VideoExportOptions opts;
+  auto num = ^double(NSDictionary *d, NSString *key, double def) {
+    id v = d[key];
+    return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
+  };
+  opts.fromUs = static_cast<int64_t>(num(options, @"fromUs", 0));
+  opts.toUs = static_cast<int64_t>(num(options, @"toUs", -1));
+  opts.maxSide = static_cast<int>(num(options, @"maxSide", 160));
+  opts.decodePolicy = PolicyFromDict(options, @"decodePolicy");
+  NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]
+                          ? options[@"segments"]
+                          : nil;
+  if (segments.count % 3 != 0) {
+    reject(@"VIDEO_INVALID_ARGUMENT", @"segment array", nil);
+    return;
+  }
+  for (NSUInteger i = 0; i + 2 < segments.count; i += 3) {
+    sherpa_onnx::video::ExportRange r;
+    r.fromUs = [segments[i] longLongValue];
+    r.toUs = [segments[i + 1] longLongValue];
+    r.blankUs = [segments[i + 2] longLongValue];
+    opts.segments.push_back(r);
+  }
+  std::vector<int64_t> times;
+  for (id t in timesUs) {
+    if ([t respondsToSelector:@selector(longLongValue)]) times.push_back([t longLongValue]);
+  }
+  std::string idStr = bufferId ? [bufferId UTF8String] : "";
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    sherpa_onnx::video::VideoExportOptions mutOpts = opts;
+    sherpa_onnx::video::GpuThumbnails th;
+    auto st = sherpa_onnx::video::RenderGpuThumbnails(idStr, times, mutOpts, &th);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!st.ok) {
+        reject([NSString stringWithUTF8String:st.errorCode.c_str()],
+               [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
+        return;
+      }
+      NSMutableArray *frames = [NSMutableArray arrayWithCapacity:th.outPtsUs.size()];
+      for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
+        [frames addObject:@{
+          @"outPtsUs" : @(th.outPtsUs[i]),
+          @"sourceFrameIndex" : @(th.sourceFrames[i]),
+          @"sourcePtsUs" : @(th.sourcePtsUs[i]),
+        }];
+      }
+      resolve(@{
+        @"imageBufferId" : [NSString stringWithUTF8String:th.imageBufferId.c_str()],
+        @"width" : @(th.width),
+        @"height" : @(th.height),
+        @"renderer" : [NSString stringWithUTF8String:th.renderer.c_str()],
+        @"decodePath" : [NSString stringWithUTF8String:th.decodePath.c_str()],
+        @"ms" : @(th.ms),
+        @"frames" : frames,
+      });
+    });
+  });
+}
+
 @end
