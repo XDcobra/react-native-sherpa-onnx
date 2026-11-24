@@ -1646,6 +1646,50 @@ if(APPLE)
   set_tests_properties(compose_metal_golden_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
+
+  # G4: VideoToolbox decode -> renderer -> encoder input (VT pool, Metal
+  # readback into VT buffers / libvpx) -> file, on the real GPU and encoder.
+  # The files are checked by scripts/compose/verify_encode.py (ffprobe/ffmpeg).
+  if(TARGET PkgConfig::LIBAV)
+    add_executable(compose_encode_metal_test
+      "${COMPOSE_TEST_DIR}/golden/encode_vt_metal_test.mm"
+      "${COMPOSE_TEST_DIR}/golden/encode_mux_host.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxEncoder.mm"
+      "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
+      "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
+      ${COMPOSE_SOURCES}
+      "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+      "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+      "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+    )
+    set_source_files_properties(
+      "${COMPOSE_TEST_DIR}/golden/encode_vt_metal_test.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(compose_encode_metal_test PRIVATE
+      "${VIDEO_CPP_ROOT}"
+      "${COMPOSE_TEST_DIR}"
+      "${COMPOSE_TEST_DIR}/golden"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+      "${LIBYUV_ROOT}/include"
+    )
+    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1)
+    target_link_libraries(compose_encode_metal_test PRIVATE
+      PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv "-framework Metal" "-framework CoreVideo"
+      "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"
+      "-framework VideoToolbox")
+    add_test(NAME compose_encode_metal_test COMMAND $<TARGET_FILE:compose_encode_metal_test>)
+    set_tests_properties(compose_encode_metal_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+  endif()
 endif()
 
 else()

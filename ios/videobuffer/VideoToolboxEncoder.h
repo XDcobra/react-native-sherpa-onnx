@@ -7,6 +7,18 @@
 namespace sherpa_onnx {
 namespace video {
 
+/**
+ * VideoToolbox encoder. Two inputs (`SetInputMode` before `Configure`):
+ *  - `Buffers` (default, today's export): NV12 `RawFrame`s copied into a new
+ *    `CVPixelBuffer` each, encoded and waited for.
+ *  - `PixelBufferPool` (the compositor's output, G4): the session is created
+ *    with explicit source attributes (420v / 420f, x420 / xf20 for 10-bit
+ *    HEVC Main10; IOSurface; Metal compatible), the compositor renders both
+ *    planes into buffers of `pixelBufferPool()` (asked again for every frame:
+ *    VideoToolbox can replace its pool) and hands them over with
+ *    `EncodePixelBuffer`, which does not wait for the frame's output. At most
+ *    `kMaxPoolFramesInFlight` frames are inside VideoToolbox at once.
+ */
 class VideoToolboxEncoder : public EncoderBackend {
  public:
   enum class Mode { Hardware, Software };
@@ -21,10 +33,20 @@ class VideoToolboxEncoder : public EncoderBackend {
   void Close() override;
   std::vector<uint8_t> CodecConfig() const override;
 
+  bool SetInputMode(EncoderInput mode) override;
+  EncoderInput inputMode() const override { return input_; }
+  void* pixelBufferPool() const override;
+  Status EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
+                           std::vector<EncodedPacket>* out) override;
+  Status DrainAvailable(std::vector<EncodedPacket>* out) override;
+
+  static constexpr int kMaxPoolFramesInFlight = 6;
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
   Mode mode_ = Mode::Hardware;
+  EncoderInput input_ = EncoderInput::Buffers;
 };
 
 }  // namespace video

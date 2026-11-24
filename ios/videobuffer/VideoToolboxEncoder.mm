@@ -231,10 +231,36 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
     }
   }
 #endif
+  const bool pool = input_ == EncoderInput::PixelBufferPool;
+  // Buffer input keeps today's rule (8-bit NV12 whatever the track says);
+  // only the pool takes 10-bit (x420, HEVC Main10).
+  const bool tenBit = pool && track.bitDepth > 8;
+  if (tenBit && track.codec != VideoCodec::Hevc) {
+    CFRelease(spec);
+    impl_.reset();
+    return Status::Fail(kErrCodecUnsupported, "10-bit VT output needs HEVC Main10");
+  }
+  // Pool input: the buffers the compositor renders into. Both planes are
+  // ours (our matrix), so the format is YUV in the output's range.
+  NSDictionary* source = nil;
+  if (pool) {
+    const bool full = track.color.range == 2;
+    const OSType fmt = tenBit ? (full ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                                      : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+                              : (full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                                      : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+    source = @{
+      (id)kCVPixelBufferPixelFormatTypeKey : @(fmt),
+      (id)kCVPixelBufferWidthKey : @(track.codedWidth),
+      (id)kCVPixelBufferHeightKey : @(track.codedHeight),
+      (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
+      (id)kCVPixelBufferMetalCompatibilityKey : @YES,
+    };
+  }
   VTCompressionSessionRef session = nullptr;
   OSStatus st = VTCompressionSessionCreate(
       kCFAllocatorDefault, track.codedWidth, track.codedHeight, codecType,
-      spec, nullptr, nullptr, &Impl::Callback, impl_.get(), &session);
+      spec, (__bridge CFDictionaryRef)source, nullptr, &Impl::Callback, impl_.get(), &session);
   CFRelease(spec);
   if (st != noErr || session == nullptr) {
     impl_.reset();
@@ -261,7 +287,8 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
                        kCFBooleanFalse);
   if (track.codec == VideoCodec::Hevc) {
     VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
-                         kVTProfileLevel_HEVC_Main_AutoLevel);
+                         tenBit ? kVTProfileLevel_HEVC_Main10_AutoLevel
+                                : kVTProfileLevel_HEVC_Main_AutoLevel);
   } else {
     VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
                          kVTProfileLevel_H264_Baseline_AutoLevel);
@@ -305,10 +332,89 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
   return Status::Ok();
 }
 
+bool VideoToolboxEncoder::SetInputMode(EncoderInput mode) {
+  if (impl_ != nullptr || mode == EncoderInput::Surface) {
+    return false;
+  }
+  input_ = mode;
+  return true;
+}
+
+void* VideoToolboxEncoder::pixelBufferPool() const {
+  if (!impl_ || !impl_->session || input_ != EncoderInput::PixelBufferPool) {
+    return nullptr;
+  }
+  // Not cached: VideoToolbox may replace its pool (a stale ref crashed in G0).
+  return VTCompressionSessionGetPixelBufferPool(impl_->session);
+}
+
+Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
+                                              std::vector<EncodedPacket>* out) {
+  if (!impl_ || !impl_->session || out == nullptr || input_ != EncoderInput::PixelBufferPool) {
+    return Status::Fail(kErrInvalidState, "vt encoder has no pool input");
+  }
+  auto* pb = static_cast<CVPixelBufferRef>(pixelBuffer);
+  if (pb == nullptr || static_cast<int>(CVPixelBufferGetWidth(pb)) != impl_->width ||
+      static_cast<int>(CVPixelBufferGetHeight(pb)) != impl_->height) {
+    return Status::Fail(kErrInvalidArgument, "vt pixel buffer size");
+  }
+  if (CFStringRef v = CvPrimaries(impl_->color.primaries)) {
+    CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, v, kCVAttachmentMode_ShouldPropagate);
+  }
+  if (CFStringRef v = CvTransfer(impl_->color.transfer)) {
+    CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, v,
+                          kCVAttachmentMode_ShouldPropagate);
+  }
+  if (CFStringRef v = CvMatrix(impl_->color.matrix)) {
+    CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, v, kCVAttachmentMode_ShouldPropagate);
+  }
+  {
+    // Bounded in flight: VideoToolbox keeps every frame it was given.
+    std::unique_lock<std::mutex> lock(impl_->mu);
+    impl_->cv.wait_for(lock, std::chrono::milliseconds(4000), [&] {
+      return impl_->inFlight < kMaxPoolFramesInFlight || impl_->failed;
+    });
+    if (impl_->failed) {
+      return Status::Fail(kErrEncodeFailed, "vt callback");
+    }
+    if (impl_->inFlight >= kMaxPoolFramesInFlight) {
+      return Status::Fail(kErrEncodeFailed, "vt encoder stalled");
+    }
+    impl_->inFlight++;
+    impl_->DrainLocked(out);
+  }
+  const OSStatus st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
+                                                      kCMTimeInvalid, nullptr, nullptr, nullptr);
+  if (st != noErr) {
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    impl_->inFlight = std::max(0, impl_->inFlight - 1);
+    return Status::Fail(kErrEncodeFailed, "VTCompressionSessionEncodeFrame");
+  }
+  return Status::Ok();
+}
+
+Status VideoToolboxEncoder::DrainAvailable(std::vector<EncodedPacket>* out) {
+  if (input_ != EncoderInput::PixelBufferPool) {
+    return Status::Ok();  // buffer input drains inside Encode
+  }
+  if (!impl_ || out == nullptr) {
+    return Status::Fail(kErrEncoderUnavailable, "vt encoder");
+  }
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  if (impl_->failed) {
+    return Status::Fail(kErrEncodeFailed, "vt callback");
+  }
+  impl_->DrainLocked(out);
+  return Status::Ok();
+}
+
 Status VideoToolboxEncoder::Encode(const RawFrame& frame,
                                    std::vector<EncodedPacket>* out) {
   if (!impl_ || !impl_->session || out == nullptr) {
     return Status::Fail(kErrEncoderUnavailable, "vt encoder");
+  }
+  if (input_ != EncoderInput::Buffers) {
+    return Status::Fail(kErrInvalidState, "Encode needs buffer input");
   }
   if (frame.nv12.width != impl_->width || frame.nv12.height != impl_->height ||
       frame.nv12.y.data == nullptr || frame.nv12.uv.data == nullptr) {
