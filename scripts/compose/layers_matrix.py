@@ -22,9 +22,11 @@ import subprocess
 import sys
 
 W, H = 1280, 720
-# BT.709 limited luma of the flat colours.
-DARK, BRIGHT, MID, DARK2 = 43, 208, 126, 71
-RED, GREEN, BLUE, WHITE = 63, 173, 32, 235
+# The flat colours as ffmpeg's `format=gray` gives them back (luma scaled to
+# full range: about the sRGB value of a grey); the EXIF corners are pure
+# colours, whose luma depends on the matrix the export tags (601 or 709).
+DARK, BRIGHT, MID, DARK2 = 32, 224, 128, 64
+RED, GREEN, BLUE, WHITE = 65, 165, 25, 255
 EXIF = {  # displayed corners: top-left, top-right, bottom-left, bottom-right; portrait?
     1: ("RGBW", False), 2: ("GRWB", False), 3: ("WBGR", False), 4: ("BWRG", False),
     5: ("RBGW", True), 6: ("BRWG", True), 7: ("WGBR", True), 8: ("GWRB", True),
@@ -208,7 +210,7 @@ def verify(d, result_path, out_dir):
                 near(n, at(g, w, x, y), want, 10, what)
         elif n == "image_opacity":
             g = gray(path, 30, w, h)
-            near(n, at(g, w, 640, 360), round(16 + 219 * (0.5 + 0.5 * 32 / 255)), 10, "white at 0.5")
+            near(n, at(g, w, 640, 360), round(255 * (0.5 + 0.5 * 32 / 255)), 10, "white at 0.5")
             near(n, at(g, w, 100, 100), DARK, 10, "clip")
         elif n == "two_videos":
             check(n, frames == 60 + 48, f"frames {frames}")
