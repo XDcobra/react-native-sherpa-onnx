@@ -1500,6 +1500,39 @@ if(TARGET PkgConfig::LIBAV)
   set_tests_properties(videobuffer_demux_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
+  # G5: the export renders on the GPU compositor (Metal on the macOS host).
+  set(GPU_EXPORT_SOURCES
+    "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+    "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportMux.cpp"
+    "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/gpu_export_host.cpp"
+  )
+  target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_SOURCES})
+  if(APPLE)
+    enable_language(OBJCXX)
+    set(GPU_EXPORT_APPLE_SOURCES
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/AppleGpuExport.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxEncoder.mm"
+    )
+    target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_APPLE_SOURCES})
+    set_source_files_properties(
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(videobuffer_demux_host_test PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework Metal" "-framework CoreVideo" "-framework Foundation"
+      "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+  endif()
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
 
@@ -1533,6 +1566,11 @@ target_include_directories(compose_host_test PRIVATE
   "${VIDEOBUFFER_TEST_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${LIBYUV_ROOT}/include"
+)
+# G5: the export's decode-ahead and colour description.
+target_sources(compose_host_test PRIVATE
+  "${COMPOSE_TEST_DIR}/compose_gpu_export_test.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
 )
 target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
 add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)

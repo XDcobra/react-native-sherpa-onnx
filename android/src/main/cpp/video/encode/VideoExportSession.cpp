@@ -10,6 +10,9 @@
 #include "core/Uuid.h"
 #include "demux/BitstreamUtil.h"
 #include "encode/EncoderBackend.h"
+#include "compose/SceneBuilder.h"
+#include "encode/ExportMux.h"
+#include "encode/GpuExportVideo.h"
 #include "live/LiveVideoEntry.h"
 
 #include <algorithm>
@@ -20,6 +23,10 @@
 #include <memory>
 #include <unistd.h>
 #include <vector>
+#include <cstdlib>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -47,60 +54,26 @@ const char* ExportPhaseName(ExportPhase phase) {
 namespace {
 
 #ifdef HAVE_FFMPEG
+/**
+ * Temporary (G5, until the CPU path is removed): the CPU export stays
+ * selectable for the parity and throughput comparison, with
+ * `SHERPA_ONNX_EXPORT_PATH=cpu` (host, iOS) or the Android property
+ * `debug.sherpaonnx.export cpu`.
+ */
+bool UseGpuExport() {
+#ifdef __ANDROID__
+  char value[PROP_VALUE_MAX] = {0};
+  if (__system_property_get("debug.sherpaonnx.export", value) > 0 &&
+      std::string(value) == "cpu") {
+    return false;
+  }
+#endif
+  const char* env = std::getenv("SHERPA_ONNX_EXPORT_PATH");
+  return env == nullptr || std::string(env) != "cpu";
+}
+
 bool Cancelled(std::atomic<bool>* flag) {
   return flag != nullptr && flag->load();
-}
-
-void EvenDim(int* v) {
-  if (*v < 2) {
-    *v = 2;
-  }
-  *v &= ~1;
-}
-
-void OutputSize(const VideoTrackInfo& track, int maxSide, int* w, int* h) {
-  // displayWidth/Height are already the upright (post-rotation) size. Only the
-  // coded-size fallback still needs the rotation applied.
-  int dw = track.displayWidth;
-  int dh = track.displayHeight;
-  if (dw <= 0 || dh <= 0) {
-    dw = track.codedWidth;
-    dh = track.codedHeight;
-    int rot = track.transform.rotationDegrees % 360;
-    if (rot < 0) {
-      rot += 360;
-    }
-    if (rot == 90 || rot == 270) {
-      std::swap(dw, dh);
-    }
-  }
-  if (maxSide > 0) {
-    const int longest = std::max(dw, dh);
-    if (longest > maxSide && longest > 0) {
-      dw = std::max(2, dw * maxSide / longest);
-      dh = std::max(2, dh * maxSide / longest);
-    }
-  }
-  EvenDim(&dw);
-  EvenDim(&dh);
-  *w = dw;
-  *h = dh;
-}
-
-int FpsFrom(const Timeline* tl, const VideoTrackInfo& track) {
-  if (track.nominalFps.num > 0 && track.nominalFps.den > 0) {
-    const int fps =
-        (track.nominalFps.num + track.nominalFps.den / 2) / track.nominalFps.den;
-    return std::max(1, fps);
-  }
-  if (tl && tl->frameCount() > 1) {
-    const int64_t dur = tl->endUs() - tl->startUs();
-    if (dur > 0) {
-      return std::max(
-          1, static_cast<int>((tl->frameCount() * 1000000LL) / dur));
-    }
-  }
-  return 30;
 }
 
 RawFrame ViewToRaw(const Nv12View& nv12, int64_t ptsUs) {
@@ -171,247 +144,6 @@ class FrameFeed {
   bool held_valid_ = false;
 };
 
-void ParseAnnexBNals(const uint8_t* data, size_t size,
-                     std::vector<std::vector<uint8_t>>* nals) {
-  nals->clear();
-  size_t i = 0;
-  auto start = [&](size_t p) -> int {
-    if (p + 3 < size && data[p] == 0 && data[p + 1] == 0 && data[p + 2] == 1) {
-      return 3;
-    }
-    if (p + 4 <= size && data[p] == 0 && data[p + 1] == 0 && data[p + 2] == 0 &&
-        data[p + 3] == 1) {
-      return 4;
-    }
-    return 0;
-  };
-  while (i < size) {
-    int sc = start(i);
-    if (sc == 0) {
-      ++i;
-      continue;
-    }
-    i += static_cast<size_t>(sc);
-    size_t begin = i;
-    size_t j = i;
-    while (j < size && start(j) == 0) {
-      ++j;
-    }
-    if (j > begin) {
-      nals->emplace_back(data + begin, data + j);
-    }
-    i = j;
-  }
-}
-
-std::vector<uint8_t> MakeAvcc(const std::vector<uint8_t>& csd) {
-  if (csd.size() >= 7 && csd[0] == 1) {
-    return csd;
-  }
-  if (!BitstreamUtil::LooksAnnexB(csd.data(), csd.size())) {
-    return csd;
-  }
-  std::vector<std::vector<uint8_t>> nals;
-  ParseAnnexBNals(csd.data(), csd.size(), &nals);
-  std::vector<uint8_t> sps;
-  std::vector<uint8_t> pps;
-  for (const auto& n : nals) {
-    if (n.empty()) {
-      continue;
-    }
-    const uint8_t type = n[0] & 0x1f;
-    if (type == 7 && sps.empty()) {
-      sps = n;
-    } else if (type == 8 && pps.empty()) {
-      pps = n;
-    }
-  }
-  if (sps.empty() || pps.empty()) {
-    return csd;
-  }
-  std::vector<uint8_t> avcc;
-  avcc.push_back(1);
-  avcc.push_back(sps.size() > 1 ? sps[1] : 0x42);
-  avcc.push_back(sps.size() > 2 ? sps[2] : 0);
-  avcc.push_back(sps.size() > 3 ? sps[3] : 0x1e);
-  avcc.push_back(0xff);
-  avcc.push_back(0xe1);
-  avcc.push_back(static_cast<uint8_t>((sps.size() >> 8) & 0xff));
-  avcc.push_back(static_cast<uint8_t>(sps.size() & 0xff));
-  avcc.insert(avcc.end(), sps.begin(), sps.end());
-  avcc.push_back(1);
-  avcc.push_back(static_cast<uint8_t>((pps.size() >> 8) & 0xff));
-  avcc.push_back(static_cast<uint8_t>(pps.size() & 0xff));
-  avcc.insert(avcc.end(), pps.begin(), pps.end());
-  return avcc;
-}
-
-/** What the encoder's samples look like and what the muxer must be given. */
-struct SampleFraming {
-  /** Framing of the encoder's own samples, which is that of its own config. */
-  bool encoderAnnexB = false;
-  /** Framing the muxer expects, read from the extradata it is given. */
-  bool streamAnnexB = false;
-  /** Byte width of the length prefix of length-prefixed samples. */
-  int nalLenSize = 4;
-  /** HEVC `hvc1`: the parameter sets live in the sample entry only. */
-  bool stripHevcParameterSets = false;
-};
-
-/**
- * Makes a sample use the same framing as the extradata the muxer was given.
- * FFmpeg's mov and matroska muxers read the extradata to decide what the
- * samples look like: Annex-B extradata means "the samples are Annex-B too" and
- * they are rewritten to length-prefixed on the way out. Handing them
- * length-prefixed samples next to Annex-B extradata (what a MediaCodec HEVC
- * encoder produces) makes that rewrite discard every NAL, so the file keeps its
- * sample table and loses all of the data.
- *
- * An encoder's samples always have the framing of its own codec config
- * (MediaCodec and FFmpeg: Annex-B; VideoToolbox: avcC/hvcC with length
- * prefixes), so the framing is known per stream. It is not sniffed per sample:
- * a length-prefixed NAL of 256..511 bytes starts `00 00 01 xx`, which reads as
- * an Annex-B start code.
- */
-Status ConformPacketToExtradata(EncodedPacket* pkt, const SampleFraming& f) {
-  if (pkt->payload.empty() || f.encoderAnnexB == f.streamAnnexB) {
-    return Status::Ok();
-  }
-  const uint8_t* d = pkt->payload.data();
-  const size_t n = pkt->payload.size();
-  std::vector<uint8_t> converted;
-  auto st = f.encoderAnnexB
-                ? BitstreamUtil::AnnexBToAvcc(d, n, &converted)
-                : BitstreamUtil::LengthPrefixedToAnnexB(d, n, f.nalLenSize,
-                                                        &converted);
-  if (!st.ok) {
-    return st;
-  }
-  pkt->payload = std::move(converted);
-  return Status::Ok();
-}
-
-const char* MuxerName(const std::string& format, VideoCodec codec) {
-  if (format == "mp4") {
-    return "mp4";
-  }
-  if (format == "mov") {
-    return av_guess_format("mov", nullptr, nullptr) != nullptr ? "mov" : nullptr;
-  }
-  if (format == "webm" && codec == VideoCodec::Vp9) {
-    return "webm";
-  }
-  if (format == "mkv" || format == "webm") {
-    return "matroska";
-  }
-  return nullptr;
-}
-
-AVCodecID AvCodecIdFor(VideoCodec codec) {
-  switch (codec) {
-    case VideoCodec::Hevc:
-      return AV_CODEC_ID_HEVC;
-    case VideoCodec::Vp9:
-      return AV_CODEC_ID_VP9;
-    case VideoCodec::H264:
-    default:
-      return AV_CODEC_ID_H264;
-  }
-}
-
-bool FormatWantsAac(const std::string& format) {
-  return format == "mp4" || format == "mov";
-}
-
-/**
- * Output muxer. The file only counts as an export once Finish() wrote the
- * trailer. Any other exit (error, cancel) writes no trailer and removes the
- * partial file, so a failed export never leaves something that plays like a
- * finished one.
- */
-struct AvFmt {
-  AVFormatContext* fmt = nullptr;
-  bool header = false;
-  std::string openedPath;  // set once the output file has been created
-  bool finishedOk = false;  // trailer written and file closed
-
-  bool Finish() {
-    int rc = 0;
-    if (fmt && header) {
-      rc = av_write_trailer(fmt);
-      header = false;
-    }
-    if (fmt && fmt->pb) {
-      const int cl = avio_closep(&fmt->pb);
-      if (rc >= 0) rc = cl;
-    }
-    return rc >= 0;
-  }
-
-  ~AvFmt() {
-    if (fmt) {
-      if (fmt->pb) {
-        avio_closep(&fmt->pb);
-      }
-      avformat_free_context(fmt);
-    }
-    if (!openedPath.empty() && !finishedOk) {
-      unlink(openedPath.c_str());
-    }
-  }
-};
-
-Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
-                        EncodedPacket pkt, int64_t durationUs,
-                        VideoCodec codec, const SampleFraming& framing) {
-  if (codec != VideoCodec::Vp9) {
-    if (framing.stripHevcParameterSets && !pkt.payload.empty()) {
-      std::vector<uint8_t> bare;
-      bool stripped = false;
-      auto sp = BitstreamUtil::StripHevcParameterSets(
-          pkt.payload.data(), pkt.payload.size(), framing.encoderAnnexB,
-          framing.nalLenSize, &bare, &stripped);
-      if (!sp.ok) {
-        return sp;
-      }
-      if (stripped) {
-        if (bare.empty()) {
-          return Status::Ok();  // a sample of parameter sets only
-        }
-        pkt.payload = std::move(bare);
-      }
-    }
-    auto st = ConformPacketToExtradata(&pkt, framing);
-    if (!st.ok) {
-      return st;
-    }
-  }
-  AVPacket* avpkt = av_packet_alloc();
-  if (!avpkt) {
-    return Status::Fail(kErrEncodeFailed, "av_packet_alloc");
-  }
-  if (av_new_packet(avpkt, static_cast<int>(pkt.payload.size())) < 0) {
-    av_packet_free(&avpkt);
-    return Status::Fail(kErrEncodeFailed, "av_new_packet");
-  }
-  std::memcpy(avpkt->data, pkt.payload.data(), pkt.payload.size());
-  // Output time already: PieceFrames numbers the frames from 0.
-  avpkt->pts = pkt.ptsUs;
-  avpkt->dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
-  avpkt->duration = durationUs > 0 ? durationUs : 33333;
-  avpkt->stream_index = vs->index;
-  if (pkt.flags & kSampleKey) {
-    avpkt->flags |= AV_PKT_FLAG_KEY;
-  }
-  av_packet_rescale_ts(avpkt, AVRational{1, 1000000}, vs->time_base);
-  const int wr = av_interleaved_write_frame(fmt, avpkt);
-  av_packet_free(&avpkt);
-  if (wr < 0) {
-    return Status::Fail(kErrEncodeFailed, "write video packet");
-  }
-  return Status::Ok();
-}
-
 /** Emits progress only when the percent or the phase changes; never goes back. */
 class ProgressReporter {
  public:
@@ -465,65 +197,10 @@ class BlackFrame {
   Nv12View view_;
 };
 
-int64_t FrameGridUs(int64_t frame, int fps) {
-  return static_cast<int64_t>(
-      std::llround(static_cast<double>(frame) * 1000000.0 / fps));
-}
-
-/**
- * Frames a blank of `blankUs` holds on the `fps` grid, by the rule source
- * frames follow: frame k belongs to the blank when its midpoint
- * (k + 1/2) / fps lies in [0, blankUs). A blank shorter than half a frame
- * still holds one frame.
- */
-int64_t BlankFrameCount(int64_t blankUs, int fps) {
-  // (2k + 1) * 1e6 < 2 * blankUs * fps
-  const int64_t num = 2 * blankUs * fps - 1000000;
-  const int64_t count = num <= 0 ? 0 : (num + 1999999) / 2000000;
-  return std::max<int64_t>(1, count);
-}
-
-/**
- * Puts every piece on whole frames, the unit the picture is cut in, so the
- * sound (cut at the same edges), overlays, text cues and the file length all
- * follow the frames that are encoded:
- * - a source piece keeps the frames whose midpoint lies in
- *   [srcFromUs, srcToUs) (SelectPresentationIndices; a piece shorter than a
- *   frame keeps the frame covering its start) and becomes
- *   [first kept pts, end of the last kept frame). Selecting that range again
- *   gives the same frames.
- * - a blank becomes whole frames on the fps grid (BlankFrameCount).
- * The pieces are then laid out back to back from 0 again.
- */
-void SnapPlanToFrames(const Timeline& tl, int fps, ExportPlan* plan) {
-  const int64_t tlEnd = tl.endUs();
-  IterateRequest req;
-  req.sampling = SamplingMode::All;
-  int64_t cursor = 0;
-  for (ExportPiece& p : plan->pieces) {
-    p.outStartUs = cursor;
-    if (p.blank) {
-      p.blankUs = FrameGridUs(BlankFrameCount(p.blankUs, fps), fps);
-    } else {
-      req.startUs = p.srcFromUs;
-      req.endUs = p.srcToUs;
-      const std::vector<int64_t> kept = SelectPresentationIndices(tl, req);
-      SampleEntry first;
-      SampleEntry next;
-      if (!kept.empty() && tl.Get(kept.front(), &first).ok) {
-        p.srcFromUs = first.ptsUs;
-        p.srcToUs = tl.Get(kept.back() + 1, &next).ok ? next.ptsUs : tlEnd;
-      }
-    }
-    cursor += p.durationUs();
-  }
-  plan->durationUs = cursor;
-}
-
 /**
  * Frames of every piece in output order, with their output time: decoded
  * frames of source pieces, `black` at `fps` for blank pieces. The plan must be
- * snapped (SnapPlanToFrames): a source piece's `srcFromUs` is then the pts of
+ * snapped (compose::SnapPlanToFrames): a source piece's `srcFromUs` is then the pts of
  * its first kept frame, so frame pts map to `outStartUs + (pts - srcFromUs)`.
  */
 class PieceFrames {
@@ -582,7 +259,7 @@ class PieceFrames {
       const ExportPiece& p = plan_->pieces[piece_];
       if (p.blank) {
         // Frame k on the exact fps grid from the start of the blank.
-        const int64_t pts = p.outStartUs + FrameGridUs(blankFrame_, fps_);
+        const int64_t pts = p.outStartUs + compose::FrameGridUs(blankFrame_, fps_);
         if (pts >= p.outEndUs() || black_ == nullptr) {
           blankFrame_ = 0;
           ++piece_;
@@ -834,14 +511,17 @@ Status VideoExportSession::Run(const std::string& bufferId,
   const VideoTrackInfo& srcTrack = entry->packets()->track();
   int outW = 0;
   int outH = 0;
-  OutputSize(srcTrack, opts.maxSide, &outW, &outH);
-  const int fps = FpsFrom(entry->timeline(), srcTrack);
+  compose::ExportOutputSize(srcTrack.displayWidth, srcTrack.displayHeight,
+                            srcTrack.codedWidth, srcTrack.codedHeight,
+                            srcTrack.transform.rotationDegrees, opts.maxSide, &outW,
+                            &outH);
+  const int fps = compose::ExportFps(entry->timeline(), srcTrack.nominalFps);
   const int64_t frameDurUs = std::max(1, 1000000 / fps);
   // Range rule (see Timeline::FirstSampleAtOrAfterMid): a piece is the whole
   // frames whose midpoint lies in its range. Picture and sound are both cut
   // at the edges of those frames, so every piece's audio is exactly as long as
   // its picture and A/V stays aligned at every seam.
-  SnapPlanToFrames(*entry->timeline(), fps, &plan);
+  compose::SnapPlanToFrames(entry->timeline(), fps, &plan);
 
   // Sound first: decoding the clip's track for the exported ranges.
   std::shared_ptr<ExportPcmSource> pcm;
@@ -872,6 +552,36 @@ Status VideoExportSession::Run(const std::string& bufferId,
       if (e) e->DropStickySession();
     }
   } stickyDropper{nullptr};
+  if (UseGpuExport()) {
+    // The picture on the GPU compositor (G5), muxed with the sound above.
+    GpuExportJob job;
+    job.bufferId = bufferId;
+    job.entry = entry;
+    job.outPath = outPath;
+    job.format = format;
+    job.opts = &opts;
+    job.plan = &plan;
+    job.fps = fps;
+    job.pcm = pcm.get();
+    job.cancel = cancel;
+    const int64_t planUs = plan.durationUs;
+    job.progress = [&progress, audioSpan, planUs](int64_t encodedUs, ExportPhase phase) {
+      if (phase == ExportPhase::Video) {
+        const int64_t clamped = std::clamp<int64_t>(encodedUs, 0, planUs);
+        progress.Report(audioSpan + static_cast<int>((clamped * (99 - audioSpan)) /
+                                                     std::max<int64_t>(planUs, 1)),
+                        encodedUs, phase);
+      } else {
+        progress.Report(99, encodedUs, phase);
+      }
+    };
+    auto st = RunGpuExportVideo(job);
+    if (!st.ok) {
+      return st;
+    }
+    progress.Done(planUs);
+    return Status::Ok();
+  }
   // Blanks only: nothing to decode, so no decoder session is taken.
   if (plan.hasSource()) {
     if (opts.decodePolicy) {

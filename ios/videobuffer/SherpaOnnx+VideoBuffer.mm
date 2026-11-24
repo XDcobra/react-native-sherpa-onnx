@@ -8,6 +8,7 @@
 #include "encode/AudioBufferPcmSource.h"
 #include "encode/EncoderBackend.h"
 #include "encode/VideoExportSession.h"
+#include "compose/AppleGpuExport.h"
 #include "audio/LiveAudioTap.h"
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
@@ -141,6 +142,8 @@ void EnsureVideoInit() {
             ios174 ? Reason::None : Reason::OsTooOld);
       }
     }
+    // The export renders on the GPU compositor (G5): Metal, a device per export.
+    sherpa_onnx::video::compose::RegisterAppleGpuExportPlatform();
     SherpaVideoInstallMemoryPressureObserver();
     (void)reg.SweepOrphans();
     reg.SetEventSink([](const std::string &type, const std::string &bufferId,

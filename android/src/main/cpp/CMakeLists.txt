@@ -444,6 +444,15 @@ set(SOURCES
     video/platform/android/AMediaCodecEncoder.cpp
 )
 
+# G5: the export renders on the GPU compositor.
+list(APPEND SOURCES
+    video/compose/DecodeAhead.cpp
+    video/compose/GpuExportPlatform.cpp
+    video/encode/ExportMux.cpp
+    video/encode/GpuExportVideo.cpp
+    video/platform/android/AndroidGpuExport.cpp
+)
+
 if(USE_LEXBOR)
 # lexbor: prebuilt shared .so (TAG + Gradle download). No in-tree source build.
 set(LEXBOR_PREBUILT_BASE "${PROJECT_ROOT}/../third_party/lexbor_prebuilt/android")

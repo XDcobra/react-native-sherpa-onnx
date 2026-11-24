@@ -54,6 +54,11 @@ class GpuDecodeSession {
 
   /** Configures the decoder for the source's track (once). */
   Status Open();
+  /**
+   * The decoder was configured for the track already (a codec selector
+   * configures each candidate it tries): `Open` does not configure it again.
+   */
+  void MarkConfigured() { opened_ = true; }
 
   /** The frame at presentation index `pres`, bound for the renderer. */
   Result<FrameBinding> Acquire(int64_t pres);

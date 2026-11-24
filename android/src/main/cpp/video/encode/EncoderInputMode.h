@@ -40,6 +40,14 @@ struct EncoderInputQuery {
   int encoderMaxBitDepth = 0;
   /** `FEATURE_HdrEditing` (Android encoders, API 33+). */
   bool hdrEditing = false;
+  /**
+   * The Surface colour probe could not measure this encoder's RGB -> Y'CbCr
+   * conversion (`SurfaceOutputPlan::trusted` false: the probe failed, the
+   * conversion is not affine, or it clamps / bends saturated colours). Its
+   * RGB input would be converted by whatever it does, so 8-bit output takes
+   * NV12 buffers by readback, converted by our own matrix.
+   */
+  bool surfaceUntrusted = false;
 };
 
 struct EncoderInputChoice {

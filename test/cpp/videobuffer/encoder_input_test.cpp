@@ -541,3 +541,27 @@ TEST(EncoderInputCatalog, EncoderProfilesAndHdrEditingReachTheProvider) {
   q.androidApi = 36;
   EXPECT_FALSE(ChooseEncoderInput(q).status.ok);
 }
+
+// G5: an encoder whose Surface colour probe is untrusted (failed, not affine,
+// clamping or bending) gets NV12 buffers by readback, converted by our own
+// matrix, instead of RGB that it converts its own way.
+TEST(EncoderInputChoice, UntrustedSurfaceProbeTakesReadback) {
+  EncoderInputQuery q;
+  q.host = EncoderHost::Android;
+  q.androidApi = 33;
+  q.platformEncoder = true;
+  q.encoderName = "c2.vendor.avc.encoder";
+  q.codec = VideoCodec::H264;
+  q.bitDepth = 8;
+  EXPECT_EQ(ChooseEncoderInput(q).mode, EncoderInput::Surface);
+  q.surfaceUntrusted = true;
+  const EncoderInputChoice c = ChooseEncoderInput(q);
+  ASSERT_TRUE(c.status.ok);
+  EXPECT_EQ(c.mode, EncoderInput::Buffers);
+  EXPECT_TRUE(c.readback);
+  // Below API 26 it is buffers anyway; Apple pools are not probed.
+  q.androidApi = 25;
+  EXPECT_EQ(ChooseEncoderInput(q).mode, EncoderInput::Buffers);
+  q.host = EncoderHost::Apple;
+  EXPECT_EQ(ChooseEncoderInput(q).mode, EncoderInput::PixelBufferPool);
+}

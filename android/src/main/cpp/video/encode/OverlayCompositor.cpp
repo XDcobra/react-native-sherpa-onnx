@@ -94,6 +94,48 @@ struct OverlayCompositor::Prepared {
   std::vector<uint8_t> auv;
 };
 
+Status LoadOverlayImage(const ExportOverlaySpec& spec, size_t index, int outW, int outH,
+                        OverlayImage* out) {
+  int iw = 0;
+  int ih = 0;
+  int comp = 0;
+  unsigned char* rgba = stbi_load(spec.imagePath.c_str(), &iw, &ih, &comp, 4);
+  if (rgba == nullptr || iw <= 0 || ih <= 0) {
+    if (rgba) {
+      stbi_image_free(rgba);
+    }
+    return Status::Fail(kErrInvalidArgument, "overlay " + std::to_string(index) +
+                                                 ": cannot decode image " + spec.imagePath);
+  }
+  // Premultiply before any scaling, so transparent pixels do not bleed their colour.
+  const size_t pixels = static_cast<size_t>(iw) * static_cast<size_t>(ih);
+  for (size_t i = 0; i < pixels; ++i) {
+    uint8_t* px = rgba + i * 4;
+    const int a = px[3];
+    px[0] = static_cast<uint8_t>((px[0] * a + 127) / 255);
+    px[1] = static_cast<uint8_t>((px[1] * a + 127) / 255);
+    px[2] = static_cast<uint8_t>((px[2] * a + 127) / 255);
+  }
+  const int bw = std::max(1, static_cast<int>(std::lround(spec.w * outW)));
+  const int bh = std::max(1, static_cast<int>(std::lround(spec.h * outH)));
+  if (iw > 2 * bw || ih > 2 * bh) {
+    const int tw = std::min(iw, bw);
+    const int th = std::min(ih, bh);
+    out->rgba.resize(static_cast<size_t>(tw) * th * 4);
+    // Byte order does not matter to a box filter: RGBA goes through as "ARGB".
+    libyuv::ARGBScale(rgba, iw * 4, iw, ih, out->rgba.data(), tw * 4, tw, th,
+                      libyuv::kFilterBox);
+    out->width = tw;
+    out->height = th;
+  } else {
+    out->rgba.assign(rgba, rgba + pixels * 4);
+    out->width = iw;
+    out->height = ih;
+  }
+  stbi_image_free(rgba);
+  return Status::Ok();
+}
+
 OverlayCompositor::OverlayCompositor() = default;
 OverlayCompositor::~OverlayCompositor() = default;
 

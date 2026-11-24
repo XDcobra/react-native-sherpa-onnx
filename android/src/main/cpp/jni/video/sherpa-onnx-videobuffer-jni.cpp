@@ -1,3 +1,4 @@
+#include "platform/android/AndroidGpuExport.h"
 #include "VideoFrameAccess.h"
 #include "jni/jni_utf8.h"
 #include "VideoImageBridge.h"
@@ -234,6 +235,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
   if (!sherpa_onnx::video::InitSurfaceTextureBridge(env)) {
     LOGI("VideoBuffer SurfaceTexture bridge unavailable");
   }
+  // The export renders on the GPU compositor (G5); its device is made per export.
+  sherpa_onnx::video::compose::RegisterAndroidGpuExportPlatform();
   sherpa_onnx::codec::SetEventSink([](const std::string& json) {
     EmitVideoEvent("SherpaOnnxCodecEvent", "codec", "", json);
   });

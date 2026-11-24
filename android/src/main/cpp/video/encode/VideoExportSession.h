@@ -41,6 +41,29 @@ enum class ExportPhase {
 
 const char* ExportPhaseName(ExportPhase phase);
 
+/** What a GPU export ran on (filled by the export; logs and the JS result). */
+struct ExportReport {
+  /** The compositor's device ("gles3 <GPU>", "metal <GPU>"). */
+  std::string renderer;
+  /** How decoded frames reached the GPU ("surface-texture", "yuv-target", "pixel-buffer", "upload"). */
+  std::string decodePath;
+  /** The encoder's input ("surface", "pixel-buffer-pool", "buffers") and why. */
+  std::string encoderInput;
+  std::string encoderInputWhy;
+  /** What the encoder colour plan decided (Surface encoders: the probe). */
+  std::string colourPlan;
+  /** The description written into the stream and the container. */
+  ColorDescription color;
+  int64_t frames = 0;
+  /** Frames the decoder(s) produced, and their seeks (segments, fallback). */
+  int64_t decodedFrames = 0;
+  int decoderSeeks = 0;
+  /** Picture time: decode + compose + encode + mux, ms. */
+  double videoMs = 0;
+  int configAfterFrames = 0;
+  bool configByFlush = false;
+};
+
 struct VideoExportOptions {
   VideoCodec codec = VideoCodec::H264;
   int bitrate = 2'000'000;
@@ -60,6 +83,7 @@ struct VideoExportOptions {
   std::optional<sherpa_onnx::codec::Policy> encodePolicy;
   sherpa_onnx::codec::Decision decoderDecision;
   sherpa_onnx::codec::Decision encoderDecision;
+  ExportReport report;
 };
 
 class VideoExportSession {

@@ -28,6 +28,24 @@ struct ExportOverlaySpec {
   double opacity = 1;
 };
 
+/** An overlay's image, decoded for the compositor: RGBA8, premultiplied by its alpha. */
+struct OverlayImage {
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> rgba;
+};
+
+/**
+ * Decodes overlay `index`'s image file (PNG / JPEG / BMP / TGA) and
+ * premultiplies it. An image more than twice as large as the box it is drawn
+ * into on an `outW` x `outH` frame is box-filtered down to that box first, so
+ * the compositor's bilinear draw does not alias it. The spec's opacity is not
+ * applied here: the draw carries it. Fails with `VIDEO_INVALID_ARGUMENT` when
+ * the file cannot be decoded.
+ */
+Status LoadOverlayImage(const ExportOverlaySpec& spec, size_t index, int outW, int outH,
+                        OverlayImage* out);
+
 /**
  * Blends overlay images into NV12 frames before encoding.
  *
