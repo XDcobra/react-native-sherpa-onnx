@@ -61,12 +61,9 @@ std::vector<uint8_t> RasterizeImage(const PeaksData& d, const RasterOptions& o, 
       const float half = static_cast<float>(laneH) * 0.5f * o.gain;
       int y0 = static_cast<int>(std::floor(mid - std::max(hi, 0.f) * half));
       int y1 = static_cast<int>(std::ceil(mid - std::min(lo, 0.f) * half)) - 1;
-      const int mi = static_cast<int>(mid);
+      // Silence is still one row: `y1` is at least `y0`.
       y0 = std::clamp(y0, top, top + laneH - 1);
       y1 = std::clamp(std::max(y1, y0), top, top + laneH - 1);
-      if (y1 < y0) y1 = y0;
-      // A flat line stays visible at the lane's middle.
-      if (y0 == y1) y0 = y1 = std::clamp(mi, top, top + laneH - 1);
       FillRows(&px, w, x, y0, y1, o.wave);
     }
   }
