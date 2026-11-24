@@ -26,6 +26,7 @@ import {
   type ExportVideoTextTrack,
   type VideoExportCodec,
   type VideoExportContainer,
+  type VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
 import type { CodecPolicy } from 'react-native-sherpa-onnx/codec';
 import { describeSystemPlayer } from '../fileio/systemPlayerProbe';
@@ -73,6 +74,8 @@ export type MatrixCase = {
   toUs?: number;
   maxSide?: number;
   overlays?: MatrixOverlay[];
+  /** E26 burned-in texts. */
+  texts?: VideoText[];
   textTracks?: ExportVideoTextTrack[];
   audio?: 'track' | 'none';
   decodePolicy?: CodecPolicy;
@@ -170,6 +173,7 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
       fit: c.fit,
       crop: c.crop,
       overlays,
+      texts: c.texts,
       textTracks: c.textTracks,
       audio: c.audio ? { source: c.audio } : undefined,
       decodePolicy: c.decodePolicy,
@@ -218,6 +222,7 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
             fromUs: c.fromUs,
             toUs: c.toUs,
             overlays,
+            texts: c.texts,
             decodePolicy: c.decodePolicy,
             encodePolicy: c.encodePolicy,
           }

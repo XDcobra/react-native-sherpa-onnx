@@ -14,6 +14,7 @@
 #include "platform/android/GlesGpuDevice.h"
 #include "platform/android/SurfaceEncodeSink.h"
 #include "platform/android/SurfaceTextureInput.h"
+#include "platform/android/TextRasterizerAndroid.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -80,6 +81,10 @@ class AndroidGpuExportPlatform final : public GpuExportPlatform {
     auto cpu = std::make_unique<AMediaCodecDecoder>();
     cpu->SetAllowedCodecName(provider);
     return OpenUploadDecoder(device_.get(), std::move(cpu), track);
+  }
+
+  std::unique_ptr<text::TextRasterizer> CreateTextRasterizer() override {
+    return text::CreateAndroidTextRasterizer();
   }
 
   SurfaceOutputPlan PlanSurfaceOutput(const std::string& encoder, VideoCodec codec,

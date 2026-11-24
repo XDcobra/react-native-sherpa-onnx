@@ -170,6 +170,7 @@ internal object VideoBufferService {
     overlayTimes: LongArray? = null,
     overlayRects: DoubleArray? = null,
     textTracks: VideoExportTextTracks? = null,
+    textsJson: String? = null,
     framing: DoubleArray? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
@@ -179,6 +180,7 @@ internal object VideoBufferService {
       textTracks?.codecs, textTracks?.languages, textTracks?.titles,
       textTracks?.defaults, textTracks?.cueCounts, textTracks?.cueTimes,
       textTracks?.cueTexts,
+      textsJson,
       framing,
     )
 

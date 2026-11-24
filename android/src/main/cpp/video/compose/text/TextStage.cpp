@@ -1,0 +1,34 @@
+#include "compose/text/TextStage.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace compose {
+namespace text {
+
+Status TextStage::Prepare(const std::string& textsJson, GpuExportPlatform* platform,
+                          CompositionInput* input) {
+  // A rebuilt composition (a live clip grew) lays the texts out again.
+  atlas.reset();
+  if (textsJson.empty()) return Status::Ok();
+  auto parsed = ParseTexts(textsJson);
+  if (!parsed.ok()) return parsed.status;
+  if (parsed.value.empty()) return Status::Ok();
+  raster = platform->CreateTextRasterizer();
+  if (!raster) {
+    return Status::Fail(kErrInvalidState, "this platform has no text engine for the compositor");
+  }
+  input->texts = std::move(parsed.value);
+  input->textRasterizer = raster.get();
+  return Status::Ok();
+}
+
+void TextStage::Attach(const Composition& composition, GpuDevice* device, Renderer* renderer) {
+  if (!raster || !composition.textRuns() || composition.textRuns()->empty()) return;
+  atlas = std::make_unique<TextAtlas>(device, raster.get(), composition.textRuns());
+  renderer->SetTextProvider(atlas.get());
+}
+
+}  // namespace text
+}  // namespace compose
+}  // namespace video
+}  // namespace sherpa_onnx

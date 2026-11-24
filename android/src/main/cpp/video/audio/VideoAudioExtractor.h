@@ -22,6 +22,12 @@ struct AudioExtractOptions {
    * duplicated, more than two are downmixed by the decoder).
    */
   int channels = 1;
+  /**
+   * When set, converted frames go here (interleaved, `channels` per frame)
+   * instead of a file: nothing is spooled and `outPath` is ignored. Returning
+   * false stops the extraction with `kErrCancelled`.
+   */
+  std::function<bool(const float* frames, int count)> sink;
 };
 
 struct AudioExtractResult {

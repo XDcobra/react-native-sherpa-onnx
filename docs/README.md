@@ -165,6 +165,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 | [videobuffer-streaming.md](./videobuffer-streaming.md) | Live video buffer — ring/spool, FileSource ingest, events, live audio tap |
 | [videopreview.md](./videopreview.md) | Player object + `<VideoPreviewView>` for VideoBuffer preview (A/V, seek, live edge) |
 | [audiomix.md](./audiomix.md) | Native audio mixer — mix plans (fades, automation, ducking, crossfades, pan), live playback with plan changes, render, `exportVideo` sound |
+| [audiopeaks.md](./audiopeaks.md) | Audio peaks — streaming min / max per bucket for waveforms, copied into a reused `Float32Array` (JSI), bounded memory for long files |
 
 ---
 

@@ -49,6 +49,12 @@ struct PreviewPlayerOptions {
    * it is. A framed preview needs the compositor (`Auto` resolves to it).
    */
   std::vector<double> framing;
+  /**
+   * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
+   * (empty = none), timed on the clip's own timeline (0 = its first frame).
+   * Only the compositor draws them: `Auto` then resolves to the compositor.
+   */
+  std::string textsJson;
 };
 
 class CompositorRenderer;
@@ -143,6 +149,8 @@ class PreviewPlayer {
     bool zeroCopyOnly = false;
     /** E23: see `PreviewPlayerOptions::framing`. */
     std::vector<double> framing;
+    /** E26 texts (JSON), drawn by the compositor. */
+    std::string textsJson;
   };
   CompositorBase compositorBase() const;
   /**

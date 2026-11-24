@@ -5,6 +5,7 @@
 #include "SampleBufferAudioRenderer.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "compose/text/TextSpec.h"
 #include "preview/PreviewPlayer.h"
 
 #include <string>
@@ -93,6 +94,25 @@ void InstallPreviewSink(SherpaOnnx *mod) {
   if ([options[@"framing"] isKindOfClass:[NSArray class]]) {
     for (id n in (NSArray *)options[@"framing"]) {
       popts.framing.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+    }
+  }
+  if ([options[@"textsJson"] isKindOfClass:[NSString class]] &&
+      [options[@"textsJson"] length] > 0) {
+    // E26 texts: validated here, drawn by the compositor.
+    std::string textsJson = [options[@"textsJson"] UTF8String];
+    auto texts = sherpa_onnx::video::compose::text::ParseTexts(textsJson);
+    if (!texts.ok()) {
+      reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+             [NSString stringWithUTF8String:texts.status.errorMessage.c_str()], nil);
+      return;
+    }
+    if (!texts.value.empty()) {
+      if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+        reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+               @"texts are drawn by the compositor renderer, not renderer: 'legacy'", nil);
+        return;
+      }
+      popts.textsJson = textsJson;
     }
   }
   if ([options[@"decodePolicy"] isKindOfClass:[NSString class]]) {

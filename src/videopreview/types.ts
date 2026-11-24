@@ -195,6 +195,15 @@ export interface VideoPreviewPlayerOptions {
    * player is created, and again from native code when it changes.
    */
   onVideoSize?: (size: { width: number; height: number }) => void;
+  /**
+   * Texts and captions drawn over the picture (E26), the same description and
+   * the same native text engine as `exportVideo({ texts })`, so the preview
+   * shows what the export burns in. Times are on the clip's own timeline (0 =
+   * its first frame). Only the compositor draws them: `'auto'` then means the
+   * compositor, `'legacy'` is rejected. `style.fontFile` must be
+   * `{ kind: 'fs', path }` here.
+   */
+  texts?: import('../videobuffer/texts').VideoText[];
   onAudioUnavailable?: (event: VideoPreviewAudioUnavailableEvent) => void;
   onError?: (error: VideoPreviewError) => void;
 }

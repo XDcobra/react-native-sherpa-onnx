@@ -4916,6 +4916,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val paths = ArrayList<String>()
     val times = ArrayList<Long>()
     val rects = ArrayList<Double>()
+    val textsJson: String?
     try {
       val arr = if (options != null && options.hasKey("overlays") && !options.isNull("overlays")) {
         options.getArray("overlays")
@@ -4944,6 +4945,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           rects.add(onum("opacity", 1.0))
         }
       }
+      textsJson = com.sherpaonnx.video.VideoExportTexts.toJson(
+        if (options != null && options.hasKey("texts") && !options.isNull("texts")) {
+          options.getArray("texts")
+        } else {
+          null
+        },
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       overlaySources.forEach { runCatching { it.close() } }
       promise.reject(e.code, e.message, e)
@@ -4968,6 +4978,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (paths.isEmpty()) null else paths.toTypedArray(),
           if (times.isEmpty()) null else times.toLongArray(),
           if (rects.isEmpty()) null else rects.toDoubleArray(),
+          textsJson,
           framingOf(options),
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
@@ -5207,6 +5218,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "overlay image", e)
       return
     }
+    // E26 texts: one JSON string for the native text stage; font files resolved to paths.
+    val textsJson: String?
+    try {
+      textsJson = com.sherpaonnx.video.VideoExportTexts.toJson(
+        if (options != null && options.hasKey("texts") && !options.isNull("texts")) {
+          options.getArray("texts")
+        } else {
+          null
+        },
+        { fileIOHelper.resolveDemuxableSource(it) },
+        overlaySources,
+      )
+    } catch (e: com.sherpaonnx.fileio.FileIOException) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject(e.code, e.message, e)
+      return
+    } catch (e: Exception) {
+      overlaySources.forEach { runCatching { it.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "texts", e)
+      return
+    }
     val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     decodeCancelFlags[operationId] = cancelFlag
     decodeExecutor.execute {
@@ -5246,6 +5280,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           overlayTimes,
           overlayRects,
           textTracks,
+          textsJson,
           framingOf(options),
         ) as? HashMap<String, Any>
         if (raw == null) {
@@ -5516,6 +5551,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun releaseAudioMixer(mixerId: String, promise: Promise) {
     com.sherpaonnx.audiomix.AudioMixService.release(mixerId, promise)
+  }
+
+  // ==================== Audio peaks (E11) ====================
+
+  override fun computeAudioPeaks(request: ReadableMap, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.compute(request, ::resolveMixFile, promise)
+  }
+
+  override fun renderAudioPeaksImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.renderImage(peaksId, numbers, promise)
+  }
+
+  override fun cancelAudioPeaks(operationId: String, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.cancel(operationId)
+    promise.resolve(null)
+  }
+
+  override fun releaseAudioPeaks(peaksId: String, promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.release(peaksId, promise)
+  }
+
+  override fun getAudioPeaksStats(promise: Promise) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.stats(promise)
   }
 
   override fun createOfflineImageBufferFromVideo(bufferId: String, options: ReadableMap?, promise: Promise) {

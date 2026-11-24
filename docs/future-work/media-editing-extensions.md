@@ -35,7 +35,7 @@ The rule is native first:
 | E8 | `signal` cancel on offline engines | done: `identify` and `extractFromOfflineAudio` stop in native code too; one model run is not interruptible |
 | E9 | Timing-true segmented audio → audio runs (`preserveTiming`, segment map) | done |
 | E10 | Stereo end to end | done: clip tracks, stereo AudioBuffers and files keep two channels through decode, mix, export and the mixer's live output; mono stays mono |
-| E11 | `computeAudioPeaks` (min/max per bucket) | open |
+| E11 | `computeAudioPeaks` (min/max per bucket) | done: `react-native-sherpa-onnx/audiopeaks` ([guide](../audiopeaks.md)); streamed decode of files, video tracks and AudioBuffers, bounded memory, JSI copy-into |
 | E20 | Blank segments: black picture and silence | done (whole frames) |
 | G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) and G2 backends (renderer, GLES 3.0 and Metal `GpuDevice`, golden tests on both) done; G3 inputs without copies (decoders into SurfaceTexture with a per-decoder colour probe, VideoToolbox pixel buffers through the texture cache, plane upload for FFmpeg frames) done; G4 outputs without copies (encoder input Surface on Android 8+ with a per-encoder colour probe, VideoToolbox pool buffers, PBO / blit readback for libvpx and Android 7, asynchronous stills, the encode pipeline) done; G5 the export on the compositor (decode-ahead, pipelined encode, every export with its full colour description, the driver's chroma siting measured, iOS background pause and `BGContinuedProcessingTask`, `exportVideoFrame` as a composited still; the CPU compositing removed from the export) done; G6 the preview on the compositor (`renderer: 'compositor'`, presented at the player's clock on the display's vsync, readouts, `captureFrame`, `renderVideoThumbnails`; the legacy renderers stay selectable until the reference phone shows the compositor at least as smooth at 1080p and 4K) done ([internals](../internal/videobuffer/compose-internal.md)) |
 | E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | done: `react-native-sherpa-onnx/audiomix` ([guide](../audiomix.md)), the export's sound (track, buffer, `audio: { mix }`); the preview can play a mixer for a clip with a track (segments, blanks and drift with E5) |
@@ -43,7 +43,7 @@ The rule is native first:
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | done: `canvas` / `fit` / `crop` on `exportVideo`, `exportVideoFrame`, `renderVideoThumbnails` and `createVideoPreviewPlayer` (blur on the GPU, one scene for export and preview), `probeVideo`, `getExportOutputSize`, the preview view at the picture's aspect ([guide](../videobuffer-offline.md)) |
 | E24 | **Layers**: several videos and images at once (box, rotation, crop, shape, border, opacity, z); image and video sources per main-track segment; `getMaxConcurrentVideoDecoders` | open (absorbs E12, E15, E16) |
 | E25 | **Colour**: HDR→SDR tone mapping, keep HDR (10-bit, HLG/PQ), Log footage, `.cube` LUTs from a FileSource with strength, `getHdrExportSupport` | open |
-| E26 | **Text in the compositor**: captions and texts rendered natively (styles, box, stroke, word highlighting), identical in preview and export | open |
+| E26 | **Text in the compositor**: captions and texts rendered natively (styles, box, stroke, word highlighting), identical in preview and export | done: `texts` in `exportVideo`, `exportVideoFrame` and the preview (CoreText on iOS, `StaticLayout` on Android, one atlas cache per text and style, words highlighted by time; HDR placement at graphics white is prepared, P9 turns it on) ([guide](../videobuffer-offline.md)) |
 | E14 | Memory-pressure event: Android `onTrimMemory`, iOS memory warning and dispatch-source levels, with the SDK dropping its unpinned decoded frames, decode sessions and idle decoders first | done: `react-native-sherpa-onnx/memory` ([guide](../memory-pressure.md)) |
 | E13 | Word times kept in segmented STT | deferred: the editor design lists it for its second stage; nothing in the first stage needs it |
 | E17 | Stream copy without re-encoding when nothing is drawn | deferred: a speed and quality optimisation; every export re-encodes today and is correct |
@@ -107,11 +107,11 @@ The detailed plan, including the device split per step, is kept with the project
 
 **Spikes still open:**
 - **S1:** A/V sync and drift over 10 minutes.
-- **S3:** a 60 fps timeline with thumbnails and peaks.
+- **S3:** done on the A03 (60 fps timeline of a 10 minute project with thumbnails and peaks: 59.2 fps, 0.9 % janky frames, [numbers](../audiopeaks.md)); the Nothing phone and a real iPhone are open.
 - **S4 / S5:** done, see the P11 results in the plan: subtitle tracks in the system players; the blending cost on the GPU.
 - **S6:** three 720p layers plus compositing at 30 fps.
 
-S1, S3 and S6 also need a low-end device.
+S1 and S6 also need a low-end device.
 
 ## Example-app coverage
 
@@ -166,7 +166,7 @@ Each screen offers fixed **test presets** built on bundled fixtures, plus **read
   - "HDR keep"
   - "Log + LUT"
 - **Preview and export** come from the same description. A side-by-side check compares a preview frame with the same time in the export.
-- **Timeline strip:** thumbnails and peaks, with an fps meter (S3).
+- **Timeline strip:** thumbnails and peaks, with an fps meter (S3): done, see [audiopeaks.md](../audiopeaks.md).
 - **Drift readout** over a long run (S1).
 - **Memory-pressure readout** (E14): the last signal, its level, what the SDK dropped and the frame-cache bytes before and after; a button decodes frames first so that there is something to drop.
 

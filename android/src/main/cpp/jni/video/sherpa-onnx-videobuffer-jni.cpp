@@ -22,6 +22,7 @@
 #include "encode/VideoExportSession.h"
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
+#include "platform/android/TextRasterizerAndroid.h"
 
 #include <jni.h>
 
@@ -134,6 +135,43 @@ std::string JstringToStd(JNIEnv* env, jstring value) {
   return out;
 }
 
+/**
+ * A Java string as standard UTF-8. `GetStringUTFChars` gives modified UTF-8
+ * (an emoji as two 3-byte surrogates), which the texts parser rightly refuses.
+ */
+std::string JstringToUtf8(JNIEnv* env, jstring value) {
+  if (!value) return {};
+  const jsize n = env->GetStringLength(value);
+  const jchar* u = env->GetStringChars(value, nullptr);
+  if (!u) return {};
+  std::string out;
+  out.reserve(static_cast<size_t>(n) * 2);
+  for (jsize i = 0; i < n; ++i) {
+    uint32_t cp = u[i];
+    if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] < 0xE000) {
+      cp = 0x10000 + ((cp - 0xD800) << 10) + (u[i + 1] - 0xDC00);
+      ++i;
+    }
+    if (cp < 0x80) {
+      out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+      out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+      out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+  }
+  env->ReleaseStringChars(value, u);
+  return out;
+}
+
 jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
   jclass mapClass = env->FindClass("java/util/HashMap");
   jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
@@ -235,6 +273,10 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
   // Java-initiated thread (the app class loader). Nothing is probed here.
   if (!sherpa_onnx::video::InitSurfaceTextureBridge(env)) {
     LOGI("VideoBuffer SurfaceTexture bridge unavailable");
+  }
+  // The text engine of E26 texts (StaticLayout), resolved the same way.
+  if (!sherpa_onnx::video::compose::text::InitTextRasterBridge(env)) {
+    LOGI("VideoBuffer text engine bridge unavailable");
   }
   // The export renders on the GPU compositor (G5); its device is made per export.
   sherpa_onnx::video::compose::RegisterAndroidGpuExportPlatform();
@@ -707,7 +749,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jdoubleArray jOverlayRects, jobjectArray jTextCodecs,
     jobjectArray jTextLanguages, jobjectArray jTextTitles,
     jbooleanArray jTextDefaults, jintArray jTextCueCounts,
-    jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jdoubleArray jFraming) {
+    jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jstring jTextsJson,
+    jdoubleArray jFraming) {
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportPhase;
@@ -808,6 +851,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       opts.overlays.push_back(std::move(s));
     }
   }
+
+  opts.textsJson = JstringToUtf8(env, jTextsJson);
 
   if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
       jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
@@ -970,7 +1015,8 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
     jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
-    jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jdoubleArray jFraming) {
+    jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jstring jTextsJson,
+    jdoubleArray jFraming) {
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportRange;
   jmethodID put = nullptr;
@@ -1026,6 +1072,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
       opts.overlays.push_back(std::move(s));
     }
   }
+  opts.textsJson = JstringToUtf8(env, jTextsJson);
   std::string imageId;
   auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
   if (!st.ok) {

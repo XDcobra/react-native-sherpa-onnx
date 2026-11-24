@@ -140,6 +140,8 @@ internal object VideoBufferNative {
     /** `[from, to]` per cue, all tracks in order, µs on the output timeline. */
     textCueTimes: LongArray?,
     textCueTexts: Array<String>?,
+    /** E26 burned-in texts as one JSON array (`VideoExportTexts`); null = none. */
+    textsJson: String?,
     /** E23 canvas and per-segment framing, see `framing` of `exportVideo` (null = none). */
     framing: DoubleArray?,
   ): HashMap<String, Any>?
@@ -157,6 +159,7 @@ internal object VideoBufferNative {
     overlayPaths: Array<String>?,
     overlayTimes: LongArray?,
     overlayRects: DoubleArray?,
+    textsJson: String?,
     framing: DoubleArray?,
   ): HashMap<String, Any>?
 

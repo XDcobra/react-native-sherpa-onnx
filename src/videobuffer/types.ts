@@ -175,6 +175,8 @@ export interface ExportVideoFrameOptions {
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
+  /** Texts and captions drawn on the compositor (E26), as for `exportVideo`. */
+  texts?: import('./texts').VideoText[];
 }
 
 export interface RenderVideoThumbnailsOptions {
@@ -506,6 +508,13 @@ export interface ExportVideoOptions {
   includeAudio?: boolean;
   /** Images blended over the picture before encoding (e.g. burned-in captions). */
   overlays?: ExportVideoOverlay[];
+  /**
+   * Texts and captions burned into the picture (E26): laid out and drawn
+   * natively on the GPU compositor, so the preview (`createVideoPreview`
+   * `texts`) shows the same picture. Word highlighting follows `words[]`.
+   * Times are on the output timeline.
+   */
+  texts?: import('./texts').VideoText[];
   /** Switchable subtitle tracks written into the file. */
   textTracks?: ExportVideoTextTrack[];
   /**

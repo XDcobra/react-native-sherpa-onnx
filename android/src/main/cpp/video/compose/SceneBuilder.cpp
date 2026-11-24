@@ -292,8 +292,17 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   if (!input.sources.empty() || input.main.image.has_value()) {
     return fail(NotYet("further sources and stills", "E24"));
   }
-  if (!input.texts.empty()) {
-    return fail(NotYet("texts", "E26"));
+  if (!input.texts.empty() && input.textRasterizer == nullptr) {
+    return fail(Invalid("composition: texts need a text rasteriser"));
+  }
+  for (size_t i = 0; i < input.texts.size(); ++i) {
+    const text::TextSpec& t = input.texts[i];
+    if (t.toUs <= t.fromUs || t.fromUs < 0) {
+      return fail(Invalid("text " + std::to_string(i) + ": needs 0 <= fromUs < toUs"));
+    }
+    if (t.text16.empty()) {
+      return fail(Invalid("text " + std::to_string(i) + ": the text is empty"));
+    }
   }
   {
     Status st = ValidateCanvas(input.canvas);
@@ -425,6 +434,20 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     if (!st.ok) {
       return fail(st);
     }
+  }
+  {
+    // Text is SDR graphics: sRGB, and on HDR output at graphics white (203 nits).
+    auto tst = BuildColorStage(ImageSourceColor(), input.output, {}, &c.textStage_);
+    if (!tst.ok) {
+      return fail(tst);
+    }
+    auto runs = std::make_shared<text::TextRunList>();
+    tst = text::PrepareTextRuns(input.texts, c.width_, c.height_, input.textRasterizer,
+                                runs.get());
+    if (!tst.ok) {
+      return fail(tst);
+    }
+    c.textRuns_ = std::move(runs);
   }
   Vec3 bg;
   auto st = EncodeGraphicsColor(input.canvas.color, input.output, &bg);
@@ -572,6 +595,45 @@ BlurBackground Composition::BlurFor(const OutputFrame& frame) const {
   return b;
 }
 
+void Composition::AddTextDraws(const text::TextRun& run, size_t index, int64_t tUs,
+                               std::vector<Draw>* out) const {
+  const text::TextRequest& q = run.request;
+  const int word = run.spec.highlight ? text::ActiveWord(run.spec, tUs) : -1;
+  auto push = [&](text::TextLayer layer, const RectD& crop) {
+    Draw d;
+    d.source.kind = DrawKind::Text;
+    d.source.sourceIndex = 0;
+    d.source.width = run.layout.width;
+    d.source.height = run.layout.height;
+    d.source.color = ImageSourceColor();
+    d.source.alpha = AlphaMode::Premultiplied;
+    d.source.texture = 0;
+    d.srcRect = crop;
+    d.dst.cx = run.originX + crop.x + crop.w / 2.0;
+    d.dst.cy = run.originY + crop.y + crop.h / 2.0;
+    d.dst.width = crop.w;
+    d.dst.height = crop.h;
+    d.mask.shape = MaskShape::None;
+    d.opacity = run.spec.opacity;
+    d.colour = textStage_;
+    d.z = 2;
+    d.layer = static_cast<int>(input_.overlays.size() + index);
+    d.text.runId = index;
+    d.text.layer = static_cast<int>(layer);
+    out->push_back(d);
+  };
+  const RectD whole{0, 0, static_cast<double>(run.layout.width),
+                    static_cast<double>(run.layout.height)};
+  if (text::SeparateBox(q)) push(text::TextLayer::Back, whole);
+  if (word >= 0 && q.hasHighlightBox) {
+    for (const RectD& c : text::HighlightBoxCrops(run, word)) push(text::TextLayer::WordBox, c);
+  }
+  push(text::TextLayer::Text, whole);
+  if (word >= 0 && q.hasHighlightColor) {
+    for (const RectD& c : text::HighlightTextCrops(run, word)) push(text::TextLayer::Highlight, c);
+  }
+}
+
 Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
   Result<Scene> r;
   if (frame.piece < 0 || static_cast<size_t>(frame.piece) >= pieces_.size()) {
@@ -618,6 +680,15 @@ Result<Scene> Composition::SceneFor(const OutputFrame& frame) const {
     d.z = 1;
     d.layer = static_cast<int>(i);
     s.draws.push_back(d);
+  }
+  if (textRuns_) {
+    for (size_t i = 0; i < textRuns_->size(); ++i) {
+      const text::TextRun& run = (*textRuns_)[i];
+      if (frame.outPtsUs < run.spec.fromUs || frame.outPtsUs >= run.spec.toUs) {
+        continue;
+      }
+      AddTextDraws(run, i, frame.outPtsUs, &s.draws);
+    }
   }
   std::stable_sort(s.draws.begin(), s.draws.end(),
                    [](const Draw& a, const Draw& b) { return a.z < b.z; });

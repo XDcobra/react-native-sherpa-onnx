@@ -7,6 +7,7 @@ import type {
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
 import { buildFraming } from '../videobuffer/framing';
+import { videoTextsToJson } from '../videobuffer/texts';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
 import type {
@@ -432,6 +433,7 @@ export async function createVideoPreviewPlayer(
       decodePolicy: options?.decodePolicy,
       renderer: options?.renderer ?? 'auto',
       framing,
+      textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;
     if (raw.errorCode) {
       throw new VideoPreviewError(

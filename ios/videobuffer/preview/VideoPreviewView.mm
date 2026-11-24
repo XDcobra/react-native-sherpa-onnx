@@ -280,6 +280,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       o.vsync = base.vsync;
       o.zeroCopyOnly = base.zeroCopyOnly;
       o.framing = base.framing;
+      o.textsJson = base.textsJson;
       auto vs = base.vsync;
       o.makePresenter = [metalLayer, vs](sherpa_onnx::video::compose::GpuDevice *d) {
         return sherpa_onnx::video::preview::CreateMetalLayerPresenter(d, metalLayer, vs);

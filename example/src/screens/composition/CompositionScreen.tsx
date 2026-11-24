@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -36,6 +36,7 @@ import {
   type MatrixProgress,
 } from './compositionMatrix';
 import { PreviewParity } from './PreviewParity';
+import { TimelineStrip } from './TimelineStrip';
 
 const BACKGROUND_ID = 'com.xdcobra.sherpaonnxexample.export.g5';
 const CODECS: VideoExportCodec[] = ['h264', 'hevc', 'vp9'];
@@ -47,7 +48,7 @@ const SLIDER_STEP_US = 100_000;
 let autoMatrixStarted = false;
 
 type Props = {
-  route?: { params?: { autoMatrix?: boolean } };
+  route?: { params?: { autoMatrix?: boolean; autoTimeline?: boolean } };
 };
 
 function Chips<T extends string | number>(props: {
@@ -99,6 +100,11 @@ export default function CompositionScreen({ route }: Props) {
   const preset = COMPOSITION_PRESETS.find((p) => p.id === presetId)!;
   // E23: the preset's canvas and fit (they do not depend on the clip).
   const presetFraming = buildCompositionPreset(presetId, 0, 0).options;
+  // E26: the preset's texts (times are relative, so any clip range builds them).
+  const presetTexts = useMemo(
+    () => buildCompositionPreset(presetId, 0, 10_000_000).options.texts,
+    [presetId]
+  );
   // vp9 is written to webm only; webm carries vp9 only.
   const effectiveContainer: VideoExportContainer =
     codec === 'vp9' ? 'webm' : container;
@@ -411,6 +417,11 @@ export default function CompositionScreen({ route }: Props) {
           timeUs={sliderUs}
           canvas={presetFraming.canvas}
           fit={presetFraming.fit}
+          texts={presetTexts}
+        />
+        <TimelineStrip
+          autoRun={route?.params?.autoTimeline}
+          bundledClip={preset.clip}
         />
       </ScrollView>
     </SafeAreaView>

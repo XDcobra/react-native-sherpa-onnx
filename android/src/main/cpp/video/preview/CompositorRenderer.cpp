@@ -696,10 +696,16 @@ Status CompositorRenderer::BuildComposition() {
   in.output = out;
   in.main.color = compose::SourceColorForTrack(t, source_.range);
   in.main.color.bitDepth = t.bitDepth > 8 ? t.bitDepth : 8;
+  if (!opts_.textsJson.empty()) {
+    if (!texts_) texts_ = std::make_unique<compose::text::TextStage>();
+    Status ts = texts_->Prepare(opts_.textsJson, platform_.get(), &in);
+    if (!ts.ok) return ts;
+  }
   auto prepared = compose::Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
   auto holder = std::make_unique<CompositionHolder>();
   holder->comp = std::move(prepared.value);
+  if (texts_) texts_->Attach(holder->comp, platform_->device(), renderer_.get());
   holder->frames = holder->comp.frameCount();
   compose::OutputFrame f0;
   if (holder->frames > 0 && holder->comp.FrameAt(0, &f0).ok && !f0.blank) {
@@ -863,6 +869,7 @@ void CompositorRenderer::CloseOnRenderThread() {
   // The window goes back before the device: its producer disconnects here.
   if (presenter_) presenter_->Close();
   presenter_.reset();
+  texts_.reset();
   renderer_.reset();
   inflight_.reset();
   platform_.reset();

@@ -350,3 +350,59 @@ describe('exportVideo textTracks', () => {
     expect(rn.__mockNative.exportVideo).not.toHaveBeenCalled();
   });
 });
+
+describe('exportVideo texts', () => {
+  const caption = {
+    text: 'Hello world',
+    fromUs: 1_000_000.9,
+    toUs: 2_500_000,
+    style: { size: 0.06, color: '#ffffff', box: { color: '#000000a0' } },
+    words: [
+      { fromUs: 1_000_000, toUs: 1_700_000.5 },
+      { fromUs: 1_700_000, toUs: 2_500_000 },
+    ],
+    highlight: { color: '#30d158' },
+  };
+
+  it('sends texts as described, with integer times', async () => {
+    await exportVideo(OFF, dest, 'mp4', { texts: [caption] });
+    const sent = lastNativeOptions().texts as Array<Record<string, unknown>>;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!).toMatchObject({
+      text: 'Hello world',
+      fromUs: 1_000_000,
+      toUs: 2_500_000,
+      style: caption.style,
+      highlight: caption.highlight,
+    });
+    expect(sent[0]!.words).toEqual([
+      { fromUs: 1_000_000, toUs: 1_700_000 },
+      { fromUs: 1_700_000, toUs: 2_500_000 },
+    ]);
+  });
+
+  it('sends nothing when there are no texts', async () => {
+    await exportVideo(OFF, dest, 'mp4', {});
+    expect(lastNativeOptions().texts).toBeUndefined();
+  });
+
+  it('rejects bad texts before calling native', async () => {
+    for (const t of [
+      { ...caption, text: '' },
+      { ...caption, text: 42 },
+      { ...caption, toUs: 0 },
+      { ...caption, fromUs: Number.NaN },
+      { ...caption, words: 'a' },
+      { ...caption, words: [{ fromUs: 5, toUs: 1 }] },
+      { ...caption, style: { fontFile: 'x.ttf' } },
+    ]) {
+      await expect(
+        exportVideo(OFF, dest, 'mp4', { texts: [t as never] })
+      ).rejects.toThrow('VIDEO_INVALID_ARGUMENT');
+    }
+    await expect(
+      exportVideo(OFF, dest, 'mp4', { texts: {} as never })
+    ).rejects.toThrow('texts must be an array');
+    expect(rn.__mockNative.exportVideo).not.toHaveBeenCalled();
+  });
+});

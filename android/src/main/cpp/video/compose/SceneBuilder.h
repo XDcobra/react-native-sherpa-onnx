@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -8,6 +9,9 @@
 #include "compose/Scene.h"
 #include "core/Timeline.h"
 #include "encode/ExportPlan.h"
+#include "compose/text/TextRaster.h"
+#include "compose/text/TextRuns.h"
+#include "compose/text/TextSpec.h"
 #include "encode/OverlayCompositor.h"
 
 namespace sherpa_onnx {
@@ -110,13 +114,6 @@ struct LayerInput {
   ColorOps colour;
 };
 
-/** E26 text (declared; the builder rejects texts until P8). */
-struct TextInput {
-  int64_t fromUs = 0;
-  int64_t toUs = 0;
-  uint64_t runId = 0;
-};
-
 /**
  * E23 canvas. `width` x `height` is the canvas in pixels before `maxSide`
  * (0 x 0: the upright clip). `maxSide` then scales it, as it scales the clip
@@ -151,7 +148,13 @@ struct CompositionInput {
   std::vector<PieceLook> looks;
   std::vector<OverlayInput> overlays;
   std::vector<LayerInput> layers;
-  std::vector<TextInput> texts;
+  /**
+   * E26 texts: laid out by `textRasterizer` on the composition's canvas at
+   * `Prepare`; their bitmaps are made by a `text::TextAtlas` at render time.
+   */
+  std::vector<text::TextSpec> texts;
+  /** Required when `texts` is not empty; not owned, used during `Prepare` only. */
+  text::TextRasterizer* textRasterizer = nullptr;
   OutputColor output;
 };
 
@@ -287,12 +290,15 @@ class Composition {
    * Validates `input` and snaps its plan. Fails with `VIDEO_INVALID_ARGUMENT`
    * on a missing timeline, an empty plan, `looks` of the wrong length, an
    * invalid overlay, or a feature that is declared but not implemented yet
-   * (further sources, stills, layers, texts, colour operations), an invalid
-   * canvas (one side only, over 16384, a negative blur radius) or crop.
+   * (further sources, stills, layers, colour operations), an invalid canvas
+   * (one side only, over 16384, a negative blur radius) or crop, or texts
+   * without a text rasteriser.
    */
   static Result<Composition> Prepare(CompositionInput input);
 
   const ExportPlan& plan() const { return input_.plan; }
+  /** The laid-out texts (E26), shared with the `TextAtlas` that rasterises them. */
+  const std::shared_ptr<const text::TextRunList>& textRuns() const { return textRuns_; }
   int fps() const { return fps_; }
   int width() const { return width_; }
   int height() const { return height_; }
@@ -331,6 +337,8 @@ class Composition {
     /** The window in coded pixels (the draw's `srcRect`). */
     RectD codedWindow;
   };
+  void AddTextDraws(const text::TextRun& run, size_t index, int64_t tUs,
+                    std::vector<Draw>* out) const;
 
   CompositionInput input_;
   int fps_ = 30;
@@ -340,6 +348,8 @@ class Composition {
   std::vector<PieceFrames> pieces_;
   ColorStageDesc mainStage_;
   std::vector<ColorStageDesc> overlayStages_;
+  ColorStageDesc textStage_;
+  std::shared_ptr<const text::TextRunList> textRuns_;
   Rgba background_;
   int uprightWidth_ = 0;
   int uprightHeight_ = 0;

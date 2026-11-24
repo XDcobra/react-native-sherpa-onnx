@@ -155,8 +155,10 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   }
 
   FileIo& io = DefaultFileIo();
-  const int fd = io.Open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
-  if (fd < 0) {
+  const bool toSink = static_cast<bool>(opts.sink);
+  const int fd =
+      toSink ? -1 : io.Open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  if (!toSink && fd < 0) {
     swr_free(&swr);
     return Status::Fail(kErrSpoolIo, "open extract f32");
   }
@@ -169,6 +171,28 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   std::vector<float> resampled;
   Status fail = Status::Ok();
   bool eos = false;
+
+  // The one place converted frames leave: the file, or the caller's sink.
+  auto emit = [&](const float* frames, int count, const char* what) -> bool {
+    if (toSink) {
+      if (!opts.sink(frames, count)) {
+        fail = Status::Fail(kErrCancelled, "extract sink stopped");
+        return false;
+      }
+      written += count;
+      return true;
+    }
+    const size_t bytes =
+        static_cast<size_t>(count) * static_cast<size_t>(outCh) * sizeof(float);
+    const int64_t n = io.Pwrite(fd, frames, bytes, writeOff);
+    if (n != static_cast<int64_t>(bytes)) {
+      fail = Status::Fail(kErrSpoolIo, what);
+      return false;
+    }
+    writeOff += n;
+    written += count;
+    return true;
+  };
 
   auto writeConverted = [&](const float* in, int inFrames) -> bool {
     if (inFrames <= 0) {
@@ -191,17 +215,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     if (got == 0) {
       return true;
     }
-    const size_t bytes =
-        static_cast<size_t>(got) * static_cast<size_t>(outCh) * sizeof(float);
-    const int64_t n =
-        io.Pwrite(fd, resampled.data(), bytes, writeOff);
-    if (n != static_cast<int64_t>(bytes)) {
-      fail = Status::Fail(kErrSpoolIo, "extract pwrite");
-      return false;
-    }
-    writeOff += n;
-    written += got;
-    return true;
+    return emit(resampled.data(), got, "extract pwrite");
   };
 
   auto drainDecoder = [&]() {
@@ -269,16 +283,8 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       int got = 0;
       do {
         got = swr_convert(swr, &outPtr, 1024, nullptr, 0);
-        if (got > 0) {
-          const size_t bytes =
-              static_cast<size_t>(got) * static_cast<size_t>(outCh) * sizeof(float);
-          const int64_t n = io.Pwrite(fd, resampled.data(), bytes, writeOff);
-          if (n != static_cast<int64_t>(bytes)) {
-            fail = Status::Fail(kErrSpoolIo, "extract pwrite flush");
-            break;
-          }
-          writeOff += n;
-          written += got;
+        if (got > 0 && !emit(resampled.data(), got, "extract pwrite flush")) {
+          break;
         }
       } while (got > 0);
       break;
@@ -303,15 +309,15 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     }
   }
 
-  io.Close(fd);
+  if (!toSink) io.Close(fd);
   swr_free(&swr);
 
   if (!fail.ok) {
-    io.Unlink(outPath.c_str());
+    if (!toSink) io.Unlink(outPath.c_str());
     return fail;
   }
   if (written <= 0) {
-    io.Unlink(outPath.c_str());
+    if (!toSink) io.Unlink(outPath.c_str());
     return Status::Fail(kErrAudioDecodeFailed, "no samples in range");
   }
 

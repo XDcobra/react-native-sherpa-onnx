@@ -15,6 +15,7 @@ import {
   releaseOfflineImageBuffer,
 } from '../imagebuffer';
 import { configureCodecs } from '../codec';
+import { normalizeVideoTexts } from './texts';
 import type { CodecDecision } from '../codec/types';
 import {
   assertFileDestinationSupportedOnPlatform,
@@ -1230,6 +1231,7 @@ export async function exportVideo(
   const audio = resolveExportAudio(options?.audio, options?.includeAudio);
   const overlays = normalizeExportOverlays(options?.overlays);
   const framing = buildFraming(options, segments);
+  const texts = normalizeVideoTexts(options?.texts);
   const textTracks = normalizeExportTextTracks(options?.textTracks, format);
   assertFileDestinationSupportedOnPlatform(output);
 
@@ -1298,6 +1300,7 @@ export async function exportVideo(
         segments: segments ? flattenExportSegments(segments) : undefined,
         framing,
         overlays,
+        texts,
         textTracks,
         background: options?.background,
       }
@@ -1352,6 +1355,7 @@ export async function exportVideoFrame(
     );
   }
   const overlays = normalizeExportOverlays(options?.overlays);
+  const texts = normalizeVideoTexts(options?.texts);
   // The still is rendered by the GPU compositor: the frame an export of the
   // same composition shows at `ptsUs` (without one: the clip's frame nearest
   // to `ptsUs`, at `maxSide`).
@@ -1367,6 +1371,7 @@ export async function exportVideoFrame(
       segments: segments ? flattenExportSegments(segments) : undefined,
       framing: buildFraming(options, segments),
       overlays,
+      texts,
     }
   );
   const img = { imageBufferId: rendered.imageBufferId };
@@ -1464,6 +1469,17 @@ export async function renderVideoThumbnails(
     ms: Number(raw.ms ?? 0),
   };
 }
+
+export type {
+  VideoText,
+  VideoTextAlign,
+  VideoTextBox,
+  VideoTextHighlight,
+  VideoTextShadow,
+  VideoTextStroke,
+  VideoTextStyle,
+  VideoTextWord,
+} from './texts';
 
 export type {
   RenderVideoThumbnailsOptions,

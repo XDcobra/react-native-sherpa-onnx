@@ -9,6 +9,7 @@
 #include "compose/EncoderColour.h"
 #include "compose/GpuDecodeSession.h"
 #include "compose/GpuDevice.h"
+#include "compose/text/TextRaster.h"
 #include "decode/DecoderBackend.h"
 #include "encode/EncoderBackend.h"
 
@@ -73,6 +74,12 @@ class GpuExportPlatform {
    */
   virtual SurfaceOutputPlan PlanSurfaceOutput(const std::string& encoder, VideoCodec codec,
                                               const OutputColor& declared);
+
+  /**
+   * The platform's text engine for E26 texts (CoreText, `StaticLayout`); null
+   * where there is none (host fakes), which fails a composition with texts.
+   */
+  virtual std::unique_ptr<text::TextRasterizer> CreateTextRasterizer();
 
   /** The sink for an encoder configured for `mode`, writing `output` at `width` x `height`. */
   virtual Result<std::unique_ptr<OutputSink>> MakeSink(EncoderBackend* encoder, EncoderInput mode,
