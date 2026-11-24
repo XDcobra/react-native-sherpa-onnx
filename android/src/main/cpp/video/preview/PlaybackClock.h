@@ -29,6 +29,9 @@ class MonotonicClock : public IPlaybackClock {
   int64_t nowNsOverride_ = -1;
 };
 
+/** How long the clock waits for the output's first played frame before the wall clock since play takes over. */
+inline constexpr int64_t kWallFloorGraceUs = 250000;
+
 struct AudioClockEstimator {
   int64_t anchorPtsUs = 0;
   int64_t anchorFrame = 0;
@@ -42,6 +45,8 @@ struct AudioClockEstimator {
   int64_t playNs = -1;
   int64_t playPtsUs = 0;
   int64_t playHeadFrame = 0;
+  /** Host time of the previous `ApplyGuards` (-1: none yet in this segment). */
+  int64_t guardNs = -1;
   mutable const char* lastSource = "head";
 
   void ResetSegment(int64_t ptsUs, int64_t writtenAtStart, int64_t nowNs = -1);

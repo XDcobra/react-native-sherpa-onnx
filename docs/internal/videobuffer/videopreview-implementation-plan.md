@@ -435,9 +435,11 @@ Illegal combinations (e.g. `StepFrame` while playing, `SeekToLiveEdge` on offlin
   - Segment per flush: `anchorPtsUs`, `anchorFrame` (frames written at segment start), `framesWritten`.
   - Sources: `getTimestamp` (framePosition, nanoTime — same base as `CLOCK_MONOTONIC`) polled every 200 ms from the audio thread; until the first valid timestamp after start/flush: `getPlaybackHeadPosition` (logged `clock.src=head` → `clock.src=ts`).
   - `media(now) = anchorPts + (tsFrame − anchorFrame) / sr × 1e6 + (now − tsNanoTime) / 1000`.
-  - Guards: never ahead of `framesWritten`; monotonic while playing; correction slew ≤ 5 ms per update, snap (+ log) when error > 80 ms.
+  - Start: until the output has played its first frame of the segment the clock waits at the segment's start (the sound starts later than the play command, so a clock running ahead on wall time would lead it by that latency and then stand still under the monotonic guard). If the output reports nothing within 250 ms (`kWallFloorGraceUs`), the wall clock since play (`playPts + (now − play) × rate`) takes over so a stuck start cannot freeze the clock. After the first played frame the clock is the output's own position.
+  - Guards: never ahead of `framesWritten`; monotonic while playing; the correction closes an offset at up to 1.25 × the time since the previous update (at least 5 ms), so a pump slower than 5 ms keeps up; snap (+ log) when error > 80 ms.
 - iOS `SynchronizerClock`: `CMTimebaseGetTime(synchronizer.timebase)`; `SetRate` → `setRate:time:`.
 - Audio is written continuously, ring fill target 300 ms (like `PcmPlayer`'s `DEFAULT_MAX_BUFFERED_MS`), `PcmRing` capacity 500 ms.
+- `PcmRing` block times: the time of a block is the time of the ring's first frame since it last ran empty plus the frames read since, divided once (not a sum of truncated block lengths); `AudioFeeder` does the same for partial writes to the renderer.
 - **Trim / pad**: after a seek, decoded samples with pts < target are trimmed sample-accurately; when audio starts after the target or a pts gap > 1 packet appears, explicit silence is written so the PCM timeline stays linear (`video.preview.audio pad=…ms`). Overlap (pts going backwards) is trimmed.
 - **Android `FrameScheduler::Decide(framePtsUs, clockUs, nowNs, vsyncNs)`**:
 
