@@ -13,6 +13,15 @@ const sub = onMemoryPressure((event) => {
 
 The module listens from the moment the SDK is loaded. It needs no video buffer.
 
+## Subscribing
+
+- **Push only.** The event arrives when the OS sends a signal, which may never happen. There is no getter for the current pressure, because neither Android nor iOS offers one. Keep the last event yourself if you need it.
+- **Any time, any number.** Call `onMemoryPressure` whenever you like, for example once in the app's root component. Each call adds its own listener; `remove()` takes only that one away.
+- **No replay.** A signal that arrives before you subscribe is not delivered later. The SDK still drops its caches for it.
+- **Any feature.** The event fires for the whole app, not only for video. Only the video buffers give memory back on their own (see below); everything else is yours to free, for example a loaded model that is not in use.
+- **Listener errors are swallowed.** An exception thrown in your listener is caught so that the other listeners still run; it is not logged. Catch and report errors in your listener yourself.
+- **Nothing to drop is still an event.** `dropped` is then empty, and `native` is `null` when the video core never started.
+
 ## What the OS signals
 
 | Platform | Signal | `source` | `platformLevel` | `level` |
