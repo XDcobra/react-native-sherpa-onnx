@@ -1332,6 +1332,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}

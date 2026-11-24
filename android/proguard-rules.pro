@@ -35,6 +35,7 @@
     int write(java.nio.ByteBuffer, int);
     void play();
     void pause();
+    void stop();
     void flush();
     boolean timestamp(long[]);
     long headPosition();
