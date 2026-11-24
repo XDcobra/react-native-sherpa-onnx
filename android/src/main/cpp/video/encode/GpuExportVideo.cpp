@@ -24,6 +24,7 @@
 #include "encode/ExportGate.h"
 #include "encode/ExportMux.h"
 #include "encode/OverlayCompositor.h"
+#include "compose/text/TextStage.h"
 #include "VideoRegistry.h"
 #include "compose/StillReadback.h"
 #include "image/ImageRegistry.h"
@@ -400,6 +401,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   std::unique_ptr<GpuExportPlatform> platform = std::move(created.value);
   GpuDevice* device = platform->device();
   Renderer renderer(device);
+  compose::text::TextStage texts;
   opts.report.renderer = platform->description();
   const double setup0 = NowMs();
 
@@ -435,11 +437,16 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     auto st = UploadOverlays(opts.overlays, outW, outH, &overlayTextures, &in);
     if (!st.ok) return st;
   }
+  {
+    auto st = texts.Prepare(opts.textsJson, platform.get(), &in);
+    if (!st.ok) return st;
+  }
   auto prepared = Composition::Prepare(in);
   if (!prepared.ok()) {
     return prepared.status;
   }
   const Composition comp = std::move(prepared.value);
+  texts.Attach(comp, device, &renderer);
 
   // The encoder: each candidate the selector tries gets its input chosen (and
   // a Surface encoder its colour measured) before it is configured.
@@ -765,6 +772,7 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
   std::unique_ptr<GpuExportPlatform> platform = std::move(created.value);
   GpuDevice* device = platform->device();
   Renderer renderer(device);
+  compose::text::TextStage texts;
   CompositionInput in;
   int outW = 0;
   int outH = 0;
@@ -794,8 +802,13 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     auto st = UploadOverlays(opts.overlays, outW, outH, &overlayTextures, &in);
     if (!st.ok) return st;
   }
+  {
+    auto st = texts.Prepare(opts.textsJson, platform.get(), &in);
+    if (!st.ok) return st;
+  }
   auto prepared = Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
+  texts.Attach(prepared.value, device, &renderer);
   auto scene = prepared.value.SceneFor(frame);
   if (!scene.ok()) return scene.status;
   std::shared_ptr<FrameBinding> binding;

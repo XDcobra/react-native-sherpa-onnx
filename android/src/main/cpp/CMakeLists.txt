@@ -439,6 +439,12 @@ set(SOURCES
     video/compose/ReadbackSink.cpp
     video/compose/StillReadback.cpp
     video/compose/EncoderColour.cpp
+    video/compose/text/MiniJson.cpp
+    video/compose/text/TextSpec.cpp
+    video/compose/text/TextRuns.cpp
+    video/compose/text/TextAtlas.cpp
+    video/compose/text/TextStage.cpp
+    video/platform/android/TextRasterizerAndroid.cpp
     video/compose/probe/ProbeClips.cpp
     video/compose/probe/ProbeClipData.cpp
     video/platform/android/SurfaceTextureBridge.cpp
