@@ -240,7 +240,8 @@ Result<SourcePtr> SourceStore::FromVideo(const std::string& id, int64_t fromUs,
     return r;
   }
   const int ch = std::min(maxChannels_, std::max(track->channels, 1));
-  const int64_t audioStart = tl->startUs();
+  // The first real sample: the encoder priming before it is not sound.
+  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
   const int64_t audioEnd = tl->endUs();
   const int64_t from = std::max(fromUs, int64_t{0});
   const int64_t to = toUs < 0 ? audioEnd : toUs;

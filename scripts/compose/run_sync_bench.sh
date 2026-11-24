@@ -40,8 +40,10 @@ for run in "${RUNS[@]}"; do
   R=$OUT/$preset-$ms
   mkdir -p $R
   $A shell rm -rf $DEV; $A shell mkdir -p $DEV
-  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000,\"functionChecks\":${FUNCTION:-false},\"parityChecks\":${PARITY:-false},\"updateChecks\":${UPDATE:-false}}" > $R/request.json
+  echo "{\"preset\":\"$preset\",\"durationMs\":$ms,\"logEveryMs\":10000,\"functionChecks\":${FUNCTION:-false},\"parityChecks\":${PARITY:-false},\"updateChecks\":${UPDATE:-false}${PEAKS_CLIP:+,\"peaksClip\":\"$(basename $PEAKS_CLIP)\"}}" > $R/request.json
   $A push $R/request.json $DEV/request.json >/dev/null
+  # PEAKS_CLIP=<file>: a stereo AAC clip whose `computeAudioPeaks` result is logged (`[P5-SYNC] peaks ...`)
+  [[ -n "${PEAKS_CLIP:-}" ]] && $A push $PEAKS_CLIP $DEV/ >/dev/null
   $A logcat -c
   $A logcat -v time > $R/logcat.txt 2>&1 &
   LC=$!

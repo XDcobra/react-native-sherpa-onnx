@@ -1627,12 +1627,9 @@ struct SimulatedOutput {
 };
 
 /** Largest |clock - heard| over `seconds` of playback, in µs. */
-double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& out,
-                         double stepSec = 0.005) {
+double WorstClockErrorUs(double seconds, const SimulatedOutput& out, double stepSec = 0.005) {
   AudioClockEstimator est;
   est.sampleRate = out.rate;
-  est.wallFloor = wallFloor;
-  est.slew = wallFloor;  // the composition configuration follows the output exactly
   est.rate = 1;
   est.ResetSegment(0, 0, 0);
   double worst = 0;
@@ -1652,18 +1649,15 @@ double WorstClockErrorUs(bool wallFloor, double seconds, const SimulatedOutput& 
 
 }  // namespace
 
-// The wall clock since the play command, kept as a floor, lifts the clock above
-// what is heard by the output's start-up latency and by its drift; the clock of a
-// composition's preview follows the output's own timestamps.
+// The clock of a composition's preview follows the output's own timestamps, at the
+// pump rates the preview runs at (the refactor's `clock_test` covers the clock itself).
 TEST(AudioClockDrift, ACompositionClockFollowsTheOutputOverTenMinutes) {
   const SimulatedOutput out;
   const double oneFrameUs = 1e6 / 30;
-  EXPECT_LT(WorstClockErrorUs(/*wallFloor=*/false, 600, out), oneFrameUs);
-  // A pump slower than the 5 ms slew step must not make it lag.
-  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.008), oneFrameUs);
-  EXPECT_LT(WorstClockErrorUs(false, 600, out, 0.007), oneFrameUs);
-  // The default keeps the clip preview's behaviour: the floor wins over the output.
-  EXPECT_GT(WorstClockErrorUs(/*wallFloor=*/true, 600, out), oneFrameUs);
+  EXPECT_LT(WorstClockErrorUs(600, out), oneFrameUs);
+  // A pump slower than the 5 ms step must not make it lag.
+  EXPECT_LT(WorstClockErrorUs(600, out, 0.008), oneFrameUs);
+  EXPECT_LT(WorstClockErrorUs(600, out, 0.007), oneFrameUs);
 }
 
 // --- E5 follow-up: the sound equals the export's, overlays, composition parity ------------
