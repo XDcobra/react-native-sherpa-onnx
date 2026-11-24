@@ -297,13 +297,21 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
     JNIEnv* env, jclass, jstring name, jstring codec, jboolean encoder,
     jboolean hardware, jint minW, jint minH, jint maxW, jint maxH, jint alignW,
     jint alignH, jlong maxBlocks, jint blockW, jint blockH, jint maxInstances,
-    jdouble fps1080) {
+    jdouble fps1080, jintArray profiles) {
   const std::string n = JstringToStd(env, name);
   const std::string c = JstringToStd(env, codec);
+  std::vector<int> listed;
+  if (profiles != nullptr) {
+    const jsize count = env->GetArrayLength(profiles);
+    listed.resize(static_cast<size_t>(count));
+    if (count > 0) {
+      env->GetIntArrayRegion(profiles, 0, count, reinterpret_cast<jint*>(listed.data()));
+    }
+  }
   sherpa_onnx::video::RegisterNamedVideoCodec(
       n.c_str(), c.c_str(), encoder == JNI_TRUE, hardware == JNI_TRUE, minW,
       minH, maxW, maxH, alignW, alignH, static_cast<int64_t>(maxBlocks), blockW,
-      blockH, maxInstances, fps1080);
+      blockH, maxInstances, fps1080, listed);
 }
 
 JNIEXPORT void JNICALL

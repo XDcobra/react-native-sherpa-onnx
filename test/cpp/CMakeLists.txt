@@ -1228,6 +1228,7 @@ set(CODEC_SOURCES
   "${CODEC_CPP_ROOT}/codec/CodecPolicy.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecEvents.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecRuntime.cpp"
+  "${CODEC_CPP_ROOT}/codec/CodecProfiles.cpp"
 )
 if(GTest_FOUND)
   set(CODEC_GTEST_LIBS GTest::gtest_main)

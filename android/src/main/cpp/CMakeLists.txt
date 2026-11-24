@@ -364,6 +364,7 @@ set(SOURCES
     codec/CodecPolicy.cpp
     codec/CodecEvents.cpp
     codec/CodecRuntime.cpp
+    codec/CodecProfiles.cpp
     video/core/AlignedBuffer.cpp
     video/core/FileIo.cpp
     video/core/ColorConvert.cpp

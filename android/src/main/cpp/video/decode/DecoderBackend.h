@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "VideoTypes.h"
 #include "core/AlignedBuffer.h"
@@ -76,12 +77,17 @@ void ResetDecoderFactoryForTest();
 /** Host tests only. Device init must not advertise this catalog row. */
 void RegisterFakeDecoderProvidersForTest();
 
-/** Register a platform MediaCodec / VT / fake provider into the codec catalog. */
+/**
+ * Register a platform MediaCodec / VT / fake provider into the codec catalog.
+ * `profiles`: the decoder's listed profiles (`MediaCodecInfo` numbering, see
+ * `codec/CodecProfiles.h`); they set the bit depth of the GPU input path.
+ */
 void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              bool hardware, int minW, int minH, int maxW,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
-                             int maxInstances, double fps1080Low);
+                             int maxInstances, double fps1080Low,
+                             const std::vector<int>& profiles = {});
 
 /** Open a decoder for a catalog provider (fake / ffmpeg / MediaCodec / VT). */
 std::unique_ptr<DecoderBackend> OpenDecoderForProvider(

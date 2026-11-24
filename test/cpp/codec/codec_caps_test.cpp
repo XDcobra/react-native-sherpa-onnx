@@ -1,4 +1,5 @@
 #include "codec/CodecCaps.h"
+#include "codec/CodecProfiles.h"
 #include "codec/CodecTypes.h"
 
 #include <gtest/gtest.h>
@@ -109,6 +110,40 @@ TEST(CodecCaps, StreamFitsProfileAndBitDepth) {
   s.bitDepth = 10;
   EXPECT_FALSE(StreamFits(c, s));
   s.bitDepth = 8;
+  EXPECT_TRUE(StreamFits(c, s));
+}
+
+// Decoder profiles (MediaCodecInfo numbering) -> the 10-bit 4:2:0 depth.
+TEST(CodecCaps, ProfilesGiveBitDepth) {
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {}), 8);
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {0x01, 0x04}), 8);         // Main, MainStill
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {0x01, 0x02}), 10);        // + Main10
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {0x01, 0x1000}), 10);      // Main10 HDR10
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {0x01, 0x2000}), 10);      // Main10 HDR10+
+  EXPECT_EQ(MaxBitDepthForProfiles("h264", {0x01, 0x02, 0x08}), 8);   // Baseline .. High
+  EXPECT_EQ(MaxBitDepthForProfiles("h264", {0x08, 0x10}), 10);        // High10
+  EXPECT_EQ(MaxBitDepthForProfiles("vp9", {0x01}), 8);
+  EXPECT_EQ(MaxBitDepthForProfiles("vp9", {0x01, 0x04}), 10);         // Profile 2
+  EXPECT_EQ(MaxBitDepthForProfiles("vp9", {0x01, 0x02, 0x08}), 8);    // 4:2:2 / 4:4:4 only
+  // AVC High10 = 0x10 is a HEVC/VP9 number with another meaning: per codec.
+  EXPECT_EQ(MaxBitDepthForProfiles("hevc", {0x10}), 8);
+}
+
+// The GPU input path takes the profile depth; CPU / display keep maxBitDepth.
+TEST(CodecCaps, GpuInputUsesProfileBitDepth) {
+  ProviderCaps c;
+  c.maxBitDepth = 8;
+  c.maxBitDepthGpu = 10;
+  StreamCaps s;
+  s.width = 640;
+  s.height = 360;
+  s.bitDepth = 10;
+  EXPECT_FALSE(StreamFits(c, s));
+  s.gpuInput = true;
+  EXPECT_TRUE(StreamFits(c, s));
+  c.maxBitDepthGpu = 0;  // not set: maxBitDepth
+  EXPECT_FALSE(StreamFits(c, s));
+  c.maxBitDepth = 10;
   EXPECT_TRUE(StreamFits(c, s));
 }
 

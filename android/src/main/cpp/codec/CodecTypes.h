@@ -100,6 +100,13 @@ struct StreamCaps {
   int bitDepth = 8;
   double fps = 0;
   int64_t bitrate = 0;
+  /**
+   * The frames go to the compositor's GPU input stage (SurfaceTexture,
+   * IOSurface, plane upload), which keeps 10 bits. The bit-depth check then
+   * uses `ProviderCaps::maxBitDepthGpu`. False for today's CPU and display
+   * sinks, whose rule is unchanged.
+   */
+  bool gpuInput = false;
 };
 
 struct ProviderCaps {
@@ -113,7 +120,15 @@ struct ProviderCaps {
   int64_t blockW = 16;
   int64_t blockH = 16;
   std::vector<int> profiles;
+  /** Highest bit depth the CPU / display sinks of this provider take. */
   int maxBitDepth = 8;
+  /**
+   * Highest bit depth for a `StreamCaps::gpuInput` request; 0 = `maxBitDepth`.
+   * Android decoders set it from their listed profiles (`CodecProfiles.h`):
+   * their CPU sink (an 8-bit `AImageReader`) keeps the 8-bit rule, while the
+   * GPU input path takes what the decoder really decodes (HEVC Main10).
+   */
+  int maxBitDepthGpu = 0;
   int maxInstancesHint = 0;
   double measuredFps1080Low = 0;
 };
