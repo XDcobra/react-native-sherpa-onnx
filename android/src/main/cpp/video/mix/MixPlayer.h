@@ -99,6 +99,7 @@ class MixPlayer {
   std::mutex statsMu_;
   MixPlayerStats stats_;
   double renderMsSum_ = 0;
+  double lastLogMs_ = 0;
 };
 
 }  // namespace mix

@@ -890,6 +890,20 @@ void BindVideoModule(SherpaOnnx *mod) {
     }
     opts.audioSource = sherpa_onnx::video::ExportAudioSource::Pcm;
     opts.audioPcm = std::move(pcm.value);
+  } else if ([audioSource isEqualToString:@"mix"]) {
+    NSString *mixerId = [options[@"audioMixerId"] isKindOfClass:[NSString class]]
+                            ? options[@"audioMixerId"]
+                            : @"";
+    auto mixer = sherpa_onnx::video::mix::MixRegistry::Instance().Get([mixerId UTF8String]);
+    if (!mixer || !mixer->plan()) {
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(@"AUDIO_MIX_NOT_FOUND",
+             [NSString stringWithFormat:@"audio mixer %@ not found", mixerId], nil);
+      return;
+    }
+    opts.audioSource = sherpa_onnx::video::ExportAudioSource::Pcm;
+    opts.audioPcm = std::make_shared<sherpa_onnx::video::mix::MixPcmSource>(mixer->plan());
   }
 
   NSArray *segments = [options[@"segments"] isKindOfClass:[NSArray class]]

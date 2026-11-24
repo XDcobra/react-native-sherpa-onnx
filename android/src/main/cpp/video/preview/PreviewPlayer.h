@@ -68,6 +68,15 @@ class PreviewPlayer {
     video_ = r;
   }
   void SetAudioRenderer(IAudioRenderer* r) { audio_ = r; }
+  /**
+   * Plays `provider` (a mixer) as the preview's sound instead of the clip's
+   * track; nullptr gives the track back. Restarts the feeds at the current
+   * position. `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` when the preview has no audio
+   * output (a clip without a playable audio track).
+   */
+  Status SetAudioProvider(std::shared_ptr<IPcmProvider> provider);
+  bool hasAudioProvider() const { return audioProvider_ != nullptr; }
+  std::shared_ptr<IPcmProvider> audioProvider() const { return audioProvider_; }
   void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
     ownedAudio_ = std::move(r);
     audio_ = ownedAudio_.get();
@@ -132,6 +141,8 @@ class PreviewPlayer {
   std::unique_ptr<IAudioRenderer> ownedAudio_;
   std::unique_ptr<VideoFeeder> vfeed_;
   std::unique_ptr<AudioFeeder> afeed_;
+  std::shared_ptr<IPcmProvider> audioProvider_;
+  int AudioRate() const;
   DecoderSlot displaySlot_;
   std::atomic<uint64_t> gen_{0};
   std::atomic<bool> desiredLoop_{false};

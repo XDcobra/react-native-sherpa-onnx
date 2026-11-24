@@ -11,8 +11,8 @@ import java.nio.ByteBuffer
 
 internal class VideoPreviewAudioTrack(
   private val playerId: String,
-  private val sampleRate: Int,
-  private val channels: Int,
+  private var sampleRate: Int,
+  private var channels: Int,
 ) {
   private var track: AudioTrack? = null
   private var intentAcquired = false
@@ -51,6 +51,24 @@ internal class VideoPreviewAudioTrack(
       Log.e(TAG, "AudioTrack.open failed: ${e.message}")
       false
     }
+  }
+
+  /**
+   * Native code calls this before [open] with the format it will write (a
+   * preview that plays a mixer writes the mixer's format, not the clip's).
+   * A different format replaces the track at the next [open].
+   */
+  fun configure(sampleRate: Int, channels: Int) {
+    if (sampleRate == this.sampleRate && channels == this.channels) return
+    release()
+    this.sampleRate = sampleRate
+    this.channels = channels
+  }
+
+  /** Underruns the system counted for this track (API 24+); -1 when unknown. */
+  fun underrunCount(): Long {
+    val t = track ?: return -1
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) t.underrunCount.toLong() else -1
   }
 
   fun write(buf: ByteBuffer, bytes: Int): Int {

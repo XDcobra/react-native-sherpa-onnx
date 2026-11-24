@@ -709,6 +709,15 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     }
     opts.audioSource = ExportAudioSource::Pcm;
     opts.audioPcm = std::move(pcm.value);
+  } else if (audioSource == "mix") {
+    // `jAudioBufferId` carries the mixer id for a mix.
+    const std::string mixerId = JstringToStd(env, jAudioBufferId);
+    auto mixer = sherpa_onnx::video::mix::MixRegistry::Instance().Get(mixerId);
+    if (!mixer || !mixer->plan()) {
+      return fail(sherpa_onnx::video::mix::kErrMixNotFound, "audio mixer " + mixerId);
+    }
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::make_shared<sherpa_onnx::video::mix::MixPcmSource>(mixer->plan());
   } else {
     opts.audioSource = ExportAudioSource::Track;
   }

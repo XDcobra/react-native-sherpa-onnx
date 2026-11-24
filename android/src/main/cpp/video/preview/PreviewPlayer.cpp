@@ -272,8 +272,11 @@ std::string PreviewPlayer::SnapshotJson() const {
     << AudioStatusJson(*this, info) << ",\"stats\":{\"framesRendered\":";
   VideoRenderStats st;
   if (video_) st = video_->stats();
+  const int64_t underruns = audio_ ? audio_->UnderrunCount() : 0;
   o << st.rendered << ",\"framesDropped\":" << st.dropped
-    << ",\"audioUnderruns\":0,\"avOffsetMs\":" << st.avOffsetMsMean << "}}";
+    << ",\"audioUnderruns\":" << (underruns > 0 ? underruns : 0)
+    << ",\"mixAttached\":" << (audioProvider_ ? "true" : "false")
+    << ",\"avOffsetMs\":" << st.avOffsetMsMean << "}}";
   return o.str();
 }
 
@@ -322,10 +325,10 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
     };
   }
   if (audio_ && entry_ && state_.audioPlayable && entry_->audioTrack()) {
-    afeed_ = std::make_unique<AudioFeeder>(entry_, audio_);
+    afeed_ = std::make_unique<AudioFeeder>(entry_, audio_, audioProvider_);
     (void)afeed_->Configure(*entry_->audioTrack());
-    if (entry_->audioTrack()->sampleRate > 0) {
-      audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
+    if (AudioRate() > 0) {
+      audioClock_.sampleRate = AudioRate();
     }
     afeed_->Start(e.tUs, e.gen);
     afeed_->onEos = [this](uint64_t g) {
@@ -374,9 +377,8 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           if (audio_->Timestamp(&fp, &nt)) {
             head = fp;
           }
-          if (entry_ && entry_->audioTrack() &&
-              entry_->audioTrack()->sampleRate > 0) {
-            audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
+          if (AudioRate() > 0) {
+            audioClock_.sampleRate = AudioRate();
           }
           audioClock_.ResetSegment(e.tUs, head, NowNs());
           audioClock_.framesWritten = audio_->FramesWritten();
@@ -522,6 +524,30 @@ void PreviewPlayer::PumpOnce() {
 #endif
     video_->Drain(clockUs, NowNs(), vs);
   }
+}
+
+int PreviewPlayer::AudioRate() const {
+  if (audioProvider_) return audioProvider_->sampleRate();
+  if (entry_ && entry_->audioTrack()) return entry_->audioTrack()->sampleRate;
+  return 0;
+}
+
+Status PreviewPlayer::SetAudioProvider(std::shared_ptr<IPcmProvider> provider) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (provider && (audio_ == nullptr || !state_.audioPlayable)) {
+    return Status::Fail(kErrPreviewAudioUnsupported,
+                        "this preview has no audio output (the clip has no playable "
+                        "audio track)");
+  }
+  audioProvider_ = std::move(provider);
+  // Restart the feeds where the preview is, with the new sound.
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
+  in.tUs = state_.positionUs;
+  // A preview that has not started yet takes the provider at its first start.
+  (void)Post(in, state_.positionUs, NowNs());
+  return Status::Ok();
 }
 
 void PreviewPlayer::EnsurePump() {

@@ -250,6 +250,18 @@ void MixPlayer::Loop() {
                        1000.0 / rate_;
       stats_.outputUnderruns = out_->UnderrunCount();
       stats_.planSwaps = mixer ? mixer->engine().swaps() : 0;
+      // A device run reads these from the log (one line every 10 s of playing).
+      if (playing_ && mixer && NowMs() - lastLogMs_ >= 10000) {
+        lastLogMs_ = NowMs();
+        VIDEO_LOGI(
+            "audio.mix stats id=%s pos=%lld underruns=%lld output=%lld ahead=%.1f "
+            "renderMean=%.3f renderMax=%.3f blocks=%lld swaps=%llu",
+            mixer->id().c_str(), static_cast<long long>(stats_.positionUs / 1000),
+            static_cast<long long>(stats_.underruns),
+            static_cast<long long>(stats_.outputUnderruns), stats_.aheadMs,
+            stats_.renderMsMean, stats_.renderMsMax, static_cast<long long>(stats_.blocks),
+            static_cast<unsigned long long>(stats_.planSwaps));
+      }
     }
     std::unique_lock<std::mutex> lock(cmdMu_);
     cv_.wait_for(lock, std::chrono::milliseconds(playing_ ? 5 : 50),

@@ -42,6 +42,17 @@ void JniAudioTrackRenderer::Bind(JNIEnv* env, jobject track) {
   head_ = env->GetMethodID(cls, "headPosition", "()J");
   setVolume_ = env->GetMethodID(cls, "setVolume", "(F)V");
   release_ = env->GetMethodID(cls, "release", "()V");
+  // Optional members (an older app class may not have them).
+  configure_ = env->GetMethodID(cls, "configure", "(II)V");
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    configure_ = nullptr;
+  }
+  underruns_ = env->GetMethodID(cls, "underrunCount", "()J");
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    underruns_ = nullptr;
+  }
   env->DeleteLocalRef(cls);
 }
 
@@ -63,6 +74,10 @@ Status JniAudioTrackRenderer::Open(int sampleRate, int channels) {
     directPtr_ = static_cast<float*>(env->GetDirectBufferAddress(local));
     directBuf_ = env->NewGlobalRef(local);
     env->DeleteLocalRef(local);
+  }
+  if (configure_ != nullptr) {
+    env->CallVoidMethod(track_, configure_, static_cast<jint>(sampleRate),
+                        static_cast<jint>(channels));
   }
   const jboolean ok = env->CallBooleanMethod(track_, open_);
   if (!ok) {
@@ -144,6 +159,12 @@ bool JniAudioTrackRenderer::Timestamp(int64_t* framePosition, int64_t* nanoTime)
   if (framePosition) *framePosition = vals[0];
   if (nanoTime) *nanoTime = vals[1];
   return true;
+}
+
+int64_t JniAudioTrackRenderer::UnderrunCount() {
+  JNIEnv* env = Env();
+  if (env == nullptr || track_ == nullptr || underruns_ == nullptr) return -1;
+  return static_cast<int64_t>(env->CallLongMethod(track_, underruns_));
 }
 
 int64_t JniAudioTrackRenderer::HeadPosition() {

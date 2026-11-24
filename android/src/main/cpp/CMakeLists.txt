@@ -397,6 +397,7 @@ set(SOURCES
     video/mix/MixPlayer.cpp
     video/mix/AudioMixer.cpp
     video/mix/MixFileDecode.cpp
+    video/mix/MixBridge.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp
@@ -439,6 +440,7 @@ set(SOURCES
     video/platform/android/SurfaceTextureInput.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
+    jni/video/sherpa-onnx-audiomix-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp
     video/platform/android/AMediaCodecEncoder.cpp
 )
