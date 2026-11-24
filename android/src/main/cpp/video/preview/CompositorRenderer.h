@@ -180,6 +180,8 @@ class CompositorRenderer : public IVideoRenderer {
   struct Ready {
     DecodedRawFrame frame;
     bool display = true;
+    /** Presentation index on the clip's timeline (-1 unknown). */
+    int64_t pres = -1;
   };
   enum class JobKind { Frame, Capture, Reopen };
   struct Job {
@@ -211,6 +213,8 @@ class CompositorRenderer : public IVideoRenderer {
   void EnqueueJob(Job job);
   /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
   bool TrySignalEndLocked();
+  /** Moves decoded frames into `ready_` (at most `limit` there); true when any came. */
+  bool PullLocked(size_t limit);
 
   CompositorOptions opts_;
   VideoTrackInfo track_;
@@ -219,6 +223,15 @@ class CompositorRenderer : public IVideoRenderer {
   mutable std::mutex mu_;
   std::shared_ptr<DecoderBackend> decoder_;
   uint64_t gen_ = 0;
+  /**
+   * The decoder's frames come in presentation order (MediaCodec, FFmpeg).
+   * Otherwise (VideoToolbox: decode order) the ready queue is sorted and a
+   * frame waits while one before it may still come out (`expectedNext_`),
+   * within a deeper queue.
+   */
+  bool inOrder_ = true;
+  size_t readyDepth_ = 3;
+  int64_t expectedNext_ = -1;
   bool firstQueued_ = false;
   /** The first frame after the last flush was presented and its event delivered. */
   bool firstSeen_ = false;
@@ -252,6 +265,7 @@ class CompositorRenderer : public IVideoRenderer {
   Status renderFailure_ = Status::Ok();
   /** The decoder the render thread opened, for the pump thread to take. */
   std::shared_ptr<DecoderBackend> published_;
+  bool publishedInOrder_ = true;
   std::vector<Event> events_;
   std::atomic<uint64_t> renderGen_{0};
   CompositorReadouts readouts_;

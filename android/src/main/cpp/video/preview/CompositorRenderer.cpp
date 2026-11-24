@@ -21,6 +21,8 @@ namespace preview {
 namespace {
 
 constexpr size_t kReadyDepth = 3;
+// Enough for a B-frame reorder: a decoder in decode order (VideoToolbox).
+constexpr size_t kReorderDepth = 6;
 constexpr size_t kMaxFrameJobs = 2;
 constexpr size_t kMeanWindow = 60;
 constexpr int64_t kEosOutputQuietNs = 1'000'000'000LL;
@@ -119,26 +121,66 @@ Status CompositorRenderer::Submit(const EncodedPacket& pkt, bool displayFlag, ui
   if (!decoder_ || failed_) {
     return Status::Fail(kErrTryAgain, "compositor decoder not open");
   }
+  displayByPts_[pkt.ptsUs] = displayFlag;
   Status st = decoder_->Submit(pkt);
   if (!st.ok) {
+    displayByPts_.erase(pkt.ptsUs);
     if (st.errorCode == kErrTryAgain) {
       watchdog_.OnInputRefused();
     }
     return st;
   }
-  displayByPts_[pkt.ptsUs] = displayFlag;
   watchdog_.OnInput(Now());
+  // What the decoder made comes out at once: a CPU decoder (FFmpeg) keeps
+  // every decoded frame until it is taken, so `ReadyForMore` only bounds the
+  // feed if the frames are counted here (as the legacy FFmpeg renderer does).
+  (void)PullLocked(SIZE_MAX);
   return Status::Ok();
+}
+
+bool CompositorRenderer::PullLocked(size_t limit) {
+  bool got = false;
+  while (decoder_ && ready_.size() < limit) {
+    DecodedRawFrame f;
+    if (!decoder_->Receive(&f)) break;
+    got = true;
+    watchdog_.OnOutput();
+    lastOutputNs_ = Now();
+    Ready r;
+    auto it = displayByPts_.find(f.ptsUs);
+    if (it != displayByPts_.end()) {
+      r.display = it->second;
+      displayByPts_.erase(it);
+    } else if (prerollUntilUs_ > 0 && f.ptsUs < prerollUntilUs_) {
+      r.display = false;
+    }
+    r.pres = f.presentationIndex >= 0
+                 ? f.presentationIndex
+                 : (opts_.timeline != nullptr ? opts_.timeline->SampleAtPts(f.ptsUs) : -1);
+    r.frame = std::move(f);
+    if (inOrder_) {
+      ready_.push_back(std::move(r));
+    } else {
+      // Decode order in, presentation order out.
+      auto at = std::upper_bound(ready_.begin(), ready_.end(), r.frame.ptsUs,
+                                 [](int64_t pts, const Ready& x) { return pts < x.frame.ptsUs; });
+      ready_.insert(at, std::move(r));
+    }
+  }
+  return got;
 }
 
 bool CompositorRenderer::ReadyForMore() const {
   std::lock_guard<std::mutex> lock(mu_);
-  return decoder_ != nullptr && !failed_ && !eosWanted_ && ready_.size() < kReadyDepth;
+  return decoder_ != nullptr && !failed_ && !eosWanted_ && ready_.size() < readyDepth_;
 }
 
 void CompositorRenderer::SetPrerollUntil(int64_t tUs) {
   std::lock_guard<std::mutex> lock(mu_);
   prerollUntilUs_ = tUs;
+  // The first frame to show after the seek (a reordering decoder may emit a
+  // later one first).
+  expectedNext_ = opts_.timeline != nullptr && tUs > 0 ? opts_.timeline->SampleAtPts(tUs) : -1;
 }
 
 void CompositorRenderer::Flush(uint64_t gen) {
@@ -147,6 +189,7 @@ void CompositorRenderer::Flush(uint64_t gen) {
   renderGen_.store(gen);
   firstQueued_ = false;
   firstSeen_ = false;
+  expectedNext_ = -1;
   displayByPts_.clear();
   prerollUntilUs_ = 0;
   ready_.clear();  // their decoder buffers go back unshown
@@ -204,7 +247,9 @@ bool CompositorRenderer::TrySignalEndLocked() {
     }
     if (busy_) return false;
   }
-  if (!ready_.empty()) return false;
+  // A reordering decoder may hold back the very frame the sorted queue waits
+  // for; only the end of input lets it out.
+  if (inOrder_ && !ready_.empty()) return false;
   (void)decoder_->SignalEnd();
   eosSignaled_ = true;
   lastOutputNs_ = Now();
@@ -248,6 +293,8 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         // The render thread opened (or reopened) the decoder; from here on
         // the pump thread makes its calls.
         decoder_ = published_;
+        inOrder_ = publishedInOrder_;
+        readyDepth_ = inOrder_ ? kReadyDepth : kReorderDepth;
       }
       for (auto& e : events_) {
         if (e.gen == gen_) events.push_back(e);
@@ -261,24 +308,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
     }
     if (decoder_ && !failed_) {
       // Decoded frames, in presentation order (MediaCodec and FFmpeg emit so).
-      bool gotOutput = false;
-      while (ready_.size() < kReadyDepth) {
-        DecodedRawFrame f;
-        if (!decoder_->Receive(&f)) break;
-        gotOutput = true;
-        watchdog_.OnOutput();
-        lastOutputNs_ = Now();
-        Ready r;
-        auto it = displayByPts_.find(f.ptsUs);
-        if (it != displayByPts_.end()) {
-          r.display = it->second;
-          displayByPts_.erase(it);
-        } else if (prerollUntilUs_ > 0 && f.ptsUs < prerollUntilUs_) {
-          r.display = false;
-        }
-        r.frame = std::move(f);
-        ready_.push_back(std::move(r));
-      }
+      const bool gotOutput = PullLocked(kReadyDepth);
       if (!gotOutput && watchdog_.Silent(Now())) {
         VIDEO_LOGW("video.preview compositor: decoder %s emitted no frame",
                    readouts_.decoder.c_str());
@@ -309,6 +339,11 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         }
         if (frameJobs >= kMaxFrameJobs) break;
         Ready& head = ready_.front();
+        if (!inOrder_ && expectedNext_ >= 0 && head.pres > expectedNext_ &&
+            ready_.size() < readyDepth_ && !eosSignaled_) {
+          break;  // an earlier frame is still inside the decoder
+        }
+        if (head.pres >= 0) expectedNext_ = std::max(expectedNext_, head.pres + 1);
         if (!head.display) {
           ++prerollSkipped_;
           ++stats_.dropped;
@@ -578,6 +613,7 @@ Status CompositorRenderer::OpenOnRenderThread() {
   if (!st.ok) return st;
   std::lock_guard<std::mutex> jl(jobsMu_);
   published_ = source_.decoder;
+  publishedInOrder_ = source_.presentationOrder;
   return Status::Ok();
 }
 
@@ -593,6 +629,7 @@ Status CompositorRenderer::ReopenDecoderOnRenderThread() {
   // `Drain` picks the new decoder up on the pump thread.
   std::lock_guard<std::mutex> jl(jobsMu_);
   published_ = source_.decoder;
+  publishedInOrder_ = source_.presentationOrder;
   return Status::Ok();
 }
 

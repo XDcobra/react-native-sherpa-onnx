@@ -32,6 +32,12 @@ struct GpuSourceDecoder {
   std::string path;
   /** The range the decoder hands out (`DecoderBackend::OutputRange`). */
   ColorRange range = ColorRange::Limited;
+  /**
+   * Frames come out in presentation order (MediaCodec, FFmpeg). VideoToolbox
+   * hands B-frame streams out in decode order: a consumer that shows frames
+   * as they come (the preview) sorts them first.
+   */
+  bool presentationOrder = true;
 };
 
 /**

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -137,9 +138,105 @@ class FakePresenter : public PreviewPresenter {
 };
 
 /** The export platform's decoder side on a recording device: FFmpeg + plane upload. */
+/** Packets fed and frames taken out of a decoder (frames still inside = fed - taken). */
+struct DecodeCounts {
+  std::atomic<int> fed{0};
+  std::atomic<int> taken{0};
+  std::atomic<int> maxInside{0};
+};
+
+class CountingDecoder : public DecoderBackend {
+ public:
+  CountingDecoder(std::shared_ptr<DecoderBackend> inner, std::shared_ptr<DecodeCounts> c)
+      : inner_(std::move(inner)), c_(std::move(c)) {}
+  Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
+  Status Submit(const EncodedPacket& p) override {
+    Status st = inner_->Submit(p);
+    if (st.ok) {
+      const int inside = ++c_->fed - c_->taken.load();
+      if (inside > c_->maxInside.load()) c_->maxInside.store(inside);
+    }
+    return st;
+  }
+  Status Flush() override {
+    c_->fed.store(0);
+    c_->taken.store(0);
+    return inner_->Flush();
+  }
+  Status SignalEnd() override { return inner_->SignalEnd(); }
+  bool Receive(DecodedRawFrame* out) override {
+    if (!inner_->Receive(out)) return false;
+    ++c_->taken;
+    return true;
+  }
+  void Close() override { inner_->Close(); }
+  int submitCount() const override { return inner_->submitCount(); }
+  int flushCount() const override { return inner_->flushCount(); }
+  ColorRange OutputRange(const VideoTrackInfo& t) const override { return inner_->OutputRange(t); }
+
+ private:
+  std::shared_ptr<DecoderBackend> inner_;
+  std::shared_ptr<DecodeCounts> c_;
+};
+
+/**
+ * A decoder that hands its frames out in decode order, as VideoToolbox does
+ * for B-frame streams: every second frame comes before the one ahead of it.
+ */
+class ReorderingDecoder : public DecoderBackend {
+ public:
+  explicit ReorderingDecoder(std::shared_ptr<DecoderBackend> inner) : inner_(std::move(inner)) {}
+  Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
+  Status Submit(const EncodedPacket& p) override { return inner_->Submit(p); }
+  Status Flush() override {
+    pending_.clear();
+    swapped_ = false;
+    ended_ = false;
+    return inner_->Flush();
+  }
+  Status SignalEnd() override {
+    ended_ = true;
+    return inner_->SignalEnd();
+  }
+  bool Receive(DecodedRawFrame* out) override {
+    DecodedRawFrame f;
+    while (inner_->Receive(&f)) pending_.push_back(std::move(f));
+    if (swapped_ && !pending_.empty()) {
+      *out = std::move(pending_.front());
+      pending_.pop_front();
+      swapped_ = false;
+      return true;
+    }
+    if (pending_.size() >= 2) {
+      *out = std::move(pending_[1]);
+      pending_.erase(pending_.begin() + 1);
+      swapped_ = true;
+      return true;
+    }
+    if (ended_ && !pending_.empty()) {
+      *out = std::move(pending_.front());
+      pending_.pop_front();
+      return true;
+    }
+    return false;
+  }
+  void Close() override { inner_->Close(); }
+  int submitCount() const override { return inner_->submitCount(); }
+  int flushCount() const override { return inner_->flushCount(); }
+  ColorRange OutputRange(const VideoTrackInfo& t) const override { return inner_->OutputRange(t); }
+
+ private:
+  std::shared_ptr<DecoderBackend> inner_;
+  std::deque<DecodedRawFrame> pending_;
+  bool swapped_ = false;
+  bool ended_ = false;
+};
+
 class FakePlatform : public compose::GpuExportPlatform {
  public:
-  explicit FakePlatform(bool silent) : silent_(silent) {}
+  explicit FakePlatform(bool silent, std::shared_ptr<DecodeCounts> counts = nullptr,
+                        bool decodeOrder = false)
+      : silent_(silent), counts_(std::move(counts)), decodeOrder_(decodeOrder) {}
   compose::GpuDevice* device() override { return &dev_; }
   std::string description() const override { return "fake gpu"; }
   Result<compose::GpuSourceDecoder> OpenDecoder(const std::string&,
@@ -155,7 +252,15 @@ class FakePlatform : public compose::GpuExportPlatform {
       r.value.path = "silent";
       return r;
     }
-    return compose::OpenUploadDecoder(&dev_, std::make_unique<FfmpegVideoDecoder>(), track);
+    auto r = compose::OpenUploadDecoder(&dev_, std::make_unique<FfmpegVideoDecoder>(), track);
+    if (r.ok() && counts_) {
+      r.value.decoder = std::make_shared<CountingDecoder>(r.value.decoder, counts_);
+    }
+    if (r.ok() && decodeOrder_) {
+      r.value.decoder = std::make_shared<ReorderingDecoder>(r.value.decoder);
+      r.value.presentationOrder = false;
+    }
+    return r;
   }
   Result<std::unique_ptr<compose::OutputSink>> MakeSink(EncoderBackend*, EncoderInput,
                                                         const compose::OutputColor&,
@@ -169,12 +274,15 @@ class FakePlatform : public compose::GpuExportPlatform {
  private:
   compose::test::FakeGpuDevice dev_;
   bool silent_;
+  std::shared_ptr<DecodeCounts> counts_;
+  bool decodeOrder_;
 };
 
 struct Harness {
   std::shared_ptr<VideoEntry> entry;
   std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
   std::shared_ptr<VsyncGrid> vsync;
+  std::shared_ptr<DecodeCounts> counts = std::make_shared<DecodeCounts>();
   std::unique_ptr<CompositorRenderer> r;
   std::unique_ptr<VideoFeeder> feeder;
   std::mutex mu;
@@ -184,7 +292,7 @@ struct Harness {
   std::vector<Status> failures;
 
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
-                   bool withVsync = false, bool realGpu = false) {
+                   bool withVsync = false, bool realGpu = false, bool decodeOrder = false) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
     entry = opened.value;
@@ -195,9 +303,11 @@ struct Harness {
       // The export's platform (Metal + VideoToolbox / upload on the macOS host).
       o.makePlatform = compose::CreateGpuExportPlatform;
     } else {
-      o.makePlatform = [silent]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+      auto counts = this->counts;
+      o.makePlatform = [silent, counts,
+                        decodeOrder]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
         Result<std::unique_ptr<compose::GpuExportPlatform>> p;
-        p.value = std::make_unique<FakePlatform>(silent);
+        p.value = std::make_unique<FakePlatform>(silent, counts, decodeOrder);
         return p;
       };
     }
@@ -316,6 +426,37 @@ TEST(PreviewCompositor, PlaysInOrderFromTheSeekTargetAndEndsAfterTheLastFrame) {
   EXPECT_EQ(h.view->closes.load(), 1);
 }
 
+// A decoder in decode order (VideoToolbox, B-frames): the preview still shows
+// every frame in presentation order, the exact seek's target first, and drops
+// none (frames shown before an earlier one came out made that one late).
+TEST(PreviewCompositor, ADecoderInDecodeOrderStillPlaysInPresentationOrder) {
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, /*decodeOrder=*/true);
+  h.Open();
+  const int64_t target = 2'500'000;
+  h.Seek(target, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return target + (now - t0) / 1000; }, 3000);
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+    EXPECT_EQ(h.eos, 1);
+    ASSERT_FALSE(h.shown.empty());
+    EXPECT_NEAR(static_cast<double>(h.firstPts), 2'500'000.0, 1500.0);
+    for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
+    const CompositorReadouts ro = h.r->readouts();
+    EXPECT_EQ(ro.dropped, 0);
+    EXPECT_EQ(h.shown.size(), 15u);
+    h.firstPts = -1;
+    h.shown.clear();
+  }
+  // A paused exact seek: the target frame, not the one the decoder emitted first.
+  h.Seek(1'000'000, 2);
+  ASSERT_TRUE(h.PumpUntilFirst(1'000'000, 2000));
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  EXPECT_NEAR(static_cast<double>(h.firstPts), 1'000'000.0, 1500.0);
+}
+
 TEST(PreviewCompositor, FirstFrameShowsAtOnceUnderAFrozenClockThenWaits) {
   Harness h("mkv_h264_bf_3s.mkv");
   h.Open();
@@ -376,6 +517,21 @@ TEST(PreviewCompositor, LateFramesAreDroppedNotShown) {
     return p > 450'000 && p < 1'250'000;
   });
   EXPECT_EQ(skipped, 0);
+}
+
+// A CPU decoder (FFmpeg) keeps every decoded frame until it is taken out: the
+// feed stops once a few frames are waiting, whether in the renderer's queue
+// or still inside the decoder. (Unbounded, 4K playback on a 3 GB phone was
+// killed by the low-memory killer.)
+TEST(PreviewCompositor, DecodedFramesStayBoundedInsideTheDecoder) {
+  Harness h("mkv_h264_bf_10s.mkv");
+  h.Open();
+  h.Seek(0, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 1000);
+  h.r->Close();
+  EXPECT_LE(h.counts->maxInside.load(), 12) << "fed " << h.counts->fed.load() << " taken "
+                                            << h.counts->taken.load();
 }
 
 TEST(PreviewCompositor, SilentDecoderIsReportedForTheSoftwareSwitch) {

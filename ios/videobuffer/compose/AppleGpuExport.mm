@@ -41,6 +41,8 @@ class AppleGpuExportPlatform final : public GpuExportPlatform {
       s.binder = MakePixelBufferBinder(device_.get(), track.matrix, s.range);
       s.decoder = dec;
       s.path = "pixel-buffer";
+      // VideoToolbox emits B-frame streams in decode order.
+      s.presentationOrder = false;
       return r;
     }
     return OpenUploadDecoder(device_.get(), OpenDecoderForProvider(provider), track);
