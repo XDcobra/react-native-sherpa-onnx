@@ -175,6 +175,11 @@
       "types": "./lib/typescript/src/audiomix/index.d.ts",
       "default": "./lib/module/audiomix/index.js"
     },
+    "./audiopeaks": {
+      "source": "./src/audiopeaks/index.ts",
+      "types": "./lib/typescript/src/audiopeaks/index.d.ts",
+      "default": "./lib/module/audiopeaks/index.js"
+    },
     "./videopreview": {
       "source": "./src/videopreview/index.ts",
       "types": "./lib/typescript/src/videopreview/index.d.ts",
