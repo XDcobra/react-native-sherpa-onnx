@@ -52,6 +52,8 @@ inline const char* kErrEncoderBusy = "VIDEO_ENCODER_BUSY";
 inline const char* kErrEncodeFailed = "VIDEO_ENCODE_FAILED";
 inline const char* kErrSwDecoderDisabled = "VIDEO_SW_DECODER_DISABLED";
 inline const char* kErrSwEncoderDisabled = "VIDEO_SW_ENCODER_DISABLED";
+/** The GPU compositor cannot run: no OpenGL ES 3.0 context, no Metal device. */
+inline const char* kErrGpuUnavailable = "VIDEO_GPU_UNAVAILABLE";
 
 struct Status {
   bool ok = true;

@@ -37,7 +37,7 @@ The rule is native first:
 | E10 | Stereo end to end | open |
 | E11 | `computeAudioPeaks` (min/max per bucket) | open |
 | E20 | Blank segments: black picture and silence | done (whole frames) |
-| G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | open |
+| G | **GPU compositor**: the scene model, GLES 3.0 / Metal backends, decoder and encoder surfaces without copies; export, preview, stills and thumbnails moved onto it | in progress: G0 spike done; G1 core (scene model, `SceneBuilder`, colour and blend model, shaders) and G2 backends (renderer, GLES 3.0 and Metal `GpuDevice`, golden tests on both) done; not yet driving export or preview (G3–G6) ([internals](../internal/videobuffer/compose-internal.md)) |
 | E21 | **Native mixer**: a mix plan of clips (source range, start, gain, fades, automation, ducking, crossfades, mute ranges, pan), live and offline, changeable while playing | open |
 | E22 | Time-stretch and pitch per clip (0.25–4×, keep pitch on or off), signalsmith-stretch (MIT) | open |
 | E23 | **Canvas and framing**: canvas size and background (blur or colour), per-segment crop and fit, `probeVideo`, `getExportOutputSize`, preview `onVideoSize` | open |
@@ -95,7 +95,7 @@ The detailed plan, including the device split per step, is kept with the project
 **Platform constraints that shape the design:**
 - **Android decoder output** reaches GLES through `SurfaceTexture`, which covers API 24.
   - With `GL_EXT_YUV_target`, raw YUV is sampled and converted with our own matrix, which also covers BT.2020.
-  - Without the extension, only 8-bit BT.601/709 uses the driver's matrix. 10-bit and BT.2020 sources then take the upload path.
+  - Without the extension, a start-up probe per decoder measures the driver's matrix. The driver's matrix is used where it matches the stream, the shader undoes it where it does not, and sources that still do not fit take the upload path.
 - **Keeping HDR on Android** needs API 33+ and an HEVC encoder with `FEATURE_HdrEditing` (HLG-only: API 35 with `FEATURE_HlgEditing`). The encoder input surface is RGBA1010102 with no EGL colorspace attribute.
 - **iOS does not allow GPU work in the background.** An export pauses when the app leaves the foreground and resumes afterwards. A VideoToolbox session invalidated in the meantime is recreated. Apps can run the export in a `BGContinuedProcessingTask` with GPU resources where the device supports it.
 - **Dolby Vision recordings** (profile 8.4) are processed as their HLG base layer. The dynamic metadata is dropped, or on iOS optionally regenerated.

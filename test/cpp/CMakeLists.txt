@@ -1325,6 +1325,17 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
 )
 
+# GPU compositor core (compose/): host-only, no GPU.
+set(COMPOSE_SOURCES
+  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
+  "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
+)
+
 add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/aligned_buffer_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/eos_slot_wait_test.cpp"
@@ -1433,8 +1444,10 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
+    ${COMPOSE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
     "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
     "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1476,6 +1489,36 @@ if(TARGET PkgConfig::LIBAV)
   )
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
+
+# --- GPU compositor core (compose/): scene model, SceneBuilder, colour math ---
+# Host-only, no GPU: the CPU reference (test/cpp/compose) is what the backend
+# golden tests compare against. libyuv only for the rotation cross-check.
+set(COMPOSE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/compose")
+add_executable(compose_host_test
+  "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_renderer_test.cpp"
+  "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+  ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+  "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
+  "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+)
+target_include_directories(compose_host_test PRIVATE
+  "${VIDEO_CPP_ROOT}"
+  "${COMPOSE_TEST_DIR}"
+  "${LIBYUV_ROOT}/include"
+)
+target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
+add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)
+set_tests_properties(compose_host_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
 
 if(APPLE)
   enable_language(OBJCXX)
@@ -1533,11 +1576,58 @@ if(APPLE)
     "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
+
+  # Generated compositor MSL compiles with the system Metal compiler.
+  add_executable(compose_msl_host_test "${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm")
+  set_source_files_properties("${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_msl_host_test PRIVATE "${VIDEO_CPP_ROOT}")
+  target_link_libraries(compose_msl_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework Foundation")
+  add_test(NAME compose_msl_host_test COMMAND $<TARGET_FILE:compose_msl_host_test>)
+
+  # Compositor golden tests on the real GPU (Metal backend): scenes rendered
+  # and read back, compared with the CPU reference. The same suite runs on
+  # GLES through scripts/compose/run_gles_goldens.sh.
+  add_executable(compose_metal_golden_test
+    "${COMPOSE_TEST_DIR}/golden/compose_golden_test.cpp"
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    ${COMPOSE_SOURCES}
+    "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_metal_golden_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${COMPOSE_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+  )
+  target_link_libraries(compose_metal_golden_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
+    "-framework Foundation")
+  add_test(NAME compose_metal_golden_test COMMAND $<TARGET_FILE:compose_metal_golden_test>)
+  set_tests_properties(compose_metal_golden_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  )
 endif()
 
 else()
   message(STATUS "videobuffer host tests skipped (git submodule update --init third_party/libyuv)")
 endif()
+
+# Compositor shaders: the checked-in GLSL ES / MSL outputs must match the
+# GLSL 4.50 sources (hashes always; a full rebuild when the pinned glslang /
+# SPIRV-Cross are installed). Regenerate with scripts/shaders/build.sh.
+add_test(NAME compose_shaders_current
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/shaders/check.sh")
+set_tests_properties(compose_shaders_current PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
 
 # --- SLID SpokenLanguageIdWrapper host tests (shared C API) ---
 set(SHERPA_ONNX_HOST_LIBDIR "" CACHE PATH

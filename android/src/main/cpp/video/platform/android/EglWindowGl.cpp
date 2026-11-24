@@ -4,6 +4,10 @@
 
 #include "VideoLog.h"
 
+#ifndef EGL_OPENGL_ES3_BIT_KHR
+#define EGL_OPENGL_ES3_BIT_KHR 0x0040
+#endif
+
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
@@ -52,21 +56,29 @@ Status EglWindowGl::Open(void* window) {
     display_ = EGL_NO_DISPLAY;
     return Fail("egl display");
   }
-  const EGLint cfgAttrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                             EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
-                             EGL_RED_SIZE,        8,
-                             EGL_GREEN_SIZE,      8,
-                             EGL_BLUE_SIZE,       8,
-                             EGL_ALPHA_SIZE,      8,
-                             EGL_NONE};
+  // ES 3 first; the shaders below are ESSL 1.00, which both versions run.
   EGLConfig config = nullptr;
-  EGLint n = 0;
-  if (!eglChooseConfig(display_, cfgAttrs, &config, 1, &n) || n < 1) {
-    return Fail("egl config");
+  for (const int version : {3, 2}) {
+    const EGLint cfgAttrs[] = {EGL_RENDERABLE_TYPE,
+                               version == 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT,
+                               EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+                               EGL_RED_SIZE,        8,
+                               EGL_GREEN_SIZE,      8,
+                               EGL_BLUE_SIZE,       8,
+                               EGL_ALPHA_SIZE,      8,
+                               EGL_NONE};
+    EGLint n = 0;
+    if (!eglChooseConfig(display_, cfgAttrs, &config, 1, &n) || n < 1) {
+      continue;
+    }
+    const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+    context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, ctxAttrs);
+    if (context_ != EGL_NO_CONTEXT) {
+      clientVersion_ = version;
+      break;
+    }
   }
-  const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-  context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, ctxAttrs);
-  if (context_ == EGL_NO_CONTEXT) return Fail("egl context");
+  if (context_ == EGL_NO_CONTEXT) return Fail("egl context (no ES 3 or ES 2 config)");
   surface_ = eglCreateWindowSurface(
       display_, config, static_cast<ANativeWindow*>(window), nullptr);
   if (surface_ == EGL_NO_SURFACE) {
@@ -167,6 +179,7 @@ void EglWindowGl::Close() {
     context_ = EGL_NO_CONTEXT;
   }
   display_ = EGL_NO_DISPLAY;
+  clientVersion_ = 0;
 }
 
 }  // namespace preview
