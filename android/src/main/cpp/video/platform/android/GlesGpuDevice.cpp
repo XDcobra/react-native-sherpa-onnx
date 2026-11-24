@@ -192,20 +192,44 @@ Status GlesGpuDevice::Init(const GlesDeviceOptions& options) {
   eglExtensions_ = ext ? ext : "";
   const bool surfaceless =
       (" " + eglExtensions_ + " ").find(" EGL_KHR_surfaceless_context ") != std::string::npos;
-  const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
-                          EGL_SURFACE_TYPE,    surfaceless ? 0 : EGL_PBUFFER_BIT,
-                          EGL_RED_SIZE,        8,
-                          EGL_GREEN_SIZE,      8,
-                          EGL_BLUE_SIZE,       8,
-                          EGL_ALPHA_SIZE,      8,
-                          EGL_NONE};
+  const bool windows = options.windowFormat == TextureFormat::Rgba8 ||
+                       options.windowFormat == TextureFormat::Rgb10A2;
+  noConfigContext_ =
+      windows &&
+      (" " + eglExtensions_ + " ").find(" EGL_KHR_no_config_context ") != std::string::npos;
   EGLConfig config = nullptr;
-  EGLint n = 0;
-  if (!eglChooseConfig(display_, attrs, &config, 1, &n) || n < 1) {
-    return Unavailable("EGL has no config for OpenGL ES 3");
+  if (windows && !noConfigContext_) {
+    // The context must be compatible with the window surfaces: create it with
+    // a window config (that also makes the pbuffer, unless surfaceless).
+    config = ChooseConfig(options.windowFormat,
+                          EGL_WINDOW_BIT | (surfaceless ? 0 : EGL_PBUFFER_BIT),
+                          options.windowFormat == TextureFormat::Rgba8);
+    if (config == nullptr) {
+      return Unavailable(std::string("EGL has no ") +
+                         (options.windowFormat == TextureFormat::Rgb10A2 ? "RGBA1010102" : "RGBA8888") +
+                         " window config for OpenGL ES 3 (and no EGL_KHR_no_config_context)");
+    }
+    contextWindowFormat_ = options.windowFormat;
+  } else {
+    const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+                            EGL_SURFACE_TYPE,    surfaceless ? 0 : EGL_PBUFFER_BIT,
+                            EGL_RED_SIZE,        8,
+                            EGL_GREEN_SIZE,      8,
+                            EGL_BLUE_SIZE,       8,
+                            EGL_ALPHA_SIZE,      8,
+                            EGL_NONE};
+    EGLint n = 0;
+    if (!eglChooseConfig(display_, attrs, &config, 1, &n) || n < 1) {
+      return Unavailable("EGL has no config for OpenGL ES 3");
+    }
   }
+  contextConfig_ = noConfigContext_ ? nullptr : config;
+  presentationTime_ =
+      reinterpret_cast<PresentationTimeFn>(eglGetProcAddress("eglPresentationTimeANDROID"));
   const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-  context_ = eglCreateContext(display_, config, options.shareContext, ctxAttrs);
+  // EGL_NO_CONFIG_KHR is a null config.
+  context_ = eglCreateContext(display_, noConfigContext_ ? nullptr : config, options.shareContext,
+                              ctxAttrs);
   if (context_ == EGL_NO_CONTEXT) {
     return Unavailable("eglCreateContext for ES 3 failed (EGL error " + Hex(eglGetError()) + ")");
   }
@@ -324,11 +348,16 @@ GlesGpuDevice::~GlesGpuDevice() {
     for (auto& kv : readbacks_) {
       glDeleteBuffers(1, &kv.second.pbo);
     }
+    for (auto& kv : pboPool_) {
+      glDeleteBuffers(1, &kv.second);
+    }
     for (auto& kv : fences_) {
       glDeleteSync(kv.second);
     }
     for (auto& kv : targets_) {
-      glDeleteFramebuffers(1, &kv.second.fbo);
+      if (kv.second.fbo != 0) {
+        glDeleteFramebuffers(1, &kv.second.fbo);
+      }
     }
     for (auto& kv : textures_) {
       glDeleteTextures(1, &kv.second.name);
@@ -344,6 +373,11 @@ GlesGpuDevice::~GlesGpuDevice() {
     glFinish();
   }
   eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  for (auto& kv : targets_) {
+    if (kv.second.window != EGL_NO_SURFACE) {
+      eglDestroySurface(display_, kv.second.window);
+    }
+  }
   if (pbuffer_ != EGL_NO_SURFACE) {
     eglDestroySurface(display_, pbuffer_);
   }
@@ -354,10 +388,128 @@ GlesGpuDevice::~GlesGpuDevice() {
 }
 
 bool GlesGpuDevice::MakeCurrent() {
-  if (eglGetCurrentContext() == context_ && eglGetCurrentSurface(EGL_DRAW) == pbuffer_) {
-    return true;
+  if (eglGetCurrentContext() == context_) {
+    const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
+    if (draw == pbuffer_) {
+      return true;
+    }
+    // One of this device's window targets (G4) is fine for offscreen work:
+    // framebuffer objects do not depend on the bound surface.
+    for (const auto& kv : targets_) {
+      if (kv.second.window != EGL_NO_SURFACE && kv.second.window == draw) {
+        return true;
+      }
+    }
   }
   return eglMakeCurrent(display_, pbuffer_, pbuffer_, context_) == EGL_TRUE;
+}
+
+bool GlesGpuDevice::MakeWindowCurrent(EGLSurface surface) {
+  if (eglGetCurrentContext() == context_ && eglGetCurrentSurface(EGL_DRAW) == surface) {
+    return true;
+  }
+  return eglMakeCurrent(display_, surface, surface, context_) == EGL_TRUE;
+}
+
+EGLConfig GlesGpuDevice::ChooseConfig(TextureFormat format, EGLint surfaceType,
+                                      bool recordable) const {
+  const bool ten = format == TextureFormat::Rgb10A2;
+  const int bits = ten ? 10 : 8;
+  const int alpha = ten ? 2 : 8;
+  for (int pass = recordable ? 0 : 1; pass < 2; ++pass) {
+    std::vector<EGLint> a = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE,
+                             surfaceType,         EGL_RED_SIZE,           bits,
+                             EGL_GREEN_SIZE,      bits,                   EGL_BLUE_SIZE,
+                             bits,                EGL_ALPHA_SIZE,         alpha};
+    if (pass == 0) {
+      a.push_back(0x3142);  // EGL_RECORDABLE_ANDROID
+      a.push_back(EGL_TRUE);
+    }
+    a.push_back(EGL_NONE);
+    EGLConfig cfgs[64];
+    EGLint n = 0;
+    if (!eglChooseConfig(display_, a.data(), cfgs, 64, &n) || n < 1) {
+      continue;
+    }
+    // eglChooseConfig matches "at least"; take the exact channel sizes.
+    for (EGLint i = 0; i < n; ++i) {
+      EGLint r = 0, g = 0, b = 0, al = 0;
+      eglGetConfigAttrib(display_, cfgs[i], EGL_RED_SIZE, &r);
+      eglGetConfigAttrib(display_, cfgs[i], EGL_GREEN_SIZE, &g);
+      eglGetConfigAttrib(display_, cfgs[i], EGL_BLUE_SIZE, &b);
+      eglGetConfigAttrib(display_, cfgs[i], EGL_ALPHA_SIZE, &al);
+      if (r == bits && g == bits && b == bits && al == alpha) {
+        return cfgs[i];
+      }
+    }
+  }
+  return nullptr;
+}
+
+Result<uint32_t> GlesGpuDevice::CreateWindowTarget(ANativeWindow* window, TextureFormat format) {
+  Result<uint32_t> r;
+  if (window == nullptr ||
+      (format != TextureFormat::Rgba8 && format != TextureFormat::Rgb10A2)) {
+    r.status = Status::Fail(kErrInvalidArgument, "window target needs a window, RGBA8 or RGB10A2");
+    return r;
+  }
+  EGLConfig config = nullptr;
+  if (noConfigContext_) {
+    config = ChooseConfig(format, EGL_WINDOW_BIT, format == TextureFormat::Rgba8);
+  } else if (contextWindowFormat_ == format) {
+    config = contextConfig_;
+  } else {
+    r.status = Unavailable(std::string("this EGL context takes no ") +
+                           (format == TextureFormat::Rgb10A2 ? "RGBA1010102" : "RGBA8888") +
+                           " window (create the device with that windowFormat; the driver has "
+                           "no EGL_KHR_no_config_context)");
+    return r;
+  }
+  if (config == nullptr) {
+    r.status = Unavailable(std::string("EGL has no ") +
+                           (format == TextureFormat::Rgb10A2 ? "RGBA1010102" : "RGBA8888") +
+                           " window config");
+    return r;
+  }
+  // No EGL_GL_COLORSPACE attribute: the codec reads the values as they are.
+  EGLSurface surface = eglCreateWindowSurface(display_, config, window, nullptr);
+  if (surface == EGL_NO_SURFACE) {
+    r.status = Unavailable("eglCreateWindowSurface failed (EGL error " + Hex(eglGetError()) + ")");
+    return r;
+  }
+  Target t;
+  t.window = surface;
+  EGLint w = 0, h = 0;
+  eglQuerySurface(display_, surface, EGL_WIDTH, &w);
+  eglQuerySurface(display_, surface, EGL_HEIGHT, &h);
+  t.width = w > 0 ? w : ANativeWindow_getWidth(window);
+  t.height = h > 0 ? h : ANativeWindow_getHeight(window);
+  r.value = ++next_;
+  targets_[r.value] = t;
+  return r;
+}
+
+Status GlesGpuDevice::PresentWindow(uint32_t target, int64_t ptsNs) {
+  auto it = targets_.find(target);
+  if (it == targets_.end() || it->second.window == EGL_NO_SURFACE) {
+    return Fail("present of a target that is no window");
+  }
+  if (pass_ != 0) {
+    return Fail("present inside a pass");
+  }
+  if (!MakeWindowCurrent(it->second.window)) {
+    return Fail("EGL context lost");
+  }
+  if (presentationTime_ == nullptr ||
+      presentationTime_(display_, it->second.window, ptsNs) != EGL_TRUE) {
+    return Status::Fail(kErrEncodeFailed, "eglPresentationTimeANDROID failed");
+  }
+  if (eglSwapBuffers(display_, it->second.window) != EGL_TRUE) {
+    return Status::Fail(kErrEncodeFailed,
+                        "eglSwapBuffers failed (EGL error " + Hex(eglGetError()) + ")");
+  }
+  ++presented_;
+  return Status::Ok();
 }
 
 bool GlesGpuDevice::HasGlExtension(const char* name) const {
@@ -533,7 +685,20 @@ Result<uint32_t> GlesGpuDevice::CreateRenderTarget(uint32_t texture) {
 
 void GlesGpuDevice::ReleaseRenderTarget(uint32_t target) {
   auto it = targets_.find(target);
-  if (it == targets_.end() || !MakeCurrent()) {
+  if (it == targets_.end()) {
+    return;
+  }
+  if (it->second.window != EGL_NO_SURFACE) {
+    // Never destroy the surface that is current: back to the pbuffer first.
+    const EGLSurface surface = it->second.window;
+    targets_.erase(it);
+    if (eglGetCurrentSurface(EGL_DRAW) == surface) {
+      eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
+    }
+    eglDestroySurface(display_, surface);
+    return;
+  }
+  if (!MakeCurrent()) {
     return;
   }
   glDeleteFramebuffers(1, &it->second.fbo);
@@ -664,23 +829,34 @@ Status GlesGpuDevice::BeginPass(uint32_t target, const ClearColor* clear) {
   if (it == targets_.end()) {
     return Fail("pass on a missing target");
   }
-  auto tex = textures_.find(it->second.texture);
-  if (tex == textures_.end()) {
-    return Fail("pass on a released texture");
+  const bool window = it->second.window != EGL_NO_SURFACE;
+  if (window) {
+    if (!MakeWindowCurrent(it->second.window)) {
+      return Fail("EGL context lost");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    passWidth_ = it->second.width;
+    passHeight_ = it->second.height;
+  } else {
+    auto tex = textures_.find(it->second.texture);
+    if (tex == textures_.end()) {
+      return Fail("pass on a released texture");
+    }
+    if (!MakeCurrent()) {
+      return Fail("EGL context lost");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, it->second.fbo);
+    passWidth_ = tex->second.desc.width;
+    passHeight_ = tex->second.desc.height;
   }
-  if (!MakeCurrent()) {
-    return Fail("EGL context lost");
-  }
-  glBindFramebuffer(GL_FRAMEBUFFER, it->second.fbo);
-  passWidth_ = tex->second.desc.width;
-  passHeight_ = tex->second.desc.height;
   glViewport(0, 0, passWidth_, passHeight_);
   if (clear) {
     glDisable(GL_BLEND);
     glClearColor(clear->r, clear->g, clear->b, clear->a);
     glClear(GL_COLOR_BUFFER_BIT);
   }
-  const PassUniforms pu = PackPass(passWidth_, passHeight_, true);
+  // A window is bottom-up: unflipped, NDC y = +1 is its top row (row 0).
+  const PassUniforms pu = PackPass(passWidth_, passHeight_, !window);
   glBindBuffer(GL_UNIFORM_BUFFER, passUbo_);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(pu), &pu, GL_STREAM_DRAW);
   glBindBufferBase(GL_UNIFORM_BUFFER, 0, passUbo_);
@@ -899,14 +1075,28 @@ Result<uint32_t> GlesGpuDevice::RequestReadback(uint32_t target, const RectI& re
       rb.readFormat = GL_RGBA;
       rb.readType = GL_UNSIGNED_BYTE;
       rb.readBpp = 4;
+      // R8 / RG8 planes (the readback output) in their own layout where the
+      // implementation offers it: a quarter / half of the bytes, no repack.
+      if (implType == GL_UNSIGNED_BYTE &&
+          ((d.format == TextureFormat::R8 && implFormat == GL_RED) ||
+           (d.format == TextureFormat::Rg8 && implFormat == GL_RG))) {
+        rb.readFormat = static_cast<GLenum>(implFormat);
+        rb.readBpp = d.format == TextureFormat::R8 ? 1 : 2;
+      }
       break;
   }
   TakeGlError();
-  glGenBuffers(1, &rb.pbo);
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, rb.pbo);
-  glBufferData(GL_PIXEL_PACK_BUFFER,
-               static_cast<GLsizeiptr>(rect.width) * rect.height * rb.readBpp, nullptr,
-               GL_STREAM_READ);
+  const GLsizeiptr bytes = static_cast<GLsizeiptr>(rect.width) * rect.height * rb.readBpp;
+  auto pooled = pboPool_.find(bytes);
+  if (pooled != pboPool_.end()) {
+    rb.pbo = pooled->second;
+    pboPool_.erase(pooled);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, rb.pbo);
+  } else {
+    glGenBuffers(1, &rb.pbo);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, rb.pbo);
+    glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+  }
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(rect.x, rect.y, rect.width, rect.height, rb.readFormat, rb.readType, nullptr);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -942,11 +1132,20 @@ Status GlesGpuDevice::ReadPixels(uint32_t readback, void* dst, size_t stride) {
   }
   const size_t size = static_cast<size_t>(rb.rect.width) * rb.rect.height * rb.readBpp;
   glBindBuffer(GL_PIXEL_PACK_BUFFER, rb.pbo);
-  const auto* src = static_cast<const uint8_t*>(
+  const auto* mapped = static_cast<const uint8_t*>(
       glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(size), GL_MAP_READ_BIT));
-  if (src == nullptr) {
+  if (mapped == nullptr) {
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     return Fail("glMapBufferRange of a readback failed");
+  }
+  // One bulk copy out of the mapping, then work on cached memory: mapped pack
+  // buffers are uncached on some GPUs (Mali), where reading them pixel by
+  // pixel cost about a second per 1080p frame.
+  const uint8_t* src = mapped;
+  if (rb.readBpp != bpp || stride != static_cast<size_t>(rb.rect.width) * bpp) {
+    staging_.resize(size);
+    std::memcpy(staging_.data(), mapped, size);
+    src = staging_.data();
   }
   const int channels = rb.format == TextureFormat::R8 || rb.format == TextureFormat::R16 ||
                                rb.format == TextureFormat::R16Uint
@@ -959,6 +1158,10 @@ Status GlesGpuDevice::ReadPixels(uint32_t readback, void* dst, size_t stride) {
     // glReadPixels row 0 is GL's y = rect.y, which is the top row here.
     const uint8_t* s = src + static_cast<size_t>(y) * rb.rect.width * rb.readBpp;
     auto* d = static_cast<uint8_t*>(dst) + y * stride;
+    if (rb.readBpp == bpp) {
+      std::memcpy(d, s, static_cast<size_t>(rb.rect.width) * bpp);
+      continue;
+    }
     for (int x = 0; x < rb.rect.width; ++x) {
       const uint8_t* ps = s + static_cast<size_t>(x) * rb.readBpp;
       uint8_t* pd = d + static_cast<size_t>(x) * bpp;
@@ -987,7 +1190,12 @@ Status GlesGpuDevice::ReadPixels(uint32_t readback, void* dst, size_t stride) {
   }
   glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  glDeleteBuffers(1, &rb.pbo);
+  // Kept for the next readback of this size (a few per size: the ring's depth).
+  if (pboPool_.count(static_cast<GLsizeiptr>(size)) < 4) {
+    pboPool_.emplace(static_cast<GLsizeiptr>(size), rb.pbo);
+  } else {
+    glDeleteBuffers(1, &rb.pbo);
+  }
   readbacks_.erase(it);
   return GlCheck("readback map");
 }

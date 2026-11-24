@@ -42,6 +42,7 @@ internal object VideoBufferNative {
     maxInstances: Int,
     fps1080: Double,
     profiles: IntArray,
+    hdrEditing: Boolean,
   )
 
   external fun nativeOnTrimMemory(level: Int)

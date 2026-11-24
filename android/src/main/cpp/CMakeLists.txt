@@ -384,6 +384,7 @@ set(SOURCES
     video/decode/DecoderFactory.cpp
     video/encode/EncoderFactory.cpp
     video/encode/FakeEncoder.cpp
+    video/encode/EncoderInputMode.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
     video/encode/ExportPlan.cpp
@@ -426,11 +427,17 @@ set(SOURCES
     video/compose/ExternalColour.cpp
     video/compose/GpuDecodeSession.cpp
     video/compose/FrameUpload.cpp
+    video/compose/EncodePipeline.cpp
+    video/compose/ReadbackSink.cpp
+    video/compose/StillReadback.cpp
+    video/compose/EncoderColour.cpp
     video/compose/probe/ProbeClips.cpp
     video/compose/probe/ProbeClipData.cpp
     video/platform/android/SurfaceTextureBridge.cpp
     video/platform/android/SurfaceTextureDecoder.cpp
     video/platform/android/SurfaceTextureInput.cpp
+    video/platform/android/SurfaceEncodeSink.cpp
+    video/platform/android/EncoderColourProbe.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp

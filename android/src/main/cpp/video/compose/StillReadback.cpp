@@ -1,0 +1,84 @@
+#include "compose/StillReadback.h"
+
+namespace sherpa_onnx {
+namespace video {
+namespace compose {
+
+StillReadback::StillReadback(Renderer* renderer) : renderer_(renderer) {}
+
+StillReadback::~StillReadback() {
+  (void)held_.Drain(*renderer_->device(), 5'000'000);
+  for (auto& t : tickets_) {
+    renderer_->ReleaseTarget(&t.second.target);
+  }
+}
+
+Result<uint32_t> StillReadback::Request(const Scene& scene, const FrameLookup& frames,
+                                        std::vector<std::shared_ptr<void>> leases,
+                                        TextureFormat format) {
+  Result<uint32_t> r;
+  auto target = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, format);
+  if (!target.ok()) {
+    r.status = target.status;
+    return r;
+  }
+  Ticket t;
+  t.target = target.value;
+  Status st = renderer_->Render(scene, frames, t.target);
+  if (st.ok) {
+    auto rb = renderer_->device()->RequestReadback(
+        t.target.target, RectI{0, 0, t.target.width, t.target.height});
+    if (!rb.ok()) {
+      st = rb.status;
+    } else {
+      t.readback = rb.value;
+    }
+  }
+  if (st.ok) {
+    auto fence = renderer_->device()->Submit();
+    if (!fence.ok()) {
+      st = fence.status;
+    } else {
+      t.fence = fence.value;
+      for (auto& l : leases) {
+        held_.Hold(fence.value, std::move(l));
+      }
+    }
+  }
+  if (!st.ok) {
+    renderer_->ReleaseTarget(&t.target);
+    r.status = st;
+    return r;
+  }
+  r.value = ++next_;
+  tickets_[r.value] = t;
+  held_.Collect(*renderer_->device());
+  return r;
+}
+
+bool StillReadback::Ready(uint32_t ticket) {
+  auto it = tickets_.find(ticket);
+  return it != tickets_.end() && renderer_->device()->IsComplete(it->second.fence);
+}
+
+Status StillReadback::Read(uint32_t ticket, void* dst, size_t stride) {
+  auto it = tickets_.find(ticket);
+  if (it == tickets_.end()) {
+    return Status::Fail(kErrInvalidArgument, "unknown still");
+  }
+  if (!renderer_->device()->IsComplete(it->second.fence)) {
+    return Status::Fail(kErrTryAgain, "still in flight");
+  }
+  Status st = renderer_->device()->ReadPixels(it->second.readback, dst, stride);
+  if (!st.ok) {
+    return st;
+  }
+  renderer_->ReleaseTarget(&it->second.target);
+  tickets_.erase(it);
+  held_.Collect(*renderer_->device());
+  return Status::Ok();
+}
+
+}  // namespace compose
+}  // namespace video
+}  // namespace sherpa_onnx

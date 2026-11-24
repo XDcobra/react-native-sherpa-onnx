@@ -31,6 +31,6 @@ void main()
 {
     highp vec2 param = vUv;
     highp vec3 rgb = canvasAt(param);
-    oColor = vec4(dot(u.m0.xyz, rgb), dot(u.m1.xyz, rgb), dot(u.m2.xyz, rgb), 1.0);
+    oColor = vec4(dot(u.m0.xyz, rgb) + u.bias.x, dot(u.m1.xyz, rgb) + u.bias.y, dot(u.m2.xyz, rgb) + u.bias.z, 1.0);
 }
 

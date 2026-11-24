@@ -4,10 +4,12 @@
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <android/native_window.h>
 
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "compose/GpuDevice.h"
 
@@ -20,6 +22,14 @@ struct GlesDeviceOptions {
   EGLContext shareContext = EGL_NO_CONTEXT;
   /** Tests: behave as without GL_EXT_texture_norm16 (integer planes). */
   bool disableNorm16 = false;
+  /**
+   * Window surfaces this device will render into (G4: an encoder's input
+   * Surface): `Rgba8` or `Rgb10A2`; anything else = none (offscreen only, the
+   * G2 default). Without `EGL_KHR_no_config_context` an EGL context only takes
+   * surfaces of a compatible config, so the context is then created with the
+   * window config itself.
+   */
+  TextureFormat windowFormat = TextureFormat::R8;
 };
 
 /**
@@ -67,6 +77,27 @@ class GlesGpuDevice final : public GpuDevice {
   Result<uint32_t> RequestReadback(uint32_t target, const RectI& rect) override;
   Status ReadPixels(uint32_t readback, void* dst, size_t stride) override;
 
+  /**
+   * A render target that draws into `window` (an encoder input Surface, G4),
+   * as an EGL window surface on this device's context: RGBA8888, or
+   * RGBA1010102 for 10-bit, with no `EGL_GL_COLORSPACE` (Media3: a colorspace
+   * attribute on an encoder surface switches some codecs to full range). Only
+   * window-capable configs are taken; `EGL_RECORDABLE_ANDROID` where one has
+   * it. Full-target passes into it run unflipped (a window is bottom-up, so
+   * NDC y = +1 is its top row, row 0 of the picture). Released with
+   * `ReleaseRenderTarget`. `VIDEO_GPU_UNAVAILABLE` without such a config, or
+   * when the context cannot take it (see `windowFormat`).
+   */
+  Result<uint32_t> CreateWindowTarget(ANativeWindow* window, TextureFormat format);
+  /**
+   * Shows what was drawn into a window target: `eglPresentationTimeANDROID`
+   * (`ptsNs`, the encoder's frame timestamp) and `eglSwapBuffers`. The swap
+   * may block while the consumer's queue is full.
+   */
+  Status PresentWindow(uint32_t target, int64_t ptsNs);
+  /** Window targets presented so far (tests, logs). */
+  int64_t presented() const { return presented_; }
+
   /** The GL name of a texture (G3: a SurfaceTexture attaches to an external one). */
   GLuint GlName(uint32_t texture) const;
   EGLDisplay eglDisplay() const { return display_; }
@@ -88,7 +119,13 @@ class GlesGpuDevice final : public GpuDevice {
   struct Target {
     GLuint fbo = 0;
     uint32_t texture = 0;
+    /** A window target: its surface and size (fbo 0, no texture). */
+    EGLSurface window = EGL_NO_SURFACE;
+    int width = 0;
+    int height = 0;
   };
+  EGLConfig ChooseConfig(TextureFormat format, EGLint surfaceType, bool recordable) const;
+  bool MakeWindowCurrent(EGLSurface surface);
   struct Pipe {
     GLuint program = 0;
     int programKey = 0;
@@ -112,6 +149,13 @@ class GlesGpuDevice final : public GpuDevice {
   EGLDisplay display_ = EGL_NO_DISPLAY;
   EGLContext context_ = EGL_NO_CONTEXT;
   EGLSurface pbuffer_ = EGL_NO_SURFACE;
+  /** The context's config; null with `EGL_KHR_no_config_context`. */
+  EGLConfig contextConfig_ = nullptr;
+  TextureFormat contextWindowFormat_ = TextureFormat::R8;
+  bool noConfigContext_ = false;
+  int64_t presented_ = 0;
+  using PresentationTimeFn = EGLBoolean (*)(EGLDisplay, EGLSurface, int64_t);
+  PresentationTimeFn presentationTime_ = nullptr;
   std::string eglExtensions_;
   std::string glExtensions_;
   GpuCaps caps_;
@@ -122,6 +166,10 @@ class GlesGpuDevice final : public GpuDevice {
   std::map<uint32_t, Pipe> pipelines_;
   std::map<int, GLuint> programs_;
   std::map<uint32_t, Readback> readbacks_;
+  /** Pack buffers kept for reuse by size (a readback ring reuses its sizes every frame). */
+  std::multimap<GLsizeiptr, GLuint> pboPool_;
+  /** Cached copy of a mapped pack buffer: mapped GPU memory is uncached on some drivers. */
+  std::vector<uint8_t> staging_;
   std::map<FenceValue, GLsync> fences_;
   FenceValue submitted_ = 0;
   FenceValue completed_ = 0;

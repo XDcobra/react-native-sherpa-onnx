@@ -73,6 +73,13 @@ class Renderer {
   /** The canvas as RGBA, pre-compensated by `compensation` (identity: as is). */
   Status ToOutputRgba(const TargetTexture& canvas, const Mat3& compensation,
                       const TargetTexture& rgba);
+  /**
+   * The same with a bias: `rgb' = compensation * rgb + bias` (G4: a probed
+   * Surface encoder whose conversion differs from the declared output,
+   * `PlanEncoderCompensation`).
+   */
+  Status ToOutputRgba(const TargetTexture& canvas, const Mat3& compensation, const Vec3& bias,
+                      const TargetTexture& rgba);
 
   /**
    * Format of a video source's RGB intermediate: the canvas format, except

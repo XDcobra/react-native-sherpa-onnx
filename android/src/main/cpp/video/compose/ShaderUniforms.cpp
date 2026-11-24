@@ -99,12 +99,13 @@ OutputUniforms PackToOutput(const RgbToYuvParams& p, int canvasWidth, int canvas
   return u;
 }
 
-OutputUniforms PackToOutputRgba(const Mat3& compensation) {
+OutputUniforms PackToOutputRgba(const Mat3& compensation, const Vec3& bias) {
   OutputUniforms u{};
   Row(u.m0, compensation, 0);
   Row(u.m1, compensation, 1);
   Row(u.m2, compensation, 2);
   Set(u.scale, 1, 1, 1, 0);
+  Set(u.bias, bias[0], bias[1], bias[2], 0);
   return u;
 }
 

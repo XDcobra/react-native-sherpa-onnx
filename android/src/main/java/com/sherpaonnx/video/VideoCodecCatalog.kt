@@ -34,6 +34,11 @@ internal object VideoCodecCatalog {
     val fps1080: Double,
     /** `CodecProfileLevel` profiles the codec lists (native: `codec/CodecProfiles.h`). */
     val profiles: IntArray,
+    /**
+     * Encoders: `FEATURE_HdrEditing` (API 33+), a 10-bit RGBA input Surface. Without it a
+     * 10-bit output Surface is refused (native: `encode/EncoderInputMode.h`).
+     */
+    val hdrEditing: Boolean = false,
   )
 
   fun listVideoCodecs(): List<Entry> {
@@ -58,7 +63,8 @@ internal object VideoCodecCatalog {
           "hw=${if (e.hardware) 1 else 0} max=${e.maxW}x${e.maxH} min=${e.minW}x${e.minH} " +
           "align=${e.alignW}x${e.alignH} blocks=${e.maxBlocks} block=${e.blockW}x${e.blockH} " +
           "inst=${e.maxInstances} fps1080=${e.fps1080.toInt()} " +
-          "profiles=${e.profiles.joinToString(",") { "0x" + Integer.toHexString(it) }}",
+          "profiles=${e.profiles.joinToString(",") { "0x" + Integer.toHexString(it) }} " +
+          "hdrEditing=${if (e.hdrEditing) 1 else 0}",
       )
     }
   }
@@ -77,6 +83,7 @@ internal object VideoCodecCatalog {
     var inst = 0
     var fps1080 = 0.0
     var profiles = IntArray(0)
+    var hdrEditing = false
     try {
       val caps = info.getCapabilitiesForType(mime)
       val vc = caps.videoCapabilities
@@ -103,6 +110,9 @@ internal object VideoCodecCatalog {
         inst = caps.maxSupportedInstances
       }
       profiles = caps.profileLevels.map { it.profile }.distinct().toIntArray()
+      if (info.isEncoder && Build.VERSION.SDK_INT >= 33) {
+        hdrEditing = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_HdrEditing)
+      }
     } catch (e: Exception) {
       Log.w(TAG, "codec.catalog entry name=${info.name} mime=$mime failed: ${e.message}")
     }
@@ -123,6 +133,7 @@ internal object VideoCodecCatalog {
       maxInstances = inst,
       fps1080 = fps1080,
       profiles = profiles,
+      hdrEditing = hdrEditing,
     )
   }
 
