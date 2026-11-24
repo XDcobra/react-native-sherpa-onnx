@@ -183,3 +183,39 @@ TEST(CodecCaps, SwDecodeBoundedByCores) {
   EXPECT_GE(FfmpegThreadCount(), 1);
   EXPECT_LE(FfmpegThreadCount(), 4);
 }
+
+TEST(CodecCaps, DescribeStreamMisfitNamesTheLimitWithNumbers) {
+  ProviderCaps c;
+  c.minW = 176;
+  c.minH = 144;
+  c.maxW = 512;
+  c.maxH = 512;
+  c.widthAlign = 16;
+  c.heightAlign = 16;
+  c.blockW = 16;
+  c.blockH = 16;
+  c.maxBlocks = 1024;
+  StreamCaps s;
+  s.width = 640;
+  s.height = 360;
+  std::string why;
+  ASSERT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(DescribeStreamMisfit(c, s, why), "max-width 640>512");
+  s.width = 500;
+  s.height = 513;  // padded to 528
+  ASSERT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(DescribeStreamMisfit(c, s, why), "max-height 528>512");
+  s.width = 100;
+  s.height = 300;
+  ASSERT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(DescribeStreamMisfit(c, s, why), "min-width 100<176");
+  c.minW = 0;
+  c.minH = 0;
+  c.maxW = 4096;
+  c.maxH = 4096;
+  s.width = 512;
+  s.height = 512;
+  c.maxBlocks = 1000;  // 32 x 32 = 1024 blocks
+  ASSERT_FALSE(StreamFits(c, s, &why));
+  EXPECT_EQ(DescribeStreamMisfit(c, s, why), "block-count 1024>1000");
+}

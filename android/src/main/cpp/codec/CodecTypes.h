@@ -137,6 +137,8 @@ struct Attempt {
   Origin origin = Origin::Platform;
   Reason reason = Reason::None;
   std::string code;
+  /** Which limit rejected the stream, e.g. `max-width 640>512`; may be empty. */
+  std::string detail;
 };
 
 struct Decision {

@@ -47,12 +47,24 @@ SelectResult<Backend> Select(
   out.decision.attempts = plan.skipped;
 
   auto finishEmpty = [&](Reason reason, Tier tier) {
-    out.status = Status::Fail(ErrorCodeFor(req, reason, tier), ReasonName(reason));
+    // The message names the limit that rejected the stream, so a failed
+    // export or decode can be told apart without a debug log.
+    std::string message = ReasonName(reason);
+    std::string why;
+    for (const auto& a : out.decision.attempts) {
+      if (a.detail.empty()) continue;
+      why += (why.empty() ? "" : "; ") + a.provider + " " + a.detail;
+    }
+    if (!why.empty()) message += ": " + why;
+    out.status = Status::Fail(ErrorCodeFor(req, reason, tier), message);
     std::ostringstream att;
     for (size_t i = 0; i < out.decision.attempts.size(); ++i) {
       if (i) att << ",";
       att << out.decision.attempts[i].provider << ":"
           << ReasonName(out.decision.attempts[i].reason);
+      if (!out.decision.attempts[i].detail.empty()) {
+        att << "(" << out.decision.attempts[i].detail << ")";
+      }
     }
     CODEC_LOGI("codec.fail owner=%s code=%s attempts=%s", req.ownerKey.c_str(),
                out.status.errorCode.c_str(), att.str().c_str());

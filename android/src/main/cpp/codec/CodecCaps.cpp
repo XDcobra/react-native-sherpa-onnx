@@ -112,6 +112,28 @@ bool StreamFits(const ProviderCaps& caps, const StreamCaps& stream,
   return true;
 }
 
+std::string DescribeStreamMisfit(const ProviderCaps& caps,
+                                 const StreamCaps& stream,
+                                 const std::string& why) {
+  const int padW = AlignUp(stream.width, caps.widthAlign);
+  const int padH = AlignUp(stream.height, caps.heightAlign);
+  auto cmp = [&](long long have, const char* op, long long limit) {
+    return why + " " + std::to_string(have) + op + std::to_string(limit);
+  };
+  if (why == "max-width") return cmp(padW, ">", caps.maxW);
+  if (why == "max-height") return cmp(padH, ">", caps.maxH);
+  if (why == "min-width") return cmp(stream.width, "<", caps.minW);
+  if (why == "min-height") return cmp(stream.height, "<", caps.minH);
+  if (why == "block-count") {
+    const long long bw = (padW + caps.blockW - 1) / caps.blockW;
+    const long long bh = (padH + caps.blockH - 1) / caps.blockH;
+    return cmp(bw * bh, ">", caps.maxBlocks);
+  }
+  if (why == "profile") return why + " " + std::to_string(stream.profile);
+  if (why == "bit-depth") return cmp(stream.bitDepth, ">", caps.maxBitDepth);
+  return why;
+}
+
 CodecCaps& CodecCaps::Instance() {
   static CodecCaps inst;
   return inst;
