@@ -404,7 +404,8 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware);
+  return ResolveRendererMode(opts_.renderer, host, compose::HasGpuExportPlatform(), hardware,
+                             state_.isLive);
 }
 
 PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {

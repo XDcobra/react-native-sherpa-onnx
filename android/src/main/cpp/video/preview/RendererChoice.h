@@ -44,22 +44,25 @@ enum class PreviewHost : uint8_t { Android, Apple, Other };
  * The renderer `Auto` resolves to. The compositor needs a GPU platform
  * (`compose::HasGpuExportPlatform`); without one every mode is `Legacy`.
  *
- * `Auto` is the compositor where measurements showed it at least as smooth
- * as the legacy renderer on the same clips (G6 results in the plan):
- *  - Apple: the compositor (iOS simulator: same frame rate, no drops; the
- *    display layer path had no frame-exact seek parity with the export).
+ * `Auto` is the compositor only where it was measured at least as smooth as
+ * the legacy renderer on the same clips:
+ *  - Apple: the compositor.
  *  - Android: the compositor where the GPU path has the stream on a hardware
- *    decoder; the legacy renderer stays the default for streams whose GPU
- *    decode would be the bundled FFmpeg with plane uploads, which the
- *    measurements did not justify yet (`gpuHardwareDecode` false).
+ *    decoder; the legacy renderer for streams whose GPU decode would be the
+ *    bundled FFmpeg with plane uploads (`gpuHardwareDecode` false).
+ *  - Live (recording) buffers: the legacy renderer.
  * A compositor that fails to start on the GPU in `Auto` hands over to the
  * legacy renderer (once per preview); an explicit `Compositor` reports the
  * failure instead.
  */
 inline RendererMode ResolveRendererMode(RendererMode requested, PreviewHost host,
-                                        bool gpuAvailable, bool gpuHardwareDecode) {
+                                        bool gpuAvailable, bool gpuHardwareDecode,
+                                        bool live = false) {
   if (!gpuAvailable) return RendererMode::Legacy;
   if (requested != RendererMode::Auto) return requested;
+  // A live (recording) buffer grows under the compositor's composition,
+  // which is rebuilt when a frame falls past it; not measured yet.
+  if (live) return RendererMode::Legacy;
   switch (host) {
     case PreviewHost::Apple:
       return RendererMode::Compositor;

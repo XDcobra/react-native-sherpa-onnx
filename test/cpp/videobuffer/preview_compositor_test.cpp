@@ -24,6 +24,7 @@
 #include "decode/FfmpegVideoDecoder.h"
 #include "fake_gpu_device.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
 #include "preview/VsyncGrid.h"
@@ -491,6 +492,149 @@ TEST(RendererChoice, AutoRule) {
   EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true), M::Compositor);
   EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, false), M::Legacy);
   EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Other, true, true), M::Legacy);
+  // Live buffers keep the legacy renderer in Auto; an explicit choice stands.
+  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, true, true), M::Legacy);
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Apple, true, true, true),
+            M::Compositor);
+}
+
+namespace {
+
+/** A compositor for the player-level tests: silent decoder unless `softwareOnly`, or no GPU. */
+std::unique_ptr<IVideoRenderer> MakeTestCompositor(std::shared_ptr<VideoEntry> entry,
+                                                   std::shared_ptr<ViewLog> view,
+                                                   bool softwareOnly, bool noGpu) {
+  CompositorOptions o;
+  o.ownerKey = "vprev_g6_player";
+  o.timeline = entry->timeline();
+  o.softwareOnly = softwareOnly;
+  o.silenceTimeoutNs = 200'000'000;
+  o.makePlatform = [softwareOnly, noGpu]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+    Result<std::unique_ptr<compose::GpuExportPlatform>> p;
+    if (noGpu) {
+      p.status = Status::Fail(kErrGpuUnavailable, "no GPU in this test");
+      return p;
+    }
+    p.value = std::make_unique<FakePlatform>(/*silent=*/!softwareOnly);
+    return p;
+  };
+  o.makePresenter = [view](compose::GpuDevice* d) -> Result<std::unique_ptr<PreviewPresenter>> {
+    Result<std::unique_ptr<PreviewPresenter>> p;
+    p.value = std::make_unique<FakePresenter>(d, view);
+    return p;
+  };
+  return std::make_unique<CompositorRenderer>(std::move(o));
+}
+
+struct PlayerRun {
+  std::shared_ptr<VideoEntry> entry;
+  std::shared_ptr<PreviewPlayer> player;
+  std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
+  std::atomic<int> made{0};
+  std::atomic<int> legacy{0};
+
+  PlayerRun(RendererMode mode, bool noGpu) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+    EXPECT_TRUE(opened.ok());
+    entry = opened.value;
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.renderer = mode;
+    player = std::make_shared<PreviewPlayer>("vprev_g6_player", entry, opts);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+    auto e = entry;
+    auto v = view;
+    Status st = player->AttachCompositor(
+        [this, e, v, noGpu](bool softwareOnly) {
+          ++made;
+          return MakeTestCompositor(e, v, softwareOnly, noGpu);
+        },
+        [this]() {
+          ++legacy;
+          return Status::Ok();
+        });
+    EXPECT_TRUE(st.ok) << st.errorMessage;
+    player->Post({PreviewInputKind::Play}, 0);
+  }
+  ~PlayerRun() {
+    player->DetachVideoRenderer();
+    player->StopPump();
+    player->Post({PreviewInputKind::Release}, 0);
+    player.reset();
+    VideoRegistry::Instance().Release(entry->id());
+  }
+  void RunFor(int ms) {
+    const int64_t end = SteadyNowNs() + int64_t{ms} * 1'000'000;
+    while (SteadyNowNs() < end) {
+      player->PumpOnce();
+      std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    }
+  }
+};
+
+}  // namespace
+
+// The player's compositor failure paths (HandleCompositorFailure): a decoder
+// that never emits switches the compositor once to software decoders, at the
+// position the preview is at, and the picture comes.
+TEST(PreviewPlayerCompositor, SilentDecoderSwitchesOnceToSoftware) {
+  PlayerRun run(RendererMode::Compositor, /*noGpu=*/false);
+  run.RunFor(1500);
+  EXPECT_EQ(run.made.load(), 2);
+  EXPECT_EQ(run.legacy.load(), 0);
+  {
+    std::lock_guard<std::mutex> l(run.view->mu);
+    EXPECT_GT(run.view->frames, 5);
+  }
+  const std::string snap = run.player->SnapshotJson();
+  EXPECT_NE(snap.find("\"kind\":\"compositor\""), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"fellBack\":true"), std::string::npos) << snap;
+  EXPECT_EQ(run.player->state().state, PreviewState::Playing);
+}
+
+// Auto: a compositor that cannot start on the GPU hands the view to the
+// legacy renderer, once; an explicit `compositor` reports the failure.
+TEST(PreviewPlayerCompositor, AutoHandsOverToLegacyWhenTheGpuFails) {
+  {
+    PlayerRun run(RendererMode::Auto, /*noGpu=*/true);
+    run.RunFor(500);
+    EXPECT_EQ(run.made.load(), 1);
+    EXPECT_EQ(run.legacy.load(), 1);
+  }
+  {
+    PlayerRun run(RendererMode::Compositor, /*noGpu=*/true);
+    run.RunFor(500);
+    EXPECT_EQ(run.made.load(), 1);
+    EXPECT_EQ(run.legacy.load(), 0);
+    EXPECT_EQ(run.player->state().state, PreviewState::Error);
+  }
+}
+
+// Loop / replay after the end: the flush after end of stream reopens the
+// decoder (a flush is not enough on some decoders), and the clip plays again.
+TEST(PreviewCompositor, PlaysAgainAfterTheEnd) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.Open();
+  h.Seek(2'700'000, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return 2'700'000 + (now - t0) / 1000; }, 2000);
+  {
+    std::lock_guard<std::mutex> l(h.mu);
+    ASSERT_EQ(h.eos, 1);
+    h.shown.clear();
+    h.firstPts = -1;
+    h.eos = 0;
+  }
+  h.Seek(0, 2);
+  const int64_t t1 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return (now - t1) / 1000; }, 400);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+  ASSERT_GT(h.shown.size(), 3u);
+  EXPECT_LE(h.shown.front(), 1500);
+  for (size_t i = 1; i < h.shown.size(); ++i) EXPECT_GT(h.shown[i], h.shown[i - 1]);
 }
 
 #if defined(__APPLE__)

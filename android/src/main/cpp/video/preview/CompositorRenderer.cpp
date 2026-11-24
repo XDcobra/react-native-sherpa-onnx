@@ -151,6 +151,9 @@ void CompositorRenderer::Flush(uint64_t gen) {
   prerollUntilUs_ = 0;
   ready_.clear();  // their decoder buffers go back unshown
   watchdog_.OnFlush();
+  // A compositor that failed for good (no GPU, no view) says so again after
+  // the player's retry seek, so the player reaches its error state.
+  if (failed_) failReported_ = false;
   const bool afterEos = eosSignaled_;
   eosWanted_ = eosSignaled_ = eosFired_ = false;
   {
