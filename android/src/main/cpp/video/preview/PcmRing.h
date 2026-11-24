@@ -24,6 +24,8 @@ class PcmRing {
     r_.store(0);
     w_.store(0);
     ptsUs_.store(0);
+    baseUs_.store(0);
+    readSinceBase_.store(0);
     hasPts_.store(false);
   }
 
@@ -49,6 +51,8 @@ class PcmRing {
     if (frames > availableWrite()) return false;
     if (!hasPts_.load(std::memory_order_relaxed)) {
       ptsUs_.store(ptsUs, std::memory_order_relaxed);
+      baseUs_.store(ptsUs, std::memory_order_relaxed);
+      readSinceBase_.store(0, std::memory_order_relaxed);
       hasPts_.store(true, std::memory_order_relaxed);
     }
     const int ch = channels_;
@@ -75,11 +79,18 @@ class PcmRing {
                   static_cast<size_t>(ch) * sizeof(float));
       r = (r + 1) % capFrames_;
     }
-    r_.store(r, std::memory_order_release);
+    // The time of a frame is its count from the base, divided once: adding the
+    // truncated time of every block lost up to a microsecond per block (62 ppm at
+    // 512 frames per block and 48 kHz, 37.5 ms over ten minutes). Updated before
+    // the read cursor is released, so a write that re-bases (the ring ran empty)
+    // is not overwritten by this read.
     if (sampleRate_ > 0) {
-      ptsUs_.fetch_add((static_cast<int64_t>(n) * 1000000LL) / sampleRate_,
-                       std::memory_order_relaxed);
+      const int64_t done = readSinceBase_.load(std::memory_order_relaxed) + n;
+      readSinceBase_.store(done, std::memory_order_relaxed);
+      ptsUs_.store(baseUs_.load(std::memory_order_relaxed) + (done * 1000000LL) / sampleRate_,
+                   std::memory_order_relaxed);
     }
+    r_.store(r, std::memory_order_release);
     if (availableRead() == 0) {
       hasPts_.store(false, std::memory_order_relaxed);
     }
@@ -91,6 +102,8 @@ class PcmRing {
     w_.store(0);
     hasPts_.store(false);
     ptsUs_.store(0);
+    baseUs_.store(0);
+    readSinceBase_.store(0);
   }
 
   int64_t writePtsUs() const { return ptsUs_.load(); }
@@ -103,6 +116,9 @@ class PcmRing {
   std::atomic<int> r_{0};
   std::atomic<int> w_{0};
   std::atomic<int64_t> ptsUs_{0};
+  /** Time of the first frame since the ring last ran empty, and frames read since. */
+  std::atomic<int64_t> baseUs_{0};
+  std::atomic<int64_t> readSinceBase_{0};
   std::atomic<bool> hasPts_{false};
 };
 

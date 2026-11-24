@@ -1131,10 +1131,6 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     spec = std::move(own);
   }
   const bool first = composition_ == nullptr;
-  // The sound master is what the output plays (its own timestamps), not the wall
-  // clock since the play command: see `AudioClockEstimator::wallFloor`.
-  audioClock_.wallFloor = false;
-  audioClock_.slew = false;
   const bool hadProvider = audioProvider_ != nullptr;
   const std::shared_ptr<const compose::Composition> before = timing_;
   const std::shared_ptr<const PreviewCompositionSpec> beforeSpec = composition_;
