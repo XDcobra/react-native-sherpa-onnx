@@ -85,7 +85,7 @@ export interface VideoTextHighlight {
 export interface VideoText {
   /** UTF-8 text; `\n` breaks a line. Emoji, right-to-left scripts and mixed scripts work. */
   text: string;
-  /** Visible for `fromUs <= t < toUs` on the output timeline (the preview: the clip's own timeline). */
+  /** Visible for `fromUs <= t < toUs` on the output timeline (a preview without a composition: the clip's own timeline). */
   fromUs: number;
   toUs: number;
   style?: VideoTextStyle;

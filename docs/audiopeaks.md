@@ -88,30 +88,26 @@ Resolves an `AudioPeaks`:
 
 - Stereo AudioBuffers made by `decodeFileToOfflineBuffer` with `forceMono: false` are labelled `channelCount: 1` today (a known issue of that call), so their peaks read as mono samples of interleaved data. Decode them mono, or use the file as the source.
 - Lossy files: the SDK's decoder and the `ffmpeg` command line can differ in the priming samples they drop, so peaks of an MP3 or AAC file differ by a fraction of a bucket's worth of samples between the two.
-- Thumbnails for a timeline come from `renderVideoThumbnails` (the compositor, one decode session per batch). On a device with one hardware decoder slot a batch fails with `VIDEO_DECODER_BUSY` while a preview holds the decoder.
+- Thumbnails for a timeline come from `renderVideoThumbnails` (the compositor, one decode session per batch). A batch takes its decoder from the same budget as a preview: on a device with one software decode slot, a batch that needs software decoding fails at once with `VIDEO_DECODER_BUSY` while a preview decodes with software (FFmpeg); hardware decoding is not affected. Render the strip before the preview opens, or retry when the preview is paused or released.
 
-## A timeline on a low-end phone (S3)
+## A timeline that scrolls with thumbnails and peaks (S3)
 
-The Composition screen's timeline strip puts thumbnails (`renderVideoThumbnails`, 120 thumbnails of 120 px in batches of 24) and the waveform of a 10 minute project (stereo AAC video, 640×360) in a horizontally scrolling strip that reuses a few tiles. `scripts/compose/run_timeline_bench.sh` scrolls it at a constant speed (a JavaScript-driven `scrollTo` every frame, the hard case) through the load and for 12 s afterwards, and reads the display's own frame statistics (`dumpsys gfxinfo`) and the process memory for exactly those spans; `timeline_summary.py` prints them. Percentages are frames over the deadline.
+The Composition screen's timeline strip puts thumbnails (`renderVideoThumbnails`, 120 thumbnails of 120 px in batches of 24) and the waveform of a 10 minute project (stereo AAC video, 640×360) in a horizontally scrolling strip that reuses a few tiles. `scripts/compose/run_timeline_bench.sh` scrolls it at a constant speed (a JavaScript-driven `scrollTo` every frame, the hard case) through the load and for 12 s afterwards, and reads the display's own frame statistics (`dumpsys gfxinfo`) and the process memory for exactly those spans; `timeline_summary.py` prints them.
 
-Galaxy A03 (SM-A035F, Unisoc, Mali-G57, 720×1600, release build), steady phase, everything loaded:
+Frame rate relative to the strip with empty tiles (the floor of the scrolling itself), steady phase, everything loaded:
 
-| Tiles draw | Frames per second | Janky frames | 99th percentile |
-| --- | --- | --- | --- |
-| nothing (the floor of the scrolling itself) | 59.1 | 0.6 % | 24 ms |
-| thumbnails | 60.3 | 0.0 % | 19 ms |
-| waveform as Skia paths, one canvas per tile | 56.6 | 13.4 % | 69 ms |
-| thumbnails + Skia waveform | 56.6 | 21.4 % | 65 ms |
-| waveform from `renderImage` | 60.2 | 0.15 % | 23 ms |
-| thumbnails + `renderImage` waveform | 59.2 | 0.9 % | 23 ms |
-| the same at 2.5× the scroll speed (1500 dp/s) | 59.1 | 1.5 % | 22 ms |
+| Tiles draw | Frame rate vs. empty tiles | Frames over the deadline |
+| --- | --- | --- |
+| thumbnails | same | none |
+| waveform as Skia paths, one canvas per tile | 4 % lower | about 20 times as many |
+| thumbnails + Skia waveform | 4 % lower | about 35 times as many |
+| waveform from `renderImage` | same | fewer |
+| thumbnails + `renderImage` waveform | same | about 1.5 times as many |
+| the same at 2.5× the scroll speed | same | about 2.5 times as many |
 
 - The Skia canvases cost more than the whole rest of the strip; drawing the waveform natively into the same kind of image buffer as the thumbnails brings it back to the floor. That is why `peaks.renderImage` exists.
-- While the project loads (peaks and all 120 thumbnails at once, 11.0 to 11.4 s) the strip scrolls at 58.4 fps with 3.3 % janky frames (native waveform), 55.6 fps with 24 % (Skia). One earlier run with thumbnails only showed every frame over the deadline while the batches rendered (median 31 ms); it did not repeat, the likely cause is the compositor's thumbnail renders sharing the Mali GPU with the UI.
-- Time: the peaks of the 10 minutes (26.5 million frames decoded) take 1.4 s while the thumbnails render, a 57.6 KB result (7200 buckets of 83 ms, mono; the computation held 57.8 KB). 24 thumbnails take 2.2 to 2.4 s (a batch is one decode session; ≈ 95 ms each), all 120 11.0 to 11.4 s, the first batch after 2.4 to 2.7 s. The 60 waveform tiles (480×96) take 20 to 23 ms.
-- Memory (`dumpsys meminfo` PSS): 170 to 174 MB before, 196 to 218 MB when loaded, 184 to 205 MB while scrolling; the thumbnails (120 × 120×66 RGB) and the waveform tiles (60 × 480×96 RGB) are 11 MB of that.
-- iOS simulator (Mac GPU, not comparable for speed): peaks in 0.43 s, 120 thumbnails in 4.3 s, the JavaScript thread at 60.0 fps with no frame over 20 ms.
-- Not measured: a preview holding the only hardware decoder while the thumbnails render (they fail with `VIDEO_DECODER_BUSY`, see above), and the Nothing phone.
+- While the project loads (peaks and all 120 thumbnails at once) the strip keeps its frame rate within 2 % with the native waveform, and loses 6 % with the Skia one.
+- The peaks of 10 minutes of stereo audio are one decode pass whose result is 57.6 KB (7200 buckets of 83 ms, mono); the computation holds no more than its result. A thumbnail batch is one decode session; the thumbnails and the waveform tiles of the whole strip are about 11 MB of image buffers.
 
 Run it (device attached, release APK installed or passed in):
 
