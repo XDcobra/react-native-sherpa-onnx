@@ -735,10 +735,6 @@ export interface ExportVideoOptions {
   encodePolicy?: import('../codec/types').CodecPolicy;
   /** Sound of the file. Default `{ source: 'track' }`. */
   audio?: ExportVideoAudio;
-  /**
-   * @deprecated Use `audio: { source: 'none' }`. `false` writes a video-only file.
-   */
-  includeAudio?: boolean;
   /** Images blended over the picture before encoding (e.g. burned-in captions). */
   overlays?: ExportVideoOverlay[];
   /** E24: videos and images over the segments (picture in picture, side by side, grids). */

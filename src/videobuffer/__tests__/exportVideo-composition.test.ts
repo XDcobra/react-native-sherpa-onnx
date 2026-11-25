@@ -154,11 +154,6 @@ describe('exportVideo audio', () => {
     );
   });
 
-  it('maps the deprecated includeAudio: false to none', async () => {
-    await exportVideo(OFF, dest, 'mp4', { includeAudio: false });
-    expect(lastNativeOptions().audioSource).toBe('none');
-  });
-
   it('passes an offline AudioBuffer id (string or ref)', async () => {
     await exportVideo(OFF, dest, 'mp4', {
       audio: { source: 'buffer', buffer: AUDIO as never },
@@ -178,7 +173,7 @@ describe('exportVideo audio', () => {
     expect(lastNativeOptions().audioBufferId).toBe(AUDIO);
   });
 
-  it('rejects a live buffer, a bad source and a contradiction', async () => {
+  it('rejects a live buffer and a bad source', async () => {
     await expect(
       exportVideo(OFF, dest, 'mp4', {
         audio: { source: 'buffer', buffer: LIVE_AUDIO as never },
@@ -187,12 +182,6 @@ describe('exportVideo audio', () => {
     await expect(
       exportVideo(OFF, dest, 'mp4', { audio: { source: 'mic' } as never })
     ).rejects.toThrow(/audio.source/);
-    await expect(
-      exportVideo(OFF, dest, 'mp4', {
-        includeAudio: false,
-        audio: { source: 'track' },
-      })
-    ).rejects.toThrow(/contradicts/);
     expect(rn.__mockNative.exportVideo).not.toHaveBeenCalled();
   });
 });

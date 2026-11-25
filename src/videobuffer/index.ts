@@ -1259,21 +1259,13 @@ export function prepareExportComposition(
   );
 }
 
-function resolveExportAudio(
-  audio: ExportVideoAudio | undefined,
-  includeAudio: boolean | undefined
-): {
+function resolveExportAudio(audio: ExportVideoAudio | undefined): {
   source: 'track' | 'none' | 'buffer' | 'mix';
   bufferId?: string;
   mix?: MixPlan | AudioMixer;
 } {
   if (audio === undefined) {
-    return { source: includeAudio === false ? 'none' : 'track' };
-  }
-  if (includeAudio === false && audio.source !== 'none') {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: includeAudio: false contradicts audio.source'
-    );
+    return { source: 'track' };
   }
   if (
     'mix' in audio &&
@@ -1505,7 +1497,7 @@ export async function exportVideo(
       'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
     );
   }
-  const audio = resolveExportAudio(options?.audio, options?.includeAudio);
+  const audio = resolveExportAudio(options?.audio);
   const overlays = normalizeExportOverlays(options?.overlays);
   const layers = normalizeExportLayers(options?.layers);
   const framing = buildFraming(options, segments);
