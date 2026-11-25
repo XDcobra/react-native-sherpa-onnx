@@ -111,10 +111,12 @@ Status VideoToolboxDecoder::Configure(const VideoTrackInfo& track) {
     // iOS < 17: hardware provider is legacy create, reported unknown.
   }
   if (mode_ == Mode::Software) {
+    bool osAtLeast17 = false;
     if (@available(iOS 17.0, *)) {
-    } else {
-      return Status::Fail(kErrSwDecoderDisabled, "os-too-old");
+      osAtLeast17 = true;
     }
+    const Status gate = VtSoftwareDecodeOsGate(osAtLeast17);
+    if (!gate.ok) return gate;
   }
   std::vector<std::vector<uint8_t>> sps, pps, vps;
   OSStatus err = noErr;

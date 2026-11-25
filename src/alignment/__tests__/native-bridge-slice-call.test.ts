@@ -148,6 +148,8 @@ describe('alignment/native bridge slice calls', () => {
       16000,
       'word',
       'en',
+      undefined,
+      undefined,
       undefined
     );
   });
@@ -178,6 +180,8 @@ describe('alignment/native bridge slice calls', () => {
       16000,
       'word',
       'en',
+      undefined,
+      undefined,
       undefined
     );
   });
@@ -210,7 +214,8 @@ describe('alignment/native bridge slice calls', () => {
       'word',
       'en',
       undefined,
-      'xnnpack'
+      'xnnpack',
+      undefined
     );
   });
 
@@ -241,7 +246,8 @@ describe('alignment/native bridge slice calls', () => {
       'word',
       'en',
       undefined,
-      'coreml'
+      'coreml',
+      undefined
     );
   });
 

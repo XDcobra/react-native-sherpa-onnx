@@ -7,7 +7,7 @@ import type { TtsLexiconLanguage } from '../types/modelDetect';
  * - **`lexiconLanguageId` (init):** selects which `lexicon.txt` / `lexicon-*.txt` is loaded
  *   (vits, matcha, kokoro, kitten, zipvoice). Re-init to change.
  * - **`modelOptions.kokoro.lang` (init):** Kokoro-only. Ignored by sherpa-onnx 2.0.1 as an
- *   espeak substitute; kept for API compatibility.
+ *   espeak substitute.
  * - **`synthesize({ lang })` (runtime):** `extra["lang"]`. Effective: kokoro and supertonic only.
  * - **Detect `languages`:** catalog/name hints for UI — not an engine switch.
  *

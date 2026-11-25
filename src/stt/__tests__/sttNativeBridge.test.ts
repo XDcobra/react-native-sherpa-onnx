@@ -1,5 +1,4 @@
 import {
-  buildOnlineSttInitBridgeOptions,
   buildStreamingSttInitBridgeOptions,
   buildSttInitBridgeOptions,
 } from '../sttNativeBridge';
@@ -197,29 +196,23 @@ describe('sttNativeBridge', () => {
     expect(bridge).not.toHaveProperty('bpeVocab');
   });
 
-  it('buildOnlineSttInitBridgeOptions passes modelingUnit', () => {
-    const bridge = buildOnlineSttInitBridgeOptions('/models/stream', {
-      modelSource: { kind: 'fs', path: '/models/stream' },
-      modelType: 'transducer',
-      modelingUnit: 'bpe',
-    });
-    expect(bridge.modelingUnit).toBe('bpe');
-  });
-
-  it('buildOnlineSttInitBridgeOptions flattens endpoint rules', () => {
-    const bridge = buildOnlineSttInitBridgeOptions('/models/stream', {
-      modelSource: { kind: 'fs', path: '/models/stream' },
-      modelType: 'transducer',
-      enableEndpoint: true,
-      endpointConfig: {
-        rule1: {
-          mustContainNonSilence: false,
-          minTrailingSilence: 2.4,
-          minUtteranceLength: 0,
+  it('buildStreamingSttInitBridgeOptions flattens endpoint rules', async () => {
+    const bridge = await buildStreamingSttInitBridgeOptions(
+      {
+        modelSource: { kind: 'fs', path: '/models/stream' },
+        modelType: 'transducer',
+        enableEndpoint: true,
+        endpointConfig: {
+          rule1: {
+            mustContainNonSilence: false,
+            minTrailingSilence: 2.4,
+            minUtteranceLength: 0,
+          },
         },
       },
-    });
-    expect(bridge.modelDir).toBe('/models/stream');
+      'transducer'
+    );
+    expect(bridge.initMode).toBe('auto');
     expect(bridge.modelType).toBe('transducer');
     expect(bridge.enableEndpoint).toBe(true);
     expect(bridge.rule1MinTrailingSilence).toBe(2.4);

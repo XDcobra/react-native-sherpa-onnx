@@ -2,6 +2,7 @@ package com.sherpaonnx.memory
 
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -77,6 +78,7 @@ internal class MemoryPressureMonitor(
         .put("platform", "android")
         .put("source", source)
         .put("platformLevel", platformLevel)
+        .put("sdkInt", Build.VERSION.SDK_INT)
         .put("timestampMs", System.currentTimeMillis())
       if (report != null && report.size >= 8) {
         out.put(

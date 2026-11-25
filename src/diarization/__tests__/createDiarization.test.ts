@@ -120,7 +120,8 @@ describe('createDiarization', () => {
       engine.instanceId,
       'off_audio',
       'seg_off_out',
-      false
+      false,
+      null
     );
     expect(segmentbuffer.createLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(segmentbuffer.appendLiveSegment).not.toHaveBeenCalled();

@@ -70,6 +70,22 @@ class IClosable {
   virtual void Close() = 0;
 };
 
+/**
+ * Window ownership: every attach hands over one new reference (the platform
+ * call that makes the window from a Surface counts one each time). The holder
+ * keeps exactly one: a window it already holds gives the extra reference back,
+ * another window replaces the old one, which is released.
+ */
+template <class W, class ReleaseFn>
+W* AdoptWindow(W* held, W* incoming, ReleaseFn release) {
+  if (held != nullptr && held == incoming) {
+    release(incoming);
+    return held;
+  }
+  if (held != nullptr) release(held);
+  return incoming;
+}
+
 /** Close the renderer that holds a window and drop it. */
 template <class R>
 void CloseHeld(std::unique_ptr<R>& slot) {

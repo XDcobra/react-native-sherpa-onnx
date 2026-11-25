@@ -191,3 +191,70 @@ TEST(PreviewEosTest, EosQueuedLateWhenInputWasFull) {
   for (int i = 0; i < 200; ++i) rig.Tick(0, 2 * kFrameUs);
   EXPECT_EQ(eos, 1);
 }
+
+namespace {
+
+/** One input slot with a small capacity; tells whether the slot is free again. */
+class SmallInputPort : public SurfaceCodecPort {
+ public:
+  explicit SmallInputPort(size_t capacity) : capacity_(capacity) {}
+  const char* name() const override { return "fake.smallinput.decoder"; }
+  ssize_t DequeueInput(int64_t) override {
+    if (slotTaken_) return -1;
+    slotTaken_ = true;
+    return 0;
+  }
+  size_t InputCapacity(ssize_t) override { return capacity_; }
+  bool QueueInput(ssize_t, const uint8_t*, size_t size, int64_t,
+                  uint32_t) override {
+    if (size > capacity_) return false;  // the slot stays taken, like MediaCodec
+    slotTaken_ = false;
+    queuedBytes_ += size;
+    return true;
+  }
+  OutKind DequeueOutput(int64_t, Output*) override { return OutKind::TryAgain; }
+  void ReleaseOutput(ssize_t, bool, int64_t) override {}
+  void Flush() override {}
+
+  bool slotTaken_ = false;
+  size_t queuedBytes_ = 0;
+
+ private:
+  size_t capacity_;
+};
+
+}  // namespace
+
+// A packet larger than the input slot fails, and the slot it dequeued goes back
+// to the decoder: the next, fitting packet still finds a free slot.
+TEST(PreviewInputSlotTest, OversizedPacketReturnsItsSlot) {
+  SurfaceCodecRenderer renderer;
+  SmallInputPort* port = nullptr;
+  renderer.SetPortFactory(
+      [&port](const VideoTrackInfo&,
+              Status*) -> std::unique_ptr<SurfaceCodecPort> {
+        auto p = std::make_unique<SmallInputPort>(8);
+        port = p.get();
+        return p;
+      });
+  VideoTrackInfo t;
+  t.codec = VideoCodec::H264;
+  t.codedWidth = 640;
+  t.codedHeight = 360;
+  ASSERT_TRUE(renderer.Configure(t).ok);
+  ASSERT_NE(port, nullptr);
+
+  EncodedPacket big;
+  big.flags = kSampleKey;
+  big.payload = {0, 0, 0, 1, 0x65, 1, 2, 3, 4, 5, 6, 7, 8, 9};  // 14 > 8
+  for (int i = 0; i < 3; ++i) {
+    const auto st = renderer.Submit(big, true, 1);
+    EXPECT_FALSE(st.ok);
+    EXPECT_FALSE(port->slotTaken_) << "slot lost after oversized packet " << i;
+  }
+  EncodedPacket small;
+  small.flags = kSampleKey;
+  small.payload = {0, 0, 0, 1, 0x65, 0x88};
+  EXPECT_TRUE(renderer.Submit(small, true, 1).ok);
+  EXPECT_EQ(port->queuedBytes_, 6u);  // the returned slots queued 0 bytes
+}

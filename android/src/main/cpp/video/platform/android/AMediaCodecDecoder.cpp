@@ -140,6 +140,9 @@ Status AMediaCodecDecoder::Submit(const EncodedPacket& packet) {
   uint8_t* buf = AMediaCodec_getInputBuffer(codec_, static_cast<size_t>(ix),
                                             &bufSize);
   if (buf == nullptr || bufSize < size) {
+    // The slot was dequeued: queue it back empty, or the decoder loses an
+    // input slot for every oversized packet.
+    AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(ix), 0, 0, 0, 0);
     return Status::Fail(kErrDecodeFailed, "input size");
   }
   std::memcpy(buf, data, size);

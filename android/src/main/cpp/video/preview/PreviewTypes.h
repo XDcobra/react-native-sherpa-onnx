@@ -204,6 +204,8 @@ struct ControllerState {
   int rendererFailCount = 0;
   int64_t lastRendererFailNs = 0;
   bool videoEos = false;
+  /** No video renderer is attached (view unmounted): no video end will ever arrive, so it counts as met. */
+  bool noVideoRenderer = false;
   bool audioEos = false;
   bool noAudio = false;
   int64_t seekableStartUs = 0;

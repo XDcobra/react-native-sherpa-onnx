@@ -7,7 +7,6 @@ export {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
   normalizePublicLanguageRows,
-  resolvePublicLanguageHints,
 } from './resolvePublicLanguageHints';
 export * from './generated/catalog';
 export * from './alignment';

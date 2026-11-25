@@ -83,7 +83,6 @@ export { ensureModel } from './ensureModel';
 
 export {
   buildCatalogHintsMap,
-  catalogDetectHintMatchesCategory,
   categoryUsesCatalogDetect,
   type CatalogDetectCategory,
   type CatalogDetectHint,

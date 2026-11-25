@@ -8,7 +8,7 @@ import {
   detectModelResultMatchesCategory,
   type DetectModelMatchedResult,
 } from '../detect';
-import { ModelCategory, type Quantization, type SizeTier } from './types';
+import type { Quantization, SizeTier } from './types';
 
 /** Name-only detect output merged into {@link ModelMeta} at registry refresh. */
 export type CatalogDetectHint = {
@@ -72,30 +72,4 @@ export async function buildCatalogHintsMap(
   }
 
   return map;
-}
-
-/** @deprecated Use {@link detectModelResultMatchesCategory} on {@link detectModel} results. */
-export function catalogDetectHintMatchesCategory(
-  category: ModelCategory,
-  hint: CatalogDetectHint
-): boolean {
-  if (hint.modelType === 'unknown') {
-    return false;
-  }
-
-  const matched: DetectModelMatchedResult = {
-    matched: true,
-    category: category === ModelCategory.Qnn ? ModelCategory.Stt : category,
-    modelType: hint.modelType,
-    languages: [...hint.languages],
-    quantization: hint.quantization,
-    sizeTier: hint.sizeTier,
-    isStreaming: hint.isStreaming,
-    ...(hint.isHardwareSpecificUnsupported === true
-      ? { isHardwareSpecificUnsupported: true }
-      : {}),
-    ...(category === ModelCategory.Qnn ? { supportsQnn: true } : {}),
-  };
-
-  return detectModelResultMatchesCategory(category, matched);
 }

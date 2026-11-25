@@ -81,10 +81,12 @@ Status SurfaceCodecRenderer::Submit(const EncodedPacket& pkt, bool displayFlag,
     return Status::Fail(kErrTryAgain, "input buffer");
   }
   if (port_->InputCapacity(slot) < size) {
+    port_->ReturnInput(slot);
     return Status::Fail(kErrDecodeFailed, "input size");
   }
   const uint32_t flags = (pkt.flags & kSampleKey) ? kPortKeyFrame : 0;
   if (!port_->QueueInput(slot, data, size, pkt.ptsUs, flags)) {
+    port_->ReturnInput(slot);
     return Status::Fail(kErrDecodeFailed, "input size");
   }
   displayByPts_[pkt.ptsUs] = displayFlag;
@@ -144,7 +146,10 @@ bool SurfaceCodecRenderer::TryQueueEosLocked() {
   if (!port_ || eosQueued_) return eosQueued_;
   const ssize_t slot = port_->DequeueInput(0);
   if (slot < 0) return false;
-  if (!port_->QueueInput(slot, nullptr, 0, 0, kPortEndOfStream)) return false;
+  if (!port_->QueueInput(slot, nullptr, 0, 0, kPortEndOfStream)) {
+    port_->ReturnInput(slot);
+    return false;
+  }
   eosQueued_ = true;
   return true;
 }

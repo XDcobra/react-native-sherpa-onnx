@@ -47,10 +47,11 @@ internal object VideoBufferNative {
   )
 
   /**
-   * Applies an Android trim level; returns [critical, cacheBefore, cacheAfter,
+   * Applies an Android trim level (`sdkInt` is `Build.VERSION.SDK_INT`, the
+   * mapping depends on it); returns [critical, cacheBefore, cacheAfter,
    * videoBuffers, sessionsDropped, idleDecodersClosed, budgetUsed, budgetLimit].
    */
-  external fun nativeOnTrimMemory(level: Int): LongArray?
+  external fun nativeOnTrimMemory(level: Int, sdkInt: Int): LongArray?
 
   external fun nativeCreateOfflineFromFile(path: String): HashMap<String, Any>?
 

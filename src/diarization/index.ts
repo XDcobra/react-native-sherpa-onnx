@@ -372,20 +372,13 @@ export async function createDiarization(
         }
 
         const includeOverlap = diarizeOptions?.includeOverlap === true;
-        const nativeResult = operationId
-          ? await SherpaOnnx.diarizeOffline(
-              instanceId,
-              audioInBufferId,
-              segmentOutBufferId,
-              includeOverlap,
-              operationId
-            )
-          : await SherpaOnnx.diarizeOffline(
-              instanceId,
-              audioInBufferId,
-              segmentOutBufferId,
-              includeOverlap
-            );
+        const nativeResult = await SherpaOnnx.diarizeOffline(
+          instanceId,
+          audioInBufferId,
+          segmentOutBufferId,
+          includeOverlap,
+          operationId || null
+        );
         // Native events are posted asynchronously; drop late ones so the
         // final event below stays the last one.
         progressSubscription?.remove();

@@ -617,31 +617,6 @@ export async function runAccurateChunkedForcedCtc(
                 startSample: anchor.startSample,
                 sampleCount: anchorFrameCount,
               };
-              if (numThreadsOpt != null) {
-                return SherpaOnnx.alignAccurateForcedCtcFromPcm(
-                  resolvedModelPath,
-                  preparedWindowText,
-                  pcm,
-                  audioInfo.sampleRate,
-                  granularity,
-                  languageOpt,
-                  vocabPath,
-                  providerOpt,
-                  numThreadsOpt
-                );
-              }
-              if (providerOpt) {
-                return SherpaOnnx.alignAccurateForcedCtcFromPcm(
-                  resolvedModelPath,
-                  preparedWindowText,
-                  pcm,
-                  audioInfo.sampleRate,
-                  granularity,
-                  languageOpt,
-                  vocabPath,
-                  providerOpt
-                );
-              }
               return SherpaOnnx.alignAccurateForcedCtcFromPcm(
                 resolvedModelPath,
                 preparedWindowText,
@@ -649,7 +624,9 @@ export async function runAccurateChunkedForcedCtc(
                 audioInfo.sampleRate,
                 granularity,
                 languageOpt,
-                vocabPath
+                vocabPath,
+                providerOpt,
+                numThreadsOpt
               );
             })()
           );

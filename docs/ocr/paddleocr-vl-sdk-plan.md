@@ -224,7 +224,7 @@ If the manifest says `paddleocr_vl`, trust it even when a granite-looking `visio
 
 ## Phase 3 — Public API
 
-Unpublished: reshape shared OCR types if the third family would otherwise duplicate granite/Nemotron unions, `@deprecated` aliases (`OcrDocVlmOptions`, `doctags`-only extras checks), or nested per-family option bags. Prefer one VLM extras shape + family-only fields. Update example + `docs/ocr-offline.md` to the new surface in the same change. Do not keep shims “for 0.x callers.”
+Unpublished: reshape shared OCR types if the third family would otherwise duplicate granite/Nemotron unions, alias types, `doctags`-only extras checks, or nested per-family option bags. Prefer one VLM extras shape + family-only fields. Update example + `docs/ocr-offline.md` to the new surface in the same change. Do not keep shims “for 0.x callers.”
 
 ### 3.1  TypeScript
 

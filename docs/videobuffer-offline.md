@@ -36,7 +36,6 @@ Typical batch job: open a clip, inspect it, sample frames for OCR, export one st
 
 ```ts
 import {
-  configureVideoBuffer,
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
   createOfflineVideoBufferFromFile,
@@ -217,11 +216,7 @@ await releaseVideoBuffer(video);
 
 Invalidates the id. Preview players attached to this buffer must be released first (see [videopreview.md](videopreview.md)).
 
-#### `configureVideoBuffer(options?)`
-
-```ts
-function configureVideoBuffer(options?: ConfigureVideoBufferOptions): Promise<void>;
-```
+#### `configureCodecs(options?)`
 
 ```ts
 import { configureCodecs, subscribeCodecEvents } from 'react-native-sherpa-onnx/codec';
@@ -237,7 +232,7 @@ subscribeCodecEvents((e) => {
 });
 ```
 
-`configureVideoBuffer` remains as a no-op wrapper. Use [`configureCodecs`](./codecs.md) for policies and budgets. Default policy is **`preferHardware`**. Per-buffer / per-call override: `decodePolicy` / `encodePolicy`.
+Use [`configureCodecs`](./codecs.md) for policies and budgets. Default policy is **`preferHardware`**. Per-buffer / per-call override: `decodePolicy` / `encodePolicy`.
 
 ### Offline buffer
 
@@ -632,7 +627,6 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 | `canvas` | — | `{ width, height, background? }`: the picture's frame, see **Canvas and framing**. Without it the output has the clip's upright size. |
 | `fit` / `crop` | `'fill'` once a canvas or crop is set | How the clip meets the canvas and which part of it shows; the defaults of every clip segment, overridden per segment (`segments[].fit`, `segments[].crop`). |
 | `audio` | `{ source: 'track' }` | `'track'`: the clip's sound, cut like the picture (silence where the track has none, e.g. late audio), mono or stereo like the track. `'none'`: video only. `{ source: 'buffer', buffer }`: a **mono or stereo offline** AudioBuffer, frame 0 = output time 0; cut or padded with silence to the output length. A live buffer must be finalized and transferred first. `{ mix }` (or `{ source: 'mix', mix }`): a `MixPlan` or an `AudioMixer` from `react-native-sherpa-onnx/audiomix` ([audiomix.md](./audiomix.md)), time 0 = output time 0, cut or padded like a buffer; a plan gets a mixer for this export only. |
-| `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
 | `texts` | — | `[VideoText]`: burned-in text and captions drawn natively on the compositor, see **Texts and captions** below. Times are on the **output** timeline. |
 | `dynamicRange` | `'sdr'` | `'sdr'`: HDR and Log clips tone mapped to 8-bit BT.709. `'keepHdr'`: 10-bit HEVC HLG / PQ, see **Colour: HDR, Log and LUTs**. |
@@ -912,7 +906,6 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
 | `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
-| `ConfigureVideoBufferOptions` | Deprecated empty options. Use `configureCodecs`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
 | `VideoProbe` / `VideoProbeColour` / `VideoColourCurve` | `probeVideo`'s result; `colour` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
