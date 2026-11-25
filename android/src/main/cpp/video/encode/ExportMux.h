@@ -58,6 +58,19 @@ struct AvFmt {
 Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs, EncodedPacket pkt,
                         int64_t durationUs, VideoCodec codec, const SampleFraming& framing);
 
+/**
+ * The duration written for the video packet shown at `ptsUs`: one frame
+ * (`frameDurUs`), but not past the end of the export (`totalUs`, the output
+ * duration; 0 = unknown), so the last frame of a composition whose end falls
+ * inside a frame of the export's rate (a 60 fps piece last, at 30 fps) does not
+ * make the video longer than its sound.
+ */
+inline int64_t VideoPacketDurationUs(int64_t ptsUs, int64_t frameDurUs, int64_t totalUs) {
+  int64_t d = frameDurUs > 0 ? frameDurUs : 33333;
+  if (totalUs > 0 && ptsUs < totalUs && ptsUs + d > totalUs) d = totalUs - ptsUs;
+  return d > 0 ? d : 1;
+}
+
 /** Everything the muxer of one export needs once the encoder's config is known. */
 struct ExportMuxSpec {
   std::string outPath;

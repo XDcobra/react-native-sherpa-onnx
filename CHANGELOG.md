@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** The last video packet of an export ends where the export ends: a composition whose end falls inside a frame of the export's rate (a 60 fps piece last, exported at 30 fps) wrote a whole frame and was up to one frame longer than its sound.
 * **videobuffer:** The Android encoder and decoder colour probes keep a successful result for the process but retry a failed one after 30 s, so one failed probe (a busy codec) no longer decides the colour path of every later export.
 * **videobuffer:** A still or a thumbnail whose GPU work does not finish within 5 s fails with `VIDEO_GPU_UNAVAILABLE` instead of the internal `VIDEO_TRY_AGAIN` reaching JS.
 * **videobuffer:** `getHdrExportSupport()` names the encoder per format, `hlgEncoder` and `pqEncoder` (the first by rank that writes that format), instead of one `encoder` that was the PQ one even when an HLG export used another.
