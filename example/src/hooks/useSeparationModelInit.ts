@@ -9,7 +9,7 @@ import {
   type SpleeterCustomConfig,
   type UvrCustomConfig,
 } from 'react-native-sherpa-onnx/separation';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSeparationCache,
   getSeparationCache,
@@ -156,7 +156,7 @@ export function useSeparationModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const detectResult = await detectSeparationModel(modelSource, {
           modelType: 'auto',
@@ -271,7 +271,7 @@ export function useSeparationModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult = await fillSeparationCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
+        modelPath,
         { modelTypeOverride: customInitForm.modelType }
       );
       setCustomInitForm({

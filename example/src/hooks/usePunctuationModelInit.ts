@@ -6,7 +6,7 @@ import {
   createOfflinePunctuation,
   type OfflinePunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearPunctuationCache,
   getPunctuationCache,
@@ -234,9 +234,7 @@ export function usePunctuationModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult =
-        await fillOfflinePunctuationCustomConfigFromModelFolder(
-          await toDetectSource(modelPath)
-        );
+        await fillOfflinePunctuationCustomConfigFromModelFolder(modelPath);
       setCustomInitForm({ fileSources: fillResult.customConfig });
       const missing =
         fillResult.missingKeys.length > 0

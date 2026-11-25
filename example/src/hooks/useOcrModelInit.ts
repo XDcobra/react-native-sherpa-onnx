@@ -13,7 +13,7 @@ import {
   type OcrPaddleocrVlOptions,
   type OcrPpocrOptions,
 } from 'react-native-sherpa-onnx/ocr';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import { clearOcrCache, getOcrCache, setOcrCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -246,7 +246,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
 
   const runDetect = useCallback(
     async (modelId: string) => {
-      const modelSource = await toDetectSource(resolveModelPath(modelId));
+      const modelSource = resolveModelPath(modelId);
       const det = await detectOcrModel(modelSource, { modelType: 'auto' });
       setDetectSummary(
         det.success
@@ -268,7 +268,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     setError(null);
     try {
       const fillResult = await fillOcrCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(selectedFolder))
+        resolveModelPath(selectedFolder)
       );
       setCustomInitForm((prev) => ({
         modelType: fillResult.modelType,
@@ -318,7 +318,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
           clearOcrCache();
           await previous.destroy().catch(() => {});
         }
-        const modelSource = await toDetectSource(resolveModelPath(folderId));
+        const modelSource = resolveModelPath(folderId);
         const det = await runDetect(folderId);
         const summary = det.success
           ? `detect: modelType=${det.modelType ?? '?'}`

@@ -40,7 +40,7 @@ import {
   type OfflinePunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
 import { detectVadModel } from 'react-native-sherpa-onnx/vad';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   getDiarizationSegmentationModelPathConfig,
   loadDiarizationSegmentationModelCatalog,
@@ -566,7 +566,7 @@ function VadPolicyFields({
           bundledFolders: snapshot.bundledVadFolders,
           downloadedIds: new Set(snapshot.downloadedVadIds),
         });
-        const fileSource = await toDetectSource(cfg);
+        const fileSource = cfg;
         const det = await detectVadModel(fileSource, { modelType: 'auto' });
         if (cancelled) {
           return;
@@ -762,7 +762,7 @@ function PyannotePolicyFields({
           bundledFolders: snapshot.bundledFolders,
           downloadedIds: new Set(snapshot.downloadedIds),
         });
-        const fileSource = await toDetectSource(cfg);
+        const fileSource = cfg;
         const det = await detectDiarizationModel(fileSource, {
           modelType: 'auto',
         });

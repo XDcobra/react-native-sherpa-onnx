@@ -4,7 +4,7 @@ import {
   detectVadModel,
   type VADModelType,
 } from 'react-native-sherpa-onnx/vad';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearGenerateTimestampVadPrepCache,
   getGenerateTimestampVadPrepCache,
@@ -92,10 +92,9 @@ export function useGenerateTimestampVadPrep() {
     setInitializedSummary(null);
 
     try {
-      const detection = await detectVadModel(
-        await toDetectSource(resolveModelPath(modelFolder)),
-        { modelType: 'auto' }
-      );
+      const detection = await detectVadModel(resolveModelPath(modelFolder), {
+        modelType: 'auto',
+      });
       const modelPath = detection.paths?.model?.trim();
       const modelType = detection.modelType;
       if (!detection.success || !modelPath || !modelType) {
@@ -147,7 +146,7 @@ export function useGenerateTimestampVadPrep() {
     if (!folder) {
       throw new Error('VAD model is not prepared.');
     }
-    return toDetectSource(resolveModelPath(folder));
+    return resolveModelPath(folder);
   }, [currentModelFolder, resolveModelPath]);
 
   return {

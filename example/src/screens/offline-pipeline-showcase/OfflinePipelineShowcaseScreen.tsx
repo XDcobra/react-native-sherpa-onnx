@@ -46,7 +46,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../../modelConfig';
 import { AUDIO_FILES } from '../../audioConfig';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
@@ -209,12 +208,9 @@ export default function OfflinePipelineShowcaseScreen() {
               : sttAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
-            const detected = await detectSttModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectSttModel(source, {
+              modelType: 'auto',
+            });
             return detected.success && !detected.isStreaming ? folder : null;
           } catch {
             return null;
@@ -230,12 +226,9 @@ export default function OfflinePipelineShowcaseScreen() {
               : ttsAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return detected.success ? folder : null;
           } catch {
             return null;
@@ -317,7 +310,7 @@ export default function OfflinePipelineShowcaseScreen() {
         : sttDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Stt)
         : getFileModelPath(folder, ModelCategory.Stt);
-      return toDetectSource(source);
+      return source;
     },
     [sttPadIds, sttPadPath, sttDownloadedIds]
   );
@@ -331,7 +324,7 @@ export default function OfflinePipelineShowcaseScreen() {
         : ttsDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Tts)
         : getFileModelPath(folder, ModelCategory.Tts);
-      return toDetectSource(source);
+      return source;
     },
     [ttsPadIds, ttsPadPath, ttsDownloadedIds]
   );

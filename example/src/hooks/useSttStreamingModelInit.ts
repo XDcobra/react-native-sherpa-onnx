@@ -12,7 +12,7 @@ import {
   type SttCustomConfig,
   type SttEngine,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSttStreamingCache,
   getSttStreamingCache,
@@ -204,7 +204,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });
@@ -313,7 +313,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });

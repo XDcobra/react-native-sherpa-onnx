@@ -8,7 +8,7 @@ import {
   type SpeakerEmbeddingModelType,
   type SpeakerIdentificationEngine,
 } from 'react-native-sherpa-onnx/speaker-identification';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSpeakerIdCache,
   getSpeakerIdCache,
@@ -148,7 +148,7 @@ export function useSpeakerIdModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const detectResult = await detectSpeakerEmbeddingModel(modelSource, {
           modelType: 'auto',
@@ -255,10 +255,9 @@ export function useSpeakerIdModelInit(
     setError(null);
     try {
       const modelPath = resolveModelPath(modelFolder);
-      const fillResult = await fillSidCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
-        { modelTypeOverride: customInitForm.modelType }
-      );
+      const fillResult = await fillSidCustomConfigFromModelFolder(modelPath, {
+        modelTypeOverride: customInitForm.modelType,
+      });
       setCustomInitForm({
         modelType: fillResult.modelType,
         fileSources: fillResult.customConfig,

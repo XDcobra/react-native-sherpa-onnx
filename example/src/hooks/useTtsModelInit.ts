@@ -24,7 +24,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../modelConfig';
 import { clearTtsCache, getTtsCache, setTtsCache } from '../engineCache';
 import type {
@@ -287,9 +286,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
           });
         }
 
-        const detectResult = await detectTtsModel(
-          await toDetectSource(modelPath)
-        );
+        const detectResult = await detectTtsModel(modelPath);
         const normalizedDetected: TtsDetectedModel[] =
           detectResult.success && detectResult.detectedModels?.length
             ? detectResult.detectedModels.map((m) => ({
