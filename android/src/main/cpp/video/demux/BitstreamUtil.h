@@ -72,6 +72,16 @@ class BitstreamUtil {
       std::vector<std::vector<uint8_t>>* sps,
       std::vector<std::vector<uint8_t>>* pps);
 
+  /**
+   * The colour an H.264 SPS declares in its VUI (`video_signal_type`), read
+   * from an avcC record. A stream MP4 / MOV opens without a codec probe has
+   * no other source for it when the file has no `colr` box. `out` is
+   * left unspecified (2 / 2 / 2 / 0) for every field the VUI does not carry.
+   * Returns false when no SPS parses; `out` is untouched then.
+   */
+  static bool ReadH264SpsColour(const std::vector<uint8_t>& avcc,
+                                ColorDescription* out);
+
   /** Annex-B CSD for AMediaCodec (`csd-0` / optional `csd-1`). */
   struct AnnexBCsd {
     std::vector<uint8_t> csd0;

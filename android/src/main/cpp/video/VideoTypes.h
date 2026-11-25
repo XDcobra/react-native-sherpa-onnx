@@ -129,6 +129,21 @@ struct ColorDescription {
   }
 };
 
+/**
+ * A container's colour tags with the stream's own (SPS / VUI) filling what the
+ * container left unspecified. The container wins field by field: MP4 / MOV
+ * `colr` or Matroska `Colour` is what the muxer deliberately wrote, while the
+ * VUI is what the encoder said.
+ */
+inline ColorDescription FillUnspecifiedColour(ColorDescription container,
+                                              const ColorDescription& vui) {
+  if (container.primaries == 2) container.primaries = vui.primaries;
+  if (container.transfer == 2) container.transfer = vui.transfer;
+  if (container.matrix == 2) container.matrix = vui.matrix;
+  if (container.range == 0) container.range = vui.range;
+  return container;
+}
+
 enum class VideoPixelFormat { Nv12, Gray8, Rgb24 };
 
 enum class SeekMode { Keyframe, Accurate, ClosestKeyframe };
