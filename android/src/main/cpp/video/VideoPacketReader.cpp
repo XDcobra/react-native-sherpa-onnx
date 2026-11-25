@@ -61,6 +61,12 @@ Result<EncodedPacket> VideoPacketReader::Next(int timeoutMs) {
         r.status = Status::Fail(kErrCancelled, "EOS");
         return r;
       }
+      // Past the last packet of a buffer that still records: the next one has
+      // not arrived yet. Not an end; the caller asks again.
+      if (st.errorCode == kErrFrameOutOfRange) {
+        r.status = Status::Fail(kErrTryAgain, "live tail");
+        return r;
+      }
     }
     eos_ = true;
     r.status = st;
