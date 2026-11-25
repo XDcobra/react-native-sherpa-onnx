@@ -36,7 +36,6 @@ Typical batch job: open a clip, inspect it, sample frames for OCR, export one st
 
 ```ts
 import {
-  configureVideoBuffer,
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
   createOfflineVideoBufferFromFile,
@@ -217,11 +216,7 @@ await releaseVideoBuffer(video);
 
 Invalidates the id. Preview players attached to this buffer must be released first (see [videopreview.md](videopreview.md)).
 
-#### `configureVideoBuffer(options?)`
-
-```ts
-function configureVideoBuffer(options?: ConfigureVideoBufferOptions): Promise<void>;
-```
+#### `configureCodecs(options?)`
 
 ```ts
 import { configureCodecs, subscribeCodecEvents } from 'react-native-sherpa-onnx/codec';
@@ -237,7 +232,7 @@ subscribeCodecEvents((e) => {
 });
 ```
 
-`configureVideoBuffer` remains as a no-op wrapper. Use [`configureCodecs`](./codecs.md) for policies and budgets. Default policy is **`preferHardware`**. Per-buffer / per-call override: `decodePolicy` / `encodePolicy`.
+Use [`configureCodecs`](./codecs.md) for policies and budgets. Default policy is **`preferHardware`**. Per-buffer / per-call override: `decodePolicy` / `encodePolicy`.
 
 ### Offline buffer
 
@@ -562,7 +557,6 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `maxSide`, `onProgress`, `signal`. |
 | `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
-| `ConfigureVideoBufferOptions` | Deprecated empty options. Use `configureCodecs`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
 

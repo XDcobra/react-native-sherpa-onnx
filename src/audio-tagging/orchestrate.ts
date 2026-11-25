@@ -149,10 +149,8 @@ export async function runOfflineAudioTaggingSegmentation(
       const span = spans[i]!;
       const durationMs = spanDurationMs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startTime = span.startSample / sampleRate;
-      const endTime = span.endSample / sampleRate;
-      const startMs = startTime * 1000;
-      const endMs = endTime * 1000;
+      const startMs = (span.startSample / sampleRate) * 1000;
+      const endMs = (span.endSample / sampleRate) * 1000;
 
       options?.onProgress?.({
         currentSegment: i,
@@ -180,9 +178,6 @@ export async function runOfflineAudioTaggingSegmentation(
         endMs,
         durationMs,
         result,
-        totalSegments: spans.length,
-        startTime,
-        endTime,
       };
       segments.push(event);
       options?.onSegment?.(event);

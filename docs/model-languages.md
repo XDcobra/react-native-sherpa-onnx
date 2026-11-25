@@ -112,14 +112,6 @@ function publicLanguageHintsFromNative(input: {
 
 Normalizes `iso6391Hint` on structured native rows. Does **not** apply a TypeScript fallback or id mapping — curated rows are bundled in C++ detect.
 
-`resolvePublicLanguageHints` remains as a deprecated alias.
-
----
-
-### `resolvePublicLanguageHints(input)` (deprecated)
-
-Same shape as `publicLanguageHintsFromNative`. Prefer the latter in new code.
-
 ```typescript
 const rows = publicLanguageHintsFromNative({
   domain: ModelCategory.Stt,

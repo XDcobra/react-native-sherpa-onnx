@@ -957,8 +957,7 @@ struct TxtLiveEntry {
 					}
 
 					if (recordType == kTextSpoolRecordPartialSet) {
-						// Full snapshots replace (incl. shrink). Legacy no-shrink was
-						// for partial-window-only SET helpers.
+						// Full snapshots replace (incl. shrink).
 						// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C1).
 						latest = payload;
 					} else if (recordType == kTextSpoolRecordPartialAppend) {

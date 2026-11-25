@@ -211,6 +211,3 @@ export {
   filterHfRepoNamesForCategory,
   isHfRepoNameSupportedForCategory,
 } from './hf-author-filter';
-
-/** @deprecated Use {@link detectModelResultMatchesCategory} from the SDK root detect API. */
-export { catalogDetectHintMatchesCategory } from '../catalogHints';

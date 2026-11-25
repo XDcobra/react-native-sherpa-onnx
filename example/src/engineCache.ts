@@ -48,7 +48,7 @@ import type {
 import type {
   AlignmentCustomPathKey,
   AlignmentEngine,
-  AlignmentModelType,
+  AlignmentModelFamily,
 } from 'react-native-sherpa-onnx/alignment';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import type { STTModelType } from 'react-native-sherpa-onnx/stt';
@@ -743,7 +743,7 @@ export type AlignmentCachedPrepInfo = {
   initMode: ModelInitMode;
   modelFolder: string | null;
   modelPath: string | null;
-  modelType: AlignmentModelType | string | null;
+  modelType: AlignmentModelFamily | string | null;
   customConfig: Partial<Record<AlignmentCustomPathKey, FileSource>> | null;
 };
 

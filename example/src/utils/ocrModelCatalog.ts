@@ -16,7 +16,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import type { OcrFamily } from 'react-native-sherpa-onnx/ocr';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
 } from '../modelConfig';
@@ -153,9 +153,9 @@ export function resolveOcrModelSource(
       : getFileModelPath(modelId, ModelCategory.Ocr);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export async function loadOcrModelCatalog(): Promise<OcrCatalogSnapshot> {

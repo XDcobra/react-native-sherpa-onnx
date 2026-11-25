@@ -255,7 +255,7 @@ export async function detectOcrModel(
     options?.quantization ?? null
   );
 
-  const successFlag = Boolean(raw.success ?? raw.ok);
+  const successFlag = Boolean(raw.success);
   const err =
     typeof raw.error === 'string' && raw.error.trim().length > 0
       ? raw.error.trim()
@@ -715,8 +715,6 @@ export type {
   OcrDbDetectorOptions,
   OcrPpocrOptions,
   OcrDoctrOptions,
-  OcrDocVlmOptions,
-  OcrDocVlmStopReason,
   OcrVlmOptions,
   OcrPaddleocrVlOptions,
   OcrPaddleocrVlTask,
@@ -736,7 +734,6 @@ export type {
   OcrStopReasonOf,
   OcrRecognizeResult,
   OcrRecognizeResultOf,
-  OcrDetectResult,
   OcrEngine,
   OcrEngineForInit,
   OcrErrorCodeValue,

@@ -245,7 +245,6 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
   PutBool(env, map, put, "success", detect.ok ? JNI_TRUE : JNI_FALSE);
-  PutBool(env, map, put, "ok", detect.ok ? JNI_TRUE : JNI_FALSE);
   PutString(env, map, put, "modelType", detect.modelType);
   PutString(env, map, put, "family", detect.family);
   PutBool(env, map, put, "hasDet", detect.hasDet ? JNI_TRUE : JNI_FALSE);
@@ -328,7 +327,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
     }
   }
 
-  // Legacy files map with path strings (same keys as before).
+  // Files map with path strings.
   jmethodID filesPut = nullptr;
   jobject filesMap = NewHashMap(env, &filesPut);
   if (filesMap) {

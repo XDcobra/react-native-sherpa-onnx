@@ -433,9 +433,7 @@ class SherpaOnnxOcrHelper(
 
   private fun detectMapToWritable(raw: HashMap<String, Any>): WritableMap {
     val map = Arguments.createMap()
-    val success = raw["success"] as? Boolean ?: (raw["ok"] as? Boolean ?: false)
-    map.putBoolean("success", success)
-    map.putBoolean("ok", success)
+    map.putBoolean("success", raw["success"] as? Boolean ?: false)
     val modelType = raw["modelType"] as? String
     if (!modelType.isNullOrBlank()) map.putString("modelType", modelType)
     val family = raw["family"] as? String

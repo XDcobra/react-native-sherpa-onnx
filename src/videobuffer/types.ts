@@ -179,10 +179,6 @@ export interface ExportVideoOptions {
   signal?: AbortSignal;
 }
 
-export interface ConfigureVideoBufferOptions {
-  /** @deprecated Use configureCodecs({ budgets }) from react-native-sherpa-onnx/codec. */
-}
-
 export type VideoFileDurationProbe = {
   durationUs: number;
   isExact: boolean;

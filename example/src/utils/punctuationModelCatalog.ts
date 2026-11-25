@@ -17,7 +17,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { detectPunctuationModel } from 'react-native-sherpa-onnx/punctuation';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
   toDetectSource,
@@ -130,9 +130,9 @@ export function getPunctuationModelPathConfig(
     );
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export async function loadPunctuationModelCatalog(): Promise<PunctuationCatalogSnapshot> {

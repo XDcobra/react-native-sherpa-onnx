@@ -2,7 +2,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
 import type { QuantizationPreference } from '../download/types';
-import type { AlignmentModelType } from './types';
+import type { AlignmentModelFamily } from './types';
 import {
   isDetectionSource,
   normalizeQuantization,
@@ -68,7 +68,6 @@ export type {
   AlignmentAccurateModelConfig,
   AlignmentAccurateModelCustom,
   AlignmentConcreteModelFamily,
-  AlignmentConcreteModelType,
   AlignmentModelFamily,
   AlignmentProgressCallbacks,
   AlignTextToAudioWriteResult,
@@ -80,7 +79,6 @@ export type {
   AlignmentDetectResult,
   AlignmentGranularity,
   AlignmentMappingStrategy,
-  AlignmentModelType,
   AlignmentWarning,
   AlignmentWarningCode,
   AlignmentTimestamp,
@@ -105,7 +103,7 @@ export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export async function detectAlignmentModel(
   source: FileSource,
   options?: {
-    modelType?: AlignmentModelType;
+    modelType?: AlignmentModelFamily;
     quantization?: QuantizationPreference;
   }
 ): Promise<AlignmentDetectModelResult> {

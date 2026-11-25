@@ -16,7 +16,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { detectEnhancementModel } from 'react-native-sherpa-onnx/enhancement';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
   toDetectSource,
@@ -124,9 +124,9 @@ export function getEnhancementModelPathConfig(
     return getFileModelPath(modelId, ModelCategory.Enhancement);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export async function loadEnhancementModelCatalog(): Promise<EnhancementCatalogSnapshot> {

@@ -16,7 +16,7 @@ import {
 } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
 } from '../modelConfig';
@@ -133,7 +133,7 @@ export function getDiarizationStreamingModelPathConfig(
     return getFileModelPath(modelId, ModelCategory.Diarization);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
   throw new Error(
     `Streaming diarization model "${modelId}" is not available on this device. Please download it or provide custom model files.`
