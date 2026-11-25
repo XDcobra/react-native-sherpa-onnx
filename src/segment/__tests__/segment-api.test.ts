@@ -49,7 +49,7 @@ jest.mock('../../audiobuffer', () => ({
 jest.mock('../../segmentbuffer', () => ({
   appendLiveSegment: jest.fn(),
   createEmptyOfflineSegmentBuffer: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   createOfflineSegmentBufferFromLive: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   getLiveSegmentBufferSegmentCount: jest.fn(),
@@ -81,7 +81,7 @@ describe('segment api offline integration', () => {
       segmentCount: 1,
       sourceAudioBufferId: 'off_11111111-1111-1111-1111-111111111111',
     });
-    mockSegmentbuffer.createLiveSegmentBuffer.mockResolvedValue({
+    mockSegmentbuffer.createEmptyLiveSegmentBuffer.mockResolvedValue({
       bufferId: 'seg_live_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     });
     mockSegmentbuffer.appendLiveSegment.mockResolvedValue({

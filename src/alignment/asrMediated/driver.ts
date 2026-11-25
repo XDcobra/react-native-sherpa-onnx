@@ -9,7 +9,7 @@ import type {
 } from '../../audiobuffer/types';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   getPipelineSegmentBufferInfo,
@@ -608,7 +608,7 @@ export async function runAccurateAsrMediated(
       (a, b) => a.startSample - b.startSample || a.endSample - b.endSample
     );
 
-    const outputLiveSegmentBuffer = await createLiveSegmentBuffer({
+    const outputLiveSegmentBuffer = await createEmptyLiveSegmentBuffer({
       sourceAudioBufferId: audioInBufferId,
     });
     try {

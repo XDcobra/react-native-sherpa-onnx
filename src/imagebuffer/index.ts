@@ -824,22 +824,6 @@ export async function ensureOfflineImageBufferFrame(
   return mapFrameInfo(raw);
 }
 
-/**
- * Release an offline image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed buffer id.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native release failed.
- */
-export async function releaseOfflineImageBuffer(
-  buffer: OfflineImageBufferIdSource
-): Promise<void> {
-  const id = resolveImageBufferId(buffer);
-  assertImageBufferId(id);
-  await getNative().releaseOfflineImageBuffer(id);
-  if (__DEV__) {
-    console.log('[SherpaOnnx:image] release', id);
-  }
-}
-
 function parseResolvedFileRef(result: {
   outputKind: string;
   outputPath: string;

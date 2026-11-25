@@ -53,7 +53,7 @@ jest.mock('../../textbuffer', () => ({
 jest.mock('../../segmentbuffer', () => ({
   appendLiveSegment: jest.fn(),
   createEmptyOfflineSegmentBuffer: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   createOfflineSegmentBufferFromLive: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   getLiveSegmentBufferSegmentCount: jest.fn(),

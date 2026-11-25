@@ -11,7 +11,7 @@ import {
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
@@ -25,7 +25,7 @@ import {
   type VideoPreviewPlayer,
 } from 'react-native-sherpa-onnx/videopreview';
 import {
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
   type OfflineImageBufferHandle,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
@@ -198,7 +198,7 @@ export default function VideoOcrPipelineScreen() {
     imagesRef.current = null;
     setImages(null);
     if (current) {
-      await releaseOfflineImageBuffer(current.imageBufferId).catch(() => {});
+      await releasePipelineImageBuffer(current.imageBufferId).catch(() => {});
     }
   }, []);
 
@@ -235,7 +235,7 @@ export default function VideoOcrPipelineScreen() {
         const currentBuffer = bufferLocal;
         bufferLocal = null;
         try {
-          await releaseVideoBuffer(currentBuffer);
+          await releasePipelineVideoBuffer(currentBuffer);
         } catch {
           // ignore
         }
@@ -325,8 +325,8 @@ export default function VideoOcrPipelineScreen() {
         },
       });
       const next: ExtractedImages = {
-        imageBufferId: result.imageBufferId as OfflineImageBufferHandle,
-        frameCount: result.frameCount,
+        imageBufferId: result.bufferId,
+        frameCount: result.info.frameCount,
       };
       imagesRef.current = next;
       setImages(next);

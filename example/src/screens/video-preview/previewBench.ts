@@ -12,7 +12,7 @@ import {
 import {
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   renderVideoThumbnails,
   type ExportVideoCanvas,
   type ExportVideoCrop,
@@ -23,7 +23,7 @@ import {
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   configureCodecs,
@@ -110,7 +110,12 @@ export type BenchCaseResult = {
     maxError: number;
     meanError: number;
   };
-  thumbnails?: { count: number; width: number; height: number; ms: number };
+  thumbnails?: {
+    count: number;
+    width: number;
+    height: number;
+    renderMs: number;
+  };
   /**
    * E23: the picture's size (`videoSize`, from the snapshot and `onVideoSize`)
    * against the canvas and the view the compositor drew into; `error` is the
@@ -296,9 +301,9 @@ async function runCase(
             { format: 'png' }
           );
         }
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
       } finally {
-        await releaseOfflineImageBuffer(still.image).catch(() => {});
+        await releasePipelineImageBuffer(still.image).catch(() => {});
       }
     }
     if (c.thumbnails) {
@@ -315,9 +320,9 @@ async function runCase(
         count: th.frames.length,
         width: th.width,
         height: th.height,
-        ms: th.ms,
+        renderMs: th.renderMs,
       };
-      await releaseOfflineImageBuffer(th.image).catch(() => {});
+      await releasePipelineImageBuffer(th.image).catch(() => {});
     }
     result.ok = true;
   } catch (e) {
@@ -326,7 +331,7 @@ async function runCase(
     show(null);
     await sleep(300);
     if (player) await player.release().catch(() => {});
-    if (video) await releaseVideoBuffer(video).catch(() => {});
+    if (video) await releasePipelineVideoBuffer(video).catch(() => {});
     // A slot still taken here is held by something that outlived the case.
     const info = await getCodecInfo().catch(() => null);
     result.slotsAfter = (info?.slots ?? [])

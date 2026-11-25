@@ -360,4 +360,4 @@ Keine offenen Produktpunkte mehr. Implementierung startet erst mit explizitem Au
 
 - Phase D: MOBI/AZW3 ohne DRM (Subset D18).
 - Phase E: Example (Text-EPUB TTS, CBZ/CBR OCR, mixed Concat in der Screen-Logik).
-- **Nach Fertigstellung dieses Plans:** PDF-I/O auf denselben Contract wie D19/D20. Heute: Android `resolveSourceToFilePath` + `readBytes` → `FPDF_LoadMemDocument`; `lazy-lru` kopiert die Bytes noch einmal. Soll: seekable Path → `FPDF_LoadDocument`; PFD → `FPDF_LoadCustomDocument` / `pread` (Handle bis `releaseOfflineImageBuffer` halten); nicht-seekable → `ERR_PDF_OPEN_FAILED`. Kein Temp, kein RAM-Slurp „damit es geht“. Kurz auch in [`docs/pdf-offline.md`](../pdf-offline.md).
+- **Nach Fertigstellung dieses Plans:** PDF-I/O auf denselben Contract wie D19/D20. Heute: Android `resolveSourceToFilePath` + `readBytes` → `FPDF_LoadMemDocument`; `lazy-lru` kopiert die Bytes noch einmal. Soll: seekable Path → `FPDF_LoadDocument`; PFD → `FPDF_LoadCustomDocument` / `pread` (Handle bis `releasePipelineImageBuffer` halten); nicht-seekable → `ERR_PDF_OPEN_FAILED`. Kein Temp, kein RAM-Slurp „damit es geht“. Kurz auch in [`docs/pdf-offline.md`](../pdf-offline.md).

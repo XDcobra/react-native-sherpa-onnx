@@ -37,7 +37,7 @@ import {
   ensureOfflineImageBufferFrame,
   exportOfflineImageBufferFrame,
   probeImageFileContainer,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
   type ImageExportFormat,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
@@ -49,7 +49,7 @@ import {
   probeVideo,
   probeVideoFileContainer,
   probeVideoFileDuration,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   type VideoExportContainer,
   type VideoExportCodec,
   type ExportVideoCanvas,
@@ -884,7 +884,7 @@ async function runVideoDecode(
     if (stillPath && !keep) {
       await unlink(stillPath).catch(() => {});
     }
-    await releaseVideoBuffer(video).catch(() => {});
+    await releasePipelineVideoBuffer(video).catch(() => {});
     await preset?.release();
   }
 }
@@ -927,7 +927,7 @@ async function runImageDecode(
       }`,
     };
   } finally {
-    await releaseOfflineImageBuffer(image).catch(() => {});
+    await releasePipelineImageBuffer(image).catch(() => {});
   }
 }
 
@@ -1158,7 +1158,7 @@ async function describeVideoOutput(
     if (probePath) {
       await unlink(probePath).catch(() => {});
     }
-    await releaseVideoBuffer(opened).catch(() => {});
+    await releasePipelineVideoBuffer(opened).catch(() => {});
   }
   if (ref.kind === 'fs') {
     await step('system player', async () => {
@@ -1425,7 +1425,7 @@ export async function runFileioVideoEncode(
     };
   } finally {
     if (video) {
-      await releaseVideoBuffer(video).catch(() => {});
+      await releasePipelineVideoBuffer(video).catch(() => {});
     }
     await preset?.release();
   }
@@ -1556,7 +1556,7 @@ export async function runFileioImageEncode(
     };
   } finally {
     if (image) {
-      await releaseOfflineImageBuffer(image).catch(() => {});
+      await releasePipelineImageBuffer(image).catch(() => {});
     }
   }
 }

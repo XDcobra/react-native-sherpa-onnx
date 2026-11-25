@@ -62,7 +62,7 @@ import {
   getOfflineImageBufferInfo,
   ImageErrorCode,
   probeImageFileContainer,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from '../index';
 
 describe('offline ImageBuffer public API', () => {
@@ -212,7 +212,7 @@ describe('offline ImageBuffer public API', () => {
   it('createEmpty / release forward to native', async () => {
     const empty = await createEmptyOfflineImageBuffer();
     expect(empty.info.frameCount).toBe(0);
-    await releaseOfflineImageBuffer(empty);
+    await releasePipelineImageBuffer(empty);
     expect(mockNative.releaseOfflineImageBuffer).toHaveBeenCalledWith(
       empty.bufferId
     );

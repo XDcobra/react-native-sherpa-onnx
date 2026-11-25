@@ -25,7 +25,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
   type LiveSegmentBufferRef,
@@ -203,7 +203,7 @@ export default function DiarizationStreamingScreen() {
       liveAudioRef.current = liveAudio;
 
       // 3. Create live segment buffer with onSegmentAppended listener
-      const liveSeg = await createLiveSegmentBuffer({
+      const liveSeg = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveAudio.bufferId,
         onSegmentAppended: (event: LiveSegmentBufferSegmentAppendedEvent) => {
           readLiveSegment(event)

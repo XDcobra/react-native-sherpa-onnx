@@ -10,7 +10,7 @@ import {
 import {
   createOfflineImageBufferFromVideo,
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
@@ -68,7 +68,7 @@ export default function MemoryPressureReadout() {
       sub.remove();
       const video = opened.current;
       opened.current = null;
-      if (video) releaseVideoBuffer(video).catch(() => {});
+      if (video) releasePipelineVideoBuffer(video).catch(() => {});
     };
   }, []);
 
@@ -85,9 +85,9 @@ export default function MemoryPressureReadout() {
         uniformCount: 8,
         maxSide: 360,
       });
-      await releasePipelineImageBuffer(images.imageBufferId).catch(() => {});
+      await releasePipelineImageBuffer(images).catch(() => {});
       setLines((prev) => [
-        `warmed: ${images.frameCount} frames decoded`,
+        `warmed: ${images.info.frameCount} frames decoded`,
         ...prev,
       ]);
     } catch (e) {

@@ -229,7 +229,7 @@ export interface RenderVideoThumbnailsResult {
   renderer: string;
   decodePath: string;
   /** Wall time of the batch, ms. */
-  ms: number;
+  renderMs: number;
 }
 
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';

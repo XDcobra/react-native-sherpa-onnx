@@ -258,7 +258,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextSegment,
@@ -273,7 +273,7 @@ const recognizer = await createStreamingSTT({
 });
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

@@ -32,7 +32,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
   type LiveTextBufferRef,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -459,7 +459,7 @@ export default function AudioTaggingScreen() {
         retention: 'auto',
       });
       liveInRef.current = liveIn;
-      const liveText = await createLiveTextBuffer();
+      const liveText = await createEmptyLiveTextBuffer();
       liveTextRef.current = liveText;
 
       const pipeline = await engine.tag(liveIn, liveText, {

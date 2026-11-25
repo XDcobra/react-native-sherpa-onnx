@@ -14,7 +14,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -249,7 +249,7 @@ export default function STTStreamingScreen() {
       });
       liveAudioBufferRef.current = liveAudio;
 
-      const liveText = await createLiveTextBuffer({
+      const liveText = await createEmptyLiveTextBuffer({
         streamEvents: { partial: { enabled: false, minIntervalMs: 0 } },
       });
       liveTextBufferRef.current = liveText;

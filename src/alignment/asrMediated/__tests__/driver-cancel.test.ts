@@ -96,7 +96,7 @@ jest.mock('../../../segmentbuffer', () => ({
       durationMs: 1000,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
     info: {
       bufferId: 'seg_live_out',
@@ -162,7 +162,7 @@ const native = SherpaOnnx as unknown as {
 };
 const segmentbuffer = jest.requireMock('../../../segmentbuffer') as {
   getPipelineSegmentBufferInfo: jest.Mock;
-  createLiveSegmentBuffer: jest.Mock;
+  createEmptyLiveSegmentBuffer: jest.Mock;
   populateOfflineSegmentBufferIfEmpty: jest.Mock;
 };
 const linker = jest.requireMock('../../linker/linker') as {
@@ -226,7 +226,7 @@ describe('asrMediated/driver cancellation', () => {
     expect(native.alignAccurateFromPcm).toHaveBeenCalledTimes(1);
     expect(onProgress).toHaveBeenCalledTimes(1);
     expect(segment.releaseSegmentLinkMap).toHaveBeenCalledWith('link_map_asr');
-    expect(segmentbuffer.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(
       segmentbuffer.populateOfflineSegmentBufferIfEmpty
     ).not.toHaveBeenCalled();

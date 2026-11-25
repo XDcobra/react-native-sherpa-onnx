@@ -23,7 +23,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import {
@@ -36,7 +36,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
 });
-const textOut = await createLiveTextBuffer();
+const textOut = await createEmptyLiveTextBuffer();
 
 const pipeline = await tagger.tag(audioIn, textOut, {
   topK: 5,
@@ -212,11 +212,11 @@ Shapes: [Types](#types) · offline result fields: [audio-tagging-offline.md](aud
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
     console.log(`textOut #${e.segmentIndex}`, `total=${e.totalSegments}`);
@@ -277,13 +277,13 @@ import {
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
+import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 const tagger = await createAudioTagging({
   modelSource: { kind: 'fs', path: '/path/to/audio-tagging' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({ maxSegments: 512 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 512 });
 
 const pipeline = await tagger.tag(audioIn, textOut, {
   topK: 5,
@@ -323,14 +323,14 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
 const tagger = await createAudioTagging({ modelSource: { kind: 'fs', path: '/path/to/audio-tagging' } });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 512,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

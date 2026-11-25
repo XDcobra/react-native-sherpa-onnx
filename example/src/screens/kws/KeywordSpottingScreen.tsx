@@ -26,7 +26,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
   type LiveTextBufferRef,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -332,7 +332,7 @@ export default function KeywordSpottingScreen() {
       });
       liveAudioRef.current = liveAudio;
 
-      const liveText = await createLiveTextBuffer({
+      const liveText = await createEmptyLiveTextBuffer({
         spooling: { mode: 'off' },
       });
       liveTextRef.current = liveText;

@@ -23,7 +23,7 @@ import type { SpeechSegment } from '../segment/segment';
 import {
   appendLiveSegment,
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -532,7 +532,7 @@ export async function createStreamingVAD(
           if (stagingLiveBufferId != null) {
             return stagingLiveBufferId;
           }
-          const staging = await createLiveSegmentBuffer({
+          const staging = await createEmptyLiveSegmentBuffer({
             sourceAudioBufferId: audioInBufferId,
             spooling: { mode: 'on' },
           });

@@ -44,7 +44,7 @@ jest.mock('../../segmentbuffer', () => ({
     segmentId: 'seg_1',
     segmentIndex: 0,
   })),
-  createLiveSegmentBuffer: jest.fn(async () => ({
+  createEmptyLiveSegmentBuffer: jest.fn(async () => ({
     bufferId: 'seg_live_1',
     info: { kind: 'liveSegmentBuffer', bufferId: 'seg_live_1' },
   })),
@@ -123,7 +123,7 @@ describe('createDiarization', () => {
       false,
       null
     );
-    expect(segmentbuffer.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(segmentbuffer.appendLiveSegment).not.toHaveBeenCalled();
     expect(
       segmentbuffer.populateOfflineSegmentBufferIfEmpty

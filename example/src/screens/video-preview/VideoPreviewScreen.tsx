@@ -3,14 +3,14 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   renderVideoThumbnails,
   type OfflineVideoBufferRef,
   type RenderVideoThumbnailsResult,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
@@ -239,7 +239,7 @@ export default function VideoPreviewScreen({ route }: Props) {
         const currentBuffer = bufferLocal;
         bufferLocal = null;
         try {
-          await releaseVideoBuffer(currentBuffer);
+          await releasePipelineVideoBuffer(currentBuffer);
         } catch {
           // ignore
         }
@@ -323,7 +323,7 @@ export default function VideoPreviewScreen({ route }: Props) {
         );
         made = await renderVideoThumbnails(buffer, times, { maxSide: 120 });
         if (cancelled) {
-          await releaseOfflineImageBuffer(made.image).catch(() => {});
+          await releasePipelineImageBuffer(made.image).catch(() => {});
           return;
         }
         setThumbs(made);
@@ -335,7 +335,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     })();
     return () => {
       cancelled = true;
-      if (made) void releaseOfflineImageBuffer(made.image).catch(() => {});
+      if (made) void releasePipelineImageBuffer(made.image).catch(() => {});
       setThumbs(null);
     };
   }, [buffer]);
@@ -620,7 +620,7 @@ export default function VideoPreviewScreen({ route }: Props) {
               </View>
               <Text style={styles.mono}>
                 {thumbs.frames.length} × {thumbs.width}×{thumbs.height} in{' '}
-                {thumbs.ms.toFixed(0)} ms · {thumbs.renderer} ·{' '}
+                {thumbs.renderMs.toFixed(0)} ms · {thumbs.renderer} ·{' '}
                 {thumbs.decodePath}
               </Text>
             </>

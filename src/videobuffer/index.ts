@@ -12,7 +12,7 @@ import type { OfflineImageBufferRef } from '../imagebuffer/types';
 import {
   exportOfflineImageBufferFrame,
   getOfflineImageBufferInfo,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from '../imagebuffer';
 import { normalizeVideoTexts } from './texts';
 import type { CodecDecision } from '../codec/types';
@@ -762,7 +762,7 @@ export async function finalizeLiveVideoBuffer(
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed buffer id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — buffer was released.
  */
-export async function getVideoBufferInfo(
+export async function getPipelineVideoBufferInfo(
   source: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo> {
   const id = resolvePipelineVideoBufferId(source);
@@ -792,7 +792,7 @@ export async function getVideoKeyframeTimes(
  * Release a video buffer and its native resources.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed buffer id.
  */
-export async function releaseVideoBuffer(
+export async function releasePipelineVideoBuffer(
   source: PipelineVideoBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineVideoBufferId(source);
@@ -812,7 +812,7 @@ export async function releaseVideoBuffer(
 export async function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
   options?: CreateOfflineImageBufferFromVideoOptions
-): Promise<{ imageBufferId: string; frameCount: number }> {
+): Promise<OfflineImageBufferRef> {
   const id = resolveOfflineVideoBufferId(video);
   const sampling =
     options?.sampling === 'fps'
@@ -890,9 +890,12 @@ export async function createOfflineImageBufferFromVideo(
       }
       throw sdkError(raw.errorCode, raw.errorMessage ?? '');
     }
+    const info = await getOfflineImageBufferInfo(
+      (raw.imageBufferId ?? '') as never
+    );
     return {
-      imageBufferId: raw.imageBufferId ?? '',
-      frameCount: raw.frameCount ?? 0,
+      info,
+      bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
     };
   } finally {
     progressSubscription?.remove();
@@ -1278,7 +1281,7 @@ export function prepareExportComposition(
         (await createOfflineVideoBufferFromFile(source)).bufferId,
       bufferId: (source) =>
         resolveOfflineVideoBufferId(source as OfflineVideoBufferIdSource),
-      release: (id) => releaseVideoBuffer(id),
+      release: (id) => releasePipelineVideoBuffer(id),
     },
     color
   );
@@ -1734,7 +1737,7 @@ export async function exportVideoFrame(
       }
     );
   } finally {
-    await releaseOfflineImageBuffer(img.imageBufferId);
+    await releasePipelineImageBuffer(img.imageBufferId);
   }
 }
 
@@ -1816,7 +1819,7 @@ export async function renderVideoThumbnails(
     height: number;
     renderer?: string;
     decodePath?: string;
-    ms?: number;
+    renderMs?: number;
     frames?: Array<{
       outPtsUs: number;
       sourceFrameIndex: number;
@@ -1839,7 +1842,7 @@ export async function renderVideoThumbnails(
     })),
     renderer: String(raw.renderer ?? ''),
     decodePath: String(raw.decodePath ?? ''),
-    ms: Number(raw.ms ?? 0),
+    renderMs: Number(raw.renderMs ?? 0),
   };
 }
 

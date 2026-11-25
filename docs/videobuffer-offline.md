@@ -41,15 +41,15 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   exportVideoFrame,
-  getVideoBufferInfo,
+  getPipelineVideoBufferInfo,
   getVideoKeyframeTimes,
   probeVideoFileContainer,
   probeVideoFileDuration,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   getOfflineImageBufferFrameInfo,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 
@@ -68,7 +68,7 @@ const video = await createOfflineVideoBufferFromFile(source);
 
 // Fresh native metadata. Offline clips are immutable; `video.info` from create is enough,
 // but this is the same call you use for live buffers.
-const info = await getVideoBufferInfo(video);
+const info = await getPipelineVideoBufferInfo(video);
 console.log(info.kind, info.frameCount, info.audio?.codec, info.audio?.decodable);
 
 const fromUs = info.seekableStartUs ?? 0;
@@ -82,7 +82,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
   fps: 2,
   maxSide: 1280,
 });
-const frame0 = await getOfflineImageBufferFrameInfo(images.imageBufferId, 0);
+const frame0 = await getOfflineImageBufferFrameInfo(images, 0);
 console.log(frame0.source?.ptsUs, frame0.source?.frameIndex); // OCR spans get ptsMs from this
 
 // One JPEG at a chosen PTS (first keyframe, or 0). Destination is FileDestination (fileio).
@@ -114,8 +114,8 @@ const clip = await exportVideo(
 );
 console.log(clip.path);
 
-await releaseVideoBuffer(video);
-await releaseOfflineImageBuffer(images.imageBufferId);
+await releasePipelineVideoBuffer(video);
+await releasePipelineImageBuffer(images);
 await releasePipelineAudioBuffer(extract.audio);
 ```
 
@@ -133,16 +133,16 @@ Tables under each function are labeled **Parameters** (arguments), **`options`**
 
 ### General
 
-#### `getVideoBufferInfo(buffer)`
+#### `getPipelineVideoBufferInfo(buffer)`
 
 ```ts
-function getVideoBufferInfo(
+function getPipelineVideoBufferInfo(
   buffer: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo>;
 ```
 
 ```ts
-const info = await getVideoBufferInfo(video);
+const info = await getPipelineVideoBufferInfo(video);
 // info ≈ {
 //   bufferId: 'vid_off_8f3a…',
 //   kind: 'offlineVideoBuffer',
@@ -205,14 +205,14 @@ PTS of keyframes in **microseconds**, ascending, clipped to `[fromUs, toUs]`.
 | `range.fromUs` / `range.toUs` | required | Inclusive window. Outside the seekable range yields fewer / no keys. |
 | `maxCount` | `64` | Hard cap. Raise it for long clips if you need a denser key list (scrub, `sampling: 'times'`). |
 
-#### `releaseVideoBuffer(buffer)`
+#### `releasePipelineVideoBuffer(buffer)`
 
 ```ts
-function releaseVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
+function releasePipelineVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
 ```
 
 ```ts
-await releaseVideoBuffer(video);
+await releasePipelineVideoBuffer(video);
 ```
 
 Invalidates the id. Preview players attached to this buffer must be released first (see [videopreview.md](videopreview.md)).
@@ -354,7 +354,7 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 | Field | Meaning |
 | --- | --- |
 | `bufferId` | Branded id (`vid_off_…`). Pass the **ref** into other APIs. |
-| `info` | Creation snapshot (`kind`, `frameCount`, seekable window, `audio`). Same shape as `getVideoBufferInfo`. |
+| `info` | Creation snapshot (`kind`, `frameCount`, seekable window, `audio`). Same shape as `getPipelineVideoBufferInfo`. |
 
 #### `createOfflineImageBufferFromVideo(video, options?)`
 
@@ -362,17 +362,17 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
   options?: CreateOfflineImageBufferFromVideoOptions
-): Promise<{ imageBufferId: string; frameCount: number }>;
+): Promise<OfflineImageBufferRef>;
 ```
 
 ```ts
 const images = await createOfflineImageBufferFromVideo(video, { sampling: 'fps', fps: 2, maxSide: 1280 });
-// images ≈ { imageBufferId: 'img_off_1c2d…', frameCount: 20 }
+// images ≈ { bufferId: 'img_off_1c2d…', info: { kind: 'offlineImageBuffer', frameCount: 20, … } }
 ```
 
-Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images.imageBufferId` to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsMs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
+Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images` (an `OfflineImageBufferRef`) to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsMs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
 
-Release with `releaseOfflineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
+Release with `releasePipelineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
 
 **`options.sampling`** (`CreateOfflineImageBufferFromVideoOptions`)
 
@@ -453,10 +453,10 @@ function renderVideoThumbnails(
 const strip = await renderVideoThumbnails(video, [0, 2_000_000, 4_000_000, 6_000_000], { maxSide: 120 });
 // strip.image: one offline image buffer, frame i = the thumbnail of timesUs[i]
 // <OfflineImageBufferFrameView buffer={strip.image} frameIndex={i} />
-await releaseOfflineImageBuffer(strip.image);
+await releasePipelineImageBuffer(strip.image);
 ```
 
-Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` at once, without waiting (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder; the preview keeps its slot so that it plays on). Render the strip before the preview opens, or again once it is paused or released.
+Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank); `renderMs` is the batch's wall time. Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` at once, without waiting (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder; the preview keeps its slot so that it plays on). Render the strip before the preview opens, or again once it is paused or released.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -940,7 +940,7 @@ Shared across every open video buffer. Classified from total device RAM:
 | `high` | ≤ 12 GiB | 96 MiB |
 | `veryHigh` | > 12 GiB | 160 MiB |
 
-Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips left open, full-resolution copies, or parallel image-from-video / `exportVideo`. `maxSide` and a sparser `sampling` keep a job smaller. An [ImageBuffer](imagebuffer-offline.md) from a clip is extra memory until `releaseOfflineImageBuffer`; the video side stays until `releaseVideoBuffer`.
+Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips left open, full-resolution copies, or parallel image-from-video / `exportVideo`. `maxSide` and a sparser `sampling` keep a job smaller. An [ImageBuffer](imagebuffer-offline.md) from a clip is extra memory until `releasePipelineImageBuffer`; the video side stays until `releasePipelineVideoBuffer`.
 
 Live recording uses a separate per-buffer ring (`ringSeconds`) — see [videobuffer-streaming.md](videobuffer-streaming.md).
 
@@ -982,7 +982,7 @@ JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` 
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `VIDEO_MEMORY_BUDGET_EXCEEDED` | A new decoded/RGB frame does not fit after evicting this buffer’s unpinned cache. Usually too many open clips, full-res copies, or parallel exports. | `releaseVideoBuffer` / `releaseOfflineImageBuffer` on work you are done with. Lower `maxSide`. Sample `'fps'` / `'keyframes'` instead of `'all'`. Run **one** image-from-video or `exportVideo` at a time. Retry **once** after release — not in a tight loop. |
+| `VIDEO_MEMORY_BUDGET_EXCEEDED` | A new decoded/RGB frame does not fit after evicting this buffer’s unpinned cache. Usually too many open clips, full-res copies, or parallel exports. | `releasePipelineVideoBuffer` / `releasePipelineImageBuffer` on work you are done with. Lower `maxSide`. Sample `'fps'` / `'keyframes'` instead of `'all'`. Run **one** image-from-video or `exportVideo` at a time. Retry **once** after release — not in a tight loop. |
 | `VIDEO_DECODER_BUSY` | Decoder exists; SDK slot cap is full (`inUse === max`). | Serialize decode / export. Wait for `subscribeCodecEvents` `slotFreed`. Optionally raise `budgets` (still 1–4). |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy (`not-present`, `configure-failed`, `os-too-old`). | Do not retry the same policy. Default `preferHardware` already falls back to platform SW. Strict `hardware` on a SW-only device will keep failing. Bundled FFmpeg SW needs the `ffmpeg-vsw` variant. |
 | `VIDEO_ENCODER_BUSY` | Encoder exists; encode slot is full. | Serialize `exportVideo`. Wait for `slotFreed` on `hwVideoEncode`. |
@@ -1005,7 +1005,7 @@ try {
     fps: 2,
     maxSide: 1280,
   });
-  await releaseOfflineImageBuffer(images.imageBufferId);
+  await releasePipelineImageBuffer(images);
 } catch (e) {
   const code = videoCode(e);
   if (code === 'VIDEO_MEMORY_BUDGET_EXCEEDED') {
@@ -1018,7 +1018,7 @@ try {
     // no usable decoder for this policy — do not retry the same call
   }
 } finally {
-  await releaseVideoBuffer(video);
+  await releasePipelineVideoBuffer(video);
 }
 
 subscribeCodecEvents((e) => {
@@ -1099,7 +1099,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
   fps: 2,
   maxSide: 1280,
 });
-const page = await ocr.recognize(images.imageBufferId, textOut, { granularity: 'line' });
+const page = await ocr.recognize(images, textOut, { granularity: 'line' });
 // spans on `textOut` include ptsMs from each frame’s source PTS
 ```
 

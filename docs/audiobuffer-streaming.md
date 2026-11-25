@@ -97,7 +97,7 @@ const live = await createEmptyLiveAudioBuffer({
 
 **Requirements:** `onSegment` is only meaningful when **live audio segmentation** is active — set `segmentation.mode` to `'auto'` (policy-driven) or `'manual'` (you or native code commits segments). With `segmentation.mode === 'off'` (default), there are **no** speech segment commits, so **`onSegment` will not fire**. See [Segmentation engine](segmentation-engine.md) for policy evaluators.
 
-**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
+**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createEmptyLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
 
 **Advanced:** attach extra listeners after creation with `subscribeLiveAudioBufferEvents(live, { onSegment, ... })`; the unsub function removes only that subscription.
 
@@ -155,7 +155,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextPartial,
@@ -175,7 +175,7 @@ const recognizer = await createStreamingSTT({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
@@ -690,7 +690,7 @@ The previous **`react-native-sherpa-onnx/audio`** helper **`createPcmLiveStream`
 
 ```ts
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

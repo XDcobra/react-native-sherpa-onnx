@@ -78,7 +78,7 @@ jest.mock('../../../segmentbuffer', () => ({
     });
   }),
   getOfflineSegmentBufferSegments: jest.fn(),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
     info: {
       bufferId: 'seg_live_out',

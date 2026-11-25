@@ -57,7 +57,7 @@ jest.mock('../../../segmentbuffer', () => ({
     });
   }),
   getOfflineSegmentBufferSegments: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   appendLiveSegment: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   populateOfflineSegmentBufferIfEmpty: jest.fn(),

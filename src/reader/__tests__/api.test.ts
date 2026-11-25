@@ -26,7 +26,7 @@ const mockText = {
   createEmptyOfflineTextBuffer: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
 };
-const mockImages = { releaseOfflineImageBuffer: jest.fn() };
+const mockImages = { releasePipelineImageBuffer: jest.fn() };
 
 jest.mock('react-native', () => ({
   TurboModuleRegistry: { getEnforcing: () => mockNative },
@@ -60,8 +60,8 @@ jest.mock('../../textbuffer', () => ({
 }));
 
 jest.mock('../../imagebuffer', () => ({
-  releaseOfflineImageBuffer: (...a: unknown[]) =>
-    mockImages.releaseOfflineImageBuffer(...a),
+  releasePipelineImageBuffer: (...a: unknown[]) =>
+    mockImages.releasePipelineImageBuffer(...a),
 }));
 
 import {
@@ -110,7 +110,7 @@ describe('reader api', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockText.releasePipelineTextBuffer.mockResolvedValue(undefined);
-    mockImages.releaseOfflineImageBuffer.mockResolvedValue(undefined);
+    mockImages.releasePipelineImageBuffer.mockResolvedValue(undefined);
     mockDocument.detectDocumentFormat.mockResolvedValue('epub');
   });
 
@@ -289,10 +289,10 @@ describe('reader api', () => {
       'feed'
     );
     expect(mockText.releasePipelineTextBuffer).toHaveBeenCalled();
-    expect(mockImages.releaseOfflineImageBuffer).not.toHaveBeenCalled();
+    expect(mockImages.releasePipelineImageBuffer).not.toHaveBeenCalled();
     mockNative.releaseReaderDocument.mockResolvedValue(true);
     await releaseReaderDocument(doc);
-    expect(mockImages.releaseOfflineImageBuffer).toHaveBeenCalledWith(
+    expect(mockImages.releasePipelineImageBuffer).toHaveBeenCalledWith(
       'img_off_9'
     );
   });
@@ -330,7 +330,7 @@ describe('reader api', () => {
     expect(mockDocument.extractDocumentText).not.toHaveBeenCalled();
     mockNative.releaseReaderDocument.mockResolvedValue(true);
     await releaseReaderDocument(doc);
-    expect(mockImages.releaseOfflineImageBuffer).toHaveBeenCalledWith(
+    expect(mockImages.releasePipelineImageBuffer).toHaveBeenCalledWith(
       'img_off_7'
     );
   });

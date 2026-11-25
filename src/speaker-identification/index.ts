@@ -6,7 +6,7 @@ import type {
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -570,7 +570,7 @@ export async function createSpeakerIdentification(
       let stagingLiveBufferId: string | null = null;
 
       try {
-        const staging = await createLiveSegmentBuffer({
+        const staging = await createEmptyLiveSegmentBuffer({
           sourceAudioBufferId: audioBufferId,
           spooling: { mode: 'on' },
         });

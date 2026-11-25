@@ -1,6 +1,14 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
+  getOfflineImageBufferInfo: jest.fn(async (id: string) => ({
+    bufferId: id,
+    kind: 'offlineImageBuffer',
+    state: 'immutable',
+    frameCount: 2,
+    totalBytes: 4096,
+    storageKind: 'ram',
+  })),
 }));
 
 jest.mock('react-native', () => {
@@ -452,7 +460,15 @@ describe('videobuffer public API mapping', () => {
     const result = await createOfflineImageBufferFromVideo(OFF, {
       onProgress: (e) => events.push(e),
     });
-    expect(result).toEqual({ imageBufferId: 'img_off_1', frameCount: 2 });
+    expect(result.bufferId).toBe('img_off_1');
+    expect(result.info).toEqual({
+      bufferId: 'img_off_1',
+      kind: 'offlineImageBuffer',
+      state: 'immutable',
+      frameCount: 2,
+      totalBytes: 4096,
+      storageKind: 'ram',
+    });
     expect(events).toEqual([
       { percent: 50, completed: 1, total: 2, ptsUs: 33333 },
     ]);

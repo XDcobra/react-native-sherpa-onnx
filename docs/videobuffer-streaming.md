@@ -40,9 +40,9 @@ For immutable file-backed clips, see [Pipeline video buffers — offline](videob
 | When | What `info` means |
 | --- | --- |
 | **`createEmptyLiveVideoBuffer`** | Snapshot at creation (`state: 'recording'`, `frameCount: 0`). |
-| **While recording** | Stale unless you call `getVideoBufferInfo`. Prefer **`subscribeLiveVideoBufferEvents`** (`liveEdgeUs`, `totalFramesWritten`) for UI. `ingestFileToLiveVideoBuffer` returns a fresh info snapshot when ingest completes. |
+| **While recording** | Stale unless you call `getPipelineVideoBufferInfo`. Prefer **`subscribeLiveVideoBufferEvents`** (`liveEdgeUs`, `totalFramesWritten`) for UI. `ingestFileToLiveVideoBuffer` returns a fresh info snapshot when ingest completes. |
 | **`finalizeLiveVideoBuffer`** | Returns **`LiveVideoBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`). Use this — not the recording ref’s cached `info`. |
-| **Any time** | `getVideoBufferInfo` re-queries native metadata. |
+| **Any time** | `getPipelineVideoBufferInfo` re-queries native metadata. |
 
 While `state === 'recording'`, seekable media is the **ring + spool window** (`seekableStartUs` / `seekableEndUs`), not always the full session. Evicted prefix → `VIDEO_FRAME_EVICTED` on decode of old PTS.
 
@@ -59,13 +59,13 @@ import {
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
   finalizeLiveVideoBuffer,
-  getVideoBufferInfo,
+  getPipelineVideoBufferInfo,
   getVideoKeyframeTimes,
   ingestFileToLiveVideoBuffer,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   subscribeLiveVideoBufferEvents,
 } from 'react-native-sherpa-onnx/videobuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 
 // Ring = last 10s encoded in RAM. `session` keeps a spool for the JS session so
@@ -96,7 +96,7 @@ const ingested = await ingestFileToLiveVideoBuffer(
 );
 
 // Re-query while recording if you need a later snapshot than `ingested`.
-const recordingInfo = await getVideoBufferInfo(live);
+const recordingInfo = await getPipelineVideoBufferInfo(live);
 const keys = await getVideoKeyframeTimes(
   live,
   {
@@ -123,8 +123,8 @@ const extract = await createOfflineAudioBufferFromVideo(finished, {
   targetSampleRateHz: 16000,
 });
 
-await releaseVideoBuffer(finished);
-await releaseOfflineImageBuffer(images.imageBufferId);
+await releasePipelineVideoBuffer(finished);
+await releasePipelineImageBuffer(images);
 await releasePipelineAudioBuffer(extract.audio);
 await releasePipelineAudioBuffer(tap.audio);
 ```
@@ -143,16 +143,16 @@ Tables under each function are labeled **Parameters** (arguments), **`options`**
 
 ### General
 
-#### `getVideoBufferInfo(buffer)`
+#### `getPipelineVideoBufferInfo(buffer)`
 
 ```ts
-function getVideoBufferInfo(
+function getPipelineVideoBufferInfo(
   buffer: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo>;
 ```
 
 ```ts
-const info = await getVideoBufferInfo(live);
+const info = await getPipelineVideoBufferInfo(live);
 // info ≈ {
 //   bufferId: 'vid_live_4e21…',
 //   kind: 'liveVideoBuffer',
@@ -207,14 +207,14 @@ const ptsUs = await getVideoKeyframeTimes(live, { fromUs: 0, toUs: info.liveEdge
 
 Keys in `[fromUs, toUs]` of the **currently seekable** range, capped by `maxCount` (default `64`). After finalize, the window is the finished session (subject to retention).
 
-#### `releaseVideoBuffer(buffer)`
+#### `releasePipelineVideoBuffer(buffer)`
 
 ```ts
-function releaseVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
+function releasePipelineVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
 ```
 
 ```ts
-await releaseVideoBuffer(live);
+await releasePipelineVideoBuffer(live);
 ```
 
 Stops ingest, drops the ring/spool, invalidates the id. Unsubscribe events first. Release preview players before the buffer ([videopreview.md](videopreview.md)).

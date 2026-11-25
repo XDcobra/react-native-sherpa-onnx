@@ -47,7 +47,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -780,7 +780,7 @@ export default function SpeakerIdentificationScreen() {
       });
       liveInRef.current = liveIn;
 
-      const labeledOut = await createLiveSegmentBuffer({
+      const labeledOut = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveIn.bufferId,
         spooling: { mode: 'on' },
         streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },

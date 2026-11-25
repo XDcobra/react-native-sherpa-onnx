@@ -1549,7 +1549,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
         @"height" : @(th.height),
         @"renderer" : [NSString stringWithUTF8String:th.renderer.c_str()],
         @"decodePath" : [NSString stringWithUTF8String:th.decodePath.c_str()],
-        @"ms" : @(th.ms),
+        @"renderMs" : @(th.renderMs),
         @"frames" : frames,
       });
     });

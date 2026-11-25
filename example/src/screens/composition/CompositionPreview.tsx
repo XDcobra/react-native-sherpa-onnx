@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
@@ -85,7 +85,7 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
     setPlayer(null);
     if (o) {
       await o.player.release().catch(() => {});
-      await releaseVideoBuffer(o.video).catch(() => {});
+      await releasePipelineVideoBuffer(o.video).catch(() => {});
     }
   }, []);
 

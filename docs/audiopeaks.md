@@ -73,7 +73,7 @@ Resolves an `AudioPeaks`:
 | `computeMs`, `workingBytes`, `decodedFrames` | Time, the most memory the computation held, frames taken. |
 | `copyInto(dest, { fromBucket, bucketCount, mergeBuckets })` | Copies into a `Float32Array`; returns the buckets written. |
 | `read(options)` | The same into a new array (small slices). |
-| `renderImage({ fromBucket, bucketsPerImage, images, width, height, gain, waveColor, backgroundColor })` | Draws the peaks into an image buffer (frame `i` = image `i`). Release the buffer with `releaseOfflineImageBuffer`. |
+| `renderImage({ fromBucket, bucketsPerImage, images, width, height, gain, waveColor, backgroundColor })` | Draws the peaks into an image buffer (frame `i` = image `i`). Release the buffer with `releasePipelineImageBuffer`. |
 | `release()` | Frees the result. |
 
 ### `getAudioPeaksStats()`

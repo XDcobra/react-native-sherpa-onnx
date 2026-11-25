@@ -13,7 +13,7 @@ import {
   DocumentErrorCode,
 } from '../document';
 import type { FileSource } from '../fileio/types';
-import { releaseOfflineImageBuffer } from '../imagebuffer';
+import { releasePipelineImageBuffer } from '../imagebuffer';
 import { extractPdfTextLayer, rasterizePdfPages } from '../pdf';
 import {
   createEmptyOfflineTextBuffer,
@@ -256,7 +256,7 @@ export async function loadReaderDocument(
       ownedImageBuffers.set(doc.id, pages.buffer);
       return doc;
     } catch (err: unknown) {
-      await releaseOfflineImageBuffer(pages.buffer).catch(() => {});
+      await releasePipelineImageBuffer(pages.buffer).catch(() => {});
       throw err;
     }
   }
@@ -307,7 +307,7 @@ export async function loadReaderDocument(
     // The reader document holds the text natively.
     await releasePipelineTextBuffer(text).catch(() => {});
     if (imageBufferId) {
-      await releaseOfflineImageBuffer(imageBufferId).catch(() => {});
+      await releasePipelineImageBuffer(imageBufferId).catch(() => {});
     }
   }
 }
@@ -536,7 +536,7 @@ export async function releaseReaderDocument(
   const images = ownedImageBuffers.get(doc.id);
   if (images) {
     ownedImageBuffers.delete(doc.id);
-    await releaseOfflineImageBuffer(images).catch(() => {});
+    await releasePipelineImageBuffer(images).catch(() => {});
   }
 }
 
