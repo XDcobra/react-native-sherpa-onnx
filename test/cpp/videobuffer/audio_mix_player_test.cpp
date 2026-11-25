@@ -137,6 +137,18 @@ std::shared_ptr<AudioMixer> Mixer(const std::string& id, int64_t frames, double 
   return m.value;
 }
 
+/** The first write stays inside the device for a while (a render thread busy in the output). */
+class SlowFirstWriteOutput : public FakeOutput {
+ public:
+  int Write(const float* data, int frames, int64_t ptsUs) override {
+    if (!entered.exchange(true)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    return FakeOutput::Write(data, frames, ptsUs);
+  }
+  std::atomic<bool> entered{false};
+};
+
 template <typename F>
 bool WaitFor(F f, int ms) {
   for (int i = 0; i < ms / 5; ++i) {
@@ -348,4 +360,25 @@ TEST(AudioMixBridge, JsonCallsCoverTheMixerLifecycle) {
   EXPECT_NE(bridge::StatusJson(mid).find("AUDIO_MIX_NOT_FOUND"), std::string::npos);
   EXPECT_EQ(bridge::ErrorJson("X", "a \"q\"\n"), "{\"errorCode\":\"X\",\"message\":\"a \\\"q\\\"\\n\"}");
   pa_release_buffer(id);
+}
+
+// The render thread must never own the last reference of its mixer: the mixer's
+// destructor stops the player and joins the render thread, which then joins
+// itself (the release racing the first play).
+TEST(AudioMixPlayer, ReleasingTheMixerWhileTheRenderThreadWritesDoesNotJoinItself) {
+  const std::string id = Buffer(RampSamples(kRate));
+  auto mixer = Mixer(id, kRate);
+  std::weak_ptr<AudioMixer> watch = mixer;
+  auto* out = new SlowFirstWriteOutput();
+  auto player = std::make_shared<MixPlayer>(mixer, std::unique_ptr<preview::IAudioRenderer>(out),
+                                            nullptr);
+  ASSERT_TRUE(player->Open().ok);
+  mixer->SetPlayer(player);
+  player->Play();
+  ASSERT_TRUE(WaitFor([&] { return out->entered.load(); }, 2000));
+  mixer.reset();  // the registry's / the command's reference, dropped mid-write
+  EXPECT_TRUE(WaitFor([&] { return watch.expired(); }, 2000));
+  EXPECT_EQ(player->Stats().state == "playing" || player->Stats().state == "paused" ||
+                player->Stats().state == "ended",
+            true);
 }

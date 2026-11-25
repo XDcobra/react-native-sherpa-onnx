@@ -49,7 +49,9 @@ class AudioMixer {
   Status Update(const MixPlan& plan, std::atomic<bool>* cancel);
   /** The plan in use (offline renders read it, never the live playhead). */
   CompiledPtr plan() const;
-  MixEngine& engine() { return engine_; }
+  MixEngine& engine() { return *engine_; }
+  /** The engine a player renders from; it outlives the mixer, so a render thread never owns the mixer. */
+  std::shared_ptr<MixEngine> sharedEngine() const { return engine_; }
   void Memory(size_t* ramBytes, size_t* mappedBytes);
 
   /** The live output, if one plays this mixer. */
@@ -63,7 +65,7 @@ class AudioMixer {
   const int rate_;
   const int channels_;
   SourceStore store_;
-  MixEngine engine_;
+  std::shared_ptr<MixEngine> engine_;
   mutable std::mutex mu_;
   std::mutex updateMu_;
   CompiledPtr plan_;

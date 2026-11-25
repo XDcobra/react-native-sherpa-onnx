@@ -151,7 +151,7 @@ AudioMixer::AudioMixer(int rate, int channels, const std::string& spoolDir)
       rate_(rate),
       channels_(channels),
       store_(rate, 2, spoolDir),
-      engine_(rate, channels) {}
+      engine_(std::make_shared<MixEngine>(rate, channels)) {}
 
 AudioMixer::~AudioMixer() {
   std::shared_ptr<MixPlayer> p;
@@ -194,7 +194,7 @@ Status AudioMixer::Update(const MixPlan& plan, std::atomic<bool>* cancel) {
     std::lock_guard<std::mutex> lock(mu_);
     plan_ = compiled.value;
   }
-  engine_.Publish(compiled.value);
+  engine_->Publish(compiled.value);
   return Status::Ok();
 }
 
@@ -204,7 +204,7 @@ CompiledPtr AudioMixer::plan() const {
 }
 
 void AudioMixer::Memory(size_t* ramBytes, size_t* mappedBytes) {
-  engine_.Collect();
+  engine_->Collect();
   store_.Memory(ramBytes, mappedBytes);
 }
 
