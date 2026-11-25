@@ -17,11 +17,13 @@ bool IsSw(const Provider& p) { return p.tier == Tier::Software; }
 
 /**
  * Order within one tier. Platform providers come first, except a platform
- * software codec ranked `kRankLastResort` (the Google MediaCodec decoders on
- * Android) when `demoteLastResort` is set: software video decode means the
- * bundled FFmpeg decoder, and those codecs only come behind it. They reject
- * streams FFmpeg handles (10-bit HEVC, tiny frames) and may accept packets
- * without ever emitting a frame. The preview (Use::Display) follows the same
+ * software codec ranked `kRankLastResort` (the Google MediaCodec codecs on
+ * Android) when `demoteLastResort` is set: software video decode or encode
+ * means the bundled FFmpeg codec, and those codecs only come behind it. The
+ * decoders reject streams FFmpeg handles (10-bit HEVC, tiny frames) and may
+ * accept packets without ever emitting a frame; the Google VP9 encoder writes
+ * no colour space into the bitstream (libvpx via FFmpeg does). The preview
+ * (Use::Display) follows the same
  * order: its renderer can draw bundled-decoder frames, so it has no reason to
  * keep the Google codecs ahead of FFmpeg.
  */
@@ -131,8 +133,7 @@ void AppendTier(std::vector<const Provider*> candidates, bool wantHw,
     }
     picked.push_back(p);
   }
-  const bool demoteLastResort =
-      req.media == Media::Video && req.dir == Direction::Decode;
+  const bool demoteLastResort = req.media == Media::Video;
   std::sort(picked.begin(), picked.end(),
             [demoteLastResort](const Provider* a, const Provider* b) {
               return Prefer(a, b, demoteLastResort);
