@@ -124,7 +124,7 @@ export type BenchCaseResult = {
    */
   aspect?: {
     videoSize: { width: number; height: number } | null;
-    onVideoSize: { width: number; height: number } | null;
+    onVideoSizeChanged: { width: number; height: number } | null;
     canvas: { width: number; height: number } | null;
     view: { width: number; height: number } | null;
     error: number | null;
@@ -224,7 +224,7 @@ async function runCase(
         s.width / Math.max(1, s.height);
       result.aspect = {
         videoSize: after.videoSize,
-        onVideoSize: eventSize,
+        onVideoSizeChanged: eventSize,
         canvas: cv,
         view: vw,
         error:
