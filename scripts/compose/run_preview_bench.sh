@@ -13,8 +13,8 @@
 # Cases with `texts` (E26) also write <name>.preview.png / <name>.export.png, pulled to <out-dir>/out.
 #
 # usage: scripts/compose/run_preview_bench.sh <adb-serial> <apk> <out-dir> <request.json> [skip-install]
-#   request.json: {"cases": [{"name", "clip", "renderer", "playMs", "startMs"?,
-#                 "parityAtMs"?, "thumbnails"?: {"count", "maxSide"}}]};
+#   request.json: {"cases": [{"name", "clip", "renderer", "playMs", "startAtUs"?,
+#                 "parityAtUs"?, "thumbnails"?: {"count", "maxSide"}}]};
 #                 clips from test/fixtures/videobuffer or $PREVIEW_EXTRA_FIXTURES
 #                 (the 1080p / 4K identity clips: id1080_h264_bf.mp4, ...).
 #   then: scripts/compose/preview_latency.py <out-dir>

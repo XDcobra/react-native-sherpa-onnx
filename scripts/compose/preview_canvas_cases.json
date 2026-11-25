@@ -5,14 +5,14 @@
    "clip": "pv_rot0.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000
+   "parityAtUs": 1000000
   },
   {
    "name": "pv_rot0_9x16_fit_blur",
    "clip": "pv_rot0.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1920,
@@ -29,7 +29,7 @@
    "clip": "pv_rot0.mp4",
    "renderer": "auto",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1350,
@@ -44,14 +44,14 @@
    "clip": "pv_rot90.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000
+   "parityAtUs": 1000000
   },
   {
    "name": "pv_rot90_9x16_fit_blur",
    "clip": "pv_rot90.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1920,
@@ -68,7 +68,7 @@
    "clip": "pv_rot90.mp4",
    "renderer": "auto",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1350,
@@ -83,14 +83,14 @@
    "clip": "pv_rot180.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000
+   "parityAtUs": 1000000
   },
   {
    "name": "pv_rot180_9x16_fit_blur",
    "clip": "pv_rot180.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1920,
@@ -107,7 +107,7 @@
    "clip": "pv_rot180.mp4",
    "renderer": "auto",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1350,
@@ -122,14 +122,14 @@
    "clip": "pv_rot270.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000
+   "parityAtUs": 1000000
   },
   {
    "name": "pv_rot270_9x16_fit_blur",
    "clip": "pv_rot270.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1920,
@@ -146,7 +146,7 @@
    "clip": "pv_rot270.mp4",
    "renderer": "auto",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1350,
@@ -161,7 +161,7 @@
    "clip": "pv_rot90.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1080,
     "height": 1080,
@@ -181,7 +181,7 @@
    "clip": "pv_rot270.mp4",
    "renderer": "compositor",
    "playMs": 1500,
-   "parityAtMs": 1000,
+   "parityAtUs": 1000000,
    "canvas": {
     "width": 1920,
     "height": 1080,
