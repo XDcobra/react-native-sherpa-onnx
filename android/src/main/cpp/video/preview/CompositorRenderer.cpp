@@ -669,6 +669,10 @@ CompositorReadouts CompositorRenderer::readouts() const {
     r.gpuMsPerFrame = Mean(gpuMs_);
     r.renderMsPerFrame = Mean(renderMs_);
     r.bindMsPerFrame = Mean(bindMs_);
+    r.dynamicRange = opts_.outputRequest.range != compose::DynamicRange::KeepHdr ? "sdr"
+                     : opts_.outputRequest.format == compose::HdrFormat::Pq ? "pq"
+                                                                             : "hlg";
+    r.dynamicRangeReason = opts_.dynamicRangeReason;
     const int64_t now = Now();
     int64_t n = 0;
     for (int64_t t : presentTimes_) n += now - t <= 1'000'000'000LL ? 1 : 0;

@@ -388,14 +388,6 @@ std::string PreviewPlayer::RendererJson() const {
   }
   std::ostringstream o;
   o << "{\"requested\":\"" << RendererModeName(opts_.renderer) << "\",\"fps\":" << fps;
-  {
-    // E25: SDR (the export's picture) or HDR on an HDR display, and why.
-    const PreviewRangeDecision range = DynamicRange();
-    const bool compositor = dynamic_cast<const CompositorRenderer*>(video_) != nullptr;
-    o << ",\"dynamicRange\":\"" << (compositor ? range.resolved : std::string("sdr"))
-      << "\",\"dynamicRangeReason\":\""
-      << JsonEscape(compositor ? range.reason : std::string("legacy renderer")) << "\"";
-  }
   if (const auto* c = dynamic_cast<const CompositorRenderer*>(video_)) {
     const CompositorReadouts r = c->readouts();
     o << ",\"kind\":\"compositor\",\"framesPresented\":" << r.presented
@@ -424,6 +416,9 @@ std::string PreviewPlayer::RendererJson() const {
     o << "],\"canvas\":{\"width\":" << r.canvasWidth << ",\"height\":" << r.canvasHeight
       << "},\"view\":{\"width\":" << r.viewWidth << ",\"height\":" << r.viewHeight
       << "},\"fellBack\":" << (r.fellBack ? "true" : "false");
+    // E25: what this renderer was built to show (SDR, or HDR on an HDR display), and why.
+    o << ",\"dynamicRange\":\"" << r.dynamicRange << "\",\"dynamicRangeReason\":\""
+      << JsonEscape(r.dynamicRangeReason) << "\"";
     if (!r.openError.empty()) o << ",\"error\":\"" << JsonEscape(r.openError) << "\"";
     o << "}";
     return o.str();
@@ -445,7 +440,8 @@ std::string PreviewPlayer::RendererJson() const {
   if (!provider.empty()) {
     o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
   }
-  o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false") << "}";
+  o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false")
+    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"legacy renderer\"}";
   return o.str();
 }
 
@@ -528,6 +524,7 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
     const PreviewRangeDecision range = DynamicRange();
     b.outputRequest = range.request;
     b.surfaceTransfer = range.transfer;
+    b.dynamicRangeReason = range.reason;
   }
   if (composition_) {
     b.composition = [this] { return composition(); };
@@ -1392,6 +1389,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       }
       o.textsJson = base.textsJson;
       o.outputRequest = base.outputRequest;
+      o.dynamicRangeReason = base.dynamicRangeReason;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

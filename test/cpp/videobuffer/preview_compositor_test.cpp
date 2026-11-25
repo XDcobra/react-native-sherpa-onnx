@@ -339,7 +339,8 @@ struct Harness {
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
                    std::shared_ptr<const PreviewCompositionSpec> composition = nullptr,
-                   std::vector<double> framing = {}) {
+                   std::vector<double> framing = {},
+                   compose::OutputRequest outputRequest = {}) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
     entry = opened.value;
@@ -347,6 +348,7 @@ struct Harness {
     o.ownerKey = "preview-test";
     o.timeline = entry->timeline();
     o.framing = std::move(framing);
+    o.outputRequest = outputRequest;
     o.composition = composition;
     o.entry = composition ? entry : nullptr;
     if (realGpu) {
@@ -1019,6 +1021,115 @@ TEST(PreviewPlayerCompositor, VideoSizeIsTheUprightClipOrTheCanvas) {
 }
 
 #if defined(__APPLE__)
+// E25: an HDR preview (keep-HDR resolved for an HDR display) composes the HLG
+// signal on the 10-bit canvas and presents it; the same clip in SDR (the
+// default) is the export's tone-mapped still, pixel for pixel.
+TEST(PreviewCompositorHdr, AKeepHdrPreviewPresentsFromATenBitCanvas) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  if (!std::ifstream(Fixture("hdr_hlg10.mp4")).good()) GTEST_SKIP();
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  const int64_t t = 200'000;
+  {
+    compose::OutputRequest keep;
+    keep.range = compose::DynamicRange::KeepHdr;
+    keep.format = compose::HdrFormat::Hlg;
+    Harness h("hdr_hlg10.mp4", false, 0, false, /*realGpu=*/true, false, nullptr, {}, keep);
+    h.Open();
+    h.Seek(t, 1);
+    ASSERT_TRUE(h.PumpUntilFirst(t, 3000)) << h.r->readouts().openError;
+    {
+      std::lock_guard<std::mutex> l(h.mu);
+      ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+    }
+    {
+      std::lock_guard<std::mutex> l(h.view->mu);
+      EXPECT_GE(h.view->frames, 1);
+    }
+    const CompositorReadouts ro = h.r->readouts();
+    EXPECT_EQ(ro.dynamicRange, "hlg");
+    // The canvas is not RGBA8: a capture (an 8-bit comparison) is refused.
+    CompositorRenderer::Capture cap;
+    const Status cs = h.r->CaptureLast(&cap, 3'000'000);
+    EXPECT_EQ(cs.errorCode, kErrInvalidState);
+    EXPECT_NE(cs.errorMessage.find("dynamicRange 'sdr'"), std::string::npos) << cs.errorMessage;
+    h.r->Close();
+  }
+  // SDR (default): the preview's picture is the export's tone-mapped frame.
+  Harness h("hdr_hlg10.mp4", false, 0, false, /*realGpu=*/true);
+  h.Open();
+  h.Seek(t, 1);
+  ASSERT_TRUE(h.PumpUntilFirst(t, 3000));
+  EXPECT_EQ(h.r->readouts().dynamicRange, "sdr");
+  CompositorRenderer::Capture cap;
+  ASSERT_TRUE(h.r->CaptureLast(&cap, 3'000'000).ok);
+  h.r->Close();
+  VideoExportOptions opts;
+  std::string img;
+  ASSERT_TRUE(RenderGpuExportStill(h.entry->id(), t, opts, &img).ok);
+  auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+  sherpa_onnx::image::ImageFrameInfo info;
+  ASSERT_TRUE(reg.GetFrameInfo(img, 0, info));
+  EXPECT_EQ(cap.frameIndex, info.sourceFrameIndex);
+  int w = 0, hh = 0;
+  const uint8_t* rgb = reg.GetFrameRgbPtr(img, 0, &w, &hh);
+  ASSERT_NE(rgb, nullptr);
+  ASSERT_EQ(w, cap.width);
+  ASSERT_EQ(hh, cap.height);
+  int maxErr = 0;
+  for (int i = 0; i < w * hh; ++i) {
+    for (int k = 0; k < 3; ++k) {
+      maxErr = std::max(maxErr, std::abs(static_cast<int>(cap.rgba[i * 4 + k]) - rgb[i * 3 + k]));
+    }
+  }
+  EXPECT_LE(maxErr, 1);
+  reg.Release(img);
+}
+
+// The player asks its compositor for HDR only with keepHdr, an HDR clip and a
+// platform whose caps say the display and the surface can show it.
+TEST(PreviewCompositorHdr, ThePlayerRequestsHdrOnlyWhereTheCapsAllowIt) {
+  if (!std::ifstream(Fixture("hdr_hlg10.mp4")).good()) GTEST_SKIP();
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("hdr_hlg10.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  struct ResetCaps {
+    ~ResetCaps() { SetPreviewHdrCapsProvider(nullptr); }
+  } resetCaps;
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  opts.keepHdr = true;
+  {
+    PreviewPlayer p("vprev_e25_nocaps", opened.value, opts);
+    const auto b = p.compositorBase();
+    EXPECT_EQ(b.outputRequest.range, compose::DynamicRange::Sdr);
+    EXPECT_EQ(b.surfaceTransfer, 1);
+    EXPECT_FALSE(b.dynamicRangeReason.empty());
+  }
+  SetPreviewHdrCapsProvider([] {
+    PreviewHdrCaps c;
+    c.displayHdr = c.hlgSurface = c.pqSurface = true;
+    return c;
+  });
+  {
+    PreviewPlayer p("vprev_e25_caps", opened.value, opts);
+    const auto b = p.compositorBase();
+    EXPECT_EQ(b.outputRequest.range, compose::DynamicRange::KeepHdr);
+    EXPECT_EQ(b.outputRequest.format, compose::HdrFormat::Hlg);
+    EXPECT_EQ(b.surfaceTransfer, 18);
+    EXPECT_EQ(p.DynamicRange().resolved, "hlg");
+  }
+  opts.keepHdr = false;
+  {
+    PreviewPlayer p("vprev_e25_sdr", opened.value, opts);
+    EXPECT_EQ(p.compositorBase().outputRequest.range, compose::DynamicRange::Sdr);
+  }
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
 // The parity gate of G6: what the preview shows at time t is the export's
 // frame at t. The preview seeks exactly to t (paused), shows its first frame,
 // and its canvas is read back; `exportVideoFrame` renders the still at t. The

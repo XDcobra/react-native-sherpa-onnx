@@ -178,6 +178,7 @@ class PreviewPlayer {
     /** E25: the composition's output (SDR, or HDR on an HDR display) and the surface's transfer. */
     compose::OutputRequest outputRequest;
     int surfaceTransfer = 1;
+    std::string dynamicRangeReason;
   };
   CompositorBase compositorBase() const;
   /** E25: what this preview shows (SDR or HDR) and why. */

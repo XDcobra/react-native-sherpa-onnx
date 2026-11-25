@@ -297,6 +297,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       }
       o.textsJson = base.textsJson;
       o.outputRequest = base.outputRequest;
+      o.dynamicRangeReason = base.dynamicRangeReason;
       auto vs = base.vsync;
       const int transfer = base.surfaceTransfer;
       o.makePresenter = [metalLayer, vs, transfer](sherpa_onnx::video::compose::GpuDevice *d) {
