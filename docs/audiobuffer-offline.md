@@ -172,7 +172,7 @@ Options:
   - omit / `undefined` → `16000` Hz
   - `0` → keep source rate
   - `> 0` → resample to that exact rate
-- `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationMs` is `numSamples / channelCount / sampleRate`. Offline resample and range merge accept mono buffers only
+- `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationMs` is `numSamples / channelCount / sampleRate`. Offline resample, range merge, speech segmentation (`segmentOfflineBuffer`, and so the offline audio pipelines and offline VAD built on it) accept mono buffers only: a multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT` (there is no downmix of a finished buffer, decode with the default `forceMono: true`). `getOfflineAudioBufferSamplesSlice` counts frames, not interleaved samples
 - `onProgress`: receives `DecodeProgressEvent`
 - `signal`: aborts decode and rejects with `DECODE_CANCELLED`
 
@@ -347,7 +347,7 @@ Creates a **new** offline buffer; the source stays valid and independent (no ado
 | `0` | Keep the source sample rate |
 | `> 0` | Force that rate when different (band-limited, mono only; see [Resampling](#resampling)) |
 
-`rangeMs: { startMs, endMs }` copies only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy.
+`rangeMs: { startMs, endMs }` copies only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy. A multi-channel source keeps its channels (whole frames are copied); a range of it at a new rate is refused (`AUDIO_INVALID_ARGUMENT`, mono only).
 
 ```ts
 // Same-rate copy (new buffer id; source unchanged)

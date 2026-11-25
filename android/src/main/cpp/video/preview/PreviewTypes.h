@@ -60,6 +60,7 @@ enum class PreviewInputKind : uint8_t {
   DataAvailable,
   VideoEos,
   AudioEos,
+  AudioDrained,
   StepFrame,
   AudioFailed,
   Evicted,
@@ -94,6 +95,8 @@ inline const char* PreviewInputKindName(PreviewInputKind k) {
       return "videoEos";
     case PreviewInputKind::AudioEos:
       return "audioEos";
+    case PreviewInputKind::AudioDrained:
+      return "audioDrained";
     case PreviewInputKind::StepFrame:
       return "stepFrame";
     case PreviewInputKind::AudioFailed:
@@ -207,6 +210,12 @@ struct ControllerState {
   /** No video renderer is attached (view unmounted): no video end will ever arrive, so it counts as met. */
   bool noVideoRenderer = false;
   bool audioEos = false;
+  /**
+   * The output played everything the feeder wrote. The end of the clip waits for it
+   * when the sound outlasts the picture (or there is no picture): pausing the output
+   * at the feeder's last write would cut what it still buffers.
+   */
+  bool audioDrained = false;
   bool noAudio = false;
   int64_t seekableStartUs = 0;
   int64_t seekableEndUs = 0;

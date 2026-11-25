@@ -29,6 +29,20 @@ struct DecodedRawFrame {
   int bitDepth = 8;
 };
 
+/**
+ * The decoder's session is gone (VideoToolbox invalidates it while the app is in the
+ * background: `kVTInvalidSessionErr`, the code "invalid-session"). The decoder is not
+ * broken: a new instance decodes the stream again from a keyframe. Frame access and
+ * the CPU export open it again (`VideoEntry::TryReopenAfterSessionLoss`); the GPU export
+ * starts the attempt over (`VIDEO_EXPORT_RESTART`); the preview opens it again and
+ * restarts the picture at its position (the legacy renderers through
+ * `IVideoRenderer::TakeFailure`, the compositor through `IVideoRenderer::onDecoderLost`).
+ */
+inline constexpr const char* kDecoderSessionLostCode = "invalid-session";
+inline bool IsDecoderSessionLost(const Status& st) {
+  return st.errorCode == kDecoderSessionLostCode;
+}
+
 class DecoderBackend {
  public:
   virtual ~DecoderBackend() = default;

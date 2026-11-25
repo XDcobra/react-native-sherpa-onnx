@@ -112,6 +112,12 @@ internal class VideoPreviewAudioTrack(
     return false
   }
 
+  /** Frames the track can hold: the most sound that is still unplayed. */
+  fun bufferFrames(): Long {
+    val t = track ?: return 0
+    return t.bufferSizeInFrames.toLong()
+  }
+
   fun headPosition(): Long {
     val t = track ?: return 0
     return t.playbackHeadPosition.toLong() and 0xffffffffL

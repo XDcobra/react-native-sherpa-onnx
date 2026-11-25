@@ -1085,7 +1085,7 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
     const uint64_t closures = gate.closures();
     Status st = RunGpuExportOnce(job);
     if (st.ok || st.errorCode == kErrCancelled) return st;
-    if (compose::IsDecoderSessionLost(st)) {
+    if (IsDecoderSessionLost(st)) {
       // VideoToolbox invalidated a decoder's session (the background): a pause
       // broke the attempt even when the gate did not see it close.
       st = Status::Fail(kErrExportRestart, "the decoder session was invalidated: " + st.errorMessage);

@@ -124,10 +124,10 @@ void SetError(std::string *code, std::string *message, const char *c, const std:
   if (message) *message = m;
 }
 
-bool Register(std::vector<float> &samples, int rate, std::string *bufferIdOut,
+bool Register(std::vector<float> &samples, int rate, int channels, std::string *bufferIdOut,
               std::string *errorCode, std::string *errorMessage) {
   const std::string bufferId = pa_generate_id("off");
-  auto entry = pa_create_entry_with_threshold(bufferId, rate, 1, samples);
+  auto entry = pa_create_entry_with_threshold(bufferId, rate, channels, samples);
   if (!entry) {
     SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR",
              "Failed to create offline audio entry");
@@ -219,7 +219,9 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
              message.empty() ? "Offline buffer not found" : message);
     return false;
   }
-  const int64_t total = static_cast<int64_t>(view.count);
+  // The samples are interleaved: the range is in frames of `channels` floats each.
+  const int channels = std::max(view.entry->channelCount, 1);
+  const int64_t total = static_cast<int64_t>(view.count) / channels;
   const int64_t start = std::clamp<int64_t>(startFrame < 0 ? 0 : startFrame, 0, total);
   const int64_t end = std::clamp<int64_t>(endFrame < 0 ? total : endFrame, 0, total);
   if (end <= start || view.data == nullptr) {
@@ -229,13 +231,14 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
   }
   const int srcRate = view.sampleRate;
   const int rate = targetRate > 0 ? targetRate : srcRate;
-  if (rate != srcRate && view.entry->channelCount != 1) {
+  if (rate != srcRate && channels != 1) {
     SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
-             "Resampling requires mono (channelCount=1)");
+             "a new sample rate needs a mono source (this one has " + std::to_string(channels) +
+                 " channels); copy the range at the source rate or downmix first");
     return false;
   }
-  const float *in = view.data + start;
-  const size_t count = static_cast<size_t>(end - start);
+  const float *in = view.data + start * channels;
+  const size_t count = static_cast<size_t>(end - start) * static_cast<size_t>(channels);
   std::vector<float> out;
   if (rate == srcRate) {
     out.assign(in, in + count);
@@ -247,7 +250,7 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
     SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "range is too short");
     return false;
   }
-  return Register(out, rate, bufferIdOut, errorCode, errorMessage);
+  return Register(out, rate, channels, bufferIdOut, errorCode, errorMessage);
 }
 
 bool pa_create_offline_from_samples_resampled(const float *samples, size_t count,
@@ -276,7 +279,7 @@ bool pa_create_offline_from_samples_resampled(const float *samples, size_t count
     return false;
   }
   std::string bufferId;
-  if (!Register(out, rate, &bufferId, errorCode, errorMessage)) {
+  if (!Register(out, rate, 1, &bufferId, errorCode, errorMessage)) {
     return false;
   }
   if (json) {

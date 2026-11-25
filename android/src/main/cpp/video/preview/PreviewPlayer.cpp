@@ -862,7 +862,10 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       case PreviewEffectKind::AudioStart:
         // An output whose stream ended has nothing left to play: a start would run
         // it empty (an underrun) until the loop seek or the end.
-        if (audio_ && !audioDrain_.ended()) audio_->Start();
+        // (unless it still holds sound the end of the clip waits for)
+        if (audio_ && (!audioDrain_.ended() || !audio_->PlayedOut())) {
+          audio_->Start();
+        }
         break;
       case PreviewEffectKind::AudioPause:
         if (audio_) audio_->Pause();
@@ -872,6 +875,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         if (video_) video_->Flush(e.gen);
         if (audio_) audio_->Flush(e.gen);
         audioDrain_.Reset();
+        drainWaitSinceNs_ = 0;
         if (vfeed_) vfeed_->Flush(e.gen);
         if (afeed_) afeed_->Flush(e.gen);
         break;
@@ -996,12 +1000,48 @@ void PreviewPlayer::PumpOnce() {
   }
   if (vfeed_) vfeed_->Pump();
   if (afeed_) afeed_->Pump();
+  {
+    // A failure the renderer met while the feeder submitted (a decoder that lost its
+    // session): handled here, off the feeder's stack, because it restarts the feed.
+    Status lost;
+    if (video_ && video_->TakeFailure(&lost)) {
+      PreviewInput in;
+      in.kind = PreviewInputKind::RendererFailed;
+      in.status = lost;
+      Post(in, state_.positionUs, NowNs());
+    }
+  }
   // The sound is over and all of it is in the output: tell the output now (it plays
   // what it holds and stops) rather than leave it started until it runs empty before
   // the picture ends (the platform counts that as an underrun, once per loop).
   if (audio_ && state_.audioEos && state_.state == PreviewState::Playing &&
       audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
     audio_->EndOfStream();
+  }
+  // The end of the sound ends the clip when there is no picture or the picture ended
+  // before it: the controller waits for the output to play what it still holds (the
+  // feeder is done up to a few hundred ms ahead of the speaker) before it ends and
+  // pauses the output. A stuck output (never reports it played out) does not hold the
+  // end back for long.
+  if (state_.audioEos && !state_.audioDrained &&
+      state_.state == PreviewState::Playing) {
+    const int64_t now = NowNs();
+    if (drainWaitSinceNs_ == 0) drainWaitSinceNs_ = now;
+    constexpr int64_t kMaxDrainWaitNs = 1'500'000'000LL;
+    if (!audio_ || audio_->PlayedOut() ||
+        now - drainWaitSinceNs_ > kMaxDrainWaitNs) {
+      const bool timedOut = audio_ && !audio_->PlayedOut();
+      VIDEO_LOGI("video.preview.audio drained id=%s written=%lld waitedMs=%lld%s",
+                 id_.c_str(),
+                 static_cast<long long>(audio_ ? audio_->FramesWritten() : 0),
+                 static_cast<long long>((now - drainWaitSinceNs_) / 1000000),
+                 timedOut ? " timeout" : "");
+      drainWaitSinceNs_ = 0;
+      PreviewInput in;
+      in.kind = PreviewInputKind::AudioDrained;
+      in.gen = gen_.load();
+      Post(in, clockUs, now);
+    }
   }
   // A paused picture stays: the clock stands still, so the frame after it
   // would be one frame early and still be shown. Decoded frames wait in the
@@ -1503,6 +1543,7 @@ void PreviewPlayer::DetachVideoRenderer() {
   usingCompositor_ = false;
   compositorFactory_ = nullptr;
   legacyFactory_ = nullptr;
+  legacyDecoder_.clear();
   // The decoder is closed: its slot in the arbiter goes back to the pool so a
   // second preview can use the hardware decoder while this view is detached.
   displayLease_.Reset();

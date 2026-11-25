@@ -55,6 +55,12 @@ class VideoEntry {
    * runs in software, or `cause` is not a decoder failure (cancel, range, ...).
    */
   bool TryMidstreamSoftwareFallback(const Status* cause = nullptr);
+  /**
+   * Opens the decoder again after `cause` showed that it lost its session (VideoToolbox
+   * in the background). Returns true when the sticky session was dropped, so the next
+   * `StickySession()` opens a new decoder; false for any other cause.
+   */
+  bool TryReopenAfterSessionLoss(const Status* cause);
   void DropStickySession();
   /**
    * Drops the unpinned decoded frames; on Critical also the sticky decode

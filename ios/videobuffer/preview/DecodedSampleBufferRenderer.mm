@@ -125,7 +125,30 @@ Status DecodedSampleBufferRenderer::Submit(const EncodedPacket& pkt,
   if (!decoder_) {
     return Status::Fail(kErrPreviewRenderFailed, "no decoder");
   }
+  if (reopenFailed_) {
+    return NoteFailure(Status::Fail(
+        kErrDecodeFailed,
+        "the decoder session was lost and the decoder could not be opened again"));
+  }
   auto st = decoder_->Submit(pkt);
+  if (!st.ok && IsDecoderSessionLost(st)) {
+    // VideoToolbox invalidated the session (the background). The stream is fine: open
+    // the decoder again; the player is told (TakeFailure) and seeks, which feeds it from
+    // a keyframe. A session that is lost again right away, or a decoder that cannot be
+    // opened, fails the player (two renderer failures in a row are an error event).
+    VIDEO_LOGW("video.preview decoder session lost, opening it again");
+    decoder_->Close();
+    auto reopened = decoder_->Configure(track_);
+    if (!reopened.ok) {
+      reopenFailed_ = true;
+      return NoteFailure(Status::Fail(
+          kErrDecodeFailed,
+          "the decoder session was lost and could not be opened again: " +
+              reopened.errorMessage));
+    }
+    return NoteFailure(Status::Fail(
+        kErrDecodeFailed, "the decoder session was lost and was opened again"));
+  }
   if (!st.ok) return st;
   DecodedRawFrame fr;
   while (decoder_->Receive(&fr)) {
@@ -135,6 +158,20 @@ Status DecodedSampleBufferRenderer::Submit(const EncodedPacket& pkt,
     }
   }
   return Status::Ok();
+}
+
+Status DecodedSampleBufferRenderer::NoteFailure(Status st) {
+  std::lock_guard<std::mutex> lock(failureMu_);
+  failure_ = st;
+  return st;
+}
+
+bool DecodedSampleBufferRenderer::TakeFailure(Status* out) {
+  std::lock_guard<std::mutex> lock(failureMu_);
+  if (!failure_) return false;
+  if (out) *out = *failure_;
+  failure_.reset();
+  return true;
 }
 
 // Backpressure from the layer: it presents by its (audio) timebase, so feeding

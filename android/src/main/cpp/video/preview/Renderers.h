@@ -54,6 +54,19 @@ class IVideoRenderer {
     return Status::Fail(kErrInvalidState, "renderer does not play compositions");
   }
 
+  /**
+   * A failure the renderer noticed while it was fed (inside `Submit`, on the feeder's
+   * stack) and cannot report from there: the player asks for it after the feeders
+   * returned and handles it as a renderer failure (a seek from a keyframe, or an error
+   * event when it repeats). Returns false when there is none. Used by the renderers the
+   * player feeds packets to (a decoder that lost its session, opened again inside
+   * `Submit`); the compositor decodes on its own threads and uses `onDecoderLost`.
+   */
+  virtual bool TakeFailure(Status* out) {
+    (void)out;
+    return false;
+  }
+
   std::function<void(uint64_t gen, int64_t ptsUs)> onFirstFrameShown;
   std::function<void(uint64_t gen, int64_t ptsUs)> onFrameShown;
   /**
@@ -66,7 +79,9 @@ class IVideoRenderer {
   /**
    * The decoder lost its session (VideoToolbox after the background) and is
    * being opened again: the frames fed since are gone, the player restarts the
-   * picture at its position (a seek).
+   * picture at its position (a seek). Raised by the compositor, which opens its
+   * decoders again on its render thread and counts the losses itself; a renderer
+   * fed packets reports the loss through `TakeFailure` instead.
    */
   std::function<void(uint64_t gen)> onDecoderLost;
 };
@@ -98,6 +113,13 @@ class IAudioRenderer {
   virtual int64_t FramesWritten() { return 0; }
   /** Underruns the platform output counted itself; -1 when it does not tell. */
   virtual int64_t UnderrunCount() { return -1; }
+  /**
+   * The output has played everything written to it (the end of the sound reached the
+   * speaker). Asked while the clip's sound ended before the picture does, or where
+   * there is no picture, to hold the end back until the sound it still buffers is out.
+   * An output without a notion of it reports true.
+   */
+  virtual bool PlayedOut() { return true; }
 
   std::function<void(Status)> onFailed;
 };

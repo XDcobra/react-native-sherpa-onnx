@@ -40,6 +40,8 @@ Features (STT, TTS, enhancement, punctuation, …) pass **`segmentation`** on th
 
 Policies are **domain-specific**: only **text** evaluators go on text buffers; only **speech** evaluators on speech buffers. Wrong domain → `POLICY_INVALID`.
 
+Offline speech segmentation (and the offline audio pipelines and offline VAD that use it) reads the audio buffer as one mono stream: a multi-channel offline buffer rejects with `AUDIO_INVALID_ARGUMENT`. Decode with `forceMono: true` (the default) first; see [audiobuffer-offline.md](./audiobuffer-offline.md).
+
 | Evaluator | Offline (`segmentOfflineBuffer`) | Live (`attachSegmentationEngine`) | Behavior |
 | --- | --- | --- | --- |
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |

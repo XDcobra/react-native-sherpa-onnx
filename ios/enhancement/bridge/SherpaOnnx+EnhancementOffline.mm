@@ -199,7 +199,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     {
       std::string adoptErrCode;
       std::string adoptErrMsg;
-      if (!pa_adopt_offline_samples_if_empty(audioOutId, std::move(enhancedResult.samples), &adoptErrCode, &adoptErrMsg)) {
+      if (!pa_adopt_offline_samples_if_empty(audioOutId, std::move(enhancedResult.samples), &adoptErrCode, &adoptErrMsg, enhancedResult.sampleRate)) {
         reject(@"ENHANCEMENT_OUTPUT_NOT_EMPTY",
                [NSString stringWithFormat:@"Output buffer was populated concurrently: %@", audioOutBufferId],
                nil);

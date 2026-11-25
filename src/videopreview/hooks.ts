@@ -8,6 +8,7 @@ import {
 import type { PipelineVideoBufferIdSource } from '../videobuffer/types';
 import { createVideoPreviewPlayer } from './player';
 import { snapshotForStatusHook } from './statusSnapshot';
+import { createStatsRefresher, type StatsPatch } from './statsRefresh';
 import type {
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
@@ -67,6 +68,14 @@ export function useVideoPreviewPlayer(
   return player;
 }
 
+/**
+ * Live status of a preview player. Position, state and seekable range follow
+ * the player events; frame counters, dropped frames, A/V offset, audio status
+ * and `videoAttached` are refetched from the native snapshot on state changes,
+ * seeks, first frame and on progress ticks (at most about 4 reads per second),
+ * so they stay current while the preview plays and right after a view attaches.
+ * Reads stop when the hook unmounts or `player` changes.
+ */
 export function useVideoPreviewStatus(
   player: VideoPreviewPlayer | null,
   options?: { smoothPosition?: boolean }
@@ -114,12 +123,28 @@ export function useVideoPreviewStatus(
         nativeTsRef.current = Date.now();
         notify();
       };
+      // Frame counters, A/V offset, renderer readouts and the attach state
+      // are not in the events: refetch them from the native snapshot.
+      const refresher = createStatsRefresher(player, (patch: StatsPatch) => {
+        const cur = snapRef.current;
+        if (
+          cur &&
+          cur.videoAttached === patch.videoAttached &&
+          cur.atLiveEdge === patch.atLiveEdge &&
+          JSON.stringify(cur.stats) === JSON.stringify(patch.stats) &&
+          JSON.stringify(cur.audio) === JSON.stringify(patch.audio)
+        ) {
+          return;
+        }
+        patchSnap(patch);
+      });
       const offs = [
         player.addListener('stateChanged', (e) => {
           patchSnap({
             state: e.state,
             positionMs: e.positionMs,
           });
+          refresher.request(true);
         }),
         player.addListener('progress', (e) => {
           patchSnap({
@@ -127,20 +152,27 @@ export function useVideoPreviewStatus(
             seekableRange: e.seekableRange,
             liveEdgeMs: e.liveEdgeMs,
           });
+          refresher.request();
         }),
         player.addListener('firstFrameRendered', (e) => {
           patchSnap({ positionMs: e.positionMs });
+          refresher.request(true);
         }),
         player.addListener('seekCompleted', (e) => {
           if (e.result?.actualMs != null) {
             patchSnap({ positionMs: e.result.actualMs });
           }
+          refresher.request(true);
         }),
         player.addListener('ended', () => {
           patchSnap({ state: 'ended' });
+          refresher.request(true);
         }),
       ];
+      // The view may have attached after the initial snapshot was taken.
+      refresher.request(true);
       return () => {
+        refresher.dispose();
         for (const off of offs) off();
       };
     },

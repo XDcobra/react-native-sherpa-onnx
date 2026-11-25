@@ -1751,4 +1751,46 @@ describe('offline orchestrator', () => {
       expect(appendedFrames()).toBe(300);
     });
   });
+  describe('multi-channel input', () => {
+    const stereoInfo = {
+      bufferId: 'off_stereo',
+      kind: 'offlinePcmBuffer',
+      state: 'immutable',
+      sampleRate: 16000,
+      channelCount: 2,
+      // Interleaved: 1 s of two channels.
+      numSamples: 32000,
+      durationMs: 1000,
+    };
+
+    it('audio->audio rejects a stereo buffer before it segments or consumes', async () => {
+      audio.getPipelineAudioBufferInfo.mockResolvedValue(stereoInfo);
+      const consumer = jest.fn();
+      const result = await runOfflineAudioPipeline('off_stereo', consumer, {
+        segmentation: { mode: 'off' },
+      });
+      expect(result.status).toBe('failed');
+      expect(result.failedSegment?.error).toMatch(
+        /^AUDIO_INVALID_ARGUMENT: .*mono.*2 channels/
+      );
+      expect(consumer).not.toHaveBeenCalled();
+      expect(segment.segmentOfflineBuffer).not.toHaveBeenCalled();
+    });
+
+    it('audio->text rejects a stereo buffer before it segments or consumes', async () => {
+      audio.getPipelineAudioBufferInfo.mockResolvedValue(stereoInfo);
+      const consumer = jest.fn();
+      const result = await runOfflineAudioToTextPipeline(
+        'off_stereo',
+        consumer,
+        { segmentation: { mode: 'auto' } }
+      );
+      expect(result.status).toBe('failed');
+      expect(result.failedSegment?.error).toMatch(
+        /^AUDIO_INVALID_ARGUMENT: .*mono.*2 channels/
+      );
+      expect(consumer).not.toHaveBeenCalled();
+      expect(segment.segmentOfflineBuffer).not.toHaveBeenCalled();
+    });
+  });
 });

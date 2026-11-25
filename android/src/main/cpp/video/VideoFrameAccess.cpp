@@ -10,6 +10,23 @@
 namespace sherpa_onnx {
 namespace video {
 
+namespace {
+
+/**
+ * A decoder that lost its session again right after being opened is not recoverable
+ * here; report it with a VIDEO_DECODE_* code instead of the decoder's internal one.
+ */
+void ExplainLostSession(Result<VideoFrameLease>* r) {
+  if (!r->ok() && IsDecoderSessionLost(r->status)) {
+    r->status = Status::Fail(
+        kErrDecodeFailed,
+        "the decoder session was lost and opening it again did not help: " +
+            r->status.errorMessage);
+  }
+}
+
+}  // namespace
+
 std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
                                                const IterateRequest& req) {
   std::vector<int64_t> out;
@@ -168,12 +185,19 @@ Result<VideoFrameLease> VideoFrameIterator::Next() {
   fr.retainInCache = req_.retainInCache;
   const int flushesBefore = session_->flushCount();
   auto lease = session_->SeekAndAcquire(fr);
+  if (!lease.ok() && entry_->TryReopenAfterSessionLoss(&lease.status)) {
+    session_ = entry_->StickySession();
+    if (session_) {
+      lease = session_->SeekAndAcquire(fr);
+    }
+  }
   if (!lease.ok() && entry_->TryMidstreamSoftwareFallback(&lease.status)) {
     session_ = entry_->StickySession();
     if (session_) {
       lease = session_->SeekAndAcquire(fr);
     }
   }
+  ExplainLostSession(&lease);
   if (session_ && session_->flushCount() > flushesBefore) {
     ++seekCount_;
   } else if (index_ == 1) {
@@ -204,12 +228,19 @@ Result<VideoFrameLease> VideoFrameAccess::Acquire(const std::string& bufferId,
     return r;
   }
   auto lease = sess->SeekAndAcquire(req);
+  if (!lease.ok() && e->TryReopenAfterSessionLoss(&lease.status)) {
+    sess = e->StickySession();
+    if (sess) {
+      lease = sess->SeekAndAcquire(req);
+    }
+  }
   if (!lease.ok() && e->TryMidstreamSoftwareFallback(&lease.status)) {
     sess = e->StickySession();
     if (sess) {
       lease = sess->SeekAndAcquire(req);
     }
   }
+  ExplainLostSession(&lease);
   return lease;
 }
 

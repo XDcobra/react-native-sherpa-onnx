@@ -14,7 +14,7 @@ Import path: **`react-native-sherpa-onnx/separation`**.
 
 For **offline STT / enhancement** composition with pipeline buffers, see [stt-offline.md](stt-offline.md) and [enhancement-offline.md](enhancement-offline.md).
 
-Create output buffers at the model rate from **`getSampleRate()`** (often `44100` for UVR/Spleeter packs).
+Stems are always produced at the model rate from **`getSampleRate()`** (often `44100` for UVR/Spleeter packs); the engine resamples the input mix to that rate and the stems are not resampled back. With `segmentation.mode: 'off'`, `separate()` labels each output buffer with the model rate and one channel, whatever rate the empty buffer was created with. With `'auto'` the input must already be at the model rate and the output buffers must be created at it (`createEmptyOfflineAudioBuffer(await sep.getSampleRate())`); a differently labelled buffer is rejected when the segments are joined. Create the output buffers at the model rate in both modes.
 
 ## Quick start
 

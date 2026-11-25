@@ -339,7 +339,8 @@ export type OfflineFromOfflineOptions = {
   /**
    * Copy only `[startMs, endMs)` of the source (clamped to its length). The
    * source is read in place; a range lying outside it rejects with
-   * `AUDIO_INVALID_ARGUMENT`.
+   * `AUDIO_INVALID_ARGUMENT`. A multi-channel source keeps its channels; a
+   * new rate needs a mono source.
    */
   rangeMs?: AudioTimeRange;
 };
@@ -549,6 +550,12 @@ export interface FileIngestStatus {
 
 /** Options for `ingestFileToLiveAudioBuffer`. */
 export interface FileIngestOptions extends AudioDecodeOptions {
+  /**
+   * Live buffers are mono-only, so file ingest always downmixes to mono.
+   * Default: `true`. `false` is rejected with `AUDIO_INVALID_ARGUMENT`.
+   */
+  forceMono?: true;
+
   /**
    * Automatically finalize the live buffer when file ingest completes.
    * Default: `false`.

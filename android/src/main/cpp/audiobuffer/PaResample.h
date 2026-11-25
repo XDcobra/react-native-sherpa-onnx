@@ -43,7 +43,8 @@ bool pa_resample_stream(const float *in, size_t count, int channels, int inRate,
 /**
  * Creates a new offline buffer from frames `[startFrame, endFrame)` of an
  * offline buffer (`endFrame < 0`: to the end), at `targetRate`
- * (`<= 0`: the source rate). The source is read in place, chunk by chunk.
+ * (`<= 0`: the source rate). A frame is `channelCount` interleaved floats;
+ * the copy keeps the source's channel count. The source is read in place.
  * Fails with `AUDIO_BUFFER_NOT_FOUND`, or `AUDIO_INVALID_ARGUMENT` for an
  * empty range or a multi-channel source that needs resampling.
  */

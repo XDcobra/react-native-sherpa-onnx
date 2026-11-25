@@ -76,14 +76,14 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
     if (p->entry() && p->entry()->packets()) {
       (void)r->Configure(p->entry()->packets()->track());
     }
-    p->TakeVideoRenderer(std::move(r));
+    p->TakeVideoRenderer(std::move(r), providerName.empty() ? "vt.sw" : providerName);
   } else {
     auto r = std::make_unique<SampleBufferVideoRenderer>();
     r->SetLayer(displayLayer);
     if (p->entry() && p->entry()->packets()) {
       (void)r->Configure(p->entry()->packets()->track());
     }
-    p->TakeVideoRenderer(std::move(r));
+    p->TakeVideoRenderer(std::move(r), providerName);
   }
   // Pace the display layer by the player's clock: the audio clock, or the
   // standalone clock of a clip without audio.

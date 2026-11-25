@@ -319,13 +319,15 @@ internal class SherpaOnnxEnhancementHelper(
       } finally {
         NativeInstanceGate.endUse(gateKey)
       }
-      if (!audioOutEntry.tryAdoptSamples(audio.samples)) {
+      // The denoiser returns audio at its model rate; label the output buffer with that rate.
+      if (!audioOutEntry.tryAdoptSamples(audio.samples, audio.sampleRate)) {
         promise.reject(
           EnhancementErrorCodes.ENHANCEMENT_OUTPUT_NOT_EMPTY,
           "Output buffer was populated concurrently: $audioOutBufferId",
         )
         return
       }
+      PipelineAudioRegistry.refreshOffline(audioOutBufferId)
       PipelineAudioRegistry.upgradeToMmapIfNeeded(audioOutBufferId)
       promise.resolve(null)
     } catch (e: OutOfMemoryError) {
