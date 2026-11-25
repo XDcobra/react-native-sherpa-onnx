@@ -26,37 +26,37 @@
                                                reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"instanceId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"managerId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"audioInLiveBufferId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"audioInLiveBufferId is required", nil);
     return;
   }
   if (segmentsOutLiveBufferId == nil || [segmentsOutLiveBufferId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"segmentsOutLiveBufferId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"segmentsOutLiveBufferId is required", nil);
     return;
   }
 
   NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
-    reject(@"SID_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
     return;
   }
 
   const float threshold = static_cast<float>(options.threshold());
   if (!std::isfinite(threshold)) {
-    reject(@"SID_INVALID_ARGUMENT", @"options.threshold must be a finite number", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.threshold must be a finite number", nil);
     return;
   }
 
@@ -70,20 +70,20 @@
   auto extractor =
       sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
   if (!extractor || !extractor->isInitialized()) {
-    reject(@"SID_INSTANCE_NOT_FOUND", @"Speaker embedding extractor not initialized", nil);
+    reject(@"SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND", @"Speaker embedding extractor not initialized", nil);
     return;
   }
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager || !manager->isInitialized()) {
-    reject(@"SID_MANAGER_NOT_FOUND", @"Speaker embedding manager not found", nil);
+    reject(@"SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND", @"Speaker embedding manager not found", nil);
     return;
   }
 
   auto inputEntry = pa_get_live_entry(audioInIdStr);
   if (!inputEntry) {
     reject(
-      @"SID_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
+      @"SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
       [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId],
       nil
     );
@@ -93,7 +93,7 @@
   auto segmentsOutEntry = seg_get_live_entry(segmentsOutIdStr);
   if (!segmentsOutEntry) {
     reject(
-      @"SID_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
+      @"SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
       [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutLiveBufferId],
       nil
     );
@@ -104,7 +104,7 @@
   auto segmentInputEntry = seg_get_live_entry(segmentBufferIdStr);
   if (!segmentInputEntry) {
     reject(
-      @"SID_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
+      @"SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
       [NSString stringWithFormat:@"Input live segment buffer not found: %@", segmentLiveBufferId],
       nil
     );
@@ -139,9 +139,9 @@
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {
-    reject(@"SID_LABEL_FAILED", [NSString stringWithUTF8String:e.what()], nil);
+    reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    reject(@"SID_LABEL_FAILED", @"Failed to start SID live pipeline", nil);
+    reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", @"Failed to start SID live pipeline", nil);
   }
 }
 

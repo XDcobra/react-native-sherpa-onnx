@@ -317,13 +317,13 @@ static dispatch_queue_t gForegroundDownloadQueue;
                          reject:(RCTPromiseRejectBlock)reject
 {
   if (downloadId.length == 0 || url.length == 0 || destination.length == 0) {
-    reject(@"INVALID_ARGS", @"id, url and destination are required", nil);
+    reject(@"DOWNLOAD_INVALID_ARGUMENT", @"id, url and destination are required", nil);
     return;
   }
 
   NSURL *downloadURL = [NSURL URLWithString:url];
   if (!downloadURL) {
-    reject(@"INVALID_URL", @"Invalid download URL", nil);
+    reject(@"DOWNLOAD_INVALID_URL", @"Invalid download URL", nil);
     return;
   }
 

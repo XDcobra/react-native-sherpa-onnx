@@ -686,7 +686,7 @@ async function commitFinalizeSegmentIfNeeded(
  * @throws {Error} `DECODE_NO_AUDIO_STREAM` — container has no audio stream.
  * @throws {Error} `DECODE_CODEC_UNSUPPORTED` — decoder init failed (unsupported codec).
  * @throws {Error} `DECODE_FAILED` — decode loop failed (corrupt frames or read error).
- * @throws {Error} `DECODE_RESAMPLE_ERROR` — resample or downmix setup failed.
+ * @throws {Error} `DECODE_RESAMPLE_FAILED` — resample or downmix setup failed.
  * @throws {Error} `DECODE_EMPTY` — decode produced no PCM.
  * @throws {Error} `DECODE_INVALID_SOURCE` — `FileSource` could not be opened for decode.
  * @throws {Error} `DECODE_INTERNAL_ERROR` — native decode failed internally.
@@ -765,7 +765,7 @@ export async function createOfflineAudioBufferFromFile(
  * - 0 -> keep `inputSampleRateHz`
  * - > 0 -> resample to that target rate before writing to the buffer
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — `inputSampleRateHz` or `targetSampleRateHz` is ≤ 0 when resampling.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — JSI returned unparseable buffer info.
  */
 export function createOfflineAudioBufferFromSamples(
@@ -850,7 +850,7 @@ export function createOfflineAudioBufferFromSamples(
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or native rejected the options.
- * @throws {Error} `BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not in a transferable state.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -960,9 +960,9 @@ export async function createOfflineAudioBufferFromDifference(
  * This path always preserves the live sample rate — use
  * {@link createOfflineAudioBufferFromLive} with `targetSampleRateHz` to resample.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
- * @throws {Error} `TRANSFER_INVALID_STATE` — live buffer is not finalized or not transferable.
- * @throws {Error} `TRANSFER_SPOOL_UNAVAILABLE` — no spool to take ownership of.
- * @throws {Error} `TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
+ * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — live buffer is not finalized or not transferable.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — no spool to take ownership of.
+ * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native transfer failed.
  */
 export async function transferOfflineAudioBufferFromLive(
@@ -1126,7 +1126,7 @@ export async function createEmptyLiveAudioBuffer(
 /**
  * Append Float32 samples to a live audio buffer (recording state only).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or JSI rejected samples/rate.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  */
@@ -1143,7 +1143,7 @@ export function appendSamplesToLiveAudioBuffer(
 /**
  * Append all samples from an offline buffer to a live buffer.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live or offline id.
- * @throws {Error} `BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_ALREADY_FINALIZED` — live buffer is finished.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native append failed.
  */
@@ -1163,7 +1163,7 @@ export async function appendOfflineToLiveAudioBuffer(
  * No more appends allowed after this.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — refresh after finalize did not return a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native finalize failed.
@@ -1192,7 +1192,7 @@ export async function finalizeLiveAudioBuffer(
  * Get info for any pipeline audio buffer (offline or live).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed buffer id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
 export async function getPipelineAudioBufferInfo(
@@ -1210,7 +1210,7 @@ export async function getPipelineAudioBufferInfo(
  * total session length — use `onFramesAppended` → `totalSamplesWritten` for live timers.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — id is not a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
@@ -1231,7 +1231,7 @@ export async function refreshLiveAudioBufferInfo(
  * Same as {@link refreshLiveAudioBufferInfo}, merged into a recording ref (handle unchanged).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — id is not a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
@@ -1269,7 +1269,7 @@ export async function releasePipelineAudioBuffer(
  * `frameCount * channelCount` floats; near the end of the buffer it is shorter, past the end empty.
  * For a mono buffer, frames and samples are the same numbers.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid slice range.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
@@ -1297,7 +1297,7 @@ export function getOfflineAudioBufferSamplesSlice(
  * a new native-backed array that lives until the JS garbage collector runs.
  * Pass a `subarray()` to fill only part of a larger array.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, `dest` not a `Float32Array`, or negative / non-integer `startFrame`.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be read.
  */
@@ -1339,7 +1339,7 @@ export function copyOfflineAudioBufferSamplesInto(
  * Live buffers are mono, so a frame is one sample: `startFrame` is counted from the oldest sample
  * the ring still holds and the result has at most `frameCount` floats.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid slice range.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
@@ -1372,7 +1372,7 @@ export function installJsi(): boolean {
  * Mic audio is resampled and written directly into the live buffer's ring.
  * Append events follow the buffer's `streamEvents.framesAppended` (set at create).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
- * @throws {Error} `AUDIO_CAPTURE_ERROR` — microphone start failed.
+ * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone start failed.
  */
 export async function startMicToLiveAudioBuffer(
   liveBufferId: LiveAudioBufferRecordingSource
@@ -1383,7 +1383,7 @@ export async function startMicToLiveAudioBuffer(
 
 /**
  * Stop microphone capture to a live audio buffer.
- * @throws {Error} `AUDIO_CAPTURE_ERROR` — microphone stop failed.
+ * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone stop failed.
  */
 export async function stopMicToLiveAudioBuffer(): Promise<void> {
   await getNative().stopMicToLiveAudioBuffer();

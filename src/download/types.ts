@@ -159,7 +159,9 @@ export type ModelWithMetadata = {
   progress?: number;
 };
 
-export type ChecksumMismatchReason = 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+export type ChecksumMismatchReason =
+  | 'DOWNLOAD_CHECKSUM_MISMATCH'
+  | 'DOWNLOAD_CHECKSUM_FAILED';
 
 export type ChecksumMismatchInfo = {
   category: ModelCategory;

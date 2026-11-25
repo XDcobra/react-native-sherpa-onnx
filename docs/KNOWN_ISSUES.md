@@ -8,7 +8,7 @@ Short, SDK-facing notes so we do not lose track and others can find them quickly
 
 **Was:** older sherpa-onnx Zipvoice built a **`MatchaTtsLexicon`** and called **`SHERPA_ONNX_EXIT(-1)`** when the lexicon path was empty — init aborted the process.
 
-**Now (sherpa-onnx 2.0.1):** lexicon is loaded only when the path is non-empty. Init succeeds without it. Raw text without a lexicon (and without `synthesize({ tokens })`) yields empty audio → `TTS_GENERATE_ERROR`. `espeak-ng-data` in Zipvoice packs is ignored.
+**Now (sherpa-onnx 2.0.1):** lexicon is loaded only when the path is non-empty. Init succeeds without it. Raw text without a lexicon (and without `synthesize({ tokens })`) yields empty audio → `TTS_GENERATE_FAILED`. `espeak-ng-data` in Zipvoice packs is ignored.
 
 The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tts-models`) often **does not** ship `lexicon.txt` (only ONNX, `tokens.txt`, `pinyin.raw`, leftover `espeak-ng-data`, etc.).
 

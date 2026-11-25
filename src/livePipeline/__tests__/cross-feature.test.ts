@@ -258,7 +258,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
     };
   }
 
-  it('X-1: Error code parity — should throw LIVE_OFFLINE_SEGMENTATION_REQUIRED for all features', async () => {
+  it('X-1: Error code parity — should throw PIPELINE_OFFLINE_SEGMENTATION_REQUIRED for all features', async () => {
     for (const { name, create } of factories) {
       const engine: any = await create();
       const { method, arg1, arg2 } = liveOverloadArgs(name);
@@ -270,7 +270,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       try {
         await engine[method](arg1, arg2, {});
       } catch (e: any) {
-        expect(e.code).toBe('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+        expect(e.code).toBe('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
       }
     }
   });

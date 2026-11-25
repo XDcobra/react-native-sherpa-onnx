@@ -73,7 +73,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
         auto result = sherpaonnx::DetectModel(modelDirOpt, assetNameOpt, quantStr);
         resolve(sherpaonnx::detect::bridge::UnifiedDetectResultToDict(result));
     } @catch (NSException *exception) {
-        reject(@"DETECT_ERROR",
+        reject(@"DETECT_FAILED",
                [NSString stringWithFormat:@"Unified model detect failed: %@", exception.reason],
                nil);
     }
@@ -92,7 +92,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
         }
         resolve(out);
     } @catch (NSException *exception) {
-        reject(@"DETECT_ERROR",
+        reject(@"DETECT_FAILED",
                [NSString stringWithFormat:@"Unified batch model detect failed: %@", exception.reason],
                nil);
     }
@@ -107,7 +107,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
     @try {
         if (category == nil || [category length] == 0 ||
             modelType == nil || [modelType length] == 0) {
-            reject(@"VALIDATE_ERROR", @"category and modelType are required", nil);
+            reject(@"DETECT_VALIDATE_FAILED", @"category and modelType are required", nil);
             return;
         }
         auto pathMap = StringMapFromNSDictionary(paths);
@@ -118,7 +118,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
             "custom");
         resolve(sherpaonnx::detect::bridge::CustomValidationResultToDict(result));
     } @catch (NSException *exception) {
-        reject(@"VALIDATE_ERROR",
+        reject(@"DETECT_VALIDATE_FAILED",
                [NSString stringWithFormat:@"Custom model path validation failed: %@", exception.reason],
                nil);
     }
@@ -132,7 +132,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
     @try {
         if (category == nil || [category length] == 0 ||
             modelType == nil || [modelType length] == 0) {
-            reject(@"VALIDATE_ERROR", @"category and modelType are required", nil);
+            reject(@"DETECT_VALIDATE_FAILED", @"category and modelType are required", nil);
             return;
         }
         auto requirements = sherpaonnx::GetCustomModelPathRequirements(
@@ -140,7 +140,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
             std::string([modelType UTF8String]));
         resolve(sherpaonnx::detect::bridge::CustomPathRequirementsToDict(requirements));
     } @catch (NSException *exception) {
-        reject(@"VALIDATE_ERROR",
+        reject(@"DETECT_VALIDATE_FAILED",
                [NSString stringWithFormat:@"Custom model path requirements failed: %@", exception.reason],
                nil);
     }

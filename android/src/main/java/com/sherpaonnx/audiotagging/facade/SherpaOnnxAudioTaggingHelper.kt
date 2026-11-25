@@ -137,13 +137,13 @@ internal class SherpaOnnxAudioTaggingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(AudioTaggingErrorCodes.INIT_ERROR, "instanceId is required")
+      promise.reject(AudioTaggingErrorCodes.INIT_FAILED, "instanceId is required")
       return
     }
     val parsed = AudioTaggingInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        AudioTaggingErrorCodes.INIT_ERROR,
+        AudioTaggingErrorCodes.INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -191,7 +191,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             val success = raw?.get("success") as? Boolean ?: false
             if (!success) {
               val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
-              promise.reject(AudioTaggingErrorCodes.INIT_ERROR, err)
+              promise.reject(AudioTaggingErrorCodes.INIT_FAILED, err)
               return@execute
             }
 
@@ -207,14 +207,14 @@ internal class SherpaOnnxAudioTaggingHelper(
       } catch (e: OutOfMemoryError) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging", e)
         promise.reject(
-          AudioTaggingErrorCodes.OFFLINE_OOM,
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
           OfflineOomError.message("audio-tagging"),
           e,
         )
       } catch (e: Exception) {
         Log.e(AudioTaggingErrorCodes.TAG, "Failed to initialize audio tagging", e)
         promise.reject(
-          AudioTaggingErrorCodes.INIT_ERROR,
+          AudioTaggingErrorCodes.INIT_FAILED,
           "Failed to initialize audio tagging: ${e.message}",
           e,
         )
@@ -226,19 +226,19 @@ internal class SherpaOnnxAudioTaggingHelper(
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_ERROR,
+        AudioTaggingErrorCodes.INIT_FAILED,
         "custom init requires a concrete modelType (ced|zipformer)",
       )
     }
     if (modelTypeStr != "ced" && modelTypeStr != "zipformer") {
       return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_ERROR,
+        AudioTaggingErrorCodes.INIT_FAILED,
         "Unsupported audio tagging model type: $modelTypeStr",
       )
     }
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("audiotagging", modelTypeStr, pathStrings)?.let { errorMsg ->
-      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_ERROR, errorMsg)
+      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_FAILED, errorMsg)
     }
     return ResolveResult.Ok(modelTypeStr, pathStrings)
   }
@@ -253,12 +253,12 @@ internal class SherpaOnnxAudioTaggingHelper(
     )
     if (result == null || result["success"] as? Boolean != true) {
       val reason = result?.get("error") as? String ?: "Failed to detect audio tagging model"
-      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_ERROR, reason)
+      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_FAILED, reason)
     }
     val modelTypeStr = AudioTaggingModelConfigFactory.extractModelType(result)
     if (modelTypeStr != "ced" && modelTypeStr != "zipformer") {
       return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_ERROR,
+        AudioTaggingErrorCodes.INIT_FAILED,
         "Detected unsupported audio tagging model type: $modelTypeStr",
       )
     }
@@ -407,7 +407,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       } catch (e: OutOfMemoryError) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging", e)
         promise.reject(
-          AudioTaggingErrorCodes.OFFLINE_OOM,
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
           OfflineOomError.message("audio-tagging"),
           e,
         )

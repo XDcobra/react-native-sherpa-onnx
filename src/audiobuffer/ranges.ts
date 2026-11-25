@@ -133,9 +133,9 @@ async function releaseQuietly(
  *   range left inside the source after normalisation.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — the source is not an offline buffer.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the source was released.
- * @throws {Error} `AUDIO_SPOOL_NOT_AVAILABLE` — the accumulator got no spool file.
+ * @throws {Error} `AUDIO_SPOOL_UNAVAILABLE` — the accumulator got no spool file.
  * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted (`name: 'AbortError'`).
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  */
 export async function createOfflineAudioBufferFromRanges(
   source: OfflineAudioBufferIdSource,
@@ -199,7 +199,7 @@ export async function createOfflineAudioBufferFromRanges(
   try {
     if (!accumulator.info.hasActiveSpool) {
       throw sdkError(
-        PipelineAudioErrorCode.SPOOL_NOT_AVAILABLE,
+        PipelineAudioErrorCode.SPOOL_UNAVAILABLE,
         `the accumulator has no spool file`
       );
     }

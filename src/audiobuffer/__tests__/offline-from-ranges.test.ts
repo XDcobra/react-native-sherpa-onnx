@@ -325,7 +325,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
     });
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }])
-    ).rejects.toThrow('AUDIO_SPOOL_NOT_AVAILABLE');
+    ).rejects.toThrow('AUDIO_SPOOL_UNAVAILABLE');
     expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('live_acc');
   });
 });

@@ -126,13 +126,13 @@ class SherpaOnnxOnlinePunctuationHelper(
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "instanceId is required", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "instanceId is required", null)
       return
     }
     val parsed = PunctuationInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -150,7 +150,7 @@ class SherpaOnnxOnlinePunctuationHelper(
       }
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "initializeStreamingPunctuation", e)
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Failed to initialize online punctuation: ${e.message}", e)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Failed to initialize online punctuation: ${e.message}", e)
     }
   }
 
@@ -162,7 +162,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "custom init requires a concrete modelType",
         null
       )
@@ -170,7 +170,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
     if (modelTypeStr != "cnn_bilstm") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Streaming punctuation requires cnn_bilstm; received $modelTypeStr",
         null
       )
@@ -179,7 +179,7 @@ class SherpaOnnxOnlinePunctuationHelper(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("punctuation", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, errorMsg, null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, errorMsg, null)
       return
     }
 
@@ -202,14 +202,14 @@ class SherpaOnnxOnlinePunctuationHelper(
   ) {
     val modelDir = parsed.modelDir?.trim().orEmpty()
     if (modelDir.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "modelDir is required", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "modelDir is required", null)
       return
     }
 
     val req = parsed.modelType.lowercase()
     if (req != "auto" && req != "cnn_bilstm") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Streaming punctuation requires cnn_bilstm or auto; received ${parsed.modelType}",
         null
       )
@@ -217,14 +217,14 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
     val detect = nativeDetectPunctuationModel(modelDir, null, "cnn_bilstm", parsed.quantization)
     if (detect == null) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Punctuation model detection returned null", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation model detection returned null", null)
       return
     }
     val success = detect["success"] as? Boolean ?: false
     if (!success) {
       val reason = (detect["error"] as? String)?.trim()
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         if (reason.isNullOrEmpty()) "Punctuation: model is not a valid online CNN-BiLSTM layout" else reason,
         null
       )
@@ -234,7 +234,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     val isStreaming = detect["isStreaming"] as? Boolean ?: false
     if (resolvedType != "cnn_bilstm" || !isStreaming) {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Streaming punctuation requires online cnn_bilstm; native detect reported modelType=$resolvedType isStreaming=$isStreaming",
         null
       )
@@ -266,7 +266,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     promise: Promise
   ) {
     if (cnn.isEmpty() || vocab.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Punctuation: missing cnn_bilstm or bpe.vocab path", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation: missing cnn_bilstm or bpe.vocab path", null)
       return
     }
 
@@ -284,7 +284,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize online punctuation"
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, err, null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
       return
     }
     onlineInstanceIds.add(instanceId)
@@ -333,7 +333,7 @@ class SherpaOnnxOnlinePunctuationHelper(
       out.putDouble("processingTimeMs", (t1 - t0).toDouble())
       promise.resolve(out)
     } catch (e: Exception) {
-      promise.reject(PunctuationErrorCodes.PUNCTUATE_ERROR, e.message ?: "Punctuation failed", e)
+      promise.reject(PunctuationErrorCodes.PUNCTUATE_FAILED, e.message ?: "Punctuation failed", e)
     }
   }
 
@@ -379,7 +379,7 @@ class SherpaOnnxOnlinePunctuationHelper(
       out.putString("pipelineId", pipelineId)
       promise.resolve(out)
     } catch (e: Exception) {
-      promise.reject(PunctuationErrorCodes.PIPELINE_ERROR, "Failed to start punctuation pipeline: ${e.message}", e)
+      promise.reject(PunctuationErrorCodes.PIPELINE_FAILED, "Failed to start punctuation pipeline: ${e.message}", e)
     }
   }
 

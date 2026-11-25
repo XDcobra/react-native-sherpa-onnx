@@ -44,7 +44,7 @@ void ThrowRuntimeException(JNIEnv* env, const char* message) {
 }
 
 bool ErrorLooksLikeOfflineOom(const std::string& error) {
-  return error.rfind("OFFLINE_OOM", 0) == 0;
+  return error.rfind("SEPARATION_OUT_OF_MEMORY", 0) == 0;
 }
 
 std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
@@ -306,7 +306,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     env->DeleteLocalRef(floatArrayClass);
     if (!out) {
       ThrowRuntimeException(
-          env, "OFFLINE_OOM: Not enough memory for offline source separation"
+          env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
       );
       return nullptr;
     }
@@ -316,7 +316,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
       if (!stemArray) {
         ThrowRuntimeException(
-            env, "OFFLINE_OOM: Not enough memory for offline source separation"
+            env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
         );
         return nullptr;
       }
@@ -331,7 +331,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     return out;
   } catch (const std::bad_alloc&) {
     ThrowRuntimeException(
-        env, "OFFLINE_OOM: Not enough memory for offline source separation"
+        env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
     );
     return nullptr;
   }
@@ -392,7 +392,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     env->DeleteLocalRef(floatArrayClass);
     if (!out) {
       ThrowRuntimeException(
-          env, "OFFLINE_OOM: Not enough memory for offline source separation"
+          env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
       );
       return nullptr;
     }
@@ -401,7 +401,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
       if (!stemArray) {
         ThrowRuntimeException(
-            env, "OFFLINE_OOM: Not enough memory for offline source separation"
+            env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
         );
         return nullptr;
       }
@@ -416,7 +416,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     return out;
   } catch (const std::bad_alloc&) {
     ThrowRuntimeException(
-        env, "OFFLINE_OOM: Not enough memory for offline source separation"
+        env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
     );
     return nullptr;
   }

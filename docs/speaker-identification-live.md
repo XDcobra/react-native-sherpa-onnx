@@ -92,11 +92,11 @@ await releasePipelineAudioBuffer(audioIn);
 | **Engine** | Same `SpeakerIdentificationEngine` as offline | Enroll offline first, then `labelLiveSegments` |
 | **Pipeline handle** | `SpeakerIdentificationPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
-Mixed live/offline arguments throw `SID_INVALID_ARGUMENT`.
+Mixed live/offline arguments throw `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live speaker identification must cut the incoming audio stream into committed utterances before each offline extract + search step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SID owns the segmentation attach — you do not pass a pre-built VAD segment buffer.
+Live speaker identification must cut the incoming audio stream into committed utterances before each offline extract + search step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SID owns the segmentation attach — you do not pass a pre-built VAD segment buffer.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -132,7 +132,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Label **already-committed** spans. Does not force a mid-utterance cut; the open tail is emitted on `stop` / input finalize. |
 | `reset()` | Clears progress counters on the handle (`chunksProcessed` / `unitsRead` / `unitsWritten`) while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` (`unitsRead` = samples consumed for extract, `unitsWritten` = labeled segments appended). |
-| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors (`code: 'STREAMING_PIPELINE_ERROR'`). |
+| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors (`code: 'PIPELINE_FAILED'`). |
 
 ## API reference
 
@@ -164,7 +164,7 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
 
 ## Optional `targetSegmentBuffer`
 
-Pass a **live** segment buffer (`seg_live_*`) as `segmentsOut` to append labeled speech. Offline segment buffer ids are rejected (`SID_INVALID_ARGUMENT`).
+Pass a **live** segment buffer (`seg_live_*`) as `segmentsOut` to append labeled speech. Offline segment buffer ids are rejected (`SPEAKER_IDENTIFICATION_INVALID_ARGUMENT`).
 
 ## Speech payload (`source: 'sid'`)
 
@@ -247,11 +247,11 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
-| `SID_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
-| `SID_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
-| `SID_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during labeling; `completed` rejects with this `code`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
+| `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
+| `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
+| `PIPELINE_FAILED` | Fatal error during labeling; `completed` rejects with this `code`. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |
 
 ## Use case examples

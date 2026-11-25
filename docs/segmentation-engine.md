@@ -574,7 +574,7 @@ import {
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |
 
-**`OFFLINE_OOM` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to this code (`OFFLINE_OOM`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
+**`<MODULE>_OUT_OF_MEMORY` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to their module code (for example `STT_OUT_OF_MEMORY`, `SEPARATION_OUT_OF_MEMORY`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
 
 Other errors can come from feature engines, buffer modules, or native dependencies. For feature-specific codes, see each feature guide.
 

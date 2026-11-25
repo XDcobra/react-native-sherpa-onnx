@@ -58,7 +58,7 @@ internal class TtsBatchGenerationService(
       }
     } catch (e: RejectedExecutionException) {
       TtsSynthesisCancellation.end(operationId)
-      promise.reject("TTS_GENERATE_ERROR", "TTS is shutting down", e)
+      promise.reject("TTS_GENERATE_FAILED", "TTS is shutting down", e)
     }
   }
 
@@ -92,11 +92,11 @@ internal class TtsBatchGenerationService(
   ) {
     try {
       val inst = repository[instanceId] ?: run {
-        promise.reject("TTS_GENERATE_ERROR", "TTS instance not found: $instanceId")
+        promise.reject("TTS_GENERATE_FAILED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        promise.reject("TTS_GENERATE_ERROR", "TTS not initialized")
+        promise.reject("TTS_GENERATE_FAILED", "TTS not initialized")
         return
       }
 
@@ -144,7 +144,7 @@ internal class TtsBatchGenerationService(
         return
       }
 
-      if (TtsGenerationOptionsParser.rejectNumStepsIfInvalid(inst, options, promise, "TTS_GENERATE_ERROR")) {
+      if (TtsGenerationOptionsParser.rejectNumStepsIfInvalid(inst, options, promise, "TTS_GENERATE_FAILED")) {
         return
       }
 
@@ -159,13 +159,13 @@ internal class TtsBatchGenerationService(
 
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject("TTS_GENERATE_ERROR", "TTS instance released: $instanceId")
+        promise.reject("TTS_GENERATE_FAILED", "TTS instance released: $instanceId")
         return
       }
       val audioPair: Pair<FloatArray, Int> = try {
         if (TtsGenerationOptionsParser.hasVoiceCloneBuffer(options)) {
           if (!inst.isZipvoice && !inst.isPocket) {
-            promise.reject("TTS_GENERATE_ERROR", "Reference audio is only supported for Zipvoice and Pocket TTS.")
+            promise.reject("TTS_GENERATE_FAILED", "Reference audio is only supported for Zipvoice and Pocket TTS.")
             return
           }
           val refBufferId = options?.getString("referenceAudioBufferId")
@@ -185,12 +185,12 @@ internal class TtsBatchGenerationService(
           if (inst.isZipvoice) {
             val refText = options?.getString("referenceText")?.trim().orEmpty()
             if (refText.isEmpty()) {
-              promise.reject("TTS_GENERATE_ERROR", "Zipvoice voice cloning requires non-empty referenceText.")
+              promise.reject("TTS_GENERATE_FAILED", "Zipvoice voice cloning requires non-empty referenceText.")
               return
             }
           }
           if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-            promise.reject("TTS_GENERATE_ERROR", "Reference audio buffer is empty: $refBufferId")
+            promise.reject("TTS_GENERATE_FAILED", "Reference audio buffer is empty: $refBufferId")
             return
           }
           val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
@@ -240,7 +240,7 @@ internal class TtsBatchGenerationService(
               return
             }
         } else if (inst.isPocket) {
-          promise.reject("TTS_GENERATE_ERROR", "Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.")
+          promise.reject("TTS_GENERATE_FAILED", "Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.")
           return
         } else if (TtsGenerationOptionsParser.needsGenerationOptions(options)) {
           val raw = if (progressCallback != null) {
@@ -327,14 +327,14 @@ internal class TtsBatchGenerationService(
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "synthesizeTts OOM", e)
       promise.reject(
-        OfflineOomError.CODE,
+        "TTS_OUT_OF_MEMORY",
         OfflineOomError.message("text-to-speech"),
         e
       )
     } catch (e: Throwable) {
       // Off the module thread an escaping Throwable would leave the promise unsettled.
       Log.e("SherpaOnnxTts", "synthesizeTts error: ${e.message}", e)
-      promise.reject("TTS_GENERATE_ERROR", e.message ?: "Failed to synthesize speech", e)
+      promise.reject("TTS_GENERATE_FAILED", e.message ?: "Failed to synthesize speech", e)
     }
   }
 
@@ -345,9 +345,9 @@ internal class TtsBatchGenerationService(
       return
     }
     val (code, message) = TtsNative.generateError(raw)
-    if (code == OfflineOomError.CODE) {
+    if (code == "TTS_OUT_OF_MEMORY") {
       Log.e("SherpaOnnxTts", "synthesizeTts native OOM: $message")
-      promise.reject(OfflineOomError.CODE, OfflineOomError.message("text-to-speech"))
+      promise.reject("TTS_OUT_OF_MEMORY", OfflineOomError.message("text-to-speech"))
       return
     }
     promise.reject(code, message)

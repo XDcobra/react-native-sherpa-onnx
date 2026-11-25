@@ -1371,7 +1371,7 @@ describe('createSpeakerIdentification', () => {
       embedding: null,
     });
     await expect(sid.exportEnrollments()).rejects.toThrow(
-      /SID_ENROLL_INVALID_RESULT/
+      /SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT/
     );
   });
 
@@ -1409,7 +1409,7 @@ describe('createSpeakerIdentification', () => {
         dim: 8,
         speakers: [{ name: 'alice', embeddings: [[1, 2, 3, 4, 5, 6, 7, 8]] }],
       })
-    ).rejects.toThrow(/SID_ENROLLMENT_DIM_MISMATCH/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH/);
   });
 
   it('importEnrollments rejects modelKey mismatch', async () => {
@@ -1427,7 +1427,7 @@ describe('createSpeakerIdentification', () => {
         }),
         speakers: [{ name: 'alice', embeddings: [emb] }],
       })
-    ).rejects.toThrow(/SID_ENROLLMENT_MODEL_MISMATCH/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH/);
   });
 
   it('importEnrollments accepts same weights path with different numThreads', async () => {

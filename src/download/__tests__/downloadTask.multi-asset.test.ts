@@ -82,7 +82,7 @@ var mockCreatedTasks: MockDownloadTask[] = [];
 var taskStartBehaviors: Array<(task: MockDownloadTask) => void> = [];
 type MockChecksumValidationResult = {
   success: boolean;
-  error?: 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+  error?: 'DOWNLOAD_CHECKSUM_MISMATCH' | 'DOWNLOAD_CHECKSUM_FAILED';
   message?: string;
 };
 
@@ -461,7 +461,7 @@ describe('downloadTask multi-asset folder flow', () => {
       .mockResolvedValueOnce({ success: true, error: undefined, message: '' })
       .mockResolvedValueOnce({
         success: false,
-        error: 'CHECKSUM_MISMATCH',
+        error: 'DOWNLOAD_CHECKSUM_MISMATCH',
         message: 'bad checksum',
       });
 
@@ -492,7 +492,7 @@ describe('downloadTask multi-asset folder flow', () => {
       .mockResolvedValueOnce({ success: true, error: undefined, message: '' })
       .mockResolvedValueOnce({
         success: false,
-        error: 'CHECKSUM_MISMATCH',
+        error: 'DOWNLOAD_CHECKSUM_MISMATCH',
         message: 'bad checksum',
       })
       .mockResolvedValueOnce({ success: true, error: undefined, message: '' });

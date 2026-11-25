@@ -169,7 +169,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_NOT_INITIALIZED` — engine is not initialized.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `AUDIO_TAGGING_OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `AUDIO_TAGGING_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   tag(
@@ -183,7 +183,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_DESTROYED` — engine was destroyed.
    * @throws {Error} `AUDIO_TAGGING_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `AUDIO_TAGGING_TAG_FAILED` — live tag pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   tag(
     audioIn: LiveAudioBufferIdSource,

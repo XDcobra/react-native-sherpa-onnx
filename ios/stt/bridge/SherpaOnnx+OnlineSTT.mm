@@ -266,7 +266,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         auto it = g_pa_live.find(inputBufferKey);
         if (it == g_pa_live.end() || it->second == nullptr) {
             if (g_pa_invalidated_live_ids.find(inputBufferKey) != g_pa_invalidated_live_ids.end()) {
-                reject(@"BUFFER_INVALIDATED",
+                reject(@"AUDIO_BUFFER_INVALIDATED",
                        [NSString stringWithFormat:@"Input live audio buffer is invalidated after transfer: %@", audioInLiveBufferId], nil);
             } else {
                 reject(@"STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
@@ -314,7 +314,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 
     if (!wrapper->createStream(streamId, "")) {
-        reject(@"STREAMING_PIPELINE_ERROR", @"Failed to create STT pipeline stream", nil);
+        reject(@"PIPELINE_FAILED", @"Failed to create STT pipeline stream", nil);
         return;
     }
 
@@ -342,10 +342,10 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
     } catch (const std::exception &e) {
         wrapper->releaseStream(streamId);
-        reject(@"STREAMING_PIPELINE_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+        reject(@"PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);
     } catch (...) {
         wrapper->releaseStream(streamId);
-        reject(@"STREAMING_PIPELINE_ERROR", @"Failed to start STT pipeline", nil);
+        reject(@"PIPELINE_FAILED", @"Failed to start STT pipeline", nil);
     }
 }
 

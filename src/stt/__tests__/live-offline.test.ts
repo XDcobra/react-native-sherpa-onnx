@@ -163,7 +163,7 @@ describe('stt live offline overload', () => {
       stt.transcribe('live_audio_1', 'txt_live_1', {
         segmentation: undefined,
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-3 rejects segmentation.mode off for live overload', async () => {
@@ -178,7 +178,7 @@ describe('stt live offline overload', () => {
           policy: { evaluator: 'speech_energy_silence' },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-4 rejects text-domain policy for speech live overload', async () => {
@@ -193,7 +193,7 @@ describe('stt live offline overload', () => {
           policy: { evaluator: 'text_synthetic_auto' },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-5 rejects mixed offline/live arguments', async () => {

@@ -37,8 +37,8 @@ internal class AssetModelLister(
 
       promise.resolve(result)
     } catch (e: Exception) {
-      Log.e(logTag, "LIST_ASSETS_ERROR: Failed to list asset models: ${e.message}", e)
-      promise.reject("LIST_ASSETS_ERROR", "Failed to list asset models: ${e.message}", e)
+      Log.e(logTag, "ASSETS_LIST_FAILED: Failed to list asset models: ${e.message}", e)
+      promise.reject("ASSETS_LIST_FAILED", "Failed to list asset models: ${e.message}", e)
     }
   }
 
@@ -82,8 +82,8 @@ internal class AssetModelLister(
 
       promise.resolve(result)
     } catch (e: Exception) {
-      Log.e(logTag, "LIST_MODELS_ERROR: Failed to list models at path: ${e.message}", e)
-      promise.reject("LIST_MODELS_ERROR", "Failed to list models at path: ${e.message}", e)
+      Log.e(logTag, "ASSETS_LIST_MODELS_FAILED: Failed to list models at path: ${e.message}", e)
+      promise.reject("ASSETS_LIST_MODELS_FAILED", "Failed to list models at path: ${e.message}", e)
     }
   }
 }

@@ -81,7 +81,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     auto result = sherpaonnx::DetectEnhancementModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(sherpaonnx::enhancement::bridge::EnhancementDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"DETECT_ERROR",
+    reject(@"ENHANCEMENT_DETECT_FAILED",
            [NSString stringWithFormat:@"Enhancement detect failed: %@", exception.reason],
            nil);
   }
@@ -93,7 +93,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                        reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -122,14 +122,14 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     if (isCustomInit) {
       NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
-        reject(@"ENHANCEMENT_INIT_ERROR", @"modelType is required for initMode custom", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }
       id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
-        reject(@"ENHANCEMENT_INIT_ERROR", @"modelPaths is required for initMode custom", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
         return;
       }
 
@@ -144,7 +144,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     } else {
       NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
-        reject(@"ENHANCEMENT_INIT_ERROR", @"modelDir is required for initMode auto", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
       }
       NSString *modelType = options.modelType();
@@ -161,7 +161,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"ENHANCEMENT_INIT_ERROR", errorMsg, nil);
+      reject(@"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
       return;
     }
 
@@ -180,7 +180,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"sampleRate": @(result.sampleRate)
     });
   } @catch (NSException *exception) {
-    reject(@"ENHANCEMENT_INIT_ERROR",
+    reject(@"ENHANCEMENT_INIT_FAILED",
            [NSString stringWithFormat:@"Enhancement init failed: %@", exception.reason],
            nil);
   }
@@ -192,7 +192,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                              reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ONLINE_ENHANCEMENT_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -221,14 +221,14 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     if (isCustomInit) {
       NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
-        reject(@"ONLINE_ENHANCEMENT_INIT_ERROR", @"modelType is required for initMode custom", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }
       id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
-        reject(@"ONLINE_ENHANCEMENT_INIT_ERROR", @"modelPaths is required for initMode custom", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
         return;
       }
 
@@ -243,7 +243,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     } else {
       NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
-        reject(@"ONLINE_ENHANCEMENT_INIT_ERROR", @"modelDir is required for initMode auto", nil);
+        reject(@"ENHANCEMENT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
       }
       NSString *modelType = options.modelType();
@@ -260,7 +260,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize online enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"ONLINE_ENHANCEMENT_INIT_ERROR", errorMsg, nil);
+      reject(@"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
       return;
     }
 
@@ -271,7 +271,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"frameShiftInSamples": @(result.frameShiftInSamples)
     });
   } @catch (NSException *exception) {
-    reject(@"ONLINE_ENHANCEMENT_INIT_ERROR",
+    reject(@"ENHANCEMENT_INIT_FAILED",
            [NSString stringWithFormat:@"Online enhancement init failed: %@", exception.reason],
            nil);
   }

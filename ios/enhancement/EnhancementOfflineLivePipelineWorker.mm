@@ -53,7 +53,7 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
         enhancementInstanceId_);
     if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() ||
         it->second->wrapper == nullptr) {
-      throw std::runtime_error("ENHANCEMENT_ERROR: Enhancement instance not found");
+      throw std::runtime_error("ENHANCEMENT_FAILED: Enhancement instance not found");
     }
     result = it->second->wrapper->runSamples(
         samples,

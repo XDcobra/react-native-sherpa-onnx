@@ -123,11 +123,11 @@ internal object AlignmentOptionParsers {
     val source = options?.getString("segmentationSource")?.trim().orEmpty()
     if (source == "vad") {
       throw IllegalArgumentException(
-        "ALIGNMENT_ERROR: options.segmentationBufferId is required when segmentationSource='vad'.",
+        "ALIGNMENT_FAILED: options.segmentationBufferId is required when segmentationSource='vad'.",
       )
     }
     throw IllegalArgumentException(
-      "ALIGNMENT_ERROR: options.segmentationBufferId is required for mode=vad.",
+      "ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.",
     )
   }
 
@@ -145,7 +145,7 @@ internal object AlignmentOptionParsers {
     val intValue = value.toInt()
     if (value != intValue.toDouble() || intValue !in 1..10) {
       throw IllegalArgumentException(
-        "ALIGNMENT_ERROR: options.minAnchors must be an integer between 1 and 10.",
+        "ALIGNMENT_FAILED: options.minAnchors must be an integer between 1 and 10.",
       )
     }
     return intValue

@@ -110,7 +110,7 @@ function copyChecked(
   const jsi = requireJsi();
   if (typeof jsi.copyAudioPeaksInto !== 'function') {
     throw new Error(
-      '[JSI_NOT_INSTALLED] copyAudioPeaksInto is not available in SherpaOnnx JSI'
+      '[AUDIO_JSI_NOT_INSTALLED] copyAudioPeaksInto is not available in SherpaOnnx JSI'
     );
   }
   return jsi.copyAudioPeaksInto(

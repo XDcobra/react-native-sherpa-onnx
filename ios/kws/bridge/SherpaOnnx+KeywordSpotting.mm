@@ -238,7 +238,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     if (it == g_pa_live.end() || it->second == nullptr) {
       if (g_pa_invalidated_live_ids.find(inputBufferKey) !=
           g_pa_invalidated_live_ids.end()) {
-        reject(@"BUFFER_INVALIDATED",
+        reject(@"AUDIO_BUFFER_INVALIDATED",
                [NSString stringWithFormat:
                    @"Input live audio buffer is invalidated after transfer: %@",
                    audioInLiveBufferId],
@@ -305,7 +305,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
 
   if (!wrapper->createStream(streamId, keywordsOverride)) {
     reject(
-        @"STREAMING_PIPELINE_ERROR",
+        @"PIPELINE_FAILED",
         @"Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. "
          "Omit keywords to use the engine keywords file, or pass only in-vocabulary tokens.",
         nil);
@@ -354,11 +354,11 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     });
   } catch (const std::exception &e) {
     wrapper->releaseStream(streamId);
-    reject(@"STREAMING_PIPELINE_ERROR",
+    reject(@"PIPELINE_FAILED",
            [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
     wrapper->releaseStream(streamId);
-    reject(@"STREAMING_PIPELINE_ERROR",
+    reject(@"PIPELINE_FAILED",
            @"Failed to start keyword spotting pipeline", nil);
   }
 }

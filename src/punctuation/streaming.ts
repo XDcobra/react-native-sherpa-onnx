@@ -72,7 +72,7 @@ function createPunctuationPipelineHandle(
 /**
  * Create an online punctuation engine. Call `destroy()` when finished.
  * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — custom paths are invalid, or the pack is not an online cnn_bilstm.
- * @throws {Error} Native init failed (`Streaming punctuation initialization failed` / `PUNCTUATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Streaming punctuation initialization failed` / `PUNCTUATION_INIT_FAILED`).
  */
 export async function createStreamingPunctuation(
   options: StreamingPunctuationInitializeOptions

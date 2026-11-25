@@ -76,7 +76,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"AUDIO_TAGGING_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -110,13 +110,13 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
 
   if (isCustomInit) {
     if (modelTypeStr.empty() || modelTypeStr == "auto") {
-      reject(@"AUDIO_TAGGING_INIT_ERROR",
+      reject(@"AUDIO_TAGGING_INIT_FAILED",
              @"custom init requires a concrete modelType (ced|zipformer)", nil);
       return;
     }
     const auto kind = ParseKind(modelTypeStr);
     if (kind == sherpaonnx::AudioTaggingModelKind::kUnknown) {
-      reject(@"AUDIO_TAGGING_INIT_ERROR",
+      reject(@"AUDIO_TAGGING_INIT_FAILED",
              [NSString stringWithFormat:@"Unsupported audio tagging model type: %s",
                                         modelTypeStr.c_str()],
              nil);
@@ -126,7 +126,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     NSDictionary *pathsDict =
         [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
     if (pathsDict == nil || pathsDict.count == 0) {
-      reject(@"AUDIO_TAGGING_INIT_ERROR", @"modelPaths is required for initMode custom", nil);
+      reject(@"AUDIO_TAGGING_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
       return;
     }
     sherpaonnx::AudioTaggingModelPaths paths;
@@ -136,7 +136,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       NSString *msg = validation.error.empty()
           ? @"Invalid custom audio tagging model paths"
           : [NSString stringWithUTF8String:validation.error.c_str()];
-      reject(@"AUDIO_TAGGING_INIT_ERROR", msg, nil);
+      reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
       return;
     }
     modelPath = paths.model;
@@ -145,7 +145,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
   } else {
     NSString *modelDir = options.modelDir();
     if (modelDir == nil || [modelDir length] == 0) {
-      reject(@"AUDIO_TAGGING_INIT_ERROR", @"modelDir is required for initMode auto", nil);
+      reject(@"AUDIO_TAGGING_INIT_FAILED", @"modelDir is required for initMode auto", nil);
       return;
     }
     std::string quantStr;
@@ -161,11 +161,11 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       NSString *msg = detect.error.empty()
           ? @"Failed to detect audio tagging model"
           : [NSString stringWithUTF8String:detect.error.c_str()];
-      reject(@"AUDIO_TAGGING_INIT_ERROR", msg, nil);
+      reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
       return;
     }
     if (detect.selectedKind == sherpaonnx::AudioTaggingModelKind::kUnknown) {
-      reject(@"AUDIO_TAGGING_INIT_ERROR", @"Detected unsupported audio tagging model type", nil);
+      reject(@"AUDIO_TAGGING_INIT_FAILED", @"Detected unsupported audio tagging model type", nil);
       return;
     }
     modelPath = detect.paths.model;
@@ -174,7 +174,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
   }
 
   if (modelPath.empty() || labelsPath.empty()) {
-    reject(@"AUDIO_TAGGING_INIT_ERROR", @"model and labels paths are required", nil);
+    reject(@"AUDIO_TAGGING_INIT_FAILED", @"model and labels paths are required", nil);
     return;
   }
 
@@ -192,7 +192,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = init.error.empty()
             ? @"Failed to create AudioTaggingWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"AUDIO_TAGGING_INIT_ERROR", msg, nil);
+        reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -215,7 +215,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         @"modelType": [NSString stringWithUTF8String:resolvedModelType.c_str()] ?: @"unknown",
       });
     } @catch (NSException *exception) {
-      reject(@"AUDIO_TAGGING_INIT_ERROR",
+      reject(@"AUDIO_TAGGING_INIT_FAILED",
              [NSString stringWithFormat:@"Audio tagging init failed: %@", exception.reason],
              nil);
     }

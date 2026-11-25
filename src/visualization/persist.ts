@@ -53,7 +53,10 @@ function parseResolvedFileRef(result: {
   if (typeof path === 'string' && path.length > 0) {
     return { kind: 'fs', path };
   }
-  throw sdkError('FILEIO_RESOLVE_ERROR', 'invalid ResolvedFileRef from native');
+  throw sdkError(
+    'FILEIO_RESOLVE_FAILED',
+    'invalid ResolvedFileRef from native'
+  );
 }
 
 function toUnitFloat(value: unknown): number {

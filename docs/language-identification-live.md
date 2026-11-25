@@ -69,7 +69,7 @@ Mixed live/offline arguments throw `LANGUAGE_ID_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live spoken language identification must cut the incoming audio stream into committed utterance spans before each offline Whisper identification step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SLID attaches the engine — you do **not** pass a pre-built VAD segment from the app.
+Live spoken language identification must cut the incoming audio stream into committed utterance spans before each offline Whisper identification step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SLID attaches the engine — you do **not** pass a pre-built VAD segment from the app.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -105,7 +105,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Identify **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`STREAMING_PIPELINE_ERROR`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
 
 ## API reference
 
@@ -219,10 +219,10 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options). |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Live start / identify path failed. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
 | `LANGUAGE_ID_*` / `SEGMENT_*` | Same codes as [offline SLID](language-identification-offline.md#error-codes). |
 
 ## Use case examples

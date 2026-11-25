@@ -14,7 +14,7 @@ export type AccelerationSupport = {
 /**
  * Probe QNN (Qualcomm HTP) support on this device.
  *
- * @throws {Error} `QNN_SUPPORT_ERROR` — native QNN probe failed.
+ * @throws {Error} `PROVIDER_QNN_PROBE_FAILED` — native QNN probe failed.
  */
 export function getQnnSupport(
   modelBase64?: string
@@ -34,7 +34,7 @@ export function getDeviceQnnSoc(): Promise<DeviceQnnSocResult> {
 /**
  * List ONNX Runtime execution providers compiled into this binary.
  *
- * @throws {Error} `PROVIDERS_ERROR` — native provider list failed.
+ * @throws {Error} `PROVIDER_LIST_FAILED` — native provider list failed.
  */
 export function getAvailableProviders(): Promise<string[]> {
   return SherpaOnnx.getAvailableProviders();
@@ -43,7 +43,7 @@ export function getAvailableProviders(): Promise<string[]> {
 /**
  * Probe NNAPI support on this device.
  *
- * @throws {Error} `NNAPI_SUPPORT_ERROR` — native NNAPI probe failed.
+ * @throws {Error} `PROVIDER_NNAPI_PROBE_FAILED` — native NNAPI probe failed.
  */
 export function getNnapiSupport(
   modelBase64?: string
@@ -54,7 +54,7 @@ export function getNnapiSupport(
 /**
  * Probe XNNPACK support on this device.
  *
- * @throws {Error} `XNNPACK_SUPPORT_ERROR` — native XNNPACK probe failed.
+ * @throws {Error} `PROVIDER_XNNPACK_PROBE_FAILED` — native XNNPACK probe failed.
  */
 export function getXnnpackSupport(
   modelBase64?: string
@@ -65,7 +65,7 @@ export function getXnnpackSupport(
 /**
  * Probe Core ML support on this device.
  *
- * @throws {Error} `COREML_SUPPORT_ERROR` — native Core ML probe failed.
+ * @throws {Error} `PROVIDER_COREML_PROBE_FAILED` — native Core ML probe failed.
  */
 export function getCoreMlSupport(
   modelBase64?: string

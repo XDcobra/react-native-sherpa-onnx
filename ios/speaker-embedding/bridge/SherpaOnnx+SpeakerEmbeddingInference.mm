@@ -107,7 +107,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -129,13 +129,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 ||
           [modelType isEqualToString:@"auto"]) {
-        reject(@"SPEAKER_EMBEDDING_INIT_ERROR",
+        reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
                @"custom init requires a concrete modelType", nil);
         return;
       }
       id modelPathsObj = options.modelPaths();
       if (![modelPathsObj isKindOfClass:[NSDictionary class]]) {
-        reject(@"SPEAKER_EMBEDDING_INIT_ERROR",
+        reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
                @"custom init requires modelPaths", nil);
         return;
       }
@@ -144,7 +144,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     } else {
       NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
-        reject(@"SPEAKER_EMBEDDING_INIT_ERROR",
+        reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
                @"modelDir is required for initMode auto", nil);
         return;
       }
@@ -181,7 +181,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"SPEAKER_EMBEDDING_INIT_ERROR", errorMsg, nil);
+      reject(@"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, nil);
       return;
     }
 
@@ -194,7 +194,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown"
     });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_INIT_ERROR",
+    reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
            [NSString stringWithFormat:@"Speaker embedding init failed: %@", exception.reason],
            nil);
   }
@@ -209,11 +209,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"instanceId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"audioBufferId is required", nil);
     return;
   }
 
@@ -297,7 +297,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
     if (!extractor || !extractor->isInitialized()) {
-      reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker embedding extractor not found: %@", instanceId],
              nil);
       return;
@@ -309,7 +309,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
       NSString *code = computeErrorCode.empty()
-          ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+          ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
           : [NSString stringWithUTF8String:computeErrorCode.c_str()];
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
@@ -320,7 +320,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
     resolve(@{ @"embedding": FloatVectorToNSArray(embedding) });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker embedding compute failed: %@", exception.reason],
            nil);
   }
@@ -349,15 +349,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"audioBufferId is required", nil);
     return;
   }
 
@@ -440,7 +440,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
     if (!extractor || !extractor->isInitialized()) {
-      reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker embedding extractor not found: %@", instanceId],
              nil);
       return;
@@ -448,7 +448,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto manager =
         sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
     if (!manager) {
-      reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+      reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
              [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
              nil);
       return;
@@ -461,7 +461,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
       NSString *code = computeErrorCode.empty()
-          ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+          ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
           : [NSString stringWithUTF8String:computeErrorCode.c_str()];
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
@@ -476,7 +476,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       @"name": [NSString stringWithUTF8String:matchedName.c_str()] ?: @""
     });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker identify offline failed: %@", exception.reason],
            nil);
   }
@@ -494,19 +494,19 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"name is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"audioBufferId is required", nil);
     return;
   }
 
@@ -585,7 +585,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
     if (!extractor || !extractor->isInitialized()) {
-      reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker embedding extractor not found: %@", instanceId],
              nil);
       return;
@@ -593,7 +593,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto manager =
         sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
     if (!manager) {
-      reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+      reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
              [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
              nil);
       return;
@@ -605,7 +605,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
       NSString *code = computeErrorCode.empty()
-          ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+          ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
           : [NSString stringWithUTF8String:computeErrorCode.c_str()];
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
@@ -618,7 +618,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
     resolve(@{ @"ok": @(verified) });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker verify offline failed: %@", exception.reason],
            nil);
   }
@@ -634,15 +634,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"name is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
   }
   if (audioBufferIds == nil || ![audioBufferIds isKindOfClass:[NSArray class]] ||
@@ -680,7 +680,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
     if (!extractor || !extractor->isInitialized()) {
-      reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker embedding extractor not found: %@", instanceId],
              nil);
       return;
@@ -688,7 +688,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     auto manager =
         sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
     if (!manager || !manager->isInitialized()) {
-      reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+      reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
              [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
              nil);
       return;
@@ -775,7 +775,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                           &sliceErrMsg)) {
         NSString *code = sliceErrCode.empty()
-            ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+            ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
             : [NSString stringWithUTF8String:sliceErrCode.c_str()];
         NSString *msg = sliceErrMsg.empty()
             ? @"Failed to read offline audio slice"
@@ -794,7 +794,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
         const std::string &computeError = extractor->lastError();
         const std::string &computeErrorCode = extractor->lastErrorCode();
         NSString *code = computeErrorCode.empty()
-            ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+            ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
             : [NSString stringWithUTF8String:computeErrorCode.c_str()];
         NSString *msg = computeError.empty()
             ? @"Speaker embedding compute failed"
@@ -815,7 +815,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     flat.reserve(dim * embeddings.size());
     for (const auto &emb : embeddings) {
       if (emb.size() != dim) {
-        reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+        reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
                @"Speaker embedding dimension mismatch during enroll", nil);
         return;
       }
@@ -829,7 +829,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       @"embeddings": FloatVectorToNSArray(flat),
     });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker enroll offline failed: %@", exception.reason],
            nil);
   }
@@ -845,15 +845,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                            reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   if (audioInId == nil || [audioInId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioInId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED", @"audioInId is required", nil);
     return;
   }
   if (segmentsInId == nil || [segmentsInId length] == 0) {
@@ -893,7 +893,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   auto extractor =
       sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
   if (!extractor || !extractor->isInitialized()) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker embedding extractor not found: %@", instanceId],
            nil);
     return;
@@ -901,7 +901,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -994,7 +994,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           if (!pa_acquire_offline_sample_view(audioInIdStr, start, end, &pcmView, &sliceErrCode,
                                               &sliceErrMsg)) {
             NSString *code = sliceErrCode.empty()
-                ? @"SPEAKER_EMBEDDING_COMPUTE_ERROR"
+                ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
                 : [NSString stringWithUTF8String:sliceErrCode.c_str()];
             NSString *msg = sliceErrMsg.empty()
                 ? @"Failed to read offline audio slice"
@@ -1056,7 +1056,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
         @"unknownCount": @(unknownCount),
       });
     } @catch (NSException *exception) {
-      reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR",
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker identification labeling failed: %@", exception.reason],
              nil);
     }
@@ -1094,12 +1094,12 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   const int32_t dimInt = (int32_t)dim;
   if (dimInt <= 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"dim must be > 0", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"dim must be > 0", nil);
     return;
   }
 
@@ -1112,7 +1112,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     if (!inst->create(dimInt)) {
       sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_managers.erase(
           managerIdStr);
-      reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+      reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
              @"Failed to create speaker embedding manager", nil);
       return;
     }
@@ -1120,7 +1120,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
         std::move(inst);
     resolve(@{ @"success": @YES });
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Manager create failed: %@", exception.reason],
            nil);
   }
@@ -1134,7 +1134,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                             reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || name == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId and name are required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId and name are required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1144,7 +1144,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager || !manager->isInitialized()) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1159,14 +1159,14 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || name == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId and name are required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId and name are required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1182,7 +1182,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1190,7 +1190,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1210,7 +1210,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || name == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId and name are required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId and name are required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1218,7 +1218,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1234,14 +1234,14 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                  reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || name == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId and name are required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId and name are required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1255,14 +1255,14 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                     reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1275,14 +1275,14 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                         reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;
@@ -1301,18 +1301,18 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"name is empty", nil);
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is empty", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
   auto manager =
       sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR",
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Speaker embedding manager not found: %@", managerId],
            nil);
     return;

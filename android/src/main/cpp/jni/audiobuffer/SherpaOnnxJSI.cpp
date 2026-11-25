@@ -18,7 +18,7 @@ std::string requireStringArg(jsi::Runtime &rt, const jsi::Value *args,
                              size_t index, const char *name) {
   if (!args[index].isString()) {
     throw jsi::JSError(rt,
-                       std::string("[INVALID_ARGS] Expected string for ") + name);
+                       std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected string for ") + name);
   }
   return args[index].asString(rt).utf8(rt);
 }
@@ -27,7 +27,7 @@ int requireIntArg(jsi::Runtime &rt, const jsi::Value *args, size_t index,
                   const char *name) {
   if (!args[index].isNumber()) {
     throw jsi::JSError(rt,
-                       std::string("[INVALID_ARGS] Expected number for ") + name);
+                       std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected number for ") + name);
   }
   return static_cast<int>(args[index].asNumber());
 }
@@ -36,13 +36,13 @@ jsi::ArrayBuffer requireArrayBufferArg(jsi::Runtime &rt, const jsi::Value *args,
                                        size_t index, const char *name) {
   if (!args[index].isObject()) {
     throw jsi::JSError(
-        rt, std::string("[INVALID_ARGS] Expected ArrayBuffer for ") + name);
+        rt, std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected ArrayBuffer for ") + name);
   }
 
   auto obj = args[index].asObject(rt);
   if (!obj.isArrayBuffer(rt)) {
     throw jsi::JSError(
-        rt, std::string("[INVALID_ARGS] Expected ArrayBuffer for ") + name);
+        rt, std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected ArrayBuffer for ") + name);
   }
 
   return obj.getArrayBuffer(rt);
@@ -54,7 +54,7 @@ std::vector<float> copyArrayBufferToFloatVector(jsi::Runtime &rt,
   if ((byte_len % sizeof(float)) != 0) {
     throw jsi::JSError(
         rt,
-        "[INVALID_ARGS] ArrayBuffer byte length must be a multiple of 4 bytes");
+        "[DOWNLOAD_INVALID_ARGUMENT] ArrayBuffer byte length must be a multiple of 4 bytes");
   }
 
   const size_t sample_count = byte_len / sizeof(float);
@@ -93,7 +93,7 @@ jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
                                 const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] getOfflineBufferSamples requires 3 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] getOfflineBufferSamples requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
@@ -133,7 +133,7 @@ jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
                              const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(rt,
-                       "[INVALID_ARGS] getLiveBufferSamples requires 3 arguments");
+                       "[DOWNLOAD_INVALID_ARGUMENT] getLiveBufferSamples requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
@@ -163,7 +163,7 @@ jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
                                        const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] createOfflineFromSamples requires 3 or 4 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] createOfflineFromSamples requires 3 or 4 arguments");
   }
 
   const auto array_buffer =
@@ -205,7 +205,7 @@ jsi::Value jsiAppendSamplesToLive(jsi::Runtime &rt, const jsi::Value &,
                                   const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(rt,
-                       "[INVALID_ARGS] appendSamplesToLive requires 3 arguments");
+                       "[DOWNLOAD_INVALID_ARGUMENT] appendSamplesToLive requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "liveBufferId");
@@ -231,7 +231,7 @@ jsi::Value jsiTakeVisualizationFrames(jsi::Runtime &rt, const jsi::Value &,
                                       const jsi::Value *args, size_t count) {
   if (count < 1) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] takeVisualizationFrames requires 1 argument");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] takeVisualizationFrames requires 1 argument");
   }
 
   const std::string transfer_id = requireStringArg(rt, args, 0, "transferId");
@@ -261,7 +261,7 @@ jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
                                      const jsi::Value *args, size_t count) {
   if (count < 5) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] copyOfflineBufferSamplesInto requires 5 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyOfflineBufferSamplesInto requires 5 arguments");
   }
   const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
   const int start_frame = requireIntArg(rt, args, 1, "startFrame");
@@ -275,7 +275,7 @@ jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
               static_cast<size_t>(dest_floats) * sizeof(float) >
           dest_size) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] copyOfflineBufferSamplesInto: dest range is outside the ArrayBuffer");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyOfflineBufferSamplesInto: dest range is outside the ArrayBuffer");
   }
   if (dest_floats == 0) {
     return jsi::Value(0);
@@ -299,7 +299,7 @@ jsi::Value jsiCopyAudioPeaksInto(jsi::Runtime &rt, const jsi::Value &,
                                  const jsi::Value *args, size_t count) {
   if (count < 6) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] copyAudioPeaksInto requires 6 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyAudioPeaksInto requires 6 arguments");
   }
   const std::string peaks_id = requireStringArg(rt, args, 0, "peaksId");
   const int from_bucket = requireIntArg(rt, args, 1, "fromBucket");
@@ -316,7 +316,7 @@ jsi::Value jsiCopyAudioPeaksInto(jsi::Runtime &rt, const jsi::Value &,
   if (byte_offset < 0 || (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
       static_cast<size_t>(byte_offset) > dest_size) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] copyAudioPeaksInto: byteOffset is outside the ArrayBuffer");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyAudioPeaksInto: byteOffset is outside the ArrayBuffer");
   }
   const size_t dest_floats = (dest_size - static_cast<size_t>(byte_offset)) / sizeof(float);
   if (bucket_count == 0) {

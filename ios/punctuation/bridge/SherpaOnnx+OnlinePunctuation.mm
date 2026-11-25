@@ -25,8 +25,8 @@
 
 namespace {
 
-static NSString *kInitErr = @"PUNCTUATION_INIT_ERROR";
-static NSString *kPunctErr = @"PUNCTUATION_ERROR";
+static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
+static NSString *kPunctErr = @"PUNCTUATION_FAILED";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
 static NSString *kTxtState = @"TEXT_INVALID_STATE";

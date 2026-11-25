@@ -113,7 +113,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFeedChunk(
     auto* session = reinterpret_cast<sherpa::AudioEncodeSession*>(sessionPtr);
     jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
     if (!ptr) {
-        return env->NewStringUTF("ENCODE_JNI_ERROR: Failed to get float array");
+        return env->NewStringUTF("ENCODE_INTERNAL_ERROR: Failed to get float array");
     }
 
     std::string err = session->feedChunk(ptr, (int)frameCount);

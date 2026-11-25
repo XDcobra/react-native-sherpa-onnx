@@ -546,7 +546,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ALIGNMENT_FORCED_CTC_STUCK` | `chunkedForcedCtc` had no progress on three consecutive anchors |
 | `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
-| `OFFLINE_OOM` | Not enough memory for offline alignment; native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
+| `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment; native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
 
 ## Use case examples
 
@@ -670,7 +670,7 @@ await releasePipelineTextBuffer(hypothesis);
 
 ### What does OOM look like?
 
-Native OOM is passed through as `OFFLINE_OOM`. The SDK does not add extra guardrail warnings or hidden fallback behavior.
+Native OOM is passed through as `ALIGNMENT_OUT_OF_MEMORY`. The SDK does not add extra guardrail warnings or hidden fallback behavior.
 
 ## Example app
 

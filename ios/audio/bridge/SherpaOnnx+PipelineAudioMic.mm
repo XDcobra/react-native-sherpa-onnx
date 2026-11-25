@@ -23,9 +23,9 @@
 #include <vector>
 
 static NSString *const kPAMicErrBufferNotFound = @"AUDIO_BUFFER_NOT_FOUND";
-static NSString *const kPAMicErrBufferInvalidated = @"BUFFER_INVALIDATED";
+static NSString *const kPAMicErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAMicErrInvalidState = @"AUDIO_INVALID_STATE";
-static NSString *const kPAMicErrCaptureError = @"AUDIO_CAPTURE_ERROR";
+static NSString *const kPAMicErrCaptureError = @"AUDIO_CAPTURE_FAILED";
 
 static NSString *pa_input_kind_for_port(AVAudioSessionPort portType) {
   if ([portType isEqualToString:AVAudioSessionPortBuiltInMic]) return @"built_in_mic";

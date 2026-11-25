@@ -189,7 +189,7 @@ function toSummary(raw: any): VadSummary {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectVadModel(
@@ -259,7 +259,7 @@ export async function detectVadModel(
 /**
  * Create a VAD engine (offline process + live pipeline). Call `destroy()` when finished.
  * @throws {Error} `VAD_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} `VAD_MODEL_INIT_FAILED` — native VAD model could not be loaded.
+ * @throws {Error} `VAD_INIT_FAILED` — native VAD model could not be loaded.
  */
 export async function createStreamingVad(
   options: VadInitializeOptions

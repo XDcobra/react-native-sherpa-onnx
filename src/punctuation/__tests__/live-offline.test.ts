@@ -158,7 +158,7 @@ describe('offline punctuation live overload', () => {
       punc.punctuate('txt_live_in_1', 'txt_live_out_1', {
         segmentation: undefined,
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('LP-3 rejects speech-domain policy for punctuation live overload', async () => {
@@ -173,7 +173,7 @@ describe('offline punctuation live overload', () => {
           policy: { evaluator: 'speech_energy_silence' },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('LP-4 rejects text_punctuation_assisted policy without punctuationInstanceId', async () => {

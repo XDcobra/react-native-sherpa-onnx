@@ -123,7 +123,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(logTag, "copyFile error", e)
-      promise.reject(FileIOErrorCodes.READ_ERROR, e.message, e)
+      promise.reject(FileIOErrorCodes.READ_FAILED, e.message, e)
     } finally {
       FileIOStreamCopy.unregisterOperation(operationId)
     }
@@ -171,7 +171,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(logTag, "saveText error", e)
-      promise.reject(FileIOErrorCodes.WRITE_ERROR, e.message, e)
+      promise.reject(FileIOErrorCodes.WRITE_FAILED, e.message, e)
     }
   }
 
@@ -309,7 +309,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(logTag, "shareFiles error", e)
-      promise.reject(FileIOErrorCodes.READ_ERROR, "Failed to share files: ${e.message}", e)
+      promise.reject(FileIOErrorCodes.READ_FAILED, "Failed to share files: ${e.message}", e)
     }
   }
 

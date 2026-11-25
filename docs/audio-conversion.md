@@ -283,7 +283,7 @@ Input: pipeline buffer **or** `FileSource` (same decode list as [audiobuffer-off
 
 Out of scope: ALAC (not in public `AudioOutputFormat`), video encode.
 
-The container is chosen from `format`, not from the file name, so the output path can have any extension. `aac` needs FFmpeg's `adts` muxer, which the SDK prebuilts include from `9.1-2` on; with an FFmpeg build without it, `aac` rejects with `AUDIO_SAVE_ENCODE_ERROR: ENCODE_FORMAT_UNSUPPORTED: … adts …` (use `m4a`).
+The container is chosen from `format`, not from the file name, so the output path can have any extension. `aac` needs FFmpeg's `adts` muxer, which the SDK prebuilts include from `9.1-2` on; with an FFmpeg build without it, `aac` rejects with `AUDIO_SAVE_ENCODE_FAILED: ENCODE_FORMAT_UNSUPPORTED: … adts …` (use `m4a`).
 
 ## Sample-rate semantics
 
@@ -338,8 +338,8 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 | `AUDIO_SAVE_INVALID_SAMPLE_RATE` | `outputSampleRateHz` is invalid for the selected codec. |
 | `AUDIO_SAVE_INVALID_QUALITY` | `quality` or `bitrate` values are invalid. |
 | `AUDIO_SAVE_INVALID_RANGE` | A range is NaN or inverted (`endMs` must be greater than `startMs`). |
-| `AUDIO_SAVE_ENCODE_ERROR` | Native decode or encode processing failed. |
-| `AUDIO_SAVE_FILE_WRITE_ERROR` | The destination file could not be written. |
+| `AUDIO_SAVE_ENCODE_FAILED` | Native decode or encode processing failed. |
+| `AUDIO_SAVE_FILE_WRITE_FAILED` | The destination file could not be written. |
 | `AUDIO_SAVE_DESTINATION_INVALID` | Destination resolution produced an invalid output path. |
 | `AUDIO_SAVE_CANCELLED` | The operation was cancelled via `AbortSignal`. |
 

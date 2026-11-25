@@ -300,7 +300,7 @@ internal class PcmPlayerSession(
     val first = terminalError == null
     if (first) {
       terminalError = TerminalErrorState(
-        code = OfflineOomError.CODE,
+        code = "PCM_PLAYER_OUT_OF_MEMORY",
         message = OfflineOomError.message("playback"),
         cause = error
       )
@@ -308,7 +308,7 @@ internal class PcmPlayerSession(
 
     android.util.Log.e(
       "PcmPlayerSession",
-      "OFFLINE_OOM $path bufferId=$bufferId queuedFrames=${queueSnapshot().first}; stopping playback",
+      "PCM_PLAYER_OUT_OF_MEMORY $path bufferId=$bufferId queuedFrames=${queueSnapshot().first}; stopping playback",
       error
     )
 

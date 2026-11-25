@@ -41,38 +41,38 @@ internal class TtsLifecycleService(
   fun getTtsSampleRate(instanceId: String, promise: Promise) {
     try {
       val inst = repository[instanceId] ?: run {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: TTS instance not found: $instanceId")
+        promise.reject("TTS_QUERY_FAILED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: TTS not initialized")
+        promise.reject("TTS_QUERY_FAILED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchSampleRate().toDouble())
     } catch (e: Exception) {
-      Log.e("SherpaOnnxTts", "TTS_ERROR: Failed to get sample rate", e)
-      promise.reject("TTS_ERROR", "Failed to get sample rate", e)
+      Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: Failed to get sample rate", e)
+      promise.reject("TTS_QUERY_FAILED", "Failed to get sample rate", e)
     }
   }
 
   fun getTtsNumSpeakers(instanceId: String, promise: Promise) {
     try {
       val inst = repository[instanceId] ?: run {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: TTS instance not found: $instanceId")
+        promise.reject("TTS_QUERY_FAILED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: TTS not initialized")
+        promise.reject("TTS_QUERY_FAILED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchNumSpeakers().toDouble())
     } catch (e: Exception) {
-      Log.e("SherpaOnnxTts", "TTS_ERROR: Failed to get number of speakers", e)
-      promise.reject("TTS_ERROR", "Failed to get number of speakers", e)
+      Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: Failed to get number of speakers", e)
+      promise.reject("TTS_QUERY_FAILED", "Failed to get number of speakers", e)
     }
   }
 
@@ -84,8 +84,8 @@ internal class TtsLifecycleService(
       }
       promise.resolve(null)
     } catch (e: Exception) {
-      Log.e("SherpaOnnxTts", "TTS_RELEASE_ERROR: Failed to release TTS resources", e)
-      promise.reject("TTS_RELEASE_ERROR", "Failed to release TTS resources", e)
+      Log.e("SherpaOnnxTts", "TTS_DESTROY_FAILED: Failed to release TTS resources", e)
+      promise.reject("TTS_DESTROY_FAILED", "Failed to release TTS resources", e)
     }
   }
 
@@ -97,8 +97,8 @@ internal class TtsLifecycleService(
     try {
       val result = nativeDetectTtsModel(modelDir, assetName, modelType ?: "auto", quantization)
       if (result == null) {
-        Log.e("SherpaOnnx", "DETECT_ERROR: TTS model detection returned null")
-        promise.reject("DETECT_ERROR", "TTS model detection returned null")
+        Log.e("SherpaOnnx", "TTS_DETECT_FAILED: TTS model detection returned null")
+        promise.reject("TTS_DETECT_FAILED", "TTS model detection returned null")
         return
       }
       val success = result["success"] as? Boolean ?: false
@@ -173,8 +173,8 @@ internal class TtsLifecycleService(
       }
       promise.resolve(resultMap)
     } catch (e: Exception) {
-      Log.e("SherpaOnnx", "DETECT_ERROR: TTS model detection failed: ${e.message}", e)
-      promise.reject("DETECT_ERROR", "TTS model detection failed: ${e.message}", e)
+      Log.e("SherpaOnnx", "TTS_DETECT_FAILED: TTS model detection failed: ${e.message}", e)
+      promise.reject("TTS_DETECT_FAILED", "TTS model detection failed: ${e.message}", e)
     }
   }
 }

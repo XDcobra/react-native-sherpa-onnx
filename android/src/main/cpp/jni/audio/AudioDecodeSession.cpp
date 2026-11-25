@@ -1230,7 +1230,7 @@ AudioDecodeResult decodeFileFFmpeg(
         srcSampleRate,
         isRawAdtsDemuxer ? "adts_peek" : "codecpar");
     if (!swrReady) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Failed to initialize resampler");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
     }
   } else {
     AUDIO_DECODE_DBG(
@@ -1244,7 +1244,7 @@ AudioDecodeResult decodeFileFFmpeg(
     }
     int frameSampleRate = decodedFrame->sample_rate > 0 ? decodedFrame->sample_rate : decCtx->sample_rate;
     if (frameSampleRate <= 0) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Unknown source sample rate after first frame");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Unknown source sample rate after first frame");
     }
     if (decodedFrame->ch_layout.nb_channels > 0) {
       srcChannels = decodedFrame->ch_layout.nb_channels;
@@ -1272,7 +1272,7 @@ AudioDecodeResult decodeFileFFmpeg(
             outChannels,
             srcSampleRate,
             reason)) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Failed to initialize resampler");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
     }
     swrReady = true;
   };
@@ -1446,7 +1446,7 @@ AudioDecodeResult decodeFileFFmpeg(
 
       int converted = swr_convert(swr, outBuf, maxOutSamples, inBuf, frame->nb_samples);
       if (converted < 0) {
-        throw std::runtime_error("DECODE_RESAMPLE_ERROR: Resampling failed");
+        throw std::runtime_error("DECODE_RESAMPLE_FAILED: Resampling failed");
       }
 
       // Accumulate into chunk buffer

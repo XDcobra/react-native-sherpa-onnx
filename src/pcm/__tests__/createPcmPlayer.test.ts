@@ -127,7 +127,7 @@ describe('createPcmPlayer start options', () => {
   test('subscribes listeners before native create and removes them when it fails', async () => {
     mockNative.createPcmPlayer.mockImplementation(async () => {
       expect(mockAddListener).toHaveBeenCalledTimes(2);
-      throw Object.assign(new Error('boom'), { code: 'PCM_PLAYER_ERROR' });
+      throw Object.assign(new Error('boom'), { code: 'PCM_PLAYER_FAILED' });
     });
     await expect(
       createPcmPlayer(BUFFER_ID, {
@@ -136,7 +136,7 @@ describe('createPcmPlayer start options', () => {
         onEnded: jest.fn(),
         onPosition: jest.fn(),
       })
-    ).rejects.toMatchObject({ code: 'PCM_PLAYER_ERROR' });
+    ).rejects.toMatchObject({ code: 'PCM_PLAYER_FAILED' });
     expect(mockRemove).toHaveBeenCalledTimes(2);
   });
 

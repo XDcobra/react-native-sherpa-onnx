@@ -380,10 +380,11 @@ function mapNativeChunkedForcedCtcError(
   const normalizedCode =
     codeFromObject.length > 0 ? codeFromObject : codeFromMessage;
 
-  if (normalizedCode === 'OFFLINE_OOM') {
+  if (normalizedCode === 'ALIGNMENT_OUT_OF_MEMORY') {
     return createChunkedForcedCtcError(
-      'OFFLINE_OOM',
-      messageFromError || 'OFFLINE_OOM: Native alignment ran out of memory.',
+      'ALIGNMENT_OUT_OF_MEMORY',
+      messageFromError ||
+        'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.',
       error
     );
   }

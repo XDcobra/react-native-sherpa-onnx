@@ -54,7 +54,7 @@ function createDiarizationPipelineHandle(
 /**
  * Create an online speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Failed to initialize streaming diarization native engine` / `DIARIZATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Failed to initialize streaming diarization native engine` / `DIARIZATION_INIT_FAILED`).
  */
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions

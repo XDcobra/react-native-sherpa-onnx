@@ -28,7 +28,7 @@ internal class AssetPathResolver(
       val errorMessage =
         "Failed to resolve bundled asset path: ${e.message ?: e.javaClass.simpleName}"
       Log.e(logTag, errorMessage, e)
-      promise.reject("PATH_RESOLVE_ERROR", errorMessage, e)
+      promise.reject("ASSETS_PATH_RESOLVE_FAILED", errorMessage, e)
     }
   }
 

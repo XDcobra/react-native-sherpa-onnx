@@ -56,7 +56,7 @@ export const LanguageIdErrorCode = {
   INVALID_ARGUMENT: 'LANGUAGE_ID_INVALID_ARGUMENT',
   BUFFER_NOT_FOUND: 'LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND',
   BUFFER_EMPTY: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
-  INIT_FAILED: 'LANGUAGE_ID_INIT_ERROR',
+  INIT_FAILED: 'LANGUAGE_ID_INIT_FAILED',
   IDENTIFY_FAILED: 'LANGUAGE_ID_IDENTIFY_FAILED',
   DESTROYED: 'LANGUAGE_ID_DESTROYED',
 } as const;
@@ -219,7 +219,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
@@ -238,7 +238,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
@@ -255,7 +255,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — live identify pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   identify(
     audioIn: LiveAudioBufferIdSource,
@@ -272,7 +272,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmented auto policy fields are invalid.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
@@ -289,7 +289,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   labelOfflineSegments(

@@ -473,13 +473,13 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or input directory is invalid. |
-| `DIARIZATION_INIT_ERROR` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
-| `DIARIZATION_ERROR` | General streaming runtime error (e.g. pipeline start failure, invalid state transition). |
+| `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
+| `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
+| `DIARIZATION_FAILED` | General streaming runtime error (e.g. pipeline start failure, invalid state transition). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on an engine or native instance that is not initialized. |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`). |
-| `STREAMING_PIPELINE_ERROR` | Fatal pipeline worker thread exception. |
+| `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
 
 ---
 

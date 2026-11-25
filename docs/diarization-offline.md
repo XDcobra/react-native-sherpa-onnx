@@ -139,7 +139,7 @@ console.log(result.numSpeakers, result.segmentCount);
 
 **Progress.** `onProgress` gets `DiarizationProgress` events while native code runs: `phase` is `'segmentation'` (one step per analysis window), then `'embedding'` (one step per speaker embedding), then `'clustering'`. `currentSegment` / `totalSegments` count the steps of the current phase and `fraction` covers the whole run. Events come at most about once per percent, plus one at each phase end; a final event with `fraction: 1` and no `phase` follows when the call finishes.
 
-**Out of memory.** When native code runs out of memory, the call rejects with `code: 'OFFLINE_OOM'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
+**Out of memory.** When native code runs out of memory, the call rejects with `code: 'DIARIZATION_OUT_OF_MEMORY'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
 
 ### `engine.recluster(options?)`
 
@@ -273,7 +273,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
 | `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startSec, endSec, clusterId, name }` |
-| `DiarizationErrorCode` | Error code object (`INVALID_ARGUMENT`, `INIT_ERROR`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`) |
+| `DiarizationErrorCode` | Error code object (`INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 
 ### Related buffer types
@@ -292,12 +292,12 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Code | Typical reason |
 | --- | --- |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind) |
-| `DIARIZATION_INIT_ERROR` | Engine init failed (missing model / ORT) |
+| `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT) |
 | `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |
 | `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
-| `OFFLINE_OOM` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
-| `DETECT_ERROR` | Model detection failed or pack layout invalid |
+| `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
+| `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
 
 ## Architecture note
 
