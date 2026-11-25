@@ -224,7 +224,8 @@ export interface LiveAudioBufferSegmentEvent {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the segment, in µs. */
+  durationUs: number;
   confidence?: number;
   reason?: string;
   source?: string;

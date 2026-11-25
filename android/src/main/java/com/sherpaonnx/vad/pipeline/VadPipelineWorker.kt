@@ -52,7 +52,7 @@ class VadPipelineWorker(
   @Volatile private var error: String? = null
   @Volatile private var speech = false
 
-  private var speechDurationMs = 0L
+  private var speechDurationUs = 0L
   private var segmentCount = 0
   private val vadFrameSize = config.runtimeOptions.windowSize.coerceAtLeast(1)
   private var pendingVadSamples = FloatArray(0)
@@ -102,7 +102,7 @@ class VadPipelineWorker(
           "unitsRead" to unitsRead,
           "unitsWritten" to unitsWritten,
           "segmentCount" to segmentCount,
-          "speechDurationMs" to speechDurationMs,
+          "speechDurationUs" to speechDurationUs,
         )
       )
     } catch (e: Exception) {
@@ -182,13 +182,13 @@ class VadPipelineWorker(
         startSample = segment.startSample,
         endSample = segment.endSample,
         sampleRate = config.sampleRate,
-        durationMs = segment.durationMs,
+        durationUs = segment.durationUs,
         confidence = confidence,
         payloadJson = """{"source":"vad","engine":"vad","decision":"model","score":$confidence}""",
       )
       unitsWritten++
       segmentCount++
-      speechDurationMs += segment.durationMs.toLong()
+      speechDurationUs += segment.durationUs
     }
   }
 

@@ -165,8 +165,8 @@ class SherpaOnnxVadHelper(
       for (item in raw) {
         val start = (item["startSample"] as? Number)?.toInt() ?: 0
         val end = (item["endSample"] as? Number)?.toInt() ?: start
-        val durationMs = (item["durationMs"] as? Number)?.toInt() ?: 0
-        out.add(VadSegment(startSample = start, endSample = end, durationMs = durationMs))
+        val durationUs = (item["durationUs"] as? Number)?.toLong() ?: 0L
+        out.add(VadSegment(startSample = start, endSample = end, durationUs = durationUs))
       }
       return out
     }
@@ -573,7 +573,7 @@ class SherpaOnnxVadHelper(
       putDouble("unitsRead", audio.numSamples.toDouble())
       putDouble("unitsWritten", stats.segmentCount.toDouble())
       putDouble("segmentCount", stats.segmentCount.toDouble())
-      putDouble("speechDurationMs", stats.speechDurationMs.toDouble())
+      putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
     }
     promise.resolve(out)
   }
@@ -581,7 +581,7 @@ class SherpaOnnxVadHelper(
   private data class OfflineInferenceStats(
     val chunksProcessed: Int,
     val segmentCount: Int,
-    val speechDurationMs: Long,
+    val speechDurationUs: Long,
   )
 
   /** iOS-aligned offline path: windowed AcceptWaveform → Flush → PopSegments. */
@@ -599,7 +599,7 @@ class SherpaOnnxVadHelper(
     }
     cfg.runtime.flush()
     val segments = cfg.runtime.popSegments()
-    var speechDurationMs = 0L
+    var speechDurationUs = 0L
     for (segment in segments) {
       appendSegmentRecord(
         records,
@@ -610,12 +610,12 @@ class SherpaOnnxVadHelper(
         segment.endSample,
         1.0,
       )
-      speechDurationMs += segment.durationMs.toLong()
+      speechDurationUs += segment.durationUs
     }
     return OfflineInferenceStats(
       chunksProcessed = chunksProcessed,
       segmentCount = segments.size,
-      speechDurationMs = speechDurationMs,
+      speechDurationUs = speechDurationUs,
     )
   }
 
@@ -628,7 +628,7 @@ class SherpaOnnxVadHelper(
     end: Int,
     confidence: Double,
   ) {
-    val durationMs = ((end - start) * 1000) / cfg.sampleRate
+    val durationUs = SegmentRecord.framesToUs((end - start).toLong(), cfg.sampleRate)
     if (liveTarget != null) {
       liveTarget.appendSegment(
         "speech",
@@ -636,7 +636,7 @@ class SherpaOnnxVadHelper(
         start,
         end,
         cfg.sampleRate,
-        durationMs,
+        durationUs,
         confidence,
         """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
       )
@@ -649,7 +649,7 @@ class SherpaOnnxVadHelper(
           startSample = start,
           endSample = end,
           sampleRate = cfg.sampleRate,
-          durationMs = durationMs,
+          durationUs = durationUs,
           confidence = confidence,
           payloadJson = """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
         )

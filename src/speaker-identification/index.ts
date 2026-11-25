@@ -241,18 +241,18 @@ function assertVerifyOptions(
   }
 }
 
-function spanDurationMs(span: SegmentMeta): number {
+function spanDurationUs(span: SegmentMeta): number {
   if (
-    typeof span.durationMs === 'number' &&
-    Number.isFinite(span.durationMs) &&
-    span.durationMs > 0
+    typeof span.durationUs === 'number' &&
+    Number.isFinite(span.durationUs) &&
+    span.durationUs > 0
   ) {
-    return span.durationMs;
+    return span.durationUs;
   }
   const sampleRate = span.sampleRate;
   if (sampleRate > 0) {
     return Math.round(
-      ((span.endSample - span.startSample) * 1000) / sampleRate
+      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
     );
   }
   return 0;
@@ -421,7 +421,7 @@ export async function createSpeakerIdentification(
         throwIfOrchestrationAborted(signal);
         const span = spans[i]!;
         const speakerName = trimmedPerSpan[i]!;
-        progressSession.emitStep(i, spans.length, spanDurationMs(span));
+        progressSession.emitStep(i, spans.length, spanDurationUs(span));
         const bucket = byName.get(speakerName);
         if (bucket) {
           bucket.startSamples.push(span.startSample);
@@ -580,8 +580,8 @@ export async function createSpeakerIdentification(
         for (let i = 0; i < spans.length; i++) {
           throwIfOrchestrationAborted(signal);
           const span = spans[i]!;
-          const durationMs = spanDurationMs(span);
-          progressSession.emitStep(i, spans.length, durationMs);
+          const durationUs = spanDurationUs(span);
+          progressSession.emitStep(i, spans.length, durationUs);
 
           const result = await SherpaOnnx.identifySpeakerOffline(
             engine.instanceId,
@@ -608,7 +608,7 @@ export async function createSpeakerIdentification(
             startSample: span.startSample,
             endSample: span.endSample,
             sampleRate,
-            durationMs,
+            durationUs,
             ...(span.confidence != null ? { confidence: span.confidence } : {}),
             payload: { source: 'sid', speakerName },
           });
@@ -619,7 +619,7 @@ export async function createSpeakerIdentification(
             startSample: span.startSample,
             endSample: span.endSample,
             sampleRate,
-            durationMs,
+            durationUs,
             speakerName,
           });
         }
@@ -711,8 +711,8 @@ export async function createSpeakerIdentification(
         throwIfOrchestrationAborted(signal);
         const span = spans[i]!;
         const expectedName = expectedPerSpan[i]!;
-        const durationMs = spanDurationMs(span);
-        progressSession.emitStep(i, spans.length, durationMs);
+        const durationUs = spanDurationUs(span);
+        progressSession.emitStep(i, spans.length, durationUs);
         const result = await SherpaOnnx.verifySpeakerOffline(
           engine.instanceId,
           manager.managerId,
@@ -735,7 +735,7 @@ export async function createSpeakerIdentification(
           startSample: span.startSample,
           endSample: span.endSample,
           sampleRate: span.sampleRate,
-          durationMs,
+          durationUs,
           expectedName,
           matched,
         });

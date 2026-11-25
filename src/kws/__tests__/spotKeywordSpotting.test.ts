@@ -159,8 +159,8 @@ describe('KeywordSpottingEngine.spot', () => {
       domain: 'text',
       text: 'hi',
       tokens: ['h', 'i'],
-      timestamps: [0.1, 0.2],
-      meta: { source: 'kws_stream', keyword: 'hi', startTime: 0.05 },
+      timestampsUs: [100_000, 200_000],
+      meta: { source: 'kws_stream', keyword: 'hi', startUs: 50_000 },
     });
     onSegment?.({
       liveBufferId: 'live_text',
@@ -178,8 +178,8 @@ describe('KeywordSpottingEngine.spot', () => {
     expect(onKeyword).toHaveBeenCalledWith({
       keyword: 'hi',
       tokens: ['h', 'i'],
-      timestamps: [0.1, 0.2],
-      startTime: 0.05,
+      timestampsUs: [100_000, 200_000],
+      startUs: 50_000,
       segmentIndex: 0,
     });
   });

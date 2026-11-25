@@ -88,14 +88,20 @@ export async function mapDiarizationToNames(
         continue;
       }
       const sampleRate = seg.sampleRate > 0 ? seg.sampleRate : 0;
-      const startSec = sampleRate > 0 ? seg.startSample / sampleRate : 0;
-      const endSec = sampleRate > 0 ? seg.endSample / sampleRate : 0;
+      const startUs =
+        sampleRate > 0
+          ? Math.round((seg.startSample * 1_000_000) / sampleRate)
+          : 0;
+      const endUs =
+        sampleRate > 0
+          ? Math.round((seg.endSample * 1_000_000) / sampleRate)
+          : 0;
       timeline.push({
         startSample: seg.startSample,
         endSample: seg.endSample,
         sampleRate: seg.sampleRate,
-        startSec,
-        endSec,
+        startUs,
+        endUs,
         clusterId,
         name: clusterToName.has(clusterId)
           ? clusterToName.get(clusterId) ?? null

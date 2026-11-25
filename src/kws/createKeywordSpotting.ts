@@ -93,16 +93,18 @@ function mapSegmentToKeywordDetection(
   if (!keyword) {
     return null;
   }
-  const startTimeRaw = meta.startTime;
-  const startTime =
-    typeof startTimeRaw === 'number' && Number.isFinite(startTimeRaw)
-      ? startTimeRaw
+  const startUsRaw = meta.startUs;
+  const startUs =
+    typeof startUsRaw === 'number' && Number.isFinite(startUsRaw)
+      ? startUsRaw
       : undefined;
   return {
     keyword,
     tokens: Array.isArray(segment.tokens) ? segment.tokens : [],
-    timestamps: Array.isArray(segment.timestamps) ? segment.timestamps : [],
-    ...(startTime !== undefined ? { startTime } : {}),
+    timestampsUs: Array.isArray(segment.timestampsUs)
+      ? segment.timestampsUs
+      : [],
+    ...(startUs !== undefined ? { startUs } : {}),
     segmentIndex: event.segmentIndex,
   };
 }

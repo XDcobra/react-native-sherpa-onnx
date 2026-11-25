@@ -2,6 +2,7 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "SegTypes.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../core/AudioTaggingBridgeState.h"
@@ -299,7 +300,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         if (end <= start) {
           resolve(@{
             @"events": @[],
-            @"audioDuration": @(0.0),
+            @"audioDurationUs": @(0.0),
             @"elapsedMs": @(0.0),
             @"topK": @(effectiveTopK),
           });
@@ -333,9 +334,8 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       sampleRate = pcmView.sampleRate;
 
       const auto t0 = std::chrono::steady_clock::now();
-      const double audioDuration = (sampleRate > 0)
-          ? static_cast<double>(pcmView.count) / static_cast<double>(sampleRate)
-          : 0.0;
+      const int64_t audioDurationUs =
+          seg_frames_to_us(static_cast<int64_t>(pcmView.count), sampleRate);
 
       RCTLogInfo(@"[SherpaOnnx:audioTagging] tagOffline instanceId=%@ bufferId=%@ sampleRate=%d numSamples=%zu topK=%d",
                  instanceId, audioBufferId, sampleRate, pcmView.count, (int)effectiveTopK);
@@ -369,7 +369,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
 
       resolve(@{
         @"events": events,
-        @"audioDuration": @(audioDuration),
+        @"audioDurationUs": @((double)audioDurationUs),
         @"elapsedMs": @(elapsedMs),
         @"topK": @(effectiveTopK),
       });

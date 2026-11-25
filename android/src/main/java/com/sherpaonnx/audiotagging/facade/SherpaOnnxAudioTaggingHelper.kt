@@ -330,7 +330,7 @@ internal class SherpaOnnxAudioTaggingHelper(
           if (frameCount == 0) {
             val result = Arguments.createMap()
             result.putArray("events", Arguments.createArray())
-            result.putDouble("audioDuration", 0.0)
+            result.putDouble("audioDurationUs", 0.0)
             result.putDouble("elapsedMs", 0.0)
             result.putInt("topK", effectiveTopK)
             promise.resolve(result)
@@ -342,8 +342,8 @@ internal class SherpaOnnxAudioTaggingHelper(
               "startSample=$start endSample=$end frameCount=$frameCount",
           )
         }
-        val audioDuration =
-          if (sampleRate > 0) frameCount.toDouble() / sampleRate.toDouble() else 0.0
+        val audioDurationUs =
+          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(frameCount.toLong(), sampleRate)
 
         Log.d(
           AudioTaggingErrorCodes.TAG,
@@ -400,7 +400,7 @@ internal class SherpaOnnxAudioTaggingHelper(
 
         val result = Arguments.createMap()
         result.putArray("events", eventArray)
-        result.putDouble("audioDuration", audioDuration)
+        result.putDouble("audioDurationUs", audioDurationUs.toDouble())
         result.putDouble("elapsedMs", elapsedMs)
         result.putInt("topK", effectiveTopK)
         promise.resolve(result)

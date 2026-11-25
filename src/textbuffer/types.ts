@@ -156,7 +156,8 @@ export interface LiveTextSegment {
   source: LiveTextBufferPartialSource;
   segmentIndex: number;
   tokens?: string[];
-  timestamps?: number[];
+  /** Start time of each token, in µs. */
+  timestampsUs?: number[];
   /**
    * Opaque metadata dictionary attached to this segment.
    * Pipeline workers interpret feature-specific keys and fall back to pipeline defaults.

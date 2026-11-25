@@ -186,7 +186,7 @@ describe('createLanguageIdentification', () => {
     it('evaluates language from offline audio buffer ID', async () => {
       (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
         lang: 'de',
-        audioDuration: 4.5,
+        audioDurationUs: 4_500_000,
         elapsedMs: 85,
       });
 
@@ -202,7 +202,7 @@ describe('createLanguageIdentification', () => {
       );
       expect(res).toEqual({
         lang: 'de',
-        audioDuration: 4.5,
+        audioDurationUs: 4_500_000,
         elapsedMs: 85,
       });
     });
@@ -210,7 +210,7 @@ describe('createLanguageIdentification', () => {
     it('evaluates language from OfflineAudioBufferRef object', async () => {
       (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
         lang: 'en',
-        audioDuration: 2.1,
+        audioDurationUs: 2_100_000,
         elapsedMs: 40,
       });
 

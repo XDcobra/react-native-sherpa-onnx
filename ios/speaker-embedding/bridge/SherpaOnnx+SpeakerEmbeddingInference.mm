@@ -1024,9 +1024,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           unknownCount++;
         }
 
-        const int durationMs = span.durationMs > 0
-            ? span.durationMs
-            : ((inSampleRate > 0) ? ((span.endSample - span.startSample) * 1000) / inSampleRate : 0);
+        const int64_t durationUs = span.durationUs > 0
+            ? span.durationUs
+            : seg_frames_to_us(static_cast<int64_t>(span.endSample) - span.startSample, inSampleRate);
 
         SegRecord r = span;
         if (!speakerName.empty()) {

@@ -38,7 +38,7 @@ try {
     path: '/absolute/path/clip.wav',
   });
   const result = await slid.identify(audio);
-  console.log(result.lang, result.audioDuration, result.elapsedMs);
+  console.log(result.lang, result.audioDurationUs, result.elapsedMs);
   await releasePipelineAudioBuffer(audio);
 } finally {
   await slid.destroy();
@@ -73,7 +73,7 @@ Optional empty `targetSegmentBuffer` attaches `LanguageIdSpeechSegmentPayload` f
 | --- | --- | --- |
 | **Audio in** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Short clip (oneshot) or long-form (segmented) |
 | **Segments out (optional)** | [`OfflineSegmentBuffer`](segmentbuffer-offline.md) | `payload.source: 'languageId'`, `lang` |
-| **Return** | oneshot / `SegmentedLanguageIdentificationResult` | Oneshot: `{ lang, audioDuration, elapsedMs }`; segmented: dominant language, distribution, switches, segments |
+| **Return** | oneshot / `SegmentedLanguageIdentificationResult` | Oneshot: `{ lang, audioDurationUs, elapsedMs }`; segmented: dominant language, distribution, switches, segments |
 | **Engine** | `LanguageIdentificationEngine` via `createLanguageIdentification` | `identify` oneshot / segmented; `labelOfflineSegments` |
 
 ## Segmentation (Optional)
@@ -283,7 +283,7 @@ await slid.identify(audio, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
   onProgress: (p) => console.log(p.currentSegment, p.totalSegments),
   // feature callback — already includes lang (no pull):
-  onSegment: (e) => console.log(e.segmentIndex, e.lang, e.durationMs),
+  onSegment: (e) => console.log(e.segmentIndex, e.lang, e.durationUs),
   onLanguageChanged: (e) => console.log(e.previousLang ?? '—', '→', e.currentLang),
 });
 ```
@@ -304,9 +304,9 @@ Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgres
 | `LanguageIdentificationInitializeOptions` | Init options for `createLanguageIdentification` (`modelSource`, `customConfig`, `quantization`, `numThreads`, …) |
 | `LanguageIdCustomConfig` | `{ encoder, decoder }` `FileSource` paths for custom init |
 | `LanguageIdentificationOptions` | Optional `segmentation`, `onProgress`, `onSegment`, `onLanguageChanged`, `targetSegmentBuffer`, `signal` |
-| `LanguageIdentificationResult` | `{ lang, audioDuration, elapsedMs }` |
+| `LanguageIdentificationResult` | `{ lang, audioDurationUs, elapsedMs }` |
 | `SegmentedLanguageIdentificationResult` | `{ dominantLanguage, distribution, switches, segments, totalSegments, processingTimeMs }` |
-| `LanguageIdSegmentEntry` | Per-segment detail: `segmentIndex`, `startTime`, `endTime`, `durationMs`, `lang` |
+| `LanguageIdSegmentEntry` | Per-segment detail: `segmentIndex`, `startUs`, `endUs`, `durationUs`, `lang` |
 | `LanguageSwitchEntry` | `{ timestamp, from, to, segmentIndex }` |
 | `LanguageIdSegmentEvent` | Per-span callback event (`segmentIndex`, ranges, `lang`) |
 | `LanguageChangedEvent` | Language transition (`previousLang`, `currentLang`, `timestamp`, `segmentIndex`) |

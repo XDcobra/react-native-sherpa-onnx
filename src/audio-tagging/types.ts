@@ -87,7 +87,7 @@ export type AudioTaggingTagOptions = {
   errorRecovery?: ErrorRecoveryStrategy;
   /**
    * Called at the start of each segment (segmented runs only). Audio position
-   * of the segment: `currentSegmentStartMs` / `currentSegmentEndMs`.
+   * of the segment: `currentSegmentStartUs` / `currentSegmentEndUs`.
    */
   onProgress?: (progress: OrchestrationProgress) => void;
   /** Called as each segment is tagged (segmented runs only). */
@@ -113,7 +113,8 @@ export type AudioTaggingResult = {
   events: AudioTaggingEvent[];
   /** Highest-probability event, when any events were returned. */
   primary?: AudioTaggingEvent;
-  audioDuration: number;
+  /** Length of the tagged audio, in µs. */
+  audioDurationUs: number;
   elapsedMs: number;
   topK: number;
 };
@@ -123,10 +124,10 @@ export type AudioTaggingSegmentEvent = {
   /** 0-based position of the segment in this run. */
   segmentIndex: number;
   segmentCount: number;
-  /** Position in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   result: AudioTaggingResult;
 };
 
@@ -139,9 +140,10 @@ export type SegmentedAudioTaggingResult = {
 /** Live `onSegment` event mapped from LiveText commits. */
 export type AudioTaggingLiveSegmentEvent = {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the live audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   result: AudioTaggingResult;
 };
 

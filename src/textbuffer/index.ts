@@ -958,7 +958,7 @@ export async function getOfflineTextBufferTokensSlice(
 }
 
 /**
- * Get a slice of timestamps from an offline text buffer.
+ * Get a slice of token start times (µs) from an offline text buffer.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — malformed offline id.
  * @throws {Error} `TEXT_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `TEXT_SLICE_INVALID` — start or count is out of range.
@@ -981,7 +981,7 @@ export async function getOfflineTextBufferTimestampsSlice(
 }
 
 /**
- * Get a slice of durations from an offline text buffer.
+ * Get a slice of token durations (µs) from an offline text buffer.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — malformed offline id.
  * @throws {Error} `TEXT_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `TEXT_SLICE_INVALID` — start or count is out of range.
@@ -1093,7 +1093,7 @@ export async function appendLiveTextSegment(
   liveBufferId: LiveTextBufferIdSource,
   text: string,
   tokens?: string[],
-  timestamps?: number[],
+  timestampsUs?: number[],
   meta?: Record<string, unknown>
 ): Promise<{ segmentIndex: number }> {
   const id = resolveLiveTextBufferId(liveBufferId);
@@ -1102,7 +1102,7 @@ export async function appendLiveTextSegment(
     id,
     text,
     tokens,
-    timestamps,
+    timestampsUs,
     sanitizedMeta
   );
 
@@ -1201,8 +1201,8 @@ export function liveTextNotifyToTextSegment(
     text: segment.text,
     utf16Length,
     ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
-    ...(Array.isArray(segment.timestamps)
-      ? { timestamps: segment.timestamps }
+    ...(Array.isArray(segment.timestampsUs)
+      ? { timestampsUs: segment.timestampsUs }
       : {}),
     ...(typeof langRaw === 'string' && langRaw.length > 0
       ? { lang: langRaw }
@@ -1251,8 +1251,8 @@ export async function getLiveTextBufferSegments(
         : 'unknown',
     segmentIndex: segment.segmentIndex,
     ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
-    ...(Array.isArray(segment.timestamps)
-      ? { timestamps: segment.timestamps }
+    ...(Array.isArray(segment.timestampsUs)
+      ? { timestampsUs: segment.timestampsUs }
       : {}),
     ...(segment.meta != null ? { meta: sanitizeJsonMeta(segment.meta) } : {}),
   }));

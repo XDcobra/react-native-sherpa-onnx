@@ -866,18 +866,18 @@ function PyannotePolicyFields({
         onChange={(v) => update({ windowShiftRatio: v })}
       />
       <NumericField
-        label="Min duration on (s)"
-        value={policy.minDurationOn}
-        placeholder="0.3"
+        label="Min duration on (ms)"
+        value={policy.minDurationOnMs}
+        placeholder="300"
         disabled={disabled}
-        onChange={(v) => update({ minDurationOn: v })}
+        onChange={(v) => update({ minDurationOnMs: v })}
       />
       <NumericField
-        label="Min duration off (s)"
-        value={policy.minDurationOff}
-        placeholder="0.5"
+        label="Min duration off (ms)"
+        value={policy.minDurationOffMs}
+        placeholder="500"
         disabled={disabled}
-        onChange={(v) => update({ minDurationOff: v })}
+        onChange={(v) => update({ minDurationOffMs: v })}
       />
       <NumericField
         label="Min segment (ms)"

@@ -52,14 +52,14 @@ export type StreamingSttInitBridgeOptions = {
   blankPenalty?: number;
   debug?: boolean;
   rule1MustContainNonSilence?: boolean;
-  rule1MinTrailingSilence?: number;
-  rule1MinUtteranceLength?: number;
+  rule1MinTrailingSilenceMs?: number;
+  rule1MinUtteranceLengthMs?: number;
   rule2MustContainNonSilence?: boolean;
-  rule2MinTrailingSilence?: number;
-  rule2MinUtteranceLength?: number;
+  rule2MinTrailingSilenceMs?: number;
+  rule2MinUtteranceLengthMs?: number;
   rule3MustContainNonSilence?: boolean;
-  rule3MinTrailingSilence?: number;
-  rule3MinUtteranceLength?: number;
+  rule3MinTrailingSilenceMs?: number;
+  rule3MinUtteranceLengthMs?: number;
 };
 
 /** `initializeTts(instanceId, options)` — offline TTS. */
@@ -152,8 +152,8 @@ export type DiarizationInitBridgeOptions = {
   threshold?: number;
   /** Default false — upstream FastClusteringConfig.compute_confidence parity. */
   computeConfidence?: boolean;
-  minDurationOn?: number;
-  minDurationOff?: number;
+  minDurationOnMs?: number;
+  minDurationOffMs?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -186,7 +186,7 @@ export type AudioTaggingInitBridgeOptions = {
 /** Native result from `tagAudioOffline`. */
 export type AudioTaggingProcessNativeResult = {
   events: Array<{ name: string; index: number; prob: number }>;
-  audioDuration: number;
+  audioDurationUs: number;
   elapsedMs: number;
   topK: number;
 };
@@ -210,13 +210,13 @@ export type KeywordSpottingInitBridgeOptions = {
 /** Native result from `identifyLanguageOffline`. */
 export type LanguageIdProcessNativeResult = {
   lang: string;
-  audioDuration: number;
+  audioDurationUs: number;
   elapsedMs: number;
 };
 
 /** A single language switch event returned by native batch/segment processing. */
 export type LanguageIdNativeSwitchEntry = {
-  timestamp: number;
+  atUs: number;
   from: string | null;
   to: string;
   segmentIndex: number;
@@ -225,9 +225,9 @@ export type LanguageIdNativeSwitchEntry = {
 /** One detected speech segment with language information returned by native. */
 export type LanguageIdNativeSegmentEntry = {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 };
 
@@ -1622,7 +1622,7 @@ export interface Spec extends TurboModule {
     liveBufferId: string,
     text: string,
     tokens?: string[],
-    timestamps?: number[],
+    timestampsUs?: number[],
     meta?: Object
   ): Promise<{ segmentIndex: number }>;
 
@@ -1642,7 +1642,7 @@ export interface Spec extends TurboModule {
       source: string;
       segmentIndex: number;
       tokens?: string[];
-      timestamps?: number[];
+      timestampsUs?: number[];
       meta?: Object;
     }>;
   }>;
@@ -1751,7 +1751,7 @@ export interface Spec extends TurboModule {
     startSample: number,
     endSample: number,
     sampleRate: number,
-    durationMs?: number,
+    durationUs?: number,
     confidence?: number,
     /**
      * Strict payload contract (validated in JS/native):
@@ -1816,7 +1816,7 @@ export interface Spec extends TurboModule {
       startSample: number;
       endSample: number;
       sampleRate: number;
-      durationMs: number;
+      durationUs: number;
       confidence?: number;
       reason?: string;
       source?: string;
@@ -1837,7 +1837,7 @@ export interface Spec extends TurboModule {
       startSample: number;
       endSample: number;
       sampleRate: number;
-      durationMs: number;
+      durationUs: number;
       confidence?: number;
       reason?: string;
       source?: string;
@@ -1975,7 +1975,7 @@ export interface Spec extends TurboModule {
     unitsRead: number;
     unitsWritten: number;
     segmentCount: number;
-    speechDurationMs: number;
+    speechDurationUs: number;
   }>;
 
   flushVad(pipelineId: string): Promise<void>;

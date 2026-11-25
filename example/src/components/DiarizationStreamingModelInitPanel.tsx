@@ -463,7 +463,7 @@ export function DiarizationStreamingModelInitPanel({
           <View style={streamStyles.metaBadge}>
             <Text style={streamStyles.metaBadgeLabel}>Latency</Text>
             <Text style={streamStyles.metaBadgeValue}>
-              {s.engineInfo.latencySeconds.toFixed(2)}s
+              {(s.engineInfo.latencyUs / 1e6).toFixed(2)}s
             </Text>
           </View>
         </View>

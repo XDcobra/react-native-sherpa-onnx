@@ -423,7 +423,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: p.currentSegment,
             phase: 'stt',
             label: `STT Audio-Chunk ${p.currentSegment + 1}/${p.totalSegments}`,
-            durationMs: p.currentSegmentDurationMs ?? 0,
+            durationMs: Math.round((p.currentSegmentDurationUs ?? 0) / 1000),
           };
           sttEvents.push(ev);
           setSegmentEvents([...sttEvents]);
@@ -462,7 +462,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: i,
             phase: 'stt',
             label: `STT Audio-Chunk ${i + 1}/${detailedCount}`,
-            durationMs: speech?.durationMs ?? 0,
+            durationMs: Math.round((speech?.durationUs ?? 0) / 1000),
             reason: textSeg?.reason ?? speech?.reason,
             text: textSeg?.text,
             speechStartMs,
@@ -555,7 +555,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: ttsEventsBase + i,
             phase: 'tts',
             label: `TTS Audio-Chunk ${i + 1}/${detailedCount}`,
-            durationMs: speech?.durationMs ?? 0,
+            durationMs: Math.round((speech?.durationUs ?? 0) / 1000),
             reason: textSeg?.reason ?? speech?.reason,
             text: textSeg?.text,
             speechStartMs,

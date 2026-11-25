@@ -330,7 +330,7 @@ More end-to-end patterns: [feature-pipelines.md#punctuation-offline-patterns](fe
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. Text input: no `currentSegmentStartMs` / `currentSegmentEndMs` |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. Text input: no `currentSegmentStartUs` / `currentSegmentEndUs` |
 
 Shapes: [Types](#types).
 

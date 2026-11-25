@@ -263,8 +263,8 @@ Derive subtitle rows from `alignment` segments:
 ```ts
 const subtitleRows = alignmentSegments.map((segment) => ({
   text: segment.payload?.text ?? '',
-  startSec: segment.startSample / Math.max(1, segment.sampleRate),
-  endSec: segment.endSample / Math.max(1, segment.sampleRate),
+  startUs: Math.round((segment.startSample * 1e6) / Math.max(1, segment.sampleRate)),
+  endUs: Math.round((segment.endSample * 1e6) / Math.max(1, segment.sampleRate)),
 }));
 ```
 
@@ -444,7 +444,7 @@ The callback payload is `OrchestrationProgress` and follows offline orchestrator
 - The event fires at the start of step `i` (before heavy work for that step).
 - `fraction` follows `totalSegments > 0 ? currentSegment / totalSegments : 1`.
 - This is not waveform-level progress and does not replace alignment warnings.
-- In the multi-step paths (`chunked_forced_ctc`, `asr_mediated`) each event also carries `currentSegmentStartMs` and `currentSegmentEndMs`: the range of the current anchor in the input audio. Use them to place the progress on the audio timeline. The single-shot paths leave them out.
+- In the multi-step paths (`chunked_forced_ctc`, `asr_mediated`) each event also carries `currentSegmentStartUs` and `currentSegmentEndUs`: the range of the current anchor in the input audio. Use them to place the progress on the audio timeline. The single-shot paths leave them out.
 
 Quick per-mode summary:
 

@@ -225,7 +225,7 @@ await sid.labelLiveSegments(audioIn, labeledOut, {
   segmentation: { policy: { evaluator: 'speech_energy_silence', minSegmentMs: 1000 } },
   threshold: 0.5,
   // feature callback — already includes speakerName (no pull):
-  onLabeled: (e) => console.log(e.segmentIndex, e.speakerName, e.durationMs),
+  onLabeled: (e) => console.log(e.segmentIndex, e.speakerName, e.durationUs),
 });
 ```
 
@@ -236,7 +236,7 @@ await sid.labelLiveSegments(audioIn, labeledOut, {
 | Type | Description |
 | --- | --- |
 | `SpeakerIdentificationLiveLabelOptions` | Mandatory `segmentation.policy`; optional `threshold`, `onLabeled` |
-| `SidLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationMs`, `speakerName`, `confidence?` (no `totalSegments`) |
+| `SidLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationUs`, `speakerName`, `confidence?` (no `totalSegments`) |
 | `SpeakerIdentificationPipelineHandle` | Extends `StreamingPipelineHandle` + `instanceId` — live run control surface |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
@@ -301,7 +301,7 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
     },
   },
   threshold: 0.5,
-  onLabeled: (e) => console.log('labeled', e.speakerName, e.durationMs),
+  onLabeled: (e) => console.log('labeled', e.speakerName, e.durationUs),
 });
 
 await startMicToLiveAudioBuffer(audioIn);

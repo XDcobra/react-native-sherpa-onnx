@@ -147,8 +147,9 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   if (computeConfidenceOpt.has_value()) {
     computeConfidence = computeConfidenceOpt.value();
   }
-  const float minDurationOn = OptFloat(options.minDurationOn(), 0.3f);
-  const float minDurationOff = OptFloat(options.minDurationOff(), 0.5f);
+  // Policy thresholds cross the bridge in ms; sherpa takes seconds.
+  const float minDurationOn = OptFloat(options.minDurationOnMs(), 300.0f) / 1000.0f;
+  const float minDurationOff = OptFloat(options.minDurationOffMs(), 500.0f) / 1000.0f;
   const int32_t numThreads = std::max(1, OptInt32(options.numThreads(), 1));
   const auto provider = OptionalUtf8String(options.provider());
   bool debug = false;
@@ -356,8 +357,8 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
             std::max(0, static_cast<int>(std::lround(seg.start * sampleRate)));
         const int endSample =
             std::max(startSample, static_cast<int>(std::lround(seg.end * sampleRate)));
-        const int durationMs =
-            sampleRate > 0 ? ((endSample - startSample) * 1000) / sampleRate : 0;
+        const int64_t durationUs =
+            seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
         SegRecord r;
         r.id = "seg_off_" + std::to_string(startSample) + "_" + std::to_string(endSample);
         r.kind = "diarization";
@@ -365,7 +366,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
         r.startSample = startSample;
         r.endSample = endSample;
         r.sampleRate = sampleRate;
-        r.durationMs = durationMs;
+        r.durationUs = durationUs;
         if (seg.confidence > -1.5f) {
           r.hasConfidence = true;
           r.confidence = seg.confidence;

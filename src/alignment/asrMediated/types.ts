@@ -18,7 +18,7 @@ export interface AsrMediatedAggregatedAlignmentSegment {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  durationUs: number;
   confidence?: number;
   payload: {
     text: string;

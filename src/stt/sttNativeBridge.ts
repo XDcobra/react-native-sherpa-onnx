@@ -187,29 +187,29 @@ function appendStreamingInitBridgeFields(
     ...(ep?.rule1?.mustContainNonSilence !== undefined
       ? { rule1MustContainNonSilence: ep.rule1.mustContainNonSilence }
       : {}),
-    ...(ep?.rule1?.minTrailingSilence !== undefined
-      ? { rule1MinTrailingSilence: ep.rule1.minTrailingSilence }
+    ...(ep?.rule1?.minTrailingSilenceMs !== undefined
+      ? { rule1MinTrailingSilenceMs: ep.rule1.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule1?.minUtteranceLength !== undefined
-      ? { rule1MinUtteranceLength: ep.rule1.minUtteranceLength }
+    ...(ep?.rule1?.minUtteranceLengthMs !== undefined
+      ? { rule1MinUtteranceLengthMs: ep.rule1.minUtteranceLengthMs }
       : {}),
     ...(ep?.rule2?.mustContainNonSilence !== undefined
       ? { rule2MustContainNonSilence: ep.rule2.mustContainNonSilence }
       : {}),
-    ...(ep?.rule2?.minTrailingSilence !== undefined
-      ? { rule2MinTrailingSilence: ep.rule2.minTrailingSilence }
+    ...(ep?.rule2?.minTrailingSilenceMs !== undefined
+      ? { rule2MinTrailingSilenceMs: ep.rule2.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule2?.minUtteranceLength !== undefined
-      ? { rule2MinUtteranceLength: ep.rule2.minUtteranceLength }
+    ...(ep?.rule2?.minUtteranceLengthMs !== undefined
+      ? { rule2MinUtteranceLengthMs: ep.rule2.minUtteranceLengthMs }
       : {}),
     ...(ep?.rule3?.mustContainNonSilence !== undefined
       ? { rule3MustContainNonSilence: ep.rule3.mustContainNonSilence }
       : {}),
-    ...(ep?.rule3?.minTrailingSilence !== undefined
-      ? { rule3MinTrailingSilence: ep.rule3.minTrailingSilence }
+    ...(ep?.rule3?.minTrailingSilenceMs !== undefined
+      ? { rule3MinTrailingSilenceMs: ep.rule3.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule3?.minUtteranceLength !== undefined
-      ? { rule3MinUtteranceLength: ep.rule3.minUtteranceLength }
+    ...(ep?.rule3?.minUtteranceLengthMs !== undefined
+      ? { rule3MinUtteranceLengthMs: ep.rule3.minUtteranceLengthMs }
       : {}),
   };
 }

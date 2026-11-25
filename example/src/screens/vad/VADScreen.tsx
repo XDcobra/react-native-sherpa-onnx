@@ -415,11 +415,13 @@ export default function VADScreen() {
         onSegmentAppended: (event: LiveSegmentBufferSegmentAppendedEvent) => {
           logLiveLifecycle(
             'segment.appended',
-            `index=${event.segmentIndex}, id=${event.segmentId}, samples=${event.startSample}-${event.endSample}, durationMs=${event.durationMs}`
+            `index=${event.segmentIndex}, id=${event.segmentId}, samples=${event.startSample}-${event.endSample}, durationUs=${event.durationUs}`
           );
           pushTimeline(
             'segment.appended',
-            `#${event.segmentIndex} ${event.startSample}-${event.endSample} (${event.durationMs}ms)`
+            `#${event.segmentIndex} ${event.startSample}-${
+              event.endSample
+            } (${Math.round(event.durationUs / 1000)}ms)`
           );
           readLiveSegment(event)
             .then((meta) => {
@@ -682,12 +684,16 @@ export default function VADScreen() {
       const result = await pipeline.completed;
       logLiveLifecycle(
         'stop.graceful.completed',
-        `segments=${result.segmentCount}, speechMs=${result.speechDurationMs}`
+        `segments=${result.segmentCount}, speechMs=${Math.round(
+          result.speechDurationUs / 1000
+        )}`
       );
       setSummary(result);
       pushTimeline(
         'run.completed',
-        `segments=${result.segmentCount}, speechMs=${result.speechDurationMs}`
+        `segments=${result.segmentCount}, speechMs=${Math.round(
+          result.speechDurationUs / 1000
+        )}`
       );
 
       const segBuffer = liveSegmentRef.current;
@@ -823,7 +829,9 @@ export default function VADScreen() {
       setSummary(run.summary);
       pushTimeline(
         'run.completed',
-        `segments=${run.summary.segmentCount}, speechMs=${run.summary.speechDurationMs}`
+        `segments=${run.summary.segmentCount}, speechMs=${Math.round(
+          run.summary.speechDurationUs / 1000
+        )}`
       );
       const afterInfo = await getPipelineSegmentBufferInfo(segment);
       logOfflineLifecycle(
@@ -1199,7 +1207,7 @@ export default function VADScreen() {
           {summary ? (
             <Text style={styles.monoText}>
               summary: segments={summary.segmentCount}, speechMs=
-              {summary.speechDurationMs}
+              {Math.round(summary.speechDurationUs / 1000)}
             </Text>
           ) : null}
           <Text style={styles.statusText}>{status}</Text>
@@ -1263,7 +1271,7 @@ export default function VADScreen() {
                   </Text>
                   <Text style={styles.segmentMeta}>
                     {segment.startSample}-{segment.endSample} (
-                    {segment.durationMs}ms)
+                    {Math.round(segment.durationUs / 1000)}ms)
                   </Text>
                   <Text style={styles.segmentMeta}>
                     sampleRate={segment.sampleRate}

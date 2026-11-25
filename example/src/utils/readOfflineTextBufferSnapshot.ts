@@ -19,8 +19,8 @@ export type OfflineTextBufferSnapshot = {
   bufferId: string;
   text: string;
   tokens: string[];
-  timestamps: number[];
-  durations: number[];
+  timestampsUs: number[];
+  durationsUs: number[];
   lang: string;
   emotion: string;
   event: string;
@@ -35,7 +35,7 @@ export async function readOfflineTextBufferSnapshot(
   const utf16Length =
     typeof info.utf16Length === 'number' ? info.utf16Length : 0;
 
-  const [text, tokens, timestamps, durations, lang, emotion, event] =
+  const [text, tokens, timestampsUs, durationsUs, lang, emotion, event] =
     await Promise.all([
       utf16Length > 0
         ? getOfflineTextBufferTextSlice(bufferId, 0, utf16Length)
@@ -60,8 +60,8 @@ export async function readOfflineTextBufferSnapshot(
     bufferId,
     text,
     tokens,
-    timestamps,
-    durations,
+    timestampsUs,
+    durationsUs,
     lang,
     emotion,
     event,

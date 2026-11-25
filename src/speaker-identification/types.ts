@@ -72,7 +72,8 @@ export type SidLabeledSegmentEvent = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the span, in µs. */
+  durationUs: number;
   /** Matched enrolled name, or null when below threshold / unknown. */
   speakerName: string | null;
 };
@@ -90,7 +91,8 @@ export type SidVerifiedSegmentEvent = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the span, in µs. */
+  durationUs: number;
   /** Expected enrolled name for this span. */
   expectedName: string;
   matched: boolean;
@@ -111,7 +113,8 @@ export type SidLiveLabeledSegmentEvent = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the span, in µs. */
+  durationUs: number;
   /** Matched enrolled name, or null when below threshold / unknown. */
   speakerName: string | null;
   confidence?: number;

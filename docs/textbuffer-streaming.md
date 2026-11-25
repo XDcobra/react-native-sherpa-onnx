@@ -317,7 +317,7 @@ function appendLiveTextSegment(
   liveBuffer: LiveTextBufferRecordingSource,
   text: string,
   tokens?: string[],
-  timestamps?: number[],
+  timestampsUs?: number[],
   meta?: Record<string, JsonValue>
 ): Promise<{ segmentIndex: number }>;
 ```

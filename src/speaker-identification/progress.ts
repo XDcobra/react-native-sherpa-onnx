@@ -4,7 +4,7 @@ export interface SpeakerIdentificationProgressSession {
   emitStep(
     currentSegment: number,
     totalSegments: number,
-    currentSegmentDurationMs: number
+    currentSegmentDurationUs: number
   ): void;
 }
 
@@ -16,7 +16,7 @@ export function createSpeakerIdentificationProgressSession(
     emitStep(
       currentSegment: number,
       totalSegments: number,
-      currentSegmentDurationMs: number
+      currentSegmentDurationUs: number
     ): void {
       if (!onProgress) {
         return;
@@ -27,7 +27,7 @@ export function createSpeakerIdentificationProgressSession(
         currentSegment,
         totalSegments,
         fraction,
-        currentSegmentDurationMs,
+        currentSegmentDurationUs,
         elapsedMs: Date.now() - startedAtMs,
       });
     },

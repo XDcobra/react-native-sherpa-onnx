@@ -58,7 +58,7 @@ bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std:
                           std::string *error = nullptr);
 bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                              const std::vector<std::string> &tokens,
-                             const std::vector<float> &timestamps, const std::string &source,
+                             const std::vector<int64_t> &timestamps, const std::string &source,
                              const std::string &metaJson = {}, std::string *error = nullptr);
 bool txt_live_snapshot_text(const std::shared_ptr<TxtLiveEntry> &entry, std::string *textOut,
                             std::string *error = nullptr);
@@ -84,15 +84,15 @@ bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int sta
 
 bool txt_populate_offline_if_empty(const std::string &bufferId, const std::string &text,
                                    const std::vector<std::string> &tokens,
-                                   const std::vector<float> &timestamps,
-                                   const std::vector<float> &durations, const std::string &lang,
+                                   const std::vector<int64_t> &timestamps,
+                                   const std::vector<int64_t> &durations, const std::string &lang,
                                    const std::string &emotion, const std::string &event,
                                    std::string *error = nullptr);
 
 bool txt_populate_offline_if_empty(const std::string &bufferId, const std::string &text,
                                    const std::vector<std::string> &tokens,
-                                   const std::vector<float> &timestamps,
-                                   const std::vector<float> &durations, const std::string &lang,
+                                   const std::vector<int64_t> &timestamps,
+                                   const std::vector<int64_t> &durations, const std::string &lang,
                                    const std::string &emotion, const std::string &event,
                                    const std::vector<TxtSpatialSpan> &spatialSpans,
                                    std::string *error = nullptr);

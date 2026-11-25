@@ -205,7 +205,7 @@ const { summary } = await vad.process({
 });
 ```
 
-With `mode: 'auto'`, each progress event also carries `currentSegmentStartMs` / `currentSegmentEndMs` (the slice in the input audio), and `onSegment` gets each speech segment (`VadOfflineSegmentEvent`: `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startMs`, `endMs`, `durationMs`, `confidence?`) right after it is written, before the next slice runs. With `mode: 'off'` the single native pass writes all segments at once and `onSegment` is not called; read `segmentOut` after the call.
+With `mode: 'auto'`, each progress event also carries `currentSegmentStartUs` / `currentSegmentEndUs` (the slice in the input audio), and `onSegment` gets each speech segment (`VadOfflineSegmentEvent`: `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startUs`, `endUs`, `durationUs`, `confidence?`) right after it is written, before the next slice runs. With `mode: 'off'` the single native pass writes all segments at once and `onSegment` is not called; read `segmentOut` after the call.
 
 Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory planning: [memory-and-models.md](memory-and-models.md).
 
@@ -497,7 +497,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | `VadRuntimeTuningOptions` | `scoreThreshold?`, `minSilenceDurationMs?`, `minSpeechDurationMs?`, `maxSpeechDurationMs?`, `windowSize?` |
 | `VadLiveRunOptions` | `chunkSize?`, `autoFlushOnInputEnded?`, `sourceTag?`, `speechStateEventMinIntervalMs?` |
 | `VadOfflineRunOptions` | `sourceTag?`, `segmentation?`, `onProgress?`, `onSegment?`, `signal?` |
-| `VadOfflineSegmentEvent` | `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startMs`, `endMs`, `durationMs`, `confidence?` |
+| `VadOfflineSegmentEvent` | `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startUs`, `endUs`, `durationUs`, `confidence?` |
 | `VadRunOptions` | `VadLiveRunOptions \| VadOfflineRunOptions` |
 | `VadLiveProcessInput` | `audioIn` (live), `segmentOut` (live), `options?: VadLiveRunOptions` |
 | `VadOfflineProcessInput` | `audioIn` (offline), `segmentOut` (offline or live), `options?: VadOfflineRunOptions` |
@@ -505,7 +505,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | `VadPipelineHandle` | `instanceId`, `pipelineId`, `completed`, `onSpeechStateChanged?`, `stop`, `flush`, `reset`, `getStatus` |
 | `VadPipelineStatus` | `pipelineId`, `isRunning`, `isFlushing`, `queueDepth`, `chunksProcessed`, `unitsRead`, `unitsWritten`, `error` |
 | `VadSpeechStateChangedEvent` | `isSpeechDetected`, `pipelineId`, `ts?` |
-| `VadSummary` | `chunksProcessed`, `unitsRead`, `unitsWritten`, `segmentCount`, `speechDurationMs` |
+| `VadSummary` | `chunksProcessed`, `unitsRead`, `unitsWritten`, `segmentCount`, `speechDurationUs` |
 | `VadOfflineResult` | `summary: VadSummary`, `segmentBufferId: string` |
 | `VadCustomConfig` | `{ model: FileSource }` |
 | `VadCustomPathKey` | `'model'` |

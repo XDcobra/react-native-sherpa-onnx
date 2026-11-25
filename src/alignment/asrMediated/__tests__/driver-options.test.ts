@@ -136,7 +136,7 @@ describe('asrMediated/driver options', () => {
           referenceEndToken: 1,
           refRange: { startCharIndex: 0, endCharIndex: 5 },
           hypRange: { startCharIndex: 0, endCharIndex: 5 },
-          audioRangeMs: { startMs: 0, endMs: 100 },
+          audioRange: { startUs: 0, endUs: 100_000 },
           confidence: 0.9,
         },
       ],
@@ -195,7 +195,7 @@ describe('asrMediated/driver options', () => {
           referenceEndToken: 1,
           refRange: { startCharIndex: 0, endCharIndex: 5 },
           hypRange: { startCharIndex: 0, endCharIndex: 5 },
-          audioRangeMs: { startMs: 0, endMs: 100 },
+          audioRange: { startUs: 0, endUs: 100_000 },
           confidence: 0.9,
         },
       ],
@@ -209,7 +209,7 @@ describe('asrMediated/driver options', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ]);
     native.alignAccurateFromPcm.mockRejectedValueOnce(
@@ -240,7 +240,7 @@ describe('asrMediated/driver options', () => {
         currentSegment: 0,
         totalSegments: 1,
         fraction: 0,
-        currentSegmentDurationMs: 1000,
+        currentSegmentDurationUs: 1_000_000,
       })
     );
     const progressCallOrder = onProgress.mock.invocationCallOrder[0];

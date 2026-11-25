@@ -266,7 +266,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
 
 Shapes: [Types](#types).
 
@@ -286,11 +286,11 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
     policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 30_000 },
   },
   overlapSamples: 44_100,
-  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartMs),
+  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartUs),
 });
 ```
 
-`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeMs`, default 10). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
+`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeUs`, default 10). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 
@@ -314,7 +314,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 | `SeparationEngine` | `separate` (offline / live), `getSampleRate`, `getNumStems`, `destroy` |
 | `SeparationEngineInfo` | `{ instanceId, modelType, sampleRate, numStems }` |
 | `SeparationErrorCode` | Error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Live-only types (`SeparationLivePipelineOptions`, `SeparationPipelineHandle`): [separation-live.md](separation-live.md#types).

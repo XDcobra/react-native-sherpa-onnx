@@ -15,6 +15,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -833,15 +834,23 @@ SttInitializeResult SttWrapper::initializeCustom(
 }
 
 namespace {
+/** sherpa-onnx token times are float seconds; the SDK carries whole µs from here on. */
+std::vector<int64_t> secondsToUs(const std::vector<float>& seconds) {
+    std::vector<int64_t> out;
+    out.reserve(seconds.size());
+    for (float s : seconds) out.push_back(static_cast<int64_t>(std::llround(static_cast<double>(s) * 1e6)));
+    return out;
+}
+
 SttRecognitionResult offlineResultToSttResult(const sherpa_onnx::cxx::OfflineRecognizerResult& r) {
     SttRecognitionResult out;
     out.text = r.text;
     out.tokens = r.tokens;
-    out.timestamps = r.timestamps;
+    out.timestampsUs = secondsToUs(r.timestamps);
     out.lang = r.lang;
     out.emotion = r.emotion;
     out.event = r.event;
-    out.durations = r.durations;
+    out.durationsUs = secondsToUs(r.durations);
     return out;
 }
 }  // namespace

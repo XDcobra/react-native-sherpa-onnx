@@ -97,10 +97,10 @@ function assertTextSegmentFields(segment: TextSegment): void {
     throw sdkError('SEGMENT_INVALID', 'tokens must be string[]');
   }
   if (
-    segment.timestamps != null &&
-    !segment.timestamps.every((x) => isFiniteNumber(x))
+    segment.timestampsUs != null &&
+    !segment.timestampsUs.every((x) => isFiniteNumber(x))
   ) {
-    throw sdkError('SEGMENT_INVALID', 'timestamps must be number[]');
+    throw sdkError('SEGMENT_INVALID', 'timestampsUs must be number[]');
   }
   if (segment.lang != null && typeof segment.lang !== 'string') {
     throw sdkError('SEGMENT_INVALID', 'lang must be a string');
@@ -117,8 +117,8 @@ function assertSpeechSegmentFields(segment: SpeechSegment): void {
   if (!Number.isInteger(segment.sampleRate) || segment.sampleRate <= 0) {
     throw sdkError('SEGMENT_INVALID', 'sampleRate must be a positive integer');
   }
-  if (!isFiniteNumber(segment.durationMs) || segment.durationMs <= 0) {
-    throw sdkError('SEGMENT_INVALID', 'durationMs must be > 0');
+  if (!isFiniteNumber(segment.durationUs) || segment.durationUs <= 0) {
+    throw sdkError('SEGMENT_INVALID', 'durationUs must be > 0');
   }
   if (segment.confidence != null && !isFiniteNumber(segment.confidence)) {
     throw sdkError('SEGMENT_INVALID', 'confidence must be a finite number');

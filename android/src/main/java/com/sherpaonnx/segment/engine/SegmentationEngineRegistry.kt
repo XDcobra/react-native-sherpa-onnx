@@ -136,8 +136,9 @@ object SegmentationEngineRegistry {
       vadMinSpeechMs = if (policy.has("vadMinSpeechMs")) policy.optInt("vadMinSpeechMs") else null,
       vadMinSilenceMs = if (policy.has("vadMinSilenceMs")) policy.optInt("vadMinSilenceMs") else null,
       windowShiftRatio = policy.optDouble("windowShiftRatio", 0.1),
-      minDurationOn = policy.optDouble("minDurationOn", 0.3),
-      minDurationOff = policy.optDouble("minDurationOff", 0.5),
+      // Policy keys are ms (`minDurationOnMs` / `minDurationOffMs`); the runtime takes seconds.
+      minDurationOn = policy.optDouble("minDurationOnMs", 300.0) / 1000.0,
+      minDurationOff = policy.optDouble("minDurationOffMs", 500.0) / 1000.0,
     )
   }
 

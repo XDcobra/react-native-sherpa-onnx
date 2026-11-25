@@ -119,18 +119,18 @@ const engine = await createStreamingStt({
   endpointConfig: {
     rule1: {
       mustContainNonSilence: false,
-      minTrailingSilence: 1.2,
-      minUtteranceLength: 0,
+      minTrailingSilenceMs: 1200,
+      minUtteranceLengthMs: 0,
     },
     rule2: {
       mustContainNonSilence: true,
-      minTrailingSilence: 0.8,
-      minUtteranceLength: 0,
+      minTrailingSilenceMs: 800,
+      minUtteranceLengthMs: 0,
     },
     rule3: {
       mustContainNonSilence: false,
-      minTrailingSilence: 0,
-      minUtteranceLength: 25,
+      minTrailingSilenceMs: 0,
+      minUtteranceLengthMs: 25000,
     },
   },
 });
@@ -357,7 +357,7 @@ const textOut = await createEmptyLiveTextBuffer({
 | `StreamingSttInitializeOptions` | Auto or custom init union for `createStreamingStt` |
 | `StreamingSttInitializeOptionsBase` | Shared fields: `enableEndpoint?`, `endpointConfig?`, `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `numThreads?`, `provider?`, `debug?`, … ([hotwords.md](hotwords.md)) |
 | `EndpointConfig` | `{ rule1?, rule2?, rule3? }` — three endpoint rules |
-| `EndpointRule` | `{ mustContainNonSilence, minTrailingSilence, minUtteranceLength }` |
+| `EndpointRule` | `{ mustContainNonSilence, minTrailingSilenceMs, minUtteranceLengthMs }` |
 | `SttPipelineOptions` | `{ chunkSize? }` — samples drained per worker loop |
 | `SttPipelineHandle` | Extends `StreamingPipelineHandle` — adds `instanceId` |
 | `StreamingSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |

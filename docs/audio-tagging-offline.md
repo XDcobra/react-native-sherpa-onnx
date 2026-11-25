@@ -71,7 +71,7 @@ const result = await tagger.tag(audio, {
   onProgress: (p) =>
     console.log(`${p.currentSegment + 1}/${p.totalSegments}`),
   onSegment: (e) =>
-    console.log('#', e.segmentIndex, e.result.primary?.name, e.durationMs),
+    console.log('#', e.segmentIndex, e.result.primary?.name, e.durationUs),
 });
 
 console.log(result.totalSegments, result.processingTimeMs, result.segments.length);
@@ -200,7 +200,7 @@ const result = await tagger.tag(audio, {
 });
 ```
 
-**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startMs`, `endMs`, `durationMs` and `result`.
+**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startUs`, `endUs`, `durationUs` and `result`.
 
 **Cancel.** Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment. A segment that is already running in native code finishes first, so a run stops at segment granularity; in oneshot mode only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary segment buffers and `targetSegmentBuffer` stays empty. No `onProgress` or `onSegment` call follows the rejection. If the signal aborts while the last segment runs, the call still resolves.
 
@@ -275,7 +275,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each offline segment step | segmented only; oneshot: none. `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms) |
+| `onProgress` | `OrchestrationProgress` | start of each offline segment step | segmented only; oneshot: none. `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs) |
 | `onSegment` | `AudioTaggingSegmentEvent` | after each committed span is tagged | feature callback — already includes `result` / ranges in ms (no buffer pull); order: progress → tag → `onSegment` → optional segment append |
 
 Shapes: [Types](#types).
@@ -286,7 +286,7 @@ await tagger.tag(audio, {
   onProgress: (p) => console.log(p.currentSegment, p.totalSegments),
   // feature callback — already includes result (no pull):
   onSegment: (e) =>
-    console.log(e.segmentIndex, e.startMs, e.endMs, e.result.primary?.name),
+    console.log(e.segmentIndex, e.startUs, e.endUs, e.result.primary?.name),
 });
 ```
 
@@ -307,13 +307,13 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 | `AudioTaggingCustomConfig` | `{ model, labels }` `FileSource` paths for custom init |
 | `AudioTaggingTagOptions` | Optional `topK`, segmentation, `onProgress`, `onSegment`, `targetSegmentBuffer`, `errorRecovery`, `signal` |
 | `AudioTaggingEvent` | `{ name: string; index: number; prob: number }` |
-| `AudioTaggingResult` | `{ events, primary?, audioDuration, elapsedMs, topK }` |
+| `AudioTaggingResult` | `{ events, primary?, audioDurationUs, elapsedMs, topK }` |
 | `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }` |
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
 | `AudioTaggingErrorCode` | Offline/live error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Live-only types (`AudioTaggingLivePipelineOptions`, `AudioTaggingLiveSegmentEvent`, `AudioTaggingPipelineHandle`, `AUDIO_TAGGING_LIVE_MIN_SPAN_MS`): [audio-tagging-live.md](audio-tagging-live.md#types).

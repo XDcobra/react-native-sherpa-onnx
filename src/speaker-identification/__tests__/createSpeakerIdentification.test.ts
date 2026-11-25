@@ -327,7 +327,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -336,7 +336,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 1600,
         endSample: 3200,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -350,7 +350,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'empty',
@@ -359,7 +359,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 5000,
         endSample: 5000,
         sampleRate: 16000,
-        durationMs: 0,
+        durationUs: 0,
       },
     ]);
 
@@ -398,7 +398,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 100,
         sampleRate: 16000,
-        durationMs: 10,
+        durationUs: 10_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -425,7 +425,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -434,7 +434,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -476,7 +476,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -485,7 +485,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -494,7 +494,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 4000,
         endSample: 5600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -537,7 +537,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -546,7 +546,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -573,7 +573,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -597,7 +597,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -606,7 +606,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     native.speakerEmbeddingManagerContains.mockImplementation(
@@ -634,7 +634,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
         confidence: 0.9,
       },
       {
@@ -644,7 +644,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     native.identifySpeakerOffline
@@ -751,7 +751,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     segs.appendLiveSegment.mockRejectedValue(new Error('append failed'));
@@ -779,7 +779,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -788,7 +788,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
 
@@ -808,7 +808,7 @@ describe('createSpeakerIdentification', () => {
         currentSegment: 0,
         totalSegments: 2,
         fraction: 0,
-        currentSegmentDurationMs: 100,
+        currentSegmentDurationUs: 100_000,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -817,7 +817,7 @@ describe('createSpeakerIdentification', () => {
         currentSegment: 1,
         totalSegments: 2,
         fraction: 0.5,
-        currentSegmentDurationMs: 200,
+        currentSegmentDurationUs: 200_000,
       })
     );
     const firstElapsed = onProgress.mock.calls[0]![0].elapsedMs as number;
@@ -854,7 +854,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onProgress = jest.fn(() => {
@@ -883,7 +883,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 100,
         sampleRate: 16000,
-        durationMs: 10,
+        durationUs: 10_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -912,7 +912,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -921,7 +921,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onProgress = jest.fn();
@@ -959,7 +959,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -968,7 +968,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.verifySpeakerOffline
@@ -1023,7 +1023,7 @@ describe('createSpeakerIdentification', () => {
         totalSegments: 2,
         expectedName: 'alice',
         matched: true,
-        durationMs: 100,
+        durationUs: 100_000,
       })
     );
     expect(onVerified).toHaveBeenNthCalledWith(
@@ -1032,7 +1032,7 @@ describe('createSpeakerIdentification', () => {
         segmentIndex: 1,
         expectedName: 'alice',
         matched: false,
-        durationMs: 200,
+        durationUs: 200_000,
       })
     );
   });
@@ -1046,7 +1046,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1055,7 +1055,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.verifySpeakerOffline
@@ -1117,7 +1117,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1126,7 +1126,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const sid = await createSpeakerIdentification({
@@ -1182,7 +1182,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1191,7 +1191,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.identifySpeakerOffline
@@ -1216,7 +1216,7 @@ describe('createSpeakerIdentification', () => {
       startSample: 0,
       endSample: 1600,
       sampleRate: 16000,
-      durationMs: 100,
+      durationUs: 100_000,
       speakerName: 'alice',
     });
     expect(onLabeled).toHaveBeenNthCalledWith(2, {
@@ -1225,7 +1225,7 @@ describe('createSpeakerIdentification', () => {
       startSample: 2000,
       endSample: 3600,
       sampleRate: 16000,
-      durationMs: 200,
+      durationUs: 200_000,
       speakerName: null,
     });
 
@@ -1256,7 +1256,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onLabeled = jest.fn(() => {
@@ -1479,7 +1479,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1488,7 +1488,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ];
 

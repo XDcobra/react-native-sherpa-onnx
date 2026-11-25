@@ -109,7 +109,7 @@ function mapAppendedEventToLabeled(
     startSample: event.startSample,
     endSample: event.endSample,
     sampleRate: event.sampleRate,
-    durationMs: event.durationMs,
+    durationUs: event.durationUs,
     speakerName: payload.speakerName,
   };
   if (

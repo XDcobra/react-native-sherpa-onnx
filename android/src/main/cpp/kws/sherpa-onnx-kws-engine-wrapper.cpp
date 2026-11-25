@@ -1,6 +1,7 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -192,9 +193,13 @@ KwsEngineStreamResult KwsEngineWrapper::getResult(
     }
   }
   if (raw->timestamps != nullptr && raw->count > 0) {
-    result.timestamps.assign(raw->timestamps, raw->timestamps + raw->count);
+    result.timestampsUs.reserve(static_cast<size_t>(raw->count));
+    for (int32_t i = 0; i < raw->count; ++i) {
+      result.timestampsUs.push_back(
+          static_cast<int64_t>(std::llround(static_cast<double>(raw->timestamps[i]) * 1e6)));
+    }
   }
-  result.startTime = raw->start_time;
+  result.startUs = static_cast<int64_t>(std::llround(static_cast<double>(raw->start_time) * 1e6));
   SherpaOnnxDestroyKeywordResult(raw);
   return result;
 }

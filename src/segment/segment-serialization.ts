@@ -20,8 +20,8 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
     text: String(raw.text ?? ''),
     utf16Length: Number(raw.utf16Length ?? 0),
     ...(Array.isArray(raw.tokens) ? { tokens: raw.tokens.map(String) } : {}),
-    ...(Array.isArray(raw.timestamps)
-      ? { timestamps: raw.timestamps.map((v) => Number(v)) }
+    ...(Array.isArray(raw.timestampsUs)
+      ? { timestampsUs: raw.timestampsUs.map((v) => Number(v)) }
       : {}),
     ...(typeof raw.lang === 'string' ? { lang: raw.lang } : {}),
     ...(isRecord(raw.meta) ? { meta: raw.meta } : {}),
@@ -41,7 +41,7 @@ function parseSpeechSegment(raw: Record<string, unknown>): SpeechSegment {
     segmentIndex: Number(raw.segmentIndex ?? 0),
     sourceAudioBufferId: String(raw.sourceAudioBufferId ?? ''),
     sampleRate: Number(raw.sampleRate ?? 0),
-    durationMs: Number(raw.durationMs ?? 0),
+    durationUs: Number(raw.durationUs ?? 0),
     ...(typeof raw.confidence === 'number'
       ? { confidence: raw.confidence }
       : {}),

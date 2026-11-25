@@ -85,16 +85,16 @@ export interface LanguageIdentificationInitializeOptions {
 export interface LanguageIdentificationResult {
   /** Predicted ISO 639 language code, e.g. 'en', 'de', 'fr', 'zh'. */
   lang: string;
-  /** Audio duration in seconds. */
-  audioDuration: number;
+  /** Length of the evaluated audio, in µs. */
+  audioDurationUs: number;
   /** Inference processing duration in milliseconds. */
   elapsedMs: number;
 }
 
 /** A single language switch event along a speech timeline. */
 export interface LanguageSwitchEntry {
-  /** Timestamp in seconds where the new language began. */
-  timestamp: number;
+  /** Where the new language began in the input audio, in µs. */
+  atUs: number;
   /** Previous language code (or null if first segment). */
   from: string | null;
   /** New language code. */
@@ -106,9 +106,10 @@ export interface LanguageSwitchEntry {
 /** One detected speech segment with language information. */
 export interface LanguageIdSegmentEntry {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 }
 
@@ -116,7 +117,8 @@ export interface LanguageIdSegmentEntry {
 export interface LanguageChangedEvent {
   previousLang: string | null;
   currentLang: string;
-  timestamp: number;
+  /** Where the new language began, in µs. */
+  atUs: number;
   segmentIndex: number;
 }
 
@@ -124,9 +126,10 @@ export interface LanguageChangedEvent {
 export interface LanguageIdSegmentEvent {
   segmentIndex: number;
   totalSegments?: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 }
 

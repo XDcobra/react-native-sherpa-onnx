@@ -167,7 +167,7 @@ const result = await engine.transcribe(audio, textOut, {
 
 > **Whisper 30 s window:** Whisper's encoder uses a fixed 30-second mel-spectrogram window. Keep `maxSegmentMs` ≤ 30 000 ms for Whisper models (`policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 25000 }`). See [openai/whisper#1118](https://github.com/openai/whisper/discussions/1118). Does not apply to transducer, paraformer, or SenseVoice.
 
-**Tokens and timestamps.** A segmented run writes the tokens of all parts to `textOut` in text order, with timestamps (and durations, both in seconds) as a single-shot run would: each timestamp counts from the start of the whole input, not of its part. When one part has no timestamps (or not one per token), `textOut` gets the tokens without timestamps rather than arrays of different lengths. Read them with `getOfflineTextBufferTokensSlice` / `getOfflineTextBufferTimestampsSlice` ([textbuffer-offline.md](textbuffer-offline.md)).
+**Tokens and timestamps.** A segmented run writes the tokens of all parts to `textOut` in text order, with timestamps (and durations, both in µs) as a single-shot run would: each timestamp counts from the start of the whole input, not of its part. When one part has no timestamps (or not one per token), `textOut` gets the tokens without timestamps rather than arrays of different lengths. Read them with `getOfflineTextBufferTokensSlice` / `getOfflineTextBufferTimestampsSlice` ([textbuffer-offline.md](textbuffer-offline.md)).
 
 **Language, emotion and event.** Models that report them (SenseVoice: all three; Whisper: language) keep them on a segmented run. Each part's value is on its `onSegment` payload and its text segment in `textOut`; a part without one has no field. `textOut` itself (`getOfflineTextBufferLang` / `Emotion` / `Event`) gets one value per field: the one that covers the most audio time across the parts, the earliest part on a tie, empty when no part has one.
 
@@ -260,7 +260,7 @@ await engine.transcribe(audio, textOut);
 ```ts
 await engine.transcribe(audio, textOut, {
   segmentation: { mode: 'auto' },
-  onSegment: (s) => console.log(s.segmentIndex, s.startMs, s.endMs, s.text),
+  onSegment: (s) => console.log(s.segmentIndex, s.startUs, s.endUs, s.text),
 });
 ```
 
@@ -364,7 +364,7 @@ More end-to-end patterns: [feature-pipelines.md#stt-offline-patterns](feature-pi
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end. `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end. `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio |
 | `onSegment` | `SttSegmentResult` | each part finishes | not for skipped or failed segments; single pass: once with the whole text |
 
 Shapes: [Types](#types).
@@ -373,7 +373,7 @@ Shapes: [Types](#types).
 const result = await engine.transcribe(audio, textOut, {
   segmentation: { mode: 'auto' },
   onProgress: (p) =>
-    console.log(p.currentSegment, p.totalSegments, p.currentSegmentStartMs),
+    console.log(p.currentSegment, p.totalSegments, p.currentSegmentStartUs),
 });
 ```
 
@@ -402,12 +402,12 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `SttCohereTranscribeModelOptions` | `{ language?, enablePunctuation?, enableItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
 | `SttTranscribeOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `onSegment`, `linkMap`, `textSkipPlaceholder`, `signal` |
-| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, text, speechSegmentId?, textSegmentId?, tokens?, timestamps?, durations?, lang?, emotion?, event? }`. The ids, token fields and lang / emotion / event are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestamps` count in seconds from the start of the input |
+| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startUs, endUs, durationUs, text, speechSegmentId?, textSegmentId?, tokens?, timestampsUs?, durationsUs?, lang?, emotion?, event? }`. The ids, token fields and lang / emotion / event are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestampsUs` count in µs from the start of the input |
 | `SttTranscribeResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, linkMap? }` |
 | `SttLivePipelineOptions` | Live-overload options: mandatory `segmentation.policy`, optional `onSegment` |
 | `SttEngine` | `transcribe` (offline / live overload), `setConfig`, `destroy` |
 | `SttErrorCode` | Error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Streaming-only types (`StreamingSttEngine`, `SttPipelineHandle`, `SttPipelineOptions`, `StreamingSttInitializeOptions`, `EndpointConfig`, …): [stt-streaming.md](stt-streaming.md#types).

@@ -96,7 +96,7 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
         currentSegment: 0,
         totalSegments: 1,
         fraction: 0,
-        currentSegmentDurationMs: 0,
+        currentSegmentDurationUs: 0,
       })
     );
 
@@ -143,7 +143,7 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
         currentSegment: 0,
         totalSegments: 1,
         fraction: 0,
-        currentSegmentDurationMs: 0,
+        currentSegmentDurationUs: 0,
       })
     );
 
@@ -185,7 +185,7 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
         currentSegment: 0,
         totalSegments: 1,
         fraction: 0,
-        currentSegmentDurationMs: 0,
+        currentSegmentDurationUs: 0,
       })
     );
 
@@ -275,7 +275,7 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
         currentSegment: 0,
         totalSegments: 1,
         fraction: 0,
-        currentSegmentDurationMs: 0,
+        currentSegmentDurationUs: 0,
       })
     );
 

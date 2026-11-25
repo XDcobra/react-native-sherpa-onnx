@@ -180,9 +180,9 @@ describe('audio tagging live overload', () => {
       text: 'Speech',
       source: 'unknown',
       segmentIndex: 0,
-      timestamps: [0, 2],
+      timestampsUs: [0, 2_000_000],
       meta: {
-        durationMs: 2000,
+        durationUs: 2_000_000,
         events: [
           { name: 'Speech', index: 0, prob: 0.9 },
           { name: 'Music', index: 1, prob: 0.2 },
@@ -215,9 +215,9 @@ describe('audio tagging live overload', () => {
     expect(onSegment).toHaveBeenCalledTimes(1);
     expect(onSegment).toHaveBeenCalledWith({
       segmentIndex: 0,
-      startTime: 0,
-      endTime: 2,
-      durationMs: 2000,
+      startUs: 0,
+      endUs: 2_000_000,
+      durationUs: 2_000_000,
       result: expect.objectContaining({
         primary: { name: 'Speech', index: 0, prob: 0.9 },
         events: [

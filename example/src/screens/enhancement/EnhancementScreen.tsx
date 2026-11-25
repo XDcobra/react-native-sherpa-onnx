@@ -206,9 +206,9 @@ export default function EnhancementScreen() {
           .slice(0, 8)
           .map(
             (t) =>
-              `  #${t.segmentIndex} in ${t.inputStartMs.toFixed(
-                0
-              )}–${t.inputEndMs.toFixed(0)} ms → out @${t.outputStartSample}${
+              `  #${t.segmentIndex} in ${(t.inputStartUs / 1000).toFixed(0)}–${(
+                t.inputEndUs / 1000
+              ).toFixed(0)} ms → out @${t.outputStartSample}${
                 t.skipped ? ' (skipped)' : ''
               }`
           )

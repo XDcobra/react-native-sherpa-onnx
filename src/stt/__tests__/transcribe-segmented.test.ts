@@ -239,8 +239,8 @@ describe('stt segmented transcribe', () => {
           segmentIndex: 0,
           text: 'hi ',
           tokens: ['hi'],
-          timestamps: [1.2],
-          durations: [0.3],
+          timestampsUs: [1_200_000],
+          durationsUs: [300_000],
         },
         {
           speechSegmentId: 'sp_2',
@@ -248,8 +248,8 @@ describe('stt segmented transcribe', () => {
           segmentIndex: 1,
           text: 'there',
           tokens: [' the', 're'],
-          timestamps: [4.5, 4.7],
-          durations: [0.2, 0.1],
+          timestampsUs: [4_500_000, 4_700_000],
+          durationsUs: [200_000, 100_000],
         },
       ],
     });
@@ -272,15 +272,18 @@ describe('stt segmented transcribe', () => {
       'hi there',
       {
         tokens: ['hi', ' the', 're'],
-        timestamps: [1.2, 4.5, 4.7],
-        durations: [0.3, 0.2, 0.1],
+        timestampsUs: [1_200_000, 4_500_000, 4_700_000],
+        durationsUs: [300_000, 200_000, 100_000],
       }
     );
     const written = (setOfflineTextSegments as jest.Mock).mock.calls[0]![1];
-    expect(written[0]).toMatchObject({ tokens: ['hi'], timestamps: [1.2] });
+    expect(written[0]).toMatchObject({
+      tokens: ['hi'],
+      timestampsUs: [1_200_000],
+    });
     expect(written[1]).toMatchObject({
       tokens: [' the', 're'],
-      timestamps: [4.5, 4.7],
+      timestampsUs: [4_500_000, 4_700_000],
     });
   });
 
@@ -299,7 +302,7 @@ describe('stt segmented transcribe', () => {
           segmentIndex: 0,
           text: 'hi ',
           tokens: ['hi'],
-          timestamps: [1.2],
+          timestampsUs: [1_200_000],
         },
         {
           speechSegmentId: 'sp_2',
@@ -344,7 +347,7 @@ describe('stt segmented transcribe', () => {
           textSegmentId: 'tmp_1',
           segmentIndex: 0,
           text: 'hi ',
-          durationMs: 1000,
+          durationUs: 1_000_000,
           lang: 'en',
           emotion: 'happy',
         },
@@ -353,7 +356,7 @@ describe('stt segmented transcribe', () => {
           textSegmentId: 'tmp_2',
           segmentIndex: 1,
           text: 'hallo ',
-          durationMs: 4000,
+          durationUs: 4_000_000,
           lang: 'de',
         },
         {
@@ -361,7 +364,7 @@ describe('stt segmented transcribe', () => {
           textSegmentId: 'tmp_3',
           segmentIndex: 2,
           text: 'there',
-          durationMs: 2000,
+          durationUs: 2_000_000,
         },
       ],
     });
@@ -397,9 +400,9 @@ describe('stt segmented transcribe', () => {
         config.onSegment({
           segmentIndex: 0,
           segmentCount: 1,
-          startMs: 0,
-          endMs: 1000,
-          durationMs: 1000,
+          startUs: 0,
+          endUs: 1_000_000,
+          durationUs: 1_000_000,
           text: 'hi',
           speechSegmentId: 'sp_1',
           textSegmentId: 'tmp_1',
@@ -505,9 +508,9 @@ describe('stt segmented transcribe', () => {
       config.onSegment?.({
         segmentIndex: 0,
         segmentCount: 3,
-        startMs: 0,
-        endMs: 1000,
-        durationMs: 1000,
+        startUs: 0,
+        endUs: 1_000_000,
+        durationUs: 1_000_000,
         text: 'hi ',
         speechSegmentId: 'sp_1',
         textSegmentId: 'tmp_1',
@@ -516,9 +519,9 @@ describe('stt segmented transcribe', () => {
       config.onSegment?.({
         segmentIndex: 2,
         segmentCount: 3,
-        startMs: 2500,
-        endMs: 4000,
-        durationMs: 1500,
+        startUs: 2_500_000,
+        endUs: 4_000_000,
+        durationUs: 1_500_000,
         text: 'there',
         speechSegmentId: 'sp_3',
         textSegmentId: 'tmp_3',
@@ -606,9 +609,9 @@ describe('stt segmented transcribe', () => {
         {
           segmentIndex: 0,
           segmentCount: 3,
-          startMs: 0,
-          endMs: 1000,
-          durationMs: 1000,
+          startUs: 0,
+          endUs: 1_000_000,
+          durationUs: 1_000_000,
           text: 'hi ',
           speechSegmentId: 'sp_1',
           textSegmentId: `txtseg_${TEXT_OUT}_0`,
@@ -616,9 +619,9 @@ describe('stt segmented transcribe', () => {
         {
           segmentIndex: 2,
           segmentCount: 3,
-          startMs: 2500,
-          endMs: 4000,
-          durationMs: 1500,
+          startUs: 2_500_000,
+          endUs: 4_000_000,
+          durationUs: 1_500_000,
           text: 'there',
           speechSegmentId: 'sp_3',
           textSegmentId: `txtseg_${TEXT_OUT}_1`,
@@ -702,9 +705,9 @@ describe('stt segmented transcribe', () => {
       expect(onSegment).toHaveBeenCalledWith({
         segmentIndex: 0,
         segmentCount: 1,
-        startMs: 0,
-        endMs: 4000,
-        durationMs: 4000,
+        startUs: 0,
+        endUs: 4_000_000,
+        durationUs: 4_000_000,
         text: 'hi there',
       });
       expect(getOfflineTextBufferTextSlice).toHaveBeenCalledWith(
@@ -715,8 +718,8 @@ describe('stt segmented transcribe', () => {
       expect(onProgress).toHaveBeenCalledTimes(2);
       for (const [p] of onProgress.mock.calls) {
         expect(p).toMatchObject({
-          currentSegmentStartMs: 0,
-          currentSegmentEndMs: 4000,
+          currentSegmentStartUs: 0,
+          currentSegmentEndUs: 4_000_000,
         });
       }
     });

@@ -129,7 +129,7 @@ async function materializeLinkMap(
       meta: {
         refRange: unit.refRange,
         hypRange: unit.hypRange,
-        audioRangeMs: unit.audioRangeMs,
+        audioRange: unit.audioRange,
       },
     });
   }
@@ -284,9 +284,9 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
         referenceEndToken: group.referenceEndToken,
         refRange: group.refRange,
         hypRange: group.hypRange,
-        audioRangeMs: {
-          startMs: Math.round(group.audioRangeMs.startMs),
-          endMs: Math.round(group.audioRangeMs.endMs),
+        audioRange: {
+          startUs: Math.round(group.audioRange.startUs),
+          endUs: Math.round(group.audioRange.endUs),
         },
         confidence,
         overlapRatio: Math.round(group.overlapRatio * 1000) / 1000,

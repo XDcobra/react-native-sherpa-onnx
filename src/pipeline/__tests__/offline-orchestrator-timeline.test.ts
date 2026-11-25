@@ -123,7 +123,7 @@ function speech(start: number, end: number, index: number) {
     endOffset: end,
     segmentIndex: index,
     sampleRate: MOCK_RATE,
-    durationMs: end - start,
+    durationUs: (end - start) * 1000,
     reason: 'silence',
     source: 'engine',
     createdAtMs: 0,
@@ -168,8 +168,8 @@ describe('segment map', () => {
         segmentIndex: 0,
         inputStartSample: 100,
         inputEndSample: 300,
-        inputStartMs: 100,
-        inputEndMs: 300,
+        inputStartUs: 100_000,
+        inputEndUs: 300_000,
         outputStartSample: 0,
         numSamples: 200,
         skipped: false,
@@ -186,7 +186,7 @@ describe('segment map', () => {
 
 describe('preserveTiming', () => {
   it("fill 'input' keeps the untouched input between segments", async () => {
-    const result = await run({ preserveTiming: { crossfadeMs: 0 } });
+    const result = await run({ preserveTiming: { crossfadeUs: 0 } });
     expect(result.status).toBe('complete');
     const out = mockStore.appended;
     expect(out).toHaveLength(1000);
@@ -201,7 +201,7 @@ describe('preserveTiming', () => {
   });
 
   it("fill 'silence' leaves the gaps silent", async () => {
-    await run({ preserveTiming: { fill: 'silence', crossfadeMs: 0 } });
+    await run({ preserveTiming: { fill: 'silence', crossfadeUs: 0 } });
     const out = mockStore.appended;
     expect(out).toHaveLength(1000);
     expect(out.slice(0, 100).every((v) => v === 0)).toBe(true);
@@ -209,7 +209,7 @@ describe('preserveTiming', () => {
     expect(out.slice(700).every((v) => v === 0)).toBe(true);
   });
 
-  it('crossfades the seams (default 10 ms)', async () => {
+  it('crossfades the seams (default 10 000 µs)', async () => {
     await run({ preserveTiming: true });
     const out = mockStore.appended;
     expect(out).toHaveLength(1000);
@@ -224,7 +224,7 @@ describe('preserveTiming', () => {
   it('a skipped segment holds the fill and is marked skipped', async () => {
     mockStore.failSegmentStart = 500;
     const result = await run({
-      preserveTiming: { crossfadeMs: 0 },
+      preserveTiming: { crossfadeUs: 0 },
       errorRecovery: 'skip',
     });
     expect(result.status).toBe('complete');
@@ -239,7 +239,7 @@ describe('preserveTiming', () => {
   it('partial_result: the failed segment and the rest hold the fill', async () => {
     mockStore.failSegmentStart = 500;
     const result = await run({
-      preserveTiming: { crossfadeMs: 0 },
+      preserveTiming: { crossfadeUs: 0 },
       errorRecovery: 'partial_result',
     });
     expect(result.status).toBe('partial');
@@ -264,7 +264,7 @@ describe('preserveTiming', () => {
       speech(500, 700, 0),
       speech(100, 300, 1),
     ]);
-    await run({ preserveTiming: { crossfadeMs: 0 } });
+    await run({ preserveTiming: { crossfadeUs: 0 } });
     expect(mockStore.appended).toHaveLength(1000);
     expect(mockStore.appended[200]).toBe(5);
     expect(mockStore.appended[400]).toBe(400);
@@ -279,7 +279,7 @@ describe('preserveTiming', () => {
     };
     audiobuffer.createEmptyLiveAudioBuffer.mockClear();
     segmentMock.getSegments.mockClear();
-    const result = await run({ preserveTiming: { crossfadeMs: 0 } });
+    const result = await run({ preserveTiming: { crossfadeUs: 0 } });
     expect(result.status).toBe('failed');
     expect(result.failedSegment?.segmentId).toBe('audio_input_not_mono');
     expect(result.failedSegment?.error).toMatch(/2 channels/);

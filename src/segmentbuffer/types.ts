@@ -133,7 +133,7 @@ interface SegmentMetaBase {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  durationUs: number;
   confidence?: number;
   /** Segmentation annotation from native (e.g. vad_boundary, energy_silence, finalize). */
   reason?: string;
@@ -162,7 +162,7 @@ interface SegmentInputBase {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs?: number;
+  durationUs?: number;
   confidence?: number;
 }
 
@@ -282,7 +282,7 @@ export interface LiveSegmentBufferSegmentAppendedEvent {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  durationUs: number;
   confidence?: number;
 }
 

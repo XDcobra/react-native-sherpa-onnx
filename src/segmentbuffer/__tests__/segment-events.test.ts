@@ -76,7 +76,7 @@ describe('segmentbuffer appended event wiring', () => {
           startSample: 0,
           endSample: 16000,
           sampleRate: 16000,
-          durationMs: 1000,
+          durationUs: 1_000_000,
           payload: { source: 'vad' },
         },
       ],
@@ -99,7 +99,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       payload: { source: 'vad', shouldBeIgnored: true },
     });
 
@@ -114,7 +114,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
     expect(onSegmentAppended.mock.calls[0][0].payload).toBeUndefined();
 
@@ -135,7 +135,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 100,
       sampleRate: 16000,
-      durationMs: 10,
+      durationUs: 10_000,
     };
     emitEvent('pipelineLiveSegmentAppended', payload);
     emitEvent('pipelineLiveSegmentAppended', payload);
@@ -155,7 +155,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
 
     expect(mockNative.getLiveSegmentBufferSegments).toHaveBeenCalledWith(
@@ -187,7 +187,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 10,
       endSample: 20,
       sampleRate: 16000,
-      durationMs: 1,
+      durationUs: 1000,
     });
 
     expect(onSegmentAppended).toHaveBeenCalledTimes(1);
@@ -204,7 +204,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 20,
       endSample: 30,
       sampleRate: 16000,
-      durationMs: 1,
+      durationUs: 1000,
     });
     expect(onSegmentAppended).toHaveBeenCalledTimes(1);
   });

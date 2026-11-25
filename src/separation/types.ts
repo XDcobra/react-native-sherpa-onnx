@@ -74,7 +74,7 @@ export interface SeparateOptions {
    * With segmentation: keep every stem on the input's timeline (same length).
    * Time no segment covers is filled in every stem: the untouched input
    * (`fill: 'input'`, default) or silence (`'silence'` keeps the stems
-   * separable there). Seams are crossfaded (`crossfadeMs`, default 10).
+   * separable there). Seams are crossfaded (`crossfadeUs`, default 10 000).
    */
   preserveTiming?: boolean | AudioPreserveTimingOptions;
   /**
