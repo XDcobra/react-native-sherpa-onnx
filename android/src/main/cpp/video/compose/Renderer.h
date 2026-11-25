@@ -68,6 +68,7 @@ class Renderer {
 
   /** The source of text bitmaps (E26); not owned, must outlive the renderer's use. */
   void SetTextProvider(TextTextureProvider* provider) { text_ = provider; }
+  TextTextureProvider* textProvider() const { return text_; }
 
   /** A renderable texture and its target. */
   Result<TargetTexture> CreateTarget(int width, int height, TextureFormat format);

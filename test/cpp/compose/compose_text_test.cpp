@@ -18,6 +18,8 @@
 #include "compose/text/TextAtlas.h"
 #include "compose/text/TextRuns.h"
 #include "compose/text/TextSpec.h"
+#include "compose/text/TextStage.h"
+#include "compose/GpuExportPlatform.h"
 #include "fake_gpu_device.h"
 #include "fake_text_rasterizer.h"
 
@@ -30,6 +32,7 @@ using sherpa_onnx::video::compose::text::test::FakeTextRasterizer;
 namespace {
 
 constexpr int64_t kF = 33333;
+TextStage* stage_ptr = nullptr;
 
 std::vector<TextSpec> Parse(const std::string& json) {
   auto r = ParseTexts(json);
@@ -717,6 +720,74 @@ TEST(ComposeTextAtlas, ARendererWithoutAProviderFailsInsteadOfSkipping) {
   Status st = f.RenderAt(0);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+}
+
+// The preview rebuilds its composition with the same text stage. A rebuild
+// that fails after the texts were prepared keeps the old composition: the
+// renderer must keep drawing from a live atlas (it pointed at a freed one).
+TEST(ComposeTextStage, AFailedRebuildKeepsTheAtlasTheRendererDrawsFrom) {
+  struct Platform : GpuExportPlatform {
+    FakeGpuDevice* dev;
+    explicit Platform(FakeGpuDevice* d) : dev(d) {}
+    GpuDevice* device() override { return dev; }
+    std::string description() const override { return "fake"; }
+    Result<GpuSourceDecoder> OpenDecoder(const std::string&, const VideoTrackInfo&) override {
+      Result<GpuSourceDecoder> r;
+      r.status = Status::Fail(kErrInvalidState, "no decoder");
+      return r;
+    }
+    std::unique_ptr<text::TextRasterizer> CreateTextRasterizer() override {
+      ++engines;
+      return std::make_unique<FakeTextRasterizer>();
+    }
+    Result<std::unique_ptr<OutputSink>> MakeSink(EncoderBackend*, EncoderInput,
+                                                 const OutputColor&, const AffineMap&, int,
+                                                 int) override {
+      Result<std::unique_ptr<OutputSink>> r;
+      r.status = Status::Fail(kErrInvalidState, "no");
+      return r;
+    }
+    int engines = 0;
+  };
+  FakeGpuDevice dev;
+  Platform platform(&dev);
+  Renderer renderer(&dev);
+  Clip clip;
+  const std::string json = R"([{"text":"aa bb","fromUs":0,"toUs":900000}])";
+  auto build = [&](bool broken) {
+    CompositionInput in;
+    in.main = clip.info;
+    EXPECT_TRUE(BuildExportPlan({{0, 30 * kF}}, clip.timeline.startUs(), clip.timeline.endUs(),
+                                &in.plan)
+                    .ok);
+    EXPECT_TRUE(stage_ptr->Prepare(json, &platform, &in).ok);
+    if (broken) in.plan.pieces.clear();  // fails Composition::Prepare
+    return Composition::Prepare(std::move(in));
+  };
+  TextStage stage;
+  stage_ptr = &stage;
+  auto first = build(false);
+  ASSERT_TRUE(first.ok()) << first.status.errorMessage;
+  stage.Attach(first.value, &dev, &renderer);
+  ASSERT_NE(renderer.textProvider(), nullptr);
+  ASSERT_EQ(renderer.textProvider(), stage.atlas.get());
+  auto failed = build(true);
+  ASSERT_FALSE(failed.ok());
+  EXPECT_EQ(renderer.textProvider(), stage.atlas.get())
+      << "the renderer draws from an atlas the stage freed";
+  EXPECT_EQ(platform.engines, 1) << "the engine the old atlas uses stays";
+  // A rebuild without texts on screen gives the renderer no stale atlas.
+  CompositionInput none;
+  none.main = clip.info;
+  ASSERT_TRUE(BuildExportPlan({{0, 30 * kF}}, clip.timeline.startUs(), clip.timeline.endUs(),
+                              &none.plan)
+                  .ok);
+  none.texts = {};
+  auto plain = Composition::Prepare(std::move(none));
+  ASSERT_TRUE(plain.ok());
+  stage.Attach(plain.value, &dev, &renderer);
+  EXPECT_EQ(renderer.textProvider(), nullptr);
+  stage_ptr = nullptr;
 }
 
 TEST(ComposeTextAtlas, AnEngineFailureAtRenderTimeFailsTheFrame) {
