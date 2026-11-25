@@ -114,7 +114,11 @@ const checks: Record<string, (dir: string) => Promise<string>> = {
     const textIn = await createOfflineTextBufferFromText('Hello world.');
     const audioOut = await createEmptyOfflineAudioBuffer(sampleRate);
     try {
-      await engine.synthesize(textIn, audioOut);
+      // The bundled piper voice has no lexicon: it reads IPA phonemes.
+      const ipa = 'həlˈoʊ wˈɜːld.';
+      await engine.synthesize(textIn, audioOut, {
+        phonemeCodepoints: [[...ipa].map((c) => c.codePointAt(0) ?? 0)],
+      });
       const info = await getPipelineAudioBufferInfo(audioOut);
       return `sampleRate=${sampleRate} info=${JSON.stringify(info)}`;
     } finally {
