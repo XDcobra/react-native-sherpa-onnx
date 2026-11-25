@@ -16,15 +16,6 @@ namespace video {
 namespace compose {
 
 /**
- * The decoder's session is gone (VideoToolbox invalidates it while the app is
- * in the background: `kVTInvalidSessionErr`, the code "invalid-session"). The
- * decoder is not broken: a new instance decodes the stream again from a
- * keyframe. Preview: the compositor opens it again and the picture restarts
- * at the position; export: the attempt starts over (`VIDEO_EXPORT_RESTART`).
- */
-inline bool IsDecoderSessionLost(const Status& st) { return st.errorCode == "invalid-session"; }
-
-/**
  * Turns one decoded frame into what the renderer binds (G3): imports a
  * platform image (`GpuDevice::ImportExternal`: a SurfaceTexture latch, the
  * planes of a `CVPixelBuffer`) or uploads CPU planes. The returned binding's

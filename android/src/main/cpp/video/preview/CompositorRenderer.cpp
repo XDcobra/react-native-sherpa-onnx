@@ -141,7 +141,7 @@ Status CompositorRenderer::Submit(const EncodedPacket& pkt, bool displayFlag, ui
   }
   displayByPts_[pkt.ptsUs] = displayFlag;
   Status st = decoder_->Submit(pkt);
-  if (!st.ok && compose::IsDecoderSessionLost(st)) {
+  if (!st.ok && IsDecoderSessionLost(st)) {
     // Opened again on the render thread; the player seeks once it is back.
     LoseDecoderLocked(st);
     return Status::Fail(kErrTryAgain, "the decoder is being opened again");
@@ -303,7 +303,7 @@ bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of,
     if (!st.ok) {
       // Nothing ready yet, or the decoder failed (then `failedAt` says so).
       if (ahead_->failedAt() >= 0) {
-        if (compose::IsDecoderSessionLost(st)) {
+        if (IsDecoderSessionLost(st)) {
           LoseDecoderLocked(st);
         } else {
           FailLocked(st);
@@ -321,7 +321,7 @@ bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of,
   }
   Status fail = Status::Ok();
   if (!layers_.Pull(*seqComp_, of, &r->parts, &fail)) {
-    if (!fail.ok && compose::IsDecoderSessionLost(fail)) {
+    if (!fail.ok && IsDecoderSessionLost(fail)) {
       LoseDecoderLocked(fail);
     } else if (!fail.ok) {
       FailLocked(fail);

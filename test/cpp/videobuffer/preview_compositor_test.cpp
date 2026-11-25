@@ -311,7 +311,7 @@ class LosingDecoder : public DecoderBackend {
   Status Submit(const EncodedPacket& p) override {
     if (submitted_ >= loss_->after) {
       ++loss_->refused;
-      return Status::Fail("invalid-session", "vt session");
+      return Status::Fail(kDecoderSessionLostCode, "vt session");
     }
     ++submitted_;
     return inner_->Submit(p);

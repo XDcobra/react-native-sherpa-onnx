@@ -313,7 +313,7 @@ class CompositorRenderer : public IVideoRenderer {
   bool LayerSourcesChanged(const PreviewCompositionSpec& spec) const;
   void FailLocked(Status st);
   /**
-   * X-4 (`mu_`): the decoders lost their session (`compose::IsDecoderSessionLost`):
+   * X-4 (`mu_`): the decoders lost their session (`IsDecoderSessionLost`):
    * the sequence stops, the decoders are opened again on the render thread and
    * `onDecoderLost` asks the player for a seek. A few times in a row at most
    * (no frame shown in between); then it is a failure.

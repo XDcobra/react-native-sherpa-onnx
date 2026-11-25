@@ -197,7 +197,7 @@ class SessionLostDecoder : public FakeDecoderBackend {
  public:
   explicit SessionLostDecoder(int at) : at_(at) {}
   Status Submit(const EncodedPacket& packet) override {
-    if (++submitted_ > at_) return Status::Fail("invalid-session", "vt session");
+    if (++submitted_ > at_) return Status::Fail(kDecoderSessionLostCode, "vt session");
     return FakeDecoderBackend::Submit(packet);
   }
 

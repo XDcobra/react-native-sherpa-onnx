@@ -58,7 +58,9 @@ class IVideoRenderer {
    * A failure the renderer noticed while it was fed (inside `Submit`, on the feeder's
    * stack) and cannot report from there: the player asks for it after the feeders
    * returned and handles it as a renderer failure (a seek from a keyframe, or an error
-   * event when it repeats). Returns false when there is none.
+   * event when it repeats). Returns false when there is none. Used by the renderers the
+   * player feeds packets to (a decoder that lost its session, opened again inside
+   * `Submit`); the compositor decodes on its own threads and uses `onDecoderLost`.
    */
   virtual bool TakeFailure(Status* out) {
     (void)out;
@@ -77,7 +79,9 @@ class IVideoRenderer {
   /**
    * The decoder lost its session (VideoToolbox after the background) and is
    * being opened again: the frames fed since are gone, the player restarts the
-   * picture at its position (a seek).
+   * picture at its position (a seek). Raised by the compositor, which opens its
+   * decoders again on its render thread and counts the losses itself; a renderer
+   * fed packets reports the loss through `TakeFailure` instead.
    */
   std::function<void(uint64_t gen)> onDecoderLost;
 };
