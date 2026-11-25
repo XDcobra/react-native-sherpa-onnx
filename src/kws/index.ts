@@ -19,4 +19,5 @@ export type {
   KeywordSpottingInitOptionsShared,
   KeywordSpottingPipelineOptions,
   KwsConcreteModelType,
+  KwsModelType,
 } from './types';

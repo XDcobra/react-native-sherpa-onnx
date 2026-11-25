@@ -13,10 +13,11 @@ import {
   type AudioTaggingDetectModelResult,
   type DetectionSource,
 } from '../types/modelDetect';
+import type { AudioTaggingModelType } from './types';
 
 export type AudioTaggingDetectOptions = {
   assetName?: string;
-  modelType?: 'auto' | 'ced' | 'zipformer';
+  modelType?: AudioTaggingModelType;
   quantization?: QuantizationPreference;
 };
 

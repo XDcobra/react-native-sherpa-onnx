@@ -12,14 +12,11 @@ export interface AlignmentTimestamp {
   end: number;
 }
 
-/**
- * Alignment model family (detect / custom-init).
- * Currently only char-CTC wav2vec2-family packs.
- */
-export type AlignmentModelFamily = 'wav2vec2' | 'auto';
+/** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
+export type AlignmentConcreteModelType = 'wav2vec2';
 
-/** Concrete family for custom init (no `auto`). */
-export type AlignmentConcreteModelFamily = 'wav2vec2';
+/** Alignment model type for detect and auto init; `'auto'` detects it. */
+export type AlignmentModelType = AlignmentConcreteModelType | 'auto';
 
 export type AlignmentAccurateModelAuto = {
   initMode?: 'auto';
@@ -31,7 +28,7 @@ export type AlignmentAccurateModelAuto = {
 
 export type AlignmentAccurateModelCustom = {
   initMode: 'custom';
-  modelType: AlignmentConcreteModelFamily;
+  modelType: AlignmentConcreteModelType;
   customConfig: import('./customConfig').AlignmentCustomConfig;
   provider?: string;
   numThreads?: number;

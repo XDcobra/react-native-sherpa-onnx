@@ -9,7 +9,7 @@ import type { QuantizationPreference } from '../download/types';
  * These models use OnlineRecognizer + OnlineStream in sherpa-onnx.
  * Must match the native OnlineRecognizer model config (transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc).
  */
-export type OnlineSTTModelType =
+export type StreamingSttConcreteModelType =
   | 'transducer'
   | 'nemo_transducer'
   | 'paraformer'
@@ -17,14 +17,18 @@ export type OnlineSTTModelType =
   | 'nemo_ctc'
   | 'tone_ctc';
 
-/** Runtime list of supported online STT model types. */
-export const ONLINE_STT_MODEL_TYPES: readonly OnlineSTTModelType[] = [
+/** Online model type, or `'auto'` to detect it from the model directory. */
+export type StreamingSttModelType = StreamingSttConcreteModelType | 'auto';
+
+/** Runtime list of every `StreamingSttModelType` (`'auto'` last). */
+export const STREAMING_STT_MODEL_TYPES: readonly StreamingSttModelType[] = [
   'transducer',
   'nemo_transducer',
   'paraformer',
   'zipformer2_ctc',
   'nemo_ctc',
   'tone_ctc',
+  'auto',
 ] as const;
 
 /**
@@ -111,7 +115,7 @@ export interface StreamingSttAutoInitializeOptions
   /** Quantization preference ('int8', 'fp16', etc.). */
   quantization?: QuantizationPreference;
   /** Online model type. Use 'auto' to detect from model directory. */
-  modelType: OnlineSTTModelType | 'auto';
+  modelType: StreamingSttModelType;
 }
 
 /** Explicit per-file paths; skips directory scan / detect. */
@@ -119,7 +123,7 @@ export interface StreamingSttCustomInitializeOptions
   extends StreamingSttInitOptionsBase {
   initMode: 'custom';
   /** Concrete online model type (not `'auto'`). */
-  modelType: OnlineSTTModelType;
+  modelType: StreamingSttConcreteModelType;
   customConfig: import('./streamingCustomConfig').StreamingSttCustomConfig;
 }
 

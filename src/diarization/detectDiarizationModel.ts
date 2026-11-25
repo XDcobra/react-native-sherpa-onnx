@@ -12,7 +12,7 @@ import type {
   DetectedModelEntry,
   DetectionSource,
   DiarizationDetectModelResult,
-  DiarizationModelKind,
+  DiarizationModelType,
 } from './types';
 
 /**
@@ -26,7 +26,7 @@ import type {
 export async function detectDiarizationModel(
   source: FileSource,
   options?: {
-    modelType?: DiarizationModelKind | 'auto';
+    modelType?: DiarizationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }

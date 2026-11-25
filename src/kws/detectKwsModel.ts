@@ -13,10 +13,11 @@ import {
   type DetectionSource,
   type KwsDetectModelResult,
 } from '../types/modelDetect';
+import type { KwsModelType } from './types';
 
 export type KwsDetectOptions = {
   assetName?: string;
-  modelType?: 'auto' | 'transducer';
+  modelType?: KwsModelType;
   quantization?: QuantizationPreference;
 };
 

@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { SeparationModelType } from './types';
+import type { SeparationConcreteModelType } from './types';
 
 export const SeparationErrorCode = {
   INVALID_ARGUMENT: 'SEPARATION_INVALID_ARGUMENT',
@@ -60,7 +60,7 @@ export async function resolveUvrCustomConfigPaths(
 }
 
 export async function resolveSeparationCustomConfigPaths(
-  modelType: SeparationModelType,
+  modelType: SeparationConcreteModelType,
   customConfig: SpleeterCustomConfig | UvrCustomConfig
 ): Promise<Record<string, string>> {
   if (modelType === 'spleeter') {

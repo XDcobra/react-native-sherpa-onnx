@@ -5,6 +5,7 @@ export type {
   DetectedModelEntry,
   ModelDetectResultBase,
   OrchestrationProgress,
+  VADConcreteModelType,
   VADModelType,
   VADInitOptionsShared,
   VADAutoInitializeOptions,

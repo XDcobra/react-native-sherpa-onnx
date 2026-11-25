@@ -18,11 +18,14 @@ import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { AudioTaggingCustomConfig } from './customConfig';
 import type { AudioTaggingPipelineHandle } from './streamingTypes';
 
-export type AudioTaggingModelType = 'ced' | 'zipformer';
+export type AudioTaggingConcreteModelType = 'ced' | 'zipformer';
+
+export type AudioTaggingModelType = AudioTaggingConcreteModelType | 'auto';
 
 export const AUDIO_TAGGING_MODEL_TYPES: readonly AudioTaggingModelType[] = [
   'ced',
   'zipformer',
+  'auto',
 ] as const;
 
 export const DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY: SegmentationPolicy = {
@@ -61,13 +64,13 @@ export type AudioTaggingAutoInitializeOptions =
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
-    modelType?: AudioTaggingModelType | 'auto';
+    modelType?: AudioTaggingModelType;
   };
 
 export type AudioTaggingCustomInitializeOptions =
   AudioTaggingInitOptionsShared & {
     initMode: 'custom';
-    modelType: AudioTaggingModelType;
+    modelType: AudioTaggingConcreteModelType;
     customConfig: AudioTaggingCustomConfig;
   };
 

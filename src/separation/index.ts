@@ -221,7 +221,7 @@ function readNonEmptyPath(value: unknown): string | undefined {
 export async function detectSeparationModel(
   source: FileSource,
   options?: {
-    modelType?: SeparationModelType | 'auto';
+    modelType?: SeparationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
@@ -479,6 +479,7 @@ export async function createSeparation(
 }
 
 export type {
+  SeparationConcreteModelType,
   SeparationModelType,
   SeparationInitOptionsShared,
   SeparationAutoInitializeOptions,

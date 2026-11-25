@@ -26,14 +26,17 @@ export {
 
 export type { OrchestrationProgress };
 
-export type LanguageIdModelType = 'whisper';
+export type LanguageIdConcreteModelType = 'whisper';
+
+export type LanguageIdModelType = LanguageIdConcreteModelType | 'auto';
 
 export const LANGUAGE_ID_MODEL_TYPES: readonly LanguageIdModelType[] = [
   'whisper',
+  'auto',
 ] as const;
 
 export type LanguageIdDetectOptions = {
-  modelType?: LanguageIdModelType | 'auto';
+  modelType?: LanguageIdModelType;
   assetName?: string;
   quantization?: QuantizationPreference;
 };

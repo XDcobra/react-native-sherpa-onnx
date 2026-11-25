@@ -8,8 +8,8 @@ import {
   View,
 } from 'react-native';
 import {
-  ONLINE_STT_MODEL_TYPES,
-  type OnlineSTTModelType,
+  STREAMING_STT_MODEL_TYPES,
+  type StreamingSttConcreteModelType,
   type StreamingSttCustomPathKey,
 } from 'react-native-sherpa-onnx/stt';
 import {
@@ -20,10 +20,12 @@ import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForStreamingSttCustomPathKey } from '../../utils/streamingCustomInitLabels';
 
-const STREAMING_CUSTOM_MODEL_TYPES = ONLINE_STT_MODEL_TYPES;
+const STREAMING_CUSTOM_MODEL_TYPES = STREAMING_STT_MODEL_TYPES.filter(
+  (type): type is StreamingSttConcreteModelType => type !== 'auto'
+);
 
 export type StreamingSttCustomInitFormState = {
-  modelType: OnlineSTTModelType;
+  modelType: StreamingSttConcreteModelType;
   fileSources: Partial<Record<StreamingSttCustomPathKey, FileSource>>;
 };
 
@@ -79,7 +81,7 @@ export function StreamingSttCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: OnlineSTTModelType) => {
+  const setModelType = (modelType: StreamingSttConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 

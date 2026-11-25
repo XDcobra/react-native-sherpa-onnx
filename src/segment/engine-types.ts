@@ -15,7 +15,7 @@ export type SpeechVadModelAuto = {
 
 export type SpeechVadModelCustom = {
   initMode: 'custom';
-  modelType: import('../vad/types').VADModelType;
+  modelType: import('../vad/types').VADConcreteModelType;
   customConfig: import('../vad/customConfig').VadCustomConfig;
 };
 

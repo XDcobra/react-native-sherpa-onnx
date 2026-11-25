@@ -145,7 +145,7 @@ Inspects a model directory or asset pack for Spleeter vs UVR layout **without** 
 function detectSeparationModel(
   source: FileSource,
   options?: {
-    modelType?: SeparationModelType | 'auto';
+    modelType?: SeparationModelType;
     assetName?: string;
   }
 ): Promise<SeparationDetectModelResult>;
@@ -300,8 +300,9 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 
 | Type | Description |
 | --- | --- |
-| `SeparationModelType` | `'spleeter' \| 'uvr'` |
-| `SEPARATION_MODEL_TYPES` | Readonly runtime list of model types |
+| `SeparationModelType` | `SeparationConcreteModelType \| 'auto'` |
+| `SeparationConcreteModelType` | `'spleeter' \| 'uvr'` |
+| `SEPARATION_MODEL_TYPES` | Readonly runtime list of every `SeparationModelType` (`'auto'` last) |
 | `SeparationDetectModelResult` | Return of `detectSeparationModel()` |
 | `SeparationInitializeOptions` | Auto or custom init union for `createSeparation` |
 | `SeparationInitOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |

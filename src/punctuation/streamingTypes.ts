@@ -5,16 +5,14 @@ import type {
 } from '../audiobuffer/streamingPipelineTypes';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { SegmentationPolicy } from '../segment/engine-types';
-import type { PunctuationModelType } from './detect';
 import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
 
-export type OnlinePunctuationModelType = Extract<
-  PunctuationModelType,
-  'cnn_bilstm' | 'auto'
->;
-
 export type StreamingPunctuationConcreteModelType = 'cnn_bilstm';
+
+export type StreamingPunctuationModelType =
+  | StreamingPunctuationConcreteModelType
+  | 'auto';
 
 export type StreamingPunctuationInitOptionsShared = {
   numThreads?: number;
@@ -28,7 +26,7 @@ export type StreamingPunctuationAutoInitializeOptions =
     /** OnlinePunctuation layout (CNN-BiLSTM + bpe.vocab). */
     modelSource: FileSource;
     quantization?: QuantizationPreference;
-    modelType?: OnlinePunctuationModelType;
+    modelType?: StreamingPunctuationModelType;
   };
 
 export type StreamingPunctuationCustomInitializeOptions =

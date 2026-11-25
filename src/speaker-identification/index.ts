@@ -91,6 +91,7 @@ export type {
   SpeakerEmbeddingCustomPathKey,
   SpeakerEmbeddingDetectModelResult,
   SpeakerEmbeddingInitializeOptions,
+  SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingModelType,
 } from '../speaker-embedding';
 

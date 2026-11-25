@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   type AudioTaggingCustomPathKey,
-  type AudioTaggingModelType,
+  type AudioTaggingConcreteModelType,
 } from 'react-native-sherpa-onnx/audio-tagging';
 import {
   getCustomModelPathRequirements,
@@ -19,13 +19,13 @@ import { ModelCategory } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 
-const AUDIO_TAGGING_MODEL_TYPES: readonly AudioTaggingModelType[] = [
+const AUDIO_TAGGING_MODEL_TYPES: readonly AudioTaggingConcreteModelType[] = [
   'ced',
   'zipformer',
 ];
 
 export type AudioTaggingCustomInitFormState = {
-  modelType: AudioTaggingModelType;
+  modelType: AudioTaggingConcreteModelType;
   fileSources: Partial<Record<AudioTaggingCustomPathKey, FileSource>>;
 };
 
@@ -88,7 +88,7 @@ export function AudioTaggingCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: AudioTaggingModelType) => {
+  const setModelType = (modelType: AudioTaggingConcreteModelType) => {
     if (modelType === value.modelType) {
       return;
     }

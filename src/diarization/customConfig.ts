@@ -5,7 +5,7 @@ import {
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
 import { DiarizationErrorCode } from './types';
-import type { DiarizationModelKind } from './types';
+import type { DiarizationConcreteModelType } from './types';
 
 export type DiarizationCustomPathKey = 'model' | 'metadata';
 
@@ -25,7 +25,7 @@ export function assertDiarizationCustomConfig(
 }
 
 export async function resolveDiarizationCustomConfigPaths(
-  modelType: DiarizationModelKind,
+  modelType: DiarizationConcreteModelType,
   customConfig: DiarizationCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

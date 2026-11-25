@@ -245,7 +245,7 @@ File-based detection **without** initializing the engine. Use before `createStre
 ```ts
 function detectVadModel(
   source: FileSource,
-  options?: { modelType?: VADModelType | 'auto'; assetName?: string }
+  options?: { modelType?: VADModelType; assetName?: string }
 ): Promise<VadDetectModelResult>;
 ```
 
@@ -485,8 +485,9 @@ const segmentOut = await createLiveSegmentBuffer({
 
 | Type | Description |
 | --- | --- |
-| `VADModelType` | `'silero_vad' \| 'ten_vad'` |
-| `VAD_MODEL_TYPES` | Readonly runtime list of model types |
+| `VADModelType` | `VADConcreteModelType \| 'auto'` |
+| `VADConcreteModelType` | `'silero_vad' \| 'ten_vad'` |
+| `VAD_MODEL_TYPES` | Readonly runtime list of every `VADModelType` (`'auto'` last) |
 | `VadDetectModelResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
 | `VADInitializeOptions` | Discriminated union: `VADAutoInitializeOptions \| VADCustomInitializeOptions` |
 | `VADInitOptionsShared` | Shared fields: `sampleRate?`, `runtimeOptions?`, `provider?`, `numThreads?`, `debug?` |

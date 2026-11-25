@@ -148,7 +148,7 @@ Inspects the provided file source. For Sortformer streaming models, returns `isS
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
 ): Promise<DiarizationDetectModelResult>;
 ```
 

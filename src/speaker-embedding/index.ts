@@ -18,6 +18,7 @@ import type {
 export type {
   DetectedModelEntry,
   DetectionSource,
+  SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingModelType,
   SpeakerEmbeddingDetectModelResult,
   SpeakerEmbeddingEngine,
@@ -53,7 +54,7 @@ export {
 export async function detectSpeakerEmbeddingModel(
   source: FileSource,
   options?: {
-    modelType?: SpeakerEmbeddingModelType | 'auto';
+    modelType?: SpeakerEmbeddingModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }

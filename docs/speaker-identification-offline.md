@@ -123,7 +123,7 @@ File-based detection **without** initializing the engine. Available from **`reac
 function detectSpeakerEmbeddingModel(
   source: FileSource,
   options?: {
-    modelType?: 'wespeaker' | '3d-speaker' | 'nemo' | 'auto';
+    modelType?: SpeakerEmbeddingModelType;
     assetName?: string;
   }
 ): Promise<SpeakerEmbeddingDetectModelResult>;
@@ -437,8 +437,9 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 
 | Type | Description |
 | --- | --- |
-| `SpeakerEmbeddingModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
-| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of model types |
+| `SpeakerEmbeddingModelType` | `SpeakerEmbeddingConcreteModelType \| 'auto'` |
+| `SpeakerEmbeddingConcreteModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
+| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of every `SpeakerEmbeddingModelType` (`'auto'` last) |
 | `SpeakerEmbeddingDetectModelResult` | Return of `detectSpeakerEmbeddingModel()` |
 | `SpeakerEmbeddingInitializeOptions` | Speaker-embedding init options (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
 | `SpeakerIdentificationEngine` | `enroll`, `enrollOfflineSegments`, `identify`, `search`, `labelOfflineSegments`, `labelLiveSegments`, `verify`, `verifyOfflineSegments`, manager helpers, `exportEnrollments`, `importEnrollments`, `destroy` |

@@ -5,7 +5,7 @@ import {
   createSpeakerIdentification,
   detectSpeakerEmbeddingModel,
   type SpeakerEmbeddingCustomConfig,
-  type SpeakerEmbeddingModelType,
+  type SpeakerEmbeddingConcreteModelType,
   type SpeakerIdentificationEngine,
 } from 'react-native-sherpa-onnx/speaker-identification';
 import { getModelDisplayName } from '../modelConfig';
@@ -81,7 +81,7 @@ export function useSpeakerIdModelInit(
     null
   );
   const [selectedModelKind, setSelectedModelKind] =
-    useState<SpeakerEmbeddingModelType | null>(null);
+    useState<SpeakerEmbeddingConcreteModelType | null>(null);
   const [modelDim, setModelDim] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +165,7 @@ export function useSpeakerIdModelInit(
           detectResult.modelType === 'nemo'
             ? detectResult.modelType
             : (detectResult.detectedModels[0]
-                ?.type as SpeakerEmbeddingModelType);
+                ?.type as SpeakerEmbeddingConcreteModelType);
 
         const engine = await createSpeakerIdentification({
           modelSource,

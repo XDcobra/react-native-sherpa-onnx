@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   SEPARATION_MODEL_TYPES,
-  type SeparationModelType,
+  type SeparationConcreteModelType,
 } from 'react-native-sherpa-onnx/separation';
 import {
   getCustomModelPathRequirements,
@@ -22,8 +22,12 @@ import {
   type SeparationCustomPathKey,
 } from '../../utils/separationCustomInitLabels';
 
+const SEPARATION_CUSTOM_MODEL_TYPES = SEPARATION_MODEL_TYPES.filter(
+  (type): type is SeparationConcreteModelType => type !== 'auto'
+);
+
 export type SeparationCustomInitFormState = {
-  modelType: SeparationModelType;
+  modelType: SeparationConcreteModelType;
   fileSources: Partial<Record<SeparationCustomPathKey, FileSource>>;
 };
 
@@ -81,7 +85,7 @@ export function SeparationCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: SeparationModelType) => {
+  const setModelType = (modelType: SeparationConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 
@@ -106,7 +110,7 @@ export function SeparationCustomInitForm({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.typeRow}
       >
-        {SEPARATION_MODEL_TYPES.map((type) => {
+        {SEPARATION_CUSTOM_MODEL_TYPES.map((type) => {
           const active = value.modelType === type;
           return (
             <TouchableOpacity

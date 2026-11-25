@@ -222,7 +222,7 @@ function detectKwsModel(
   source: FileSource,
   options?: {
     assetName?: string;
-    modelType?: 'auto' | 'transducer';
+    modelType?: KwsModelType;
     quantization?: QuantizationPreference;
   }
 ): Promise<KwsDetectModelResult>;
@@ -364,6 +364,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 
 | Type | Description |
 | --- | --- |
+| `KwsModelType` | `KwsConcreteModelType \| 'auto'` |
 | `KwsConcreteModelType` | `'transducer'` |
 | `KwsDetectOptions` | Options for `detectKwsModel` (`assetName?`, `modelType?`, `quantization?`) |
 | `KwsDetectModelResult` | Return of `detectKwsModel()` (`success`, `error?`, `isStreaming`, `paths`, `quantization`, …) |

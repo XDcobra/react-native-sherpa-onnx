@@ -15,12 +15,15 @@ export {
   type ModelDetectResultBase,
 } from '../types/modelDetect';
 
-export type DiarizationModelKind = 'pyannote' | 'reverb' | 'sortformer';
+export type DiarizationConcreteModelType = 'pyannote' | 'reverb' | 'sortformer';
 
-export const DIARIZATION_MODEL_KINDS: readonly DiarizationModelKind[] = [
+export type DiarizationModelType = DiarizationConcreteModelType | 'auto';
+
+export const DIARIZATION_MODEL_TYPES: readonly DiarizationModelType[] = [
   'pyannote',
   'reverb',
   'sortformer',
+  'auto',
 ] as const;
 
 export const DiarizationErrorCode = {
