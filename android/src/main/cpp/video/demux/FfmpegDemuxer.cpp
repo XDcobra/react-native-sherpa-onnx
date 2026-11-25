@@ -2,6 +2,7 @@
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
+#include "demux/BitstreamUtil.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -410,7 +411,63 @@ CttsResult ReadMovCompositionOffsets(const std::vector<uint8_t>& moovPayload,
   return CttsResult::Unusable;
 }
 
+/**
+ * HEVC: the FFmpeg decoder exports the SPS VUI fields when it opens on the
+ * hvcC extradata. (The H.264 decoder only does so once a slice is decoded,
+ * hence the SPS reader in BitstreamUtil for H.264.)
+ */
+ColorDescription HevcVuiColour(const AVCodecParameters* par) {
+  ColorDescription c;
+  const AVCodec* dec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
+  if (dec == nullptr || par->extradata == nullptr || par->extradata_size <= 0) {
+    return c;
+  }
+  AVCodecContext* ctx = avcodec_alloc_context3(dec);
+  if (ctx == nullptr) {
+    return c;
+  }
+  if (avcodec_parameters_to_context(ctx, par) >= 0) {
+    ctx->thread_count = 1;
+    if (avcodec_open2(ctx, dec, nullptr) >= 0) {
+      c.primaries = static_cast<int>(ctx->color_primaries);
+      c.transfer = static_cast<int>(ctx->color_trc);
+      c.matrix = static_cast<int>(ctx->colorspace);
+      c.range = ctx->color_range == AVCOL_RANGE_MPEG   ? 1
+                : ctx->color_range == AVCOL_RANGE_JPEG ? 2
+                                                       : 0;
+    }
+  }
+  avcodec_free_context(&ctx);
+  return c;
+}
+
 }  // namespace
+
+ColorDescription ReadStreamColour(const AVCodecParameters* par) {
+  ColorDescription c;
+  c.primaries = static_cast<int>(par->color_primaries);
+  c.transfer = static_cast<int>(par->color_trc);
+  c.matrix = static_cast<int>(par->color_space);
+  c.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
+            : par->color_range == AVCOL_RANGE_JPEG ? 2
+                                                   : 0;
+  if (c.primaries != 2 && c.transfer != 2 && c.matrix != 2 && c.range != 0) {
+    return c;  // the container said it all
+  }
+  if (par->extradata == nullptr || par->extradata_size <= 0) {
+    return c;
+  }
+  ColorDescription vui;
+  if (par->codec_id == AV_CODEC_ID_H264) {
+    // avcC only: Annex-B extradata (raw streams) is not an MP4 / MOV case.
+    const std::vector<uint8_t> avcc(par->extradata,
+                                    par->extradata + par->extradata_size);
+    BitstreamUtil::ReadH264SpsColour(avcc, &vui);
+  } else if (par->codec_id == AV_CODEC_ID_HEVC) {
+    vui = HevcVuiColour(par);
+  }
+  return FillUnspecifiedColour(c, vui);
+}
 #endif  // HAVE_FFMPEG
 
 FfmpegDemuxer::FfmpegDemuxer() : impl_(std::make_unique<Impl>()) {}
@@ -551,18 +608,14 @@ Status FfmpegDemuxer::Open(const std::string& path) {
       track_.transform.rotationDegrees == 270) {
     std::swap(track_.displayWidth, track_.displayHeight);
   }
-  const bool specSet = par->color_space != AVCOL_SPC_UNSPECIFIED;
-  track_.matrix =
-      MapColorSpace(par->color_space, par->height);
-  (void)specSet;
-  track_.color.primaries = static_cast<int>(par->color_primaries);
-  track_.color.transfer = static_cast<int>(par->color_trc);
-  track_.color.matrix = static_cast<int>(par->color_space);
-  track_.color.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
-                       : par->color_range == AVCOL_RANGE_JPEG ? 2
-                                                              : 0;
-  track_.range = par->color_range == AVCOL_RANGE_JPEG ? ColorRange::Full
-                                                      : ColorRange::Limited;
+  // Container tags, with the SPS VUI filling what they leave unspecified (an
+  // MP4 / MOV is opened without a codec probe). Matrix and range both come
+  // from this one description.
+  track_.color = ReadStreamColour(par);
+  track_.matrix = MapColorSpace(static_cast<AVColorSpace>(track_.color.matrix),
+                                par->height);
+  track_.range = track_.color.range == 2 ? ColorRange::Full
+                                         : ColorRange::Limited;
   if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) {
     track_.nominalFps = {st->avg_frame_rate.num, st->avg_frame_rate.den};
   }

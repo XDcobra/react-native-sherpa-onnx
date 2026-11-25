@@ -1943,6 +1943,12 @@ INSTANTIATE_TEST_SUITE_P(
         ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}},
         ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}},
         ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}},
+        // No `colr` box, the colour is only in the SPS VUI.
+        ColorFileCase{"vui_h264", "colour_vui_h264.mp4", {1, 1, 1, 1}},
+        ColorFileCase{"vui_hevc", "colour_vui_hevc.mp4", {1, 1, 1, 1}},
+        // VUI says BT.709, `colr` says BT.601: the container wins.
+        ColorFileCase{"colr_over_vui", "colour_vui709_colr601_h264.mp4",
+                      {6, 6, 6, 1}},
         // 10-bit HLG: decoded and narrowed to 8 bit without tone mapping, so
         // the pixels still carry the HLG curve and the output still says so.
         ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}}),
