@@ -62,7 +62,10 @@ describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
     expect(result).toEqual(Float32Array.from(emb));
     expect(native.computeSpeakerEmbeddingOffline).toHaveBeenCalledWith(
       engine.instanceId,
-      'off_audio'
+      'off_audio',
+      null,
+      null,
+      null
     );
     expect(mockGetOfflineAudioBufferSamplesSlice).not.toHaveBeenCalled();
     expect(mockCreateOfflineAudioBufferFromSamples).not.toHaveBeenCalled();
@@ -82,7 +85,8 @@ describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
       engine.instanceId,
       'off_audio',
       100,
-      1600
+      1600,
+      null
     );
     expect(mockGetOfflineAudioBufferSamplesSlice).not.toHaveBeenCalled();
     expect(mockCreateOfflineAudioBufferFromSamples).not.toHaveBeenCalled();

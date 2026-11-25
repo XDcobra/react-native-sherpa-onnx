@@ -466,6 +466,7 @@ export async function createSpeakerIdentification(
               bufferId,
               threshold,
               null,
+              null,
               null
             )
           : await runWithSpeakerEmbeddingCancel(
@@ -574,7 +575,8 @@ export async function createSpeakerIdentification(
             audioBufferId,
             threshold,
             span.startSample,
-            span.endSample
+            span.endSample,
+            null
           );
           const trimmed = result.name.trim();
           const speakerName = trimmed.length > 0 ? trimmed : null;

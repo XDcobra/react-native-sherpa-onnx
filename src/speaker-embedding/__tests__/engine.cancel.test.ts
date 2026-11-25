@@ -136,7 +136,7 @@ describe('extractFromOfflineAudio cancel', () => {
     ).rejects.toMatchObject({ code: 'SPEAKER_EMBEDDING_COMPUTE_ERROR' });
   });
 
-  it('without a signal the native call keeps its old arguments', async () => {
+  it('without a signal the native call passes every parameter (no operation id)', async () => {
     const e = await engine();
     native.computeSpeakerEmbeddingOffline.mockResolvedValue({
       embedding: [1, 2],
@@ -144,7 +144,10 @@ describe('extractFromOfflineAudio cancel', () => {
     await e.extractFromOfflineAudio('off_a');
     expect(native.computeSpeakerEmbeddingOffline).toHaveBeenCalledWith(
       e.instanceId,
-      'off_a'
+      'off_a',
+      null,
+      null,
+      null
     );
   });
 });

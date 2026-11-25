@@ -91,18 +91,15 @@ export async function createSpeakerEmbeddingEngine(
       }
 
       if (signal == null) {
-        const result =
-          start == null
-            ? await SherpaOnnx.computeSpeakerEmbeddingOffline(
-                instanceId,
-                bufferId
-              )
-            : await SherpaOnnx.computeSpeakerEmbeddingOffline(
-                instanceId,
-                bufferId,
-                start,
-                end
-              );
+        // Every spec parameter is passed: Android's TurboModule refuses a call
+        // that leaves out a trailing optional one.
+        const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
+          instanceId,
+          bufferId,
+          start,
+          end,
+          null
+        );
         return embeddingArrayToFloat32(result.embedding ?? []);
       }
 
