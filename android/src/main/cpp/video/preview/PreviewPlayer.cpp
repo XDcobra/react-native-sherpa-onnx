@@ -520,6 +520,17 @@ void PreviewPlayer::PumpOnce() {
   }
   if (vfeed_) vfeed_->Pump();
   if (afeed_) afeed_->Pump();
+  {
+    // A failure the renderer met while the feeder submitted (a decoder that lost its
+    // session): handled here, off the feeder's stack, because it restarts the feed.
+    Status lost;
+    if (video_ && video_->TakeFailure(&lost)) {
+      PreviewInput in;
+      in.kind = PreviewInputKind::RendererFailed;
+      in.status = lost;
+      Post(in, state_.positionUs, NowNs());
+    }
+  }
   // The sound is over and all of it is in the output: tell the output now (it plays
   // what it holds and stops) rather than leave it started until it runs empty before
   // the picture ends (the platform counts that as an underrun, once per loop).

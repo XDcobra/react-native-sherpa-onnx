@@ -405,7 +405,11 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         s.state = PreviewState::Error;
         std::vector<PreviewEffect> fx;
         PreviewEffect err = Eff(PreviewEffectKind::EmitError);
-        err.code = kErrPreviewRenderFailed;
+        // A decoder that could not go on says so (VIDEO_DECODE_*); any other renderer
+        // failure is the generic one.
+        const bool decodeError = input.status.errorCode.rfind("VIDEO_DECODE_", 0) == 0;
+        err.code = decodeError ? input.status.errorCode : kErrPreviewRenderFailed;
+        if (decodeError) err.message = input.status.errorMessage;
         fx.push_back(err);
         return Ok(s, std::move(fx), from);
       }

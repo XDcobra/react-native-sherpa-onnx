@@ -34,6 +34,17 @@ class IVideoRenderer {
   virtual VideoRenderStats stats() const = 0;
   virtual void Close() = 0;
 
+  /**
+   * A failure the renderer noticed while it was fed (inside `Submit`, on the feeder's
+   * stack) and cannot report from there: the player asks for it after the feeders
+   * returned and handles it as a renderer failure (a seek from a keyframe, or an error
+   * event when it repeats). Returns false when there is none.
+   */
+  virtual bool TakeFailure(Status* out) {
+    (void)out;
+    return false;
+  }
+
   std::function<void(uint64_t gen, int64_t ptsUs)> onFirstFrameShown;
   std::function<void(uint64_t gen, int64_t ptsUs)> onFrameShown;
   std::function<void(uint64_t gen)> onEos;
