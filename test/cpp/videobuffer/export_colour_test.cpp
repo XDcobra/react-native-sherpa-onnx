@@ -270,6 +270,8 @@ TEST_F(ExportColourTest, KeepHdrWithoutA10BitEncoderIsRefusedClearly) {
   auto st = Export("hdr_hlg10.mp4", opts);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.errorCode, kErrHdrExportUnsupported) << st.errorMessage;
+  // The message says why each encoder could not take it, not only the last one's failure.
+  EXPECT_NE(st.errorMessage.find("8-bit NV12 only"), std::string::npos) << st.errorMessage;
 }
 
 TEST_F(ExportColourTest, ABadLutFileFailsTheExportNamingIt) {

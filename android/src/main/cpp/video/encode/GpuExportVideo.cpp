@@ -758,6 +758,8 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
                                                              opts.encodePolicy, std::nullopt);
   creq.ownerKey = std::string("export:") + job.bufferId;
   std::map<std::string, EncoderPick> picks;
+  // E25: why each candidate did not open (the keep-HDR refusal names them all).
+  std::string refusals;
   auto selected = codec::Select<EncoderBackend>(
       creq, codec::CodecArbiter::Instance(), [&](const codec::Provider& p) {
         codec::Result<std::unique_ptr<EncoderBackend>> opened;
@@ -783,6 +785,9 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
         }
         auto enc = OpenEncoderForOutput(p.name, q, pick.track, opts.bitrate, &pick.choice);
         if (!enc.ok()) {
+          const std::string& why = enc.status.errorMessage;
+          refusals += (refusals.empty() ? "" : "; ") +
+                      (why.find(p.name) != std::string::npos ? why : p.name + ": " + why);
           opened.status = codec::Status::Fail(enc.status.errorCode.c_str(), enc.status.errorMessage);
           return opened;
         }
@@ -794,9 +799,12 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   if (!selected.ok()) {
     if (keptHdr) {
       // No encoder here writes 10-bit HEVC from the compositor (getHdrExportSupport says so).
-      Status fail = Status::Fail(kErrHdrExportUnsupported,
-                                 "keep-HDR export: no 10-bit HEVC encoder input on this device (" +
-                                     selected.status.errorMessage + ")");
+      Status fail = Status::Fail(
+          kErrHdrExportUnsupported,
+          "keep-HDR export: no 10-bit HEVC encoder input on this device (" +
+              (refusals.empty() ? selected.status.errorMessage
+                                : refusals + "; then: " + selected.status.errorMessage) +
+              ")");
       fail.codecReason = codec::ReasonName(selected.decision.fallbackReason);
       fail.codecTier = codec::TierName(selected.decision.tier);
       return fail;
