@@ -290,11 +290,12 @@ function probeVideo(source: FileSource): Promise<VideoProbe>;
 ```ts
 const p = await probeVideo({ kind: 'fs', path: '/tmp/portrait.mov' });
 // p ≈ { displayWidth: 1080, displayHeight: 1920, rotation: 90,
-//       colour: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
+//       colour: { primaries: 1, transfer: 1, matrix: 1, range: 1,
+//                 curve: 'sdr', bitDepth: 8 },
 //       codedWidth: 1920, codedHeight: 1080 }
 ```
 
-What a player sees of the file, without opening a buffer: the **upright** size (the coded size with the rotation applied), the clockwise `rotation` (0, 90, 180 or 270) and the colour description the file declares (ITU-T H.273 codes, `range` 0 unspecified / 1 limited / 2 full). Use it to choose a canvas before the clip is opened. The rotation is the one the export applies. Unlike `probeVideoFileContainer` it rejects on failure (`VIDEO_CONTAINER_UNSUPPORTED`, `VIDEO_NO_VIDEO_TRACK`, `VIDEO_FILE_CORRUPT`).
+What a player sees of the file, without opening a buffer: the **upright** size (the coded size with the rotation applied), the clockwise `rotation` (0, 90, 180 or 270) and the colour description the file declares (ITU-T H.273 codes, `range` 0 unspecified / 1 limited / 2 full; without a `colr` box the HEVC VUI). `colour` also says how the compositor reads the clip (`curve`: `sdr`, `hlg`, `pq`, `appleLog`, `log` or `unknown`), its `bitDepth`, a Dolby Vision configuration (`dolbyVision: { profile, level, compatibility }`) and the static HDR metadata (`masteringDisplay`, `contentLight`, from the container, the HEVC configuration or the first frame's SEI); see [Colour: HDR, Log and LUTs](#colour-hdr-log-and-luts). Use it to choose a canvas before the clip is opened. The rotation is the one the export applies. Unlike `probeVideoFileContainer` it rejects on failure (`VIDEO_CONTAINER_UNSUPPORTED`, `VIDEO_NO_VIDEO_TRACK`, `VIDEO_FILE_CORRUPT`).
 
 #### `getExportOutputSize(video, options?)`
 
@@ -558,6 +559,52 @@ flowchart LR
 
 Each video decodes in a session of its own, opened a second before its first frame and closed after its last, so videos that follow each other share the device's decoders. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
 
+##### Colour: HDR, Log and LUTs
+
+An export is **SDR by default**: HDR (HLG, PQ, Dolby Vision 8.4 read as its HLG base) and Apple Log clips are tone mapped to 8-bit BT.709 on the compositor, the same picture in the preview, stills and thumbnails. `dynamicRange: 'keepHdr'` writes HDR instead: 10-bit HEVC Main10, BT.2020, HLG or PQ (`hdrFormat`, default the main clip's own).
+
+```ts
+const support = await getHdrExportSupport();
+await exportVideo(video, { kind: 'fs', path: '/tmp/hdr.mp4' }, 'mp4', {
+  codec: 'hevc',
+  dynamicRange: support.hlg ? 'keepHdr' : 'sdr',
+  // A look for every clip segment; a segment or a layer can carry its own.
+  lut: { source: { kind: 'fs', path: '/tmp/look.cube' }, strength: 0.8 },
+});
+```
+
+```mermaid
+flowchart LR
+  D[decode the transfer<br/>HLG / PQ / Apple Log / BT.709] --> L[LUT in its input space]
+  L --> T[tone map<br/>BT.2390 EETF on the largest channel]
+  T --> G[gamut<br/>BT.2020 to BT.709]
+  G --> E[encode the output transfer]
+  O[colourOverride] -.-> D
+```
+
+- **Tone map.** One operator on both platforms: the BT.2390 EETF applied to the largest channel in PQ, from the source's peak (PQ: MaxCLL or the mastering display's maximum, else 1000 cd/m²; HLG: the BT.2100 OOTF at 1000 cd/m²) to 203 cd/m² (BT.2408 reference white) for SDR, or 1000 cd/m² for keep-HDR HLG. Colours inside BT.709 stay as they are on the way from BT.2020; colours outside move towards the grey of their own luminance until they reach the edge.
+- **Keep HDR.** HLG and PQ are tagged in the stream and the container (`colr`); PQ also writes the mastering display and the content light level (`mdcv`, `clli`). Android needs a 10-bit HEVC encoder with `FEATURE_HdrEditing` (Main10, or Main10HDR10 for PQ) and an RGBA1010102 input surface; iOS uses VideoToolbox HEVC Main10. Without one the export fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` instead of writing SDR. `keepHdr` needs `codec: 'hevc'`.
+- **Dolby Vision.** A source's Dolby Vision metadata is dropped and its base layer is shown (profile 5, which has no compatible base, is refused). `dolbyVision: 'regenerate'` with keep-HDR HLG writes Dolby Vision 8.4 that VideoToolbox derives from the picture (iOS 18 / macOS 15; `getHdrExportSupport().dolbyVision`).
+- **Log.** Apple Log (its `logs` sample entry atom; iOS cross-checks AVFoundation's log transfer on 17.2+) is decoded with Apple's published curve and rendered like HLG. Apple Log 2 and Samsung Log are read as `curve: 'log'`: shown as stored, for the maker's LUT with `inputSpace: 'source'` (Samsung's white paper has no licence the SDK can use, so it has no built-in curve). Log footage tagged as Rec.709 takes `colourOverride: { curve: 'log' }`.
+- **`colourOverride`** replaces what the file says (`curve`, `primaries`) for wrongly tagged clips.
+- **LUTs.** `.cube` files, 1D, 3D or both (3D up to 65³, `DOMAIN_MIN` / `DOMAIN_MAX` and Resolve's input ranges), applied on the GPU with tetrahedral interpolation. `inputSpace` is what the LUT reads: `rec709` (default: the picture rendered to SDR first; with keep-HDR the result is lifted back by the inverse tone map), `appleLog`, `linear` (BT.709 linear light, 1.0 = 203 cd/m²) or `source` (the stored signal). `strength` blends it with the picture without it. The SDK bundles no looks. A file that does not parse fails with `VIDEO_INVALID_ARGUMENT` and its line number.
+- **Report.** `report.dynamicRange` (`sdr`, `hlg`, `pq`), `bitDepth`, `dolbyVision` (`none` or `8.4`) and the HDR metadata written.
+
+Overlays and texts are SDR graphics; in a keep-HDR export they are placed at 203 cd/m².
+
+#### `getHdrExportSupport()`
+
+```ts
+function getHdrExportSupport(): Promise<HdrExportSupport>;
+```
+
+```ts
+const s = await getHdrExportSupport();
+// s ≈ { hlg: true, pq: true, dolbyVision: false, encoder: 'c2.qti.hevc.encoder', reason: '' }
+```
+
+What `dynamicRange: 'keepHdr'` can write on this device: `hlg`, `pq`, `dolbyVision` (regenerated 8.4, Apple only), the HEVC encoder the export would use, and `reason` when it cannot. It runs the export's own encoder choice for 10-bit HEVC, so a `false` here is the `VIDEO_HDR_EXPORT_UNSUPPORTED` an export would give.
+
 #### `getMaxConcurrentVideoDecoders(stream?)` / `getVideoDecoderBudget(stream?)`
 
 ```ts
@@ -583,6 +630,10 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 | `includeAudio` | `true` | Deprecated: `false` = `audio: { source: 'none' }`. |
 | `overlays` | — | `[{ image, fromUs, toUs, x, y, w, h, opacity? }]`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into the rectangle (render it at that pixel size for the sharpest result). Later entries draw on top. |
 | `texts` | — | `[VideoText]`: burned-in text and captions drawn natively on the compositor, see **Texts and captions** below. Times are on the **output** timeline. |
+| `dynamicRange` | `'sdr'` | `'sdr'`: HDR and Log clips tone mapped to 8-bit BT.709. `'keepHdr'`: 10-bit HEVC HLG / PQ, see **Colour: HDR, Log and LUTs**. |
+| `hdrFormat` | the main clip's | `keepHdr`: `'hlg'` or `'pq'` (HLG for Apple Log and Dolby Vision 8.4). |
+| `dolbyVision` | `'drop'` | `'regenerate'`: Dolby Vision 8.4 from the picture (keep-HDR HLG, Apple). |
+| `colourOverride` / `lut` | — | The colour look of every clip segment (`segments[].colourOverride` / `segments[].lut` override it, `lut: null` removes it; layers carry their own). |
 | `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders (the SDK prebuilts have them from `9.1-1` on), else `VIDEO_ENCODER_UNAVAILABLE`. |
 | `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
 | `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
@@ -1006,6 +1057,7 @@ Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native rejec
 | `VIDEO_FILE_CORRUPT` | Demux/index failed. |
 | `VIDEO_CANCELLED` | `signal` aborted image-from-video, audio extract, or `exportVideo`. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decode/RGB copy exceeded the process decoded-frame cap. See [Budgets](#budgets). |
+| `VIDEO_HDR_EXPORT_UNSUPPORTED` | `dynamicRange: 'keepHdr'` (or `dolbyVision: 'regenerate'`) without an encoder that writes it. See `getHdrExportSupport()`. |
 
 Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](videopreview.md).
 

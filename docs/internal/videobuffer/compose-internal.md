@@ -134,16 +134,9 @@ The plan-timing helpers are the export's only copy (G5 deleted the export's priv
 
 **SDR graphics on HDR output.** Images, text and solid colours sit at BT.2408 graphics white, 203 cd/m²: PQ 0.58, HLG 0.75. SDR video is decoded with BT.1886, sRGB graphics with the sRGB curve.
 
-**What fails instead.** Anything not implemented yet fails with `VIDEO_INVALID_ARGUMENT` and never falls back to a silent identity:
-- HDR to SDR tone mapping;
-- Log decoding;
-- LUTs;
-- other transfers;
-- unknown primaries.
+**What fails instead.** Other transfers, unknown primaries and Dolby Vision profile 5 (no compatible base layer) fail with `VIDEO_INVALID_ARGUMENT` and never fall back to a silent identity. Tone mapping, Log and LUTs are E25, see [Colour (E25)](#colour-e25).
 
-The BT.2390 EETF and the tetrahedral LUT already exist as reference math and in `colour.glsl`, for P9.
-
-**Export output colour at parity.** `OutputColorForExport` keeps the source's primaries, transfer and matrix in the range the decoder delivered. Its tag is `ExportColorDescription`. So the stage of every video draw is the identity.
+**Export output colour.** SDR sources keep their primaries, transfer and matrix in the range the decoder delivered, so the stage of every SDR video draw is the identity. HDR and Log sources are rendered to BT.709 SDR unless the export asks for keep-HDR (`OutputColorForRequest`). Its tag is `ExportColorDescription`.
 
 **Canvas format:**
 - RGBA8 for 8-bit output;
@@ -632,3 +625,32 @@ One size function and one place for the geometry, both in `SceneBuilder`, so eve
 
 **The blur background** is `Scene::canvas.background` of kind `Blur`, set only where the picture leaves the canvas bare (`Contain`) and not on a blank. `Renderer::Render` runs `BlurPlan` (`BlurPlan.h`, shared with the CPU reference): the frame's RGB intermediate (the input pass is shared with the main draw) is drawn covering the canvas into a target of half the canvas size, with the colour stage; halved by bilinear copies until the sigma is at most 4 taps (at most 6 levels, so a radius up to 256 is exact); a horizontal and a vertical `blur.frag` pass (at most 13 taps a side for sigma 4, 32 at the cap); the result is drawn over the canvas bilinearly, then the draws on top. The radius is the Gaussian sigma in pixels of the unscaled canvas; the builder scales it with `maxSide` so a still or thumbnail looks like the export. Tests: host (`compose_canvas_test`: sizes, geometry per preset and rotation, the plan, the pipeline against a full-resolution Gaussian at > 34 dB), GPU goldens (`ComposeGolden.BuilderFramingEveryPresetFitAndCrop`, `BuilderBlurBackground`: within one code, two on the long halving chains), export (`CanvasExportTest`, `export_matrix_canvas_host_test`) and preview parity (`FramedPreviewFrameIsTheFramedExportFrame`).
 
+## Colour (E25)
+
+**Stage order** (`ColorStage.cpp`, the same in `colour.glsl` and the CPU `EvaluateColorStage`):
+
+```mermaid
+flowchart LR
+  A[decode transfer<br/>BT.1886 / sRGB / HLG + OOTF / PQ / Apple Log] --> B{LUT mode}
+  B -->|Linear| C[LUT on BT.709 linear,<br/>1.0 = 203 cd/m2]
+  B -->|Rec709| D[SDR render: toSdr709 gamut,<br/>EETF to 203, BT.1886] --> E[LUT] --> F[lift back:<br/>inverse EETF, keep-HDR only]
+  B -->|Signal| E2[LUT on the stored signal] --> F
+  B -->|None| G[tone map: EETF on max RGB]
+  C --> G
+  F --> H[gamut step]
+  G --> H --> I[encode output transfer]
+```
+
+- **Uniforms.** `ColourStageUniforms` is 16 vec4 inside the draw block (`colour_stage.glsl`): curves and flags (`kStageToneMap`, `kStageToneMap709`, `kStageLiftBack`), nits, two packed EETFs (black PQ, span, max luminance, knee start), the main gamut and the to-BT.709 gamut (3 rows each), modes, LUT size / strength and both domains. The layout is pinned by `compose_shader_contract_test`.
+- **Tone map.** `ToneMapMaxRgb`: the BT.2390 EETF applied in PQ to the largest channel, the others scaled by the same ratio (hue and saturation kept). `InverseToneMapMaxRgb` inverts it by 24-step bisection (the lift back for Rec.709 LUTs on keep-HDR). Source peak: PQ `min(MaxCLL, MDCV max)` or 1000; HLG the OOTF at 1000; Apple Log about 4000 (reflectance 12). Target 203 cd/m² for SDR, 1000 for HLG output.
+- **Gamut.** `GamutStep` is the identity, a matrix (same or wider target) or `Compress`: colours inside the target pass unchanged, colours outside are moved towards the grey of their own luminance by `1 / max((Y - c) / Y)` until the largest overshoot reaches the edge. A soft knee inside the gamut was rejected: it desaturated BT.709 colours carried in BT.2020 (`Bt709ColoursInABt2020ContainerComeBackAsThemselves`).
+- **Apple Log.** Apple's white-paper constants (cross-checked against colour-science 0.4.7). Reflectance 1 sits at HLG reference scene white (`HlgInverseOetf(0.75)`), then the HLG OOTF. Apple Log 2 and Samsung Log are `LogCurve::Other`: decoded as stored, only a `Source` LUT makes them viewable.
+- **LUTs.** `CubeLut.cpp` parses `.cube` (1D and / or 3D, `DOMAIN_MIN` / `MAX`, Resolve's `LUT_1D/3D_INPUT_RANGE`, locale-free numbers, BOM / CRLF, errors with the line). `LutTextures` uploads per export or preview: a 3D RGBA16F texture (binding 3, tetrahedral in the shader) and the 1D table as an RGBA16F 2D texture of `kLut1dRowWidth` (256) entries per row (binding 4, two `texelFetch` and a mix). The table is rounded to halves before upload and the CPU reference reads the rounded copy.
+- **Per piece.** `SceneBuilder` builds one stage per plan piece (`pieceStages_`) and one per layer from its own colour and look; `ValidateColourOps` rejects strengths outside 0..1, empty LUTs and LUTs without a texture.
+- **Detection** (`demux/StreamHdr.cpp`, `FfmpegDemuxer.cpp`): MDCV / CLLI from the codec parameters' side data, the hvcC SEI arrays and the first access unit's SEI (HEVC order G, B, R primaries); the DOVI configuration record; Apple Log from the `logs` atom of the sample entry (`com.apple.rec2020.apple-log`), read with one extra `pread` of `moov`; the HEVC VUI colour (a decoder open) when the container has no `colr`. iOS cross-checks `kCMFormatDescriptionExtension_LogTransferFunction` (17.2+).
+- **Keep-HDR output.** 10-bit BT.2020 NCL, limited range, HLG or PQ on an RGBA16F (or RGB10_A2) canvas (`SelectCanvasFormat`). VideoToolbox: HEVC Main10 with `MasteringDisplayColorVolume` (big-endian, G B R) and `ContentLightLevelInfo`. MediaCodec: Main10 (Main10HDR10 for PQ), `hdr-static-info` (CTA-861.3 Type 1, little-endian), an encoder with `FEATURE_HdrEditing` and an RGBA1010102 surface; the export's encoder choice picks it (`ChooseEncoderInput` at 10 bits). The muxer writes `mdcv`, `clli` and `dvvC` (`FF_COMPLIANCE_UNOFFICIAL` for the latter).
+- **Dolby Vision regenerate.** iOS 18 / macOS 15: a `VTHDRPerFrameMetadataGenerationSession` attaches metadata to every pool buffer, `HDRMetadataInsertionMode` auto; the export checks the first packets for NAL type 62 and fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` without it.
+- **`getHdrExportSupport`** (`encode/HdrExportSupport.cpp`) runs the same encoder choice for 10-bit HEVC over the catalog; Apple confirms with `VideoToolboxHevcMain10Available` / `VideoToolboxDolbyVisionAvailable`.
+- **Preview.** `AutoKeepsCompositor` keeps HDR / Log clips on the compositor (only it tone maps). `ResolvePreviewDynamicRange(keepHdr, clip, caps)` picks SDR, HLG or PQ; the platform registers `PreviewHdrCaps` (iOS: the screen's `potentialEDRHeadroom`, an EDR `CAMetalLayer` in BT.2100 HLG / PQ). Android registers none, so it stays SDR until an EGL BT.2020 HLG / PQ window colour space is added. An HDR preview's canvas is 10-bit, and `captureFrame` refuses it.
+
+**Tests.** `compose_colour_e25_test` (ITU formulas, colour-science values, the parser, the stage, spec parsing, the preview decision), `stream_hdr_test`, `export_colour_test` (HDR → SDR greys, keep-HDR tags, refusals), `hdr_export_support_test`, the golden `ColourStagesToneMapKeepHdrLogAndLuts` on Metal and GLES (HDR → SDR within 10 codes, ≥ 55 dB and ≤ 0.5 % of samples over one code: RGBA16F rounding is amplified at the BT.709 edge), and `export_matrix_colour_host_test` with `scripts/compose/colour_matrix.py` (synthetic HLG / PQ / DV 8.4 / Apple Log clips from `make_hdr_clips.py`, the Python reference, ffprobe tags and boxes, LUTs against ffmpeg `lut3d` tetrahedral).
