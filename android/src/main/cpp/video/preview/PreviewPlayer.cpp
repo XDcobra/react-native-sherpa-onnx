@@ -441,6 +441,12 @@ std::string PreviewPlayer::RendererJson() const {
   return o.str();
 }
 
+bool PreviewPlayer::HdrOrLogClip() const {
+  if (!entry_ || !entry_->packets()) return false;
+  const VideoTrackInfo& t = entry_->packets()->track();
+  return compose::IsHdrSource(compose::SourceColorForTrack(t, t.range));
+}
+
 RendererMode PreviewPlayer::ResolvedRenderer() const {
   if (composition_) {
     // A composition needs the compositor (the legacy renderers cannot composite).
@@ -478,10 +484,11 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  // Framed pictures (E23) and texts (E26) are the compositor's: Auto must not
-  // hand the view to a legacy renderer.
+  // Framed pictures (E23), texts (E26) and HDR / Log clips (E25) are the
+  // compositor's: Auto must not hand the view to a legacy renderer.
   const RendererMode requested =
-      opts_.renderer == RendererMode::Auto && (!opts_.framing.empty() || !opts_.textsJson.empty())
+      opts_.renderer == RendererMode::Auto &&
+              AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip())
           ? RendererMode::Compositor
           : opts_.renderer;
   return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
@@ -494,8 +501,10 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
   // A composition cannot go to the legacy renderer: never hand over on the upload path.
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.framing.empty() &&
-                   opts_.textsJson.empty() && composition_ == nullptr;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto &&
+                   !AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(),
+                                        HdrOrLogClip()) &&
+                   composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
   if (composition_) {

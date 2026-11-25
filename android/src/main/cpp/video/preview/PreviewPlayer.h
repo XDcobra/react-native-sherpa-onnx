@@ -146,6 +146,8 @@ class PreviewPlayer {
   Status AttachCompositor(CompositorFactory compositor, LegacyFactory legacy);
   /** The renderer this preview uses for a view now (Compositor or Legacy). */
   RendererMode ResolvedRenderer() const;
+  /** E25: the clip is HDR or Log (only the compositor tone maps it). */
+  bool HdrOrLogClip() const;
   /** The display's vsync grid, shared with the compositor's presenter. */
   std::shared_ptr<VsyncGrid> vsyncGrid() const { return vsync_; }
   /** The options the compositor gets (owner, policy, timeline, vsync). */

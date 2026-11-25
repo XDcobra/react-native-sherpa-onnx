@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <deque>
+#include <fstream>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -23,6 +24,7 @@
 
 #include "OfflineVideoEntry.h"
 #include "VideoRegistry.h"
+#include "compose/ColorStage.h"
 #include "compose/DecoderBudget.h"
 #include "compose/GpuExportPlatform.h"
 #include "decode/FfmpegVideoDecoder.h"
@@ -1380,6 +1382,21 @@ TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
 
 // A composition cannot go to the legacy renderer: the Auto rule, the explicit
 // request and the hand-overs all end in the compositor (or an error).
+TEST(RendererChoice, AnHdrOrLogClipStaysOnTheCompositor) {
+  // E25: only the compositor tone maps; the legacy renderers would show the
+  // HDR signal as SDR (the A03 decodes Main10 with FFmpeg, the upload path).
+  EXPECT_TRUE(AutoKeepsCompositor(false, false, true));
+  EXPECT_TRUE(AutoKeepsCompositor(true, false, false));
+  EXPECT_TRUE(AutoKeepsCompositor(false, true, false));
+  EXPECT_FALSE(AutoKeepsCompositor(false, false, false));
+  if (!std::ifstream("test/fixtures/videobuffer/hdr_hlg10.mp4").good()) GTEST_SKIP();
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile("test/fixtures/videobuffer/hdr_hlg10.mp4");
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  const VideoTrackInfo& t = opened.value->packets()->track();
+  EXPECT_TRUE(compose::IsHdrSource(compose::SourceColorForTrack(t, t.range)));
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
 TEST(RendererChoice, ACompositionIsAlwaysTheCompositor) {
   for (RendererMode req : {RendererMode::Auto, RendererMode::Compositor, RendererMode::Legacy}) {
     for (PreviewHost host : {PreviewHost::Android, PreviewHost::Apple, PreviewHost::Other}) {
