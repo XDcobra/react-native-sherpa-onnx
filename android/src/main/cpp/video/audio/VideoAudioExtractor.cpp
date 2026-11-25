@@ -340,6 +340,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   }
   if (written <= 0) {
     if (!toSink) io.Unlink(outPath.c_str());
+    out->noSamplesInRange = true;
     return Status::Fail(kErrAudioDecodeFailed, "no samples in range");
   }
 

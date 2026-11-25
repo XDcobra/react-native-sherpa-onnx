@@ -46,6 +46,10 @@ size_t SourceData::mappedBytes() const {
   return mapped && mapped->isValid() ? mapped->length : 0;
 }
 
+bool IsSilenceNotFailure(const Status& st, const AudioExtractResult& res) {
+  return !st.ok && (res.noSamplesInRange || st.errorCode == kErrInvalidArgument);
+}
+
 bool ResampleInterleaved(const float* in, int64_t frames, int channels,
                          int inRate, int outRate, std::vector<float>* out,
                          std::string* error) {
@@ -284,7 +288,7 @@ Result<SourcePtr> SourceStore::FromVideo(const std::string& id, int64_t fromUs,
         r.status = st;
         return r;
       }
-      if (st.errorCode != kErrInvalidArgument && st.errorCode != kErrAudioDecodeFailed) {
+      if (!IsSilenceNotFailure(st, res)) {
         r.status = st;
         r.status.errorMessage = "video " + id + " audio: " + st.errorMessage;
         return r;

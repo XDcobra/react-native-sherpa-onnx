@@ -40,6 +40,13 @@ struct AudioExtractResult {
   int sourceSampleRate = 0;
   int sourceChannels = 0;
   std::string path;
+  /**
+   * Set when the run failed only because the range holds no audio samples
+   * (not because a decoder or the resampler failed): the failure is
+   * `VIDEO_AUDIO_DECODE_FAILED` for the caller of `extractAudio`, and silence
+   * for a mix.
+   */
+  bool noSamplesInRange = false;
 };
 
 class VideoAudioExtractor {

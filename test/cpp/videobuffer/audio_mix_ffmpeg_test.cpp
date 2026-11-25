@@ -208,6 +208,45 @@ TEST(AudioMixFfmpeg, VideoTrackStaysStereoAndMatchesTheExtractor) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+// A video source's extraction that fails because its decoder died must fail the
+// mix with the decoder's code; only a range without samples is silence.
+TEST(AudioMixFfmpeg, OnlyAnEmptyRangeOfAVideoSourceIsSilence) {
+  AudioExtractResult empty;
+  empty.noSamplesInRange = true;
+  const Status noSamples = Status::Fail(kErrAudioDecodeFailed, "no samples in range");
+  EXPECT_TRUE(IsSilenceNotFailure(noSamples, empty));
+  EXPECT_TRUE(IsSilenceNotFailure(Status::Fail(kErrInvalidArgument, "empty extract range"),
+                                  AudioExtractResult{}));
+  // The same code without the flag is a real decode failure.
+  const Status dead = Status::Fail(kErrAudioDecodeFailed, "extract swr_convert");
+  EXPECT_FALSE(IsSilenceNotFailure(dead, AudioExtractResult{}));
+  EXPECT_FALSE(IsSilenceNotFailure(Status::Fail(kErrSpoolIo, "open extract f32"),
+                                   AudioExtractResult{}));
+  EXPECT_FALSE(IsSilenceNotFailure(Status::Ok(), AudioExtractResult{}));
+}
+
+// The extractor flags the empty range, so a range past the decoded audio is
+// told from a decode failure.
+TEST(AudioMixFfmpeg, TheExtractorFlagsAnEmptyRange) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto e = opened.value;
+  AudioExtractOptions o;
+  o.rangeStartUs = 0;
+  o.rangeEndUs = 1000;  // under the first real sample (priming) or a fraction of a frame
+  o.targetSampleRate = 48000;
+  o.channels = 2;
+  AudioExtractResult res;
+  const std::string path = std::string("/tmp/mix_empty_") + UuidV4() + ".f32";
+  const Status st = VideoAudioExtractor::Run(e, o, path, nullptr, nullptr, &res);
+  std::remove(path.c_str());
+  if (!st.ok) {
+    EXPECT_TRUE(IsSilenceNotFailure(st, res)) << st.errorCode << " " << st.errorMessage;
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
 TEST(AudioMixFfmpeg, StretchedVideoTrackClipStaysOnTheTimeline) {
   // A video range does not start at 0 (its source time axis has an origin):
   // the stretched clip must still cover (out - in) / speed from its start, and
