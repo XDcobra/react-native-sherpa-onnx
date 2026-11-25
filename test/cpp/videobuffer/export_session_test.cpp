@@ -2806,6 +2806,7 @@ TEST_F(ExportColorFollowsDecoderTest, FailedSegmentedExportLeavesNoFile) {
 
 #endif  // HAVE_FFMPEG
 
+#ifdef HAVE_FFMPEG
 // The clip's sound is dropped (video only) only when the build has no audio
 // encoder. Any other failure of the audio writer (here its resampler, from a
 // source at 0 Hz) fails the muxer: before, the muxer went on with a writer
@@ -2861,3 +2862,4 @@ TEST(ExportMuxerAudio, ACancelAtTheEndOfAVideoOnlyExportLeavesNoFile) {
   EXPECT_EQ(f, nullptr) << "a cancelled export left its file";
   if (f != nullptr) std::fclose(f);
 }
+#endif  // HAVE_FFMPEG
