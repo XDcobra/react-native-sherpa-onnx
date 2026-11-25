@@ -425,7 +425,8 @@ export async function getHdrExportSupport(): Promise<HdrExportSupport> {
     hlg: Boolean(raw.hlg),
     pq: Boolean(raw.pq),
     dolbyVision: Boolean(raw.dolbyVision),
-    encoder: typeof raw.encoder === 'string' ? raw.encoder : '',
+    hlgEncoder: typeof raw.hlgEncoder === 'string' ? raw.hlgEncoder : '',
+    pqEncoder: typeof raw.pqEncoder === 'string' ? raw.pqEncoder : '',
     reason: typeof raw.reason === 'string' ? raw.reason : '',
   };
 }

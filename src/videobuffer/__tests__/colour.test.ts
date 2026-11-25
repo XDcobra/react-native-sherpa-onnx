@@ -267,14 +267,16 @@ describe('getHdrExportSupport (E25)', () => {
       hlg: true,
       pq: true,
       dolbyVision: false,
-      encoder: 'vt.hw',
+      hlgEncoder: 'vt.hw',
+      pqEncoder: 'vt.hw',
       reason: 'vt.hw: VideoToolbox pool, x420',
     });
     await expect(getHdrExportSupport()).resolves.toEqual({
       hlg: true,
       pq: true,
       dolbyVision: false,
-      encoder: 'vt.hw',
+      hlgEncoder: 'vt.hw',
+      pqEncoder: 'vt.hw',
       reason: 'vt.hw: VideoToolbox pool, x420',
     });
   });

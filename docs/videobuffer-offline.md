@@ -605,10 +605,10 @@ function getHdrExportSupport(): Promise<HdrExportSupport>;
 
 ```ts
 const s = await getHdrExportSupport();
-// s ≈ { hlg: true, pq: true, dolbyVision: false, encoder: 'c2.qti.hevc.encoder', reason: '' }
+// s ≈ { hlg: true, pq: true, dolbyVision: false, hlgEncoder: 'c2.qti.hevc.encoder', pqEncoder: 'c2.qti.hevc.encoder', reason: '…' }
 ```
 
-What `dynamicRange: 'keepHdr'` can write on this device: `hlg`, `pq`, `dolbyVision` (regenerated 8.4, Apple only), the HEVC encoder the export would use, and `reason` when it cannot. It runs the export's own encoder choice for 10-bit HEVC, so a `false` here is the `VIDEO_HDR_EXPORT_UNSUPPORTED` an export would give. It reads what the encoders declare; an Android encoder that declares Main10 and writes 8 bits is found by the export (it checks the stream's SPS and fails with `VIDEO_HDR_EXPORT_UNSUPPORTED`), and from then on `getHdrExportSupport()` and the export leave that encoder out for the rest of the app's run.
+What `dynamicRange: 'keepHdr'` can write on this device: `hlg`, `pq`, `dolbyVision` (regenerated 8.4, Apple only), the HEVC encoder an HLG export (`hlgEncoder`) and a PQ export (`pqEncoder`) would use (the first by rank that writes that format, so they can differ; `''` when the format is not possible), and `reason`. It runs the export's own encoder choice for 10-bit HEVC, so a `false` here is the `VIDEO_HDR_EXPORT_UNSUPPORTED` an export would give. It reads what the encoders declare; an Android encoder that declares Main10 and writes 8 bits is found by the export (it checks the stream's SPS and fails with `VIDEO_HDR_EXPORT_UNSUPPORTED`), and from then on `getHdrExportSupport()` and the export leave that encoder out for the rest of the app's run.
 
 #### `getMaxConcurrentVideoDecoders(stream?)` / `getVideoDecoderBudget(stream?)`
 

@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** `getHdrExportSupport()` names the encoder per format, `hlgEncoder` and `pqEncoder` (the first by rank that writes that format), instead of one `encoder` that was the PQ one even when an HLG export used another.
 * **videobuffer:** `exportVideoFrame` and `renderVideoThumbnails` validate `maxSide` (finite, >= 0) and `fromUs` / `toUs` (finite, >= 0, `toUs` after `fromUs`) like `exportVideo`; a bad value fails with `VIDEO_INVALID_ARGUMENT` before any native work. `dolbyVision: 'regenerate'` with `hdrFormat: 'pq'` is refused in JS (Dolby Vision 8.4 is HLG-based).
 * **audiobuffer:** `copyOfflineAudioBufferSamplesInto` copies whole frames: for a stereo buffer `dest` takes `dest.length / 2` frames and the return value is the frames copied (it counted interleaved samples, against its documentation).
 * **audiomix:** A buffer at another sample rate and a `keepPitch: false` clip are resampled into the spool file as the resampler produces them (new `pa_resample_stream`), no longer built whole in RAM first: a long source needed its full resampled size in RAM once while the plan was prepared.

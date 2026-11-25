@@ -17,8 +17,10 @@ struct HdrExportSupport {
   bool hlg = false;
   bool pq = false;
   bool dolbyVision = false;
-  /** The encoder a keep-HDR export would pick first, or "". */
-  std::string encoder;
+  /** The encoder a keep-HDR HLG export would pick (first by rank that writes HLG), or "". */
+  std::string hlgEncoder;
+  /** The encoder a keep-HDR PQ export would pick (first by rank that writes PQ), or "". */
+  std::string pqEncoder;
   /** Why not (the refusals of every HEVC encoder), or what was found. */
   std::string reason;
 };

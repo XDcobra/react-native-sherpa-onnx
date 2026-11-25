@@ -56,7 +56,8 @@ TEST(HdrExportSupport, AnHdrEditingMain10EncoderOnApi33) {
   const auto s = QueryHdrExportSupportOn(EncoderHost::Android, 33, ps, nullptr, false);
   EXPECT_TRUE(s.hlg);
   EXPECT_TRUE(s.pq);
-  EXPECT_EQ(s.encoder, "c2.qti.hevc.encoder");
+  EXPECT_EQ(s.hlgEncoder, "c2.qti.hevc.encoder");
+  EXPECT_EQ(s.pqEncoder, "c2.qti.hevc.encoder");
   EXPECT_FALSE(s.dolbyVision) << "no Dolby Vision regeneration on Android";
   // Below API 33 the 10-bit Surface is refused (FEATURE_HdrEditing is API 33).
   EXPECT_FALSE(QueryHdrExportSupportOn(EncoderHost::Android, 32, ps, nullptr, false).hlg);
@@ -77,7 +78,8 @@ TEST(HdrExportSupport, AnHlgEditingEncoderOnApi35WritesHlgOnly) {
   auto s = QueryHdrExportSupportOn(EncoderHost::Android, 35, {hlgOnly}, nullptr, false);
   EXPECT_TRUE(s.hlg);
   EXPECT_FALSE(s.pq);
-  EXPECT_EQ(s.encoder, "c2.vendor.hevc.encoder");
+  EXPECT_EQ(s.hlgEncoder, "c2.vendor.hevc.encoder");
+  EXPECT_EQ(s.pqEncoder, "");
   EXPECT_NE(s.reason.find("no PQ"), std::string::npos) << s.reason;
   // FEATURE_HlgEditing is API 35: on 34 nothing.
   EXPECT_FALSE(QueryHdrExportSupportOn(EncoderHost::Android, 34, {hlgOnly}, nullptr, false).hlg);
@@ -87,7 +89,12 @@ TEST(HdrExportSupport, AnHlgEditingEncoderOnApi35WritesHlgOnly) {
                               nullptr, false);
   EXPECT_TRUE(s.hlg);
   EXPECT_TRUE(s.pq);
-  EXPECT_EQ(s.encoder, "c2.qti.hevc.encoder");
+  // An HLG export picks the first encoder by rank that writes HLG, a PQ export
+  // the first that writes PQ: not the same one here.
+  EXPECT_EQ(s.hlgEncoder, "c2.vendor.hevc.encoder");
+  EXPECT_EQ(s.pqEncoder, "c2.qti.hevc.encoder");
+  EXPECT_NE(HdrExportSupportToJson(s).find("\"hlgEncoder\":\"c2.vendor.hevc.encoder\""),
+            std::string::npos);
 }
 
 TEST(HdrExportSupport, VideoToolboxNeedsAMain10Session) {
@@ -116,12 +123,12 @@ TEST(HdrExportSupport, AnEncoderThatWroteEightBitsIsLeftOut) {
                                     Hevc("c2.other.hevc.encoder", Tier::Hardware, 10, true)};
   auto s = QueryHdrExportSupportOn(EncoderHost::Android, 33, ps, nullptr, false);
   ASSERT_TRUE(s.hlg);
-  EXPECT_EQ(s.encoder, "c2.vendor.hevc.encoder");
+  EXPECT_EQ(s.hlgEncoder, "c2.vendor.hevc.encoder");
   RecordEightBitTenBitEncoder("c2.vendor.hevc.encoder");
   EXPECT_TRUE(WroteEightBitForTenBit("c2.vendor.hevc.encoder"));
   s = QueryHdrExportSupportOn(EncoderHost::Android, 33, ps, nullptr, false);
   EXPECT_TRUE(s.hlg);
-  EXPECT_EQ(s.encoder, "c2.other.hevc.encoder");
+  EXPECT_EQ(s.hlgEncoder, "c2.other.hevc.encoder");
   s = QueryHdrExportSupportOn(EncoderHost::Android, 33, {ps[0]}, nullptr, false);
   EXPECT_FALSE(s.hlg);
   EXPECT_FALSE(s.pq);
