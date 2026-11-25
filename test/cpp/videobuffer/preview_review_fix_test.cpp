@@ -145,3 +145,34 @@ TEST(PreviewReviewFix, EndThatArrivedWhilePausedLoopsOnPlay) {
   EXPECT_EQ(r.state.state, PreviewState::Seeking);
   EXPECT_TRUE(r.state.resumeAfter);
 }
+
+// R-4: StopPump (Release) joined while another thread restarted the pump
+// (EnsurePump from a feed restart): the restart move-assigned a joinable
+// std::thread, which terminates the process.
+TEST(PreviewReviewFix, PumpRestartRacingStopNeverTerminates) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  for (int i = 0; i < 60; ++i) {
+    auto player = std::make_shared<PreviewPlayer>("vprev_r4", entry, opts);
+    player->EnsurePump();
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> restarters;
+    for (int t = 0; t < 3; ++t) {
+      restarters.emplace_back([&] {
+        while (!stop.load()) player->EnsurePump();
+      });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    player->StopPump();
+    stop.store(true);
+    for (auto& th : restarters) th.join();
+    // After the stop nothing may start a pump again.
+    player->EnsurePump();
+    player->StopPump();
+  }
+  VideoRegistry::Instance().Release(entry->id());
+}

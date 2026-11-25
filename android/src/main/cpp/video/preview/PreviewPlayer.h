@@ -147,6 +147,11 @@ class PreviewPlayer {
   AudioClockEstimator audioClock_;
   /** Ends the output's stream once the end of the clip's sound is written. */
   AudioDrain audioDrain_;
+  // The pump thread belongs to pumpMu_: EnsurePump starts it, StopPump closes
+  // it for good (a stopped player never restarts, so a feed restart racing the
+  // release cannot assign over a joinable thread).
+  std::mutex pumpMu_;
+  bool pumpClosed_ = false;
   std::atomic<bool> pumpRun_{false};
   std::thread pump_;
   mutable std::recursive_mutex mu_;

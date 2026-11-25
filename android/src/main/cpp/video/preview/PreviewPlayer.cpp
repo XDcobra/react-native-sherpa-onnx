@@ -540,8 +540,9 @@ void PreviewPlayer::PumpOnce() {
 }
 
 void PreviewPlayer::EnsurePump() {
-  bool expected = false;
-  if (!pumpRun_.compare_exchange_strong(expected, true)) return;
+  std::lock_guard<std::mutex> lock(pumpMu_);
+  if (pumpClosed_ || pump_.joinable()) return;
+  pumpRun_.store(true);
   pump_ = std::thread([this] {
     while (pumpRun_.load()) {
       PumpOnce();
@@ -551,8 +552,21 @@ void PreviewPlayer::EnsurePump() {
 }
 
 void PreviewPlayer::StopPump() {
-  pumpRun_.store(false);
-  if (pump_.joinable()) pump_.join();
+  std::thread t;
+  {
+    std::lock_guard<std::mutex> lock(pumpMu_);
+    pumpClosed_ = true;
+    pumpRun_.store(false);
+    t = std::move(pump_);
+  }
+  // Joined outside the lock: the pump thread may itself be inside EnsurePump.
+  if (t.joinable()) {
+    if (t.get_id() == std::this_thread::get_id()) {
+      t.detach();
+    } else {
+      t.join();
+    }
+  }
 }
 
 void PreviewPlayer::SetDisplayLease(sherpa_onnx::codec::Lease lease) {
