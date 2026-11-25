@@ -160,17 +160,10 @@ async function liveStartChecks(
 ): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
   const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
-    pacing: 'realtime',
-  }).catch((e) => ({ error: String(e) }));
   try {
-    for (
-      let i = 0;
-      i < 50 && (await liveEdgeUs(live.bufferId)) < 2500000;
-      i++
-    ) {
-      await sleep(100);
-    }
+    // A running ingest holds the native module's queue until it is done, so
+    // the clip goes in at once; the buffer keeps recording until finalize.
+    await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
     const edgeAtCreateUs = await liveEdgeUs(live.bufferId);
     const atEdge = await createVideoPreviewPlayer(live, {
       audio: { source: 'none' },
@@ -203,8 +196,8 @@ async function liveStartChecks(
       },
     });
 
-    // Following the edge while the producer goes on: it keeps playing past the
-    // point where the feeder reaches the newest packet (no early end).
+    // Following the edge of a buffer that still records: it plays into the
+    // newest packet and does not end there; finalize ends it.
     show(atEdge);
     await sleep(800);
     await atEdge.play();
@@ -222,7 +215,6 @@ async function liveStartChecks(
     }
     const last = await atEdge.getSnapshot();
     const ended = waitEvent(atEdge, 'ended', 15000);
-    await ingest;
     await finalizeLiveVideoBuffer(live);
     const endEv = await ended.promise;
     const fin = await atEdge.getSnapshot();
@@ -232,6 +224,7 @@ async function liveStartChecks(
         last.state === 'playing' &&
         last.liveEdgeMs != null &&
         last.positionMs > e.positionMs + 1500 &&
+        last.stats.framesRendered > 0 &&
         endEv != null &&
         fin.durationMs != null,
       samples,
@@ -246,7 +239,6 @@ async function liveStartChecks(
     await sleep(200);
     await atEdge.release();
   } finally {
-    await ingest;
     await releaseVideoBuffer(live).catch(() => undefined);
   }
   return out;
