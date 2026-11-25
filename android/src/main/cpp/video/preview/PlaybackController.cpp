@@ -68,6 +68,26 @@ int64_t ClampLive(const ControllerState& s, int64_t t, const char** reason) {
   return t;
 }
 
+bool EndReached(const ControllerState& s) {
+  const bool audioDone = s.audioEos || s.noAudio || !s.audioPlayable;
+  if (s.videoEos) return audioDone;
+  return s.noVideoRenderer && s.audioEos;
+}
+
+HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
+                         PreviewState from, bool resolvePlay) {
+  s.state = PreviewState::Ended;
+  std::vector<PreviewEffect> fx;
+  PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
+  clk.rate = 0;
+  clk.tUs = nowMediaUs;
+  fx.push_back(clk);
+  fx.push_back(Eff(PreviewEffectKind::AudioPause));
+  if (resolvePlay) fx.push_back(Eff(PreviewEffectKind::ResolvePlay));
+  fx.push_back(Eff(PreviewEffectKind::EmitEnded));
+  return Ok(s, std::move(fx), from);
+}
+
 HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
                        bool resumeAfter, PreviewState from) {
   const char* reason = nullptr;
@@ -158,6 +178,14 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       }
       if (from != PreviewState::Ready && from != PreviewState::Paused) {
         return Illegal(s, input.kind);
+      }
+      // The end can arrive while paused (the audio still drained after the
+      // last frame): playing from there ends or loops at once.
+      if (from == PreviewState::Paused && EndReached(s)) {
+        if (s.loop) {
+          return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+        }
+        return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/true);
       }
       s.state = PreviewState::Playing;
       s.atLiveEdge = s.isRecording;
@@ -400,20 +428,11 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
   }
 
   const bool videoDone = s.videoEos || s.noVideoRenderer;
-  if (videoDone && (s.audioEos || s.noAudio || !s.audioPlayable) &&
-      from == PreviewState::Playing) {
+  if (from == PreviewState::Playing && EndReached(s)) {
     if (s.loop) {
       return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
     }
-    s.state = PreviewState::Ended;
-    std::vector<PreviewEffect> fx;
-    PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
-    clk.rate = 0;
-    clk.tUs = nowMediaUs;
-    fx.push_back(clk);
-    fx.push_back(Eff(PreviewEffectKind::AudioPause));
-    fx.push_back(Eff(PreviewEffectKind::EmitEnded));
-    return Ok(s, std::move(fx), from);
+    return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }
 
   HandleResult r;

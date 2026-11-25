@@ -100,3 +100,48 @@ TEST(PreviewReviewFix, WaitsForVideoEosWhenARendererIsAttached) {
   auto r = PlaybackController::Handle(s, in, 5'000'000);
   EXPECT_EQ(r.state.state, PreviewState::Playing);
 }
+
+// R-3: the end arrived while paused (pause after the last frame, the audio
+// still draining) and was lost: play() then showed "playing" past the end.
+TEST(PreviewReviewFix, EndThatArrivesWhilePausedEndsOnPlay) {
+  ControllerState s;
+  s.state = PreviewState::Ready;
+  s.audioPlayable = true;
+  s.videoAttached = true;
+  s.seekableEndUs = 5'000'000;
+  auto step = [&](PreviewInputKind k, int64_t t) {
+    PreviewInput in;
+    in.kind = k;
+    auto r = PlaybackController::Handle(s, in, t);
+    EXPECT_TRUE(r.status.ok) << PreviewInputKindName(k);
+    s = r.state;
+    return r;
+  };
+  step(PreviewInputKind::Play, 0);
+  step(PreviewInputKind::VideoEos, 5'000'000);
+  step(PreviewInputKind::Pause, 5'000'000);
+  EXPECT_EQ(s.state, PreviewState::Paused);
+  step(PreviewInputKind::AudioEos, 5'000'000);
+  EXPECT_EQ(s.state, PreviewState::Paused);
+  auto r = step(PreviewInputKind::Play, 5'000'000);
+  EXPECT_EQ(s.state, PreviewState::Ended);
+  bool ended = false;
+  for (const auto& e : r.effects) ended |= e.kind == PreviewEffectKind::EmitEnded;
+  EXPECT_TRUE(ended);
+}
+
+TEST(PreviewReviewFix, EndThatArrivedWhilePausedLoopsOnPlay) {
+  ControllerState s;
+  s.state = PreviewState::Paused;
+  s.audioPlayable = true;
+  s.loop = true;
+  s.videoEos = true;
+  s.audioEos = true;
+  s.seekableEndUs = 5'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::Play;
+  auto r = PlaybackController::Handle(s, in, 5'000'000);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Seeking);
+  EXPECT_TRUE(r.state.resumeAfter);
+}
