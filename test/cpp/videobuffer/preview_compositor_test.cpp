@@ -2921,6 +2921,39 @@ TEST(PreviewPlayerComposition, AnUpdateWhileTheViewStillOpensIsAppliedOnceItOpen
   EXPECT_GE(run.Frames(), 40) << "the picture played the new composition (45 frames)";
 }
 
+// The same update with video layers: before the open nothing has published its
+// layer sources, so the update stops the layers' feed; the picture must still
+// start (it waited for its first frame forever when the frames had not changed).
+TEST(PreviewPlayerComposition, AnUpdateWithLayersWhileTheViewStillOpensShowsThePicture) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  LayerSpec ls = MakeLayerSpec();
+  {
+    RunOptions o;
+    o.gate = std::make_shared<OpenGate>();
+    ViewRun run(o, "../layers/layer_dark_160x90_30.mp4");
+    auto spec = std::make_shared<PreviewCompositionSpec>(*ls.spec);
+    spec->loaded.reset();  // loaded by SetComposition from the JSON
+    ASSERT_TRUE(run.player->SetComposition(spec).ok);
+    ASSERT_TRUE(run.Attach().ok);
+    std::thread opener([g = o.gate] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      g->Open();
+    });
+    // The same composition again (an overlay-only change), while the compositor opens.
+    const Status st = run.player->SetComposition(spec);
+    opener.join();
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    EXPECT_TRUE(run.WaitFor([&] { return run.Frames() >= 1; }, 5000)) << "no picture";
+    EXPECT_TRUE(run.WaitFor(
+        [&] { return run.player->state().state != PreviewState::Seeking; }, 5000))
+        << PreviewStateName(run.player->state().state);
+    run.player->Post({PreviewInputKind::Play}, run.player->state().positionUs);
+    EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 10000))
+        << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs;
+  }
+  ReleaseLayerSpec(&ls);
+}
+
 TEST(PreviewPlayerComposition, AnUpdateAfterTheViewFailedToOpenIsRefusedAndChangesNothing) {
   if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
   RunOptions o;
