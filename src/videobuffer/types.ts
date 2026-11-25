@@ -746,7 +746,11 @@ export interface ExportVideoOptions {
    */
   colourOverride?: VideoColourOverride;
   lut?: VideoLut;
-  /** E25: `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC, see `VideoDynamicRange`). */
+  /**
+   * E25: `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC,
+   * see `VideoDynamicRange`). Without an encoder that writes it the export
+   * fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` (see `getHdrExportSupport()`).
+   */
   dynamicRange?: VideoDynamicRange;
   /** E25, `keepHdr`: `hlg` or `pq` (default: the main clip's own; HLG for Apple Log and Dolby Vision 8.4). */
   hdrFormat?: 'hlg' | 'pq';

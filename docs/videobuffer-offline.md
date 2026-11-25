@@ -896,7 +896,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
 | `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
-| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `onProgress`, `signal`. |
+| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colourOverride`, `lut`, `onProgress`, `signal`. |
 | `ExportVideoSegment` | `ExportVideoClipSegment` \| `ExportVideoBlankSegment`. |
 | `ExportVideoClipSegment` | `{ fromUs, toUs }` range of the clip. |
 | `ExportVideoBlankSegment` | `{ blankUs }`: black picture (silent clip sound) for `blankUs` µs. |
@@ -910,6 +910,9 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `ConfigureVideoBufferOptions` | Deprecated empty options. Use `configureCodecs`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
+| `VideoProbe` / `VideoProbeColour` / `VideoColourCurve` | `probeVideo`'s result; `colour` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
+| `VideoDynamicRange` / `HdrExportSupport` | `'sdr'` \| `'keepHdr'`; `{ hlg, pq, dolbyVision, encoder, reason }` from `getHdrExportSupport`. |
+| `VideoColourOverride` / `VideoLut` / `VideoColourLook` | `{ curve?, primaries? }`; `{ source, strength?, inputSpace? }`; `{ colourOverride?, lut? }` (E25 looks of an export, segment or layer). |
 
 ---
 

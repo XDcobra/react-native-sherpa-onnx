@@ -192,7 +192,7 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size ([Renderer](#renderer)).
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size, `dynamicRange: 'keepHdr'` to show an HDR clip as HDR on an HDR display ([Renderer](#renderer)).
 Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
 
 ### `useVideoPreviewPlayer(source, options?)`
