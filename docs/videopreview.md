@@ -99,7 +99,7 @@ A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIE
 
 **Seams.** A jump to another place in the clip (a non-contiguous seam) is a decoder seek: a hardware decoder needs a moment to restart from its keyframe, and the picture holds the last frame and then drops frames to catch up with the clock. The sound does not wait for it: the audio feed never runs on the decode thread, and the sound across a seam is sample for sample what the offline render of the same plan makes (a hard cut, as in the export). A seam that continues the clip (the next range starts where the last ended) is not a jump.
 
-**A/V sync readout.** `stats.sync` is measured against the audio output's own timestamps (not against the clock the frames were scheduled from, which would read zero): for every frame handed to the display, the sound heard at its present time minus the frame's output time.
+**A/V sync readout.** `stats.sync` is measured against the audio output's own timestamps (not against the clock the frames were scheduled from, which would read zero): for every frame handed to the display, the sound heard at its present time minus the frame's output time. Only frames shown while the sound plays are measured: not the first 1.5 s after a start or seek, and not the picture after the end of the sound (a clip whose picture runs on, where nothing plays to be in sync with).
 
 | Field | Meaning |
 | --- | --- |

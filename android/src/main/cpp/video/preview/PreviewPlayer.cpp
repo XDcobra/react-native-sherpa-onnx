@@ -1233,6 +1233,11 @@ void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
   // A start or a seek restarts the sound and the picture: the first moments are
   // not steady playback (they would read as drift).
   if (NowNs() < sync_.holdoffNs) return;
+  // The sound has ended (a picture that runs on after it): nothing plays to be
+  // in sync with. The output's timestamps stopped with it, and its last one,
+  // extrapolated, would count whatever happened since (a pause there read as
+  // an offset of the pause's length for every frame after it).
+  if (state_.audioEos) return;
   bool ok = false;
   int64_t heard = audioClock_.DeviceMedia(presentAtNs, &ok);
   if (!ok && clock_ && clock_->audioMastered()) {

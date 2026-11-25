@@ -284,7 +284,7 @@ class PreviewPlayer {
    * timestamps give the content heard at the frame's present time; the
    * difference to the frame's content time is the A/V offset (+ = audio
    * ahead). A window of the last second, the whole run, and a slope fitted to
-   * one mean per 5 s (the drift).
+   * one mean per 5 s (the drift). Only while the sound plays: not after its end.
    */
   struct SyncStats {
     struct Sample {

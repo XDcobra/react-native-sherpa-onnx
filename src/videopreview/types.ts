@@ -80,6 +80,7 @@ export interface VideoPreviewSyncStats {
   /**
    * Audio minus picture when a frame is handed to the display, from the audio
    * output's own timestamps (ms, + = the sound is ahead). Mean of the last second.
+   * Frames after the end of the sound (a picture that runs on) are not measured.
    */
   offsetMs: number;
   /** Largest |offset| in the last second. */

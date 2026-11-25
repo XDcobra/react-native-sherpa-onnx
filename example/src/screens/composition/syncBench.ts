@@ -427,6 +427,13 @@ async function runTailChecks(
         detail: e instanceof Error ? e.message : String(e),
       });
     }
+    // The A/V readout after each step: which step a large offset came from.
+    const sy = (await player.getSnapshot()).stats.sync;
+    console.log(
+      `[P5-SYNC] tail sync after "${step}": max=${
+        sy?.maxAbsMs?.toFixed(1) ?? '-'
+      } mean=${sy?.meanMs?.toFixed(1) ?? '-'} frames=${sy?.frames ?? 0}`
+    );
   };
   const snap = () => player.getSnapshot();
   /** The snapshot once `cond` holds (checked every 100 ms), or the last one after `ms`. */
