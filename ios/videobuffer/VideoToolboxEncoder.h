@@ -36,6 +36,7 @@ class VideoToolboxEncoder : public EncoderBackend {
   bool SetInputMode(EncoderInput mode) override;
   EncoderInput inputMode() const override { return input_; }
   void* pixelBufferPool() const override;
+  void* CreatePoolPixelBuffer() override;
   Status EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
                            std::vector<EncodedPacket>* out) override;
   Status DrainAvailable(std::vector<EncodedPacket>* out) override;
