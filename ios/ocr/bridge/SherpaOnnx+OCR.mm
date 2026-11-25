@@ -200,7 +200,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     }
     NSMutableDictionary *out = [@{
       @"success" : @(detect.ok),
-      @"ok" : @(detect.ok),
       @"hasDet" : @(detect.hasDet),
       @"hasRec" : @(detect.hasRec),
       @"hasCls" : @(detect.hasCls),

@@ -358,8 +358,6 @@ export type OcrRecognizeBridgeOptions = {
 /** Native result from `detectOcrModel`. */
 export type OcrDetectNativeResult = {
   success: boolean;
-  /** @deprecated Prefer `success`; kept for older native bridges. */
-  ok?: boolean;
   error?: string;
   errorMessage?: string;
   errorCode?: string;
