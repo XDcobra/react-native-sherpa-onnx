@@ -51,7 +51,7 @@ struct AudioExtractResult {
 
 class VideoAudioExtractor {
  public:
-  using ProgressFn = std::function<void(int percent, int64_t decodedMs)>;
+  using ProgressFn = std::function<void(int percent, int64_t decodedUs)>;
 
   static Status Run(std::shared_ptr<VideoEntry> entry,
                     const AudioExtractOptions& opts, const std::string& outPath,

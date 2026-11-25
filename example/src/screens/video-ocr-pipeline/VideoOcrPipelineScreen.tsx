@@ -81,7 +81,7 @@ type ImageExtractProgress = {
 
 type AudioExtractProgress = {
   percent: number;
-  decodedMs: number;
+  decodedUs: number;
 };
 
 function isCancelledMessage(message: string): boolean {
@@ -146,7 +146,7 @@ export default function VideoOcrPipelineScreen() {
   const [extractedAudio, setExtractedAudio] =
     useState<OfflineAudioBufferRef | null>(null);
   const [audioMeta, setAudioMeta] = useState<{
-    mediaStartMs: number;
+    mediaStartUs: number;
     sourceCodec: string;
     sourceSampleRate: number;
     sourceChannels: number;
@@ -354,7 +354,7 @@ export default function VideoOcrPipelineScreen() {
     audioAbortRef.current = controller;
     setAudioBusy(true);
     setAudioError(null);
-    setAudioProgress({ percent: 0, decodedMs: 0 });
+    setAudioProgress({ percent: 0, decodedUs: 0 });
     await releaseAudio();
     try {
       if (__DEV__) {
@@ -368,8 +368,8 @@ export default function VideoOcrPipelineScreen() {
             console.log(
               '[VideoOcrPipeline] extract audio progress',
               e.percent,
-              'decodedMs=',
-              e.decodedMs
+              'decodedUs=',
+              e.decodedUs
             );
           }
           setAudioProgress(e);
@@ -378,7 +378,7 @@ export default function VideoOcrPipelineScreen() {
       audioRef.current = result.audio;
       setExtractedAudio(result.audio);
       setAudioMeta({
-        mediaStartMs: result.mediaStartMs,
+        mediaStartUs: result.mediaStartUs,
         sourceCodec: result.sourceCodec,
         sourceSampleRate: result.sourceSampleRate,
         sourceChannels: result.sourceChannels,
@@ -624,7 +624,7 @@ export default function VideoOcrPipelineScreen() {
             percent={audioProgress?.percent ?? 0}
             detail={
               audioProgress
-                ? `${Math.round(audioProgress.decodedMs)} ms decoded`
+                ? `${Math.round(audioProgress.decodedUs / 1000)} ms decoded`
                 : null
             }
           />
@@ -640,7 +640,9 @@ export default function VideoOcrPipelineScreen() {
                 audioMeta.sourceSampleRate
               } Hz × ${audioMeta.sourceChannels} → ${
                 extractedAudio.info.sampleRate
-              } Hz · mediaStart ${audioMeta.mediaStartMs.toFixed(1)} ms`}
+              } Hz · mediaStart ${(audioMeta.mediaStartUs / 1000).toFixed(
+                1
+              )} ms`}
               sampleRate={extractedAudio.info.sampleRate}
               durationMs={extractedAudio.info.durationMs}
               filename={`video_ocr_audio_${Date.now()}.wav`}

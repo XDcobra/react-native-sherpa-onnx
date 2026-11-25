@@ -956,18 +956,15 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     sherpa_onnx::video::AudioExtractResult result;
     auto st = sherpa_onnx::video::VideoAudioExtractor::Run(
         e, opts, [outF32 UTF8String], cancelFlag.get(),
-        [weakSelf, opIdNs](int percent, int64_t decodedMs) {
+        [weakSelf, opIdNs](int percent, int64_t decodedUs) {
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
           dispatch_async(dispatch_get_main_queue(), ^{
             [strongSelf sendEventWithName:@"decodeProgress"
                                      body:@{
                                        @"operationId" : opIdNs,
-                                       @"framesDecoded" : @((double)decodedMs),
-                                       @"totalFramesEstimate" : @(0),
+                                       @"decodedUs" : @((double)decodedUs),
                                        @"percent" : @(percent),
-                                       @"sourceSampleRate" : @(0),
-                                       @"sourceChannels" : @(0),
                                      }];
           });
         },
@@ -1008,7 +1005,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
         @"channelCount" : @(1),
         @"numSamples" : @(result.numSamples),
         @"durationMs" : @(durationMs),
-        @"mediaStartMs" : @(result.mediaStartUs / 1000.0),
+        @"mediaStartUs" : @((double)result.mediaStartUs),
         @"sourceCodec" : [NSString stringWithUTF8String:result.sourceCodec.c_str()]
             ?: @"",
         @"sourceSampleRate" : @(result.sourceSampleRate),
@@ -1257,10 +1254,6 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
                                        @"percent" : @(percent),
                                        @"encodedUs" : @((double)encodedUs),
                                        @"phase" : phaseName,
-                                       @"framesDecoded" : @((double)encodedUs),
-                                       @"totalFramesEstimate" : @(0),
-                                       @"sourceSampleRate" : @(0),
-                                       @"sourceChannels" : @(0),
                                      }];
           });
         });

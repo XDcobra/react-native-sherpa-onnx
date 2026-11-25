@@ -3702,7 +3702,7 @@ export interface Spec extends TurboModule {
     numSamples?: number;
     durationMs?: number;
     storageKind?: string;
-    mediaStartMs?: number;
+    mediaStartUs?: number;
     sourceCodec?: string;
     sourceSampleRate?: number;
     sourceChannels?: number;

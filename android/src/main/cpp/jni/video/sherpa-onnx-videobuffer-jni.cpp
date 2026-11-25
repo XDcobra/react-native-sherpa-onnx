@@ -602,12 +602,12 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   AudioExtractResult result;
   auto st = VideoAudioExtractor::Run(
       e, opts, outPath, cancel,
-      [&](int percent, int64_t decodedMs) {
+      [&](int percent, int64_t decodedUs) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
         env->CallVoidMethod(progressGlobal, progressMid, percent,
-                            static_cast<jlong>(decodedMs));
+                            static_cast<jlong>(decodedUs));
         if (env->ExceptionCheck()) {
           VIDEO_LOGW("extract progress JNI exception percent=%d", percent);
           env->ExceptionDescribe();

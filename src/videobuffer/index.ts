@@ -217,8 +217,8 @@ function mapAudio(raw: {
     decodable: raw.audioDecodable === 'true',
     sampleRate: raw.audioSampleRate ?? 0,
     channels: raw.audioChannels ?? 0,
-    startMs: (raw.audioStartUs ?? 0) / 1000,
-    durationMs: (raw.audioDurationUs ?? 0) / 1000,
+    startUs: raw.audioStartUs ?? 0,
+    durationUs: raw.audioDurationUs ?? 0,
   };
 }
 
@@ -944,7 +944,7 @@ export function subscribeLiveVideoBufferEvents(
 
 /**
  * Extract clip audio into an offline AudioBuffer.
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad id, `targetSampleRateHz`, or `rangeMs`.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad id, `targetSampleRateHz`, `fromUs` or `toUs`.
  * @throws {Error} `VIDEO_CANCELLED` — `signal` aborted.
  * @throws {Error} `VIDEO_NO_AUDIO_TRACK` — clip has no audio.
  * @throws {Error} `VIDEO_AUDIO_CODEC_UNSUPPORTED` — audio codec not in the SDK FFmpeg build.
@@ -969,23 +969,24 @@ export async function createOfflineAudioBufferFromVideo(
       'targetSampleRateHz must be a finite number >= 0'
     );
   }
-  let startUs = 0;
-  let endUs = -1;
-  if (options?.rangeMs) {
-    const { startMs, endMs } = options.rangeMs;
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      throw sdkError(
-        'VIDEO_INVALID_ARGUMENT',
-        'rangeMs must have endMs > startMs'
-      );
-    }
-    startUs = Math.round(startMs * 1000);
-    endUs = Math.round(endMs * 1000);
+  const fromUs = options?.fromUs ?? 0;
+  if (typeof fromUs !== 'number' || !Number.isFinite(fromUs) || fromUs < 0) {
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'fromUs must be a finite number >= 0'
+    );
   }
+  const toUs = options?.toUs;
+  if (toUs !== undefined) {
+    if (typeof toUs !== 'number' || !Number.isFinite(toUs)) {
+      throw sdkError('VIDEO_INVALID_ARGUMENT', 'toUs must be a finite number');
+    }
+    if (toUs <= fromUs) {
+      throw sdkError('VIDEO_INVALID_ARGUMENT', 'toUs must be > fromUs');
+    }
+  }
+  const startUs = Math.round(fromUs);
+  const endUs = toUs === undefined ? -1 : Math.round(toUs);
   const operationId = `vid_aud_${Date.now()}_${++extractOpId}`;
   let progressSubscription: { remove: () => void } | null = null;
   let abortHandler: (() => void) | null = null;
@@ -999,7 +1000,7 @@ export async function createOfflineAudioBufferFromVideo(
           const event = raw as {
             operationId?: string;
             percent?: number;
-            framesDecoded?: number;
+            decodedUs?: number;
           };
           if (event.operationId === operationId) {
             if (__DEV__) {
@@ -1009,13 +1010,13 @@ export async function createOfflineAudioBufferFromVideo(
                 operationId,
                 'percent=',
                 event.percent ?? 0,
-                'decodedMs=',
-                event.framesDecoded ?? 0
+                'decodedUs=',
+                event.decodedUs ?? 0
               );
             }
             onProgress({
               percent: event.percent ?? 0,
-              decodedMs: event.framesDecoded ?? 0,
+              decodedUs: event.decodedUs ?? 0,
             });
           }
         }
@@ -1055,7 +1056,7 @@ export async function createOfflineAudioBufferFromVideo(
     };
     return {
       audio,
-      mediaStartMs: raw.mediaStartMs ?? 0,
+      mediaStartUs: raw.mediaStartUs ?? 0,
       sourceCodec: raw.sourceCodec ?? '',
       sourceSampleRate: raw.sourceSampleRate ?? 0,
       sourceChannels: raw.sourceChannels ?? 0,
@@ -1083,7 +1084,7 @@ export async function createLiveAudioBufferFromLiveVideo(
   }
 ): Promise<{
   audio: LiveAudioBufferRef;
-  mediaStartMs: number;
+  mediaStartUs: number;
   stop(): Promise<void>;
 }> {
   const id = resolveLiveVideoBufferId(live);
@@ -1095,7 +1096,7 @@ export async function createLiveAudioBufferFromLiveVideo(
   await getNative().startLiveVideoAudioTap(id, audio.bufferId, target);
   return {
     audio,
-    mediaStartMs: 0,
+    mediaStartUs: 0,
     stop: async () => {
       await getNative().stopLiveVideoAudioTap(id);
       await finalizeLiveAudioBuffer(audio.bufferId);

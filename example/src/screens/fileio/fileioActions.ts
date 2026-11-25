@@ -1132,7 +1132,7 @@ async function describeVideoOutput(
       audio
         ? `out audio: ${audio.codec} ${audio.sampleRate} Hz, ${
             audio.channels
-          } ch, ${audio.durationMs.toFixed(0)} ms`
+          } ch, ${(audio.durationUs / 1000).toFixed(0)} ms`
         : 'out audio: none'
     );
   });

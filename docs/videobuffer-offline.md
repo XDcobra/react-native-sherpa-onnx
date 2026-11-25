@@ -12,7 +12,7 @@ For rolling ingest (`recording` → `finished`), see [Pipeline video buffers —
 | --- | --- |
 | **Decode / encode tiers** | Pixels use the shared codec layer ([codecs.md](codecs.md)). Default policy `preferHardware` (platform HW, then platform SW, then opt-in bundled FFmpeg). Strict `hardware` fails when no HW session is usable. Opening the file still succeeds without a decoder. |
 | **FFmpeg required to open a file** | `probeVideoFileDuration`, `probeVideoFileContainer`, `createOfflineVideoBufferFromFile`, and `exportVideo` (mux) reject with `VIDEO_FFMPEG_DISABLED` when FFmpeg is compiled out. JS probe wrappers return `null`. See [disable-ffmpeg.md](disable-ffmpeg.md). |
-| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`). Audio extract uses **milliseconds** (`rangeMs`). OCR spans use **milliseconds** (`ptsMs`, derived from the frame’s `source.ptsUs`). |
+| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`), audio extract included. OCR spans use **milliseconds** (`ptsMs`, derived from the frame’s `source.ptsUs`). |
 | **Resource budgets** | Two caps: **decoded-frame RAM** (auto from device RAM) and **codec slots** (`configureCodecs`, 1–4). See [Budgets](#budgets). |
 
 ---
@@ -97,11 +97,12 @@ const still = await exportVideoFrame(
 const controller = new AbortController();
 const extract = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  rangeMs: { startMs: 0, endMs: (toUs - fromUs) / 1000 },
-  onProgress: (e) => console.log(e.percent, e.decodedMs),
+  fromUs: 0,
+  toUs: toUs - fromUs,
+  onProgress: (e) => console.log(e.percent, e.decodedUs),
   signal: controller.signal,
 });
-console.log(extract.mediaStartMs, extract.sourceCodec, extract.audio.info.sampleRate);
+console.log(extract.mediaStartUs, extract.sourceCodec, extract.audio.info.sampleRate);
 // pass extract.audio into offline STT / enhancement
 
 // Whole-clip HW transcode to a FileDestination. Always re-encodes (no packet-copy remux).
@@ -154,8 +155,8 @@ const info = await getVideoBufferInfo(video);
 //     decodable: true,
 //     sampleRate: 48000,
 //     channels: 2,
-//     startMs: 0,
-//     durationMs: 10000,
+//     startUs: 0,
+//     durationUs: 10_000_000,
 //   },
 // }
 ```
@@ -178,7 +179,7 @@ Works for **live** buffers too (`kind: 'liveVideoBuffer'`). For a recording live
 | `codec` | Container codec name (`aac`, `opus`, `ac3`, …). |
 | `decodable` | `false` → extract / preview audio will fail (`VIDEO_AUDIO_CODEC_UNSUPPORTED`). Typical for AC-3, DTS, ALAC. |
 | `sampleRate` / `channels` | Source track. |
-| `startMs` / `durationMs` | Track timing on the video timeline. |
+| `startUs` / `durationUs` | Track timing on the video timeline (µs). |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -330,8 +331,8 @@ const video = await createOfflineVideoBufferFromFile({
 //       decodable: true,
 //       sampleRate: 48000,
 //       channels: 2,
-//       startMs: 0,
-//       durationMs: 10000,
+//       startUs: 0,
+//       durationUs: 10_000_000,
 //     },
 //   },
 // }
@@ -777,7 +778,7 @@ function createOfflineAudioBufferFromVideo(
 ```
 
 ```ts
-const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, { targetSampleRateHz: 16000 });
+const { audio, mediaStartUs } = await createOfflineAudioBufferFromVideo(video, { targetSampleRateHz: 16000 });
 // ≈ {
 //   audio: {
 //     bufferId: 'off_9ab0…',
@@ -792,7 +793,7 @@ const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, {
 //       storageKind: 'ram',
 //     },
 //   },
-//   mediaStartMs: 0,
+//   mediaStartUs: 0,
 //   sourceCodec: 'aac',
 //   sourceSampleRate: 48000,
 //   sourceChannels: 2,
@@ -810,8 +811,9 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | `targetSampleRateHz` omitted | `16000` | Resample to 16 kHz (STT default). |
 | `targetSampleRateHz: 0` | — | Keep the source rate. |
 | `targetSampleRateHz > 0` | — | Exact output rate. |
-| `rangeMs` | full track | `{ startMs, endMs }` on the **video** timeline (`endMs > startMs`). |
-| `onProgress` | — | `{ percent, decodedMs }`. |
+| `fromUs` | `0` | Start of the range on the **video** timeline (µs, `>= 0`). |
+| `toUs` | end of the track | End of the range (µs, exclusive, `> fromUs`). |
+| `onProgress` | — | `{ percent, decodedUs }`. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
 **Returns** (`VideoAudioExtractResult`)
@@ -819,7 +821,7 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Offline AudioBuffer ref to pass into STT / enhancement. Release with `releasePipelineAudioBuffer`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0 (edit list, late audio, or `rangeMs.startMs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartMs` is the time of the first sound, not 21 ms before it. `audio.startMs` of the track info is that time too. |
+| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs: edit list, late audio, or `fromUs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartUs` is the time of the first sound, not 21 ms before it. `audio.startUs` of the track info is that time too. |
 | `sourceCodec` / `sourceSampleRate` / `sourceChannels` | Container track before resample. |
 
 Preview playback of the same track is a separate API (`react-native-sherpa-onnx/videopreview`); it does not play through this AudioBuffer.
@@ -857,7 +859,7 @@ Create-time callbacks exist on **image sampling**, **audio extract**, and **clip
 | Callback / control | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onProgress` | `{ percent, completed, total, ptsUs }` | during `createOfflineImageBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `completed`/`total` are selected presentation frames copied; `ptsUs` is the last copied frame. Empty window emits `{ percent: 100, completed: 0, total: 0, ptsUs: 0 }` once. |
-| `onProgress` | `{ percent, decodedMs }` | during `createOfflineAudioBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `decodedMs` is audio time decoded, not video PTS. |
+| `onProgress` | `{ percent, decodedUs }` | during `createOfflineAudioBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `decodedUs` is the audio time decoded from the start of the track (µs), not video PTS. |
 | `onProgress` | `{ percent, encodedUs, phase }` | during `exportVideo` | Same native channel `decodeProgress`. `encodedUs` is the output time written; `phase` is `audio` / `video` / `finishing`. |
 | `signal` | `AbortSignal` | caller aborts | rejects with `VIDEO_CANCELLED` |
 
@@ -871,7 +873,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
 });
 const { audio } = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  onProgress: (e) => console.log(e.percent, e.decodedMs),
+  onProgress: (e) => console.log(e.percent, e.decodedUs),
   signal: controller.signal,
 });
 // controller.abort();
@@ -892,7 +894,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `OfflineVideoBufferIdSource` | Ref, handle, raw id, **or** finished live ref/handle. |
 | `PipelineVideoBufferIdSource` | Offline **or** live (recording / finished). |
 | `OfflineVideoBufferInfo` | Metadata (`kind: 'offlineVideoBuffer'`, `state: 'immutable'`). |
-| `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
+| `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startUs`, `durationUs`. |
 | `CreateOfflineImageBufferFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
 | `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colorOverride`, `lut`, `onProgress`, `signal`. |
@@ -904,8 +906,8 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoText` / `VideoTextStyle` / `VideoTextWord` / `VideoTextHighlight` | E26 text: `{ text, fromUs, toUs, style?, position?, anchor?, maxWidth?, scale?, opacity?, words?, highlight? }`; `style` = `{ fontFamily?, fontFile?, weight?, italic?, size?, color?, stroke?, shadow?, box?, align? }`; `{ fromUs, toUs, start?, end? }`; `{ color?, box? }`. |
 | `ExportVideoTextTrack` / `ExportVideoTextCue` / `ExportVideoTextCodec` | `{ cues, language?, title?, default?, codec? }` / `{ fromUs, toUs, text }` / `'mov_text'` \| `'subrip'` \| `'ass'` \| `'webvtt'`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
-| `CreateOfflineAudioBufferFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
-| `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
+| `CreateOfflineAudioBufferFromVideoOptions` | `targetSampleRateHz`, `fromUs`, `toUs`, `onProgress`, `signal`. |
+| `VideoAudioExtractResult` | `{ audio, mediaStartUs, sourceCodec, sourceSampleRate, sourceChannels }`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
 | `VideoProbe` / `VideoProbeColor` / `VideoColorCurve` | `probeVideo`'s result; `color` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
@@ -1034,7 +1036,7 @@ Thrown / rejected as `VIDEO_…`: an `Error` whose `code` is the code, from JS c
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_INVALID_ARGUMENT` | Malformed id, `rangeMs`, sampling fields. |
+| `VIDEO_INVALID_ARGUMENT` | Malformed id, `fromUs` / `toUs`, sampling fields. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_KIND_MISMATCH` | Live recording passed where an offline/finished clip is required. |
 | `VIDEO_BUFFER_INVALID_STATE` | Offline extract / export / still / thumbnails on a **recording** live buffer, or a composition source that is still recording: finish the live buffer first. |
@@ -1104,9 +1106,10 @@ const page = await ocr.recognize(images.imageBufferId, textOut, { granularity: '
 **STT a time range**
 
 ```ts
-const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, {
+const { audio, mediaStartUs } = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  rangeMs: { startMs: 5_000, endMs: 25_000 },
+  fromUs: 5_000_000,
+  toUs: 25_000_000,
 });
 const text = await recognizer.recognize(audio);
 ```

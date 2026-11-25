@@ -169,8 +169,8 @@ const info = await getVideoBufferInfo(live);
 //     decodable: true,
 //     sampleRate: 48000,
 //     channels: 2,
-//     startMs: 0,
-//     durationMs: 6000,
+//     startUs: 0,
+//     durationUs: 6_000_000,
 //   },
 // }
 ```
@@ -293,8 +293,8 @@ const info = await ingestFileToLiveVideoBuffer(
 //     decodable: true,
 //     sampleRate: 48000,
 //     channels: 2,
-//     startMs: 0,
-//     durationMs: 10000,
+//     startUs: 0,
+//     durationUs: 10_000_000,
 //   },
 // }
 ```
@@ -380,8 +380,8 @@ const finished = await finalizeLiveVideoBuffer(live);
 //       decodable: true,
 //       sampleRate: 48000,
 //       channels: 2,
-//       startMs: 0,
-//       durationMs: 10000,
+//       startUs: 0,
+//       durationUs: 10_000_000,
 //     },
 //   },
 // }
@@ -397,7 +397,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
   options?: { targetSampleRateHz?: number; windowSeconds?: number; startAt?: 'oldest' | 'liveEdge' }
-): Promise<{ audio: LiveAudioBufferRef; mediaStartMs: number; stop(): Promise<void> }>;
+): Promise<{ audio: LiveAudioBufferRef; mediaStartUs: number; stop(): Promise<void> }>;
 ```
 
 ```ts
@@ -419,7 +419,7 @@ const tap = await createLiveAudioBufferFromLiveVideo(live, { targetSampleRateHz:
 //       hasActiveSpool: true,
 //     },
 //   },
-//   mediaStartMs: 0,
+//   mediaStartUs: 0,
 //   stop: async () => { … },
 // }
 ```
@@ -441,7 +441,7 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | Field | Meaning |
 | --- | --- |
 | `audio` | Live AudioBuffer ref. Release with `releasePipelineAudioBuffer` after `stop()`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0. |
+| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs). |
 | `stop()` | Ends the tap and finalizes the live AudioBuffer. |
 
 No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`.

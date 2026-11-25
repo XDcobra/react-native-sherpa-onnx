@@ -693,12 +693,16 @@ export async function runSyncRequest(
       });
     }
     if (req.tailChecks) {
-      await runTailChecks(player, video.info.audio?.durationMs ?? 0, (l) => {
-        functionLines.push(l);
-        console.log(
-          `[P5-SYNC] tail ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
-        );
-      });
+      await runTailChecks(
+        player,
+        (video.info.audio?.durationUs ?? 0) / 1000,
+        (l) => {
+          functionLines.push(l);
+          console.log(
+            `[P5-SYNC] tail ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+          );
+        }
+      );
     }
     if (req.functionChecks) {
       await runFunctionChecks(player, (l) => {
