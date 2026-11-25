@@ -15,6 +15,7 @@ import {
   useVideoPreviewStatus,
   VideoPreviewView,
   type VideoPreviewPlayer,
+  type VideoPreviewSnapshot,
 } from 'react-native-sherpa-onnx/videopreview';
 import { styles } from './ExampleVideoPreviewPlayer.styles';
 
@@ -30,6 +31,11 @@ function formatClock(ms: number): string {
 
 export type ExampleVideoPreviewPlayerProps = {
   player: VideoPreviewPlayer | null;
+  /**
+   * The player's status when the screen already reads it with
+   * `useVideoPreviewStatus`: one refresher per player, not two.
+   */
+  status?: VideoPreviewSnapshot | null;
   loading?: boolean;
   loadingLabel?: string;
   emptyLabel?: string;
@@ -43,6 +49,7 @@ export type ExampleVideoPreviewPlayerProps = {
 
 export function ExampleVideoPreviewPlayer({
   player,
+  status: statusFromScreen,
   loading = false,
   loadingLabel = 'Creating OfflineVideoBuffer…',
   emptyLabel = 'No player — check the load error above.',
@@ -57,7 +64,11 @@ export function ExampleVideoPreviewPlayer({
   const [muted, setMuted] = useState(false);
   const [seekWidth, setSeekWidth] = useState(0);
   const [scrubMs, setScrubMs] = useState<number | null>(null);
-  const status = useVideoPreviewStatus(player);
+  // Without a status from the screen, the component reads its own.
+  const ownStatus = useVideoPreviewStatus(
+    statusFromScreen === undefined ? player : null
+  );
+  const status = statusFromScreen === undefined ? ownStatus : statusFromScreen;
 
   const durationMs = status?.durationMs ?? 0;
   const positionMs = status?.positionMs ?? 0;

@@ -534,6 +534,7 @@ export default function VideoPreviewScreen({ route }: Props) {
           <Text style={styles.sectionTitle}>Preview</Text>
           <ExampleVideoPreviewPlayer
             player={shown}
+            status={status}
             loading={loading}
             onPlayError={(message) => setPlayError(message)}
           />
