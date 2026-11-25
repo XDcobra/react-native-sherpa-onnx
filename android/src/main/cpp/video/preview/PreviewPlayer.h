@@ -133,6 +133,8 @@ class PreviewPlayer {
  private:
   void Emit(const std::string& type, const std::string& json);
   void EmitProgress(bool force);
+  /** A live buffer's edge, range and end, handed to the controller (at most every 100 ms). */
+  void RefreshLive(int64_t clockUs);
   void StartFeeds(const PreviewEffect& e);
   int64_t NowNs() const;
 #ifdef __ANDROID__
@@ -177,6 +179,7 @@ class PreviewPlayer {
   mutable std::recursive_mutex mu_;
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;
+  int64_t lastLiveRefreshNs_ = 0;
   int64_t lastEmittedPosMs_ = -1;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;

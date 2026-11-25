@@ -445,6 +445,38 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       restart.state.atLiveEdge = s.atLiveEdge;
       return restart;
     }
+    case PreviewInputKind::LiveUpdate: {
+      if (!s.isLive) {
+        HandleResult r;
+        r.state = s;
+        return r;
+      }
+      s.seekableStartUs = input.range.startUs;
+      s.seekableEndUs = input.range.endUs;
+      s.liveEdgeUs = input.tUs;
+      // Following the edge and fallen behind it by more than the maximum
+      // latency (a slow decode, a burst from the producer): back to the edge
+      // minus the target latency, playing on.
+      const int64_t lagUs = s.liveEdgeUs - nowMediaUs;
+      if (from == PreviewState::Playing && s.isRecording && s.atLiveEdge &&
+          lagUs > s.liveMaxLatencyUs) {
+        HandleResult inner =
+            BeginSeek(s, s.liveEdgeUs - s.liveTargetLatencyUs,
+                      SeekMode::Accurate, /*resumeAfter=*/true, from);
+        inner.state.atLiveEdge = true;
+        PreviewEffect ev = Eff(PreviewEffectKind::EmitLiveEdgeResync);
+        ev.tUs = lagUs;
+        ev.actualUs = inner.state.positionUs;
+        inner.effects.insert(inner.effects.begin(), ev);
+        VIDEO_LOGI("video.preview.live resync lagUs=%lld toUs=%lld",
+                   static_cast<long long>(lagUs),
+                   static_cast<long long>(inner.state.positionUs));
+        return inner;
+      }
+      HandleResult r;
+      r.state = s;
+      return r;
+    }
     case PreviewInputKind::BufferFinished: {
       s.isRecording = false;
       s.seekableEndUs = input.tUs > 0 ? input.tUs : s.liveEdgeUs;

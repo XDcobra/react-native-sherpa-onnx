@@ -276,6 +276,34 @@ void PreviewPlayer::EmitProgress(bool force) {
   Emit("progress", j.str());
 }
 
+void PreviewPlayer::RefreshLive(int64_t clockUs) {
+  if (!state_.isLive || !entry_) return;
+  const PreviewState st = state_.state;
+  if (st == PreviewState::Idle || st == PreviewState::Error ||
+      st == PreviewState::Released) {
+    return;
+  }
+  const int64_t now = NowNs();
+  constexpr int64_t kLiveRefreshNs = 100'000'000;
+  if (lastLiveRefreshNs_ != 0 && now - lastLiveRefreshNs_ < kLiveRefreshNs) {
+    return;
+  }
+  lastLiveRefreshNs_ = now;
+  const VideoBufferInfo info = entry_->Info();
+  const bool wasRecording = state_.isRecording;
+  PreviewInput in;
+  in.kind = PreviewInputKind::LiveUpdate;
+  in.range = info.seekableRange;
+  in.tUs = info.liveEdgeUs;
+  Post(in, clockUs, now);
+  if (wasRecording && info.state != VideoBufferState::Recording) {
+    PreviewInput fin;
+    fin.kind = PreviewInputKind::BufferFinished;
+    fin.tUs = info.seekableRange.endUs;
+    Post(fin, state_.positionUs, now);
+  }
+}
+
 void PreviewPlayer::SetVolume(float v) {
   volume_ = v < 0 ? 0 : (v > 1 ? 1 : v);
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
@@ -516,6 +544,13 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         Emit("seekClamped", j.str());
         break;
       }
+      case PreviewEffectKind::EmitLiveEdgeResync: {
+        std::ostringstream j;
+        j << "{\"lagMs\":" << (e.tUs / 1000) << ",\"newMs\":"
+          << (e.actualUs / 1000) << "}";
+        Emit("liveEdgeResync", j.str());
+        break;
+      }
       case PreviewEffectKind::SwitchMonotonicClock: {
         int64_t now = clock_ ? clock_->NowMediaUs() : state_.positionUs;
         auto mono = std::make_unique<MonotonicClock>();
@@ -569,6 +604,7 @@ void PreviewPlayer::PumpOnce() {
   } else if (clock_) {
     state_.positionUs = clockUs;
   }
+  RefreshLive(clockUs);
   if (state_.state == PreviewState::Playing) {
     EmitProgress(false);
   }

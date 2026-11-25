@@ -70,6 +70,8 @@ enum class PreviewInputKind : uint8_t {
   RendererFailed,
   BufferFinished,
   SeekLiveEdge,
+  /** The live buffer's edge and seekable range now (the player checks them while it runs). */
+  LiveUpdate,
   Release,
 };
 
@@ -115,6 +117,8 @@ inline const char* PreviewInputKindName(PreviewInputKind k) {
       return "bufferFinished";
     case PreviewInputKind::SeekLiveEdge:
       return "seekToLiveEdge";
+    case PreviewInputKind::LiveUpdate:
+      return "liveUpdate";
     case PreviewInputKind::Release:
       return "release";
   }
@@ -139,6 +143,8 @@ enum class PreviewEffectKind : uint8_t {
   EmitAudioUnavailable,
   EmitPositionEvicted,
   EmitSeekClamped,
+  /** `liveEdgeResync`: `tUs` is the lag that triggered it, `actualUs` the new position. */
+  EmitLiveEdgeResync,
   EmitStateChanged,
   ResolveCreate,
   ResolvePlay,
