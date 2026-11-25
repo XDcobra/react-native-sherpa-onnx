@@ -25,7 +25,11 @@ import {
   exportOfflineImageBufferFrame,
   releaseOfflineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
-import { getCodecInfo } from 'react-native-sherpa-onnx/codec';
+import {
+  configureCodecs,
+  getCodecInfo,
+  type CodecResource,
+} from 'react-native-sherpa-onnx/codec';
 import {
   createVideoPreviewPlayer,
   type VideoPreviewPlayer,
@@ -78,6 +82,14 @@ export type BenchCase = {
    * written to `g6-preview/out/<name>.preview.png` / `.export.png`.
    */
   texts?: VideoText[];
+  /** E25: `'keepHdr'` shows an HDR clip as HDR where it can; the result's renderer stats say. */
+  dynamicRange?: 'sdr' | 'keepHdr';
+  /**
+   * Codec slots for this case and the ones after it (`configureCodecs`), e.g.
+   * `{ swVideoDecode: 2 }` so the parity still decodes while the preview holds
+   * the only software slot (a 10-bit clip on a device without a Main10 decoder).
+   */
+  budgets?: Partial<Record<CodecResource, number>>;
 };
 
 export type BenchCaseResult = {
@@ -151,6 +163,7 @@ async function runCase(
   let video: OfflineVideoBufferRef | null = null;
   let player: VideoPreviewPlayer | null = null;
   try {
+    if (c.budgets) await configureCodecs({ budgets: c.budgets });
     video = await createOfflineVideoBufferFromFile({
       kind: 'fs',
       path: `${dir}/in/${c.clip}`,
@@ -164,6 +177,7 @@ async function runCase(
       fit: c.fit,
       crop: c.crop,
       texts: c.texts,
+      dynamicRange: c.dynamicRange,
       onVideoSize: (size) => {
         eventSize = size;
       },

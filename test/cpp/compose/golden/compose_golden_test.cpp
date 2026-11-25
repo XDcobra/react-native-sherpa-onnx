@@ -455,12 +455,13 @@ TEST(ComposeGolden, ColourStagesToneMapKeepHdrLogAndLuts) {
     if (hdrToSdr) {
       // HDR -> SDR: colours on the BT.709 edge of a BT.2020 source come out
       // with a channel near 0 that is the difference of much larger terms
-      // (the 2020 -> 709 matrix); a 1-ulp difference of the RGBA16F
-      // intermediate (11-bit mantissa, finer than the 10-bit source) between
-      // the GPU and the double reference is magnified there by the PQ / HLG /
-      // Log decode and then by BT.1886's slope near black (code 8 = 0.02 %
-      // of white). So a few such samples may be several codes apart; every
-      // other sample is within 1 code.
+      // (the 2020 -> 709 matrix); a tiny difference of the RGBA16F
+      // intermediate between the GPU and the double reference is magnified
+      // there by the PQ / HLG / Log decode and then by BT.1886's slope near
+      // black (code 8 = 0.02 % of white). So a few such samples may be
+      // several codes apart; every other sample is within 1 code. Measured:
+      // Metal (filtered R16Unorm planes) up to 8 codes on 4 samples; GLES
+      // without norm16 (R16UI planes, integer fetches: the A03) within 1.
       Expect("colour " + c.name, diff, 10.0, 55.0);
       EXPECT_LE(diff.overOne, static_cast<int>(gpu.v.size() / 200)) << c.name;
     } else {

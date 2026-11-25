@@ -420,6 +420,20 @@ def hevc_nal_types(path):
     return t
 
 
+# SDR output tags: BT.709, or BT.601 (SMPTE 170M / BT.470BG) where the encoder
+# converts RGB with BT.601 whatever it is told and the SDK tags what it really
+# does (G4: the A03's OMX.sprd encoders). BT.601 and BT.709 are one gamut
+# class for the SDK, so the RGB is the same; a player decodes with the tags.
+SDR_PRIMARIES = ("bt709", "smpte170m", "bt470bg")
+SDR_TRANSFERS = ("bt709", "smpte170m", "bt470bg")
+SDR_MATRICES = {"bt709": "bt709", "smpte170m": "bt601", "bt470bg": "bt601"}
+
+
+def sdr_tag_ok(tag):
+    return (tag[0] in SDR_PRIMARIES and tag[1] in SDR_TRANSFERS and tag[2] in SDR_MATRICES
+            and tag[3] == "tv")
+
+
 def decode_rgb(path, matrix, t_us=100000, w=640, h=360, deep=True):
     """The frame at t as R'G'B' 0..1 (full range), with the stream's matrix."""
     fmt = "rgb48le" if deep else "rgb24"
@@ -579,12 +593,14 @@ def verify(d, results_path, out_dir):
         curve = clip_meta.get("curve")
         patches = clip_meta.get("patches", [])
         if check in ("sdr", "sdrlut:look33.cube") or check.startswith("rawlut") or check.startswith("sdrlut"):
-            if tag != ("bt709", "bt709", "bt709", "tv"):
+            if not sdr_tag_ok(tag):
                 errors.append(f"SDR output tagged {tag}")
+            elif tag[2] != "bt709":
+                notes.append(f"retagged {tag[2]}: the encoder converts with BT.601")
             if st.get("pix_fmt") != "yuv420p":
                 errors.append(f"SDR output pix_fmt {st.get('pix_fmt')}")
         if check == "sdr":
-            px, w, _ = decode_rgb(f, "bt709")
+            px, w, _ = decode_rgb(f, SDR_MATRICES.get(tag[2], "bt709"))
             worst = compare_patches(px, w, patches, lambda p: expected_sdr(curve, sig_of(p), clip_meta),
                                     0.016, "sdr", errors)
             notes.append(f"patches vs reference max |d| {worst * 255:.2f} codes")
@@ -595,8 +611,10 @@ def verify(d, results_path, out_dir):
                                         0.016, "still", errors)
                 notes.append(f"still vs reference max |d| {worst * 255:.2f} codes")
         if check == "tags709":
-            if tag[2] != "bt709":
+            if not sdr_tag_ok(tag):
                 errors.append(f"SDR parity tags {tag}")
+            elif tag[2] != "bt709":
+                notes.append(f"retagged {tag[2]}: the encoder converts with BT.601")
         if check.startswith("hdr:") or check.startswith("tagsonly:"):
             out = check.split(":")[1]
             want_trc = {"pq": "smpte2084", "hlg": "arib-std-b67", "graphics": "arib-std-b67"}[out]
