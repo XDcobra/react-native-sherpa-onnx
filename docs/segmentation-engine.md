@@ -38,18 +38,18 @@ Features (STT, TTS, enhancement, punctuation, …) pass **`segmentation`** on th
 
 ### Evaluators (domain & behavior)
 
-Policies are **domain-specific**: only **text** evaluators go on text buffers; only **speech** evaluators on speech buffers. Wrong domain → `POLICY_INVALID`.
+Policies are **domain-specific**: only **text** evaluators go on text buffers; only **speech** evaluators on speech buffers. Wrong domain → `SEGMENTATION_POLICY_INVALID`.
 
 Offline speech segmentation (and the offline audio pipelines and offline VAD that use it) reads the audio buffer as one mono stream: a multi-channel offline buffer rejects with `AUDIO_INVALID_ARGUMENT`. Decode with `forceMono: true` (the default) first; see [audiobuffer-offline.md](./audiobuffer-offline.md).
 
 | Evaluator | Offline (`segmentOfflineBuffer`) | Live (`attachSegmentationEngine`) | Behavior |
 | --- | --- | --- | --- |
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |
-| `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
+| `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
 | `speech_energy_silence` | ✅ Speech | ✅ Speech | Spans from energy + silence (`silenceThresholdMs`, `energyThresholdDb`, `minSegmentMs`, `maxSegmentMs`, `hangoverMs`). No VAD ONNX. |
 | `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVAD`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
-| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOn`, `minDurationOff` (seconds). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
-| `continuous_frames` | ❌ Offline → `POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
+| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOn`, `minDurationOff` (seconds). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
+| `continuous_frames` | ❌ Offline → `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
 
 ### Text `sentenceBoundary` delimiters
 

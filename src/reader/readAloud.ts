@@ -157,8 +157,8 @@ export async function createReadAloudTimeline(
   const source = options.text ?? slice?.buffer;
   if (!source) {
     throw Object.assign(
-      sdkError('ERR_READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
-      { code: 'ERR_READER_INVALID_ARGUMENT' }
+      sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
+      { code: 'READER_INVALID_ARGUMENT' }
     );
   }
   const base = slice ? 0 : Math.max(0, Math.trunc(options.textOffset ?? 0));

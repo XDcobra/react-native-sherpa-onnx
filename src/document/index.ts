@@ -5,8 +5,8 @@
  * - `extractDocumentImages` — image-only sections / CBZ / CBR → OfflineImageBuffer.
  * - `detectDocumentFormat` — container format by content, before extracting.
  *
- * libarchive is default-on. Disable → `ERR_DOC_ARCHIVE_DISABLED`.
- * lexbor is opt-in (default off). EPUB/MOBI HTML without it → `ERR_DOC_LEXBOR_DISABLED`.
+ * libarchive is default-on. Disable → `DOCUMENT_ARCHIVE_DISABLED`.
+ * lexbor is opt-in (default off). EPUB/MOBI HTML without it → `DOCUMENT_LEXBOR_DISABLED`.
  */
 
 import {
@@ -120,19 +120,19 @@ function mapSections(raw: unknown): DocumentSectionInfo[] {
 
 /**
  * Extract markup text into an empty OfflineTextBuffer (`origin: 'markup'`).
- * Never runs OCR. CBZ/CBR / scan-only documents reject with `ERR_DOC_NO_TEXT`.
+ * Never runs OCR. CBZ/CBR / scan-only documents reject with `DOCUMENT_NO_TEXT`.
  *
  * Android `app:apkAsset` is allowed: the APK zip entry is copied into app cache
  * on first open (see {@link FileSource} / `apkAsset`).
  *
- * @throws {Error} `ERR_DOC_INVALID_ARGUMENT` — `source` is not a `FileSource`.
- * @throws {Error} `ERR_DOC_CANCELLED` — `signal` aborted.
+ * @throws {Error} `DOCUMENT_INVALID_ARGUMENT` — `source` is not a `FileSource`.
+ * @throws {Error} `DOCUMENT_CANCELLED` — `signal` aborted.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — missing or malformed `txt_off_*` / `txt_live_*` id.
- * @throws {Error} `ERR_DOC_LEXBOR_DISABLED` — lexbor not linked (EPUB/MOBI HTML).
- * @throws {Error} `ERR_DOC_UNSUPPORTED_FORMAT` — file is not a supported markup format.
- * @throws {Error} `ERR_DOC_OPEN_FAILED` — document could not be opened.
- * @throws {Error} `ERR_DOC_DRM` — document is DRM-protected.
- * @throws {Error} `ERR_DOC_NO_TEXT` — CBZ/CBR or scan-only document with no markup text.
+ * @throws {Error} `DOCUMENT_LEXBOR_DISABLED` — lexbor not linked (EPUB/MOBI HTML).
+ * @throws {Error} `DOCUMENT_UNSUPPORTED_FORMAT` — file is not a supported markup format.
+ * @throws {Error} `DOCUMENT_OPEN_FAILED` — document could not be opened.
+ * @throws {Error} `DOCUMENT_DRM` — document is DRM-protected.
+ * @throws {Error} `DOCUMENT_NO_TEXT` — CBZ/CBR or scan-only document with no markup text.
  */
 export async function extractDocumentText(
   source: FileSource,
@@ -184,17 +184,17 @@ export async function extractDocumentText(
 
 /**
  * Extract image-only sections (or all CBZ/CBR pages) into a new OfflineImageBuffer.
- * Pure text documents reject with `ERR_DOC_NO_IMAGES`. Does not run OCR.
+ * Pure text documents reject with `DOCUMENT_NO_IMAGES`. Does not run OCR.
  *
  * Android `app:apkAsset` is allowed: the APK zip entry is copied into app cache
  * on first open (see {@link FileSource} / `apkAsset`).
  *
- * @throws {Error} `ERR_DOC_INVALID_ARGUMENT` — `source` is not a `FileSource`.
- * @throws {Error} `ERR_DOC_CANCELLED` — `signal` aborted.
- * @throws {Error} `ERR_DOC_UNSUPPORTED_FORMAT` — file is not a supported image-document format.
- * @throws {Error} `ERR_DOC_OPEN_FAILED` — document could not be opened, or native returned no `bufferId`.
- * @throws {Error} `ERR_DOC_DRM` — document is DRM-protected.
- * @throws {Error} `ERR_DOC_NO_IMAGES` — pure text document with no extractable images.
+ * @throws {Error} `DOCUMENT_INVALID_ARGUMENT` — `source` is not a `FileSource`.
+ * @throws {Error} `DOCUMENT_CANCELLED` — `signal` aborted.
+ * @throws {Error} `DOCUMENT_UNSUPPORTED_FORMAT` — file is not a supported image-document format.
+ * @throws {Error} `DOCUMENT_OPEN_FAILED` — document could not be opened, or native returned no `bufferId`.
+ * @throws {Error} `DOCUMENT_DRM` — document is DRM-protected.
+ * @throws {Error} `DOCUMENT_NO_IMAGES` — pure text document with no extractable images.
  */
 export async function extractDocumentImages(
   source: FileSource,

@@ -5,7 +5,7 @@ Two opt-in APIs:
 1. **`extractPdfTextLayer`** — digital text → `OfflineTextBuffer` (`origin: 'textLayer'`).
 2. **`rasterizePdfPages`** — pages → `OfflineImageBuffer` (frames may include `pageNumber` / `dpi`).
 
-Neither runs OCR. Scan-only PDFs reject text extract with `ERR_PDF_NO_TEXT_LAYER`; raster still works so you can call `createOCR().recognize` explicitly.
+Neither runs OCR. Scan-only PDFs reject text extract with `PDF_NO_TEXT_LAYER`; raster still works so you can call `createOCR().recognize` explicitly.
 
 ## Opt-in PDFium (default OFF)
 
@@ -20,18 +20,18 @@ iOS vendors `pdfium.xcframework` with `pdfium.framework` slices. An autolinked a
 
 Prebuilts: [third_party/pdfium_prebuilt/README.md](../third_party/pdfium_prebuilt/README.md).
 
-Without enable, both APIs reject with `ERR_PDF_PDFIUM_DISABLED`.
+Without enable, both APIs reject with `PDF_PDFIUM_DISABLED`.
 
 ## FileSource I/O
 
-`source` is a `FileSource` (see [fileio.md](fileio.md)). `extractPdfTextLayer` and `rasterize-all` close the handle when the call returns. **`lazy-lru` keeps the open PDFium document (and the fd / security-scoped URL) until `releaseOfflineImageBuffer`.** Standard PDF encryption: pass `options.password` (user or owner). Missing or wrong → `ERR_PDF_ENCRYPTED`. Not Adobe DRM / FileOpen.
+`source` is a `FileSource` (see [fileio.md](fileio.md)). `extractPdfTextLayer` and `rasterize-all` close the handle when the call returns. **`lazy-lru` keeps the open PDFium document (and the fd / security-scoped URL) until `releaseOfflineImageBuffer`.** Standard PDF encryption: pass `options.password` (user or owner). Missing or wrong → `PDF_ENCRYPTED`. Not Adobe DRM / FileOpen.
 
 | Kind | How the file is opened |
 | --- | --- |
 | `fs` / `app` (`cache`, `files`, …) / `pad` / iOS `appBundle` / iOS `securityScoped` | Direct seekable path. |
 | Android `app` + `apkAsset` | APK zip entry has no fd. Copied to `<cache>/fileio_apkasset/…` on first open; later opens are a cache hit. |
 | Android `contentUri` with ParcelFileDescriptor | Opened via `/proc/self/fd/N` (seekable). |
-| Android `contentUri` stream (no PFD) | `ERR_PDF_OPEN_FAILED` (not `fileio_nofd`). |
+| Android `contentUri` stream (no PFD) | `PDF_OPEN_FAILED` (not `fileio_nofd`). |
 
 ## Quick start — text layer
 
@@ -165,7 +165,7 @@ function extractPdfTextLayer(
 const r = await extractPdfTextLayer(pdfSource, textOut, { layout: 'paragraphs' });
 ```
 
-Writes digital text into an empty TextBuffer (`origin: 'textLayer'`). Options: `pages`, `password`, `layout`, `signal`, `onProgress`. `layout: 'lines'` (default) gives one line per text line and fails with `ERR_PDF_NO_TEXT_LAYER` when there is no text. `layout: 'paragraphs'` gives reading text plus a reading structure (`result.structure`, see [Reading text and structure](#reading-text-and-structure)).
+Writes digital text into an empty TextBuffer (`origin: 'textLayer'`). Options: `pages`, `password`, `layout`, `signal`, `onProgress`. `layout: 'lines'` (default) gives one line per text line and fails with `PDF_NO_TEXT_LAYER` when there is no text. `layout: 'paragraphs'` gives reading text plus a reading structure (`result.structure`, see [Reading text and structure](#reading-text-and-structure)).
 
 #### `rasterizePdfPages(source, options?)`
 
@@ -203,11 +203,11 @@ Seekable PDF file. Sniff is the PDF signature (`%PDF`), not the extension. Needs
 | Input | `extractPdfTextLayer` | `rasterizePdfPages` |
 | --- | --- | --- |
 | Digital PDF (text layer) | UTF-16 `origin: 'textLayer'` | RGB8 ImageBuffer pages |
-| Scan-only PDF | `ERR_PDF_NO_TEXT_LAYER`; with `layout: 'paragraphs'` sections with only their page (`pagesWithText: 0`) | RGB8 ImageBuffer pages |
-| Standard encryption | `options.password` (user or owner); wrong/missing → `ERR_PDF_ENCRYPTED` | same |
+| Scan-only PDF | `PDF_NO_TEXT_LAYER`; with `layout: 'paragraphs'` sections with only their page (`pagesWithText: 0`) | RGB8 ImageBuffer pages |
+| Standard encryption | `options.password` (user or owner); wrong/missing → `PDF_ENCRYPTED` | same |
 | Adobe DRM / FileOpen | not supported | not supported |
 
-Raster default **144 dpi**, `maxSide` **4096**. Non-seekable Android `contentUri` stream → `ERR_PDF_OPEN_FAILED`.
+Raster default **144 dpi**, `maxSide` **4096**. Non-seekable Android `contentUri` stream → `PDF_OPEN_FAILED`.
 
 Out of scope: EPUB / Office ([`document/`](document-offline.md)), OCR (call `createOCR().recognize` on rasters), incremental save/edit.
 
@@ -253,13 +253,13 @@ The text keeps PDFium's order, which is the order the PDF draws its text in. Col
 
 | Code | Meaning |
 |------|---------|
-| `ERR_PDF_PDFIUM_DISABLED` | Binary built without PDFium |
-| `ERR_PDF_INVALID_ARGUMENT` | Bad source / pages / dpi / layout / populated text buffer |
-| `ERR_PDF_OPEN_FAILED` | Unreadable / corrupt PDF, or a non-seekable source (stream, PFD with no length) |
-| `ERR_PDF_ENCRYPTED` | Encrypted PDF; missing or incorrect `options.password` |
-| `ERR_PDF_NO_TEXT_LAYER` | No extractable text (extract with `layout: 'lines'` only) |
-| `ERR_PDF_RENDER_FAILED` | Page raster failed |
-| `ERR_PDF_CANCELLED` | AbortSignal / cancel |
+| `PDF_PDFIUM_DISABLED` | Binary built without PDFium |
+| `PDF_INVALID_ARGUMENT` | Bad source / pages / dpi / layout / populated text buffer |
+| `PDF_OPEN_FAILED` | Unreadable / corrupt PDF, or a non-seekable source (stream, PFD with no length) |
+| `PDF_ENCRYPTED` | Encrypted PDF; missing or incorrect `options.password` |
+| `PDF_NO_TEXT_LAYER` | No extractable text (extract with `layout: 'lines'` only) |
+| `PDF_RENDER_FAILED` | Page raster failed |
+| `PDF_CANCELLED` | AbortSignal / cancel |
 
 ## Use case examples
 

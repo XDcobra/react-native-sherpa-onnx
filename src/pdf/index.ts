@@ -3,7 +3,7 @@
  *
  * Opt-in native dependency: rebuild with `sherpaOnnxEnablePdfium=true` (Android)
  * or `SHERPA_ONNX_ENABLE_PDFIUM=1` (iOS). Default builds reject with
- * `ERR_PDF_PDFIUM_DISABLED`.
+ * `PDF_PDFIUM_DISABLED`.
  *
  * - `extractPdfTextLayer` — digital text layer only (no OCR/raster fallback).
  * - `rasterizePdfPages` — page bitmaps → OfflineImageBuffer (explicit OCR later).
@@ -56,7 +56,7 @@ function mapPdfNativeError(err: unknown): never {
     );
   }
   // RN promise.reject(code, message) puts the code on error.code; message is
-  // often the human sentence without ERR_PDF_NO_TEXT_LAYER.
+  // often the human sentence without PDF_NO_TEXT_LAYER.
   if (
     code === PdfErrorCode.NO_TEXT_LAYER ||
     msg.includes(PdfErrorCode.NO_TEXT_LAYER) ||
@@ -151,15 +151,15 @@ export async function isPdfiumEnabled(): Promise<boolean> {
  * Android `app:apkAsset` is allowed: the APK zip entry is copied into app cache
  * on first open (see {@link FileSource} / `apkAsset`).
  * Encrypted PDFs: pass {@link ExtractPdfTextLayerOptions.password}; missing or
- * wrong stays `ERR_PDF_ENCRYPTED`.
+ * wrong stays `PDF_ENCRYPTED`.
  *
- * @throws {Error} `ERR_PDF_INVALID_ARGUMENT` — `source` is not a `FileSource`, or `pages` / `password` / `layout` is invalid.
- * @throws {Error} `ERR_PDF_CANCELLED` — `signal` aborted.
+ * @throws {Error} `PDF_INVALID_ARGUMENT` — `source` is not a `FileSource`, or `pages` / `password` / `layout` is invalid.
+ * @throws {Error} `PDF_CANCELLED` — `signal` aborted.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — missing or malformed `txt_off_*` / `txt_live_*` id.
- * @throws {Error} `ERR_PDF_PDFIUM_DISABLED` — PDFium is not linked.
- * @throws {Error} `ERR_PDF_NO_TEXT_LAYER` — selected pages have no extractable text layer (layout `'lines'` only).
- * @throws {Error} `ERR_PDF_OPEN_FAILED` — PDF could not be opened.
- * @throws {Error} `ERR_PDF_ENCRYPTED` — missing or wrong password.
+ * @throws {Error} `PDF_PDFIUM_DISABLED` — PDFium is not linked.
+ * @throws {Error} `PDF_NO_TEXT_LAYER` — selected pages have no extractable text layer (layout `'lines'` only).
+ * @throws {Error} `PDF_OPEN_FAILED` — PDF could not be opened.
+ * @throws {Error} `PDF_ENCRYPTED` — missing or wrong password.
  */
 export async function extractPdfTextLayer(
   source: FileSource,
@@ -240,14 +240,14 @@ export async function extractPdfTextLayer(
  * Android `app:apkAsset` is allowed: the APK zip entry is copied into app cache
  * on first open (see {@link FileSource} / `apkAsset`).
  * Encrypted PDFs: pass {@link RasterizePdfPagesOptions.password}; missing or
- * wrong stays `ERR_PDF_ENCRYPTED`.
+ * wrong stays `PDF_ENCRYPTED`.
  *
- * @throws {Error} `ERR_PDF_INVALID_ARGUMENT` — `source` is not a `FileSource`, or `pages` / `dpi` / `strategy` is invalid.
- * @throws {Error} `ERR_PDF_CANCELLED` — `signal` aborted.
- * @throws {Error} `ERR_PDF_INTERNAL` — native returned no `bufferId`.
- * @throws {Error} `ERR_PDF_PDFIUM_DISABLED` — PDFium is not linked.
- * @throws {Error} `ERR_PDF_OPEN_FAILED` — PDF could not be opened.
- * @throws {Error} `ERR_PDF_RENDER_FAILED` — page rasterization failed.
+ * @throws {Error} `PDF_INVALID_ARGUMENT` — `source` is not a `FileSource`, or `pages` / `dpi` / `strategy` is invalid.
+ * @throws {Error} `PDF_CANCELLED` — `signal` aborted.
+ * @throws {Error} `PDF_INTERNAL_ERROR` — native returned no `bufferId`.
+ * @throws {Error} `PDF_PDFIUM_DISABLED` — PDFium is not linked.
+ * @throws {Error} `PDF_OPEN_FAILED` — PDF could not be opened.
+ * @throws {Error} `PDF_RENDER_FAILED` — page rasterization failed.
  */
 export async function rasterizePdfPages(
   source: FileSource,
@@ -319,7 +319,7 @@ export async function rasterizePdfPages(
     const bufferId = String(raw.bufferId ?? '') as OfflineImageBufferHandle;
     if (!bufferId) {
       throw sdkError(
-        PdfErrorCode.INTERNAL,
+        PdfErrorCode.INTERNAL_ERROR,
         `rasterizePdfPages returned no bufferId`
       );
     }

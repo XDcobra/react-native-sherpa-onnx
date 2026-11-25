@@ -66,7 +66,7 @@ describe('document offline api', () => {
 
   it('maps archive-disabled native error', async () => {
     mockNative.extractDocumentText.mockRejectedValue(
-      new Error('ERR_DOC_ARCHIVE_DISABLED: libarchive is not linked')
+      new Error('DOCUMENT_ARCHIVE_DISABLED: libarchive is not linked')
     );
     await expect(
       extractDocumentText({ kind: 'fs', path: '/tmp/a.epub' }, TEXT_OUT)
@@ -76,7 +76,7 @@ describe('document offline api', () => {
   it('maps lexbor-disabled native error', async () => {
     mockNative.extractDocumentText.mockRejectedValue(
       new Error(
-        'ERR_DOC_LEXBOR_DISABLED: lexbor is not linked. Rebuild with sherpaOnnxEnableLexbor=true'
+        'DOCUMENT_LEXBOR_DISABLED: lexbor is not linked. Rebuild with sherpaOnnxEnableLexbor=true'
       )
     );
     await expect(
@@ -250,7 +250,7 @@ describe('document offline api', () => {
         { kind: 'fs', path: '/tmp/a.cbz' },
         { strategy: 'stream' as unknown as 'lazy-lru' }
       )
-    ).rejects.toMatchObject({ code: 'ERR_DOC_INVALID_ARGUMENT' });
+    ).rejects.toMatchObject({ code: 'DOCUMENT_INVALID_ARGUMENT' });
   });
 
   it('extractDocumentImages forwards scope all', async () => {
@@ -271,7 +271,7 @@ describe('document offline api', () => {
 
   it('maps no-images native error', async () => {
     mockNative.extractDocumentImages.mockRejectedValue(
-      new Error('ERR_DOC_NO_IMAGES: no image-only sections')
+      new Error('DOCUMENT_NO_IMAGES: no image-only sections')
     );
     await expect(
       extractDocumentImages({ kind: 'fs', path: '/tmp/text.epub' })
@@ -302,7 +302,7 @@ describe('document offline api', () => {
     });
     expect(mockNative.detectDocumentFormat).not.toHaveBeenCalled();
     mockNative.detectDocumentFormat.mockRejectedValue(
-      Object.assign(new Error('cannot open'), { code: 'ERR_DOC_OPEN_FAILED' })
+      Object.assign(new Error('cannot open'), { code: 'DOCUMENT_OPEN_FAILED' })
     );
     await expect(
       detectDocumentFormat({ kind: 'fs', path: '/tmp/missing.pdf' })

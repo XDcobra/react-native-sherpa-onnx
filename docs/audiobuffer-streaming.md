@@ -661,7 +661,7 @@ import {
 | `DECODE_OPEN_FAILED` | Ingest source could not be opened/probed |
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
-| `DECODE_DECODE_ERROR` | Ingest decode loop failed while reading frames |
+| `DECODE_FAILED` | Ingest decode loop failed while reading frames |
 | `DECODE_RESAMPLE_ERROR` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |

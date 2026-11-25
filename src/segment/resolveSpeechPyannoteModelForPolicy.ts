@@ -23,10 +23,10 @@ export async function resolveSpeechPyannoteModelForPolicy(
         : 'diarization segmentation model detection failed';
     throw Object.assign(
       sdkError(
-        'POLICY_MODEL_UNAVAILABLE',
+        'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
         `speech_pyannote_segmentation requires a detectable pyannote/reverb pack (${detail})`
       ),
-      { code: 'POLICY_MODEL_UNAVAILABLE' }
+      { code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE' }
     );
   }
   return { modelPath: onnxPath, modelType: detect.modelType };

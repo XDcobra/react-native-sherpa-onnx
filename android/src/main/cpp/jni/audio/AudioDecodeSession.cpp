@@ -1410,7 +1410,7 @@ AudioDecodeResult decodeFileFFmpeg(
           inputFd);
 #endif
       av_packet_unref(pkt);
-      throw std::runtime_error("DECODE_DECODE_ERROR: Error sending packet to decoder");
+      throw std::runtime_error("DECODE_FAILED: Error sending packet to decoder");
     }
     av_packet_unref(pkt);
 
@@ -1418,7 +1418,7 @@ AudioDecodeResult decodeFileFFmpeg(
       int recvRet = avcodec_receive_frame(decCtx, frame);
       if (recvRet == AVERROR(EAGAIN) || recvRet == AVERROR_EOF) break;
       if (recvRet < 0) {
-        throw std::runtime_error("DECODE_DECODE_ERROR: Error receiving frame from decoder");
+        throw std::runtime_error("DECODE_FAILED: Error receiving frame from decoder");
       }
 
       ensureSwrFromFrame(frame, "decode_loop");

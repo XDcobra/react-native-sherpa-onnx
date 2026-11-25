@@ -70,7 +70,7 @@ void ExpectComicNoTextAndSortedPages(const std::string& path, const char* format
   auto src = Src(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(src);
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_NO_TEXT");
+  EXPECT_EQ(text.error_code, "DOCUMENT_NO_TEXT");
   auto images = sherpa_onnx::document::ExtractDocumentImages(src);
   ASSERT_TRUE(images.ok) << images.error_message;
   EXPECT_EQ(images.format, format);
@@ -190,7 +190,7 @@ TEST(DocHtml, DisabledWithoutLexbor) {
   const char* html = "<p>Hello</p>";
   auto hx = sherpa_onnx::document::ExtractHtmlText(
       reinterpret_cast<const uint8_t*>(html), std::strlen(html));
-  EXPECT_EQ(hx.error_code, "ERR_DOC_LEXBOR_DISABLED");
+  EXPECT_EQ(hx.error_code, "DOCUMENT_LEXBOR_DISABLED");
   EXPECT_NE(hx.error_message.find("sherpaOnnxEnableLexbor"), std::string::npos);
 }
 #endif
@@ -202,15 +202,15 @@ TEST(DocumentExtract, PdfAndHtmlAreUnsupported) {
   RequireFixture(html);
   auto t = sherpa_onnx::document::ExtractDocumentText(Src(pdf));
 #ifndef HAVE_LIBARCHIVE
-  EXPECT_EQ(t.error_code, "ERR_DOC_ARCHIVE_DISABLED");
+  EXPECT_EQ(t.error_code, "DOCUMENT_ARCHIVE_DISABLED");
 #else
-  EXPECT_EQ(t.error_code, "ERR_DOC_UNSUPPORTED_FORMAT");
+  EXPECT_EQ(t.error_code, "DOCUMENT_UNSUPPORTED_FORMAT");
 #endif
   t = sherpa_onnx::document::ExtractDocumentText(Src(html));
 #ifndef HAVE_LIBARCHIVE
-  EXPECT_EQ(t.error_code, "ERR_DOC_ARCHIVE_DISABLED");
+  EXPECT_EQ(t.error_code, "DOCUMENT_ARCHIVE_DISABLED");
 #else
-  EXPECT_EQ(t.error_code, "ERR_DOC_UNSUPPORTED_FORMAT");
+  EXPECT_EQ(t.error_code, "DOCUMENT_UNSUPPORTED_FORMAT");
 #endif
 }
 
@@ -218,7 +218,7 @@ TEST(DocumentExtract, PdfAndHtmlAreUnsupported) {
 TEST(DocumentExtract, DisabledWithoutLibarchive) {
   auto t = sherpa_onnx::document::ExtractDocumentText(Src(FixturePath("mixed.epub")));
   EXPECT_FALSE(t.ok);
-  EXPECT_EQ(t.error_code, "ERR_DOC_ARCHIVE_DISABLED");
+  EXPECT_EQ(t.error_code, "DOCUMENT_ARCHIVE_DISABLED");
 }
 #else
 
@@ -228,7 +228,7 @@ TEST(DocumentExtract, EpubTextDisabledWithoutLexbor) {
   RequireFixture(path);
   auto t = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(t.ok);
-  EXPECT_EQ(t.error_code, "ERR_DOC_LEXBOR_DISABLED");
+  EXPECT_EQ(t.error_code, "DOCUMENT_LEXBOR_DISABLED");
   EXPECT_NE(t.error_message.find("sherpaOnnxEnableLexbor"), std::string::npos);
 }
 #else
@@ -523,7 +523,7 @@ TEST(DocumentExtract, TextOnlyEpubNoImages) {
   EXPECT_TRUE(text.image_only_sections.empty());
   auto images = sherpa_onnx::document::ExtractDocumentImages(src);
   EXPECT_FALSE(images.ok);
-  EXPECT_EQ(images.error_code, "ERR_DOC_NO_IMAGES");
+  EXPECT_EQ(images.error_code, "DOCUMENT_NO_IMAGES");
 }
 
 TEST(DocumentExtract, FontOnlyEncryptionIsNotDrm) {
@@ -540,7 +540,7 @@ TEST(DocumentExtract, DrmEncryptionXml) {
   RequireFixture(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_DRM");
+  EXPECT_EQ(text.error_code, "DOCUMENT_DRM");
 }
 
 TEST(DocumentExtract, Fb2UncompressedAndZip) {
@@ -670,10 +670,10 @@ TEST(DocumentExtract, CbrTruncatedIsOpenFailed) {
             sherpa_onnx::document::DocFormat::Cbr);
   auto text = sherpa_onnx::document::ExtractDocumentText(src);
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_OPEN_FAILED");
+  EXPECT_EQ(text.error_code, "DOCUMENT_OPEN_FAILED");
   auto images = sherpa_onnx::document::ExtractDocumentImages(src);
   EXPECT_FALSE(images.ok);
-  EXPECT_EQ(images.error_code, "ERR_DOC_OPEN_FAILED");
+  EXPECT_EQ(images.error_code, "DOCUMENT_OPEN_FAILED");
 }
 
 #if defined(SHERPA_ONNX_HAS_LEXBOR) && SHERPA_ONNX_HAS_LEXBOR
@@ -715,7 +715,7 @@ TEST(DocumentExtract, MobiDrmIsRejected) {
   RequireFixture(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_DRM");
+  EXPECT_EQ(text.error_code, "DOCUMENT_DRM");
 }
 
 TEST(DocumentExtract, MobiAzw4IsUnsupported) {
@@ -723,7 +723,7 @@ TEST(DocumentExtract, MobiAzw4IsUnsupported) {
   RequireFixture(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_UNSUPPORTED_FORMAT");
+  EXPECT_EQ(text.error_code, "DOCUMENT_UNSUPPORTED_FORMAT");
 }
 
 TEST(DocumentExtract, MobiAudioIsUnsupported) {
@@ -731,7 +731,7 @@ TEST(DocumentExtract, MobiAudioIsUnsupported) {
   RequireFixture(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_UNSUPPORTED_FORMAT");
+  EXPECT_EQ(text.error_code, "DOCUMENT_UNSUPPORTED_FORMAT");
 }
 
 TEST(DocumentExtract, MobiDictionaryExthIsUnsupported) {
@@ -739,7 +739,7 @@ TEST(DocumentExtract, MobiDictionaryExthIsUnsupported) {
   RequireFixture(path);
   auto text = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(text.ok);
-  EXPECT_EQ(text.error_code, "ERR_DOC_UNSUPPORTED_FORMAT");
+  EXPECT_EQ(text.error_code, "DOCUMENT_UNSUPPORTED_FORMAT");
 }
 
 #if defined(SHERPA_ONNX_HAS_LEXBOR) && SHERPA_ONNX_HAS_LEXBOR
@@ -788,7 +788,7 @@ TEST(DocumentExtract, CommittedAzw3Kf8Version) {
   ExpectNorthWindMarkup(text);
   auto images = sherpa_onnx::document::ExtractDocumentImages(src);
   EXPECT_FALSE(images.ok);
-  EXPECT_EQ(images.error_code, "ERR_DOC_NO_IMAGES");
+  EXPECT_EQ(images.error_code, "DOCUMENT_NO_IMAGES");
 }
 #endif  // SHERPA_ONNX_HAS_LEXBOR
 
@@ -797,8 +797,8 @@ TEST(DocumentExtract, GarbageIsUnsupportedOrOpenFailed) {
   RequireFixture(path);
   auto t = sherpa_onnx::document::ExtractDocumentText(Src(path));
   EXPECT_FALSE(t.ok);
-  EXPECT_TRUE(t.error_code == "ERR_DOC_UNSUPPORTED_FORMAT" ||
-              t.error_code == "ERR_DOC_OPEN_FAILED");
+  EXPECT_TRUE(t.error_code == "DOCUMENT_UNSUPPORTED_FORMAT" ||
+              t.error_code == "DOCUMENT_OPEN_FAILED");
 }
 
 TEST(DocumentExtract, FuzzMalformedInputsDoNotCrash) {

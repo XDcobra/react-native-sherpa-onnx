@@ -91,7 +91,7 @@ void EnsureImageRegistryInit() {
           r.format = sherpa_onnx::image::DecodeFormat::Heic;
           if (!data || size == 0) {
             r.ok = false;
-            r.errorCode = "ERR_IMAGE_DECODE_FAILED";
+            r.errorCode = "IMAGE_DECODE_FAILED";
             r.errorMessage = "empty image bytes";
             return r;
           }
@@ -100,7 +100,7 @@ void EnsureImageRegistryInit() {
           NSString *err = nil;
           if (!DecodeHeicToRgb(ns, opts.maxSide, frame, &err)) {
             r.ok = false;
-            r.errorCode = "ERR_IMAGE_FORMAT_UNSUPPORTED";
+            r.errorCode = "IMAGE_FORMAT_UNSUPPORTED";
             r.errorMessage = err ? [err UTF8String] : "HEIC decode failed";
             return r;
           }
@@ -368,14 +368,14 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject {
   if (![source isKindOfClass:[NSDictionary class]]) {
-    reject(@"ERR_IMAGE_INVALID_ARGUMENT", @"source must be a FileSource", nil);
+    reject(@"IMAGE_INVALID_ARGUMENT", @"source must be a FileSource", nil);
     return;
   }
   NSString *errCode = nil;
   NSString *errMsg = nil;
   NSData *data = ReadImageSourceData(source, &errCode, &errMsg);
   if (!data || data.length == 0) {
-    reject(errCode ?: @"ERR_IMAGE_DECODE_FAILED",
+    reject(errCode ?: @"IMAGE_DECODE_FAILED",
            errMsg ?: @"empty or unreadable FileSource", nil);
     return;
   }
@@ -423,7 +423,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                    reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   if (sources.count == 0) {
-    reject(@"ERR_IMAGE_INVALID_ARGUMENT", @"sources required", nil);
+    reject(@"IMAGE_INVALID_ARGUMENT", @"sources required", nil);
     return;
   }
   int maxSide = MaxSideFromOptions(options);
@@ -438,14 +438,14 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   for (NSInteger i = 0; i < total; ++i) {
     if (IsCancelled(operationId)) {
       SetCancel(operationId, false);
-      reject(@"ERR_IMAGE_CANCELLED", @"cancelled", nil);
+      reject(@"IMAGE_CANCELLED", @"cancelled", nil);
       return;
     }
     EmitProgress(self, operationId, (int)i, (int)total, @"index");
 
     id item = sources[i];
     if (![item isKindOfClass:[NSDictionary class]]) {
-      reject(@"ERR_IMAGE_INVALID_ARGUMENT",
+      reject(@"IMAGE_INVALID_ARGUMENT",
              [NSString stringWithFormat:@"source[%ld] must be a FileSource map", (long)i], nil);
       return;
     }
@@ -456,7 +456,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                                            error:&errCode
                                                          message:&errMsg];
     if (!readHandle) {
-      reject(errCode ?: @"ERR_IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
+      reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
       return;
     }
 
@@ -477,7 +477,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       }
       [readHandle cleanup];
       if (!data || data.length == 0) {
-        reject(@"ERR_IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+        reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
         return;
       }
       const auto *bytes = (const uint8_t *)data.bytes;
@@ -504,7 +504,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                                              error:&errCode
                                                            message:&errMsg];
       if (!readHandle) {
-        reject(errCode ?: @"ERR_IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource",
+        reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource",
                nil);
         return;
       }
@@ -523,7 +523,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       }
       [readHandle cleanup];
       if (!data || data.length == 0) {
-        reject(@"ERR_IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+        reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
         return;
       }
       const auto *bytes = (const uint8_t *)data.bytes;
@@ -548,7 +548,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                     reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   if (base64List.count == 0) {
-    reject(@"ERR_IMAGE_INVALID_ARGUMENT", @"no blobs", nil);
+    reject(@"IMAGE_INVALID_ARGUMENT", @"no blobs", nil);
     return;
   }
   int maxSide = MaxSideFromOptions(options);
@@ -562,14 +562,14 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   for (NSInteger i = 0; i < total; ++i) {
     if (IsCancelled(operationId)) {
       SetCancel(operationId, false);
-      reject(@"ERR_IMAGE_CANCELLED", @"cancelled", nil);
+      reject(@"IMAGE_CANCELLED", @"cancelled", nil);
       return;
     }
     EmitProgress(self, operationId, (int)i, (int)total, @"index");
     NSString *b64 = [base64List[i] description];
     NSData *data = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
     if (!data) {
-      reject(@"ERR_IMAGE_DECODE_FAILED", @"invalid base64", nil);
+      reject(@"IMAGE_DECODE_FAILED", @"invalid base64", nil);
       return;
     }
     const auto *bytes = (const uint8_t *)data.bytes;
@@ -597,7 +597,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   EnsureImageRegistryInit();
   sherpa_onnx::image::ImageBufferInfo info;
   if (!ImageRegistry::Instance().GetInfo([bufferId UTF8String], info)) {
-    reject(@"ERR_IMAGE_BUFFER_NOT_FOUND",
+    reject(@"IMAGE_BUFFER_NOT_FOUND",
            [NSString stringWithFormat:@"Image buffer not found: %@", bufferId], nil);
     return;
   }
@@ -611,7 +611,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   EnsureImageRegistryInit();
   sherpa_onnx::image::ImageFrameInfo info;
   if (!ImageRegistry::Instance().GetFrameInfo([bufferId UTF8String], (int)frameIndex, info)) {
-    reject(@"ERR_IMAGE_BUFFER_NOT_FOUND", @"Frame not found", nil);
+    reject(@"IMAGE_BUFFER_NOT_FOUND", @"Frame not found", nil);
     return;
   }
   resolve(FrameInfoDict(info));
@@ -627,7 +627,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
         [bufferId UTF8String], (int)frameIndex);
     if (!ensured.ok) {
       NSString *code = ensured.errorCode.empty()
-                           ? @"ERR_IMAGE_INTERNAL"
+                           ? @"IMAGE_INTERNAL_ERROR"
                            : [NSString stringWithUTF8String:ensured.errorCode.c_str()];
       NSString *msg = ensured.errorMessage.empty()
                           ? @"ensure frame failed"
@@ -672,7 +672,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
 
   sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
   if (!sherpa_onnx::image::ParseExportFormat([formatStr UTF8String], &format)) {
-    reject(@"ERR_IMAGE_INVALID_ARGUMENT", @"unsupported export format", nil);
+    reject(@"IMAGE_INVALID_ARGUMENT", @"unsupported export format", nil);
     return;
   }
 
@@ -685,7 +685,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                     error:&errCode
                                   message:&errMsg];
   if (!wh || wh.filePath.length == 0) {
-    reject(errCode ?: @"ERR_IMAGE_INVALID_ARGUMENT",
+    reject(errCode ?: @"IMAGE_INVALID_ARGUMENT",
            errMsg ?: @"Failed to resolve FileDestination", nil);
     return;
   }
@@ -773,7 +773,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   EnsureImageRegistryInit();
   NSData *data = [[NSData alloc] initWithBase64EncodedString:base64Bytes options:0];
   if (!data) {
-    reject(@"ERR_IMAGE_INVALID_ARGUMENT", @"invalid base64", nil);
+    reject(@"IMAGE_INVALID_ARGUMENT", @"invalid base64", nil);
     return;
   }
   const auto *bytes = (const uint8_t *)data.bytes;
@@ -804,7 +804,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                                          error:&errCode
                                                        message:&errMsg];
   if (!readHandle) {
-    reject(errCode ?: @"ERR_IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
+    reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
     return;
   }
   NSData *data = nil;
@@ -822,7 +822,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   }
   [readHandle cleanup];
   if (!data || data.length == 0) {
-    reject(@"ERR_IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+    reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
     return;
   }
   const auto *bytes = (const uint8_t *)data.bytes;

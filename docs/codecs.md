@@ -69,12 +69,12 @@ Sniff is by magic bytes, not extension — that is [`probeImageFileContainer`](i
 | Format | Android | iOS | Bundled SW |
 | --- | --- | --- | --- |
 | JPEG / PNG / BMP / GIF | stb | stb | stb (always) |
-| WebP | opt-in libwebp | opt-in libwebp | libwebp; off → `ERR_IMAGE_WEBP_DISABLED` |
-| HEIC / HEIF | API 30+ `AImageDecoder`; 28–29 Kotlin `ImageDecoder`; older `os-too-old` | ImageIO | — (`software` → `ERR_IMAGE_SW_DECODER_UNAVAILABLE`) |
+| WebP | opt-in libwebp | opt-in libwebp | libwebp; off → `IMAGE_WEBP_DISABLED` |
+| HEIC / HEIF | API 30+ `AImageDecoder`; 28–29 Kotlin `ImageDecoder`; older `os-too-old` | ImageIO | — (`software` → `IMAGE_SW_DECODER_UNAVAILABLE`) |
 
 ## Image encode
 
-JPEG/PNG on Android 24–29 and `software` use stb. `hardware` on API 24–29 → `ERR_IMAGE_HW_ENCODER_UNAVAILABLE`.
+JPEG/PNG on Android 24–29 and `software` use stb. `hardware` on API 24–29 → `IMAGE_HW_ENCODER_UNAVAILABLE`.
 
 | Format | Android | iOS | Bundled SW |
 | --- | --- | --- | --- |
@@ -102,7 +102,7 @@ Publish with the **FFmpeg video-SW** GitHub Actions (`ANDROID_VSW_RELEASE_TAG` /
 | `VIDEO_DECODER_UNAVAILABLE` / `VIDEO_ENCODER_UNAVAILABLE` | No usable codec for the policy (`not-present`, `os-too-old`, `unsupported-stream`, `configure-failed`, …) |
 | `VIDEO_DECODER_BUSY` / `VIDEO_ENCODER_BUSY` / `VIDEO_PREVIEW_DECODER_BUSY` | Slot full |
 | `VIDEO_SW_DECODER_DISABLED` / `VIDEO_SW_ENCODER_DISABLED` | Bundled SW requested but not in this FFmpeg |
-| `ERR_IMAGE_*_DECODER_UNAVAILABLE` / `ERR_IMAGE_*_ENCODER_UNAVAILABLE` | Image policy cannot be satisfied |
+| `IMAGE_*_DECODER_UNAVAILABLE` / `IMAGE_*_ENCODER_UNAVAILABLE` | Image policy cannot be satisfied |
 | `CODEC_INVALID_ARGUMENT` | Bad policy or budget outside 1–4 |
 
 When every codec was rejected because it cannot take the stream, the error message starts with the reason and names each codec's limit, for example `unsupported-stream: c2.android.hevc.encoder max-width 640>512` (the size is padded to the codec's alignment before it is compared).

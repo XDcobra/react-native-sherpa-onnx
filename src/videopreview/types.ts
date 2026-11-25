@@ -243,7 +243,7 @@ export const VideoPreviewErrorCode = {
   /** The platform text engine is missing or failed on one of the `texts`: change or drop them. */
   VIDEO_COMPOSE_TEXT_FAILED: 'VIDEO_COMPOSE_TEXT_FAILED',
   /** A compositor pipeline invariant failed (an SDK bug); recreating the player may help. */
-  VIDEO_COMPOSE_INTERNAL: 'VIDEO_COMPOSE_INTERNAL',
+  VIDEO_COMPOSE_INTERNAL_ERROR: 'VIDEO_COMPOSE_INTERNAL_ERROR',
 } as const;
 
 export type VideoPreviewErrorCode =

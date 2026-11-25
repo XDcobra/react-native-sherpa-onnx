@@ -128,9 +128,9 @@ function mapFrameInfo(raw: {
 
 /**
  * Get per-frame metadata without ensuring RGB is resident.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed id.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native frame-info lookup failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed id.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native frame-info lookup failed.
  */
 export async function getOfflineImageBufferFrameInfo(
   buffer: OfflineImageBufferIdSource,

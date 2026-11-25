@@ -578,7 +578,7 @@ export const DecodeErrorCode = {
   /** Decoder initialization failed (unsupported codec). */
   CODEC_UNSUPPORTED: 'DECODE_CODEC_UNSUPPORTED',
   /** Error during decode loop (corrupted frames, read error). */
-  DECODE_ERROR: 'DECODE_DECODE_ERROR',
+  FAILED: 'DECODE_FAILED',
   /** Resampling/downmix configuration failed. */
   RESAMPLE_ERROR: 'DECODE_RESAMPLE_ERROR',
   /** Operation cancelled via AbortSignal. */

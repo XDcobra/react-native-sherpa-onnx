@@ -142,7 +142,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractTextInto(
   if (!sherpa_onnx::document::PopulateTextBufferFromDocument(
           JstringToStd(env, jbufferId), result, &popErr)) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_DOC_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "DOCUMENT_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage",
               popErr.empty() ? "Failed to populate text buffer" : popErr);
     return map;
@@ -215,7 +215,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractImages(
   if (!created.ok) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode",
-              created.errorCode.empty() ? "ERR_DOC_OPEN_FAILED" : created.errorCode);
+              created.errorCode.empty() ? "DOCUMENT_OPEN_FAILED" : created.errorCode);
     PutString(env, map, put, "errorMessage", created.errorMessage);
     return map;
   }

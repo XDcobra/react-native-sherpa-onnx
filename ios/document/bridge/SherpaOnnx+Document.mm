@@ -59,14 +59,14 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
                       options resolve : (RCTPromiseResolveBlock)
                           resolve reject : (RCTPromiseRejectBlock)reject) {
   if (textOutBufferId.length == 0) {
-    reject(@"ERR_DOC_INVALID_ARGUMENT", @"textOutBufferId required", nil);
+    reject(@"DOCUMENT_INVALID_ARGUMENT", @"textOutBufferId required", nil);
     return;
   }
   __weak SherpaOnnx *weakSelf = self;
   dispatch_async(DocQueue(), ^{
     SherpaOnnx *strongSelf = weakSelf;
     if (!strongSelf) {
-      reject(@"ERR_DOC_OPEN_FAILED", @"module released", nil);
+      reject(@"DOCUMENT_OPEN_FAILED", @"module released", nil);
       return;
     }
     NSString *ioErr = nil;
@@ -74,17 +74,17 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
     FileIOReadHandle *handle =
         [FileIOResolver resolveSource:source error:&ioErr message:&ioMsg];
     if (!handle) {
-      reject(ioErr ?: @"ERR_DOC_OPEN_FAILED",
+      reject(ioErr ?: @"DOCUMENT_OPEN_FAILED",
              ioMsg ?: @"Failed to resolve FileSource", nil);
       return;
     }
     NSString *seekErr = nil;
     NSString *seekMsg = nil;
     const auto src = SherpaOnnxSeekableSourceFromHandle(
-        handle, @"ERR_DOC_OPEN_FAILED", @"SherpaOnnx:doc", &seekErr, &seekMsg);
+        handle, @"DOCUMENT_OPEN_FAILED", @"SherpaOnnx:doc", &seekErr, &seekMsg);
     if (src.path.empty()) {
       [handle cleanup];
-      reject(seekErr ?: @"ERR_DOC_OPEN_FAILED",
+      reject(seekErr ?: @"DOCUMENT_OPEN_FAILED",
              seekMsg ?: @"Source is not seekable", nil);
       return;
     }
@@ -108,7 +108,7 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
     if (!result.ok) {
       NSString *code =
           result.error_code.empty()
-              ? @"ERR_DOC_OPEN_FAILED"
+              ? @"DOCUMENT_OPEN_FAILED"
               : [NSString stringWithUTF8String:result.error_code.c_str()];
       NSString *msg =
           result.error_message.empty()
@@ -121,7 +121,7 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
     std::string popErr;
     if (!sherpa_onnx::document::PopulateTextBufferFromDocument(
             [textOutBufferId UTF8String], result, &popErr)) {
-      reject(@"ERR_DOC_INVALID_ARGUMENT",
+      reject(@"DOCUMENT_INVALID_ARGUMENT",
              popErr.empty()
                  ? @"Failed to populate text buffer"
                  : [NSString stringWithUTF8String:popErr.c_str()],
@@ -171,16 +171,16 @@ RCT_EXPORT_METHOD(detectDocumentFormat : (NSDictionary *)source resolve : (
     NSString *ioMsg = nil;
     FileIOReadHandle *handle = [FileIOResolver resolveSource:source error:&ioErr message:&ioMsg];
     if (!handle) {
-      reject(ioErr ?: @"ERR_DOC_OPEN_FAILED", ioMsg ?: @"Failed to resolve FileSource", nil);
+      reject(ioErr ?: @"DOCUMENT_OPEN_FAILED", ioMsg ?: @"Failed to resolve FileSource", nil);
       return;
     }
     NSString *seekErr = nil;
     NSString *seekMsg = nil;
-    const auto src = SherpaOnnxSeekableSourceFromHandle(handle, @"ERR_DOC_OPEN_FAILED",
+    const auto src = SherpaOnnxSeekableSourceFromHandle(handle, @"DOCUMENT_OPEN_FAILED",
                                                         @"SherpaOnnx:doc", &seekErr, &seekMsg);
     if (src.path.empty()) {
       [handle cleanup];
-      reject(seekErr ?: @"ERR_DOC_OPEN_FAILED", seekMsg ?: @"Source is not seekable", nil);
+      reject(seekErr ?: @"DOCUMENT_OPEN_FAILED", seekMsg ?: @"Source is not seekable", nil);
       return;
     }
     std::string code;
@@ -203,7 +203,7 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
   dispatch_async(DocQueue(), ^{
     SherpaOnnx *strongSelf = weakSelf;
     if (!strongSelf) {
-      reject(@"ERR_DOC_OPEN_FAILED", @"module released", nil);
+      reject(@"DOCUMENT_OPEN_FAILED", @"module released", nil);
       return;
     }
     EnsureImageRegistryInitForDoc();
@@ -212,17 +212,17 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
     FileIOReadHandle *handle =
         [FileIOResolver resolveSource:source error:&ioErr message:&ioMsg];
     if (!handle) {
-      reject(ioErr ?: @"ERR_DOC_OPEN_FAILED",
+      reject(ioErr ?: @"DOCUMENT_OPEN_FAILED",
              ioMsg ?: @"Failed to resolve FileSource", nil);
       return;
     }
     NSString *seekErr = nil;
     NSString *seekMsg = nil;
     const auto src = SherpaOnnxSeekableSourceFromHandle(
-        handle, @"ERR_DOC_OPEN_FAILED", @"SherpaOnnx:doc", &seekErr, &seekMsg);
+        handle, @"DOCUMENT_OPEN_FAILED", @"SherpaOnnx:doc", &seekErr, &seekMsg);
     if (src.path.empty()) {
       [handle cleanup];
-      reject(seekErr ?: @"ERR_DOC_OPEN_FAILED",
+      reject(seekErr ?: @"DOCUMENT_OPEN_FAILED",
              seekMsg ?: @"Source is not seekable", nil);
       return;
     }
@@ -266,7 +266,7 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
       if (lazyResult) [handle cleanup];
       NSString *code =
           result.error_code.empty()
-              ? @"ERR_DOC_OPEN_FAILED"
+              ? @"DOCUMENT_OPEN_FAILED"
               : [NSString stringWithUTF8String:result.error_code.c_str()];
       NSString *msg =
           result.error_message.empty()
@@ -288,7 +288,7 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
     }
     if (!created.ok) {
       NSString *code = created.errorCode.empty()
-                           ? @"ERR_DOC_OPEN_FAILED"
+                           ? @"DOCUMENT_OPEN_FAILED"
                            : [NSString stringWithUTF8String:created.errorCode.c_str()];
       NSString *msg =
           created.errorMessage.empty()

@@ -187,7 +187,7 @@ set_tests_properties(model_detect_test PROPERTIES
 
 # --- PDFium for host tests (pdfium-binaries, same chromium/<N> pin as the app prebuilts) ---
 # ON by default so the PDF text layer, rasterizer, lazy session and the reader PDF paths run
-# against real PDFium. -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF exercises ERR_PDF_PDFIUM_DISABLED.
+# against real PDFium. -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF exercises PDF_PDFIUM_DISABLED.
 # SHERPA_ONNX_HOST_PDFIUM_ROOT: optional pre-extracted package (include/ + lib/).
 option(SHERPA_ONNX_HOST_ENABLE_PDFIUM "Link real PDFium for PDF / reader host tests" ON)
 set(SHERPA_ONNX_HOST_PDFIUM_ROOT "" CACHE PATH "Optional: pre-extracted pdfium-binaries root (include/ + lib/)")
@@ -1117,7 +1117,7 @@ set(DOC_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/documen
 set(DOC_IMAGE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/image")
 set(DOC_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 # Host tests enable lexbor by default so EPUB/MOBI fixtures stay green.
-# Pass -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF to exercise ERR_DOC_LEXBOR_DISABLED.
+# Pass -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF to exercise DOCUMENT_LEXBOR_DISABLED.
 option(SHERPA_ONNX_HOST_ENABLE_LEXBOR "Link lexbor for document_host_test" ON)
 set(LEXBOR_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(LEXBOR_BUILD_STATIC ON CACHE BOOL "" FORCE)
@@ -1163,7 +1163,7 @@ if(SHERPA_ONNX_HOST_ENABLE_LEXBOR)
   target_compile_definitions(document_host_test PRIVATE SHERPA_ONNX_HAS_LEXBOR=1)
   message(STATUS "document_host_test: lexbor enabled")
 else()
-  message(STATUS "document_host_test: lexbor disabled (ERR_DOC_LEXBOR_DISABLED stub)")
+  message(STATUS "document_host_test: lexbor disabled (DOCUMENT_LEXBOR_DISABLED stub)")
 endif()
 find_path(LIBARCHIVE_INCLUDE_DIR archive.h
   HINTS /opt/homebrew/opt/libarchive/include /opt/homebrew/include /usr/local/include /usr/include)

@@ -4308,7 +4308,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
       val msg = e.message ?: "createEmptyLiveImageBuffer failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_INTERNAL"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, msg, e)
     }
   }
@@ -4320,12 +4320,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val before = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
       com.sherpaonnx.image.ImageBufferService.appendLive(bufferId, bytes)
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
-        ?: throw RuntimeException("ERR_IMAGE_BUFFER_NOT_FOUND: $bufferId")
+        ?: throw RuntimeException("IMAGE_BUFFER_NOT_FOUND: $bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
       val msg = e.message ?: "appendLiveImageFrame failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_INTERNAL"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, msg, e)
     }
   }
@@ -4349,14 +4349,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val before = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
       com.sherpaonnx.image.ImageBufferService.appendLive(bufferId, bytes)
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
-        ?: throw RuntimeException("ERR_IMAGE_BUFFER_NOT_FOUND: $bufferId")
+        ?: throw RuntimeException("IMAGE_BUFFER_NOT_FOUND: $bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       val msg = e.message ?: "ingestFileToLiveImageBuffer failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_INTERNAL"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, msg, e)
     }
   }
@@ -4369,7 +4369,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
       val msg = e.message ?: "finalizeLiveImageBuffer failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_INVALID_STATE"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INVALID_STATE"
       promise.reject(code, msg, e)
     }
   }
@@ -4411,7 +4411,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val info = com.sherpaonnx.image.ImageBufferService.createEmpty()
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
-      promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4437,7 +4437,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val raw = com.sherpaonnx.video.VideoBufferService.probeVideoFile(demux.path)
           as? HashMap<String, Any>
         if (raw == null) {
-          promise.reject("VIDEO_INTERNAL", "null video probe result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null video probe result")
           return@execute
         }
         val err = raw["errorCode"] as? String
@@ -4479,7 +4479,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         android.util.Log.w("SherpaOnnx:video", "probeVideoFile fileio: ${e.message}")
         promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
-        promise.reject("VIDEO_INTERNAL", e.message, e)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       } finally {
         try {
           demux?.close()
@@ -4519,7 +4519,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
       if (info == null) {
         android.util.Log.w("SherpaOnnx:video", "createOfflineFromFile null info")
-        promise.reject("VIDEO_INTERNAL", "native video call returned no info")
+        promise.reject("VIDEO_INTERNAL_ERROR", "native video call returned no info")
       } else {
         promise.resolve(videoInfoToWritableMap(info))
       }
@@ -4528,7 +4528,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       android.util.Log.w("SherpaOnnx:video", "createOfflineFromFile fail: ${e.message}")
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     } finally {
       try {
         demux?.close()
@@ -4555,7 +4555,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         )
       )
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4589,7 +4589,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       android.util.Log.w("SherpaOnnx:video", "ingestFile fileio: ${e.message}")
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     } finally {
       try {
         demux?.close()
@@ -4603,7 +4603,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       promise.resolve(videoInfoToWritableMap(com.sherpaonnx.video.VideoBufferService.finalizeLive(liveBufferId)))
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4612,7 +4612,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       promise.resolve(videoInfoToWritableMap(com.sherpaonnx.video.VideoBufferService.getInfo(bufferId)))
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4624,7 +4624,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       for (t in times) arr.pushDouble(t.toDouble())
       promise.resolve(arr)
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4697,7 +4697,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(null)
       }
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4707,7 +4707,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.VideoBufferService.stopLiveAudioTap(videoBufferId)
       promise.resolve(null)
     } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4725,7 +4725,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "SherpaOnnx:video",
         "releaseVideoBuffer fail bufferId=$bufferId: ${e.message}",
       )
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -4779,7 +4779,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         ) as? HashMap<String, Any>
         if (raw == null) {
           tmpF32.delete()
-          promise.reject("VIDEO_INTERNAL", "null extract result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null extract result")
           return@execute
         }
         val err = raw["errorCode"] as? String
@@ -4824,7 +4824,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(map)
       } catch (e: Exception) {
         val msg = e.message ?: "extract failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         pendingTmp?.delete()
@@ -4858,7 +4858,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         )
         promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json))
       } catch (e: Exception) {
-        promise.reject("VIDEO_INTERNAL", e.message ?: "decoder budget", e)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "decoder budget", e)
       }
     }
   }
@@ -4871,7 +4871,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val json = com.sherpaonnx.video.VideoBufferNative.nativeGetHdrExportSupport()
         promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json))
       } catch (e: Exception) {
-        promise.reject("VIDEO_INTERNAL", e.message ?: "hdr export support", e)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "hdr export support", e)
       }
     }
   }
@@ -4898,7 +4898,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
-          promise.reject("VIDEO_INTERNAL", "null size result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null size result")
         } else if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
@@ -4908,7 +4908,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           })
         }
       } catch (e: Exception) {
-        promise.reject("VIDEO_INTERNAL", e.message ?: "size failed", e)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "size failed", e)
       }
     }
   }
@@ -5017,7 +5017,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
-          promise.reject("VIDEO_INTERNAL", "null render result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null render result")
         } else if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
@@ -5027,7 +5027,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: Exception) {
         val msg = e.message ?: "render failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         overlaySources.forEach { runCatching { it.close() } }
@@ -5101,7 +5101,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: Exception) {
         val msg = e.message ?: "thumbnails failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         opened.forEach { runCatching { it.close() } }
@@ -5226,7 +5226,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       return
     } catch (e: Exception) {
       android.util.Log.w("SherpaOnnx:video", "exportVideo dest fail: ${e.message}")
-      promise.reject("VIDEO_INTERNAL", e.message, e)
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       return
     }
     // Overlay images are read by native code: resolve every FileSource to a path first.
@@ -5363,7 +5363,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             "SherpaOnnx:video",
             "exportVideo null result op=$operationId",
           )
-          promise.reject("VIDEO_INTERNAL", "null export result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null export result")
           return@execute
         }
         val err = raw["errorCode"] as? String
@@ -5400,7 +5400,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: Exception) {
         cleanupOutputFile(dest.outputPath)
         val msg = e.message ?: "export failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         android.util.Log.w("SherpaOnnx:video", "exportVideo fail op=$operationId: $msg")
         promise.reject(code, msg, e)
       } finally {
@@ -5761,7 +5761,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           bufferId, sampling, uniform, fps, maxSide, times, cancelFlagAddr, progressCallback
         ) as? HashMap<String, Any>
         if (raw == null) {
-          promise.reject("VIDEO_INTERNAL", "null image-from-video result")
+          promise.reject("VIDEO_INTERNAL_ERROR", "null image-from-video result")
           return@execute
         }
         val err = raw["errorCode"] as? String
@@ -5772,7 +5772,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(videoInfoToWritableMap(raw))
       } catch (e: Exception) {
         val msg = e.message ?: "image from video failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL"
+        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         stopNativeCancelBridge(cancelChecker, operationId)
@@ -5791,7 +5791,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val raw = com.sherpaonnx.image.ImageBufferNative.nativeProbe(bytes)
           as? HashMap<String, Any>
         if (raw == null) {
-          promise.reject("ERR_IMAGE_INTERNAL", "null image probe result")
+          promise.reject("IMAGE_INTERNAL_ERROR", "null image probe result")
           return
         }
         val err = raw["errorCode"] as? String
@@ -5802,7 +5802,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val format = raw["inputFormatName"] as? String ?: ""
         val codec = raw["codecName"] as? String ?: format
         if (format.isBlank() || codec.isBlank()) {
-          promise.reject("ERR_IMAGE_FORMAT_UNSUPPORTED", "unknown image format")
+          promise.reject("IMAGE_FORMAT_UNSUPPORTED", "unknown image format")
           return
         }
         val map = Arguments.createMap()
@@ -5827,7 +5827,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: Exception) {
       val msg = e.message ?: "probeImageFileContainer failed"
       val code =
-        if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_DECODE_FAILED"
+        if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -5839,7 +5839,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     try {
       if (sources.size() == 0) {
-        promise.reject("ERR_IMAGE_INVALID_ARGUMENT", "sources required")
+        promise.reject("IMAGE_INVALID_ARGUMENT", "sources required")
         return
       }
       val paths = ArrayList<String>()
@@ -5847,7 +5847,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       var allFiles = true
       for (i in 0 until sources.size()) {
         val source = sources.getMap(i)
-          ?: throw RuntimeException("ERR_IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
+          ?: throw RuntimeException("IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
         val handle = fileIOHelper.resolveSource(source)
         try {
           when (handle) {
@@ -5887,7 +5887,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         blobs.clear()
         for (i in 0 until sources.size()) {
           val source = sources.getMap(i)
-            ?: throw RuntimeException("ERR_IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
+            ?: throw RuntimeException("IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
           val handle = fileIOHelper.resolveSource(source)
           try {
             blobs.add(readImageSourceBytes(handle))
@@ -5913,7 +5913,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       val msg = e.message ?: "createFromFiles failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_DECODE_FAILED"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -5961,7 +5961,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
       val msg = e.message ?: "createFromBase64 failed"
-      val code = if (msg.startsWith("ERR_")) msg.substringBefore(':').trim() else "ERR_IMAGE_DECODE_FAILED"
+      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -5971,12 +5971,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
       if (info == null) {
-        promise.reject("ERR_IMAGE_BUFFER_NOT_FOUND", "Image buffer not found: $bufferId")
+        promise.reject("IMAGE_BUFFER_NOT_FOUND", "Image buffer not found: $bufferId")
         return
       }
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
-      promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -5985,7 +5985,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.getFrameInfo(bufferId, frameIndex.toInt())
       if (info == null) {
-        promise.reject("ERR_IMAGE_BUFFER_NOT_FOUND", "Frame not found: $bufferId[$frameIndex]")
+        promise.reject("IMAGE_BUFFER_NOT_FOUND", "Frame not found: $bufferId[$frameIndex]")
         return
       }
       val m = Arguments.createMap()
@@ -6013,7 +6013,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
       promise.resolve(m)
     } catch (e: Exception) {
-      promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -6028,7 +6028,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val info =
           com.sherpaonnx.image.ImageBufferService.ensureFrame(bufferId, frameIndex.toInt())
         if (info == null) {
-          promise.reject("ERR_IMAGE_INTERNAL", "ensureFrame returned null")
+          promise.reject("IMAGE_INTERNAL_ERROR", "ensureFrame returned null")
           return@execute
         }
         val errCode = info["errorCode"] as? String
@@ -6061,7 +6061,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(m)
       } catch (e: Exception) {
-        promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+        promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
       }
     }
   }
@@ -6072,7 +6072,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.image.ImageBufferService.release(bufferId)
       promise.resolve(null)
     } catch (e: Exception) {
-      promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -6081,7 +6081,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.image.ImageBufferService.requestCancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
-      promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
   }
 
@@ -6132,7 +6132,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val ok = native["ok"] as? Boolean ?: false
         if (!ok) {
           cleanupOutputFile(dest.outputPath)
-          val code = native["errorCode"] as? String ?: "ERR_IMAGE_ENCODE_FAILED"
+          val code = native["errorCode"] as? String ?: "IMAGE_ENCODE_FAILED"
           val msg = native["errorMessage"] as? String ?: "encode failed"
           promise.reject(code, msg)
           return@execute
@@ -6151,7 +6151,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
         cleanupOutputFile(dest?.outputPath)
-        promise.reject("ERR_IMAGE_INTERNAL", e.message, e)
+        promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
       } finally {
         cleanupSaveDestination(dest)
       }

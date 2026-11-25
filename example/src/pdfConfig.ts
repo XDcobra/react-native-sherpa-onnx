@@ -43,7 +43,7 @@ export const PDF_FILES: PdfFileInfo[] = [
   {
     id: TEST_PDF_FILES.SCAN_ONLY_PAGE,
     name: 'Scan-only page',
-    description: 'Image-only → ERR_PDF_NO_TEXT_LAYER → OCR the preview buffer',
+    description: 'Image-only → PDF_NO_TEXT_LAYER → OCR the preview buffer',
     expect: 'noTextLayer',
     section: 'No text layer',
   },

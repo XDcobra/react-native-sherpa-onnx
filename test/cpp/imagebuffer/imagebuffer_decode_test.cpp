@@ -54,11 +54,11 @@ TEST(ImageBufferDecode, Probe_UnknownAndEmptyFail) {
   const uint8_t junk[] = {0x00, 0x01, 0x02, 0x03};
   const auto unknown = ImageDecoder::ProbeBytes(junk, sizeof(junk));
   EXPECT_FALSE(unknown.ok);
-  EXPECT_EQ(unknown.errorCode, "ERR_IMAGE_FORMAT_UNSUPPORTED");
+  EXPECT_EQ(unknown.errorCode, "IMAGE_FORMAT_UNSUPPORTED");
 
   const auto empty = ImageDecoder::ProbeBytes(nullptr, 0);
   EXPECT_FALSE(empty.ok);
-  EXPECT_EQ(empty.errorCode, "ERR_IMAGE_DECODE_FAILED");
+  EXPECT_EQ(empty.errorCode, "IMAGE_DECODE_FAILED");
 }
 
 TEST(ImageBufferDecode, Probe_HeicReportsFormatWithoutSize) {
@@ -125,7 +125,7 @@ TEST(ImageBufferDecode, Decode_UnsupportedHeic_ReturnsFormatError) {
 
   const auto result = ImageDecoder::DecodeBytes(heic.data(), heic.size());
   EXPECT_FALSE(result.ok);
-  EXPECT_EQ(result.errorCode, "ERR_IMAGE_FORMAT_UNSUPPORTED");
+  EXPECT_EQ(result.errorCode, "IMAGE_FORMAT_UNSUPPORTED");
   EXPECT_EQ(result.format, DecodeFormat::Heic);
 }
 
@@ -241,7 +241,7 @@ TEST(ImageBufferDecode, Decode_Webp_WhenLibwebpDisabled) {
 #else
   const auto r = ImageDecoder::DecodeFile(FixturePath("solid_red_64x48.webp"));
   EXPECT_FALSE(r.ok);
-  EXPECT_EQ(r.errorCode, "ERR_IMAGE_WEBP_DISABLED");
+  EXPECT_EQ(r.errorCode, "IMAGE_WEBP_DISABLED");
   EXPECT_NE(r.errorMessage.find("sherpaOnnxEnableLibwebp"), std::string::npos);
 #endif
 }

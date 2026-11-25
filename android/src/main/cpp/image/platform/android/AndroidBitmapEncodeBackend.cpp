@@ -90,18 +90,18 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
                                                 int quality,
                                                 ExportFormat format) {
   if (!rgb || width <= 0 || height <= 0) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   if (path.empty()) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "empty output path");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "empty output path");
   }
   const int32_t compressFormat = CompressFormatFor(format);
   if (compressFormat < 0) {
-    return FailEncode("ERR_IMAGE_HW_ENCODER_UNAVAILABLE",
+    return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE",
                       "AndroidBitmap_compress does not encode this format");
   }
   if (!AndroidBitmapCompressAvailable()) {
-    return FailEncode("ERR_IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
+    return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
   }
 
   if (__builtin_available(android 30, *)) {
@@ -118,7 +118,7 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
-      return FailEncode("ERR_IMAGE_ENCODE_FAILED",
+      return FailEncode("IMAGE_ENCODE_FAILED",
                         "failed to open AndroidBitmap output");
     }
     CompressCtx ctx;
@@ -129,7 +129,7 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
     if (rc != ANDROID_BITMAP_RESULT_SUCCESS || !ctx.ok || !out) {
       out.close();
       std::remove(path.c_str());
-      return FailEncode("ERR_IMAGE_ENCODE_FAILED",
+      return FailEncode("IMAGE_ENCODE_FAILED",
                         "AndroidBitmap_compress failed");
     }
     ExportResult ok;
@@ -137,7 +137,7 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
     return ok;
   }
 
-  return FailEncode("ERR_IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
+  return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
 }
 
 }  // namespace image

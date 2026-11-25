@@ -79,7 +79,7 @@ TEST_F(SegEngineFixture, AttachDetachAndRejectDuplicate) {
 
   SegEngineInfoSnapshot again;
   EXPECT_FALSE(seg_engine_attach(bufferId, "text", policy, &again, &code, &error));
-  EXPECT_EQ(code, "ENGINE_ALREADY_ATTACHED");
+  EXPECT_EQ(code, "SEGMENTATION_ENGINE_ALREADY_ATTACHED");
 
   SegEngineInfoSnapshot fetched;
   ASSERT_TRUE(seg_engine_get_info(info.engineId, &fetched, &code, &error)) << error;
