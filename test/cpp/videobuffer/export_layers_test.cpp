@@ -8,6 +8,7 @@
 
 #include "VideoRegistry.h"
 #include "codec/CodecArbiter.h"
+#include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "compose/DecoderBudget.h"
 #include "core/MemoryBudget.h"
@@ -25,12 +26,16 @@
 
 #include "image/decode/vendor/stb_image_write.h"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
+#include <thread>
 #include <cstring>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -481,6 +486,185 @@ TEST_F(ExportLayersTest, ThumbnailsFailBusyWhileAPreviewKeepsTheSoftwareSlots) {
   preview.clear();
   auto again = RenderGpuThumbnails(main, {0, 500000}, opts, &th);
   EXPECT_TRUE(again.ok) << again.errorCode << " " << again.errorMessage;
+}
+
+
+// --- X-10 / X-11: decoder lifetime and cancel latency, with a "platform"
+// decoder (FFmpeg behind the interface) that counts what is open and can fail
+// or stall on demand. -------------------------------------------------------
+
+namespace {
+
+struct DecoderProbe {
+  std::atomic<int> open{0};
+  std::atomic<int> peak{0};
+  std::atomic<int> opened{0};
+  /** Submit fails from this packet on (a hardware decoder giving up midstream); -1 = never. */
+  std::atomic<int> failFromPacket{-1};
+  /** Submit says "full" and the wait blocks from this packet on (a stuck codec); -1 = never. */
+  std::atomic<int> stallFromPacket{-1};
+  void Reset() {
+    open = 0;
+    peak = 0;
+    opened = 0;
+    failFromPacket = -1;
+    stallFromPacket = -1;
+  }
+};
+
+DecoderProbe& Probe() {
+  static DecoderProbe p;
+  return p;
+}
+
+class ProbedDecoder : public DecoderBackend {
+ public:
+  ~ProbedDecoder() override { Close(); }
+  Status Configure(const VideoTrackInfo& track) override {
+    Status st = inner_.Configure(track);
+    if (st.ok && !counted_) {
+      counted_ = true;
+      ++Probe().opened;
+      const int now = ++Probe().open;
+      int peak = Probe().peak.load();
+      while (now > peak && !Probe().peak.compare_exchange_weak(peak, now)) {
+      }
+    }
+    return st;
+  }
+  Status Submit(const EncodedPacket& p) override {
+    const int n = packets_;
+    const int fail = Probe().failFromPacket.load();
+    if (fail >= 0 && n >= fail) return Status::Fail(kErrDecodeFailed, "probe decoder gave up");
+    const int stall = Probe().stallFromPacket.load();
+    if (stall >= 0 && n >= stall) return Status::Fail(kErrTryAgain, "probe decoder is stuck");
+    ++packets_;
+    return inner_.Submit(p);
+  }
+  Status Flush() override { return inner_.Flush(); }
+  Status SignalEnd() override { return inner_.SignalEnd(); }
+  bool Receive(DecodedRawFrame* out) override { return Stalled() ? false : inner_.Receive(out); }
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override {
+    if (Stalled()) {
+      std::this_thread::sleep_for(std::chrono::microseconds(timeoutUs));
+      return false;
+    }
+    return inner_.Receive(out);
+  }
+  void Close() override {
+    inner_.Close();
+    if (counted_) {
+      counted_ = false;
+      --Probe().open;
+    }
+  }
+  int submitCount() const override { return inner_.submitCount(); }
+  int flushCount() const override { return inner_.flushCount(); }
+
+ private:
+  bool Stalled() const {
+    const int stall = Probe().stallFromPacket.load();
+    return stall >= 0 && packets_ >= stall;
+  }
+  FfmpegVideoDecoder inner_;
+  int packets_ = 0;
+  bool counted_ = false;
+};
+
+class ExportDecodersTest : public ExportLayersTest {
+ protected:
+  void SetUp() override {
+    ExportLayersTest::SetUp();
+    Probe().Reset();
+    sherpa_onnx::codec::CodecCatalog::Instance().Clear();
+    RegisterFakeEncoderProvidersForTest();
+    RegisterBundledVideoSwDecoders();
+    RegisterNamedVideoCodec("mc.hw", "h264", false, true, 0, 0, 4096, 4096, 2, 2, 0, 16, 16, 8, 0);
+    SetNamedDecoderOpener([](const std::string& name) -> std::unique_ptr<DecoderBackend> {
+      if (name == "mc.hw") return std::make_unique<ProbedDecoder>();
+      return nullptr;
+    });
+  }
+  void TearDown() override {
+    SetNamedDecoderOpener({});
+    sherpa_onnx::codec::CodecCatalog::Instance().Clear();
+    ExportLayersTest::TearDown();
+  }
+
+  /** `Export` with the default decoder policy (the "platform" decoder first). */
+  Status ExportAuto(const std::string& id, VideoExportOptions& opts, const std::string& name,
+                    std::atomic<bool>* cancel = nullptr) {
+    frames_ = Frames();
+    path_ = TempPath(name);
+    unlink(path_.c_str());
+    opts.bitrate = 400000;
+    return VideoExportSession::Run(id, path_, "mp4", opts, cancel, nullptr);
+  }
+
+  /** The clip, a blank of `blankFrames`, then the second video: it opens `blankFrames - 30 - 8` ahead. */
+  void ClipBlankClip(const std::string& main, const std::string& cam, int64_t blankFrames,
+                     VideoExportOptions* opts) {
+    opts->audioSource = ExportAudioSource::None;
+    opts->segments = {{0, 1000000},
+                      ExportRange::Blank(blankFrames * 1000000 / 30 + 1),
+                      ExportRange::Of(1, 0, 1000000)};
+    opts->compositionJson = "{\"sources\":[{\"video\":\"" + cam + "\"}],\"pieces\":[0,0,1]}";
+  }
+};
+
+}  // namespace
+
+// Thumbnails open a source at its first frame and close it after its last
+// (lead 0): the previous source did not wait for eight more thumbnails, which
+// held two decoders where the plan counted one.
+TEST_F(ExportDecodersTest, ThumbnailsCloseASourceBeforeTheNextOpens) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.segments = {{0, 1000000}, ExportRange::Of(1, 0, 1000000)};
+  opts.compositionJson = "{\"sources\":[{\"video\":\"" + cam + "\"}],\"pieces\":[0,1]}";
+  GpuThumbnails th;
+  auto st = RenderGpuThumbnails(main, {0, 100000, 200000, 1100000, 1200000}, opts, &th);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(Probe().opened.load(), 2);
+  EXPECT_EQ(Probe().peak.load(), 1) << "the first source was closed before the second opened";
+}
+
+// A source that ends exactly when the next one opens ahead (its retire point
+// is the next one's open point): the plan frees the first decoder there, so
+// the first closes before the second opens, not after.
+TEST_F(ExportDecodersTest, ASourceClosesBeforeTheNextOneOpensWhereThePlanFreedIt) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  const std::string cam = Open("layer_bright_120x90_24.mp4");
+  VideoExportOptions opts;
+  // The clip's last frame is 29; it is closed 8 frames later (38); the second
+  // video (first frame 68) opens 30 frames ahead of it: also at 38.
+  ClipBlankClip(main, cam, 38, &opts);
+  auto st = ExportAuto(main, opts, "decoders_adjacent.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(frames_.pts.size(), 30u + 38u + 24u);
+  EXPECT_EQ(Probe().opened.load(), 2);
+  EXPECT_EQ(Probe().peak.load(), 1);
+}
+
+// A hardware decoder that gives up midstream hands over to the software
+// decoder once; the report then names the decoder that finished the job (it
+// kept the hardware decoder's name), and the swap waits for the frames that
+// still sample the old decoder's images.
+TEST_F(ExportDecodersTest, TheReportNamesTheSoftwareDecoderAfterTheFallback) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  Probe().failFromPacket = 20;
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = ExportAuto(main, opts, "decoders_fallback.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(Probe().opened.load(), 1) << "the hardware decoder opened once";
+  EXPECT_EQ(Probe().open.load(), 0) << "and was closed";
+  EXPECT_GE(frames_.pts.size(), 30u);
+  EXPECT_EQ(opts.decoderDecision.tier, sherpa_onnx::codec::Tier::Software)
+      << opts.decoderDecision.provider;
+  EXPECT_EQ(opts.decoderDecision.provider, "ffmpeg.h264");
 }
 
 #endif  // HAVE_FFMPEG

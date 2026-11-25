@@ -128,6 +128,8 @@ class GpuFrameSource {
   ColorRange firstRange() const { return firstRange_; }
   const codec::Decision& decision() const { return decision_; }
   const std::string& path() const { return dec_.path; }
+  /** The hardware decoder gave up midstream and the software decoder took over. */
+  bool fellBack() const { return fallbackUsed_; }
 
   /**
    * The frame for output position `index` (its presentation index `pres`),
@@ -148,6 +150,16 @@ class GpuFrameSource {
         VIDEO_LOGW("video.export decoder %s failed at frame %lld (%s): software decoder from there",
                    decision_.provider.c_str(), static_cast<long long>(sequence_[at]),
                    st.errorMessage.c_str());
+        // Frames already bound sample the hardware decoder's images (a
+        // SurfaceTexture, a pixel buffer): the GPU is done with them before
+        // that decoder closes.
+        if (pipe != nullptr) {
+          Status idle = pipe->WaitIdle(out);
+          if (!idle.ok) {
+            r.status = idle;
+            return r;
+          }
+        }
         st = OpenWith(codec::Policy::Software, static_cast<size_t>(at));
         if (!st.ok) {
           r.status = st;
@@ -336,7 +348,8 @@ class SourceFrameSet {
         loaded_(loaded),
         owner_(std::move(owner)),
         decodePolicy_(decodePolicy),
-        lead_(leadPositions) {}
+        lead_(leadPositions),
+        retireAfter_(leadPositions > 0 ? kRetireAfter : 0) {}
   ~SourceFrameSet() { Close(); }
 
   /** Which frames of which sources `frames` (in binding order) need; plans the decoders. */
@@ -436,6 +449,7 @@ class SourceFrameSet {
       }
       if (!opened_) {
         opened_ = true;
+        firstSource_ = static_cast<int>(k);
         decision_ = s.source->decision();
         path_ = s.source->path();
         firstRange_ = s.source->firstRange();
@@ -452,20 +466,18 @@ class SourceFrameSet {
     bound->frames.clear();
     bound->frameIndex.clear();
     bound->leases.clear();
-    if (retireAfter_ == 0) {
-      // Opened at their first frame: a source that ended goes before the next
-      // opens, once the GPU finished what it gave (the pipeline drained).
-      for (State& s : states_) {
-        if (s.source && s.lastPos < static_cast<int64_t>(i) && pipe != nullptr) {
-          s.current.reset();
-          Status d = pipe->WaitIdle(out);
-          if (!d.ok) return d;
-          Retire(&s);
-        } else if (s.source && s.lastPos < static_cast<int64_t>(i)) {
-          s.current.reset();
-          Retire(&s);
-        }
+    // A source that ended goes before the next one opens (the plan freed its
+    // decoder at this position). Opened at their first frame (`retireAfter_` 0:
+    // thumbnails, stills, a tight budget) the GPU finished what it gave first
+    // (the pipeline drained); opened ahead, `kRetireAfter` positions went by.
+    for (State& s : states_) {
+      if (!s.source || s.lastPos + retireAfter_ >= static_cast<int64_t>(i)) continue;
+      s.current.reset();
+      if (retireAfter_ == 0 && pipe != nullptr) {
+        Status d = pipe->WaitIdle(out);
+        if (!d.ok) return d;
       }
+      Retire(&s);
     }
     Status st = OpenAhead(i);
     if (!st.ok) return st;
@@ -486,12 +498,7 @@ class SourceFrameSet {
       bound->frameIndex[need.first] = s.currentFrame;
       bound->leases.push_back(s.current->lease);
       bound->leases.push_back(s.current);
-    }
-    for (State& s : states_) {
-      if (s.source && s.lastPos + retireAfter_ < static_cast<int64_t>(i)) {
-        s.current.reset();
-        Retire(&s);
-      }
+      NoteFallback(static_cast<size_t>(need.first));
     }
     return Status::Ok();
   }
@@ -549,8 +556,17 @@ class SourceFrameSet {
     return v;
   }
 
+  /** The first source fell back to the software decoder: the decision and path are its now. */
+  void NoteFallback(size_t k) {
+    State& s = states_[k];
+    if (static_cast<int>(k) != firstSource_ || !s.source || !s.source->fellBack()) return;
+    decision_ = s.source->decision();
+    path_ = s.source->path();
+  }
+
   void Retire(State* s) {
     if (!s->source) return;
+    NoteFallback(static_cast<size_t>(s - states_.data()));
     s->source->Close();
     decoded_ += s->source->decoded();
     starved_ += s->source->starved();
@@ -566,13 +582,15 @@ class SourceFrameSet {
   std::optional<codec::Policy> decodePolicy_;
   int64_t lead_;
   /** Positions after its last use until a source closes (0: at once, the pipeline drained). */
-  int64_t retireAfter_ = kRetireAfter;
+  int64_t retireAfter_;
   std::vector<State> states_;
   std::vector<std::vector<std::pair<int, int64_t>>> needs_;
   bool multi_ = false;
   compose::DecoderPlan plan_;
   compose::DecoderReservation reservation_;
   bool opened_ = false;
+  /** The source whose decoder the report names (the first one opened). */
+  int firstSource_ = -1;
   int openedCount_ = 0;
   ColorRange firstRange_ = ColorRange::Limited;
   codec::Decision decision_;

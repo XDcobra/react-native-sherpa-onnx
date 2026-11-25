@@ -562,7 +562,7 @@ flowchart LR
   S --> E[encoder]
 ```
 
-Each video decodes in a session of its own, opened a second before its first frame and closed after its last, so videos that follow each other share the device's decoders. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
+Each video decodes in a session of its own, opened a second before its first frame and closed after its last (before the next one opens; thumbnails and stills close a video right after its last frame), so videos that follow each other share the device's decoders. A hardware decoder that gives up midstream hands over once to the software decoder; the export report names the decoder that finished the job. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
 
 ##### Colour: HDR, Log and LUTs
 
