@@ -81,7 +81,8 @@ struct GpuThumbnails {
   std::vector<int64_t> sourcePtsUs;
   std::string renderer;
   std::string decodePath;
-  double ms = 0;
+  /** Wall time of the batch, ms. */
+  double renderMs = 0;
 };
 
 /**

@@ -17,7 +17,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   createVideoPreviewPlayer,
@@ -119,7 +119,7 @@ export default function AudioMixScreen() {
       void (async () => {
         await previewRef.current?.destroy().catch(() => {});
         await mixerRef.current?.destroy().catch(() => {});
-        if (video) await releaseVideoBuffer(video).catch(() => {});
+        if (video) await releasePipelineVideoBuffer(video).catch(() => {});
       })();
     };
   }, []);

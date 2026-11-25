@@ -44,7 +44,7 @@ jest.mock('../../audiobuffer', () => ({
 
 jest.mock('../../segmentbuffer', () => ({
   getOfflineSegmentBufferSegments: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   appendLiveSegment: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   populateOfflineSegmentBufferIfEmpty: jest.fn(),
@@ -80,7 +80,7 @@ describe('createSpeakerIdentification', () => {
 
   const segs = segmentbuffer as unknown as {
     getOfflineSegmentBufferSegments: jest.Mock;
-    createLiveSegmentBuffer: jest.Mock;
+    createEmptyLiveSegmentBuffer: jest.Mock;
     appendLiveSegment: jest.Mock;
     finalizeLiveSegmentBuffer: jest.Mock;
     populateOfflineSegmentBufferIfEmpty: jest.Mock;
@@ -138,7 +138,7 @@ describe('createSpeakerIdentification', () => {
       embedding: emb,
     });
 
-    segs.createLiveSegmentBuffer.mockResolvedValue({
+    segs.createEmptyLiveSegmentBuffer.mockResolvedValue({
       bufferId: STAGING_LIVE,
       info: { bufferId: STAGING_LIVE },
     });
@@ -686,7 +686,7 @@ describe('createSpeakerIdentification', () => {
     expect(
       audiobuffer.getOfflineAudioBufferSamplesSlice
     ).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).toHaveBeenCalledWith({
+    expect(segs.createEmptyLiveSegmentBuffer).toHaveBeenCalledWith({
       sourceAudioBufferId: AUDIO_ID,
       spooling: { mode: 'on' },
     });
@@ -739,7 +739,7 @@ describe('createSpeakerIdentification', () => {
       0.55
     );
     expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
   });
 
   it('labelOfflineSegments releases staging on failure', async () => {
@@ -900,7 +900,7 @@ describe('createSpeakerIdentification', () => {
       sid.labelOfflineSegments(AUDIO_ID, SEGS_IN, SEGS_OUT, { onProgress })
     ).resolves.toEqual({ labeledCount: 0, unknownCount: 0 });
     expect(onProgress).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
   });
 
   it('enrollOfflineSegments emits onProgress per speech span', async () => {
@@ -1569,7 +1569,7 @@ describe('createSpeakerIdentification', () => {
         native.labelSpeakerIdentificationOfflineSegments
       ).not.toHaveBeenCalled();
       expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
-      expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+      expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     });
 
     it('labelOfflineSegments runs span by span when a signal is passed', async () => {

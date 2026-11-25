@@ -602,12 +602,12 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   AudioExtractResult result;
   auto st = VideoAudioExtractor::Run(
       e, opts, outPath, cancel,
-      [&](int percent, int64_t decodedMs) {
+      [&](int percent, int64_t decodedUs) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
         env->CallVoidMethod(progressGlobal, progressMid, percent,
-                            static_cast<jlong>(decodedMs));
+                            static_cast<jlong>(decodedUs));
         if (env->ExceptionCheck()) {
           VIDEO_LOGW("extract progress JNI exception percent=%d", percent);
           env->ExceptionDescribe();
@@ -1164,8 +1164,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
   std::string j = "{\"imageBufferId\":\"" + th.imageBufferId +
                   "\",\"width\":" + std::to_string(th.width) +
                   ",\"height\":" + std::to_string(th.height) + ",\"renderer\":\"" + th.renderer +
-                  "\",\"decodePath\":\"" + th.decodePath + "\",\"ms\":" +
-                  std::to_string(static_cast<int64_t>(th.ms)) + ",\"frames\":[";
+                  "\",\"decodePath\":\"" + th.decodePath + "\",\"renderMs\":" +
+                  std::to_string(static_cast<int64_t>(th.renderMs)) + ",\"frames\":[";
   for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
     if (i) j += ",";
     j += "{\"outPtsUs\":" + std::to_string(th.outPtsUs[i]) +

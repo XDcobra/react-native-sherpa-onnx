@@ -21,14 +21,14 @@ import {
 } from 'react-native';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   renderVideoThumbnails,
   type OfflineVideoBufferRef,
   type RenderVideoThumbnailsResult,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   computeAudioPeaks,
@@ -375,11 +375,11 @@ export function TimelineStrip(props: {
     setPeaks(null);
     setThumbs([]);
     setProject(null);
-    if (wi) await releaseOfflineImageBuffer(wi.image).catch(() => {});
+    if (wi) await releasePipelineImageBuffer(wi.image).catch(() => {});
     if (p) await p.destroy().catch(() => {});
     for (const b of t)
-      await releaseOfflineImageBuffer(b.result.image).catch(() => {});
-    if (pr) await releaseVideoBuffer(pr.video).catch(() => {});
+      await releasePipelineImageBuffer(b.result.image).catch(() => {});
+    if (pr) await releasePipelineVideoBuffer(pr.video).catch(() => {});
   }, []);
 
   useEffect(
@@ -439,7 +439,7 @@ export function TimelineStrip(props: {
             if (first === 0) {
               firstThumbMs = Date.now() - t0;
               timing.firstThumbBatchMs = firstThumbMs;
-              timing.firstThumbBatchNative = r.ms;
+              timing.firstThumbBatchNative = r.renderMs;
             }
           }
           mark('allThumbsMs');
@@ -519,7 +519,7 @@ export function TimelineStrip(props: {
             count: b.result.frames.length,
             width: b.result.width,
             height: b.result.height,
-            ms: b.result.ms,
+            renderMs: b.result.renderMs,
             renderer: b.result.renderer,
             decodePath: b.result.decodePath,
           })),

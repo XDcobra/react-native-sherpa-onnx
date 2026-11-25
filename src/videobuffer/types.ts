@@ -15,8 +15,9 @@ export interface VideoAudioTrackInfo {
   decodable: boolean;
   sampleRate: number;
   channels: number;
-  startMs: number;
-  durationMs: number;
+  /** Start and length of the audio track on the clip's timeline (µs). */
+  startUs: number;
+  durationUs: number;
 }
 
 export interface OfflineVideoBufferInfo {
@@ -228,7 +229,7 @@ export interface RenderVideoThumbnailsResult {
   renderer: string;
   decodePath: string;
   /** Wall time of the batch, ms. */
-  ms: number;
+  renderMs: number;
 }
 
 export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
@@ -803,14 +804,19 @@ export type VideoFileContainerProbe = {
 
 export interface CreateOfflineAudioBufferFromVideoOptions {
   targetSampleRateHz?: number;
-  rangeMs?: { startMs: number; endMs: number };
-  onProgress?: (e: { percent: number; decodedMs: number }) => void;
+  /** Start of the copied range on the clip's timeline (µs). Default: 0. */
+  fromUs?: number;
+  /** End of the copied range (µs, exclusive, > `fromUs`). Default: the end of the audio. */
+  toUs?: number;
+  /** `decodedUs`: audio decoded so far, from the start of the track (µs). */
+  onProgress?: (e: { percent: number; decodedUs: number }) => void;
   signal?: AbortSignal;
 }
 
 export interface VideoAudioExtractResult {
   audio: import('../audiobuffer/types').OfflineAudioBufferRef;
-  mediaStartMs: number;
+  /** Where the extracted audio starts on the clip's timeline (µs). */
+  mediaStartUs: number;
   sourceCodec: string;
   sourceSampleRate: number;
   sourceChannels: number;

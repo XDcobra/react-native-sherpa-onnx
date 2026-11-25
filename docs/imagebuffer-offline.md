@@ -40,7 +40,7 @@ import {
   getOfflineImageBufferInfo,
   getOfflineImageBufferFrameInfo,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 
 const fromFiles = await createOfflineImageBufferFromFiles(
@@ -71,11 +71,11 @@ console.log(f0.width, f0.height, f0.byteSize);
   style={{ width: '100%', height: 240 }}
 />
 
-await releaseOfflineImageBuffer(fromFiles);
-await releaseOfflineImageBuffer(one);
+await releasePipelineImageBuffer(fromFiles);
+await releasePipelineImageBuffer(one);
 ```
 
-Typical flow: create once → preview and/or pass to [offline OCR](ocr-offline.md) → `releaseOfflineImageBuffer`.
+Typical flow: create once → preview and/or pass to [offline OCR](ocr-offline.md) → `releasePipelineImageBuffer`.
 
 ---
 
@@ -83,7 +83,7 @@ Typical flow: create once → preview and/or pass to [offline OCR](ocr-offline.m
 
 Exported from `react-native-sherpa-onnx/imagebuffer`. Create helpers return **`OfflineImageBufferRef`** (`info` + `OfflineImageBufferHandle`). Buffer arguments accept **`OfflineImageBufferIdSource`**: ref, `OfflineImageBufferInfo`, branded handle, or string id. Prefer the buffer ref; malformed string ids reject with `IMAGE_INVALID_ARGUMENT`.
 
-Live create / append / ingest / finalize / subscribe live in [imagebuffer-streaming.md](imagebuffer-streaming.md). A **finished** live ref (`img_live_*`) is a valid `OfflineImageBufferIdSource` for frame info, ensure, export, FrameView, AnnotatedView, release, and [OCR `recognize`](ocr-offline.md) below — recording live rejects those with `IMAGE_INVALID_STATE`. `getOfflineImageBufferInfo` is offline-only; use `getPipelineImageBufferInfo` for live ids. `releaseOfflineImageBuffer` / `releasePipelineImageBuffer` accept both prefixes.
+Live create / append / ingest / finalize / subscribe live in [imagebuffer-streaming.md](imagebuffer-streaming.md). A **finished** live ref (`img_live_*`) is a valid `OfflineImageBufferIdSource` for frame info, ensure, export, FrameView, AnnotatedView, release, and [OCR `recognize`](ocr-offline.md) below — recording live rejects those with `IMAGE_INVALID_STATE`. `getOfflineImageBufferInfo` is offline-only; use `getPipelineImageBufferInfo` for live ids. `releasePipelineImageBuffer` accepts both prefixes.
 
 ### Offline buffer creation
 
@@ -247,19 +247,19 @@ console.log(frame.width, frame.height);
 
 Makes frame `frameIndex` ready and returns its info. For `'immutable'` buffers this is a no-op (returns current info). For file/PDF `'lazy'` buffers, ensures that frame is decoded (may drop older decoded frames when over `hotFrames`). Optional before `recognize` if you want explicit control; FrameView and OCR also ensure on access. Recording live buffers reject with `IMAGE_INVALID_STATE`.
 
-#### `releaseOfflineImageBuffer(buffer)`
+#### `releasePipelineImageBuffer(buffer)`
 
 ```ts
-function releaseOfflineImageBuffer(
-  buffer: OfflineImageBufferIdSource
+function releasePipelineImageBuffer(
+  buffer: PipelineImageBufferIdSource
 ): Promise<void>;
 ```
 
 ```ts
-await releaseOfflineImageBuffer(offline);
+await releasePipelineImageBuffer(offline);
 ```
 
-Releases the buffer. Call when finished.
+Releases the buffer (offline or [live](imagebuffer-streaming.md)). Call when finished.
 
 #### `exportOfflineImageBufferFrame(buffer, frameIndex, output, options?)`
 
@@ -524,7 +524,7 @@ const pages = await createOfflineImageBufferFromFiles(
 );
 
 // Reuse `pages` for offline OCR (createOCR / recognize), then:
-await releaseOfflineImageBuffer(pages);
+await releasePipelineImageBuffer(pages);
 ```
 
 </details>

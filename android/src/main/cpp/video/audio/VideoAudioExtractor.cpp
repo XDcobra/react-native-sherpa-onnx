@@ -310,7 +310,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
             std::clamp((now - rangeStart) * 100 / (rangeEnd - rangeStart),
                        static_cast<int64_t>(0), static_cast<int64_t>(100)));
       }
-      progress(pct, (now - mediaStartUs) / 1000);
+      progress(pct, now - mediaStartUs);
     }
   }
 
@@ -359,7 +359,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       static_cast<long long>(mediaStartUs), out->sourceCodec.c_str(),
       outPath.c_str());
   if (progress) {
-    progress(100, (rangeEnd - mediaStartUs) / 1000);
+    progress(100, rangeEnd - mediaStartUs);
   }
   return Status::Ok();
 #endif

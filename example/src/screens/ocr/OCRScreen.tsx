@@ -32,7 +32,7 @@ import {
 import {
   OfflineImageBufferAnnotatedView,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyOfflineTextBuffer,
@@ -263,7 +263,7 @@ export default function OCRScreen() {
       const rasterId = rasterBufferIdRef.current;
       rasterBufferIdRef.current = null;
       if (rasterId) {
-        releaseOfflineImageBuffer(rasterId).catch(() => {});
+        releasePipelineImageBuffer(rasterId).catch(() => {});
       }
     };
   }, []);
@@ -300,7 +300,7 @@ export default function OCRScreen() {
     const id = rasterBufferIdRef.current;
     rasterBufferIdRef.current = null;
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 

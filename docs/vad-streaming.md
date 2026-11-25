@@ -22,7 +22,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -36,7 +36,7 @@ if (!det.success) throw new Error(det.error ?? 'detectVadModel failed');
 
 // 2) Allocate pipeline buffers (live audio in, live segments out).
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
@@ -90,12 +90,12 @@ import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
 import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
 import { createEmptyLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegmentCount,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -105,8 +105,8 @@ import {
 
 // Shared live audio stream: both VAD and STT consume the same source.
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
-const textOut = await createLiveTextBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   onSegment: async (e) => {
@@ -449,7 +449,7 @@ More end-to-end patterns: [feature-pipelines.md#vad-streaming-patterns](feature-
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onSpeechStateChanged` | `VADSpeechStateChangedEvent` | speech / non-speech transition | assign on `VADPipelineHandle`; throttle with `speechStateEventMinIntervalMs` |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | committed speech span on `segmentOut` | set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | committed speech span on `segmentOut` | set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 | `onProgress` | `OrchestrationProgress` | start of each offline segment step | offline segmented only (`mode: 'auto'`); live path: none |
 | `onSegment` | `VADOfflineSegmentEvent` | each speech segment written by an offline run | offline segmented only (`mode: 'auto'`); errors thrown by the callback are ignored |
 
@@ -459,13 +459,13 @@ Shapes: [Types](#types).
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 pipeline.onSpeechStateChanged = (e) => console.log(e.isSpeechDetected);
 
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
@@ -561,14 +561,14 @@ Increase `minSilenceDurationMs` and lower `scoreThreshold` to avoid premature se
 import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
 import { createEmptyLiveAudioBuffer, finalizeLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegmentCount,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   onSegmentAppended: async (e) => {
@@ -624,16 +624,16 @@ Feed both VAD and STT pipelines the same `LiveAudioBuffer`. VAD provides segment
 import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
 import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
 import { createEmptyLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
+import { createEmptyLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
-const textOut = await createLiveTextBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

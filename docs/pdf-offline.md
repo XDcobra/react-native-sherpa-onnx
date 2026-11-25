@@ -24,7 +24,7 @@ Without enable, both APIs reject with `PDF_PDFIUM_DISABLED`.
 
 ## FileSource I/O
 
-`source` is a `FileSource` (see [fileio.md](fileio.md)). `extractPdfTextLayer` and `rasterize-all` close the handle when the call returns. **`lazy-lru` keeps the open PDFium document (and the fd / security-scoped URL) until `releaseOfflineImageBuffer`.** Standard PDF encryption: pass `options.password` (user or owner). Missing or wrong → `PDF_ENCRYPTED`. Not Adobe DRM / FileOpen.
+`source` is a `FileSource` (see [fileio.md](fileio.md)). `extractPdfTextLayer` and `rasterize-all` close the handle when the call returns. **`lazy-lru` keeps the open PDFium document (and the fd / security-scoped URL) until `releasePipelineImageBuffer`.** Standard PDF encryption: pass `options.password` (user or owner). Missing or wrong → `PDF_ENCRYPTED`. Not Adobe DRM / FileOpen.
 
 | Kind | How the file is opened |
 | --- | --- |
@@ -61,7 +61,7 @@ console.log(result.pageCount, result.spatialSpanCount);
 import {
   getOfflineImageBufferFrameInfo,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { rasterizePdfPages, isPdfiumEnabled } from 'react-native-sherpa-onnx/pdf';
 
@@ -89,7 +89,7 @@ console.log(f0.width, f0.height, f0.pageNumber, f0.dpi);
 // const engine = await createOCR({ ... });
 // await engine.recognize(pages, textOut);
 
-await releaseOfflineImageBuffer(pages);
+await releasePipelineImageBuffer(pages);
 ```
 
 Large PDFs — limit how many pages stay decoded (`state: 'lazy'`):
@@ -133,7 +133,7 @@ Effects of `'lazy-lru'`:
 | `ensureOfflineImageBufferFrame` | Decodes that page; returns full frame info |
 | `OfflineImageBufferFrameView` | Ensures the visible `frameIndex` when it changes |
 | Over `hotFrames` | Least-recently used decoded page is dropped; ensure again to bring it back |
-| `releaseOfflineImageBuffer` | Releases the buffer (and the open PDF session) |
+| `releasePipelineImageBuffer` | Releases the buffer (and the open PDF session) |
 
 Prefer `'rasterize-all'` when every page will be used soon and the document is small. Prefer `'lazy-lru'` when the user browses pages (slider) or only a subset is OCR’d.
 
@@ -273,7 +273,7 @@ import { useState } from 'react';
 import { Button, Text, View } from 'react-native';
 import {
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
   type OfflineImageBufferRef,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { rasterizePdfPages } from 'react-native-sherpa-onnx/pdf';
@@ -316,7 +316,7 @@ setIndex(0);
 ) : null}
 
 // When leaving the screen:
-await releaseOfflineImageBuffer(pages);
+await releasePipelineImageBuffer(pages);
 ```
 
 </details>
@@ -332,7 +332,7 @@ const pages = await rasterizePdfPages(pdfSource, {
 });
 // const engine = await createOCR({ ... });
 // await engine.recognize(pages, textOut);
-await releaseOfflineImageBuffer(pages);
+await releasePipelineImageBuffer(pages);
 ```
 
 </details>

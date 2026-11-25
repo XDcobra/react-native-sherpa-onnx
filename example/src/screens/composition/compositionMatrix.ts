@@ -16,7 +16,7 @@ import {
   exportVideoFrame,
   getExportOutputSize,
   getHdrExportSupport,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   type HdrExportSupport,
   type VideoColorOverride,
   type VideoDynamicRange,
@@ -316,7 +316,7 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
     result.errorMessage = message;
   } finally {
     if (video) {
-      await releaseVideoBuffer(video).catch(() => {});
+      await releasePipelineVideoBuffer(video).catch(() => {});
     }
   }
   result.wallMs = Date.now() - startedAt;

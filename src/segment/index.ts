@@ -14,7 +14,7 @@ import {
 } from '../audiobuffer';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegmentCount,
   getLiveSegmentBufferSegments,
   getOfflineSegmentBufferSegments,
@@ -390,7 +390,7 @@ async function ensureAudioSegmentBuffer(
   if (state?.associatedSegmentBufferId) {
     return state.associatedSegmentBufferId;
   }
-  const seg = await createLiveSegmentBuffer({
+  const seg = await createEmptyLiveSegmentBuffer({
     sourceAudioBufferId: liveAudioBufferId,
   });
   setAssociatedAudioSegmentBuffer(liveAudioBufferId, seg.bufferId);

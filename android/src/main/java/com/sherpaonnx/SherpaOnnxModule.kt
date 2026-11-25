@@ -1275,15 +1275,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       payload.putInt("percent", percent)
       payload.putDouble("encodedUs", encodedUs.toDouble())
       payload.putString("phase", phase)
-      payload.putDouble("framesDecoded", encodedUs.toDouble())
-      payload.putDouble("totalFramesEstimate", 0.0)
-      payload.putInt("sourceSampleRate", 0)
-      payload.putInt("sourceChannels", 0)
       reactApplicationContext
         .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
         .emit("decodeProgress", payload)
     } catch (t: Throwable) {
       Log.w("SherpaOnnx:video", "emit video.export progress failed: ${t.message}")
+    }
+  }
+
+  private fun emitVideoAudioExtractProgress(
+    operationId: String,
+    percent: Int,
+    decodedUs: Long,
+  ) {
+    try {
+      val payload = Arguments.createMap()
+      payload.putString("operationId", operationId)
+      payload.putInt("percent", percent)
+      payload.putDouble("decodedUs", decodedUs.toDouble())
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit("decodeProgress", payload)
+    } catch (t: Throwable) {
+      Log.w("SherpaOnnx:video", "emit video.audio extract progress failed: ${t.message}")
     }
   }
 
@@ -4769,8 +4783,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         pendingTmp = tmpF32
         val progressCallback = object {
           @Suppress("unused")
-          fun onProgress(percent: Int, decodedMs: Long) {
-            emitDecodeProgress(operationId, decodedMs, 0, percent, 0, 0)
+          fun onProgress(percent: Int, decodedUs: Long) {
+            emitVideoAudioExtractProgress(operationId, percent, decodedUs)
           }
         }
         @Suppress("UNCHECKED_CAST")
@@ -4817,7 +4831,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           )
         }
         val map = entry.toWritableMap()
-        map.putDouble("mediaStartMs", ((raw["mediaStartUs"] as? Long) ?: 0L).toDouble() / 1000.0)
+        map.putDouble("mediaStartUs", ((raw["mediaStartUs"] as? Long) ?: 0L).toDouble())
         map.putString("sourceCodec", raw["sourceCodec"] as? String ?: "")
         map.putInt("sourceSampleRate", (raw["sourceSampleRate"] as? Long)?.toInt() ?: 0)
         map.putInt("sourceChannels", (raw["sourceChannels"] as? Long)?.toInt() ?: 0)

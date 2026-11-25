@@ -36,7 +36,7 @@ import {
   type OfflineTextBufferRef,
   type TextSpatialSpan,
 } from 'react-native-sherpa-onnx/textbuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import type { OcrProgress } from 'react-native-sherpa-onnx/ocr';
 import {
   extractPdfTextLayer,
@@ -303,7 +303,7 @@ export default function DocumentsScreen() {
     imageBufIdRef.current = null;
     setImageInfo(null);
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 
@@ -356,7 +356,7 @@ export default function DocumentsScreen() {
         releasePipelineTextBuffer(speakId).catch(() => {});
       }
       if (imageId) {
-        releaseOfflineImageBuffer(imageId).catch(() => {});
+        releasePipelineImageBuffer(imageId).catch(() => {});
       }
       if (audioId) {
         releasePipelineAudioBuffer(audioId).catch(() => {});

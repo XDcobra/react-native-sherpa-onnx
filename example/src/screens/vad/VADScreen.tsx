@@ -29,7 +29,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   getPipelineSegmentBufferInfo,
   getLiveSegmentBufferSegmentCount,
@@ -407,7 +407,7 @@ export default function VADScreen() {
         `bufferId=${liveAudio.bufferId}, sampleRate=${sampleRate}`
       );
 
-      const liveSegment = await createLiveSegmentBuffer({
+      const liveSegment = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveAudio.bufferId,
         maxSegments: 2048,
         spooling: { mode: 'on' },

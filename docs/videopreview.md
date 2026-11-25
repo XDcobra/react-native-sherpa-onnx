@@ -398,7 +398,7 @@ captureFrame(options?: { compareTo?: OfflineImageBufferRef }): Promise<VideoPrev
 ```ts
 const cap = await player.captureFrame({ compareTo: exportFrame });
 // { image, width, height, sourcePtsUs, sourceFrameIndex, outputPtsUs, difference?: { psnrDb, maxError, meanError } }
-await releaseOfflineImageBuffer(cap.image);
+await releasePipelineImageBuffer(cap.image);
 ```
 
 The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the clip's frame it shows (`sourcePtsUs`, `sourceFrameIndex`; in a composition the source frame of that output frame, -1 for a blank or a frame of another source) and its time on the preview's timeline (`outputPtsUs`: the output time of a composition). With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
@@ -428,7 +428,7 @@ destroy(): Promise<void>;
 await player.destroy();
 ```
 
-Destroys the native session and frees the display decoder slot. Idempotent. Destroy the player before `releaseVideoBuffer`.
+Destroys the native session and frees the display decoder slot. Idempotent. Destroy the player before `releasePipelineVideoBuffer`.
 
 ## JS Events
 

@@ -28,7 +28,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -57,7 +57,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
   windowSeconds: 120,
 });
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   onSegment: async (e) => {
@@ -309,7 +309,7 @@ More end-to-end patterns: [feature-pipelines.md#stt-streaming-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onPartial` | `LiveTextBufferPartialEvent` (notify scalars) | hypothesis / endpoint update on `textOut` | set on `createLiveTextBuffer`; **no text on the event** — pull with `readLiveTextPartial` |
+| `onPartial` | `LiveTextBufferPartialEvent` (notify scalars) | hypothesis / endpoint update on `textOut` | set on `createEmptyLiveTextBuffer`; **no text on the event** — pull with `readLiveTextPartial` |
 | `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | text segment committed to `textOut` | Prefer over polling; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
 
 Committed transcripts are **text segments** on the output `LiveTextBuffer`. Live text events are **notify + pull**. Canonical detail: [textbuffer-streaming — Committed text segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
@@ -318,12 +318,12 @@ Live **audio** segment commits (`onSegment` on `createEmptyLiveAudioBuffer`) are
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextPartial,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (e) => {
     // cheap: enough to know a hypothesis changed / endpoint fired
@@ -394,7 +394,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -405,7 +405,7 @@ const engine = await createStreamingSTT({
   enableEndpoint: true,
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -448,7 +448,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -458,7 +458,7 @@ const engine = await createStreamingSTT({
   modelType: 'auto',
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 4096,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -494,7 +494,7 @@ import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
 import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import { createEmptyLiveAudioBuffer, startMicToLiveAudioBuffer, finalizeLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
@@ -504,8 +504,8 @@ const stt = await createStreamingSTT({ modelSource: { kind: 'fs', path: '/path/t
 const punct = await createStreamingPunctuation({ modelSource: { kind: 'fs', path: '/path/to/punct-cnn-bilstm' }, modelType: 'auto' });
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const asrText = await createLiveTextBuffer({ maxSegments: 2048 });
-const punctText = await createLiveTextBuffer({
+const asrText = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const punctText = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

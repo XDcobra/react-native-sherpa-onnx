@@ -1,6 +1,6 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
 }));
 
 jest.mock('react-native', () => {

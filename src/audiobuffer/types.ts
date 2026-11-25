@@ -216,7 +216,7 @@ export interface AudioSegmentationConfig {
  * Pull SegmentMeta via segmentbuffer `readLiveSegment` when needed.
  */
 export interface LiveAudioBufferSegmentEvent {
-  bufferId: string;
+  liveBufferId: string;
   segmentBufferId: string;
   segmentId: string;
   segmentIndex: number;

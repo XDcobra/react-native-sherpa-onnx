@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegments,
@@ -124,8 +124,8 @@ export default function PunctuationStreamingScreen() {
     try {
       await releasePipelineResources();
 
-      const input = await createLiveTextBuffer();
-      const output = await createLiveTextBuffer();
+      const input = await createEmptyLiveTextBuffer();
+      const output = await createEmptyLiveTextBuffer();
       inputRef.current = input;
       outputRef.current = output;
 

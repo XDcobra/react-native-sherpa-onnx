@@ -9,7 +9,7 @@ import type {
 } from '../../audiobuffer/types';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   getPipelineSegmentBufferInfo,
@@ -511,7 +511,7 @@ export async function runAccurateChunkedForcedCtc(
 
   throwIfOrchestrationAborted(signal);
   const warnings: AlignmentWarning[] = [];
-  const outputLiveSegmentBuffer = await createLiveSegmentBuffer({
+  const outputLiveSegmentBuffer = await createEmptyLiveSegmentBuffer({
     sourceAudioBufferId: audioInBufferId,
   });
   // Released again when the run fails or is cancelled (never reaches the caller).

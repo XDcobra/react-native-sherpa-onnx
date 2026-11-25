@@ -1,6 +1,6 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
   getOfflineImageBufferInfo: jest.fn(async (id: string) => ({
     bufferId: id,
     kind: 'offlineImageBuffer',
@@ -44,7 +44,7 @@ beforeEach(() => {
     height: 90,
     renderer: 'gles3 Mali-G57',
     decodePath: 'yuv-target',
-    ms: 120,
+    renderMs: 120,
     frames: [
       { outPtsUs: 0, sourceFrameIndex: 0, sourcePtsUs: 0 },
       { outPtsUs: 500000, sourceFrameIndex: -1, sourcePtsUs: -1 },
@@ -75,6 +75,7 @@ describe('renderVideoThumbnails', () => {
       sourcePtsUs: -1,
     });
     expect(r.decodePath).toBe('yuv-target');
+    expect(r.renderMs).toBe(120);
   });
 
   it('defaults to small thumbnails', async () => {

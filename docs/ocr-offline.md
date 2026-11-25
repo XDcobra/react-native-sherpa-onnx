@@ -23,7 +23,7 @@ import {
 } from 'react-native-sherpa-onnx/ocr';
 import {
   createOfflineImageBufferFromFiles,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyOfflineTextBuffer,
@@ -80,7 +80,7 @@ try {
   // }
 } finally {
   // Step 6: release buffers + engine
-  await releaseOfflineImageBuffer(image);
+  await releasePipelineImageBuffer(image);
   await releasePipelineTextBuffer(textOut);
   await ocr.destroy();
 }
@@ -106,7 +106,7 @@ try {
   });
   console.log(page.family, page.spanCount);
 } finally {
-  await releaseOfflineImageBuffer(pages);
+  await releasePipelineImageBuffer(pages);
   await releasePipelineTextBuffer(textOut);
 }
 ```
@@ -683,7 +683,7 @@ if (info.hasSpatialSpans) {
 
 ```ts
 import { createEmptyOfflineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   extractPdfTextLayer,
   PdfErrorCode,
@@ -713,7 +713,7 @@ try {
   const page = await ocr.recognize(pages, textOut, { granularity: 'line' });
   console.log(page.spanCount);
 
-  await releaseOfflineImageBuffer(pages);
+  await releasePipelineImageBuffer(pages);
 }
 ```
 

@@ -8,7 +8,7 @@ import { segmentOfflineBuffer } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -135,7 +135,7 @@ export async function runOfflineAudioTaggingSegmentation(
     throwIfOrchestrationAborted(signal);
 
     if (targetSegmentBufferId != null) {
-      const staging = await createLiveSegmentBuffer({
+      const staging = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: audioBufferId,
         spooling: { mode: 'on' },
       });

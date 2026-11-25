@@ -28,7 +28,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -39,7 +39,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
 });
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
@@ -170,7 +170,7 @@ Pass a **live** segment buffer (`seg_live_*`) as `segmentsOut` to append labeled
 
 Same contract as offline — each labeled utterance appended to `segmentsOut` is `kind: 'speech'` with `{ source: 'sid', speakerName }` (`speakerName` is `null` when unknown). Full shape: [speaker-identification-offline.md#speech-payload-source-sid](speaker-identification-offline.md#speech-payload-source-sid).
 
-You can also subscribe via `createLiveSegmentBuffer({ onSegmentAppended })` in addition to `options.onLabeled`.
+You can also subscribe via `createEmptyLiveSegmentBuffer({ onSegmentAppended })` in addition to `options.onLabeled`.
 
 ## Pipeline composition
 
@@ -194,7 +194,7 @@ More patterns: [feature-pipelines.md#speaker-identification-live-patterns](featu
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onLabeled` | `SidLiveLabeledSegmentEvent` | after each committed span is identified | feature callback — already includes `speakerName` / ranges (no buffer pull) |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | labeled segment appended to `labeledOut` | optional; set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | labeled segment appended to `labeledOut` | optional; set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 
 `onLabeled` is the usual product path (already materializes the SID fields you need). Raw buffer observation is **notify + pull**. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
 
@@ -202,11 +202,11 @@ Shapes: [Types](#types) · offline result fields: [speaker-identification-offlin
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
@@ -271,14 +271,14 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 // Assume `sid` is created and speakers were enrolled offline.
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   onSegmentAppended: async (e) => {

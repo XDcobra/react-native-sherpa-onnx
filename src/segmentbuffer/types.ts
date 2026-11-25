@@ -292,7 +292,7 @@ export interface LiveSegmentBufferErrorEvent {
   message: string;
 }
 
-export interface CreateLiveSegmentBufferOptions {
+export interface CreateEmptyLiveSegmentBufferOptions {
   sourceAudioBufferId?: PipelineAudioBufferIdSource;
   maxSegments?: number;
   spooling?: SegmentBufferSpoolingOptions;

@@ -99,7 +99,7 @@ After **`finalizeLiveImageBuffer`**, the same `img_live_*` id is a valid **`Offl
 | [`exportOfflineImageBufferFrame`](imagebuffer-offline.md#exportofflineimagebufferframebuffer-frameindex-output-options) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 | [`OfflineImageBufferFrameView`](imagebuffer-offline.md#offlineimagebufferframeview) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 | [`OfflineImageBufferAnnotatedView`](imagebuffer-offline.md#offlineimagebufferannotatedview) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
-| [`releaseOfflineImageBuffer`](imagebuffer-offline.md#releaseofflineimagebufferbuffer) | Recording or finished (same as `releasePipelineImageBuffer`). |
+| [`releasePipelineImageBuffer`](#releasepipelineimagebufferbuffer) | Recording or finished. |
 | [Offline OCR `recognize`](ocr-offline.md) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 
 `getOfflineImageBufferInfo` is **offline-only** (`img_off_*`). For live ids use [`getPipelineImageBufferInfo`](#getpipelineimagebufferinfobuffer).
@@ -230,7 +230,7 @@ function releasePipelineImageBuffer(
 await releasePipelineImageBuffer(finished);
 ```
 
-Releases an offline or live buffer. [`releaseOfflineImageBuffer`](imagebuffer-offline.md#releaseofflineimagebufferbuffer) does the same for both prefixes. Call when you are done with the id.
+Releases an offline or live buffer. Call when you are done with the id.
 
 ---
 

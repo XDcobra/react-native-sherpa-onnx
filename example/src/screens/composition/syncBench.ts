@@ -13,12 +13,12 @@ import {
 import {
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
@@ -116,7 +116,7 @@ async function runPeaksCheck(dir: string, file: string): Promise<void> {
       }
     }
   } finally {
-    await releaseVideoBuffer(clip).catch(() => {});
+    await releasePipelineVideoBuffer(clip).catch(() => {});
   }
 }
 
@@ -283,7 +283,7 @@ async function runParityChecks(
             cap.outputPtsUs
           )} ms (source ${logMs(cap.sourcePtsUs)} ms; read again)`
         );
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
         await sleep(800);
         cap = await player.captureFrame({ compareTo: image });
       }
@@ -320,10 +320,10 @@ async function runParityChecks(
           sameFrame: true,
         });
       } finally {
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
       }
     } finally {
-      await releaseOfflineImageBuffer(image).catch(() => {});
+      await releasePipelineImageBuffer(image).catch(() => {});
       if (ref.kind === 'fs') await unlink(ref.path).catch(() => {});
     }
   }
@@ -727,7 +727,7 @@ export async function runSyncRequest(
       });
     }
     if (req.tailChecks) {
-      const soundUs = (video.info.audio?.durationMs ?? 0) * 1000;
+      const soundUs = video.info.audio?.durationUs ?? 0;
       await runTailChecks(player, soundUs, (l) => {
         functionLines.push(l);
         console.log(
@@ -778,7 +778,7 @@ export async function runSyncRequest(
   } finally {
     show(null);
     await player?.destroy().catch(() => {});
-    if (video) await releaseVideoBuffer(video).catch(() => {});
+    if (video) await releasePipelineVideoBuffer(video).catch(() => {});
   }
   try {
     await mkdir(dir);

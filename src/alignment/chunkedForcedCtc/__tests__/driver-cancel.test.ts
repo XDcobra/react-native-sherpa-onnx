@@ -87,7 +87,7 @@ jest.mock('../../../segmentbuffer', () => ({
       durationMs: 1000,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
   }),
   appendLiveSegment: jest.fn().mockResolvedValue({
@@ -114,7 +114,7 @@ const native = SherpaOnnx as unknown as {
 };
 const segmentbuffer = jest.requireMock('../../../segmentbuffer') as {
   getPipelineSegmentBufferInfo: jest.Mock;
-  createLiveSegmentBuffer: jest.Mock;
+  createEmptyLiveSegmentBuffer: jest.Mock;
   finalizeLiveSegmentBuffer: jest.Mock;
   populateOfflineSegmentBufferIfEmpty: jest.Mock;
   releasePipelineSegmentBuffer: jest.Mock;
@@ -160,7 +160,7 @@ describe('chunkedForcedCtc/driver cancellation', () => {
 
     await expect(run(controller.signal)).rejects.toMatchObject(cancelled);
     expect(segmentbuffer.getPipelineSegmentBufferInfo).not.toHaveBeenCalled();
-    expect(segmentbuffer.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(segment.createSegmentLinkMap).not.toHaveBeenCalled();
     expect(native.alignAccurateForcedCtcFromPcm).not.toHaveBeenCalled();
   });

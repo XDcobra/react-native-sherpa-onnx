@@ -40,7 +40,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -74,7 +74,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
 // LiveTextBuffer spooling defaults to on/auto (same as STT). Keep that if you
 // later need fullIfSpooled / offline transfer of hit history. For wake
 // callbacks only, prefer spooling off to avoid disk I/O on each hit:
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   spooling: { mode: 'off' },
   onSegment: async (e) => {
     const seg = await readLiveTextSegment(e, { includeMeta: true });
@@ -331,11 +331,11 @@ Committed segment text is the keyword **label**. `KeywordDetection` also exposes
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   spooling: { mode: 'off' },
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -413,7 +413,7 @@ Additional `FILEIO_*` / detect errors can occur during model path resolution bef
 | No hits | Threshold / score / trailing blanks too strict; wrong tokens | Lower `#threshold` / `keywordsThreshold`; raise `:score`; lower `numTrailingBlanks`; regenerate tokens with the pack's `tokens.txt` |
 | Slow wake | Large `chunkSize` | Use default `1600` or smaller |
 | Invalid override | Empty / wrong `spot({ keywords })` string | Pass `keywords.txt`-format lines; omit to use init file |
-| Unexpected disk I/O | LiveTextBuffer spooling on | `createLiveTextBuffer({ spooling: { mode: 'off' } })` for callback-only |
+| Unexpected disk I/O | LiveTextBuffer spooling on | `createEmptyLiveTextBuffer({ spooling: { mode: 'off' } })` for callback-only |
 
 ## Use case examples
 
@@ -430,13 +430,13 @@ import {
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
+import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 const engine = await createKeywordSpotting({
   modelSource: { kind: 'fs', path: '/path/to/kws-models' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({ maxSegments: 256, spooling: { mode: 'off' } });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256, spooling: { mode: 'off' } });
 
 const pipeline = await engine.spot(audioIn, textOut, {
   chunkSize: 1600,
@@ -473,7 +473,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -482,7 +482,7 @@ const engine = await createKeywordSpotting({
   modelSource: { kind: 'fs', path: '/path/to/kws-models' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const hits = await createLiveTextBuffer({
+const hits = await createEmptyLiveTextBuffer({
   maxSegments: 128,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

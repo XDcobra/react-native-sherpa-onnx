@@ -67,7 +67,7 @@ console.log(result.format, result.sectionCount, result.imageOnlySections.length)
 import {
   getOfflineImageBufferFrameInfo,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { extractDocumentImages } from 'react-native-sherpa-onnx/document';
 
@@ -88,7 +88,7 @@ console.log(images.format, images.frameCount, f0.href, f0.pageNumber);
 />
 
 // Optional: await ocr.recognize(images.buffer, ocrOut); then TTS on OCR text.
-await releaseOfflineImageBuffer(images.buffer);
+await releasePipelineImageBuffer(images.buffer);
 ```
 
 ## Mixed books (app, not SDK)

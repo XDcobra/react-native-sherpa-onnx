@@ -43,7 +43,7 @@ import type {
   LiveTextBufferIdSource,
   PipelineTextBufferIdSource,
   LiveTextBufferRecordingSource,
-  CreateLiveTextBufferOptions,
+  CreateEmptyLiveTextBufferOptions,
   OfflineTextBufferFromLiveMode,
   LiveTextBufferCallbacks,
   LiveTextBufferPartialEvent,
@@ -484,8 +484,8 @@ export async function createOfflineTextBufferFromText(
  * Create a live text buffer for streaming/incremental text.
  * @throws {Error} `TEXT_INTERNAL_ERROR` — native create failed.
  */
-export async function createLiveTextBuffer(
-  options: CreateLiveTextBufferOptions = {}
+export async function createEmptyLiveTextBuffer(
+  options: CreateEmptyLiveTextBufferOptions = {}
 ): Promise<LiveTextBufferRef> {
   const p = options.streamEvents?.partial;
   const emitPartialEvents =
@@ -1300,7 +1300,7 @@ export type {
   LiveTextBufferErrorEvent,
   LiveTextBufferCallbacks,
   LiveTextBufferSegmentEvent,
-  CreateLiveTextBufferOptions,
+  CreateEmptyLiveTextBufferOptions,
   TextSegmentationMode,
   TextSegmentationConfig,
   OfflineTextBufferFromLiveMode,

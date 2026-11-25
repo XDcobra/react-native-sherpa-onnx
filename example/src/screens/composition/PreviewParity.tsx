@@ -11,7 +11,7 @@ import { unlink } from '@dr.pogodin/react-native-fs';
 import {
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   renderVideoThumbnails,
   type ExportVideoCanvas,
   type ExportVideoFit,
@@ -23,7 +23,7 @@ import {
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
@@ -102,7 +102,7 @@ export function PreviewParity(props: {
       if (o) {
         void (async () => {
           await o.player.destroy().catch(() => {});
-          await releaseVideoBuffer(o.video).catch(() => {});
+          await releasePipelineVideoBuffer(o.video).catch(() => {});
         })();
       }
     },
@@ -253,10 +253,10 @@ export function PreviewParity(props: {
             return ep;
           });
         } finally {
-          await releaseOfflineImageBuffer(cap.image).catch(() => {});
+          await releasePipelineImageBuffer(cap.image).catch(() => {});
         }
       } finally {
-        await releaseOfflineImageBuffer(still.image).catch(() => {});
+        await releasePipelineImageBuffer(still.image).catch(() => {});
         if (refPng && texts) unlink(refPng).catch(() => {});
       }
     } catch (e) {

@@ -46,7 +46,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -800,7 +800,7 @@ export default function LivePipelineShowcaseScreen() {
       // STT commits segments here; `synthesize(LiveText, LiveAudio)` attaches text-domain
       // segmentation and drains commits natively — no second buffer or JS append chain.
       // Showcase UI: notify+pull (no setInterval polling).
-      const sharedSttTtsText = await createLiveTextBuffer({
+      const sharedSttTtsText = await createEmptyLiveTextBuffer({
         streamEvents: {
           partial: {
             enabled: true,

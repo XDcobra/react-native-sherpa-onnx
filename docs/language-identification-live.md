@@ -23,7 +23,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import {
@@ -33,7 +33,7 @@ import {
 // Assume `slid` from createLanguageIdentification (see offline doc).
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer();
+const textOut = await createEmptyLiveTextBuffer();
 
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
@@ -179,11 +179,11 @@ Shapes: [Types](#types) · offline result fields: [language-identification-offli
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
     console.log(`textOut #${e.segmentIndex}`, `total=${e.totalSegments}`);
@@ -243,13 +243,13 @@ import {
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
+import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 const slid = await createLanguageIdentification({
   modelSource: { kind: 'fs', path: '/path/to/whisper-slid' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({ maxSegments: 256 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256 });
 
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
@@ -287,11 +287,11 @@ import {
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
+import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 const slid = await createLanguageIdentification({ modelSource: { kind: 'fs', path: '/path/to/slid' } });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({ maxSegments: 256 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256 });
 
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
@@ -314,9 +314,9 @@ await releasePipelineAudioBuffer(audioIn);
 Pass a live segment buffer so each language commit is also mirrored as a segment row for timeline UIs, while text output stays available for labels.
 
 ```ts
-import { createLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
+import { createEmptyLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const segOut = await createLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
+const segOut = await createEmptyLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
   targetSegmentBuffer: segOut,

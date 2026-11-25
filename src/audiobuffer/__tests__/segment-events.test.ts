@@ -139,7 +139,7 @@ describe('audiobuffer segment event wiring', () => {
 
     expect(onSegment).toHaveBeenCalledTimes(1);
     expect(onSegment.mock.calls[0][0]).toEqual({
-      bufferId: liveBufferId,
+      liveBufferId,
       segmentBufferId: segBufferId,
       segmentId: 'seg_1',
       segmentIndex: 0,
@@ -160,7 +160,7 @@ describe('audiobuffer segment event wiring', () => {
 
   it('liveAudioNotifyToSpeechSegment maps notify scalars to SpeechSegment', () => {
     const speech = liveAudioNotifyToSpeechSegment({
-      bufferId: liveBufferId,
+      liveBufferId,
       segmentBufferId: segBufferId,
       segmentId: 'seg_1',
       segmentIndex: 0,
