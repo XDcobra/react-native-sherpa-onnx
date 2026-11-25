@@ -347,7 +347,6 @@ class CompositorRenderer : public IVideoRenderer {
   bool eosWanted_ = false;
   bool eosSignaled_ = false;
   bool eosFired_ = false;
-  bool flushAfterEos_ = false;
   int64_t lastOutputNs_ = 0;
   int64_t prerollUntilUs_ = 0;
   std::unordered_map<int64_t, bool> displayByPts_;
@@ -374,10 +373,8 @@ class CompositorRenderer : public IVideoRenderer {
   /** Output frame the next taken frame belongs to, and the sequence's non-blank output frames. */
   int64_t nextOut_ = 0;
   std::vector<int64_t> seqOut_;
-  size_t seqTaken_ = 0;
   bool seqRequested_ = false;
   int64_t seqRequestUs_ = 0;
-  int64_t seqRequestedGen_ = 0;
   bool seqActive_ = false;
   /**
    * An update runs on the render thread (X-1, X-2): `Drain` neither takes the
@@ -418,7 +415,6 @@ class CompositorRenderer : public IVideoRenderer {
   int64_t lastPtsUs_ = 0;
   int64_t lastOutPtsUs_ = 0;
   int64_t lastIndex_ = -1;
-  int64_t lastOut_ = -1;
   bool havePresented_ = false;
 
   // Render-thread state (no lock: only that thread touches it).

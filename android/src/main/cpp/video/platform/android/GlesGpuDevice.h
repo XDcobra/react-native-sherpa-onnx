@@ -132,7 +132,6 @@ class GlesGpuDevice final : public GpuDevice {
   bool MakeWindowCurrent(EGLSurface surface);
   struct Pipe {
     GLuint program = 0;
-    int programKey = 0;
     PipelineDesc desc;
     /** The fragment stage's bindings (textures in slot order). */
     const void* bindings = nullptr;

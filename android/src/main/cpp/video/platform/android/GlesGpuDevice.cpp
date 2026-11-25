@@ -826,7 +826,6 @@ Result<uint32_t> GlesGpuDevice::CreatePipeline(const PipelineDesc& desc) {
     return r;
   }
   p.program = prog.value;
-  p.programKey = static_cast<int>(desc.program);
   p.desc = desc;
   r.value = ++next_;
   pipelines_[r.value] = p;

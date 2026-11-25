@@ -353,7 +353,6 @@ class PreviewPlayer {
   Status rendererFail_ = Status::Ok();
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;
-  int64_t shownTotal_ = 0;
   std::string legacyDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;

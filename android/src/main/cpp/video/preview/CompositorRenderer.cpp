@@ -98,7 +98,7 @@ Status CompositorRenderer::Configure(const VideoTrackInfo& track) {
     ready_.clear();
     displayByPts_.clear();
     firstQueued_ = firstSeen_ = false;
-    eosWanted_ = eosSignaled_ = eosFired_ = flushAfterEos_ = false;
+    eosWanted_ = eosSignaled_ = eosFired_ = false;
     failed_ = failReported_ = false;
     failure_ = Status::Ok();
     lostInARow_ = 0;
@@ -269,7 +269,6 @@ void CompositorRenderer::StopSequenceLocked() {
   seqActive_ = false;
   seqRequested_ = false;
   seqOut_.clear();
-  seqTaken_ = 0;
 }
 
 Status CompositorRenderer::StartSequence(int64_t tUs, uint64_t gen, bool soft) {
@@ -1477,7 +1476,6 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
   havePresented_ = true;
-  if (sequence) lastOut_ = job.outIndex;
   Event e;
   e.gen = job.gen;
   e.ptsUs = ptsUs;

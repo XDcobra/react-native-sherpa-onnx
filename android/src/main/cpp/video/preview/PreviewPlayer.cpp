@@ -407,7 +407,6 @@ std::string ErrorJson(const char* code, const std::string& message) {
 void PreviewPlayer::RecordFrameShown() {
   const int64_t now = NowNs();
   std::lock_guard<std::mutex> l(shownMu_);
-  ++shownTotal_;
   shownNs_.push_back(now);
   while (!shownNs_.empty() && now - shownNs_.front() > 1'000'000'000LL) shownNs_.pop_front();
 }
