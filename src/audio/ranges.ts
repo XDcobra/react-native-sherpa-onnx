@@ -16,33 +16,29 @@ export function normalizeAudioTimeRanges(
 
   const sorted: AudioTimeRange[] = [];
   for (const raw of ranges) {
-    const startMs = Number(raw?.startMs);
-    const endMs = Number(raw?.endMs);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
+    const fromUs = Number(raw?.fromUs);
+    const toUs = Number(raw?.toUs);
+    if (!Number.isFinite(fromUs) || !Number.isFinite(toUs) || toUs <= fromUs) {
       throw Object.assign(
         sdkError(
           AudioSaveErrorCode.INVALID_RANGE,
-          `each range requires finite startMs < endMs (exclusive end)`
+          `each range requires finite fromUs < toUs (exclusive end)`
         ),
         { code: AudioSaveErrorCode.INVALID_RANGE }
       );
     }
-    sorted.push({ startMs, endMs });
+    sorted.push({ fromUs, toUs });
   }
 
-  sorted.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  sorted.sort((a, b) => a.fromUs - b.fromUs || a.toUs - b.toUs);
 
   const merged: AudioTimeRange[] = [];
   for (const r of sorted) {
     const last = merged[merged.length - 1];
-    if (!last || r.startMs > last.endMs) {
-      merged.push({ startMs: r.startMs, endMs: r.endMs });
-    } else if (r.endMs > last.endMs) {
-      last.endMs = r.endMs;
+    if (!last || r.fromUs > last.toUs) {
+      merged.push({ fromUs: r.fromUs, toUs: r.toUs });
+    } else if (r.toUs > last.toUs) {
+      last.toUs = r.toUs;
     }
   }
   return merged;

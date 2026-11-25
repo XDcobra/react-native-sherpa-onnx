@@ -16,11 +16,12 @@ sealed class OfflineEntry : Closeable {
   abstract val storageKind: String
 
   val kind: String = "offlinePcmBuffer"
-  val durationMs: Double
+  /** Length in microseconds, from the frames (interleaved samples / channels). */
+  val durationUs: Long
     get() = if (sampleRate > 0) {
-      (numSamples.toDouble() / maxOf(channelCount, 1) / sampleRate) * 1000.0
+      numSamples.toLong() / maxOf(channelCount, 1) * 1_000_000L / sampleRate
     } else {
-      0.0
+      0L
     }
 
   fun toWritableMap(): WritableMap {
@@ -31,7 +32,7 @@ sealed class OfflineEntry : Closeable {
     map.putInt("sampleRate", sampleRate)
     map.putInt("channelCount", channelCount)
     map.putInt("numSamples", numSamples)
-    map.putDouble("durationMs", durationMs)
+    map.putDouble("durationUs", durationUs.toDouble())
     map.putString("storageKind", storageKind)
     return map
   }

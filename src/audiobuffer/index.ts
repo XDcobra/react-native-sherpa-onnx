@@ -49,7 +49,6 @@ import type {
   CreateEmptyLiveAudioBufferOptions,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
-  AudioTimeRange,
   OfflineFromDifferenceOptions,
   OfflineTransferFromLiveMode,
   LiveAudioBufferCallbacks,
@@ -872,10 +871,10 @@ export async function createOfflineAudioBufferFromLive(
  *
  * The source buffer stays valid and independent. `targetSampleRateHz` omit/`0`
  * copies at the source rate; `> 0` forces that rate (native band-limited
- * resample with FFmpeg, linear without; mono only). `rangeMs` copies only that
- * part of the source, read in place.
+ * resample with FFmpeg, linear without; mono only). `fromUs` / `toUs` copy only
+ * that part of the source (µs), read in place.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, invalid target rate, or
- *   `rangeMs` empty / outside the source.
+ *   `fromUs` / `toUs` empty / outside the source.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — source buffer was released.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -884,25 +883,32 @@ export async function createOfflineAudioBufferFromOffline(
   options?: OfflineFromOfflineOptions
 ): Promise<OfflineAudioBufferRef> {
   const id = resolveOfflineAudioBufferId(offlineBufferId);
-  const range = options?.rangeMs;
-  if (range !== undefined) {
-    const { startMs, endMs } = range ?? ({} as AudioTimeRange);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      startMs < 0 ||
-      endMs <= startMs
-    ) {
-      throw sdkError(
-        PipelineAudioErrorCode.INVALID_ARGUMENT,
-        `rangeMs needs finite 0 <= startMs < endMs`
-      );
-    }
+  const fromUs = options?.fromUs;
+  const toUs = options?.toUs;
+  if (
+    fromUs !== undefined &&
+    (typeof fromUs !== 'number' || !Number.isFinite(fromUs) || fromUs < 0)
+  ) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      'fromUs must be a finite number >= 0'
+    );
+  }
+  if (
+    toUs !== undefined &&
+    (typeof toUs !== 'number' ||
+      !Number.isFinite(toUs) ||
+      toUs <= (fromUs ?? 0))
+  ) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      'toUs must be a finite number > fromUs'
+    );
   }
   const result = await getNative().createOfflineAudioBufferFromOffline(id, {
     targetSampleRateHz: options?.targetSampleRateHz,
-    rangeStartMs: range?.startMs,
-    rangeEndMs: range?.endMs,
+    fromUs,
+    toUs,
   });
   const info = result as unknown as OfflineAudioBufferInfo;
   return { info, bufferId: info.bufferId as OfflineBufferHandle };
@@ -1023,10 +1029,10 @@ export async function createEmptyLiveAudioBuffer(
 
   // Parse retention union into flat native args
   let retentionMode: string | undefined;
-  let retentionSeconds: number | undefined;
+  let retentionMs: number | undefined;
   let retentionPath: string | undefined;
   let retentionTrim: string | undefined;
-  let retentionTrimMaxSeconds: number | undefined;
+  let retentionTrimMaxMs: number | undefined;
 
   if (retention === undefined || retention === 'auto') {
     retentionMode = 'auto';
@@ -1034,9 +1040,12 @@ export async function createEmptyLiveAudioBuffer(
     retentionMode = 'session';
   } else if (retention === 'none') {
     retentionMode = 'none';
-  } else if (typeof retention === 'object' && retention.mode === 'maxSeconds') {
-    retentionMode = 'maxSeconds';
-    retentionSeconds = retention.seconds;
+  } else if (
+    typeof retention === 'object' &&
+    retention.mode === 'maxDuration'
+  ) {
+    retentionMode = 'maxDuration';
+    retentionMs = retention.maxMs;
     retentionPath = retention.path;
   } else if (typeof retention === 'object' && retention.mode === 'path') {
     retentionMode = 'path';
@@ -1045,22 +1054,22 @@ export async function createEmptyLiveAudioBuffer(
       retentionTrim = retention.trim;
     } else if (
       typeof retention.trim === 'object' &&
-      'maxSeconds' in retention.trim
+      'maxMs' in retention.trim
     ) {
-      retentionTrim = 'maxSeconds';
-      retentionTrimMaxSeconds = retention.trim.maxSeconds;
+      retentionTrim = 'maxDuration';
+      retentionTrimMaxMs = retention.trim.maxMs;
     }
   }
 
   const result = await getNative().createEmptyLiveAudioBuffer({
     sampleRate: options.sampleRate ?? DEFAULT_PIPELINE_SAMPLE_RATE_HZ,
     channelCount: options.channelCount,
-    ringSeconds: options.ringSeconds,
+    ringMs: options.ringMs,
     retentionMode,
-    retentionSeconds,
+    retentionMs,
     retentionPath,
     retentionTrim,
-    retentionTrimMaxSeconds,
+    retentionTrimMaxMs,
     emitAppendedEvents: nativeEmitAppendedEvents,
     appendEventMinIntervalMs,
   });

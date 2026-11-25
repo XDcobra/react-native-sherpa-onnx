@@ -512,7 +512,7 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the resolved `decodePolicy`, or none for a source of the composition (a video, a layer image). Do not retry the same policy. See [Decoder budget](#decoder-budget). |
 | `VIDEO_SW_DECODER_DISABLED` | `software` / bundled SW requested but `ffmpeg-vsw` is not present. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9, or the display path cannot build format extras (e.g. HEVC/AVC params on iOS). iOS has no VideoToolbox VP9 — display uses bundled `ffmpeg.vp9`. |
-| `VIDEO_FRAME_EVICTED` | Live ring dropped the PTS under the playhead (`positionEvicted`). Raise `ringSeconds` or use `retention: 'session'`. |
+| `VIDEO_FRAME_EVICTED` | Live ring dropped the PTS under the playhead (`positionEvicted`). Raise `ringMs` or use `retention: 'session'`. |
 | `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition (`composition.layers`, `segments[].source`) keeps more videos open than the device decodes at once (`getMaxConcurrentVideoDecoders()`). Rejected by `createVideoPreviewPlayer` / `updateComposition`; the player keeps its composition. |
 | `VIDEO_GPU_UNAVAILABLE` | A composition or `renderer: 'compositor'` without a GPU compositor on the device. |
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`. |

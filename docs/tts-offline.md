@@ -434,7 +434,7 @@ getPipelineAudioBufferInfo(bufferId: PipelineAudioBufferIdSource): Promise<Pipel
 
 ```ts
 const info = await getPipelineAudioBufferInfo(audioBuf);
-// info.numSamples, info.sampleRate, info.durationMs, info.channelCount
+// info.numSamples, info.sampleRate, info.durationUs, info.channelCount
 ```
 
 ### `releasePipelineAudioBuffer(bufferId)` / `releasePipelineTextBuffer(bufferId)`

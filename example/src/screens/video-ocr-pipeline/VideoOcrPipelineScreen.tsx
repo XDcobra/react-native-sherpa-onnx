@@ -644,7 +644,7 @@ export default function VideoOcrPipelineScreen() {
                 1
               )} ms`}
               sampleRate={extractedAudio.info.sampleRate}
-              durationMs={extractedAudio.info.durationMs}
+              durationMs={extractedAudio.info.durationUs / 1000}
               filename={`video_ocr_audio_${Date.now()}.wav`}
               onDismiss={() => {
                 releaseAudio().catch(() => {});

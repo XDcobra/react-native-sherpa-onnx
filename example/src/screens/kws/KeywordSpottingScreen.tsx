@@ -327,7 +327,7 @@ export default function KeywordSpottingScreen() {
       const liveAudio = await createEmptyLiveAudioBuffer({
         sampleRate: SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 120,
+        ringMs: 120_000,
         retention: 'auto',
       });
       liveAudioRef.current = liveAudio;

@@ -592,7 +592,7 @@ export function ReaderListenPanel({
           'const slice = await createReaderTextSlice(doc, { from })',
           'tts.synthesize(slice.buffer, audio, { timeline: true })',
           'createReadAloudTimeline(doc, { slice, tts: result.timeline })',
-          'useReadAloudHighlights(timeline, positionMs)',
+          'useReadAloudHighlights(timeline, positionUs)',
         ]}
       />
     </View>

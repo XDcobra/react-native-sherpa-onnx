@@ -148,8 +148,8 @@ sherpa::AudioVisualizationConfig makeVisualizationConfig(
   int aggregateMode,
   bool includeTimeline,
   int frameCount,
-  double frameDurationMs,
-  double maxAnalysisDurationMs,
+  double frameDurationUs,
+  double maxAnalysisDurationUs,
   int levelsMaxStftFrames) {
   sherpa::AudioVisualizationConfig cfg;
   cfg.sampleRate = std::max(1, sampleRate);
@@ -160,13 +160,13 @@ sherpa::AudioVisualizationConfig makeVisualizationConfig(
   cfg.hopSize = hopSize;
   cfg.aggregateMode = toAggregateMode(aggregateMode);
   cfg.timeline.enabled =
-    includeTimeline || frameCount > 0 || frameDurationMs > 0.0;
+    includeTimeline || frameCount > 0 || frameDurationUs > 0.0;
   cfg.timeline.frameCount = frameCount;
-  cfg.timeline.frameDurationMs = frameDurationMs;
+  cfg.timeline.frameDurationUs = frameDurationUs;
   cfg.timeline.maxAnalysisSamples =
-    maxAnalysisDurationMs > 0.0
+    maxAnalysisDurationUs > 0.0
       ? static_cast<int64_t>(
-        (cfg.sampleRate * maxAnalysisDurationMs) / 1000.0)
+        (cfg.sampleRate * maxAnalysisDurationUs) / 1000000.0)
       : 0;
   cfg.levels.maxStftFrames =
     includeTimeline ? 0 : std::max(0, levelsMaxStftFrames);
@@ -223,8 +223,8 @@ jobject profileToHashMap(
   jobject durationValue = env->CallStaticObjectMethod(
       longClass,
       longValueOf,
-      static_cast<jlong>(profile.durationMs));
-  putEntry("durationMs", durationValue);
+      static_cast<jlong>(profile.durationUs));
+  putEntry("durationUs", durationValue);
   env->DeleteLocalRef(durationValue);
 
   jobject frameCountValue = env->CallStaticObjectMethod(
@@ -242,8 +242,8 @@ jobject profileToHashMap(
   jobject frameDurationValue = env->CallStaticObjectMethod(
       doubleClass,
       doubleValueOf,
-      static_cast<jdouble>(profile.frameDurationMs));
-  putEntry("frameDurationMs", frameDurationValue);
+      static_cast<jdouble>(profile.frameDurationUs));
+  putEntry("frameDurationUs", frameDurationValue);
   env->DeleteLocalRef(frameDurationValue);
 
   if (profile.frameCount > 0 && !profile.frames.empty()) {
@@ -299,8 +299,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeCreateVisualizationAccumulator(
     jint aggregateMode,
     jboolean includeTimeline,
     jint frameCount,
-    jdouble frameDurationMs,
-    jdouble maxAnalysisDurationMs,
+    jdouble frameDurationUs,
+    jdouble maxAnalysisDurationUs,
     jint levelsMaxStftFrames) {
   auto cfg = makeVisualizationConfig(
       static_cast<int>(sampleRate),
@@ -312,8 +312,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeCreateVisualizationAccumulator(
       static_cast<int>(aggregateMode),
       static_cast<bool>(includeTimeline),
       static_cast<int>(frameCount),
-      static_cast<double>(frameDurationMs),
-      static_cast<double>(maxAnalysisDurationMs),
+      static_cast<double>(frameDurationUs),
+      static_cast<double>(maxAnalysisDurationUs),
       static_cast<int>(levelsMaxStftFrames));
 
   auto *handle = new JniVisualizationAccumulator(cfg);
@@ -441,8 +441,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     jint aggregateMode,
     jboolean includeTimeline,
     jint frameCount,
-    jdouble frameDurationMs,
-    jdouble maxAnalysisDurationMs,
+    jdouble frameDurationUs,
+    jdouble maxAnalysisDurationUs,
     jint levelsMaxStftFrames,
     jobject progressCallback) {
   const char *path = nullptr;
@@ -466,13 +466,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     return nullptr;
   }
 
-  int64_t probedDurationMs = -1;
+  int64_t probedDurationUs = -1;
   try {
     const auto probeResult =
         sherpa::probeFileDuration(path, static_cast<int>(inputFd));
-    probedDurationMs = probeResult.durationMs;
+    probedDurationUs = probeResult.durationUs;
   } catch (...) {
-    probedDurationMs = -1;
+    probedDurationUs = -1;
   }
 
   sherpa::AudioDecodeConfig decodeConfig;
@@ -498,13 +498,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
       static_cast<int>(aggregateMode),
       static_cast<bool>(includeTimeline),
       static_cast<int>(frameCount),
-      static_cast<double>(frameDurationMs),
-      static_cast<double>(maxAnalysisDurationMs),
+      static_cast<double>(frameDurationUs),
+      static_cast<double>(maxAnalysisDurationUs),
       static_cast<int>(levelsMaxStftFrames));
     accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
-    if (probedDurationMs > 0 && !includeTimeline) {
+    if (probedDurationUs > 0 && !includeTimeline) {
       const int64_t expectedSamples =
-          (probedDurationMs * static_cast<int64_t>(outputSampleRate)) / 1000;
+          (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
       accumulator->setExpectedTotalSamples(expectedSamples);
     }
     if (progressBridge) {
@@ -528,13 +528,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
           static_cast<int>(aggregateMode),
           static_cast<bool>(includeTimeline),
           static_cast<int>(frameCount),
-          static_cast<double>(frameDurationMs),
-          static_cast<double>(maxAnalysisDurationMs),
+          static_cast<double>(frameDurationUs),
+          static_cast<double>(maxAnalysisDurationUs),
           static_cast<int>(levelsMaxStftFrames));
       accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
-      if (probedDurationMs > 0 && !includeTimeline) {
+      if (probedDurationUs > 0 && !includeTimeline) {
         const int64_t expectedSamples =
-            (probedDurationMs * static_cast<int64_t>(outputSampleRate)) / 1000;
+            (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
         accumulator->setExpectedTotalSamples(expectedSamples);
       }
       if (progressBridge) {
@@ -582,8 +582,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
           static_cast<int>(aggregateMode),
           static_cast<bool>(includeTimeline),
           static_cast<int>(frameCount),
-          static_cast<double>(frameDurationMs),
-          static_cast<double>(maxAnalysisDurationMs),
+          static_cast<double>(frameDurationUs),
+          static_cast<double>(maxAnalysisDurationUs),
           static_cast<int>(levelsMaxStftFrames));
       accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
     }
@@ -617,20 +617,20 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
     JNIEnv *env,
     jclass /*clazz*/,
     jint sampleRate,
-    jlong durationMs,
+    jlong durationUs,
     jint barCount,
     jfloatArray levels,
     jint frameCount,
-    jdouble frameDurationMs,
+    jdouble frameDurationUs,
     jfloatArray frames,
     jboolean includeFrames) {
   try {
     sherpa::AudioVisualizationProfile profile;
     profile.sampleRate = static_cast<int>(sampleRate);
-    profile.durationMs = static_cast<int64_t>(durationMs);
+    profile.durationUs = static_cast<int64_t>(durationUs);
     profile.barCount = static_cast<int>(barCount);
     profile.frameCount = static_cast<int>(frameCount);
-    profile.frameDurationMs = static_cast<double>(frameDurationMs);
+    profile.frameDurationUs = static_cast<double>(frameDurationUs);
 
     if (!levels) {
       throw std::runtime_error(
@@ -666,7 +666,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
           profile.frames.data());
     } else {
       profile.frameCount = 0;
-      profile.frameDurationMs = 0.0;
+      profile.frameDurationUs = 0.0;
       profile.frames.clear();
     }
 

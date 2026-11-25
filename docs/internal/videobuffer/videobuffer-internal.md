@@ -38,7 +38,7 @@ Retention:
 | --- | --- |
 | `session` (default) | Temp spool under `sherpa-video`, deleted on release |
 | `none` | Ring only |
-| `maxSeconds` | Rolling: delete oldest segments |
+| `maxDuration` | Rolling: delete oldest segments |
 | `path` | Caller-owned directory |
 
 ## Invariants

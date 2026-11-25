@@ -25,7 +25,7 @@ describe('computeAudioVisualizationProfile', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 1234,
+      durationUs: 1_234_000,
       barCount: 96,
       levels: Array.from({ length: 96 }, () => 0.5),
     });
@@ -45,7 +45,7 @@ describe('computeAudioVisualizationProfile', () => {
         maxHz: 0,
         timeAggregate: 'max_hold',
         includeTimeline: false,
-        maxAnalysisDurationMs: 0,
+        maxAnalysisDurationUs: 0,
         levelsMaxStftFrames: 1024,
         analysisSampleRateHz: 0,
       }
@@ -76,7 +76,7 @@ describe('computeAudioVisualizationProfile', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 48000,
-      durationMs: 500,
+      durationUs: 500_000,
       barCount: 32,
       levels: Array.from({ length: 32 }, (_, i) => i / 32),
     });
@@ -100,7 +100,7 @@ describe('computeAudioVisualizationProfile', () => {
         maxHz: 12000,
         timeAggregate: 'max_hold',
         includeTimeline: false,
-        maxAnalysisDurationMs: 0,
+        maxAnalysisDurationUs: 0,
         levelsMaxStftFrames: 1024,
         analysisSampleRateHz: 0,
       }
@@ -111,7 +111,7 @@ describe('computeAudioVisualizationProfile', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 42,
+      durationUs: 42_000,
       barCount: 5,
       levels: [1.4, -0.5, 0.2],
     });
@@ -133,7 +133,7 @@ describe('computeAudioVisualizationProfile', () => {
         maxHz: 0,
         timeAggregate: 'max_hold',
         includeTimeline: false,
-        maxAnalysisDurationMs: 0,
+        maxAnalysisDurationUs: 0,
         levelsMaxStftFrames: 1024,
         analysisSampleRateHz: 0,
       }
@@ -146,11 +146,11 @@ describe('computeAudioVisualizationProfile', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 320,
+      durationUs: 320_000,
       barCount: 16,
       levels: Array.from({ length: 16 }, () => 0.2),
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
 
     await computeAudioVisualizationProfile(offId, {
@@ -169,7 +169,7 @@ describe('computeAudioVisualizationProfile', () => {
         maxHz: 0,
         timeAggregate: 'mean',
         includeTimeline: false,
-        maxAnalysisDurationMs: 0,
+        maxAnalysisDurationUs: 0,
         levelsMaxStftFrames: 1024,
         analysisSampleRateHz: 0,
       }

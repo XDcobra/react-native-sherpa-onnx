@@ -456,7 +456,7 @@ bool pa_create_offline_from_samples(const float *samples, size_t count, int samp
             std::to_string(entry->sampleRate) + ",\"channelCount\":" +
             std::to_string(entry->channelCount) +
             ",\"numSamples\":" + std::to_string(entry->numSamples()) +
-            ",\"durationMs\":" + std::to_string(entry->durationMs()) + "}";
+            ",\"durationUs\":" + std::to_string(entry->durationUs()) + "}";
   }
   return true;
 }

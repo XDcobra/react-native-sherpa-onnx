@@ -29,10 +29,10 @@ describe('audio visualization sidecar persist', () => {
 
   test('saveAudioVisualizationProfile requires destination and maps native result', async () => {
     mockNative.saveAudioVisualizationProfile.mockResolvedValue({
-      format: 'sherpa_viz_v1',
+      format: 'sherpa_viz_v2',
       kind: 'spectrum_bars',
       barCount: 8,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       sampleRate: 16000,
       hasFrames: false,
       output: { outputKind: 'fs', outputPath: '/tmp/a.wav.sviz' },
@@ -42,11 +42,11 @@ describe('audio visualization sidecar persist', () => {
       {
         kind: 'spectrum_bars',
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
         barCount: 8,
         levels: Array.from({ length: 8 }, () => 0.25),
         frameCount: 0,
-        frameDurationMs: 0,
+        frameDurationUs: 0,
       },
       {
         destination: { kind: 'fs', path: '/tmp/a.wav.sviz' },
@@ -65,7 +65,7 @@ describe('audio visualization sidecar persist', () => {
         destination: { kind: 'fs', path: '/tmp/a.wav.sviz' },
         overwrite: true,
         includeFrames: false,
-        format: 'sherpa_viz_v1',
+        format: 'sherpa_viz_v2',
       })
     );
     expect(saved.output).toEqual({ kind: 'fs', path: '/tmp/a.wav.sviz' });
@@ -76,11 +76,11 @@ describe('audio visualization sidecar persist', () => {
     mockNative.loadAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 48000,
-      durationMs: 500,
+      durationUs: 500_000,
       barCount: 4,
       levels: [0.1, 0.2, 0.3, 0.4],
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
 
     const profile = await loadAudioVisualizationProfile({
@@ -100,17 +100,17 @@ describe('audio visualization sidecar persist', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 250,
+      durationUs: 250_000,
       barCount: 4,
       levels: [0.5, 0.5, 0.5, 0.5],
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
     mockNative.saveAudioVisualizationProfile.mockResolvedValue({
-      format: 'sherpa_viz_v1',
+      format: 'sherpa_viz_v2',
       kind: 'spectrum_bars',
       barCount: 4,
-      durationMs: 250,
+      durationUs: 250_000,
       sampleRate: 16000,
       hasFrames: false,
       output: { outputKind: 'fs', outputPath: '/tmp/out.sviz' },
@@ -139,11 +139,11 @@ describe('audio visualization sidecar persist', () => {
       return {
         kind: 'spectrum_bars',
         sampleRate: 16000,
-        durationMs: 250,
+        durationUs: 250_000,
         barCount: 4,
         levels: [0.5, 0.5, 0.5, 0.5],
         frameCount: 0,
-        frameDurationMs: 0,
+        frameDurationUs: 0,
       };
     });
     mockNative.saveAudioVisualizationProfile.mockClear();
@@ -171,11 +171,11 @@ describe('audio visualization sidecar persist', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 250,
+      durationUs: 250_000,
       barCount: 4,
       levels: [0.5, 0.5, 0.5, 0.5],
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
 
     const result = await computeAudioVisualizationProfile({

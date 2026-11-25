@@ -77,7 +77,7 @@ export function ReaderReadAloudPanel({
   const imagesRef = useRef<string | null>(null);
   const docRef = useRef<ReaderDocument | null>(null);
 
-  const { play, stop, busy, playing, timeline, positionMs } =
+  const { play, stop, busy, playing, timeline, positionUs } =
     useReaderReadAloud(doc, {
       getEngine,
       sampleRate,
@@ -151,7 +151,7 @@ export function ReaderReadAloudPanel({
   };
 
   // ---- Highlights: the chosen start paragraph, then sentence and word ----
-  const readAloud = useReadAloudHighlights(timeline, positionMs, {
+  const readAloud = useReadAloudHighlights(timeline, positionUs, {
     show,
     sentenceStyle: { style: sentenceStyle },
     wordStyle: { style: wordStyle },

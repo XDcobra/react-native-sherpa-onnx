@@ -26,7 +26,7 @@ struct AudioDecodeResult {
 };
 
 struct AudioFileProbeResult {
-  int64_t durationMs = -1;  // -1 = unknown
+  int64_t durationUs = -1;  // -1 = unknown
   bool isExact = false;     // true when container/stream duration is reliable
 };
 

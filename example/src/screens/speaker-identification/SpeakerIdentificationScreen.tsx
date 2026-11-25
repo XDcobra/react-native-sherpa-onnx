@@ -775,7 +775,7 @@ export default function SpeakerIdentificationScreen() {
       const liveIn = await createEmptyLiveAudioBuffer({
         sampleRate: LIVE_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
       });
       liveInRef.current = liveIn;

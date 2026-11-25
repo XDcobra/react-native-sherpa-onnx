@@ -170,24 +170,24 @@ object PipelineAudioRegistry {
   }
 
   /**
-   * New offline buffer from `[rangeStartMs, rangeEndMs)` of an offline buffer
+   * New offline buffer from `[fromUs, toUs)` (µs) of an offline buffer
    * (null: buffer start / end) at `targetSampleRateHz` (null/0: source rate).
    * Resampling is band-limited (libswresample) when FFmpeg is linked.
    */
   fun createOfflineFromOffline(
     sourceBufferId: String,
     targetSampleRateHz: Int? = null,
-    rangeStartMs: Double? = null,
-    rangeEndMs: Double? = null,
+    fromUs: Double? = null,
+    toUs: Double? = null,
   ): OfflineEntry {
     val source =
       getOffline(sourceBufferId)
         ?: throw IllegalArgumentException("Offline buffer not found: $sourceBufferId")
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, source.sampleRate)
     val startFrame =
-      rangeStartMs?.let { kotlin.math.round(it * source.sampleRate / 1000.0).toLong() } ?: 0L
+      fromUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: 0L
     val endFrame =
-      rangeEndMs?.let { kotlin.math.round(it * source.sampleRate / 1000.0).toLong() } ?: -1L
+      toUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: -1L
     val fullRange = startFrame <= 0L && endFrame < 0L
     if (!fullRange || effectiveTarget != source.sampleRate) {
       if (effectiveTarget != source.sampleRate && source.channelCount != 1) {

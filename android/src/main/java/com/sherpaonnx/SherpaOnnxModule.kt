@@ -1549,8 +1549,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val aggregateCode: Int,
     val includeTimeline: Boolean,
     val frameCount: Int,
-    val frameDurationMs: Double,
-    val maxAnalysisDurationMs: Double,
+    val frameDurationUs: Double,
+    val maxAnalysisDurationUs: Double,
     val levelsMaxStftFrames: Int,
     val analysisSampleRateHz: Double,
     val progressOperationId: String? = null,
@@ -1621,7 +1621,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     val hasFrameCount = frameCountRaw > 0.0
     val hasFrameDuration =
-      options.hasKey("frameDurationMs") && !options.isNull("frameDurationMs")
+      options.hasKey("frameDurationUs") && !options.isNull("frameDurationUs")
     val includeTimeline =
       (options.hasKey("includeTimeline") && !options.isNull("includeTimeline") &&
         options.getBoolean("includeTimeline")) || hasFrameCount || hasFrameDuration
@@ -1636,23 +1636,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
 
-    var frameDurationMs = 0.0
+    var frameDurationUs = 0.0
     if (frameCount <= 0 && hasFrameDuration) {
-      val raw = parseOptionalNumber(options, "frameDurationMs") ?: 0.0
-      frameDurationMs = raw
-      if (frameDurationMs < 50.0 || frameDurationMs > 10000.0) {
+      val raw = parseOptionalNumber(options, "frameDurationUs") ?: 0.0
+      frameDurationUs = raw
+      if (frameDurationUs < 50_000.0 || frameDurationUs > 10_000_000.0) {
         throw IllegalArgumentException(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationMs must be between 50 and 10000"
+          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationUs must be between 50000 and 10000000"
         )
       }
     }
 
-    if (includeTimeline && frameCount <= 0 && frameDurationMs <= 0.0) {
-      frameDurationMs = 500.0
+    if (includeTimeline && frameCount <= 0 && frameDurationUs <= 0.0) {
+      frameDurationUs = 500_000.0
     }
 
-    val maxAnalysisDurationMs =
-      (parseOptionalNumber(options, "maxAnalysisDurationMs") ?: 0.0).coerceAtLeast(0.0)
+    val maxAnalysisDurationUs =
+      (parseOptionalNumber(options, "maxAnalysisDurationUs") ?: 0.0).coerceAtLeast(0.0)
 
     val levelsMaxStftFrames =
       if (!includeTimeline) {
@@ -1694,8 +1694,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       aggregateCode = aggregateCode,
       includeTimeline = includeTimeline,
       frameCount = frameCount,
-      frameDurationMs = frameDurationMs,
-      maxAnalysisDurationMs = maxAnalysisDurationMs,
+      frameDurationUs = frameDurationUs,
+      maxAnalysisDurationUs = maxAnalysisDurationUs,
       levelsMaxStftFrames = levelsMaxStftFrames,
       analysisSampleRateHz = analysisSampleRateHz,
       progressOperationId = progressOperationId,
@@ -1707,7 +1707,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     fallbackBarCount: Int,
   ): com.facebook.react.bridge.WritableMap {
     val sampleRate = (nativeResult["sampleRate"] as? Int) ?: 0
-    val durationMs = when (val value = nativeResult["durationMs"]) {
+    val durationUs = when (val value = nativeResult["durationUs"]) {
       is Long -> value.toDouble()
       is Int -> value.toDouble()
       is Double -> value
@@ -1718,7 +1718,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       .coerceAtLeast(1)
     val frameCount = ((nativeResult["frameCount"] as? Int) ?: 0)
       .coerceAtLeast(0)
-    val frameDurationMs = when (val value = nativeResult["frameDurationMs"]) {
+    val frameDurationUs = when (val value = nativeResult["frameDurationUs"]) {
       is Double -> value
       is Float -> value.toDouble()
       is Int -> value.toDouble()
@@ -1744,10 +1744,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val map = Arguments.createMap()
     map.putString("kind", "spectrum_bars")
     map.putInt("sampleRate", sampleRate.coerceAtLeast(0))
-    map.putDouble("durationMs", durationMs.coerceAtLeast(0.0))
+    map.putDouble("durationUs", durationUs.coerceAtLeast(0.0))
     map.putInt("barCount", nativeBarCount)
     map.putInt("frameCount", frameCount)
-    map.putDouble("frameDurationMs", frameDurationMs)
+    map.putDouble("frameDurationUs", frameDurationUs)
     if (!framesTransferId.isNullOrBlank()) {
       map.putString("framesTransferId", framesTransferId)
     }
@@ -1779,8 +1779,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       options.aggregateCode,
       options.includeTimeline,
       options.frameCount,
-      options.frameDurationMs,
-      options.maxAnalysisDurationMs,
+      options.frameDurationUs,
+      options.maxAnalysisDurationUs,
       options.levelsMaxStftFrames,
     )
 
@@ -1857,8 +1857,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         options.aggregateCode,
         options.includeTimeline,
         options.frameCount,
-        options.frameDurationMs,
-        options.maxAnalysisDurationMs,
+        options.frameDurationUs,
+        options.maxAnalysisDurationUs,
         options.levelsMaxStftFrames,
         progressCallback,
       ) as? HashMap<String, Any>
@@ -1875,8 +1875,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       options.aggregateCode,
       options.includeTimeline,
       options.frameCount,
-      options.frameDurationMs,
-      options.maxAnalysisDurationMs,
+      options.frameDurationUs,
+      options.maxAnalysisDurationUs,
       options.levelsMaxStftFrames,
     )
     if (accumulatorPtr == 0L) {
@@ -1980,8 +1980,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               normalizedOptions.aggregateCode,
               normalizedOptions.includeTimeline,
               normalizedOptions.frameCount,
-              normalizedOptions.frameDurationMs,
-              normalizedOptions.maxAnalysisDurationMs,
+              normalizedOptions.frameDurationUs,
+              normalizedOptions.maxAnalysisDurationUs,
               normalizedOptions.levelsMaxStftFrames,
               progressCallback,
             ) as? HashMap<String, Any>
@@ -2057,9 +2057,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           } else {
             0
           }
-        val durationMs =
-          if (profile.hasKey("durationMs") && !profile.isNull("durationMs")) {
-            profile.getDouble("durationMs").toLong()
+        val durationUs =
+          if (profile.hasKey("durationUs") && !profile.isNull("durationUs")) {
+            profile.getDouble("durationUs").toLong()
           } else {
             0L
           }
@@ -2069,9 +2069,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           } else {
             0
           }
-        val frameDurationMs =
-          if (profile.hasKey("frameDurationMs") && !profile.isNull("frameDurationMs")) {
-            profile.getDouble("frameDurationMs")
+        val frameDurationUs =
+          if (profile.hasKey("frameDurationUs") && !profile.isNull("frameDurationUs")) {
+            profile.getDouble("frameDurationUs")
           } else {
             0.0
           }
@@ -2106,21 +2106,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
         val bytes = nativeEncodeVisualizationSidecar(
           sampleRate,
-          durationMs,
+          durationUs,
           barCount,
           levels,
           if (wantFrames) frameCount else 0,
-          if (wantFrames) frameDurationMs else 0.0,
+          if (wantFrames) frameDurationUs else 0.0,
           frames,
           wantFrames,
         )
 
         val written = fileIOHelper.saveBytes(bytes, destination, overwrite, createParentDirectories = true)
         val result = Arguments.createMap()
-        result.putString("format", "sherpa_viz_v1")
+        result.putString("format", "sherpa_viz_v2")
         result.putString("kind", "spectrum_bars")
         result.putInt("barCount", barCount)
-        result.putDouble("durationMs", durationMs.toDouble())
+        result.putDouble("durationUs", durationUs.toDouble())
         result.putInt("sampleRate", sampleRate)
         result.putBoolean("hasFrames", wantFrames)
         result.putMap("output", written)
@@ -2392,13 +2392,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           throw RuntimeException("PROBE_INTERNAL_ERROR: Invalid native probe result")
         }
 
-        val durationMs = result[0]
-        if (durationMs < 0) {
+        val durationUs = result[0]
+        if (durationUs < 0) {
           throw RuntimeException("PROBE_DURATION_UNKNOWN: Could not determine duration")
         }
 
         val map = Arguments.createMap()
-        map.putDouble("durationMs", durationMs.toDouble())
+        map.putDouble("durationUs", durationUs.toDouble())
         map.putBoolean("isExact", result[1] != 0L)
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
@@ -2720,23 +2720,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           null
         }
-      val rangeStartMs =
-        if (options != null && options.hasKey("rangeStartMs") && !options.isNull("rangeStartMs")) {
-          options.getDouble("rangeStartMs")
+      val fromUs =
+        if (options != null && options.hasKey("fromUs") && !options.isNull("fromUs")) {
+          options.getDouble("fromUs")
         } else {
           null
         }
-      val rangeEndMs =
-        if (options != null && options.hasKey("rangeEndMs") && !options.isNull("rangeEndMs")) {
-          options.getDouble("rangeEndMs")
+      val toUs =
+        if (options != null && options.hasKey("toUs") && !options.isNull("toUs")) {
+          options.getDouble("toUs")
         } else {
           null
         }
       val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromOffline(
         offlineBufferId,
         targetSampleRateHz,
-        rangeStartMs,
-        rangeEndMs,
+        fromUs,
+        toUs,
       )
       promise.resolve(entry.toWritableMap())
     } catch (e: IllegalArgumentException) {
@@ -2853,7 +2853,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           16000
         }
       val channelCount = if (options.hasKey("channelCount")) options.getDouble("channelCount").toInt() else 1
-      val ringSeconds = if (options.hasKey("ringSeconds")) options.getDouble("ringSeconds") else 60.0
+      // Capacities cross in ms (policy); the ring and the retention are sized in seconds internally.
+      val ringSeconds = (if (options.hasKey("ringMs")) options.getDouble("ringMs") else 60_000.0) / 1000.0
 
       val emitAppendedEvents =
         options.hasKey("emitAppendedEvents") && !options.isNull("emitAppendedEvents") && options.getBoolean("emitAppendedEvents")
@@ -2867,8 +2868,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       // Parse retention options
       val retentionModeStr = if (options.hasKey("retentionMode") && !options.isNull("retentionMode"))
         options.getString("retentionMode") else "auto"
-      val retentionSeconds = if (options.hasKey("retentionSeconds") && !options.isNull("retentionSeconds"))
-        options.getDouble("retentionSeconds") else 0.0
+      val retentionSeconds = (if (options.hasKey("retentionMs") && !options.isNull("retentionMs"))
+        options.getDouble("retentionMs") else 0.0) / 1000.0
       val retentionPath = if (options.hasKey("retentionPath") && !options.isNull("retentionPath"))
         options.getString("retentionPath") else null
 
@@ -2893,9 +2894,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.SESSION,
           )
         }
-        "maxSeconds" -> {
+        "maxDuration" -> {
           if (retentionSeconds <= 0.0) {
-            throw IllegalArgumentException("retention mode 'maxSeconds' requires retentionSeconds > 0")
+            throw IllegalArgumentException("retention mode 'maxDuration' requires maxMs > 0")
           }
           val path = retentionPath ?: run {
             val tempDir = reactApplicationContext.cacheDir
@@ -2913,14 +2914,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             options.getString("retentionTrim") else "session"
           val mode = when (trimStr) {
             "auto" -> com.sherpaonnx.audio.pipeline.RetentionMode.AUTO
-            "maxSeconds" -> com.sherpaonnx.audio.pipeline.RetentionMode.MAX_SECONDS
+            "maxDuration" -> com.sherpaonnx.audio.pipeline.RetentionMode.MAX_SECONDS
             "session" -> com.sherpaonnx.audio.pipeline.RetentionMode.SESSION
-            else -> throw IllegalArgumentException("Unknown retentionTrim '$trimStr'. Valid values are: 'auto', 'maxSeconds', 'session'.")
+            else -> throw IllegalArgumentException("Unknown retentionTrim '$trimStr'. Valid values are: 'auto', 'maxDuration', 'session'.")
           }
-          val trimMaxSeconds = if (trimStr == "maxSeconds" && options.hasKey("retentionTrimMaxSeconds") && !options.isNull("retentionTrimMaxSeconds"))
-            options.getDouble("retentionTrimMaxSeconds") else 0.0
-          if (trimStr == "maxSeconds" && trimMaxSeconds <= 0.0) {
-            throw IllegalArgumentException("retentionTrim 'maxSeconds' requires retentionTrimMaxSeconds > 0")
+          val trimMaxSeconds = (if (trimStr == "maxDuration" && options.hasKey("retentionTrimMaxMs") && !options.isNull("retentionTrimMaxMs"))
+            options.getDouble("retentionTrimMaxMs") else 0.0) / 1000.0
+          if (trimStr == "maxDuration" && trimMaxSeconds <= 0.0) {
+            throw IllegalArgumentException("retention.trim 'maxDuration' requires maxMs > 0")
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -3151,7 +3152,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     outputPath: String, format: String, outputSampleRateHz: Int,
     bitrate: Int, quality: Int, operationId: String,
     cancelFlagAddr: Long,
-    rangesMs: List<com.sherpaonnx.audio.AudioSaveRanges.MsRange> = emptyList(),
+    rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
   ) {
     val channelCount = entry.channelCount
@@ -3159,11 +3160,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       throw RuntimeException("AUDIO_SAVE_ENCODE_ERROR: Invalid channel/sample alignment")
     }
     val totalFrames = (entry.numSamples / channelCount).toLong()
-    val spans = if (rangesMs.isEmpty()) {
+    val spans = if (rangesUs.isEmpty()) {
       listOf(com.sherpaonnx.audio.FrameSpan(0L, totalFrames))
     } else {
       com.sherpaonnx.audio.AudioSaveRanges.toFrameSpans(
-        com.sherpaonnx.audio.AudioSaveRanges.normalizeMs(rangesMs),
+        com.sherpaonnx.audio.AudioSaveRanges.normalizeUs(rangesUs),
         entry.sampleRate,
         totalFrames,
       )
@@ -3229,10 +3230,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     inputPath: String?, inputFd: Int, outputPath: String, format: String,
     outputSampleRateHz: Int, bitrate: Int, quality: Int,
     operationId: String, cancelFlagAddr: Long,
-    rangesMs: List<com.sherpaonnx.audio.AudioSaveRanges.MsRange> = emptyList(),
+    rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
   ) {
-    val normalizedRanges = com.sherpaonnx.audio.AudioSaveRanges.normalizeMs(rangesMs)
+    val normalizedRanges = com.sherpaonnx.audio.AudioSaveRanges.normalizeUs(rangesUs)
     if (normalizedRanges.isEmpty()) {
       encodeViaDecodeFileFull(
         inputPath, inputFd, outputPath, format,
@@ -3305,7 +3306,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     inputPath: String?, inputFd: Int, outputPath: String, format: String,
     outputSampleRateHz: Int, bitrate: Int, quality: Int,
     cancelFlagAddr: Long,
-    rangesMs: List<com.sherpaonnx.audio.AudioSaveRanges.MsRange>,
+    rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange>,
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
   ) {
     var encodeSessionPtr = 0L
@@ -3320,7 +3321,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (srcRate > 0) return
       srcRate = rate
       val totalFrames = if (totalEstimate > 0L) totalEstimate else Long.MAX_VALUE / 4
-      spans = com.sherpaonnx.audio.AudioSaveRanges.toFrameSpans(rangesMs, srcRate, totalFrames)
+      spans = com.sherpaonnx.audio.AudioSaveRanges.toFrameSpans(rangesUs, srcRate, totalFrames)
       selectedFramesEstimate = com.sherpaonnx.audio.AudioSaveRanges.totalFrames(spans)
       if (selectedFramesEstimate <= 0L) {
         throw IllegalArgumentException("Buffer is empty")
@@ -3449,8 +3450,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val rate = outputSampleRateHz.toInt()
     if (!validateAudioSaveParams(format, rate, promise)) return
 
-    val rangesMs = try {
-      com.sherpaonnx.audio.AudioSaveRanges.parseMsRanges(ranges)
+    val rangesUs = try {
+      com.sherpaonnx.audio.AudioSaveRanges.parseUsRanges(ranges)
     } catch (e: IllegalArgumentException) {
       promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
       return
@@ -3478,12 +3479,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (bufferId.startsWith("off_")) {
             saveOfflineBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
-              operationId, cancelFlagAddr, rangesMs, progress,
+              operationId, cancelFlagAddr, rangesUs, progress,
             )
           } else if (bufferId.startsWith("live_")) {
             saveLiveBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
-              operationId, cancelFlagAddr, rangesMs, progress,
+              operationId, cancelFlagAddr, rangesUs, progress,
             )
           } else {
             throw IllegalArgumentException("Invalid buffer ID prefix: expected off_ or live_")
@@ -3544,7 +3545,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun saveOfflineBuffer(
     bufferId: String, outputPath: String, format: String, rate: Int,
     bitrate: Int, quality: Int, operationId: String, cancelFlagAddr: Long,
-    rangesMs: List<com.sherpaonnx.audio.AudioSaveRanges.MsRange> = emptyList(),
+    rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getOffline(bufferId)
@@ -3552,7 +3553,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (entry.numSamples == 0) throw IllegalArgumentException("Buffer is empty")
 
     encodeViaOfflineReader(
-      entry, outputPath, format, rate, bitrate, quality, operationId, cancelFlagAddr, rangesMs,
+      entry, outputPath, format, rate, bitrate, quality, operationId, cancelFlagAddr, rangesUs,
       progress,
     )
   }
@@ -3560,7 +3561,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun saveLiveBuffer(
     bufferId: String, outputPath: String, format: String, rate: Int,
     bitrate: Int, quality: Int, operationId: String, cancelFlagAddr: Long,
-    rangesMs: List<com.sherpaonnx.audio.AudioSaveRanges.MsRange> = emptyList(),
+    rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(bufferId)
@@ -3576,10 +3577,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val spoolPath = entry.spoolFilePath
     if (spoolPath != null) {
       encodeViaDecodeFile(
-        spoolPath, -1, outputPath, format, rate, bitrate, quality, operationId, cancelFlagAddr, rangesMs,
+        spoolPath, -1, outputPath, format, rate, bitrate, quality, operationId, cancelFlagAddr, rangesUs,
         progress,
       )
-    } else if (rangesMs.isEmpty()) {
+    } else if (rangesUs.isEmpty()) {
       val snapshot = entry.snapshotRing()
       encodeViaPcm(
         snapshot, entry.sampleRate, 1, outputPath, format, rate, bitrate, quality, operationId,
@@ -3590,7 +3591,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val snapshot = entry.snapshotRing()
       val totalFrames = snapshot.size.toLong()
       val spans = com.sherpaonnx.audio.AudioSaveRanges.toFrameSpans(
-        com.sherpaonnx.audio.AudioSaveRanges.normalizeMs(rangesMs),
+        com.sherpaonnx.audio.AudioSaveRanges.normalizeUs(rangesUs),
         entry.sampleRate,
         totalFrames,
       )
@@ -3624,8 +3625,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val rate = outputSampleRateHz.toInt()
     if (!validateAudioSaveParams(format, rate, promise)) return
 
-    val rangesMs = try {
-      com.sherpaonnx.audio.AudioSaveRanges.parseMsRanges(ranges)
+    val rangesUs = try {
+      com.sherpaonnx.audio.AudioSaveRanges.parseUsRanges(ranges)
     } catch (e: IllegalArgumentException) {
       promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
       return
@@ -3672,7 +3673,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         try {
           encodeViaDecodeFile(
             sourcePath, sourceFd, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
-            operationId, cancelFlagAddr, rangesMs, progress,
+            operationId, cancelFlagAddr, rangesUs, progress,
           )
         } finally {
           stopNativeCancelBridge(cancelChecker, operationId)
@@ -4554,7 +4555,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun createEmptyLiveVideoBuffer(options: ReadableMap?, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      val ring = if (options != null && options.hasKey("ringSeconds")) options.getInt("ringSeconds") else 10
+      val ring = if (options != null && options.hasKey("ringMs")) options.getDouble("ringMs").toLong() else 10_000L
       val retention = if (options != null && options.hasKey("retentionMode")) options.getInt("retentionMode") else 0
       val retPath = if (options != null && options.hasKey("retentionPath")) options.getString("retentionPath") else null
       val decodePolicy =
@@ -9459,7 +9460,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       sessionPtr: Long
     )
 
-    /** Probe duration: returns long[2]{durationMs, isExact}. */
+    /** Probe duration: returns long[2]{durationUs, isExact}. */
     @JvmStatic
     external fun nativeProbeFileDuration(
       path: String?,
@@ -9524,8 +9525,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       aggregateMode: Int,
       includeTimeline: Boolean,
       frameCount: Int,
-      frameDurationMs: Double,
-      maxAnalysisDurationMs: Double,
+      frameDurationUs: Double,
+      maxAnalysisDurationUs: Double,
       levelsMaxStftFrames: Int,
     ): Long
 
@@ -9552,7 +9553,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     @JvmStatic
     external fun nativeIsVisualizationAnalysisCapReached(accumulatorPtr: Long): Boolean
 
-    /** Finalize and get visualization profile HashMap{sampleRate,durationMs,barCount,levels,frameCount,frameDurationMs,framesTransferId?}. */
+    /** Finalize and get visualization profile HashMap{sampleRate,durationUs,barCount,levels,frameCount,frameDurationUs,framesTransferId?}. */
     @JvmStatic
     external fun nativeFinishVisualizationAccumulator(
       accumulatorPtr: Long,
@@ -9564,20 +9565,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       accumulatorPtr: Long,
     )
 
-    /** Encode a visualization profile to sherpa_viz_v1 bytes. */
+    /** Encode a visualization profile to sherpa_viz_v2 bytes. */
     @JvmStatic
     external fun nativeEncodeVisualizationSidecar(
       sampleRate: Int,
-      durationMs: Long,
+      durationUs: Long,
       barCount: Int,
       levels: FloatArray,
       frameCount: Int,
-      frameDurationMs: Double,
+      frameDurationUs: Double,
       frames: FloatArray?,
       includeFrames: Boolean,
     ): ByteArray
 
-    /** Decode sherpa_viz_v1 bytes to a visualization profile HashMap. */
+    /** Decode sherpa_viz_v2 bytes to a visualization profile HashMap. */
     @JvmStatic
     external fun nativeDecodeVisualizationSidecar(
       bytes: ByteArray,
@@ -9601,8 +9602,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       aggregateMode: Int,
       includeTimeline: Boolean,
       frameCount: Int,
-      frameDurationMs: Double,
-      maxAnalysisDurationMs: Double,
+      frameDurationUs: Double,
+      maxAnalysisDurationUs: Double,
       levelsMaxStftFrames: Int,
       progressCallback: VisualizationProgressCallback?,
     ): HashMap<String, Any>?

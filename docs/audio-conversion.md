@@ -87,7 +87,7 @@ await startMicToLiveAudioBuffer(live);
 // recording...
 await stopMicToLiveAudioBuffer();
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 
 try {
   await saveAudioAsFile(live, { kind: 'fs', path: '/tmp/recording.flac' }, 'flac');
@@ -161,13 +161,13 @@ Pass `ranges` to concatenate selected time spans natively (no JS `Float32Array` 
 ```ts
 await saveAudioAsFile(buffer, { kind: 'fs', path: '/tmp/clips.wav' }, 'wav', {
   ranges: [
-    { startMs: 0, endMs: 1500 },
-    { startMs: 4000, endMs: 5200 },
+    { fromUs: 0, toUs: 1_500_000 },
+    { fromUs: 4_000_000, toUs: 5_200_000 },
   ],
 });
 ```
 
-`endMs` is exclusive. Overlapping/touching ranges are merged. Out-of-bounds edges are clamped to media duration.
+Times are µs; `toUs` is exclusive. Overlapping/touching ranges are merged. Out-of-bounds edges are clamped to media duration.
 
 ## API reference
 
@@ -195,7 +195,7 @@ Parameters:
   - `outputSampleRateHz?: number`
   - `quality?: 'low' | 'medium' | 'high'`
   - `bitrate?: number`
-  - `ranges?: ReadonlyArray<{ startMs: number; endMs: number }>` — optional half-open ms ranges concatenated natively (omitted/empty = full input; overlapping/touching merged)
+  - `ranges?: ReadonlyArray<AudioTimeRange>` (`{ fromUs, toUs }`) — optional half-open µs ranges concatenated natively (omitted/empty = full input; overlapping/touching merged)
   - `signal?: AbortSignal`
   - `onProgress?: (event: AudioSaveProgressEvent) => void`
 
@@ -219,7 +219,7 @@ Read file duration from container metadata only (WAV header or FFmpeg demux) —
 
 ```ts
 export type AudioFileDurationProbe = {
-  durationMs: number;
+  durationUs: number; // from the WAV frames, or the container
   isExact: boolean;
 };
 
@@ -337,7 +337,7 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 | `AUDIO_SAVE_UNSUPPORTED_FORMAT` | The requested output format is not supported. |
 | `AUDIO_SAVE_INVALID_SAMPLE_RATE` | `outputSampleRateHz` is invalid for the selected codec. |
 | `AUDIO_SAVE_INVALID_QUALITY` | `quality` or `bitrate` values are invalid. |
-| `AUDIO_SAVE_INVALID_RANGE` | A range is NaN or inverted (`endMs` must be greater than `startMs`). |
+| `AUDIO_SAVE_INVALID_RANGE` | A range is NaN or inverted (`toUs` must be greater than `fromUs`). |
 | `AUDIO_SAVE_ENCODE_ERROR` | Native decode or encode processing failed. |
 | `AUDIO_SAVE_FILE_WRITE_ERROR` | The destination file could not be written. |
 | `AUDIO_SAVE_DESTINATION_INVALID` | Destination resolution produced an invalid output path. |

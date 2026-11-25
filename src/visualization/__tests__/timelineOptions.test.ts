@@ -20,11 +20,11 @@ describe('visualization timeline option resolution', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       barCount: 96,
       levels: Array.from({ length: 96 }, () => 0.1),
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
   });
 
@@ -40,7 +40,7 @@ describe('visualization timeline option resolution', () => {
         maxHz: 0,
         timeAggregate: 'max_hold',
         includeTimeline: false,
-        maxAnalysisDurationMs: 0,
+        maxAnalysisDurationUs: 0,
         levelsMaxStftFrames: 1024,
         analysisSampleRateHz: 0,
       }
@@ -54,7 +54,7 @@ describe('visualization timeline option resolution', () => {
       { kind: 'file', source },
       expect.objectContaining({
         includeTimeline: true,
-        frameDurationMs: 500,
+        frameDurationUs: 500_000,
       })
     );
     expect(
@@ -62,10 +62,10 @@ describe('visualization timeline option resolution', () => {
     ).not.toHaveProperty('frameCount');
   });
 
-  test('frameCount has priority when both frameCount and frameDurationMs are set', async () => {
+  test('frameCount has priority when both frameCount and frameDurationUs are set', async () => {
     await computeAudioVisualizationProfile(source, {
       frameCount: 24,
-      frameDurationMs: 120,
+      frameDurationUs: 120_000,
       includeTimeline: true,
     });
 
@@ -74,21 +74,40 @@ describe('visualization timeline option resolution', () => {
       expect.objectContaining({
         includeTimeline: true,
         frameCount: 24,
-        frameDurationMs: 0,
+        frameDurationUs: 0,
       })
     );
   });
 
-  test('uses frameDurationMs when provided alone', async () => {
+  test('uses frameDurationUs when provided alone', async () => {
     await computeAudioVisualizationProfile(source, {
-      frameDurationMs: 250,
+      frameDurationUs: 250_000,
     });
 
     expect(mockNative.computeAudioVisualizationProfile).toHaveBeenCalledWith(
       { kind: 'file', source },
       expect.objectContaining({
         includeTimeline: true,
-        frameDurationMs: 250,
+        frameDurationUs: 250_000,
+      })
+    );
+  });
+
+  test('validates frameDurationUs in µs and passes maxAnalysisDurationUs through', async () => {
+    await expect(
+      computeAudioVisualizationProfile(source, { frameDurationUs: 49_999 })
+    ).rejects.toThrow('frameDurationUs must be between 50000 and 10000000');
+    await computeAudioVisualizationProfile(source, {
+      frameDurationUs: 50_000,
+      maxAnalysisDurationUs: 1_000_062,
+    });
+    expect(
+      mockNative.computeAudioVisualizationProfile
+    ).toHaveBeenLastCalledWith(
+      { kind: 'file', source },
+      expect.objectContaining({
+        frameDurationUs: 50_000,
+        maxAnalysisDurationUs: 1_000_062,
       })
     );
   });

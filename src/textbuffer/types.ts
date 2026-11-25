@@ -105,7 +105,8 @@ export interface TextSpatialSpan {
   origin: TextSpatialSpanOrigin;
   /** 1-based PDF page when origin is textLayer. */
   pageNumber?: number;
-  ptsMs?: number;
+  /** OCR of a video frame: the frame's presentation time on the video, in µs. */
+  ptsUs?: number;
   /** PDF user-space page size when origin is textLayer. */
   pageWidth?: number;
   pageHeight?: number;

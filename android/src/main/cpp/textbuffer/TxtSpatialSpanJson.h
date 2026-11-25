@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -260,11 +261,11 @@ inline bool parseSpanObject(const char *&p, const char *end, TxtSpatialSpan *spa
       if (!parseNumber(p, end, &v)) return false;
       span->hasPageNumber = true;
       span->pageNumber = (int)v;
-    } else if (key == "ptsMs") {
+    } else if (key == "ptsUs") {
       double v = 0;
       if (!parseNumber(p, end, &v)) return false;
-      span->hasPtsMs = true;
-      span->ptsMs = v;
+      span->hasPtsUs = true;
+      span->ptsUs = static_cast<int64_t>(std::llround(v));
     } else if (key == "pageWidth") {
       double v = 0;
       if (!parseNumber(p, end, &v)) return false;
@@ -317,7 +318,7 @@ inline std::string encode(const std::vector<TxtSpatialSpan> &spans) {
     detail::appendEscaped(out, s.origin.empty() ? "ocr" : s.origin);
     if (s.hasConfidence) out << ",\"confidence\":" << s.confidence;
     if (s.hasPageNumber) out << ",\"pageNumber\":" << s.pageNumber;
-    if (s.hasPtsMs) out << ",\"ptsMs\":" << s.ptsMs;
+    if (s.hasPtsUs) out << ",\"ptsUs\":" << s.ptsUs;
     if (s.hasPageWidth) out << ",\"pageWidth\":" << s.pageWidth;
     if (s.hasPageHeight) out << ",\"pageHeight\":" << s.pageHeight;
     if (s.hasSectionIndex) out << ",\"sectionIndex\":" << s.sectionIndex;

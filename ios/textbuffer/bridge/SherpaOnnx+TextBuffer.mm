@@ -105,7 +105,7 @@ static NSDictionary *txtSpatialSpanToDict(const TxtSpatialSpan &span) {
     } mutableCopy];
     if (span.hasConfidence) map[@"confidence"] = @(span.confidence);
     if (span.hasPageNumber) map[@"pageNumber"] = @(span.pageNumber);
-    if (span.hasPtsMs) map[@"ptsMs"] = @(span.ptsMs);
+    if (span.hasPtsUs) map[@"ptsUs"] = @((double)span.ptsUs);
     if (span.hasPageWidth) map[@"pageWidth"] = @(span.pageWidth);
     if (span.hasPageHeight) map[@"pageHeight"] = @(span.pageHeight);
     if (span.hasSectionIndex) map[@"sectionIndex"] = @(span.sectionIndex);

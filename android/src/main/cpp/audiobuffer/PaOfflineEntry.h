@@ -141,10 +141,12 @@ struct PaOfflineEntry {
   int numSamples() const {
     return isMmapBacked() ? mmapRegion->numSamples() : (int)samples.size();
   }
-  double durationMs() const {
-    // Samples are interleaved: a stereo buffer holds two per frame.
-    return sampleRate > 0 ? (double)numSamples() / std::max(channelCount, 1) / sampleRate * 1000.0
-                          : 0.0;
+  /** Length in microseconds, from the frames. Samples are interleaved: a stereo buffer holds two per frame. */
+  int64_t durationUs() const {
+    return sampleRate > 0
+               ? static_cast<int64_t>(numSamples()) / std::max(channelCount, 1) * int64_t{1000000} /
+                     sampleRate
+               : 0;
   }
   const float *floatPtr() const {
     if (isMmapBacked()) return mmapRegion->floatPtr();
@@ -160,7 +162,7 @@ struct PaOfflineEntry {
       @"sampleRate" : @(sampleRate),
       @"channelCount" : @(channelCount),
       @"numSamples" : @(numSamples()),
-      @"durationMs" : @(durationMs()),
+      @"durationUs" : @((double)durationUs()),
       @"storageKind" : [NSString stringWithUTF8String:storageKind().c_str()]
     };
   }

@@ -586,8 +586,10 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
                             reject:(RCTPromiseRejectBlock)reject {
   BindVideoModule(self);
   LiveVideoOptions opts;
-  if ([options[@"ringSeconds"] respondsToSelector:@selector(intValue)]) {
-    opts.ringSeconds = [options[@"ringSeconds"] intValue];
+  // The ring capacity crosses in ms (policy); the rings keep µs.
+  if ([options[@"ringMs"] respondsToSelector:@selector(longLongValue)]) {
+    const long long ringMs = [options[@"ringMs"] longLongValue];
+    if (ringMs > 0) opts.ringUs = static_cast<int64_t>(ringMs) * 1000;
   }
   const int retention = [options[@"retentionMode"] intValue];
   switch (retention) {
@@ -996,9 +998,9 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
       return;
     }
     pa_unregister_decode_cancel(opId);
-    double durationMs =
+    const int64_t durationUs =
         result.sampleRate > 0
-            ? (double)result.numSamples / (double)result.sampleRate * 1000.0
+            ? (int64_t)result.numSamples * 1000000 / (int64_t)result.sampleRate
             : 0;
     dispatch_async(dispatch_get_main_queue(), ^{
       resolve(@{
@@ -1008,7 +1010,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
         @"sampleRate" : @(result.sampleRate),
         @"channelCount" : @(1),
         @"numSamples" : @(result.numSamples),
-        @"durationMs" : @(durationMs),
+        @"durationUs" : @((double)durationUs),
         @"mediaStartUs" : @((double)result.mediaStartUs),
         @"sourceCodec" : [NSString stringWithUTF8String:result.sourceCodec.c_str()]
             ?: @"",

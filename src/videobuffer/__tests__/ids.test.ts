@@ -256,7 +256,7 @@ describe('videobuffer public API mapping', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       mediaStartUs: 12500,
       sourceCodec: 'aac',
       sourceSampleRate: 48000,

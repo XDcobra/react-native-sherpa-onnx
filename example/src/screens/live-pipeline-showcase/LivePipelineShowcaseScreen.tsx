@@ -473,7 +473,7 @@ export default function LivePipelineShowcaseScreen() {
           bufferId: offline.bufferId,
           sourceLabel: 'Pipeline TTS output',
           sampleRate: offline.info.sampleRate,
-          durationMs: offline.info.durationMs,
+          durationMs: offline.info.durationUs / 1000,
         });
       } catch {
         /* ignore snapshot errors */
@@ -781,7 +781,7 @@ export default function LivePipelineShowcaseScreen() {
       const sttInputAudio = await createEmptyLiveAudioBuffer({
         sampleRate: STT_INPUT_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
@@ -790,7 +790,7 @@ export default function LivePipelineShowcaseScreen() {
       const ttsOutputAudio = await createEmptyLiveAudioBuffer({
         sampleRate: ttsSampleRate,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });

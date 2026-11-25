@@ -71,7 +71,7 @@ import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer
 // Ring = last 10s encoded in RAM. `session` keeps a spool for the JS session so
 // finalize / OCR can see more than the ring. `'none'` = ring only (old frames evict).
 const live = await createEmptyLiveVideoBuffer({
-  ringSeconds: 10,
+  ringMs: 10_000,
   retention: 'session',
 });
 
@@ -230,7 +230,7 @@ function createEmptyLiveVideoBuffer(
 ```
 
 ```ts
-const live = await createEmptyLiveVideoBuffer({ ringSeconds: 10, retention: 'session' });
+const live = await createEmptyLiveVideoBuffer({ ringMs: 10_000, retention: 'session' });
 // live ≈ {
 //   bufferId: 'vid_live_4e21…',
 //   unsubscribeEvents: () => {},
@@ -253,10 +253,10 @@ Creates `state: 'recording'` with no packets yet. A native camera/producer or `i
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `ringSeconds` | `10` | Seconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
+| `ringMs` | `10000` | Milliseconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
 | `retention: 'session'` | default | Spool for the JS session so finalize / OCR can see more than the ring. |
 | `retention: 'none'` | — | Ring only. Old PTS decode → `VIDEO_FRAME_EVICTED`. Lowest disk. |
-| `retention: { mode: 'maxSeconds', seconds }` | — | Spool capped at `seconds` (plus the ring). Overflow → event `spoolOverflow`. |
+| `retention: { mode: 'maxDuration', maxMs }` | — | Spool capped at `maxMs` (plus the ring). Overflow → event `spoolOverflow`. |
 | `retention: { mode: 'path', directory }` | — | Spool files under `directory`. |
 
 Decoder budgets and policies live in [`configureCodecs`](./codecs.md) (preview = `display`, OCR/export after finalize = `cpu`). See the [offline](videobuffer-offline.md) page.
@@ -346,7 +346,7 @@ Returns an unsubscribe function. Events for other live ids are ignored.
 | --- | --- | --- |
 | `packetsAppended` | Encoded packets appended | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
 | `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `spoolOverflow` | Spool hit its cap (`maxMs`) | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (also expect `VIDEO_SPOOL_IO` on a later call) |
 | `finished` | After a successful finalize | `frameCount` |
 
@@ -396,7 +396,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 ```ts
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: { targetSampleRateHz?: number; windowSeconds?: number; startAt?: 'oldest' | 'liveEdge' }
+  options?: { targetSampleRateHz?: number; ringMs?: number; startAt?: 'oldest' | 'liveEdge' }
 ): Promise<{ audio: LiveAudioBufferRef; mediaStartUs: number; stop(): Promise<void> }>;
 ```
 
@@ -434,7 +434,7 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | `targetSampleRateHz: 0` | — | Keep source rate. |
 | `targetSampleRateHz > 0` | — | Exact tap rate. |
 
-`windowSeconds` and `startAt` are accepted on the options object; only `targetSampleRateHz` changes the tap today.
+`ringMs` sets the ring of the new live audio buffer (as `createEmptyLiveAudioBuffer`); `startAt` is accepted on the options object and does not change the tap today.
 
 **Returns**
 
@@ -468,7 +468,7 @@ Live video does **not** push pixels to JS (notify scalars only). Native emits me
 | --- | --- | --- |
 | `packetsAppended` | Encoded packets appended to the ring | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
 | `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `spoolOverflow` | Spool hit its cap (`maxMs`) | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (a later call may reject `VIDEO_SPOOL_IO`) |
 | `finished` | After a successful `finalizeLiveVideoBuffer` | `frameCount` |
 
@@ -502,8 +502,8 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `LiveVideoBufferFinishedRef` | `{ bufferId, info }` after finalize; accepted by offline APIs. |
 | `LiveVideoBufferIdSource` | Ref, recording/finished handle, or raw id. |
 | `LiveVideoBufferInfo` | Metadata (`kind: 'liveVideoBuffer'`, `state`). |
-| `VideoRetention` | `'session'` \| `'none'` \| `{ mode: 'maxSeconds', seconds }` \| `{ mode: 'path', directory }`. |
-| `CreateEmptyLiveVideoBufferOptions` | `ringSeconds`, `retention`. |
+| `VideoRetention` | `'session'` \| `'none'` \| `{ mode: 'maxDuration', maxMs }` \| `{ mode: 'path', directory }`. |
+| `CreateEmptyLiveVideoBufferOptions` | `ringMs`, `retention`. |
 | `IngestFileToLiveOptions` | `pacing`, `includeAudio`. |
 | `LiveVideoBufferEvent` / `LiveVideoBufferEventType` | `packetsAppended` \| `gopCommitted` \| `spoolOverflow` \| `spoolError` \| `finished`. |
 
@@ -515,7 +515,7 @@ Thrown / rejected as `VIDEO_…`.
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_INVALID_ARGUMENT` | Malformed id, bad `ringSeconds` / retention / pacing. |
+| `VIDEO_INVALID_ARGUMENT` | Malformed id, bad `ringMs` / retention / pacing. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_KIND_MISMATCH` | Offline id passed to a live-only API. |
 | `VIDEO_BUFFER_INVALID_STATE` | Ingest/tap on **finished**; finalize twice; offline extract on **recording**. |
@@ -525,8 +525,8 @@ Thrown / rejected as `VIDEO_…`.
 | `VIDEO_NO_AUDIO_TRACK` | Live audio tap but no audio packets. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9. |
 | `VIDEO_AUDIO_CODEC_UNSUPPORTED` | Tap/extract codec not in the SDK FFmpeg build. |
-| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled). Raise `ringSeconds` or use `retention: 'session'` / `maxSeconds`. |
-| `VIDEO_SPOOL_IO` | Spool read/write failed (`retention` session/path/maxSeconds). |
+| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled). Raise `ringMs` or use `retention: 'session'` / `maxDuration`. |
+| `VIDEO_SPOOL_IO` | Spool read/write failed (`retention` session/path/maxDuration). |
 | `VIDEO_FILE_CORRUPT` | Ingest demux failed. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decode/RGB budget exceeded. See [offline — Budgets](videobuffer-offline.md#budgets). |
 
@@ -565,8 +565,8 @@ await player.seekToLiveEdge();
 
 ```ts
 const live = await createEmptyLiveVideoBuffer({
-  ringSeconds: 8,
-  retention: { mode: 'maxSeconds', seconds: 30 },
+  ringMs: 8_000,
+  retention: { mode: 'maxDuration', maxMs: 30_000 },
 });
 ```
 

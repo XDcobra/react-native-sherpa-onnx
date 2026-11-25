@@ -389,11 +389,12 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateOfflineFromFile(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(JNIEnv* env, jclass,
-                                                            jint ringSeconds,
+                                                            jlong ringMs,
                                                             jint retentionMode,
                                                             jstring jPath) {
   LiveVideoOptions opts;
-  opts.ringSeconds = ringSeconds > 0 ? ringSeconds : 10;
+  // The ring capacity crosses in ms (policy); the rings keep µs.
+  opts.ringUs = ringMs > 0 ? static_cast<int64_t>(ringMs) * 1000 : 10000000;
   switch (retentionMode) {
     case 1:
       opts.spool.mode = SpoolRetentionMode::None;

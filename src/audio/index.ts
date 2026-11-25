@@ -94,7 +94,7 @@ function mapQuality(quality?: 'low' | 'medium' | 'high'): number {
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination or source kind is not valid on this OS.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — buffer id is malformed.
  * @throws {Error} `AUDIO_SAVE_UNSUPPORTED_FORMAT` — format is not supported.
- * @throws {Error} `AUDIO_SAVE_INVALID_RANGE` — a range is NaN or inverted (`endMs` must be > `startMs`).
+ * @throws {Error} `AUDIO_SAVE_INVALID_RANGE` — a range is NaN or inverted (`toUs` must be > `fromUs`).
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FOUND` — buffer is not in the native registry.
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FINALIZED` — live buffer is still recording.
  * @throws {Error} `AUDIO_SAVE_BUFFER_EMPTY` — buffer or selected ranges yield zero frames.
