@@ -4,6 +4,8 @@
 #include "decode/DecoderBackend.h"
 
 #include <memory>
+#include <mutex>
+#include <optional>
 
 #ifdef __OBJC__
 @class AVSampleBufferDisplayLayer;
@@ -30,9 +32,12 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) override;
   VideoRenderStats stats() const override { return stats_; }
   void Close() override;
+  bool TakeFailure(Status* out) override;
 
  private:
   Status EnqueueFrame(const DecodedRawFrame& fr);
+  /** Keeps `st` for the player (`TakeFailure`) and returns it. */
+  Status NoteFailure(Status st);
 
   void* layer_ = nullptr;
   void* pool_ = nullptr;  // CVPixelBufferPoolRef
@@ -45,6 +50,12 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   int64_t lastQueuedPtsUs_ = 0;
   bool eosPending_ = false;
   uint64_t eosGen_ = 0;
+  // A decoder that lost its session: the failure waits here until the player asks for
+  // it (it cannot be reported from inside Submit, the feeder's stack).
+  std::mutex failureMu_;
+  std::optional<Status> failure_;
+  // The decoder lost its session and opening it again failed: every packet fails.
+  bool reopenFailed_ = false;
 };
 
 }  // namespace preview

@@ -2,6 +2,7 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "PaAdoptProducerAudio.h"
 #include "sherpa-onnx-separation-wrapper.h"
 #include "../core/SeparationBridgeState.h"
 #include "../SeparationOfflineLivePipelineWorker.h"
@@ -373,10 +374,10 @@ static NSString *const kOfflineSeparationOomMessage =
 
     for (size_t i = 0; i < processResult.stems.size(); ++i) {
       const std::string &outId = audioOutIds[i];
-      std::vector<float> stemSamples = std::move(processResult.stems[i].samples);
       std::string adoptErrCode;
       std::string adoptErrMsg;
-      if (!pa_adopt_offline_samples_if_empty(outId, std::move(stemSamples), &adoptErrCode, &adoptErrMsg)) {
+      // The stem is at the model rate; label the (possibly differently labelled) output buffer with it.
+      if (!pa_adopt_producer_audio_if_empty(outId, processResult.stems[i], &adoptErrCode, &adoptErrMsg)) {
         reject(@"SEPARATION_OUTPUT_NOT_EMPTY",
                [NSString stringWithFormat:@"Output buffer was populated concurrently: %@",
                                           [NSString stringWithUTF8String:outId.c_str()]],

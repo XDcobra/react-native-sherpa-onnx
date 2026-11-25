@@ -8,6 +8,7 @@
  * Run:   ctest --test-dir test/cpp/build -R audiobuffer_host_test --output-on-failure
  */
 #include "AudioRegistry.h"
+#include "PaAdoptProducerAudio.h"
 
 #include <gtest/gtest.h>
 
@@ -1001,6 +1002,81 @@ std::string CreateOfflineForTest(const std::vector<float> &pcm, int sampleRate, 
 }
 
 }  // namespace
+
+// A producer (e.g. a denoiser) returns samples at its model rate. The caller's empty output buffer
+// may carry another rate (the pipeline creates it at the input rate); adopt must label the data with
+// the rate it was produced at, not leave a mislabelled buffer.
+TEST_F(AudioRegistryFixture, Adopt_RelabelsWithProducerSampleRate) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_empty_offline(44100, 1, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> modelRate(16000, 0.25f);  // 1 s at 16 kHz
+  ASSERT_TRUE(pa_adopt_offline_samples_if_empty(id, std::move(modelRate), &errCode, &errMsg, 16000))
+      << errMsg;
+  int sr = 0, n = 0;
+  ASSERT_TRUE(pa_get_offline_metadata(id, &sr, &n, &errCode, &errMsg)) << errMsg;
+  EXPECT_EQ(sr, 16000);
+  EXPECT_EQ(n, 16000);
+  auto entry = pa_get_offline_entry(id);
+  ASSERT_TRUE(entry);
+  EXPECT_NEAR(entry->durationMs(), 1000.0, 1.0);
+}
+
+TEST_F(AudioRegistryFixture, Adopt_ZeroProducerRateKeepsBufferRate) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_empty_offline(22050, 1, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> s(22050, 0.1f);
+  ASSERT_TRUE(pa_adopt_offline_samples_if_empty(id, std::move(s), &errCode, &errMsg)) << errMsg;
+  int sr = 0, n = 0;
+  ASSERT_TRUE(pa_get_offline_metadata(id, &sr, &n, &errCode, &errMsg)) << errMsg;
+  EXPECT_EQ(sr, 22050);
+}
+
+// Offline separation: the engine resamples the mix to the model rate and returns every stem at that
+// rate, mono-downmixed (`SeparationStemAudio`: samples + sampleRate). The caller's empty stem buffers
+// may carry another rate (e.g. the mix rate); adopting each stem must label it with the stem's rate
+// and leave the buffer mono.
+TEST_F(AudioRegistryFixture, AdoptProducerAudio_SeparationStemsCarryModelRateAndStayMono) {
+  struct StemAudio {  // same shape as sherpaonnx::SeparationStemAudio
+    std::vector<float> samples;
+    int32_t sampleRate = 0;
+  };
+  constexpr int kMixRate = 16000;
+  constexpr int kModelRate = 44100;
+  for (int stem = 0; stem < 2; ++stem) {
+    std::string id, errCode, errMsg;
+    ASSERT_TRUE(pa_create_empty_offline(kMixRate, 1, &id, &errCode, &errMsg)) << errMsg;
+    StemAudio audio;
+    audio.samples.assign(kModelRate, 0.2f);  // 1 s at the model rate
+    audio.sampleRate = kModelRate;
+    ASSERT_TRUE(pa_adopt_producer_audio_if_empty(id, audio, &errCode, &errMsg)) << errMsg;
+    int sr = 0, n = 0, ch = 0;
+    ASSERT_TRUE(pa_get_offline_metadata(id, &sr, &n, &errCode, &errMsg)) << errMsg;
+    ASSERT_TRUE(pa_get_offline_channel_count(id, &ch, &errCode, &errMsg)) << errMsg;
+    EXPECT_EQ(sr, kModelRate);
+    EXPECT_EQ(ch, 1);
+    EXPECT_EQ(n, kModelRate);
+    auto entry = pa_get_offline_entry(id);
+    ASSERT_TRUE(entry);
+    EXPECT_NEAR(entry->durationMs(), 1000.0, 1.0);
+  }
+}
+
+// Live producers (separation, enhancement) append model-rate audio into a live buffer of the chunk
+// rate. The append call must carry the producer's rate so the buffer resamples; passing the chunk
+// rate instead stores model-rate samples unchanged (2.76x too long here).
+TEST_F(AudioRegistryFixture, LiveAppend_ProducerRateResamplesToBufferRate) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 10.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> modelRate(44100, 0.3f);  // 1 s at 44.1 kHz
+  ASSERT_TRUE(pa_append_samples_to_live(id, modelRate.data(), modelRate.size(), 44100, &errCode,
+                                        &errMsg))
+      << errMsg;
+  auto live = pa_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  EXPECT_EQ(live->totalSamplesWritten, 16000);
+  ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
+  EXPECT_TRUE(pa_release_buffer(id));
+}
 
 TEST_F(AudioRegistryFixture, Difference_SubtractsPartAndPadsTheShorterOne) {
   const std::string mixId = CreateOfflineForTest({0.5f, 0.25f, -0.5f, 1.0f, 0.75f}, 16000, 1);

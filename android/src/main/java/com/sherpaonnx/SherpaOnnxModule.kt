@@ -2415,6 +2415,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     val ingestId = "ingest_${java.util.UUID.randomUUID()}"
 
+    // Live buffers are mono-only: interleaved multi-channel PCM would corrupt the ring.
+    if (!forceMono) {
+      promise.reject(
+        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT,
+        "forceMono must be true: live buffers are mono-only",
+      )
+      return
+    }
+
     // Validate buffer exists and is RECORDING before resolving file
     val liveEntry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(liveBufferId)
     if (liveEntry == null) {

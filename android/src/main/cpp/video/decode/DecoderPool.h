@@ -52,8 +52,6 @@ class DecoderPool {
 
   /** Default 1 per class (cpu + display = 2 HW sessions). Clamped to [1, 4]. */
   void SetMaxSessions(DecoderClass cls, int n);
-  /** Backward-compat: set both classes to n. */
-  void SetMaxSessions(int n);
   void SetIdleCloseMs(int ms);
   int maxSessions(DecoderClass cls) const;
   int maxSessions() const;  // cpu, for existing callers

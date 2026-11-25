@@ -101,7 +101,7 @@ Factory, detection, and model init are the same as offline — see [separation-o
 
 ### `sep.separate(audioIn, audioOuts, options)`
 
-Starts a live overload pipeline: separates each committed audio chunk with offline Spleeter/UVR weights, writes mono-downmixed stems into N live output buffers, and returns a pipeline handle.
+Starts a live overload pipeline: separates each committed audio chunk with offline Spleeter/UVR weights, writes mono-downmixed stems into N live output buffers, and returns a pipeline handle. The engine returns every stem at the model rate (`getSampleRate()`); the live output buffer (which must have the same rate as the input chunk) resamples it to its own rate.
 
 ```ts
 separate(

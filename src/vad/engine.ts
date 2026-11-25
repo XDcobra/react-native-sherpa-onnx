@@ -11,10 +11,12 @@ import { normalizeQuantization } from '../types/modelDetect';
 import {
   createOfflineAudioBufferFromSamples,
   getOfflineAudioBufferSamplesSlice,
+  getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
   resolvePipelineAudioBufferId,
 } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { monoInputError } from '../pipeline/monoInput';
 import { getSegments, segmentOfflineBuffer } from '../segment';
 import type { SegmentationPolicy } from '../segment/engine-types';
 import type { SpeechSegment } from '../segment/segment';
@@ -469,6 +471,16 @@ export async function createStreamingVAD(
 
       const signal = offlineOptions.signal;
       throwIfOrchestrationAborted(signal);
+
+      const monoError = monoInputError(
+        await getPipelineAudioBufferInfo(audioInBufferId),
+        'offline VAD'
+      );
+      if (monoError) {
+        throw Object.assign(new Error(monoError), {
+          code: 'AUDIO_INVALID_ARGUMENT',
+        });
+      }
 
       const nativeOfflineOptions =
         typeof offlineOptions.sourceTag === 'string' &&

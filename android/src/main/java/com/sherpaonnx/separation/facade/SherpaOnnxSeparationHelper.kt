@@ -348,17 +348,21 @@ internal class SherpaOnnxSeparationHelper(
         SeparationErrorCodes.TAG,
         "separateOfflineAudioBuffers: native ok stemSizes=${stems.map { it.size }}",
       )
+      // The stems come back at the model's output rate (the engine resamples the input), whatever
+      // rate the caller created the empty output buffers with: label them with the model rate.
+      val stemSampleRate = nativeGetSeparationSampleRate(instanceId)
       for (i in 0 until expectedStems) {
         val stemSamples = stems[i]
         val outId = audioOutBufferIds.getString(i) ?: continue
         val audioOutEntry = outputEntries[i]
-        if (!audioOutEntry.tryAdoptSamples(stemSamples)) {
+        if (!audioOutEntry.tryAdoptSamples(stemSamples, stemSampleRate)) {
           promise.reject(
             SeparationErrorCodes.SEPARATION_OUTPUT_NOT_EMPTY,
             "Output buffer was populated concurrently: $outId",
           )
           return
         }
+        PipelineAudioRegistry.refreshOffline(outId)
         PipelineAudioRegistry.upgradeToMmapIfNeeded(outId)
       }
       Log.i(
@@ -533,6 +537,7 @@ internal class SherpaOnnxSeparationHelper(
           processSeparationGated(instanceId, samples, sampleRate)
         },
         audioOutputEntries = liveAudioOuts,
+        stemSampleRate = nativeGetSeparationSampleRate(instanceId),
       )
       activeLivePipelineByInstance[instanceId] = pipelineId
       StreamingPipelineRegistry.registerAndStart(worker) { completion ->

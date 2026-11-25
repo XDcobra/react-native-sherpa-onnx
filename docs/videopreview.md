@@ -225,7 +225,7 @@ export function useVideoPreviewStatus(
 const snap = useVideoPreviewStatus(player);
 ```
 
-React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `smoothPosition: true` interpolates between native progress ticks.
+React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches. `smoothPosition: true` interpolates between native progress ticks.
 
 ### `useVideoPreviewProgress(player)`
 

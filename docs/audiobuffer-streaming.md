@@ -442,6 +442,8 @@ Use this when the source audio is still a file and you want downstream native co
 - `0` → keep source file rate
 - `> 0` → resample to that exact rate
 
+`options.forceMono` can only be `true` (the default): live buffers are mono-only, so the file is always downmixed. `forceMono: false` rejects with `AUDIO_INVALID_ARGUMENT`.
+
 - Source kind: any `FileSource`
 - Buffer state: live buffer must still be `recording`
 - Progress: `options.onProgress` receives `DecodeProgressEvent`
