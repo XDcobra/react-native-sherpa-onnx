@@ -59,7 +59,7 @@ Both are **optional**, **push-based** callbacks on `createEmptyLiveAudioBuffer` 
 
 Live speech commits are **notify + pull** (same contract as live segment buffers). Timing/routing scalars come on the event; embedded `SpeechSegment` / `payload` do **not**.
 
-- `bufferId` — live audio buffer id
+- `liveBufferId` — live audio buffer id
 - `segmentBufferId` — associated live segment buffer (for `readLiveSegment`)
 - `segmentId` / `segmentIndex` / `totalSegments`
 - `startSample` / `endSample` / `sampleRate` / `durationMs` / optional `confidence`
@@ -97,7 +97,7 @@ const live = await createEmptyLiveAudioBuffer({
 
 **Requirements:** `onSegment` is only meaningful when **live audio segmentation** is active — set `segmentation.mode` to `'auto'` (policy-driven) or `'manual'` (you or native code commits segments). With `segmentation.mode === 'off'` (default), there are **no** speech segment commits, so **`onSegment` will not fire**. See [Segmentation engine](segmentation-engine.md) for policy evaluators.
 
-**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
+**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createEmptyLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
 
 **Advanced:** attach extra listeners after creation with `subscribeLiveAudioBufferEvents(live, { onSegment, ... })`; the unsub function removes only that subscription.
 
@@ -155,7 +155,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextPartial,
@@ -175,7 +175,7 @@ const recognizer = await createStreamingSTT({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
@@ -661,7 +661,7 @@ import {
 | `DECODE_OPEN_FAILED` | Ingest source could not be opened/probed |
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
-| `DECODE_DECODE_ERROR` | Ingest decode loop failed while reading frames |
+| `DECODE_FAILED` | Ingest decode loop failed while reading frames |
 | `DECODE_RESAMPLE_ERROR` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
@@ -690,7 +690,7 @@ The previous **`react-native-sherpa-onnx/audio`** helper **`createPcmLiveStream`
 
 ```ts
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

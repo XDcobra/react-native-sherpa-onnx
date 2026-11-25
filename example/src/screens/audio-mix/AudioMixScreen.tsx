@@ -17,7 +17,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   createVideoPreviewPlayer,
@@ -117,9 +117,9 @@ export default function AudioMixScreen() {
     return () => {
       cancelled = true;
       void (async () => {
-        await previewRef.current?.release().catch(() => {});
-        await mixerRef.current?.release().catch(() => {});
-        if (video) await releaseVideoBuffer(video).catch(() => {});
+        await previewRef.current?.destroy().catch(() => {});
+        await mixerRef.current?.destroy().catch(() => {});
+        if (video) await releasePipelineVideoBuffer(video).catch(() => {});
       })();
     };
   }, []);
@@ -170,11 +170,11 @@ export default function AudioMixScreen() {
         const plan = planFor(p, k, count, stretched);
         if (!plan) return;
         if (previewRef.current) {
-          await previewRef.current.release().catch(() => {});
+          await previewRef.current.destroy().catch(() => {});
           previewRef.current = null;
           setPreview(null);
         }
-        await mixerRef.current?.release().catch(() => {});
+        await mixerRef.current?.destroy().catch(() => {});
         mixerRef.current = null;
         setMixer(null);
         setRendered(null);
@@ -256,7 +256,7 @@ export default function AudioMixScreen() {
         if (!m || !sources) return;
         if (previewRef.current) {
           await m.attachToPreview(null).catch(() => {});
-          await previewRef.current.release();
+          await previewRef.current.destroy();
           previewRef.current = null;
           setPreview(null);
           return;

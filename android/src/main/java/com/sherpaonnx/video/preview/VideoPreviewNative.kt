@@ -13,7 +13,7 @@ internal object VideoPreviewNative {
 
   external fun nativeSeek(
     playerId: String,
-    positionMs: Long,
+    positionUs: Long,
     mode: String,
     relative: Boolean,
   ): HashMap<String, Any>?
@@ -39,6 +39,8 @@ internal object VideoPreviewNative {
     audio: String,
     /** E23: canvas and one look per segment, as `exportVideo`'s `framing` (null = none). */
     framing: DoubleArray?,
+    /** E23: `canvas.background.color` as written (parsed natively; null = black). */
+    canvasColor: String?,
     /** E24: sources, segment sources and layers as one JSON object (`VideoExportComposition`). */
     compositionJson: String?,
   ): HashMap<String, Any>?

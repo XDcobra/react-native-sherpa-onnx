@@ -81,8 +81,8 @@ Detects `pyannote` / `reverb` / `sortformer` packs (prefers `model.onnx` over `m
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
-): Promise<DiarizationDetectResult>;
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
+): Promise<DiarizationDetectModelResult>;
 ```
 
 ```ts
@@ -255,9 +255,10 @@ const result = await diar.diarize(audioIn, segmentOut, {
 
 | Type | Description |
 | --- | --- |
-| `DiarizationModelKind` | `'pyannote' \| 'reverb' \| 'sortformer'` |
-| `DIARIZATION_MODEL_KINDS` | Readonly runtime list of model kinds |
-| `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
+| `DiarizationModelType` | `DiarizationConcreteModelType \| 'auto'` |
+| `DiarizationConcreteModelType` | `'pyannote' \| 'reverb' \| 'sortformer'` |
+| `DIARIZATION_MODEL_TYPES` | Readonly runtime list of every `DiarizationModelType` (`'auto'` last) |
+| `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOn?, minDurationOff?, numThreads?, provider?, debug? }` |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |
 | `DiarizationEmbeddingOptions` | `{ modelSource: FileSource; quantization? }` |

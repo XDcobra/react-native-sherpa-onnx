@@ -13,7 +13,7 @@ import {
   DocumentErrorCode,
 } from '../document';
 import type { FileSource } from '../fileio/types';
-import { releaseOfflineImageBuffer } from '../imagebuffer';
+import { releasePipelineImageBuffer } from '../imagebuffer';
 import { extractPdfTextLayer, rasterizePdfPages } from '../pdf';
 import {
   createEmptyOfflineTextBuffer,
@@ -41,14 +41,14 @@ const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
 export const ReaderErrorCode = {
-  NOT_FOUND: 'ERR_READER_NOT_FOUND',
-  NO_STRUCTURE: 'ERR_READER_NO_STRUCTURE',
-  UNSUPPORTED_STRUCTURE: 'ERR_READER_UNSUPPORTED_STRUCTURE',
-  INVALID_ARGUMENT: 'ERR_READER_INVALID_ARGUMENT',
+  NOT_FOUND: 'READER_NOT_FOUND',
+  NO_STRUCTURE: 'READER_NO_STRUCTURE',
+  UNSUPPORTED_STRUCTURE: 'READER_UNSUPPORTED_STRUCTURE',
+  INVALID_ARGUMENT: 'READER_INVALID_ARGUMENT',
   /** Not a reader OCR sidecar, or a corrupt one. */
-  SIDECAR_INVALID: 'ERR_READER_SIDECAR_INVALID',
+  SIDECAR_INVALID: 'READER_SIDECAR_INVALID',
   /** A sidecar of another document or model, or with pages this document does not have. */
-  SIDECAR_MISMATCH: 'ERR_READER_SIDECAR_MISMATCH',
+  SIDECAR_MISMATCH: 'READER_SIDECAR_MISMATCH',
 } as const;
 
 export type ReaderErrorCodeValue =
@@ -66,14 +66,14 @@ function readerError(code: string, message: string): Error {
 
 function nativeCode(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
-  if (typeof code === 'string' && code.startsWith('ERR_READER_')) {
+  if (typeof code === 'string' && code.startsWith('READER_')) {
     return code;
   }
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /^(ERR_READER_[A-Z_]+)/.exec(msg)?.[1];
+  return /^(READER_[A-Z_]+)/.exec(msg)?.[1];
 }
 
-/** @internal Maps `ERR_READER_*` rejections onto `error.code`. */
+/** @internal Maps `READER_*` rejections onto `error.code`. */
 export async function callNative<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -256,7 +256,7 @@ export async function loadReaderDocument(
       ownedImageBuffers.set(doc.id, pages.buffer);
       return doc;
     } catch (err: unknown) {
-      await releaseOfflineImageBuffer(pages.buffer).catch(() => {});
+      await releasePipelineImageBuffer(pages.buffer).catch(() => {});
       throw err;
     }
   }
@@ -307,7 +307,7 @@ export async function loadReaderDocument(
     // The reader document holds the text natively.
     await releasePipelineTextBuffer(text).catch(() => {});
     if (imageBufferId) {
-      await releaseOfflineImageBuffer(imageBufferId).catch(() => {});
+      await releasePipelineImageBuffer(imageBufferId).catch(() => {});
     }
   }
 }
@@ -409,7 +409,7 @@ export async function getReaderToc(
  * Sentences of the given blocks (UTF-16 ranges inside each block), with the
  * same rules the view uses for `selectionSnap: 'sentence'` and the sentence
  * range of `onSelectionAction`. Blocks without text (images, pages,
- * separators) have none. Rejects with `ERR_READER_INVALID_ARGUMENT` when a
+ * separators) have none. Rejects with `READER_INVALID_ARGUMENT` when a
  * block ID is unknown.
  */
 export async function getReaderSentences(
@@ -460,7 +460,7 @@ export async function remapLocator(
  * start in the gap between two blocks moves to the next block, an end moves
  * back to the previous one; ranges that cover no text block resolve to `null`.
  *
- * @throws {Error} `ERR_READER_INVALID_ARGUMENT` — `slice` is not a slice of this document.
+ * @throws {Error} `READER_INVALID_ARGUMENT` — `slice` is not a slice of this document.
  */
 export async function mapTextRanges(
   doc: ReaderDocument,
@@ -486,7 +486,7 @@ export async function mapTextRanges(
  * always included). Pass the slice to `createReadAloudTimeline` /
  * `mapTextRanges`; release `slice.buffer` when done.
  *
- * @throws {Error} `ERR_READER_INVALID_ARGUMENT` — unknown block, or no text from `from` on.
+ * @throws {Error} `READER_INVALID_ARGUMENT` — unknown block, or no text from `from` on.
  */
 export async function createReaderTextSlice(
   doc: ReaderDocument,
@@ -536,7 +536,7 @@ export async function releaseReaderDocument(
   const images = ownedImageBuffers.get(doc.id);
   if (images) {
     ownedImageBuffers.delete(doc.id);
-    await releaseOfflineImageBuffer(images).catch(() => {});
+    await releasePipelineImageBuffer(images).catch(() => {});
   }
 }
 

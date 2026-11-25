@@ -305,8 +305,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
       NSString *provider = options[@"provider"] ?: @"cpu";
       int maxSideLen =
           options[@"maxSideLen"] ? [options[@"maxSideLen"] intValue] : 960;
-      BOOL useCls = options[@"useOrientationCls"]
-                        ? [options[@"useOrientationCls"] boolValue]
+      BOOL useCls = options[@"enableOrientationClassifier"]
+                        ? [options[@"enableOrientationClassifier"] boolValue]
                         : YES;
       float detBoxThresh =
           options[@"detBoxThresh"] ? [options[@"detBoxThresh"] floatValue] : -1.f;

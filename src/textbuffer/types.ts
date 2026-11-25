@@ -31,7 +31,7 @@ export type LiveTextBufferState = 'recording' | 'finished';
 /** Spooling mode for live text buffers. */
 export type TextBufferSpoolingMode = 'off' | 'auto' | 'on';
 
-/** Spooling configuration passed to `createLiveTextBuffer`. */
+/** Spooling configuration passed to `createEmptyLiveTextBuffer`. */
 export interface TextBufferSpoolingOptions {
   /**
    * Spooling mode.
@@ -217,7 +217,7 @@ export interface OfflineTextBufferRef {
 }
 
 /**
- * Strongly-typed reference returned by `createLiveTextBuffer` (recording state).
+ * Strongly-typed reference returned by `createEmptyLiveTextBuffer` (recording state).
  * Includes metadata, branded recording handle, and event unsubscribe.
  */
 export interface LiveTextBufferRef {
@@ -315,8 +315,8 @@ export interface LiveTextBufferSegmentEvent {
 
 // ========== Creation Options ==========
 
-/** Options for `createLiveTextBuffer`. */
-export interface CreateLiveTextBufferOptions {
+/** Options for `createEmptyLiveTextBuffer`. */
+export interface CreateEmptyLiveTextBufferOptions {
   /** Max held UTF-16 characters for partial history (ring). Default: native/SDK. */
   windowMaxChars?: number;
   /** Max committed segments retained in the live segment log. Default: 4096. */

@@ -2,6 +2,7 @@ import type {
   VADAutoInitializeOptions,
   VADCustomInitializeOptions,
   VADInitializeOptions,
+  VADConcreteModelType,
   VADModelType,
   VADRuntimeOptions,
   VADRuntimeTuningOptions,
@@ -47,7 +48,7 @@ function flattenRuntimeTuning(
 
 function resolveRuntimeTuningOptions(
   runtimeOptions: VADRuntimeOptions | undefined,
-  modelType: VADModelType
+  modelType: VADConcreteModelType
 ): VADRuntimeTuningOptions | undefined {
   if (!runtimeOptions) {
     return undefined;
@@ -76,7 +77,7 @@ function resolveRuntimeTuningOptions(
 
 function runtimeTuningFromOptions(
   runtimeOptions: VADRuntimeOptions | undefined,
-  modelType: VADModelType | 'auto'
+  modelType: VADModelType
 ): VADRuntimeTuningOptions | undefined {
   if (!runtimeOptions) {
     return undefined;
@@ -95,7 +96,7 @@ function runtimeTuningFromOptions(
 
 function appendSharedInitBridgeFields(
   options: VADInitializeOptions,
-  modelTypeForTuning: VADModelType | 'auto'
+  modelTypeForTuning: VADModelType
 ): Omit<
   VadInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'

@@ -50,14 +50,14 @@ inline constexpr const char* kErrVideoSwDecoderDisabled =
 inline constexpr const char* kErrVideoSwEncoderDisabled =
     "VIDEO_SW_ENCODER_DISABLED";
 inline constexpr const char* kErrImageSwDecoderUnavailable =
-    "ERR_IMAGE_SW_DECODER_UNAVAILABLE";
+    "IMAGE_SW_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrImageHwDecoderUnavailable =
-    "ERR_IMAGE_HW_DECODER_UNAVAILABLE";
+    "IMAGE_HW_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrImageSwEncoderUnavailable =
-    "ERR_IMAGE_SW_ENCODER_UNAVAILABLE";
+    "IMAGE_SW_ENCODER_UNAVAILABLE";
 inline constexpr const char* kErrImageHwEncoderUnavailable =
-    "ERR_IMAGE_HW_ENCODER_UNAVAILABLE";
-inline constexpr const char* kErrImageWebpDisabled = "ERR_IMAGE_WEBP_DISABLED";
+    "IMAGE_HW_ENCODER_UNAVAILABLE";
+inline constexpr const char* kErrImageWebpDisabled = "IMAGE_WEBP_DISABLED";
 inline constexpr const char* kErrVideoDecoderUnavailable =
     "VIDEO_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrVideoDecoderBusy = "VIDEO_DECODER_BUSY";

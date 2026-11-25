@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { SpeakerEmbeddingModelType } from './types';
+import type { SpeakerEmbeddingConcreteModelType } from './types';
 
 export const SpeakerEmbeddingErrorCode = {
   INVALID_ARGUMENT: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
@@ -32,7 +32,7 @@ export function assertSpeakerEmbeddingCustomConfig(
 }
 
 export async function resolveSpeakerEmbeddingCustomConfigPaths(
-  modelType: SpeakerEmbeddingModelType,
+  modelType: SpeakerEmbeddingConcreteModelType,
   customConfig: SpeakerEmbeddingCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

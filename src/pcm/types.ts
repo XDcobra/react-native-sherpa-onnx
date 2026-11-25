@@ -23,7 +23,18 @@ export interface PcmPlayerEndedEvent {
 export interface PcmPlayerPositionEvent {
   playerId: string;
   bufferId: string;
-  positionMs: number;
+  /** Playback position, microseconds from the start of the buffer. */
+  positionUs: number;
+}
+
+/** What `getStatus()` reads. */
+export interface PcmPlayerStatus {
+  playerId: string;
+  bufferId: string;
+  /** `paused` also before the first play; `ended` once the end of the buffer was played. */
+  state: 'playing' | 'paused' | 'ended';
+  /** Playback position, microseconds from the start of the buffer. */
+  positionUs: number;
 }
 
 /** Options for creating a pipeline-based PCM player. */
@@ -31,16 +42,16 @@ export interface PcmPlayerOptions {
   /** Optional volume scale [0, 1]. Default: 1.0. */
   volume?: number;
   /**
-   * Start position in milliseconds. Default: start of the buffer.
+   * Start position in microseconds. Default: start of the buffer.
    * The player seeks here before any audio is played, so nothing before
-   * this position is heard. Offline buffers clamp to `[0, durationMs]`;
+   * this position is heard. Offline buffers clamp to the buffer's length;
    * live buffers clamp to the currently retained ring window.
    * Must be a finite number `>= 0`.
    */
-  startMs?: number;
+  startAtUs?: number;
   /**
    * Start playing as soon as the player is created. Default: `true`.
-   * With `false` the player is created paused at `startMs`; call
+   * With `false` the player is created paused at `startAtUs`; call
    * `resume()` to start it. No `onPosition` events fire until then.
    */
   autoplay?: boolean;
@@ -75,20 +86,21 @@ export interface PcmPlayer {
   resume(): Promise<void>;
 
   /**
-   * Seek to a position in milliseconds.
-   * - Offline buffers: clamps to [0, durationMs].
+   * Seek to a position in microseconds.
+   * - Offline buffers: clamps to the buffer's length.
    * - Live buffers (recording): rejects with PCM_PLAYER_SEEK_OUT_OF_RANGE if outside available ring window.
    * - Live buffers (finished): seeks within available data.
    * Preserves pause/play intent (seek while paused stays paused).
+   * @throws {Error} `PCM_PLAYER_INVALID_CONFIG` — `positionUs` is not a finite number.
    * @throws {Error} `PCM_PLAYER_SEEK_OUT_OF_RANGE` — live seek is outside the available ring window.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_ERROR` — native seek failed.
    */
-  seekToMs(positionMs: number): Promise<void>;
+  seekTo(positionUs: number): Promise<void>;
 
   /**
-   * Restart playback from the beginning. Equivalent to seekToMs(0) + resume if ended.
+   * Restart playback from the beginning. Equivalent to seekTo(0) + resume if ended.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_ERROR` — native restart failed.
@@ -96,12 +108,12 @@ export interface PcmPlayer {
   restart(): Promise<void>;
 
   /**
-   * Get the current playback position in milliseconds (pull). Prefer `onPosition` for UI.
+   * Read the player's state and playback position (pull). Prefer `onPosition` for UI.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native position read failed.
+   * @throws {Error} `PCM_PLAYER_ERROR` — native status read failed.
    */
-  getPlaybackPositionMs(): Promise<number>;
+  getStatus(): Promise<PcmPlayerStatus>;
 
   /**
    * Stop playback and release native resources.

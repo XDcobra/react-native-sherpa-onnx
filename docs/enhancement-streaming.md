@@ -113,7 +113,7 @@ function detectEnhancementModel(
     modelType?: EnhancementModelType;
     assetName?: string;
   }
-): Promise<EnhancementDetectResult>;
+): Promise<EnhancementDetectModelResult>;
 ```
 
 ```ts
@@ -273,7 +273,7 @@ const audioOut = await createEmptyLiveAudioBuffer({
 | `StreamingEnhancementEngineOf<F>` | Family-typed online engine |
 | `StreamingEnhancementEngineForInit<O>` | Maps `createStreamingEnhancement({ modelType })` onto `StreamingEnhancementEngineOf` |
 | `EnhancementPipelineHandle` | `StreamingPipelineHandle` plus online denoiser `instanceId` |
-| `EnhancementDetectResult` | Return of `detectEnhancementModel()` |
+| `EnhancementDetectModelResult` | Return of `detectEnhancementModel()` |
 
 ### Related pipeline types
 
@@ -357,7 +357,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -374,7 +374,7 @@ const stt = await createStreamingSTT({
 const sr = await denoiser.getSampleRate();
 const noisyIn = await createEmptyLiveAudioBuffer({ sampleRate: sr, channelCount: 1 });
 const cleanOut = await createEmptyLiveAudioBuffer({ sampleRate: sr, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

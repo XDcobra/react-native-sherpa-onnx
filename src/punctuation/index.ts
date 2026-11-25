@@ -28,7 +28,7 @@ export type {
   PunctuationLivePipelineOptions,
 } from './types';
 export type {
-  OnlinePunctuationModelType,
+  StreamingPunctuationModelType,
   StreamingPunctuationEngine,
   StreamingPunctuationInitializeOptions,
   StreamingPunctuationAutoInitializeOptions,

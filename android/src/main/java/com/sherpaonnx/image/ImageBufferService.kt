@@ -69,16 +69,16 @@ internal object ImageBufferService {
 
   fun createLive(ringFrames: Int = 16, sessionRetention: Boolean = true): Map<String, Any> {
     val info = ImageBufferNative.nativeCreateLive(ringFrames, sessionRetention)
-      ?: throw RuntimeException("ERR_IMAGE_INTERNAL: nativeCreateLive null")
+      ?: throw RuntimeException("IMAGE_INTERNAL_ERROR: nativeCreateLive null")
     Log.i(TAG, "createLive ringFrames=$ringFrames session=$sessionRetention id=${info["bufferId"]}")
     return info
   }
 
   fun appendLive(bufferId: String, bytes: ByteArray): Map<String, Any> {
     val result = ImageBufferNative.nativeAppendLive(bufferId, bytes)
-      ?: throw RuntimeException("ERR_IMAGE_INTERNAL: nativeAppendLive null")
+      ?: throw RuntimeException("IMAGE_INTERNAL_ERROR: nativeAppendLive null")
     if (result["ok"] == false) {
-      val code = result["errorCode"] as? String ?: "ERR_IMAGE_INTERNAL"
+      val code = result["errorCode"] as? String ?: "IMAGE_INTERNAL_ERROR"
       val msg = result["errorMessage"] as? String ?: "append live failed"
       throw RuntimeException("$code: $msg")
     }
@@ -87,9 +87,9 @@ internal object ImageBufferService {
 
   fun finishLive(bufferId: String): Map<String, Any> {
     val result = ImageBufferNative.nativeFinishLive(bufferId)
-      ?: throw RuntimeException("ERR_IMAGE_INTERNAL: nativeFinishLive null")
+      ?: throw RuntimeException("IMAGE_INTERNAL_ERROR: nativeFinishLive null")
     if (result["ok"] == false) {
-      val code = result["errorCode"] as? String ?: "ERR_IMAGE_INVALID_STATE"
+      val code = result["errorCode"] as? String ?: "IMAGE_INVALID_STATE"
       val msg = result["errorMessage"] as? String ?: "finish live failed"
       throw RuntimeException("$code: $msg")
     }
@@ -113,7 +113,7 @@ internal object ImageBufferService {
     val ok = result["ok"] as? Boolean ?: false
     if (!ok) {
       return mapOf(
-        "errorCode" to (result["errorCode"] as? String ?: "ERR_IMAGE_INTERNAL"),
+        "errorCode" to (result["errorCode"] as? String ?: "IMAGE_INTERNAL_ERROR"),
         "errorMessage" to (result["errorMessage"] as? String ?: "ensure frame failed"),
       )
     }
@@ -167,7 +167,7 @@ internal object ImageBufferService {
       encodePolicy,
     ) ?: mapOf(
       "ok" to false,
-      "errorCode" to "ERR_IMAGE_INTERNAL",
+      "errorCode" to "IMAGE_INTERNAL_ERROR",
       "errorMessage" to "nativeExportFrame returned null",
     )
   }
@@ -191,7 +191,7 @@ internal object ImageBufferService {
   ): Map<String, Any> {
     ensureInitialized(context)
     if (paths.isEmpty()) {
-      throw RuntimeException("ERR_IMAGE_INVALID_ARGUMENT: no paths")
+      throw RuntimeException("IMAGE_INVALID_ARGUMENT: no paths")
     }
     if (!operationId.isNullOrEmpty()) {
       cancelFlags[operationId] = AtomicBoolean(false)
@@ -200,7 +200,7 @@ internal object ImageBufferService {
       val total = paths.size
       paths.forEachIndexed { index, _ ->
         if (isCancelled(operationId)) {
-          throw RuntimeException("ERR_IMAGE_CANCELLED: cancelled")
+          throw RuntimeException("IMAGE_CANCELLED: cancelled")
         }
         onProgress?.invoke(index, total, "index")
       }
@@ -209,9 +209,9 @@ internal object ImageBufferService {
         maxSide,
         hotFrames,
         decodePolicy,
-      ) ?: throw RuntimeException("ERR_IMAGE_DECODE_FAILED: nativeCreateFromFiles null")
+      ) ?: throw RuntimeException("IMAGE_DECODE_FAILED: nativeCreateFromFiles null")
       if (result["ok"] == false) {
-        val code = result["errorCode"] as? String ?: "ERR_IMAGE_DECODE_FAILED"
+        val code = result["errorCode"] as? String ?: "IMAGE_DECODE_FAILED"
         val msg = result["errorMessage"] as? String ?: "createFromFiles failed"
         throw RuntimeException("$code: $msg")
       }
@@ -235,7 +235,7 @@ internal object ImageBufferService {
   ): Map<String, Any> {
     ensureInitialized(context)
     if (blobs.isEmpty()) {
-      throw RuntimeException("ERR_IMAGE_INVALID_ARGUMENT: no blobs")
+      throw RuntimeException("IMAGE_INVALID_ARGUMENT: no blobs")
     }
     if (!operationId.isNullOrEmpty()) {
       cancelFlags[operationId] = AtomicBoolean(false)
@@ -244,10 +244,10 @@ internal object ImageBufferService {
       val total = blobs.size
       blobs.forEachIndexed { index, bytes ->
         if (isCancelled(operationId)) {
-          throw RuntimeException("ERR_IMAGE_CANCELLED: cancelled")
+          throw RuntimeException("IMAGE_CANCELLED: cancelled")
         }
         if (bytes.isEmpty()) {
-          throw RuntimeException("ERR_IMAGE_DECODE_FAILED: empty image bytes")
+          throw RuntimeException("IMAGE_DECODE_FAILED: empty image bytes")
         }
         onProgress?.invoke(index, total, "index")
       }
@@ -257,9 +257,9 @@ internal object ImageBufferService {
         hotFrames,
         fileOrigin,
         decodePolicy,
-      ) ?: throw RuntimeException("ERR_IMAGE_DECODE_FAILED: nativeCreateFromBytesList null")
+      ) ?: throw RuntimeException("IMAGE_DECODE_FAILED: nativeCreateFromBytesList null")
       if (result["ok"] == false) {
-        val code = result["errorCode"] as? String ?: "ERR_IMAGE_DECODE_FAILED"
+        val code = result["errorCode"] as? String ?: "IMAGE_DECODE_FAILED"
         val msg = result["errorMessage"] as? String ?: "createFromBytes failed"
         throw RuntimeException("$code: $msg")
       }
@@ -280,7 +280,7 @@ internal object ImageBufferService {
     if (ctx == null) {
       return hashMapOf(
         "ok" to false,
-        "errorCode" to "ERR_IMAGE_FORMAT_UNSUPPORTED",
+        "errorCode" to "IMAGE_FORMAT_UNSUPPORTED",
         "errorMessage" to "HEIC decoder not initialized",
       )
     }
@@ -288,7 +288,7 @@ internal object ImageBufferService {
     if (pack == null) {
       return hashMapOf(
         "ok" to false,
-        "errorCode" to "ERR_IMAGE_FORMAT_UNSUPPORTED",
+        "errorCode" to "IMAGE_FORMAT_UNSUPPORTED",
         "errorMessage" to "HEIC ImageDecoder failed",
       )
     }

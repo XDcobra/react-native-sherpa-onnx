@@ -94,13 +94,13 @@ TEST(AudioExtract, ProgressPercentAdvances) {
   AudioExtractResult r;
   struct Event {
     int percent = 0;
-    int64_t decodedMs = 0;
+    int64_t decodedUs = 0;
   };
   std::vector<Event> events;
   auto st = VideoAudioExtractor::Run(
       opened.value, opts, out, nullptr,
-      [&](int percent, int64_t decodedMs) {
-        events.push_back({percent, decodedMs});
+      [&](int percent, int64_t decodedUs) {
+        events.push_back({percent, decodedUs});
       },
       &r);
   ASSERT_TRUE(st.ok) << st.errorMessage;
@@ -115,6 +115,9 @@ TEST(AudioExtract, ProgressPercentAdvances) {
     }
   }
   EXPECT_EQ(maxPercent, 100);
+  // The last event reports the decoded time in microseconds: the length of the audio.
+  const int64_t audioUs = r.numSamples * 1000000 / r.sampleRate;
+  EXPECT_NEAR(static_cast<double>(events.back().decodedUs), static_cast<double>(audioUs), 100000.0);
   std::remove(out.c_str());
 }
 

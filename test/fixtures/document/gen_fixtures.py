@@ -143,7 +143,7 @@ TEXT_ONLY_OPF = """<?xml version="1.0"?>
 </package>
 """
 
-TEXT_ONLY_CH1 = """<html><body><h1>Only text</h1><p>A short book with two paragraphs of markup and no spine images.</p><p>extractDocumentImages must fail with ERR_DOC_NO_IMAGES.</p></body></html>
+TEXT_ONLY_CH1 = """<html><body><h1>Only text</h1><p>A short book with two paragraphs of markup and no spine images.</p><p>extractDocumentImages must fail with DOCUMENT_NO_IMAGES.</p></body></html>
 """
 
 MOBI_HTML = """<html>

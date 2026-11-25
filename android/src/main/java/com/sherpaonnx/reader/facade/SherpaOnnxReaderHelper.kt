@@ -26,7 +26,7 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
   }
 
   private fun settle(result: Array<String>, promise: Promise) {
-    if (result.size >= 2 && result[1].isEmpty() && !result[0].startsWith("ERR_")) {
+    if (result.size >= 2 && result[1].isEmpty() && !result[0].startsWith("READER_")) {
       promise.resolve(result[0])
     } else {
       val code = result.getOrNull(0) ?: ERR_INVALID
@@ -144,7 +144,7 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
         promise.resolve(written)
       } catch (e: Exception) {
         Log.e(TAG, "saveReaderRecognition failed", e)
-        promise.reject("ERR_READER_SIDECAR_WRITE", e.message, e)
+        promise.reject("READER_SIDECAR_WRITE", e.message, e)
       }
     }
   }
@@ -157,7 +157,7 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
         settle(ReaderNative.nativeLoadRecognition(documentId, bytes, modelId), promise)
       } catch (e: Exception) {
         Log.e(TAG, "loadReaderRecognition failed", e)
-        promise.reject("ERR_READER_SIDECAR_INVALID", e.message, e)
+        promise.reject("READER_SIDECAR_INVALID", e.message, e)
       }
     }
   }
@@ -180,6 +180,6 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
 
   companion object {
     private const val TAG = "SherpaOnnxReader"
-    private const val ERR_INVALID = "ERR_READER_INVALID_ARGUMENT"
+    private const val ERR_INVALID = "READER_INVALID_ARGUMENT"
   }
 }

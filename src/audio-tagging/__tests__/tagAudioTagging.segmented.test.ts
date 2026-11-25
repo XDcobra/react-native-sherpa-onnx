@@ -33,7 +33,7 @@ jest.mock('../../segmentbuffer', () => {
   return {
     ...actual,
     getOfflineSegmentBufferSegments: jest.fn(),
-    createLiveSegmentBuffer: jest.fn(),
+    createEmptyLiveSegmentBuffer: jest.fn(),
     appendLiveSegment: jest.fn(),
     finalizeLiveSegmentBuffer: jest.fn(),
     populateOfflineSegmentBufferIfEmpty: jest.fn(),
@@ -56,7 +56,7 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import { segmentOfflineBuffer } from '../../segment';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -187,7 +187,7 @@ describe('createAudioTagging - segmented mode', () => {
         durationMs: 500,
       },
     ] as SegmentMeta[]);
-    (createLiveSegmentBuffer as jest.Mock).mockResolvedValue({
+    (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
       bufferId: 'seg_live_staging',
     });
     (appendLiveSegment as jest.Mock).mockResolvedValue({
@@ -351,7 +351,7 @@ describe('createAudioTagging - segmented mode', () => {
       (getOfflineSegmentBufferSegments as jest.Mock).mockResolvedValue(
         twoSpans
       );
-      (createLiveSegmentBuffer as jest.Mock).mockResolvedValue({
+      (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
         bufferId: 'seg_live_staging',
       });
       (appendLiveSegment as jest.Mock).mockResolvedValue({

@@ -52,11 +52,11 @@ Status RunGpuExportVideo(const GpuExportJob& job);
 
 /**
  * `getExportOutputSize` (E23): the size of an export of `maxSide` and the
- * canvas of `framing` (the wire format of `compose::ParseFraming`) for the clip
+ * canvas of `framing` (`compose::FramingWire`) for the clip
  * of the buffer: the very function the export's encoder is configured with.
  */
 Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
-                               const std::vector<double>& framing, int* w, int* h);
+                               const compose::FramingWire& framing, int* w, int* h);
 
 /**
  * `exportVideoFrame` (G5): the composited still at output time `ptsUs` of the
@@ -81,7 +81,8 @@ struct GpuThumbnails {
   std::vector<int64_t> sourcePtsUs;
   std::string renderer;
   std::string decodePath;
-  double ms = 0;
+  /** Wall time of the batch, ms. */
+  double renderMs = 0;
 };
 
 /**

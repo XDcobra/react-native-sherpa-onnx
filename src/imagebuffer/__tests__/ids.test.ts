@@ -94,13 +94,13 @@ describe('imagebuffer id resolvers', () => {
 
   it('rejects malformed ids', () => {
     expect(() => resolveOfflineImageBufferId('vid_off_x')).toThrow(
-      /ERR_IMAGE_INVALID_ARGUMENT/
+      /IMAGE_INVALID_ARGUMENT/
     );
     expect(() => resolveLiveImageBufferId(OFF)).toThrow(
-      /ERR_IMAGE_INVALID_ARGUMENT/
+      /IMAGE_INVALID_ARGUMENT/
     );
     expect(() => resolvePipelineImageBufferId('nope')).toThrow(
-      /ERR_IMAGE_INVALID_ARGUMENT/
+      /IMAGE_INVALID_ARGUMENT/
     );
   });
 
@@ -180,9 +180,7 @@ describe('live ImageBuffer public API mapping', () => {
   it('rejects a string path for ingest instead of FileSource', async () => {
     await expect(
       ingestFileToLiveImageBuffer('/tmp/a.jpg' as never, LIVE)
-    ).rejects.toThrow(
-      /ERR_IMAGE_INVALID_ARGUMENT: source must be a FileSource/
-    );
+    ).rejects.toThrow(/IMAGE_INVALID_ARGUMENT: source must be a FileSource/);
     expect(rn.__mockNative.ingestFileToLiveImageBuffer).not.toHaveBeenCalled();
   });
 

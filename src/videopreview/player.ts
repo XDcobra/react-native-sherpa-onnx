@@ -6,7 +6,7 @@ import type {
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
-import { buildFraming } from '../videobuffer/framing';
+import { buildFraming, canvasColorOf } from '../videobuffer/framing';
 import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
@@ -25,14 +25,14 @@ import type {
   VideoPreviewPlayerOptions,
   VideoPreviewRendererStats,
   VideoPreviewSeekResult,
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
 } from './types';
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
 import {
   asVideoPreviewPlayerId,
   nativeErrorToPreview,
   validateCreateOptions,
-  validateSeekMs,
+  validateSeekUs,
   validateVolume,
 } from './validate';
 
@@ -44,27 +44,27 @@ function nextRequestId(): string {
   return `vprev_req_${requestSeq}`;
 }
 
-function parseSnapshot(raw: Record<string, unknown>): VideoPreviewSnapshot {
+function parseSnapshot(raw: Record<string, unknown>): VideoPreviewStatus {
   return {
     playerId: asVideoPreviewPlayerId(String(raw.playerId ?? '')),
     bufferId: String(raw.bufferId ?? ''),
     bufferKind: (raw.bufferKind as PipelineVideoBufferKind) ?? 'offline',
-    state: (raw.state as VideoPreviewSnapshot['state']) ?? 'idle',
-    positionMs: Number(raw.positionMs ?? 0),
-    durationMs: raw.durationMs == null ? null : Number(raw.durationMs),
+    state: (raw.state as VideoPreviewStatus['state']) ?? 'idle',
+    positionUs: Number(raw.positionUs ?? 0),
+    durationUs: raw.durationUs == null ? null : Number(raw.durationUs),
     seekableRange: {
-      startMs: Number(
-        (raw.seekableRange as { startMs?: number } | undefined)?.startMs ?? 0
+      startUs: Number(
+        (raw.seekableRange as { startUs?: number } | undefined)?.startUs ?? 0
       ),
-      endMs: Number(
-        (raw.seekableRange as { endMs?: number } | undefined)?.endMs ?? 0
+      endUs: Number(
+        (raw.seekableRange as { endUs?: number } | undefined)?.endUs ?? 0
       ),
     },
-    liveEdgeMs: raw.liveEdgeMs == null ? null : Number(raw.liveEdgeMs),
+    liveEdgeUs: raw.liveEdgeUs == null ? null : Number(raw.liveEdgeUs),
     atLiveEdge: Boolean(raw.atLiveEdge),
     playbackRate: 1,
     videoAttached: Boolean(raw.videoAttached),
-    audio: (raw.audio as VideoPreviewSnapshot['audio']) ?? { status: 'off' },
+    audio: (raw.audio as VideoPreviewStatus['audio']) ?? { status: 'off' },
     videoSize: sizeOrNull(raw.videoSize),
     stats: {
       framesRendered: Number(
@@ -91,7 +91,7 @@ function parseSnapshot(raw: Record<string, unknown>): VideoPreviewSnapshot {
   };
 }
 
-function parseSyncStats(raw: unknown): VideoPreviewSnapshot['stats']['sync'] {
+function parseSyncStats(raw: unknown): VideoPreviewStatus['stats']['sync'] {
   if (raw == null || typeof raw !== 'object') {
     return null;
   }
@@ -110,16 +110,14 @@ function parseSyncStats(raw: unknown): VideoPreviewSnapshot['stats']['sync'] {
   };
 }
 
-function parseCompositionInfo(
-  raw: unknown
-): VideoPreviewSnapshot['composition'] {
+function parseCompositionInfo(raw: unknown): VideoPreviewStatus['composition'] {
   if (raw == null || typeof raw !== 'object') {
     return null;
   }
   const r = raw as Record<string, unknown>;
   const audio = String(r.audio ?? 'track');
   return {
-    durationMs: Number(r.durationMs ?? 0),
+    durationUs: Number(r.durationUs ?? 0),
     frames: Number(r.frames ?? 0),
     fps: Number(r.fps ?? 0),
     pieces: Number(r.pieces ?? 0),
@@ -130,7 +128,7 @@ function parseCompositionInfo(
 
 /**
  * The sound of a composition on the native side: a mix plan gets a mixer the
- * player owns (released with it), a mixer you made is attached as it is.
+ * player owns (destroyed with it), a mixer you made is attached as it is.
  */
 interface CompositionMixState {
   owned: AudioMixer | null;
@@ -194,11 +192,11 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
 }
 
 function wrapPlayer(
-  snapshot: VideoPreviewSnapshot,
+  snapshot: VideoPreviewStatus,
   options: VideoPreviewPlayerOptions | undefined,
   mixState: CompositionMixState
 ): VideoPreviewPlayer {
-  let released = false;
+  let destroyed = false;
   const id = snapshot.playerId;
   let lastState = snapshot.state;
   let loopEnabled = options?.loop === true;
@@ -206,7 +204,7 @@ function wrapPlayer(
 
   const snapshotFromCommand = async (
     raw: unknown
-  ): Promise<VideoPreviewSnapshot> => {
+  ): Promise<VideoPreviewStatus> => {
     if (raw && typeof raw === 'object' && 'state' in (raw as object)) {
       return parseSnapshot(raw as Record<string, unknown>);
     }
@@ -229,22 +227,22 @@ function wrapPlayer(
       type: 'stateChanged',
       state: s.state,
       previousState,
-      positionMs: s.positionMs,
+      positionUs: s.positionUs,
     });
     emitLocalPreviewEvent(id, {
       type: 'progress',
-      positionMs: s.positionMs,
+      positionUs: s.positionUs,
       seekableRange: s.seekableRange,
-      liveEdgeMs: s.liveEdgeMs,
+      liveEdgeUs: s.liveEdgeUs,
       nativeTimestampMs: Date.now(),
     });
   };
 
   const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (released) {
+    if (destroyed) {
       throw new VideoPreviewError(
-        VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED,
-        'player released'
+        VideoPreviewErrorCode.VIDEO_PREVIEW_DESTROYED,
+        'player destroyed'
       );
     }
     try {
@@ -259,7 +257,7 @@ function wrapPlayer(
   const player: VideoPreviewPlayer = {
     playerId: id,
     bufferId: snapshot.bufferId,
-    initialSnapshot: snapshot,
+    initialStatus: snapshot,
     play: () =>
       guard(async () => {
         const r = await NativeSherpaOnnx.videoPreviewPlay(id, nextRequestId());
@@ -272,12 +270,12 @@ function wrapPlayer(
         await publishSnapshot('pause', r as unknown);
         return r;
       }),
-    seekTo: (positionMs, opts) => {
-      validateSeekMs(positionMs);
+    seekTo: (positionUs, opts) => {
+      validateSeekUs(positionUs);
       return guard(async () => {
         const r = (await NativeSherpaOnnx.videoPreviewSeek(
           id,
-          positionMs,
+          positionUs,
           opts?.mode ?? 'exact',
           false,
           nextRequestId()
@@ -286,12 +284,12 @@ function wrapPlayer(
         return r;
       });
     },
-    seekBy: (deltaMs, opts) => {
-      validateSeekMs(deltaMs);
+    seekBy: (deltaUs, opts) => {
+      validateSeekUs(deltaUs);
       return guard(async () => {
         const r = (await NativeSherpaOnnx.videoPreviewSeek(
           id,
-          deltaMs,
+          deltaUs,
           opts?.mode ?? 'exact',
           true,
           nextRequestId()
@@ -344,7 +342,7 @@ function wrapPlayer(
           await publishSnapshot('loop_replay_from_setLoop');
         }
       }),
-    getSnapshot: () =>
+    getStatus: () =>
       guard(async () =>
         parseSnapshot(
           (await NativeSherpaOnnx.videoPreviewSnapshot(id)) as Record<
@@ -381,9 +379,9 @@ function wrapPlayer(
           },
           width: Number(raw.width ?? 0),
           height: Number(raw.height ?? 0),
-          sourcePtsMs: Number(raw.sourcePtsUs ?? 0) / 1000,
+          sourcePtsUs: Number(raw.sourcePtsUs ?? 0),
           sourceFrameIndex: Number(raw.sourceFrameIndex ?? -1),
-          outputPtsMs: Number(raw.outputPtsUs ?? 0) / 1000,
+          outputPtsUs: Number(raw.outputPtsUs ?? 0),
         };
         if (raw.psnrDb != null) {
           out.difference = {
@@ -410,14 +408,14 @@ function wrapPlayer(
       }
       return off;
     },
-    release: async () => {
-      if (released) {
+    destroy: async () => {
+      if (destroyed) {
         return;
       }
-      released = true;
+      destroyed = true;
       offEnded();
       await NativeSherpaOnnx.releaseVideoPreviewPlayer(id);
-      await mixState.owned?.release().catch(() => undefined);
+      await mixState.owned?.destroy().catch(() => undefined);
       await mixState.sources?.release();
       mixState.sources = null;
     },
@@ -426,16 +424,16 @@ function wrapPlayer(
   if (options?.onAudioUnavailable) {
     addTypedListener(id, 'audioUnavailable', options.onAudioUnavailable);
   }
-  if (options?.onVideoSize) {
-    const onVideoSize = options.onVideoSize;
-    addTypedListener(id, 'videoSize', (e) => {
+  if (options?.onVideoSizeChanged) {
+    const onVideoSizeChanged = options.onVideoSizeChanged;
+    addTypedListener(id, 'videoSizeChanged', (e) => {
       if (e.width > 0 && e.height > 0) {
-        onVideoSize({ width: e.width, height: e.height });
+        onVideoSizeChanged({ width: e.width, height: e.height });
       }
     });
-    const initial = player.initialSnapshot.videoSize;
+    const initial = player.initialStatus.videoSize;
     if (initial) {
-      onVideoSize(initial);
+      onVideoSizeChanged(initial);
     }
   }
   if (options?.onError) {
@@ -447,7 +445,7 @@ function wrapPlayer(
     lastState = 'ended';
     const now = Date.now();
     const tooSoon = now - lastLoopReplayMs < 400;
-    if (!loopEnabled || released || tooSoon) {
+    if (!loopEnabled || destroyed || tooSoon) {
       return;
     }
     lastLoopReplayMs = now;
@@ -507,6 +505,7 @@ async function applyComposition(
       overlays: wire.overlays,
       audio: wire.audio,
       framing: wire.framing,
+      canvasColor: wire.canvasColor,
       composition: sources.wire,
     })) as Record<string, unknown>;
     if (raw.errorCode) {
@@ -520,7 +519,7 @@ async function applyComposition(
     }
   } catch (e) {
     await sources.release();
-    await created?.release().catch(() => undefined);
+    await created?.destroy().catch(() => undefined);
     throw e;
   }
   if (created) mixState.owned = created;
@@ -539,7 +538,7 @@ async function applyComposition(
   if (wire.resolved.kind !== 'mix' && mixState.owned) {
     const owned = mixState.owned;
     mixState.owned = null;
-    await owned.release().catch(() => undefined);
+    await owned.destroy().catch(() => undefined);
   }
   return raw;
 }
@@ -589,7 +588,7 @@ export async function createVideoPreviewPlayer(
   try {
     const raw = (await NativeSherpaOnnx.createVideoPreviewPlayer(bufferId, {
       audio: options?.audio ?? { source: 'track', required: false },
-      startAtMs: options?.startAtMs,
+      startAtUs: options?.startAtUs,
       live: options?.live,
       volume: options?.volume ?? 1,
       muted: options?.muted ?? false,
@@ -600,6 +599,7 @@ export async function createVideoPreviewPlayer(
       renderer: options?.renderer ?? 'auto',
       dynamicRange: options?.dynamicRange ?? 'sdr',
       framing,
+      canvasColor: canvasColorOf(options?.canvas),
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;
     if (raw.errorCode) {
@@ -631,24 +631,24 @@ export async function createVideoPreviewPlayer(
         await NativeSherpaOnnx.releaseVideoPreviewPlayer(
           String(raw.playerId)
         ).catch(() => undefined);
-        await mixState.owned?.release().catch(() => undefined);
+        await mixState.owned?.destroy().catch(() => undefined);
         await mixState.sources?.release();
         throw e;
       }
     }
     const player = wrapPlayer(parseSnapshot(initial), options, mixState);
     if (
-      player.initialSnapshot.audio.status === 'unavailable' &&
+      player.initialStatus.audio.status === 'unavailable' &&
       options?.onAudioUnavailable
     ) {
-      const a = player.initialSnapshot.audio;
+      const a = player.initialStatus.audio;
       options.onAudioUnavailable({
         type: 'audioUnavailable',
         reason: a.reason,
         code: a.code,
         message: a.code,
         codec: a.codec,
-        atMs: player.initialSnapshot.positionMs,
+        atUs: player.initialStatus.positionUs,
         videoContinues: true,
       });
     }

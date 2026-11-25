@@ -33,7 +33,7 @@ struct HtmlExtract {
   std::vector<std::string> blocks;  // text of each text block (= items with text)
   /** Text, image and separator blocks in reading order. */
   std::vector<HtmlBlock> items;
-  /** Set when lexbor was not linked (`ERR_DOC_LEXBOR_DISABLED`). */
+  /** Set when lexbor was not linked (`DOCUMENT_LEXBOR_DISABLED`). */
   std::string error_code;
   std::string error_message;
 };

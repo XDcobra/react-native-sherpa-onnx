@@ -1,11 +1,11 @@
 /**
  * Drives `useVideoPreviewStatus` without a React renderer: the few hooks it
  * uses are replaced by a single-instance harness that exposes the
- * `useSyncExternalStore` subscribe / getSnapshot pair.
+ * `useSyncExternalStore` subscribe / getStatus pair.
  */
 type Store = {
   subscribe: (cb: () => void) => () => void;
-  getSnapshot: () => unknown;
+  getStatus: () => unknown;
 };
 
 const harness: { refs: { current: unknown }[]; i: number; store?: Store } = {
@@ -24,10 +24,10 @@ jest.mock('react', () => ({
   },
   useSyncExternalStore: (
     subscribe: Store['subscribe'],
-    getSnapshot: Store['getSnapshot']
+    getStatus: Store['getStatus']
   ) => {
-    harness.store = { subscribe, getSnapshot };
-    return getSnapshot();
+    harness.store = { subscribe, getStatus };
+    return getStatus();
   },
 }));
 
@@ -36,7 +36,7 @@ jest.mock('../player', () => ({ createVideoPreviewPlayer: jest.fn() }));
 import { useVideoPreviewStatus } from '../hooks';
 import type {
   VideoPreviewPlayer,
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
   VideoPreviewEventType,
 } from '../types';
 
@@ -44,7 +44,7 @@ function stats(
   framesRendered = 0,
   framesDropped = 0,
   avOffsetMs = 0
-): VideoPreviewSnapshot['stats'] {
+): VideoPreviewStatus['stats'] {
   return {
     framesRendered,
     framesDropped,
@@ -57,7 +57,7 @@ function stats(
 
 function rendererStats(
   framesPresented: number
-): NonNullable<VideoPreviewSnapshot['stats']['renderer']> {
+): NonNullable<VideoPreviewStatus['stats']['renderer']> {
   return {
     kind: 'compositor',
     requested: 'auto',
@@ -78,16 +78,16 @@ function rendererStats(
   };
 }
 
-function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
+function snap(over: Partial<VideoPreviewStatus> = {}): VideoPreviewStatus {
   return {
-    playerId: 'vprev_1' as VideoPreviewSnapshot['playerId'],
+    playerId: 'vprev_1' as VideoPreviewStatus['playerId'],
     bufferId: 'vid_off_x',
     bufferKind: 'offlineVideoBuffer',
     state: 'ready',
-    positionMs: 0,
-    durationMs: 5000,
-    seekableRange: { startMs: 0, endMs: 5000 },
-    liveEdgeMs: null,
+    positionUs: 0,
+    durationUs: 5000,
+    seekableRange: { startUs: 0, endUs: 5000 },
+    liveEdgeUs: null,
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
@@ -99,14 +99,14 @@ function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
   };
 }
 
-function fakePlayer(initial: VideoPreviewSnapshot) {
+function fakePlayer(initial: VideoPreviewStatus) {
   const listeners = new Map<string, Set<(e: unknown) => void>>();
   let current = initial;
-  const getSnapshot = jest.fn(async () => current);
+  const getStatus = jest.fn(async () => current);
   const player = {
     playerId: initial.playerId,
-    initialSnapshot: initial,
-    getSnapshot,
+    initialStatus: initial,
+    getStatus,
     addListener: (type: VideoPreviewEventType, cb: (e: unknown) => void) => {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(cb);
@@ -115,8 +115,8 @@ function fakePlayer(initial: VideoPreviewSnapshot) {
   } as unknown as VideoPreviewPlayer;
   return {
     player,
-    getSnapshot,
-    setNative: (s: VideoPreviewSnapshot) => {
+    getStatus,
+    setNative: (s: VideoPreviewStatus) => {
       current = s;
     },
     emit: (type: string, e: unknown = {}) => {
@@ -135,7 +135,7 @@ function mount(player: VideoPreviewPlayer) {
   const onChange = jest.fn();
   const unsub = store.subscribe(onChange);
   return {
-    read: () => store.getSnapshot() as VideoPreviewSnapshot,
+    read: () => store.getStatus() as VideoPreviewStatus,
     onChange,
     unsub,
   };
@@ -145,10 +145,10 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
-const progress = (positionMs: number) => ({
-  positionMs,
-  seekableRange: { startMs: 0, endMs: 5000 },
-  liveEdgeMs: null,
+const progress = (positionUs: number) => ({
+  positionUs,
+  seekableRange: { startUs: 0, endUs: 5000 },
+  liveEdgeUs: null,
 });
 
 describe('useVideoPreviewStatus stats refresh', () => {
@@ -166,7 +166,7 @@ describe('useVideoPreviewStatus stats refresh', () => {
     const m = mount(f.player);
     expect(m.read().stats.framesRendered).toBe(0);
     f.setNative(snap({ videoAttached: true, stats: stats(30, 2, 12) }));
-    f.emit('firstFrameRendered', { positionMs: 0 });
+    f.emit('firstFrameRendered', { positionUs: 0 });
     await flush();
     const s = m.read();
     expect(s.stats.framesRendered).toBe(30);
@@ -180,7 +180,7 @@ describe('useVideoPreviewStatus stats refresh', () => {
     const f = fakePlayer(snap());
     const m = mount(f.player);
     await flush();
-    f.getSnapshot.mockClear();
+    f.getStatus.mockClear();
     let frames = 0;
     for (let t = 0; t < 2000; t += 50) {
       frames += 3;
@@ -189,10 +189,10 @@ describe('useVideoPreviewStatus stats refresh', () => {
       jest.advanceTimersByTime(50);
       await flush();
     }
-    expect(f.getSnapshot.mock.calls.length).toBeGreaterThan(3);
-    expect(f.getSnapshot.mock.calls.length).toBeLessThanOrEqual(10);
+    expect(f.getStatus.mock.calls.length).toBeGreaterThan(3);
+    expect(f.getStatus.mock.calls.length).toBeLessThanOrEqual(10);
     expect(m.read().stats.framesRendered).toBeGreaterThan(60);
-    expect(m.read().positionMs).toBe(1950);
+    expect(m.read().positionUs).toBe(1950);
   });
 
   it('carries the renderer readout and the A/V sync of a composition', async () => {
@@ -214,7 +214,7 @@ describe('useVideoPreviewStatus stats refresh', () => {
         stats: { ...stats(90), renderer: rendererStats(90), sync },
       })
     );
-    f.emit('firstFrameRendered', { positionMs: 0 });
+    f.emit('firstFrameRendered', { positionUs: 0 });
     await flush();
     expect(m.read().stats.renderer?.framesPresented).toBe(90);
     expect(m.read().stats.renderer?.gpu).toBe('gles3 test');
@@ -239,11 +239,11 @@ describe('useVideoPreviewStatus stats refresh', () => {
     f.emit('stateChanged', {
       state: 'ended',
       previousState: 'playing',
-      positionMs: 4000,
+      positionUs: 4000,
     });
     await flush();
     expect(m.read().stats.framesRendered).toBe(99);
-    expect(m.read().positionMs).toBe(4000);
+    expect(m.read().positionUs).toBe(4000);
   });
 
   it('does not re-render when the fetched stats are unchanged', async () => {
@@ -264,17 +264,17 @@ describe('useVideoPreviewStatus stats refresh', () => {
     await flush();
     m.unsub();
     expect(f.listenerCount()).toBe(0);
-    f.getSnapshot.mockClear();
+    f.getStatus.mockClear();
     jest.advanceTimersByTime(5000);
     await flush();
-    expect(f.getSnapshot).not.toHaveBeenCalled();
+    expect(f.getStatus).not.toHaveBeenCalled();
   });
 
   it('ignores a snapshot read that finishes after unsubscribe', async () => {
     const f = fakePlayer(snap());
-    let resolve!: (s: VideoPreviewSnapshot) => void;
-    f.getSnapshot.mockImplementation(
-      () => new Promise<VideoPreviewSnapshot>((r) => (resolve = r))
+    let resolve!: (s: VideoPreviewStatus) => void;
+    f.getStatus.mockImplementation(
+      () => new Promise<VideoPreviewStatus>((r) => (resolve = r))
     );
     const m = mount(f.player);
     const before = m.read();

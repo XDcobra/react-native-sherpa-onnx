@@ -13,7 +13,7 @@ import type {
   AlignmentGranularity,
   AlignmentTimingMode,
   CreateEmptyOfflineSegmentBufferOptions,
-  CreateLiveSegmentBufferOptions,
+  CreateEmptyLiveSegmentBufferOptions,
   LiveSegmentBufferInfo,
   LiveSegmentBufferRef,
   LiveSegmentBufferSpoolInfo,
@@ -839,8 +839,8 @@ export function subscribeLiveSegmentBufferEvents(
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — native rejected create options.
  * @throws {Error} `SEGMENT_INTERNAL_ERROR` — native create failed.
  */
-export async function createLiveSegmentBuffer(
-  options: CreateLiveSegmentBufferOptions = {}
+export async function createEmptyLiveSegmentBuffer(
+  options: CreateEmptyLiveSegmentBufferOptions = {}
 ): Promise<LiveSegmentBufferRef> {
   const sa = options.streamEvents?.segmentAppended;
   const emitSegmentAppendedEvents =
@@ -1312,7 +1312,7 @@ export type {
   PipelineSegmentBufferIdSource,
   LiveSegmentBufferRecordingSource,
   OfflineSegmentBufferFromLiveMode,
-  CreateLiveSegmentBufferOptions,
+  CreateEmptyLiveSegmentBufferOptions,
   CreateEmptyOfflineSegmentBufferOptions,
   LiveSegmentBufferSegmentAppendedEvent,
   LiveSegmentBufferErrorEvent,

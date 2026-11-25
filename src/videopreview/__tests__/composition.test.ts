@@ -35,7 +35,7 @@ const mockMixers: Array<{
   mixerId: string;
   updatePlan: jest.Mock;
   attachToPreview: jest.Mock;
-  release: jest.Mock;
+  destroy: jest.Mock;
 }> = [];
 jest.mock('../../audiomix', () => ({
   createAudioMixer: jest.fn(async () => {
@@ -43,7 +43,7 @@ jest.mock('../../audiomix', () => ({
       mixerId: `mix_${mockMixers.length + 1}`,
       updatePlan: jest.fn(async () => undefined),
       attachToPreview: jest.fn(async () => ({})),
-      release: jest.fn(async () => undefined),
+      destroy: jest.fn(async () => undefined),
     };
     mockMixers.push(m);
     return m;
@@ -92,10 +92,10 @@ function snap(over: Record<string, unknown> = {}) {
     bufferId: 'vid_off_x',
     bufferKind: 'offlineVideoBuffer',
     state: 'ready',
-    positionMs: 0,
-    durationMs: 5000,
-    seekableRange: { startMs: 0, endMs: 5000 },
-    liveEdgeMs: null,
+    positionUs: 0,
+    durationUs: 5000,
+    seekableRange: { startUs: 0, endUs: 5000 },
+    liveEdgeUs: null,
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
@@ -109,7 +109,7 @@ function snap(over: Record<string, unknown> = {}) {
       sync: { offsetMs: 1.5, frames: 12, frameMs: 33.3 },
     },
     composition: {
-      durationMs: 1800,
+      durationUs: 1800,
       frames: 54,
       fps: 30,
       pieces: 3,
@@ -182,8 +182,8 @@ describe('createVideoPreviewPlayer with a composition', () => {
       overlays: [],
       audio: 'track',
     });
-    expect(player.initialSnapshot.composition?.durationMs).toBe(1800);
-    expect(player.initialSnapshot.stats.sync?.offsetMs).toBe(1.5);
+    expect(player.initialStatus.composition?.durationUs).toBe(1800);
+    expect(player.initialStatus.stats.sync?.offsetMs).toBe(1.5);
   });
 
   it('releases the native player when the composition is refused', async () => {
@@ -218,8 +218,8 @@ describe('createVideoPreviewPlayer with a composition', () => {
     expect(mockMixers[0]!.updatePlan).toHaveBeenCalledWith(next);
     expect(mockMixers[0]!.attachToPreview).toHaveBeenCalledTimes(1);
     expect(native.videoPreviewSetComposition).toHaveBeenCalledTimes(2);
-    await player.release();
-    expect(mockMixers[0]!.release).toHaveBeenCalled();
+    await player.destroy();
+    expect(mockMixers[0]!.destroy).toHaveBeenCalled();
   });
 
   it('updateComposition rejects a malformed composition before the native call', async () => {
@@ -243,7 +243,11 @@ describe('E24 layers in a composition preview', () => {
 
   it('sends the layers and the framing, keeps the files until the next composition and the release', async () => {
     const player = await createVideoPreviewPlayer('vid_off_x', {
-      canvas: { width: 1080, height: 1920 },
+      canvas: {
+        width: 1080,
+        height: 1920,
+        background: { color: '#ff8000' },
+      },
       composition: {
         segments: [{ fromUs: 0, toUs: 1_000_000 }],
         layers: [
@@ -259,8 +263,9 @@ describe('E24 layers in a composition preview', () => {
     const wire = native.videoPreviewSetComposition.mock.calls[0][1];
     expect(wire.composition.layers).toHaveLength(1);
     // The player's canvas, one look for the one segment (P6 framing in a composition).
-    expect(wire.framing.slice(0, 2)).toEqual([1080, 1920]);
-    expect(wire.framing).toHaveLength(7 + 5);
+    expect(wire.framing.slice(0, 3)).toEqual([1080, 1920, 2]);
+    expect(wire.framing).toHaveLength(4 + 5);
+    expect(wire.canvasColor).toBe('#ff8000');
     expect(mockPrepared[0]).not.toHaveBeenCalled();
     await player.updateComposition({
       segments: [{ fromUs: 0, toUs: 500_000 }],
@@ -269,7 +274,7 @@ describe('E24 layers in a composition preview', () => {
     expect(
       native.videoPreviewSetComposition.mock.calls[1][1].composition
     ).toBeUndefined();
-    await player.release();
+    await player.destroy();
     expect(mockPrepared[1]).toHaveBeenCalledTimes(1);
   });
 

@@ -122,7 +122,20 @@ void RemoveBackgroundObserverIfIdle() {
   }
   if ([options[@"framing"] isKindOfClass:[NSArray class]]) {
     for (id n in (NSArray *)options[@"framing"]) {
-      popts.framing.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+      popts.framing.numbers.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue]
+                                                                                    : 0.0);
+    }
+  }
+  if ([options[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    popts.framing.canvasColor = [options[@"canvasColor"] UTF8String];
+  }
+  {
+    sherpa_onnx::video::Status fst =
+        sherpa_onnx::video::preview::ValidatePreviewFraming(popts.framing);
+    if (!fst.ok) {
+      reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+             [NSString stringWithUTF8String:fst.errorMessage.c_str()], nil);
+      return;
     }
   }
   // E25: `dynamicRange: 'keepHdr'` (HDR on an EDR display; SDR by default).
@@ -266,7 +279,10 @@ void RemoveBackgroundObserverIfIdle() {
   // E23: the canvas and one look per segment, as exportVideo's `framing`.
   NSArray *framing = [composition[@"framing"] isKindOfClass:[NSArray class]] ? composition[@"framing"] : nil;
   for (id v in framing) {
-    if ([v respondsToSelector:@selector(doubleValue)]) spec->framing.push_back([v doubleValue]);
+    if ([v respondsToSelector:@selector(doubleValue)]) spec->framing.numbers.push_back([v doubleValue]);
+  }
+  if ([composition[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    spec->framing.canvasColor = [composition[@"canvasColor"] UTF8String];
   }
   {
     // E24: further sources and layers; images decoded during this call.
@@ -343,7 +359,7 @@ void RemoveBackgroundObserverIfIdle() {
 }
 
 - (void)videoPreviewSeek:(NSString *)playerId
-              positionMs:(double)positionMs
+              positionUs:(double)positionUs
                     mode:(NSString *)mode
                 relative:(BOOL)relative
                requestId:(NSString *)requestId
@@ -357,7 +373,7 @@ void RemoveBackgroundObserverIfIdle() {
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
   in.mode = ParseMode(mode);
-  int64_t tUs = (int64_t)(positionMs * 1000.0);
+  int64_t tUs = (int64_t)positionUs;
   if (relative) tUs = p->state().positionUs + tUs;
   in.tUs = tUs;
   auto r = p->Post(in, p->state().positionUs);
@@ -367,8 +383,8 @@ void RemoveBackgroundObserverIfIdle() {
   }
   resolve(@{
     @"status" : @"completed",
-    @"requestedMs" : @(positionMs),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
+    @"requestedUs" : @(positionUs),
+    @"actualUs" : @(p->state().positionUs),
   });
 }
 
@@ -390,8 +406,8 @@ void RemoveBackgroundObserverIfIdle() {
   }
   resolve(@{
     @"status" : @"completed",
-    @"requestedMs" : @(p->state().liveEdgeUs / 1000.0),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
+    @"requestedUs" : @(p->state().liveEdgeUs),
+    @"actualUs" : @(p->state().positionUs),
   });
 }
 
@@ -415,8 +431,8 @@ void RemoveBackgroundObserverIfIdle() {
   }
   resolve(@{
     @"status" : @"completed",
-    @"requestedMs" : @(p->state().positionUs / 1000.0),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
+    @"requestedUs" : @(p->state().positionUs),
+    @"actualUs" : @(p->state().positionUs),
   });
 }
 

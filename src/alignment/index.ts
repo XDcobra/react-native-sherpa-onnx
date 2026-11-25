@@ -2,7 +2,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
 import type { QuantizationPreference } from '../download/types';
-import type { AlignmentModelFamily } from './types';
+import type { AlignmentModelType } from './types';
 import {
   isDetectionSource,
   normalizeQuantization,
@@ -41,7 +41,6 @@ export {
 export type {
   AlignmentModelProfile,
   AlignmentPackProfileId,
-  AlignmentConcreteModelFamily as AlignmentPackFamily,
 } from './modelProfiles';
 export {
   getRomanizer,
@@ -67,8 +66,8 @@ export type {
   AlignmentAccurateModelAuto,
   AlignmentAccurateModelConfig,
   AlignmentAccurateModelCustom,
-  AlignmentConcreteModelFamily,
-  AlignmentModelFamily,
+  AlignmentConcreteModelType,
+  AlignmentModelType,
   AlignmentProgressCallbacks,
   AlignTextToAudioWriteResult,
   AlignmentAccurateSegmentationConfig,
@@ -76,7 +75,6 @@ export type {
   AlignmentCancelOptions,
   AlignmentVadSegmentationConfig,
   AlignmentChunkTimeline,
-  AlignmentDetectResult,
   AlignmentGranularity,
   AlignmentMappingStrategy,
   AlignmentWarning,
@@ -103,7 +101,7 @@ export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export async function detectAlignmentModel(
   source: FileSource,
   options?: {
-    modelType?: AlignmentModelFamily;
+    modelType?: AlignmentModelType;
     quantization?: QuantizationPreference;
   }
 ): Promise<AlignmentDetectModelResult> {

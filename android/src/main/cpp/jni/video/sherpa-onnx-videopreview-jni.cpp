@@ -195,7 +195,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
   }
   {
-    // E23: "framing":[w, h, bg, r, g, b, radius, fit, x, y, zoom, hasCrop].
+    // E23: "framing":[w, h, bg, radius, fit, x, y, zoom, hasCrop] (and "canvasColor" below).
     const auto pos = opt.find("\"framing\":[");
     if (pos != std::string::npos) {
       const char* base = opt.c_str();
@@ -207,7 +207,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
           ++p;
           continue;
         }
-        popts.framing.push_back(v);
+        popts.framing.numbers.push_back(v);
         p = end;
       }
     }
@@ -219,6 +219,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
       // E25: `dynamicRange: 'keepHdr'` (HDR on an HDR display; SDR by default).
       if (const auto* dr = parsed.value.find("dynamicRange"); dr != nullptr && dr->isString()) {
         popts.keepHdr = dr->string == "keepHdr";
+      }
+      // E23: `canvas.background.color` as written; `ParseFraming` parses it.
+      if (const auto* cc = parsed.value.find("canvasColor"); cc != nullptr && cc->isString()) {
+        popts.framing.canvasColor = cc->string;
       }
       const auto* t = parsed.value.find("textsJson");
       if (t != nullptr && t->isString() && !t->string.empty()) {
@@ -235,6 +239,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
         }
       }
     }
+  }
+  {
+    auto fst = sherpa_onnx::video::preview::ValidatePreviewFraming(popts.framing);
+    if (!fst.ok) return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", fst.errorMessage.c_str());
   }
   {
     const auto pos = opt.find("\"decodePolicy\"");
@@ -327,14 +335,14 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
-    JNIEnv* env, jclass, jstring jId, jlong positionMs, jstring jMode,
+    JNIEnv* env, jclass, jstring jId, jlong positionUs, jstring jMode,
     jboolean relative) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
   in.mode = ParseMode(JstringToStd(env, jMode));
-  int64_t tUs = static_cast<int64_t>(positionMs) * 1000;
+  int64_t tUs = static_cast<int64_t>(positionUs);
   if (relative == JNI_TRUE) {
     tUs = p->state().positionUs + tUs;
   }
@@ -347,9 +355,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   PutString(env, map, put, "status", "completed");
-  PutString(env, map, put, "requestedMs", std::to_string(positionMs));
-  PutString(env, map, put, "actualMs",
-            std::to_string(p->state().positionUs / 1000));
+  PutString(env, map, put, "requestedUs", std::to_string(static_cast<int64_t>(positionUs)));
+  PutString(env, map, put, "actualUs", std::to_string(p->state().positionUs));
   return map;
 }
 
@@ -391,7 +398,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
     JNIEnv* env, jclass, jstring jId, jdoubleArray jSegments, jdoubleArray jOverlayNumbers,
-    jobjectArray jOverlayPaths, jstring jAudio, jdoubleArray jFraming, jstring jCompositionJson) {
+    jobjectArray jOverlayPaths, jstring jAudio, jdoubleArray jFraming, jstring jCanvasColor,
+    jstring jCompositionJson) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
@@ -431,9 +439,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
   }
   if (jFraming != nullptr) {
     const jsize n = env->GetArrayLength(jFraming);
-    spec->framing.resize(static_cast<size_t>(n));
-    if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.data());
+    spec->framing.numbers.resize(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.numbers.data());
   }
+  spec->framing.canvasColor = JstringToStd(env, jCanvasColor);
   // As the export reads it: standard UTF-8 (file names with an emoji, texts).
   spec->compositionJson = sherpaonnx::JStringToUtf8(env, jCompositionJson);
   const std::string audio = JstringToStd(env, jAudio);

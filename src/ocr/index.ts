@@ -593,10 +593,10 @@ export async function createOCR<O extends OcrInitializeOptions>(
         if (liveInfo.state !== 'finished') {
           throw Object.assign(
             sdkError(
-              'ERR_IMAGE_INVALID_STATE',
+              'IMAGE_INVALID_STATE',
               `OCR requires a finished live image buffer`
             ),
-            { code: 'ERR_IMAGE_INVALID_STATE' }
+            { code: 'IMAGE_INVALID_STATE' }
           );
         }
       }
@@ -664,7 +664,6 @@ export type {
   OcrModelType,
   OcrConcreteModelType,
   OcrFamily,
-  OcrGranularity,
   OcrPixelRect,
   OcrInstructionFamily,
   OcrInstructionOf,
@@ -682,7 +681,6 @@ export type {
   OcrProgressPhase,
   OcrDbDetectorOptions,
   OcrPpocrOptions,
-  OcrDoctrOptions,
   OcrVlmOptions,
   OcrPaddleocrVlOptions,
   OcrPaddleocrVlTask,
@@ -722,6 +720,7 @@ export {
 } from './customConfig';
 
 export type { OcrDetectModelResult } from '../types/modelDetect';
+export type { TextSpatialSpanLevel } from '../textbuffer/types';
 
 export {
   OcrErrorCode,

@@ -16,7 +16,7 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   getExportOutputSize,
   getHdrExportSupport,
   probeVideo,
@@ -152,7 +152,7 @@ export default function CompositionScreen({ route }: Props) {
           setOutputUs(built.outputUs);
         }
       } finally {
-        await releaseVideoBuffer(video).catch(() => {});
+        await releasePipelineVideoBuffer(video).catch(() => {});
       }
     })().catch(() => {});
     return () => {
@@ -186,7 +186,7 @@ export default function CompositionScreen({ route }: Props) {
         );
         return await fn(video, built);
       } finally {
-        await releaseVideoBuffer(video).catch(() => {});
+        await releasePipelineVideoBuffer(video).catch(() => {});
       }
     },
     [preset.clip, presetId]

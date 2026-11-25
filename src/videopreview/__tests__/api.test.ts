@@ -27,18 +27,18 @@ jest.mock('react-native', () => {
     videoPreviewPause: jest.fn(async () => undefined),
     videoPreviewSeek: jest.fn(async () => ({
       status: 'completed',
-      requestedMs: 0,
-      actualMs: 0,
+      requestedUs: 0,
+      actualUs: 0,
     })),
     videoPreviewSeekToLiveEdge: jest.fn(async () => ({
       status: 'completed',
-      requestedMs: 0,
-      actualMs: 0,
+      requestedUs: 0,
+      actualUs: 0,
     })),
     videoPreviewStepFrame: jest.fn(async () => ({
       status: 'completed',
-      requestedMs: 0,
-      actualMs: 0,
+      requestedUs: 0,
+      actualUs: 0,
     })),
     videoPreviewSetVolume: jest.fn(async () => undefined),
     videoPreviewSetMuted: jest.fn(async () => undefined),
@@ -104,10 +104,10 @@ function snapshot(over: Record<string, unknown> = {}) {
     bufferId: OFF,
     bufferKind: 'offlineVideoBuffer',
     state: 'ready',
-    positionMs: 0,
-    durationMs: 5000,
-    seekableRange: { startMs: 0, endMs: 5000 },
-    liveEdgeMs: null,
+    positionUs: 0,
+    durationUs: 5_000_000,
+    seekableRange: { startUs: 0, endUs: 5_000_000 },
+    liveEdgeUs: null,
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
@@ -196,7 +196,7 @@ describe('videopreview api', () => {
       })
     );
     const p = await createVideoPreviewPlayer(OFF);
-    const s = await p.getSnapshot();
+    const s = await p.getStatus();
     expect(s.stats.renderer).toEqual({
       kind: 'compositor',
       requested: 'auto',
@@ -215,7 +215,7 @@ describe('videopreview api', () => {
       dynamicRange: 'hlg',
       dynamicRangeReason: 'HDR display',
     });
-    expect(p.initialSnapshot.stats.renderer).toBeNull();
+    expect(p.initialStatus.stats.renderer).toBeNull();
   });
 
   it('captures the presented frame and its difference', async () => {
@@ -240,8 +240,8 @@ describe('videopreview api', () => {
     );
     expect(cap.image.bufferId).toBe('img_off_cap');
     expect(cap.sourceFrameIndex).toBe(31);
-    expect(cap.sourcePtsMs).toBeCloseTo(1033.333, 2);
-    expect(cap.outputPtsMs).toBe(200);
+    expect(cap.sourcePtsUs).toBe(1033333);
+    expect(cap.outputPtsUs).toBe(200000);
     expect(cap.difference).toEqual({
       psnrDb: 62.5,
       maxError: 1,
@@ -259,7 +259,7 @@ describe('videopreview api', () => {
   it('creates a branded player and plays', async () => {
     const p = await createVideoPreviewPlayer(OFF);
     expect(p.playerId).toBe('vprev_1');
-    expect(p.initialSnapshot.state).toBe('ready');
+    expect(p.initialStatus.state).toBe('ready');
     await p.play();
     expect(mockNative.videoPreviewPlay).toHaveBeenCalled();
     await p.setLoop(true);
@@ -267,9 +267,9 @@ describe('videopreview api', () => {
       'vprev_1',
       true
     );
-    await p.release();
+    await p.destroy();
     await expect(p.play()).rejects.toMatchObject({
-      code: VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED,
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_DESTROYED,
     });
   });
 
@@ -294,7 +294,7 @@ describe('videopreview api', () => {
         videoContinues: true,
       })
     );
-    expect(p.initialSnapshot.audio.status).toBe('unavailable');
+    expect(p.initialStatus.audio.status).toBe('unavailable');
   });
 
   it('replays play on ended after setLoop(true) mid-playback', async () => {
@@ -314,7 +314,7 @@ describe('videopreview api', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mockNative.videoPreviewPlay).toHaveBeenCalled();
-    await p.release();
+    await p.destroy();
   });
 
   it('does not replay on ended when loop is off', async () => {
@@ -329,7 +329,7 @@ describe('videopreview api', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mockNative.videoPreviewPlay).not.toHaveBeenCalled();
-    await p.release();
+    await p.destroy();
   });
 });
 
@@ -346,7 +346,7 @@ describe('videopreview events', () => {
       mapNative({
         playerId: 'p',
         type: 'stateChanged',
-        payload: { state: 'playing', previousState: 'ready', positionMs: 0 },
+        payload: { state: 'playing', previousState: 'ready', positionUs: 0 },
       })
     ).toMatchObject({ type: 'stateChanged', state: 'playing' });
     expect(
@@ -374,13 +374,13 @@ describe('videopreview events', () => {
           playerId: 'p',
           liveBufferId: 'p',
           payload: JSON.stringify({
-            positionMs: 1200,
-            seekableRange: { startMs: 0, endMs: 5000 },
+            positionUs: 1_200_000,
+            seekableRange: { startUs: 0, endUs: 5_000_000 },
             nativeTimestampMs: 1,
           }),
         })
       )
-    ).toMatchObject({ type: 'progress', positionMs: 1200 });
+    ).toMatchObject({ type: 'progress', positionUs: 1_200_000 });
   });
 });
 
@@ -410,7 +410,21 @@ describe('videopreview canvas and video size (E23)', () => {
     });
     expect(
       mockNative.createVideoPreviewPlayer.mock.calls[0][1].framing
-    ).toEqual([1080, 1920, 1, 0, 0, 0, 33.75, 2, 0.25, 0.5, 2, 1]);
+    ).toEqual([1080, 1920, 1, 33.75, 2, 0.25, 0.5, 2, 1]);
+  });
+
+  it('sends a color canvas as the caller wrote it, for native parsing', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      canvas: {
+        width: 1080,
+        height: 1350,
+        background: { color: '#1d4ed8' },
+      },
+      fit: 'fit',
+    });
+    const opts = mockNative.createVideoPreviewPlayer.mock.calls[0][1];
+    expect(opts.framing).toEqual([1080, 1350, 2, 0, 2, 0.5, 0.5, 1, 0]);
+    expect(opts.canvasColor).toBe('#1d4ed8');
   });
 
   it('rejects a canvas with the legacy renderer and an invalid canvas', async () => {
@@ -430,22 +444,22 @@ describe('videopreview canvas and video size (E23)', () => {
     expect(mockNative.createVideoPreviewPlayer).not.toHaveBeenCalled();
   });
 
-  it('reports the size in the snapshot, to onVideoSize at once and on the event', async () => {
+  it('reports the size in the snapshot, to onVideoSizeChanged at once and on the event', async () => {
     mockNative.createVideoPreviewPlayer.mockResolvedValue(
       snapshot({ videoSize: { width: 1080, height: 1920 } })
     );
     const sizes: Array<{ width: number; height: number }> = [];
     const player = await createVideoPreviewPlayer(OFF, {
-      onVideoSize: (s) => sizes.push(s),
+      onVideoSizeChanged: (s) => sizes.push(s),
     });
-    expect(player.initialSnapshot.videoSize).toEqual({
+    expect(player.initialStatus.videoSize).toEqual({
       width: 1080,
       height: 1920,
     });
     expect(sizes).toEqual([{ width: 1080, height: 1920 }]);
     rn.__emit({
       playerId: 'vprev_1',
-      type: 'videoSize',
+      type: 'videoSizeChanged',
       payload: JSON.stringify({ width: 1080, height: 1350 }),
     });
     expect(sizes).toEqual([
@@ -454,12 +468,12 @@ describe('videopreview canvas and video size (E23)', () => {
     ]);
   });
 
-  it('a snapshot without a size has videoSize null and onVideoSize waits', async () => {
+  it('a snapshot without a size has videoSize null and onVideoSizeChanged waits', async () => {
     const sizes: unknown[] = [];
     const player = await createVideoPreviewPlayer(OFF, {
-      onVideoSize: (s) => sizes.push(s),
+      onVideoSizeChanged: (s) => sizes.push(s),
     });
-    expect(player.initialSnapshot.videoSize).toBeNull();
+    expect(player.initialStatus.videoSize).toBeNull();
     expect(sizes).toEqual([]);
   });
 
@@ -467,9 +481,121 @@ describe('videopreview canvas and video size (E23)', () => {
     expect(
       mapNative({
         playerId: 'p',
-        type: 'videoSize',
+        type: 'videoSizeChanged',
         payload: { width: 720, height: 1280 },
       })
-    ).toEqual({ type: 'videoSize', width: 720, height: 1280 });
+    ).toEqual({ type: 'videoSizeChanged', width: 720, height: 1280 });
+  });
+});
+
+describe('videopreview times in microseconds', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetVideoPreviewEventsForTests();
+    mockNative.createVideoPreviewPlayer.mockResolvedValue(snapshot());
+    mockNative.videoPreviewSnapshot.mockResolvedValue(snapshot());
+  });
+
+  it('seeks with the position as given and returns the native result', async () => {
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'completed',
+      requestedUs: 2_000_000,
+      actualUs: 1_999_000,
+    });
+    const p = await createVideoPreviewPlayer(OFF, { startAtUs: 500_000 });
+    expect(mockNative.createVideoPreviewPlayer.mock.calls[0][1]).toMatchObject({
+      startAtUs: 500_000,
+    });
+    const r = await p.seekTo(2_000_000);
+    expect(mockNative.videoPreviewSeek.mock.calls[0][1]).toBe(2_000_000);
+    expect(r).toEqual({
+      status: 'completed',
+      requestedUs: 2_000_000,
+      actualUs: 1_999_000,
+    });
+    await p.seekBy(-250_000);
+    expect(mockNative.videoPreviewSeek.mock.calls[1][1]).toBe(-250_000);
+    expect(mockNative.videoPreviewSeek.mock.calls[1][3]).toBe(true);
+    expect(() => p.seekTo(Number.NaN)).toThrow(VideoPreviewError);
+    await p.destroy();
+  });
+
+  it('reads the status times in microseconds', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSnapshot.mockResolvedValueOnce(
+      snapshot({
+        positionUs: 1_250_000,
+        durationUs: 4_000_000,
+        seekableRange: { startUs: 0, endUs: 4_000_000 },
+        composition: {
+          durationUs: 4_000_000,
+          frames: 120,
+          fps: 30,
+          pieces: 1,
+          overlays: 0,
+          audio: 'none',
+        },
+      })
+    );
+    const s = await p.getStatus();
+    expect(s.positionUs).toBe(1_250_000);
+    expect(s.durationUs).toBe(4_000_000);
+    expect(s.seekableRange).toEqual({ startUs: 0, endUs: 4_000_000 });
+    expect(s.composition?.durationUs).toBe(4_000_000);
+  });
+
+  it('maps the timed events in microseconds', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'seekClamped',
+        payload: {
+          requestedUs: 9_000_000,
+          actualUs: 600_000,
+          reason: 'afterLiveEdge',
+        },
+      })
+    ).toEqual({
+      type: 'seekClamped',
+      requestedUs: 9_000_000,
+      actualUs: 600_000,
+      reason: 'afterLiveEdge',
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'positionEvicted',
+        payload: { previousUs: 100_000, newUs: 2_000_000 },
+      })
+    ).toEqual({
+      type: 'positionEvicted',
+      previousUs: 100_000,
+      newUs: 2_000_000,
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'liveEdgeResynced',
+        payload: { lagMs: 3500, newUs: 9_000_000 },
+      })
+    ).toEqual({ type: 'liveEdgeResynced', lagMs: 3500, newUs: 9_000_000 });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'firstFrameRendered',
+        payload: { positionUs: 33_333 },
+      })
+    ).toEqual({ type: 'firstFrameRendered', positionUs: 33_333 });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'audioUnavailable',
+        payload: {
+          reason: 'absent',
+          code: 'VIDEO_NO_AUDIO_TRACK',
+          atUs: 1_000_000,
+        },
+      })
+    ).toMatchObject({ type: 'audioUnavailable', atUs: 1_000_000 });
   });
 });

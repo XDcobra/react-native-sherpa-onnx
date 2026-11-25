@@ -55,10 +55,10 @@ bool ImageFileLazyBackend::DecodeFrame(int index, RgbFrame* out,
     return false;
   };
   if (!out) {
-    return fail("ERR_IMAGE_INVALID_ARGUMENT", "out required");
+    return fail("IMAGE_INVALID_ARGUMENT", "out required");
   }
   if (index < 0 || index >= static_cast<int>(slots_.size())) {
-    return fail("ERR_IMAGE_INVALID_ARGUMENT", "frame index out of range");
+    return fail("IMAGE_INVALID_ARGUMENT", "frame index out of range");
   }
 
   const Slot& slot = slots_[static_cast<size_t>(index)];
@@ -68,17 +68,17 @@ bool ImageFileLazyBackend::DecodeFrame(int index, RgbFrame* out,
   if (!slot.path.empty()) {
     std::ifstream in(slot.path, std::ios::binary);
     if (!in) {
-      return fail("ERR_IMAGE_DECODE_FAILED", "cannot open file: " + slot.path);
+      return fail("IMAGE_DECODE_FAILED", "cannot open file: " + slot.path);
     }
     in.seekg(0, std::ios::end);
     const auto len = in.tellg();
     if (len <= 0) {
-      return fail("ERR_IMAGE_DECODE_FAILED", "empty file: " + slot.path);
+      return fail("IMAGE_DECODE_FAILED", "empty file: " + slot.path);
     }
     in.seekg(0, std::ios::beg);
     owned.resize(static_cast<size_t>(len));
     if (!in.read(reinterpret_cast<char*>(owned.data()), len)) {
-      return fail("ERR_IMAGE_DECODE_FAILED", "read failed: " + slot.path);
+      return fail("IMAGE_DECODE_FAILED", "read failed: " + slot.path);
     }
     data = owned.data();
     size = owned.size();
@@ -86,14 +86,14 @@ bool ImageFileLazyBackend::DecodeFrame(int index, RgbFrame* out,
     std::string code;
     std::string msg;
     if (!slot.loader(&owned, &code, &msg) || owned.empty()) {
-      return fail(code.empty() ? "ERR_IMAGE_DECODE_FAILED" : code.c_str(),
+      return fail(code.empty() ? "IMAGE_DECODE_FAILED" : code.c_str(),
                   msg.empty() ? "image bytes unavailable" : msg);
     }
     data = owned.data();
     size = owned.size();
   } else {
     if (slot.bytes.empty()) {
-      return fail("ERR_IMAGE_DECODE_FAILED", "empty image bytes");
+      return fail("IMAGE_DECODE_FAILED", "empty image bytes");
     }
     data = slot.bytes.data();
     size = slot.bytes.size();
@@ -102,7 +102,7 @@ bool ImageFileLazyBackend::DecodeFrame(int index, RgbFrame* out,
   decode_count_.fetch_add(1);
   DecodeResult decoded = DecodeWithPolicy(data, size, opts_, "img");
   if (!decoded.ok) {
-    return fail(decoded.errorCode.empty() ? "ERR_IMAGE_DECODE_FAILED"
+    return fail(decoded.errorCode.empty() ? "IMAGE_DECODE_FAILED"
                                           : decoded.errorCode.c_str(),
                 decoded.errorMessage);
   }

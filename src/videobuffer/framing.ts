@@ -1,4 +1,3 @@
-import { parseColorString } from './colorString';
 import type {
   ExportVideoCanvas,
   ExportVideoCrop,
@@ -54,10 +53,11 @@ export function normalizeCrop(
 /**
  * Native wire format of the canvas and the framing (E23), or `undefined` when
  * the options ask for none (the export is then exactly what it was before):
- * `[width, height, background (0 color, 1 blur), r, g, b, blurRadius]` (the
+ * `[width, height, background (0 none, 1 blur, 2 color), blurRadius]` (the
  * blur in pixels of the canvas as declared), then
  * per segment (one without `segments`) `[fit (0 unset, 1 fill, 2 fit), x, y,
- * zoom, hasCrop]`. Blank segments take zeros.
+ * zoom, hasCrop]`. Blank segments take zeros. The background color crosses
+ * as the caller's string (`canvasColorOf`), parsed natively.
  */
 export function buildFraming(
   options:
@@ -87,7 +87,6 @@ export function buildFraming(
   let width = 0;
   let height = 0;
   let bg = 0;
-  let rgb: [number, number, number] = [0, 0, 0];
   let radius = 0;
   if (canvas !== undefined) {
     if (canvas === null || typeof canvas !== 'object') {
@@ -132,12 +131,7 @@ export function buildFraming(
         // The wire carries the sigma in pixels of the canvas as declared.
         radius = r * Math.min(width, height);
       } else if (background.color !== undefined) {
-        const [r, g, b] = parseColorString(
-          background.color,
-          'canvas.background.color',
-          { alpha: false, code: 'VIDEO_INVALID_ARGUMENT' }
-        );
-        rgb = [r, g, b];
+        bg = 2;
       } else {
         throw sdkError(
           'VIDEO_INVALID_ARGUMENT',
@@ -146,7 +140,7 @@ export function buildFraming(
       }
     }
   }
-  const out = [width, height, bg, rgb[0], rgb[1], rgb[2], radius];
+  const out = [width, height, bg, radius];
   const pieces = segments ?? [undefined];
   for (const seg of pieces) {
     if (seg !== undefined && seg.blankUs !== undefined) {
@@ -164,4 +158,19 @@ export function buildFraming(
     );
   }
   return out;
+}
+
+/**
+ * The `canvasColor` wire option: `canvas.background.color` as the caller wrote
+ * it (native code parses it with the SDK's one color grammar), or `undefined`
+ * without a color background.
+ */
+export function canvasColorOf(
+  canvas: ExportVideoCanvas | undefined
+): string | undefined {
+  const color = canvas?.background?.color;
+  if (color === undefined || canvas?.background?.blur !== undefined) {
+    return undefined;
+  }
+  return typeof color === 'string' ? color : String(color);
 }

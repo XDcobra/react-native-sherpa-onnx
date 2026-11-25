@@ -25,7 +25,9 @@ const player = await createVideoPreviewPlayer(video, {
 });
 ```
 
-`player.initialSnapshot.audio` already reflects create-time audio (absent / unsupported / playing). Playback rate is `1.0` in v1. Reverse playback is not supported; seek backwards instead.
+`player.initialStatus.audio` already reflects create-time audio (absent / unsupported / playing). Playback rate is `1.0` in v1. Reverse playback is not supported; seek backwards instead.
+
+Times on the preview's timeline (positions, durations, seeks, ranges, event times) are microseconds (`…Us`), as in `exportVideo` and the mixer; wall-clock readouts (`progressIntervalMs`, `nativeTimestampMs`, latencies, A/V offsets, render times) are milliseconds (`…Ms`).
 
 ## Controls
 
@@ -33,8 +35,8 @@ const player = await createVideoPreviewPlayer(video, {
 |---|---|
 | Play / resume / restart after ended | `player.play()` |
 | Pause | `player.pause()` |
-| Seek | `player.seekTo(ms)` / `player.seekBy(deltaMs)` |
-| Scrub | `seekTo(ms, { mode: 'closestKeyframe' })` while dragging, `seekTo(ms)` on release |
+| Seek | `player.seekTo(positionUs)` / `player.seekBy(deltaUs)` |
+| Scrub | `seekTo(positionUs, { mode: 'closestKeyframe' })` while dragging, `seekTo(positionUs)` on release |
 | Frame step | `player.stepFrame(1)` / `player.stepFrame(-1)` (playing pauses) |
 | Live edge | `player.seekToLiveEdge()` |
 
@@ -42,7 +44,7 @@ const player = await createVideoPreviewPlayer(video, {
 
 When the buffer has no track, an unsupported codec (for example AC-3), or decode/output fails, **video continues**. You get:
 
-1. `initialSnapshot.audio.status === 'unavailable'`
+1. `initialStatus.audio.status === 'unavailable'`
 2. `options.onAudioUnavailable` (registered before native create)
 3. `player.addListener('audioUnavailable', …)`
 
@@ -50,11 +52,11 @@ Strict mode: `audio: { source: 'track', required: true }` rejects create instead
 
 ## Mixer as sound
 
-`mixer.attachToPreview(player)` ([audiomix.md](./audiomix.md)) plays a mix instead of the clip's track: the preview's position is the mix position, play / pause / seek of the preview drive it, and plan updates apply while it plays. `attachToPreview(null)` gives the track back. The clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise). `snapshot.stats.audioUnderruns` is the platform's underrun count of the preview's audio output (Android; 0 where the platform does not report one).
+`mixer.attachToPreview(player)` ([audiomix.md](./audiomix.md)) plays a mix instead of the clip's track: the preview's position is the mix position, play / pause / seek of the preview drive it, and plan updates apply while it plays. `attachToPreview(null)` gives the track back. The clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise). `status.stats.audioUnderruns` is the platform's underrun count of the preview's audio output (Android; 0 where the platform does not report one).
 
 ## Composition
 
-`createVideoPreviewPlayer(video, { composition })` plays what an export of the same description makes: ranges of the clip and blanks, overlays and the sound, on the **output timeline**. Position, `durationMs`, seeks, `stepFrame`, `loop` and the end are all in output time, and the picture at time *t* is the frame `exportVideo` writes there (the same `Composition` scene builder draws both).
+`createVideoPreviewPlayer(video, { composition })` plays what an export of the same description makes: ranges of the clip and blanks, overlays and the sound, on the **output timeline**. Position, `durationUs`, seeks, `stepFrame`, `loop` and the end are all in output time, and the picture at time *t* is the frame `exportVideo` writes there (the same `Composition` scene builder draws both).
 
 ```ts
 const player = await createVideoPreviewPlayer(video, {
@@ -75,9 +77,9 @@ const player = await createVideoPreviewPlayer(video, {
 | --- | --- |
 | `segments` | As `exportVideo`'s: ranges of the clip and blanks played back to back (any order, repeats allowed). Every entry lasts whole frames: the export's rule. Default: the whole clip. |
 | `overlays` | As `exportVideo`'s: images over the picture, `fromUs` / `toUs` on the output timeline (also over blanks). |
-| `layers`, `segments[].source` | As `exportVideo`'s (E24): videos and images over the segments, segments of other videos and still images. The files are opened as VideoBuffers for as long as the composition plays (until it is replaced or the player released). Each video keeps a decoder for the whole composition: a preview shows at most `getMaxConcurrentVideoDecoders()` videos in all, else `setComposition` rejects with `VIDEO_DECODER_BUDGET_EXCEEDED`. `stats.renderer.decoders` lists every source's decoder with its tier. |
+| `layers`, `segments[].source` | As `exportVideo`'s (E24): videos and images over the segments, segments of other videos and still images. The files are opened as VideoBuffers for as long as the composition plays (until it is replaced or the player destroyed). Each video keeps a decoder for the whole composition: a preview shows at most `getMaxConcurrentVideoDecoders()` videos in all, else `setComposition` rejects with `VIDEO_DECODER_BUDGET_EXCEEDED`. `stats.renderer.decoders` lists every source's decoder with its tier. |
 | `canvas`, `fit`, `crop` | As `exportVideo`'s (E23), per segment. Default: the player's own `canvas` / `fit` / `crop`. The view takes the composition's canvas. |
-| `audio` | `{ source: 'track' }` (default): the clip's track cut like the picture, the export's sound (with E24 every segment's own file and the video layers at their `volume`). `{ source: 'none' }`: silent. `{ mix }`: a `MixPlan` (the player makes a mixer and releases it with itself) or an `AudioMixer` you made; its time 0 is output time 0. The sound is cut or padded with silence to the length of the picture, so the audio clock runs to the end of the composition. |
+| `audio` | `{ source: 'track' }` (default): the clip's track cut like the picture, the export's sound (with E24 every segment's own file and the video layers at their `volume`). `{ source: 'none' }`: silent. `{ mix }`: a `MixPlan` (the player makes a mixer and destroys it with itself) or an `AudioMixer` you made; its time 0 is output time 0. The sound is cut or padded with silence to the length of the picture, so the audio clock runs to the end of the composition. |
 
 `player.updateComposition(composition)` replaces it while the preview runs, without a restart:
 
@@ -85,7 +87,7 @@ const player = await createVideoPreviewPlayer(video, {
 - changed segments restart the **picture** at the same output time (a few frames late until it catches up with the clock) and never touch the sound;
 - a mix plan goes into the player's own mixer with `updatePlan` (a swap at a block boundary, 10 ms crossfade), never through a flush.
 
-`snapshot.composition` carries `durationMs`, `frames`, `fps`, `pieces`, `overlays` and the kind of sound; `snapshot.stats.sync` the A/V offset (below).
+`status.composition` carries `durationUs`, `frames`, `fps`, `pieces`, `overlays` and the kind of sound; `status.stats.sync` the A/V offset (below).
 
 **Needs the compositor.** The legacy renderers draw a decoder's frames straight to a surface and cannot cut, blank or overlay, so a composition always runs on the compositor. The `renderer` option for a composition:
 
@@ -141,35 +143,35 @@ The picture goes through one of two renderers, chosen with `renderer` at create:
 
 ```ts
 const player = await createVideoPreviewPlayer(hdrClip, { dynamicRange: 'keepHdr' });
-const { stats } = await player.getSnapshot();
+const { stats } = await player.getStatus();
 // stats.renderer ≈ { kind: 'compositor', dynamicRange: 'hlg', dynamicRangeReason: 'HDR display', … }
 ```
 
 **Back from the background (iOS).** VideoToolbox may invalidate a decoder's session while the app is in the background. The compositor then opens the decoder again (the clip's and the composition's other videos) and the preview seeks to where it was (a `seekCompleted` event), so the picture goes on instead of freezing. It does so up to three times in a row; a fourth loss before a frame was shown is reported as `VIDEO_PREVIEW_RENDER_FAILED`.
 
-`snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
+`status.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 
 ```ts
 const player = await createVideoPreviewPlayer(video, { renderer: 'compositor' });
-const { stats } = await player.getSnapshot();
+const { stats } = await player.getStatus();
 console.log(stats.renderer?.fps, stats.renderer?.gpuMsPerFrame, stats.renderer?.decoders);
 ```
 
-**Canvas and picture size (E23).** `createVideoPreviewPlayer(video, { canvas, fit, crop })` shows the clip framed like `exportVideo` does with the same options (a canvas with a blur or colour background, `fit: 'fill' | 'fit'`, a `crop`), by the same scene code, so `captureFrame({ compareTo })` against the export's frame is exact. A framed preview needs the compositor: `'auto'` resolves to it, `renderer: 'legacy'` is rejected (`VIDEO_PREVIEW_INVALID_ARGUMENT`). The view lays itself out at the aspect of the picture it shows: the canvas, or the clip's upright size (rotation applied) without one; this replaces the fixed 16:9 the Android view assumed. `snapshot.videoSize` has that size (`null` while unknown, a live buffer before its first frame), and `onVideoSize` at create (also the event `videoSize`) reports it right after the player is created and again when it changes.
+**Canvas and picture size (E23).** `createVideoPreviewPlayer(video, { canvas, fit, crop })` shows the clip framed like `exportVideo` does with the same options (a canvas with a blur or colour background, `fit: 'fill' | 'fit'`, a `crop`), by the same scene code, so `captureFrame({ compareTo })` against the export's frame is exact. A framed preview needs the compositor: `'auto'` resolves to it, `renderer: 'legacy'` is rejected (`VIDEO_PREVIEW_INVALID_ARGUMENT`). The view lays itself out at the aspect of the picture it shows: the canvas, or the clip's upright size (rotation applied) without one; this replaces the fixed 16:9 the Android view assumed. `status.videoSize` has that size (`null` while unknown, a live buffer before its first frame), and `onVideoSizeChanged` at create (also the event `videoSizeChanged`) reports it right after the player is created and again when it changes.
 
 ```ts
 const player = await createVideoPreviewPlayer(video, {
   renderer: 'compositor',
   canvas: { width: 1080, height: 1350, background: { blur: { radius: 0.03 } } },
   fit: 'fit',
-  onVideoSize: ({ width, height }) => setAspect(width / height),
+  onVideoSizeChanged: ({ width, height }) => setAspect(width / height),
 });
 ```
 
 `player.captureFrame()` reads back what the compositor presented last, at the export's size, into an offline image buffer. With `compareTo` it measures the difference to another image natively, for example the export's frame at the same time:
 
 ```ts
-await player.seekTo(1200, { mode: 'exact' });
+await player.seekTo(1_200_000, { mode: 'exact' });
 const still = await renderVideoThumbnails(video, [1_200_000], { maxSide: 0 });
 const cap = await player.captureFrame({ compareTo: still.image });
 // cap.sourceFrameIndex === still.frames[0].sourceFrameIndex; cap.difference.psnrDb
@@ -194,8 +196,8 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size, `dynamicRange: 'keepHdr'` to show an HDR clip as HDR on an HDR display ([Renderer](#renderer)).
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialStatus` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSizeChanged` to follow its size, `dynamicRange: 'keepHdr'` to show an HDR clip as HDR on an HDR display ([Renderer](#renderer)).
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialStatus` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
 
 ### `useVideoPreviewPlayer(source, options?)`
 
@@ -210,7 +212,7 @@ export function useVideoPreviewPlayer(
 const player = useVideoPreviewPlayer(video, { loop: true });
 ```
 
-Creates the player when `source` is set and `release()`s it on unmount or when the buffer id changes. `null` source yields `null`. Create failures go to `options.onError`.
+Creates the player when `source` is set and `destroy()`s it on unmount or when the buffer id changes. `null` source yields `null`. Create failures go to `options.onError`.
 
 ### `useVideoPreviewStatus(player, options?)`
 
@@ -218,25 +220,25 @@ Creates the player when `source` is set and `release()`s it on unmount or when t
 export function useVideoPreviewStatus(
   player: VideoPreviewPlayer | null,
   options?: { smoothPosition?: boolean }
-): VideoPreviewSnapshot | null;
+): VideoPreviewStatus | null;
 ```
 
 ```ts
 const snap = useVideoPreviewStatus(player);
 ```
 
-React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches. `smoothPosition: true` interpolates between native progress ticks.
+React status for UI: `state`, `positionUs`, `durationUs`, `seekableRange`, `liveEdgeUs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, A/V offset), `audio` and `videoAttached` are refetched from the native status on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches. `smoothPosition: true` interpolates between native progress ticks.
 
 ### `useVideoPreviewProgress(player)`
 
 ```ts
 export function useVideoPreviewProgress(
   player: VideoPreviewPlayer | null
-): { positionMs: number; durationMs: number | null };
+): { positionUs: number; durationUs: number | null };
 ```
 
 ```ts
-const { positionMs, durationMs } = useVideoPreviewProgress(player);
+const { positionUs, durationUs } = useVideoPreviewProgress(player);
 ```
 
 Thin wrapper over `useVideoPreviewStatus` for a scrubber: current position and clip duration (`null` while live duration is unknown).
@@ -275,34 +277,34 @@ pause(): Promise<void>;
 await player.pause();
 ```
 
-Pauses at the current position. No-op if already paused or released.
+Pauses at the current position. No-op if already paused or destroyed.
 
-### `player.seekTo(positionMs, options?)`
+### `player.seekTo(positionUs, options?)`
 
 ```ts
 seekTo(
-  positionMs: number,
+  positionUs: number,
   options?: { mode?: VideoPreviewSeekMode }
 ): Promise<VideoPreviewSeekResult>;
 ```
 
 ```ts
-await player.seekTo(1500, { mode: 'closestKeyframe' });
+await player.seekTo(1_500_000, { mode: 'closestKeyframe' });
 ```
 
-Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Result is `completed`, `clamped` to the seekable window, or `superseded` by a later seek.
+Seeks to `positionUs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Result is `completed`, `clamped` to the seekable window, or `superseded` by a later seek.
 
-### `player.seekBy(deltaMs, options?)`
+### `player.seekBy(deltaUs, options?)`
 
 ```ts
 seekBy(
-  deltaMs: number,
+  deltaUs: number,
   options?: { mode?: VideoPreviewSeekMode }
 ): Promise<VideoPreviewSeekResult>;
 ```
 
 ```ts
-await player.seekBy(-2000);
+await player.seekBy(-2_000_000);
 ```
 
 Relative seek from the current position (negative is backward). Same modes and result as `seekTo`.
@@ -317,7 +319,7 @@ seekToLiveEdge(): Promise<VideoPreviewSeekResult>;
 await player.seekToLiveEdge();
 ```
 
-Jumps to the live ring edge. Offline clips clamp to the last seekable millisecond.
+Jumps to the live ring edge. Offline clips clamp to the end of the seekable range.
 
 ### `player.stepFrame(direction)`
 
@@ -367,17 +369,17 @@ await player.setLoop(true);
 
 When `true`, reaching EOS seeks to start and plays again instead of emitting `ended`. If already `ended`, starts a replay immediately.
 
-### `player.getSnapshot()`
+### `player.getStatus()`
 
 ```ts
-getSnapshot(): Promise<VideoPreviewSnapshot>;
+getStatus(): Promise<VideoPreviewStatus>;
 ```
 
 ```ts
-const snap = await player.getSnapshot();
+const snap = await player.getStatus();
 ```
 
-Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
+Fresh native status (state, position, audio, stats; times in microseconds). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
 
 ### `player.updateComposition(composition)`
 
@@ -385,7 +387,7 @@ Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewSt
 await player.updateComposition({ segments: [{ fromUs: 0, toUs: 3_000_000 }] });
 ```
 
-Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes. The view's compositor takes the new composition first and the player only after it did: an update right after the view attached waits until the compositor started; one it cannot take (`VIDEO_PREVIEW_INVALID_STATE`: the compositor failed to start, or the view went) changes nothing. The images are decoded and the timing and sound are planned while the preview goes on playing (the sound does not stop during an update of the overlays).
+Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new status. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes. The view's compositor takes the new composition first and the player only after it did: an update right after the view attached waits until the compositor started; one it cannot take (`VIDEO_PREVIEW_INVALID_STATE`: the compositor failed to start, or the view went) changes nothing. The images are decoded and the timing and sound are planned while the preview goes on playing (the sound does not stop during an update of the overlays).
 
 ### `player.captureFrame(options?)`
 
@@ -395,11 +397,11 @@ captureFrame(options?: { compareTo?: OfflineImageBufferRef }): Promise<VideoPrev
 
 ```ts
 const cap = await player.captureFrame({ compareTo: exportFrame });
-// { image, width, height, sourcePtsMs, sourceFrameIndex, outputPtsMs, difference?: { psnrDb, maxError, meanError } }
-await releaseOfflineImageBuffer(cap.image);
+// { image, width, height, sourcePtsUs, sourceFrameIndex, outputPtsUs, difference?: { psnrDb, maxError, meanError } }
+await releasePipelineImageBuffer(cap.image);
 ```
 
-The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the clip's frame it shows (`sourcePtsMs`, `sourceFrameIndex`; in a composition the source frame of that output frame, -1 for a blank or a frame of another source) and its time on the preview's timeline (`outputPtsMs`: the output time of a composition). With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
+The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the clip's frame it shows (`sourcePtsUs`, `sourceFrameIndex`; in a composition the source frame of that output frame, -1 for a blank or a frame of another source) and its time on the preview's timeline (`outputPtsUs`: the output time of a composition). With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
 
 ### `player.addListener(type, listener)`
 
@@ -411,22 +413,22 @@ addListener<T extends VideoPreviewEventType>(
 ```
 
 ```ts
-const off = player.addListener('progress', (e) => console.log(e.positionMs));
+const off = player.addListener('progress', (e) => console.log(e.positionUs));
 ```
 
 Subscribes to one event type. Returns an unsubscribe. Create-time `onAudioUnavailable` / `onError` avoid a listener race; see [JS Events](#js-events).
 
-### `player.release()`
+### `player.destroy()`
 
 ```ts
-release(): Promise<void>;
+destroy(): Promise<void>;
 ```
 
 ```ts
-await player.release();
+await player.destroy();
 ```
 
-Destroys the native session and frees the display decoder slot. Idempotent. Release the player before `releaseVideoBuffer`.
+Destroys the native session and frees the display decoder slot. Idempotent. Destroy the player before `releasePipelineVideoBuffer`.
 
 ## JS Events
 
@@ -436,14 +438,14 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 
 | `type` | When | Notes |
 | --- | --- | --- |
-| `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / released | `state`, `previousState`, `positionMs` |
-| `progress` | while playing (interval `progressIntervalMs`, default 250) | `positionMs`, `seekableRange`, `liveEdgeMs` |
-| `firstFrameRendered` | first decoded frame after create or seek | `positionMs` |
-| `videoSize` | with the first frame, when the size changed since the last event (the size is also in `snapshot.videoSize` from create) | `width`, `height`: the canvas, or the clip's upright size; also `onVideoSize` |
+| `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / destroyed | `state`, `previousState`, `positionUs` |
+| `progress` | while playing (interval `progressIntervalMs`, default 250) | `positionUs`, `seekableRange`, `liveEdgeUs` |
+| `firstFrameRendered` | first decoded frame after create or seek | `positionUs` |
+| `videoSizeChanged` | with the first frame, when the size changed since the last event (the size is also in `status.videoSize` from create) | `width`, `height`: the canvas, or the clip's upright size; also `onVideoSizeChanged` |
 | `seekCompleted` | seek finished | `result`, `mode` |
-| `seekClamped` | request was clamped to the seekable window | `requestedMs`, `actualMs`, `reason` |
-| `positionEvicted` | live ring dropped the current PTS | `previousMs`, `newMs` |
-| `liveEdgeResync` | live play jumped to stay near the edge | `lagMs`, `newMs` |
+| `seekClamped` | request was clamped to the seekable window | `requestedUs`, `actualUs`, `reason` |
+| `positionEvicted` | live ring dropped the current PTS | `previousUs`, `newUs` |
+| `liveEdgeResynced` | live play jumped to stay near the edge | `lagMs`, `newUs` |
 | `audioUnavailable` | no track / unsupported codec / decode or output failed | video continues; also `onAudioUnavailable` |
 | `audioInterrupted` | focus / session interruption | `reason` |
 | `ended` | playhead reached EOS and `loop` is off | with `loop: true` the player seeks to start instead |
@@ -451,7 +453,7 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 
 ```ts
 const off = player.addListener('progress', (e) => {
-  console.log(e.positionMs, e.seekableRange);
+  console.log(e.positionUs, e.seekableRange);
 });
 const offEnded = player.addListener('ended', () => {
   /* show Restart; loop already handled natively when setLoop(true) */
@@ -482,7 +484,7 @@ Preview takes one **display** slot (`hwVideoDisplay`). OCR, image-from-video, an
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot full (`inUse === max`) | `release()` the other preview, wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). **Audio-only play is still allowed.** |
+| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot full (`inUse === max`) | `destroy()` the other preview, wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). **Audio-only play is still allowed.** |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy | Do not retry the same `decodePolicy`. Default `preferHardware` already falls back. Strict `hardware` fails on SW-only devices. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decoded-frame RAM cap (process-wide) | Release other clips / ImageBuffers. Preview itself is usually small; parallel export / `'all'` sampling is the usual trigger. |
 
@@ -490,13 +492,13 @@ Preview takes one **display** slot (`hwVideoDisplay`). OCR, image-from-video, an
 
 Thrown / rejected as `VideoPreviewError` (`code` + message `VIDEO_…: …`, native reject code the same). Budget codes: [Decoder budget](#decoder-budget). Clip open / ingest: [videobuffer-offline.md — Error codes](videobuffer-offline.md#error-codes).
 
-Missing or unsupported **audio** does not reject `create` / `play` unless `audio: { source: 'track', required: true }`. Those cases emit `audioUnavailable` (and `initialSnapshot.audio.status === 'unavailable'`) while video continues.
+Missing or unsupported **audio** does not reject `create` / `play` unless `audio: { source: 'track', required: true }`. Those cases emit `audioUnavailable` (and `initialStatus.audio.status === 'unavailable'`) while video continues.
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options (also a malformed `composition`, `renderer: 'legacy'` or a live buffer with one): non-finite `startAtMs` / seek, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
-| `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already released, or never created). |
-| `VIDEO_PREVIEW_RELEASED` | Any method after `release()` except another `release()` (idempotent). |
+| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options (also a malformed `composition`, `renderer: 'legacy'` or a live buffer with one): non-finite `startAtUs` / seek, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
+| `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already destroyed, or never created). |
+| `VIDEO_PREVIEW_DESTROYED` | Any method after `destroy()` except another `destroy()` (idempotent). |
 | `VIDEO_PREVIEW_INVALID_STATE` | Command not legal in the current state (e.g. `seekToLiveEdge` on offline, `stepFrame` while the controller rejects it). Also the JS fallback when native returns an untyped code. |
 | `VIDEO_PREVIEW_DECODER_BUSY` | Display slot full. `play()` rejects; `videoAttached` stays `false`. Audio-only play is still allowed. See [Decoder budget](#decoder-budget). |
 | `VIDEO_PREVIEW_RENDER_FAILED` | Surface / layer / sample submit failed (Android `MediaCodec` surface, iOS `SampleBuffer` / pixel pool). |
@@ -514,5 +516,5 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition (`composition.layers`, `segments[].source`) keeps more videos open than the device decodes at once (`getMaxConcurrentVideoDecoders()`). Rejected by `createVideoPreviewPlayer` / `updateComposition`; the player keeps its composition. |
 | `VIDEO_GPU_UNAVAILABLE` | A composition or `renderer: 'compositor'` without a GPU compositor on the device. |
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`. |
-| `VIDEO_COMPOSE_INTERNAL` | A compositor pipeline invariant failed (an SDK bug); recreate the player. |
+| `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor pipeline invariant failed (an SDK bug); recreate the player. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decoded-frame cap. Unusual for preview alone. See [Decoder budget](#decoder-budget). |

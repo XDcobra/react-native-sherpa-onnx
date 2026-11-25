@@ -80,11 +80,13 @@ internal object VideoPreviewService : LifecycleEventListener {
     overlayPaths: Array<String>,
     audio: String,
     framing: DoubleArray? = null,
+    canvasColor: String? = null,
     compositionJson: String? = null,
   ): WritableMap {
     val raw =
       VideoPreviewNative.nativeSetComposition(
-        playerId, segments, overlayNumbers, overlayPaths, audio, framing, compositionJson,
+        playerId, segments, overlayNumbers, overlayPaths, audio, framing, canvasColor,
+        compositionJson,
       ) ?: emptyMap()
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
@@ -105,8 +107,8 @@ internal object VideoPreviewService : LifecycleEventListener {
     return snapshotFromRaw(raw)
   }
 
-  fun seek(playerId: String, positionMs: Double, mode: String, relative: Boolean): WritableMap {
-    val raw = VideoPreviewNative.nativeSeek(playerId, positionMs.toLong(), mode, relative) ?: emptyMap()
+  fun seek(playerId: String, positionUs: Double, mode: String, relative: Boolean): WritableMap {
+    val raw = VideoPreviewNative.nativeSeek(playerId, positionUs.toLong(), mode, relative) ?: emptyMap()
     val map = Arguments.createMap()
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
@@ -115,8 +117,8 @@ internal object VideoPreviewService : LifecycleEventListener {
       return map
     }
     map.putString("status", raw["status"] as? String ?: "completed")
-    map.putDouble("requestedMs", (raw["requestedMs"] as? String)?.toDoubleOrNull() ?: positionMs)
-    map.putDouble("actualMs", (raw["actualMs"] as? String)?.toDoubleOrNull() ?: positionMs)
+    map.putDouble("requestedUs", (raw["requestedUs"] as? String)?.toDoubleOrNull() ?: positionUs)
+    map.putDouble("actualUs", (raw["actualUs"] as? String)?.toDoubleOrNull() ?: positionUs)
     return map
   }
 

@@ -67,7 +67,7 @@ DecodeResult AImageDecoderBackend::Decode(const uint8_t* data, size_t size,
     AImageDecoder* dec = nullptr;
     int rc = AImageDecoder_createFromBuffer(data, size, &dec);
     if (rc != ANDROID_IMAGE_DECODER_SUCCESS || dec == nullptr) {
-      out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+      out.errorCode = "IMAGE_DECODE_FAILED";
       out.errorMessage = "AImageDecoder_createFromBuffer";
       return out;
     }
@@ -92,7 +92,7 @@ DecodeResult AImageDecoderBackend::Decode(const uint8_t* data, size_t size,
     rc = AImageDecoder_decodeImage(dec, rgba.data(), stride, rgba.size());
     AImageDecoder_delete(dec);
     if (rc != ANDROID_IMAGE_DECODER_SUCCESS) {
-      out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+      out.errorCode = "IMAGE_DECODE_FAILED";
       out.errorMessage = "AImageDecoder_decodeImage";
       return out;
     }
@@ -106,7 +106,7 @@ DecodeResult AImageDecoderBackend::Decode(const uint8_t* data, size_t size,
     out.format = ImageDecoder::DetectFormat(data, size);
     return out;
   }
-  out.errorCode = "ERR_IMAGE_HW_DECODER_UNAVAILABLE";
+  out.errorCode = "IMAGE_HW_DECODER_UNAVAILABLE";
   out.errorMessage = "os-too-old";
   return out;
 }

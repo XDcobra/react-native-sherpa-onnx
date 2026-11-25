@@ -12,7 +12,7 @@
 
 import type {
   StreamingSttEngine,
-  OnlineSTTModelType,
+  StreamingSttConcreteModelType,
   SttEngine,
 } from 'react-native-sherpa-onnx/stt';
 import type { TtsEngine } from 'react-native-sherpa-onnx/tts';
@@ -35,11 +35,11 @@ import type {
 } from 'react-native-sherpa-onnx/enhancement';
 import type {
   SeparationEngine,
-  SeparationModelType,
+  SeparationConcreteModelType,
 } from 'react-native-sherpa-onnx/separation';
 import type {
   SpeakerIdentificationEngine,
-  SpeakerEmbeddingModelType,
+  SpeakerEmbeddingConcreteModelType,
 } from 'react-native-sherpa-onnx/speaker-identification';
 import type {
   DiarizationEngine,
@@ -48,12 +48,12 @@ import type {
 import type {
   AlignmentCustomPathKey,
   AlignmentEngine,
-  AlignmentModelFamily,
+  AlignmentModelType,
 } from 'react-native-sherpa-onnx/alignment';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import type { STTModelType } from 'react-native-sherpa-onnx/stt';
 import type { TTSModelType } from 'react-native-sherpa-onnx/tts';
-import type { VADModelType } from 'react-native-sherpa-onnx/vad';
+import type { VADConcreteModelType } from 'react-native-sherpa-onnx/vad';
 import type { ModelInitMode } from './components/modelInit';
 
 // --- STT cache ---
@@ -101,13 +101,13 @@ export function clearSttCache(): void {
 let sttStreamingEngine: StreamingSttEngine | null = null;
 let sttStreamingModelFolder: string | null = null;
 let sttStreamingInitMessage: string | null = null;
-let sttStreamingSelectedModelType: OnlineSTTModelType | null = null;
+let sttStreamingSelectedModelType: StreamingSttConcreteModelType | null = null;
 
 export function getSttStreamingCache(): {
   engine: StreamingSttEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
-  selectedModelType: OnlineSTTModelType | null;
+  selectedModelType: StreamingSttConcreteModelType | null;
 } {
   return {
     engine: sttStreamingEngine,
@@ -121,7 +121,7 @@ export function setSttStreamingCache(
   engine: StreamingSttEngine,
   modelFolder: string,
   initMessage: string | null,
-  selectedModelType: OnlineSTTModelType | null
+  selectedModelType: StreamingSttConcreteModelType | null
 ): void {
   sttStreamingEngine = engine;
   sttStreamingModelFolder = modelFolder;
@@ -533,7 +533,7 @@ export function clearEnhancementStreamingCache(): void {
 let separationEngine: SeparationEngine | null = null;
 let separationModelFolder: string | null = null;
 let separationInitMessage: string | null = null;
-let separationSelectedModelKind: SeparationModelType | null = null;
+let separationSelectedModelKind: SeparationConcreteModelType | null = null;
 let separationNumStems: number | null = null;
 let separationModelSampleRate: number | null = null;
 
@@ -541,7 +541,7 @@ export function getSeparationCache(): {
   engine: SeparationEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
-  selectedModelKind: SeparationModelType | null;
+  selectedModelKind: SeparationConcreteModelType | null;
   numStems: number | null;
   modelSampleRate: number | null;
 } {
@@ -559,7 +559,7 @@ export function setSeparationCache(
   engine: SeparationEngine,
   modelFolder: string,
   initMessage: string | null,
-  selectedModelKind: SeparationModelType | null,
+  selectedModelKind: SeparationConcreteModelType | null,
   numStems: number,
   modelSampleRate: number
 ): void {
@@ -585,14 +585,14 @@ export function clearSeparationCache(): void {
 let speakerIdEngine: SpeakerIdentificationEngine | null = null;
 let speakerIdModelFolder: string | null = null;
 let speakerIdInitMessage: string | null = null;
-let speakerIdSelectedModelKind: SpeakerEmbeddingModelType | null = null;
+let speakerIdSelectedModelKind: SpeakerEmbeddingConcreteModelType | null = null;
 let speakerIdModelDim: number | null = null;
 
 export function getSpeakerIdCache(): {
   engine: SpeakerIdentificationEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
-  selectedModelKind: SpeakerEmbeddingModelType | null;
+  selectedModelKind: SpeakerEmbeddingConcreteModelType | null;
   modelDim: number | null;
 } {
   return {
@@ -608,7 +608,7 @@ export function setSpeakerIdCache(
   engine: SpeakerIdentificationEngine,
   modelFolder: string,
   initMessage: string | null,
-  selectedModelKind: SpeakerEmbeddingModelType | null,
+  selectedModelKind: SpeakerEmbeddingConcreteModelType | null,
   modelDim: number
 ): void {
   speakerIdEngine = engine;
@@ -743,7 +743,7 @@ export type AlignmentCachedPrepInfo = {
   initMode: ModelInitMode;
   modelFolder: string | null;
   modelPath: string | null;
-  modelType: AlignmentModelFamily | string | null;
+  modelType: AlignmentModelType | string | null;
   customConfig: Partial<Record<AlignmentCustomPathKey, FileSource>> | null;
 };
 
@@ -786,13 +786,13 @@ export function clearAlignmentCache(): void {
 
 let generateTimestampVadModelFolder: string | null = null;
 let generateTimestampVadModelPath: string | null = null;
-let generateTimestampVadModelType: VADModelType | null = null;
+let generateTimestampVadModelType: VADConcreteModelType | null = null;
 let generateTimestampVadInitMessage: string | null = null;
 
 export function getGenerateTimestampVadPrepCache(): {
   modelFolder: string | null;
   modelPath: string | null;
-  modelType: VADModelType | null;
+  modelType: VADConcreteModelType | null;
   initMessage: string | null;
 } {
   return {
@@ -806,7 +806,7 @@ export function getGenerateTimestampVadPrepCache(): {
 export function setGenerateTimestampVadPrepCache(
   modelFolder: string,
   modelPath: string,
-  modelType: VADModelType,
+  modelType: VADConcreteModelType,
   initMessage: string | null
 ): void {
   generateTimestampVadModelFolder = modelFolder;

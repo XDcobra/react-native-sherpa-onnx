@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { AlignmentConcreteModelFamily } from './types';
+import type { AlignmentConcreteModelType } from './types';
 
 export const AlignmentErrorCode = {
   INVALID_ARGUMENT: 'ALIGNMENT_INVALID_ARGUMENT',
@@ -29,7 +29,7 @@ export function assertAlignmentCustomConfig(
 }
 
 export async function resolveAlignmentCustomConfigPaths(
-  modelType: AlignmentConcreteModelFamily,
+  modelType: AlignmentConcreteModelType,
   customConfig: AlignmentCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

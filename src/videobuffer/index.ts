@@ -12,7 +12,7 @@ import type { OfflineImageBufferRef } from '../imagebuffer/types';
 import {
   exportOfflineImageBufferFrame,
   getOfflineImageBufferInfo,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from '../imagebuffer';
 import { normalizeVideoTexts } from './texts';
 import type { CodecDecision } from '../codec/types';
@@ -30,7 +30,12 @@ import type {
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
 import { createAudioMixer } from '../audiomix';
-import { buildFraming, normalizeCrop, normalizeFit } from './framing';
+import {
+  buildFraming,
+  canvasColorOf,
+  normalizeCrop,
+  normalizeFit,
+} from './framing';
 import { prepareColor, type PreparedColor } from './color';
 import {
   normalizeCompositionSource,
@@ -217,8 +222,8 @@ function mapAudio(raw: {
     decodable: raw.audioDecodable === 'true',
     sampleRate: raw.audioSampleRate ?? 0,
     channels: raw.audioChannels ?? 0,
-    startMs: (raw.audioStartUs ?? 0) / 1000,
-    durationMs: (raw.audioDurationUs ?? 0) / 1000,
+    startUs: raw.audioStartUs ?? 0,
+    durationUs: raw.audioDurationUs ?? 0,
   };
 }
 
@@ -448,7 +453,7 @@ export async function probeVideo(source: FileSource): Promise<VideoProbe> {
   const raw = await getNative().probeVideoFileContainer(source as Object);
   const num = (v: unknown, name: string): number => {
     if (typeof v !== 'number' || !Number.isFinite(v)) {
-      throw sdkError('VIDEO_INTERNAL', `probe result without ${name}`);
+      throw sdkError('VIDEO_INTERNAL_ERROR', `probe result without ${name}`);
     }
     return v;
   };
@@ -524,6 +529,7 @@ export async function getExportOutputSize(
     {
       maxSide: Math.trunc(maxSide),
       framing: buildFraming({ canvas: options?.canvas }, undefined),
+      canvasColor: canvasColorOf(options?.canvas),
     }
   );
   return { width: Number(raw.width), height: Number(raw.height) };
@@ -675,7 +681,7 @@ export async function createOfflineVideoBufferFromFile(
 /**
  * Create a recording live video ring (optional spool).
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected ring or retention options.
- * @throws {Error} `VIDEO_INTERNAL` — native create failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveVideoBuffer(
   options?: CreateEmptyLiveVideoBufferOptions
@@ -710,7 +716,7 @@ export async function createEmptyLiveVideoBuffer(
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad `FileSource` or live id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `VIDEO_FILE_CORRUPT` — ingest demux failed.
- * @throws {Error} `VIDEO_INTERNAL` — native ingest failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native ingest failed.
  */
 export async function ingestFileToLiveVideoBuffer(
   source: FileSource,
@@ -743,7 +749,7 @@ export async function ingestFileToLiveVideoBuffer(
  * Stop ingest and freeze a live video buffer as finished.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released.
- * @throws {Error} `VIDEO_INTERNAL` — native finalize failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native finalize failed.
  */
 export async function finalizeLiveVideoBuffer(
   live: LiveVideoBufferIdSource
@@ -762,7 +768,7 @@ export async function finalizeLiveVideoBuffer(
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed buffer id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — buffer was released.
  */
-export async function getVideoBufferInfo(
+export async function getPipelineVideoBufferInfo(
   source: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo> {
   const id = resolvePipelineVideoBufferId(source);
@@ -792,7 +798,7 @@ export async function getVideoKeyframeTimes(
  * Release a video buffer and its native resources.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed buffer id.
  */
-export async function releaseVideoBuffer(
+export async function releasePipelineVideoBuffer(
   source: PipelineVideoBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineVideoBufferId(source);
@@ -812,7 +818,7 @@ export async function releaseVideoBuffer(
 export async function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
   options?: CreateOfflineImageBufferFromVideoOptions
-): Promise<{ imageBufferId: string; frameCount: number }> {
+): Promise<OfflineImageBufferRef> {
   const id = resolveOfflineVideoBufferId(video);
   const sampling =
     options?.sampling === 'fps'
@@ -890,9 +896,12 @@ export async function createOfflineImageBufferFromVideo(
       }
       throw sdkError(raw.errorCode, raw.errorMessage ?? '');
     }
+    const info = await getOfflineImageBufferInfo(
+      (raw.imageBufferId ?? '') as never
+    );
     return {
-      imageBufferId: raw.imageBufferId ?? '',
-      frameCount: raw.frameCount ?? 0,
+      info,
+      bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
     };
   } finally {
     progressSubscription?.remove();
@@ -944,7 +953,7 @@ export function subscribeLiveVideoBufferEvents(
 
 /**
  * Extract clip audio into an offline AudioBuffer.
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad id, `targetSampleRateHz`, or `rangeMs`.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad id, `targetSampleRateHz`, `fromUs` or `toUs`.
  * @throws {Error} `VIDEO_CANCELLED` — `signal` aborted.
  * @throws {Error} `VIDEO_NO_AUDIO_TRACK` — clip has no audio.
  * @throws {Error} `VIDEO_AUDIO_CODEC_UNSUPPORTED` — audio codec not in the SDK FFmpeg build.
@@ -969,23 +978,24 @@ export async function createOfflineAudioBufferFromVideo(
       'targetSampleRateHz must be a finite number >= 0'
     );
   }
-  let startUs = 0;
-  let endUs = -1;
-  if (options?.rangeMs) {
-    const { startMs, endMs } = options.rangeMs;
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      throw sdkError(
-        'VIDEO_INVALID_ARGUMENT',
-        'rangeMs must have endMs > startMs'
-      );
-    }
-    startUs = Math.round(startMs * 1000);
-    endUs = Math.round(endMs * 1000);
+  const fromUs = options?.fromUs ?? 0;
+  if (typeof fromUs !== 'number' || !Number.isFinite(fromUs) || fromUs < 0) {
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'fromUs must be a finite number >= 0'
+    );
   }
+  const toUs = options?.toUs;
+  if (toUs !== undefined) {
+    if (typeof toUs !== 'number' || !Number.isFinite(toUs)) {
+      throw sdkError('VIDEO_INVALID_ARGUMENT', 'toUs must be a finite number');
+    }
+    if (toUs <= fromUs) {
+      throw sdkError('VIDEO_INVALID_ARGUMENT', 'toUs must be > fromUs');
+    }
+  }
+  const startUs = Math.round(fromUs);
+  const endUs = toUs === undefined ? -1 : Math.round(toUs);
   const operationId = `vid_aud_${Date.now()}_${++extractOpId}`;
   let progressSubscription: { remove: () => void } | null = null;
   let abortHandler: (() => void) | null = null;
@@ -999,7 +1009,7 @@ export async function createOfflineAudioBufferFromVideo(
           const event = raw as {
             operationId?: string;
             percent?: number;
-            framesDecoded?: number;
+            decodedUs?: number;
           };
           if (event.operationId === operationId) {
             if (__DEV__) {
@@ -1009,13 +1019,13 @@ export async function createOfflineAudioBufferFromVideo(
                 operationId,
                 'percent=',
                 event.percent ?? 0,
-                'decodedMs=',
-                event.framesDecoded ?? 0
+                'decodedUs=',
+                event.decodedUs ?? 0
               );
             }
             onProgress({
               percent: event.percent ?? 0,
-              decodedMs: event.framesDecoded ?? 0,
+              decodedUs: event.decodedUs ?? 0,
             });
           }
         }
@@ -1055,7 +1065,7 @@ export async function createOfflineAudioBufferFromVideo(
     };
     return {
       audio,
-      mediaStartMs: raw.mediaStartMs ?? 0,
+      mediaStartUs: raw.mediaStartUs ?? 0,
       sourceCodec: raw.sourceCodec ?? '',
       sourceSampleRate: raw.sourceSampleRate ?? 0,
       sourceChannels: raw.sourceChannels ?? 0,
@@ -1072,7 +1082,7 @@ export async function createOfflineAudioBufferFromVideo(
  * Tap live-video audio into a recording AudioBuffer. `stop()` ends the tap and finalizes audio.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
- * @throws {Error} `VIDEO_INTERNAL` — native tap failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native tap failed.
  */
 export async function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
@@ -1083,7 +1093,7 @@ export async function createLiveAudioBufferFromLiveVideo(
   }
 ): Promise<{
   audio: LiveAudioBufferRef;
-  mediaStartMs: number;
+  mediaStartUs: number;
   stop(): Promise<void>;
 }> {
   const id = resolveLiveVideoBufferId(live);
@@ -1095,7 +1105,7 @@ export async function createLiveAudioBufferFromLiveVideo(
   await getNative().startLiveVideoAudioTap(id, audio.bufferId, target);
   return {
     audio,
-    mediaStartMs: 0,
+    mediaStartUs: 0,
     stop: async () => {
       await getNative().stopLiveVideoAudioTap(id);
       await finalizeLiveAudioBuffer(audio.bufferId);
@@ -1277,7 +1287,7 @@ export function prepareExportComposition(
         (await createOfflineVideoBufferFromFile(source)).bufferId,
       bufferId: (source) =>
         resolveOfflineVideoBufferId(source as OfflineVideoBufferIdSource),
-      release: (id) => releaseVideoBuffer(id),
+      release: (id) => releasePipelineVideoBuffer(id),
     },
     color
   );
@@ -1496,7 +1506,7 @@ export function normalizeExportOverlays(
  * @throws {Error} `AUDIO_MIX_NOT_FOUND` — `audio.mix` is a mixer that was released.
  * @throws {Error} `VIDEO_BUFFER_INVALID_STATE` — the clip or a composition source is a recording live buffer.
  * @throws {Error} `VIDEO_COMPOSE_TEXT_FAILED` — the platform text engine is missing or failed on one of the `texts`.
- * @throws {Error} `VIDEO_COMPOSE_INTERNAL` — a compositor pipeline invariant failed (an SDK bug).
+ * @throws {Error} `VIDEO_COMPOSE_INTERNAL_ERROR` — a compositor pipeline invariant failed (an SDK bug).
  */
 export async function exportVideo(
   video: OfflineVideoBufferIdSource,
@@ -1623,6 +1633,7 @@ export async function exportVideo(
         audioMixerId,
         segments: segments ? flattenExportSegments(segments) : undefined,
         framing,
+        canvasColor: canvasColorOf(options?.canvas),
         overlays,
         texts,
         textTracks,
@@ -1644,7 +1655,7 @@ export async function exportVideo(
       options.signal.removeEventListener('abort', abortHandler);
     }
     if (ownMixer) {
-      await ownMixer.release().catch(() => undefined);
+      await ownMixer.destroy().catch(() => undefined);
     }
     await composition?.release();
   }
@@ -1658,7 +1669,7 @@ export async function exportVideo(
  * @throws {Error} `VIDEO_DECODER_UNAVAILABLE` — no usable decoder for the policy.
  * @throws {Error} `VIDEO_MEMORY_BUDGET_EXCEEDED` — decoded/RGB copy exceeded the process cap.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination kind is not valid on this OS.
- * @throws {Error} `ERR_IMAGE_ENCODE_FAILED` — still encode failed.
+ * @throws {Error} `IMAGE_ENCODE_FAILED` — still encode failed.
  */
 export async function exportVideoFrame(
   video: OfflineVideoBufferIdSource,
@@ -1712,6 +1723,7 @@ export async function exportVideoFrame(
       toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
       segments: segments ? flattenExportSegments(segments) : undefined,
       framing,
+      canvasColor: canvasColorOf(options?.canvas),
       overlays,
       texts,
       composition: composition.wire,
@@ -1733,7 +1745,7 @@ export async function exportVideoFrame(
       }
     );
   } finally {
-    await releaseOfflineImageBuffer(img.imageBufferId);
+    await releasePipelineImageBuffer(img.imageBufferId);
   }
 }
 
@@ -1803,6 +1815,7 @@ export async function renderVideoThumbnails(
           options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
         segments: segments ? flattenExportSegments(segments) : undefined,
         framing,
+        canvasColor: canvasColorOf(options?.canvas),
         composition: composition.wire,
       }
     );
@@ -1815,7 +1828,7 @@ export async function renderVideoThumbnails(
     height: number;
     renderer?: string;
     decodePath?: string;
-    ms?: number;
+    renderMs?: number;
     frames?: Array<{
       outPtsUs: number;
       sourceFrameIndex: number;
@@ -1838,7 +1851,7 @@ export async function renderVideoThumbnails(
     })),
     renderer: String(raw.renderer ?? ''),
     decodePath: String(raw.decodePath ?? ''),
-    ms: Number(raw.ms ?? 0),
+    renderMs: Number(raw.renderMs ?? 0),
   };
 }
 

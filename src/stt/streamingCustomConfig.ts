@@ -3,7 +3,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { OnlineSTTModelType } from './streamingTypes';
+import type { StreamingSttConcreteModelType } from './streamingTypes';
 import { SttErrorCode } from './types';
 
 export type StreamingSttCustomPathKey =
@@ -44,7 +44,7 @@ export type StreamingSttCustomConfigByModelType = {
 };
 
 export type StreamingSttCustomConfig =
-  StreamingSttCustomConfigByModelType[OnlineSTTModelType];
+  StreamingSttCustomConfigByModelType[StreamingSttConcreteModelType];
 
 const STREAMING_STT_CATEGORY = 'stt_streaming';
 
@@ -59,7 +59,7 @@ export function assertStreamingSttCustomConfig(
 }
 
 export async function resolveStreamingSttCustomConfigPaths(
-  modelType: OnlineSTTModelType,
+  modelType: StreamingSttConcreteModelType,
   customConfig: StreamingSttCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

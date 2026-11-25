@@ -12,7 +12,7 @@ import { createStatsRefresher, type StatsPatch } from './statsRefresh';
 import type {
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
 } from './types';
 
 /**
@@ -46,7 +46,7 @@ export function useVideoPreviewPlayer(
     void createVideoPreviewPlayer(resolved, optionsRef.current)
       .then((p) => {
         if (cancelled) {
-          void p.release();
+          void p.destroy();
           return;
         }
         created = p;
@@ -59,7 +59,7 @@ export function useVideoPreviewPlayer(
     return () => {
       cancelled = true;
       if (created) {
-        void created.release();
+        void created.destroy();
       }
       setPlayer(null);
     };
@@ -79,16 +79,16 @@ export function useVideoPreviewPlayer(
 export function useVideoPreviewStatus(
   player: VideoPreviewPlayer | null,
   options?: { smoothPosition?: boolean }
-): VideoPreviewSnapshot | null {
+): VideoPreviewStatus | null {
   const smoothPosition = options?.smoothPosition === true;
-  const snapRef = useRef<VideoPreviewSnapshot | null>(
-    player?.initialSnapshot ?? null
+  const snapRef = useRef<VideoPreviewStatus | null>(
+    player?.initialStatus ?? null
   );
   const nativeTsRef = useRef(Date.now());
   const nowRef = useRef(nativeTsRef.current);
   const cacheRef = useRef<{
-    base: VideoPreviewSnapshot | null;
-    out: VideoPreviewSnapshot | null;
+    base: VideoPreviewStatus | null;
+    out: VideoPreviewStatus | null;
   }>({ base: null, out: null });
 
   if (player == null) {
@@ -97,7 +97,7 @@ export function useVideoPreviewStatus(
       cacheRef.current = { base: null, out: null };
     }
   } else if (snapRef.current?.playerId !== player.playerId) {
-    snapRef.current = player.initialSnapshot;
+    snapRef.current = player.initialStatus;
     nativeTsRef.current = Date.now();
     nowRef.current = nativeTsRef.current;
     cacheRef.current = { base: null, out: null };
@@ -111,13 +111,13 @@ export function useVideoPreviewStatus(
         return () => undefined;
       }
       if (!snapRef.current || snapRef.current.playerId !== player.playerId) {
-        snapRef.current = player.initialSnapshot;
+        snapRef.current = player.initialStatus;
       }
       const notify = () => {
         nowRef.current = Date.now();
         onStoreChange();
       };
-      const patchSnap = (patch: Partial<VideoPreviewSnapshot>) => {
+      const patchSnap = (patch: Partial<VideoPreviewStatus>) => {
         if (!snapRef.current) return;
         snapRef.current = { ...snapRef.current, ...patch };
         nativeTsRef.current = Date.now();
@@ -142,25 +142,25 @@ export function useVideoPreviewStatus(
         player.addListener('stateChanged', (e) => {
           patchSnap({
             state: e.state,
-            positionMs: e.positionMs,
+            positionUs: e.positionUs,
           });
           refresher.request(true);
         }),
         player.addListener('progress', (e) => {
           patchSnap({
-            positionMs: e.positionMs,
+            positionUs: e.positionUs,
             seekableRange: e.seekableRange,
-            liveEdgeMs: e.liveEdgeMs,
+            liveEdgeUs: e.liveEdgeUs,
           });
           refresher.request();
         }),
         player.addListener('firstFrameRendered', (e) => {
-          patchSnap({ positionMs: e.positionMs });
+          patchSnap({ positionUs: e.positionUs });
           refresher.request(true);
         }),
         player.addListener('seekCompleted', (e) => {
-          if (e.result?.actualMs != null) {
-            patchSnap({ positionMs: e.result.actualMs });
+          if (e.result?.actualUs != null) {
+            patchSnap({ positionUs: e.result.actualUs });
           }
           refresher.request(true);
         }),
@@ -194,12 +194,12 @@ export function useVideoPreviewStatus(
 }
 
 export function useVideoPreviewProgress(player: VideoPreviewPlayer | null): {
-  positionMs: number;
-  durationMs: number | null;
+  positionUs: number;
+  durationUs: number | null;
 } {
   const snap = useVideoPreviewStatus(player);
   return {
-    positionMs: snap?.positionMs ?? 0,
-    durationMs: snap?.durationMs ?? null,
+    positionUs: snap?.positionUs ?? 0,
+    durationUs: snap?.durationUs ?? null,
   };
 }

@@ -6,13 +6,13 @@ import {
 import {
   detectLanguageIdModel,
   type LanguageIdCustomPathKey,
-  type LanguageIdModelType,
+  type LanguageIdConcreteModelType,
 } from 'react-native-sherpa-onnx/language-identification';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { ModelCategory } from 'react-native-sherpa-onnx/download';
 
 export type FillLanguageIdCustomConfigResult = {
-  modelType: LanguageIdModelType;
+  modelType: LanguageIdConcreteModelType;
   customConfig: Partial<Record<LanguageIdCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -38,7 +38,7 @@ export async function fillLanguageIdCustomConfigFromModelFolder(
     );
   }
 
-  const modelType: LanguageIdModelType = 'whisper';
+  const modelType: LanguageIdConcreteModelType = 'whisper';
   const modelDir = await resolveFileSourceForModelInit(modelSource);
   const detectPaths = detectResult.paths as
     | { encoder?: string; decoder?: string }

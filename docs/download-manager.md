@@ -54,7 +54,7 @@ import {
   ensureModel,
   refreshModels,
   BUILTIN_SOURCE_IDS,
-  type EnsureModelResult,
+  type DownloadResult,
   type ModelMeta,
 } from 'react-native-sherpa-onnx/download';
 
@@ -66,7 +66,7 @@ const models: ModelMeta[] = await refreshModels(ModelCategory.Stt, {
 });
 console.log(models[0]?.id);
 
-const ready: EnsureModelResult = await ensureModel(
+const ready: DownloadResult = await ensureModel(
   ModelCategory.Stt,
   'sherpa-onnx-whisper-tiny',
   {
@@ -287,8 +287,8 @@ Most read/write operations accept optional source selection:
 function ensureModel(
   category: ModelCategory,
   id: string,
-  opts?: EnsureModelOptions
-): Promise<EnsureModelResult>;
+  opts?: DownloadOptions
+): Promise<DownloadResult>;
 ```
 
 One-call flow: ready check → resume extraction → resume download → extract archive → download. Integrity: see [table](#integrity-download--extractmodel).
@@ -733,8 +733,6 @@ import type {
   ModelMeta,
   Progress,
   ProgressPhase,
-  EnsureModelOptions,
-  EnsureModelResult,
   DownloadOptions,
   DownloadResult,
   DownloadState,
@@ -786,7 +784,7 @@ type Progress = {
   assetCount?: number;
 };
 
-type EnsureModelOptions = {
+type DownloadOptions = {
   source?: string | 'default';
   onProgress?: (progress: Progress) => void;
   signal?: AbortSignal;
@@ -798,11 +796,9 @@ type EnsureModelOptions = {
   showExtractionNotifications?: boolean;
 };
 
-type DownloadOptions = EnsureModelOptions;
-type ExtractOptions = Omit<EnsureModelOptions, 'overwrite'>;
+type ExtractOptions = Omit<DownloadOptions, 'overwrite'>;
 
-type EnsureModelResult = { modelId: string; localPath: string };
-type DownloadResult = EnsureModelResult;
+type DownloadResult = { modelId: string; localPath: string };
 
 type SourceAssetLayout =
   | { kind: 'archive'; format: SourceArchiveFormat; extract: boolean }

@@ -1112,7 +1112,7 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
 }
 
 Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
-                               const std::vector<double>& framing, int* w, int* h) {
+                               const compose::FramingWire& framing, int* w, int* h) {
   auto entry = VideoRegistry::Instance().Get(bufferId);
   if (!entry) {
     return Status::Fail(kErrBufferNotFound, bufferId);
@@ -1123,7 +1123,8 @@ Status ComputeExportOutputSize(const std::string& bufferId, int maxSide,
   const VideoTrackInfo& t = entry->packets()->track();
   compose::FramingSpec spec;
   // Only the canvas matters here; the looks do not change the size.
-  const size_t pieces = framing.size() >= 7 ? (framing.size() - 7) / 5 : 0;
+  const size_t n = framing.numbers.size();
+  const size_t pieces = n >= 4 ? (n - 4) / 5 : 0;
   auto st = compose::ParseFraming(framing, pieces, &spec);
   if (!st.ok) return st;
   st = compose::ValidateCanvas(spec.canvas);
@@ -1428,10 +1429,10 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
   out->width = outW;
   out->height = outH;
   out->renderer = platform->description();
-  out->ms = NowMs() - t0;
+  out->renderMs = NowMs() - t0;
   VIDEO_LOGI("video.thumbnails gpu %s %dx%d n=%zu decoded=%lld seeks=%d %.1f ms",
              out->renderer.c_str(), outW, outH, frames.size(), static_cast<long long>(decoded),
-             seeks, out->ms);
+             seeks, out->renderMs);
   return Status::Ok();
 }
 

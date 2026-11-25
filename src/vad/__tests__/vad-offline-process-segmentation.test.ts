@@ -73,7 +73,7 @@ jest.mock('../../segmentbuffer', () => ({
   getOfflineSegmentBufferSegments: (...args: unknown[]) =>
     mockGetOfflineSegmentBufferSegments(...args),
   appendLiveSegment: (...args: unknown[]) => mockAppendLiveSegment(...args),
-  createLiveSegmentBuffer: (...args: unknown[]) =>
+  createEmptyLiveSegmentBuffer: (...args: unknown[]) =>
     mockCreateLiveSegmentBuffer(...args),
   finalizeLiveSegmentBuffer: (...args: unknown[]) =>
     mockFinalizeLiveSegmentBuffer(...args),

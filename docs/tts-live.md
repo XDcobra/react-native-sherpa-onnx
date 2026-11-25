@@ -24,7 +24,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -35,7 +35,7 @@ const tts = await createTTS({
 });
 
 const sr = await tts.getSampleRate();
-const textIn = await createLiveTextBuffer();
+const textIn = await createEmptyLiveTextBuffer();
 const audioOut = await createEmptyLiveAudioBuffer({
   sampleRate: sr,
   channelCount: 1,
@@ -167,11 +167,11 @@ Shapes: [Types](#types) · offline progress fields: [tts-offline.md](tts-offline
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textIn = await createLiveTextBuffer({
+const textIn = await createEmptyLiveTextBuffer({
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
     console.log(`textIn #${e.segmentIndex}`, `total=${e.totalSegments}`);
@@ -227,7 +227,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   releasePipelineTextBuffer,
@@ -239,7 +239,7 @@ const tts = await createTTS({
   modelType: 'auto',
 });
 const sr = await tts.getSampleRate();
-const textIn = await createLiveTextBuffer({ maxSegments: 256 });
+const textIn = await createEmptyLiveTextBuffer({ maxSegments: 256 });
 const audioOut = await createEmptyLiveAudioBuffer({ sampleRate: sr, channelCount: 1 });
 
 const pipeline = await tts.synthesize(textIn, audioOut, {

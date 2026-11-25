@@ -9,14 +9,14 @@ import {
 } from 'react-native';
 import {
   createOfflineVideoBufferFromFile,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   type OfflineVideoBufferRef,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   createVideoPreviewPlayer,
   VideoPreviewView,
   type VideoPreviewPlayer,
-  type VideoPreviewSnapshot,
+  type VideoPreviewStatus,
 } from 'react-native-sherpa-onnx/videopreview';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import {
@@ -30,13 +30,13 @@ import { runSyncRequest, syncRequestExists } from './syncBench';
 /** The sync run starts once per app start. */
 let autoSyncStarted = false;
 
-/** Readout lines of a snapshot: position, A/V offset and drift, drops, underruns. */
-export function describeSnapshot(s: VideoPreviewSnapshot): string[] {
+/** Readout lines of a status: position, A/V offset and drift, drops, underruns. */
+export function describeStatus(s: VideoPreviewStatus): string[] {
   const sy = s.stats.sync;
   const r = s.stats.renderer;
   return [
-    `${s.state} · ${(s.positionMs / 1000).toFixed(2)} / ${(
-      (s.durationMs ?? 0) / 1000
+    `${s.state} · ${(s.positionUs / 1e6).toFixed(2)} / ${(
+      (s.durationUs ?? 0) / 1e6
     ).toFixed(2)} s${
       s.composition
         ? ` · ${s.composition.frames} frames, ${s.composition.pieces} pieces, sound ${s.composition.audio}`
@@ -84,8 +84,8 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
     opened.current = null;
     setPlayer(null);
     if (o) {
-      await o.player.release().catch(() => {});
-      await releaseVideoBuffer(o.video).catch(() => {});
+      await o.player.destroy().catch(() => {});
+      await releasePipelineVideoBuffer(o.video).catch(() => {});
     }
   }, []);
 
@@ -108,8 +108,8 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
     if (!player) return;
     const id = setInterval(() => {
       player
-        .getSnapshot()
-        .then((s) => setLines(describeSnapshot(s)))
+        .getStatus()
+        .then((s) => setLines(describeStatus(s)))
         .catch(() => {});
     }, 500);
     return () => clearInterval(id);
@@ -132,7 +132,7 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
       });
       opened.current = { video, player: p };
       setPlayer(p);
-      setLines(describeSnapshot(p.initialSnapshot));
+      setLines(describeStatus(p.initialStatus));
     } catch (e) {
       setLines([`Error: ${e instanceof Error ? e.message : String(e)}`]);
     } finally {
@@ -190,7 +190,10 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
         <Btn label="Play" onPress={() => run((p) => p.play())} />
         <Btn label="Pause" onPress={() => run((p) => p.pause())} />
         <Btn label="0 s" onPress={() => run((p) => p.seekTo(0))} />
-        <Btn label="2.4 s (blank)" onPress={() => run((p) => p.seekTo(2400))} />
+        <Btn
+          label="2.4 s (blank)"
+          onPress={() => run((p) => p.seekTo(2_400_000))}
+        />
         <Btn label="Step" onPress={() => run((p) => p.stepFrame(1))} />
         <Btn
           label="Update (no overlay, 1 s blank)"

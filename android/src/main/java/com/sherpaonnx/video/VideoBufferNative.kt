@@ -146,6 +146,8 @@ internal object VideoBufferNative {
     textsJson: String?,
     /** E23 canvas and per-segment framing, see `framing` of `exportVideo` (null = none). */
     framing: DoubleArray?,
+    /** E23 `canvas.background.color` as written (parsed natively; null = black). */
+    canvasColor: String?,
     /** E24 sources, segment sources and layers as one JSON object (`VideoExportComposition`). */
     compositionJson: String?,
   ): HashMap<String, Any>?
@@ -165,6 +167,7 @@ internal object VideoBufferNative {
     overlayRects: DoubleArray?,
     textsJson: String?,
     framing: DoubleArray?,
+    canvasColor: String?,
     compositionJson: String?,
   ): HashMap<String, Any>?
 
@@ -184,6 +187,7 @@ internal object VideoBufferNative {
     bufferId: String,
     maxSide: Int,
     framing: DoubleArray?,
+    canvasColor: String?,
   ): HashMap<String, Any>?
 
   /** renderVideoThumbnails (G6): the composition's frames at `timesUs`, small; JSON result. */
@@ -197,6 +201,7 @@ internal object VideoBufferNative {
     /** `[from, to, blank]` per segment in µs, output order; null = fromUs/toUs. */
     segments: LongArray?,
     framing: DoubleArray?,
+    canvasColor: String?,
     compositionJson: String?,
   ): String
 

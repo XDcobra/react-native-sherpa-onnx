@@ -156,7 +156,7 @@ export function useReaderReadAloud(
       nextRef.current.catch(() => {});
       const player = await createPcmPlayer(prepared.audioBufferId, {
         onPosition: (e) => {
-          if (run === runRef.current) setPositionMs(e.positionMs);
+          if (run === runRef.current) setPositionMs(e.positionUs / 1000);
         },
         onEnded: () => {
           if (run !== runRef.current) return;

@@ -12,7 +12,7 @@ For rolling ingest (`recording` → `finished`), see [Pipeline video buffers —
 | --- | --- |
 | **Decode / encode tiers** | Pixels use the shared codec layer ([codecs.md](codecs.md)). Default policy `preferHardware` (platform HW, then platform SW, then opt-in bundled FFmpeg). Strict `hardware` fails when no HW session is usable. Opening the file still succeeds without a decoder. |
 | **FFmpeg required to open a file** | `probeVideoFileDuration`, `probeVideoFileContainer`, `createOfflineVideoBufferFromFile`, and `exportVideo` (mux) reject with `VIDEO_FFMPEG_DISABLED` when FFmpeg is compiled out. JS probe wrappers return `null`. See [disable-ffmpeg.md](disable-ffmpeg.md). |
-| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`). Audio extract uses **milliseconds** (`rangeMs`). OCR spans use **milliseconds** (`ptsMs`, derived from the frame’s `source.ptsUs`). |
+| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`), audio extract included. OCR spans use **milliseconds** (`ptsMs`, derived from the frame’s `source.ptsUs`). |
 | **Resource budgets** | Two caps: **decoded-frame RAM** (auto from device RAM) and **codec slots** (`configureCodecs`, 1–4). See [Budgets](#budgets). |
 
 ---
@@ -41,15 +41,15 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   exportVideoFrame,
-  getVideoBufferInfo,
+  getPipelineVideoBufferInfo,
   getVideoKeyframeTimes,
   probeVideoFileContainer,
   probeVideoFileDuration,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   getOfflineImageBufferFrameInfo,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 
@@ -68,7 +68,7 @@ const video = await createOfflineVideoBufferFromFile(source);
 
 // Fresh native metadata. Offline clips are immutable; `video.info` from create is enough,
 // but this is the same call you use for live buffers.
-const info = await getVideoBufferInfo(video);
+const info = await getPipelineVideoBufferInfo(video);
 console.log(info.kind, info.frameCount, info.audio?.codec, info.audio?.decodable);
 
 const fromUs = info.seekableStartUs ?? 0;
@@ -82,7 +82,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
   fps: 2,
   maxSide: 1280,
 });
-const frame0 = await getOfflineImageBufferFrameInfo(images.imageBufferId, 0);
+const frame0 = await getOfflineImageBufferFrameInfo(images, 0);
 console.log(frame0.source?.ptsUs, frame0.source?.frameIndex); // OCR spans get ptsMs from this
 
 // One JPEG at a chosen PTS (first keyframe, or 0). Destination is FileDestination (fileio).
@@ -97,11 +97,12 @@ const still = await exportVideoFrame(
 const controller = new AbortController();
 const extract = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  rangeMs: { startMs: 0, endMs: (toUs - fromUs) / 1000 },
-  onProgress: (e) => console.log(e.percent, e.decodedMs),
+  fromUs: 0,
+  toUs: toUs - fromUs,
+  onProgress: (e) => console.log(e.percent, e.decodedUs),
   signal: controller.signal,
 });
-console.log(extract.mediaStartMs, extract.sourceCodec, extract.audio.info.sampleRate);
+console.log(extract.mediaStartUs, extract.sourceCodec, extract.audio.info.sampleRate);
 // pass extract.audio into offline STT / enhancement
 
 // Whole-clip HW transcode to a FileDestination. Always re-encodes (no packet-copy remux).
@@ -113,8 +114,8 @@ const clip = await exportVideo(
 );
 console.log(clip.path);
 
-await releaseVideoBuffer(video);
-await releaseOfflineImageBuffer(images.imageBufferId);
+await releasePipelineVideoBuffer(video);
+await releasePipelineImageBuffer(images);
 await releasePipelineAudioBuffer(extract.audio);
 ```
 
@@ -132,16 +133,16 @@ Tables under each function are labeled **Parameters** (arguments), **`options`**
 
 ### General
 
-#### `getVideoBufferInfo(buffer)`
+#### `getPipelineVideoBufferInfo(buffer)`
 
 ```ts
-function getVideoBufferInfo(
+function getPipelineVideoBufferInfo(
   buffer: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo>;
 ```
 
 ```ts
-const info = await getVideoBufferInfo(video);
+const info = await getPipelineVideoBufferInfo(video);
 // info ≈ {
 //   bufferId: 'vid_off_8f3a…',
 //   kind: 'offlineVideoBuffer',
@@ -154,8 +155,8 @@ const info = await getVideoBufferInfo(video);
 //     decodable: true,
 //     sampleRate: 48000,
 //     channels: 2,
-//     startMs: 0,
-//     durationMs: 10000,
+//     startUs: 0,
+//     durationUs: 10_000_000,
 //   },
 // }
 ```
@@ -178,7 +179,7 @@ Works for **live** buffers too (`kind: 'liveVideoBuffer'`). For a recording live
 | `codec` | Container codec name (`aac`, `opus`, `ac3`, …). |
 | `decodable` | `false` → extract / preview audio will fail (`VIDEO_AUDIO_CODEC_UNSUPPORTED`). Typical for AC-3, DTS, ALAC. |
 | `sampleRate` / `channels` | Source track. |
-| `startMs` / `durationMs` | Track timing on the video timeline. |
+| `startUs` / `durationUs` | Track timing on the video timeline (µs). |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -204,14 +205,14 @@ PTS of keyframes in **microseconds**, ascending, clipped to `[fromUs, toUs]`.
 | `range.fromUs` / `range.toUs` | required | Inclusive window. Outside the seekable range yields fewer / no keys. |
 | `maxCount` | `64` | Hard cap. Raise it for long clips if you need a denser key list (scrub, `sampling: 'times'`). |
 
-#### `releaseVideoBuffer(buffer)`
+#### `releasePipelineVideoBuffer(buffer)`
 
 ```ts
-function releaseVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
+function releasePipelineVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
 ```
 
 ```ts
-await releaseVideoBuffer(video);
+await releasePipelineVideoBuffer(video);
 ```
 
 Invalidates the id. Preview players attached to this buffer must be released first (see [videopreview.md](videopreview.md)).
@@ -330,8 +331,8 @@ const video = await createOfflineVideoBufferFromFile({
 //       decodable: true,
 //       sampleRate: 48000,
 //       channels: 2,
-//       startMs: 0,
-//       durationMs: 10000,
+//       startUs: 0,
+//       durationUs: 10_000_000,
 //     },
 //   },
 // }
@@ -353,7 +354,7 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 | Field | Meaning |
 | --- | --- |
 | `bufferId` | Branded id (`vid_off_…`). Pass the **ref** into other APIs. |
-| `info` | Creation snapshot (`kind`, `frameCount`, seekable window, `audio`). Same shape as `getVideoBufferInfo`. |
+| `info` | Creation snapshot (`kind`, `frameCount`, seekable window, `audio`). Same shape as `getPipelineVideoBufferInfo`. |
 
 #### `createOfflineImageBufferFromVideo(video, options?)`
 
@@ -361,17 +362,17 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
   options?: CreateOfflineImageBufferFromVideoOptions
-): Promise<{ imageBufferId: string; frameCount: number }>;
+): Promise<OfflineImageBufferRef>;
 ```
 
 ```ts
 const images = await createOfflineImageBufferFromVideo(video, { sampling: 'fps', fps: 2, maxSide: 1280 });
-// images ≈ { imageBufferId: 'img_off_1c2d…', frameCount: 20 }
+// images ≈ { bufferId: 'img_off_1c2d…', info: { kind: 'offlineImageBuffer', frameCount: 20, … } }
 ```
 
-Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images.imageBufferId` to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsMs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
+Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images` (an `OfflineImageBufferRef`) to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsMs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
 
-Release with `releaseOfflineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
+Release with `releasePipelineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
 
 **`options.sampling`** (`CreateOfflineImageBufferFromVideoOptions`)
 
@@ -452,10 +453,10 @@ function renderVideoThumbnails(
 const strip = await renderVideoThumbnails(video, [0, 2_000_000, 4_000_000, 6_000_000], { maxSide: 120 });
 // strip.image: one offline image buffer, frame i = the thumbnail of timesUs[i]
 // <OfflineImageBufferFrameView buffer={strip.image} frameIndex={i} />
-await releaseOfflineImageBuffer(strip.image);
+await releasePipelineImageBuffer(strip.image);
 ```
 
-Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` at once, without waiting (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder; the preview keeps its slot so that it plays on). Render the strip before the preview opens, or again once it is paused or released.
+Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank); `renderMs` is the batch's wall time. Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` at once, without waiting (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder; the preview keeps its slot so that it plays on). Render the strip before the preview opens, or again once it is paused or released.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -751,7 +752,7 @@ await exportVideo(video, dest, 'mp4', {
 | `position`, `anchor`, `maxWidth`, `scale`, `opacity` | `position` is where the block's `anchor` (default its centre) sits, fractions of the frame (default `{ x: 0.5, y: 0.85 }`); `maxWidth` is the widest block (box included) as a fraction of the frame width (0.9); `scale` multiplies size, padding and width; `opacity` multiplies the alpha. |
 | `words`, `highlight` | `words[i] = { fromUs, toUs }` times the i-th whitespace-separated word (or give `start` / `end` UTF-16 offsets on every word); `highlight = { color?, box? }` paints the word active at time `t` (`fromUs <= t < toUs`) in `color` and/or on a box. |
 
-Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the one colour grammar of the SDK (also for layer borders, the canvas background and peaks images; those last two take no alpha). Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine, or one that fails on a text → `VIDEO_COMPOSE_TEXT_FAILED`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
+Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the one colour grammar of the SDK (also for layer borders, the canvas background and peaks images; those last two take no alpha). Every colour crosses to native code as written and is parsed there by one parser: an invalid one fails the call with `VIDEO_INVALID_ARGUMENT` (`VIDEO_PREVIEW_INVALID_ARGUMENT` for a preview, `AUDIO_PEAKS_INVALID_ARGUMENT` for peaks images) naming the field. Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine, or one that fails on a text → `VIDEO_COMPOSE_TEXT_FAILED`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
 
 **Overlays.** Every overlay image is decoded and premultiplied once at the start (an image more than twice its box is box-filtered down to it first) and drawn by the GPU with its opacity. The decoded frame cache is not used by the export.
 
@@ -777,7 +778,7 @@ function createOfflineAudioBufferFromVideo(
 ```
 
 ```ts
-const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, { targetSampleRateHz: 16000 });
+const { audio, mediaStartUs } = await createOfflineAudioBufferFromVideo(video, { targetSampleRateHz: 16000 });
 // ≈ {
 //   audio: {
 //     bufferId: 'off_9ab0…',
@@ -792,7 +793,7 @@ const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, {
 //       storageKind: 'ram',
 //     },
 //   },
-//   mediaStartMs: 0,
+//   mediaStartUs: 0,
 //   sourceCodec: 'aac',
 //   sourceSampleRate: 48000,
 //   sourceChannels: 2,
@@ -810,8 +811,9 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | `targetSampleRateHz` omitted | `16000` | Resample to 16 kHz (STT default). |
 | `targetSampleRateHz: 0` | — | Keep the source rate. |
 | `targetSampleRateHz > 0` | — | Exact output rate. |
-| `rangeMs` | full track | `{ startMs, endMs }` on the **video** timeline (`endMs > startMs`). |
-| `onProgress` | — | `{ percent, decodedMs }`. |
+| `fromUs` | `0` | Start of the range on the **video** timeline (µs, `>= 0`). |
+| `toUs` | end of the track | End of the range (µs, exclusive, `> fromUs`). |
+| `onProgress` | — | `{ percent, decodedUs }`. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
 **Returns** (`VideoAudioExtractResult`)
@@ -819,7 +821,7 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Offline AudioBuffer ref to pass into STT / enhancement. Release with `releasePipelineAudioBuffer`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0 (edit list, late audio, or `rangeMs.startMs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartMs` is the time of the first sound, not 21 ms before it. `audio.startMs` of the track info is that time too. |
+| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs: edit list, late audio, or `fromUs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartUs` is the time of the first sound, not 21 ms before it. `audio.startUs` of the track info is that time too. |
 | `sourceCodec` / `sourceSampleRate` / `sourceChannels` | Container track before resample. |
 
 Preview playback of the same track is a separate API (`react-native-sherpa-onnx/videopreview`); it does not play through this AudioBuffer.
@@ -857,7 +859,7 @@ Create-time callbacks exist on **image sampling**, **audio extract**, and **clip
 | Callback / control | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onProgress` | `{ percent, completed, total, ptsUs }` | during `createOfflineImageBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `completed`/`total` are selected presentation frames copied; `ptsUs` is the last copied frame. Empty window emits `{ percent: 100, completed: 0, total: 0, ptsUs: 0 }` once. |
-| `onProgress` | `{ percent, decodedMs }` | during `createOfflineAudioBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `decodedMs` is audio time decoded, not video PTS. |
+| `onProgress` | `{ percent, decodedUs }` | during `createOfflineAudioBufferFromVideo` | Native channel `decodeProgress`, filtered by `operationId`. `decodedUs` is the audio time decoded from the start of the track (µs), not video PTS. |
 | `onProgress` | `{ percent, encodedUs, phase }` | during `exportVideo` | Same native channel `decodeProgress`. `encodedUs` is the output time written; `phase` is `audio` / `video` / `finishing`. |
 | `signal` | `AbortSignal` | caller aborts | rejects with `VIDEO_CANCELLED` |
 
@@ -871,7 +873,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
 });
 const { audio } = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  onProgress: (e) => console.log(e.percent, e.decodedMs),
+  onProgress: (e) => console.log(e.percent, e.decodedUs),
   signal: controller.signal,
 });
 // controller.abort();
@@ -892,7 +894,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `OfflineVideoBufferIdSource` | Ref, handle, raw id, **or** finished live ref/handle. |
 | `PipelineVideoBufferIdSource` | Offline **or** live (recording / finished). |
 | `OfflineVideoBufferInfo` | Metadata (`kind: 'offlineVideoBuffer'`, `state: 'immutable'`). |
-| `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
+| `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startUs`, `durationUs`. |
 | `CreateOfflineImageBufferFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
 | `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colorOverride`, `lut`, `onProgress`, `signal`. |
@@ -904,8 +906,8 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoText` / `VideoTextStyle` / `VideoTextWord` / `VideoTextHighlight` | E26 text: `{ text, fromUs, toUs, style?, position?, anchor?, maxWidth?, scale?, opacity?, words?, highlight? }`; `style` = `{ fontFamily?, fontFile?, weight?, italic?, size?, color?, stroke?, shadow?, box?, align? }`; `{ fromUs, toUs, start?, end? }`; `{ color?, box? }`. |
 | `ExportVideoTextTrack` / `ExportVideoTextCue` / `ExportVideoTextCodec` | `{ cues, language?, title?, default?, codec? }` / `{ fromUs, toUs, text }` / `'mov_text'` \| `'subrip'` \| `'ass'` \| `'webvtt'`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
-| `CreateOfflineAudioBufferFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
-| `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
+| `CreateOfflineAudioBufferFromVideoOptions` | `targetSampleRateHz`, `fromUs`, `toUs`, `onProgress`, `signal`. |
+| `VideoAudioExtractResult` | `{ audio, mediaStartUs, sourceCodec, sourceSampleRate, sourceChannels }`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
 | `VideoProbe` / `VideoProbeColor` / `VideoColorCurve` | `probeVideo`'s result; `color` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
@@ -938,7 +940,7 @@ Shared across every open video buffer. Classified from total device RAM:
 | `high` | ≤ 12 GiB | 96 MiB |
 | `veryHigh` | > 12 GiB | 160 MiB |
 
-Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips left open, full-resolution copies, or parallel image-from-video / `exportVideo`. `maxSide` and a sparser `sampling` keep a job smaller. An [ImageBuffer](imagebuffer-offline.md) from a clip is extra memory until `releaseOfflineImageBuffer`; the video side stays until `releaseVideoBuffer`.
+Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips left open, full-resolution copies, or parallel image-from-video / `exportVideo`. `maxSide` and a sparser `sampling` keep a job smaller. An [ImageBuffer](imagebuffer-offline.md) from a clip is extra memory until `releasePipelineImageBuffer`; the video side stays until `releasePipelineVideoBuffer`.
 
 Live recording uses a separate per-buffer ring (`ringSeconds`) — see [videobuffer-streaming.md](videobuffer-streaming.md).
 
@@ -980,7 +982,7 @@ JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` 
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `VIDEO_MEMORY_BUDGET_EXCEEDED` | A new decoded/RGB frame does not fit after evicting this buffer’s unpinned cache. Usually too many open clips, full-res copies, or parallel exports. | `releaseVideoBuffer` / `releaseOfflineImageBuffer` on work you are done with. Lower `maxSide`. Sample `'fps'` / `'keyframes'` instead of `'all'`. Run **one** image-from-video or `exportVideo` at a time. Retry **once** after release — not in a tight loop. |
+| `VIDEO_MEMORY_BUDGET_EXCEEDED` | A new decoded/RGB frame does not fit after evicting this buffer’s unpinned cache. Usually too many open clips, full-res copies, or parallel exports. | `releasePipelineVideoBuffer` / `releasePipelineImageBuffer` on work you are done with. Lower `maxSide`. Sample `'fps'` / `'keyframes'` instead of `'all'`. Run **one** image-from-video or `exportVideo` at a time. Retry **once** after release — not in a tight loop. |
 | `VIDEO_DECODER_BUSY` | Decoder exists; SDK slot cap is full (`inUse === max`). | Serialize decode / export. Wait for `subscribeCodecEvents` `slotFreed`. Optionally raise `budgets` (still 1–4). |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy (`not-present`, `configure-failed`, `os-too-old`). | Do not retry the same policy. Default `preferHardware` already falls back to platform SW. Strict `hardware` on a SW-only device will keep failing. Bundled FFmpeg SW needs the `ffmpeg-vsw` variant. |
 | `VIDEO_ENCODER_BUSY` | Encoder exists; encode slot is full. | Serialize `exportVideo`. Wait for `slotFreed` on `hwVideoEncode`. |
@@ -1003,7 +1005,7 @@ try {
     fps: 2,
     maxSide: 1280,
   });
-  await releaseOfflineImageBuffer(images.imageBufferId);
+  await releasePipelineImageBuffer(images);
 } catch (e) {
   const code = videoCode(e);
   if (code === 'VIDEO_MEMORY_BUDGET_EXCEEDED') {
@@ -1016,7 +1018,7 @@ try {
     // no usable decoder for this policy — do not retry the same call
   }
 } finally {
-  await releaseVideoBuffer(video);
+  await releasePipelineVideoBuffer(video);
 }
 
 subscribeCodecEvents((e) => {
@@ -1034,7 +1036,7 @@ Thrown / rejected as `VIDEO_…`: an `Error` whose `code` is the code, from JS c
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_INVALID_ARGUMENT` | Malformed id, `rangeMs`, sampling fields. |
+| `VIDEO_INVALID_ARGUMENT` | Malformed id, `fromUs` / `toUs`, sampling fields. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_KIND_MISMATCH` | Live recording passed where an offline/finished clip is required. |
 | `VIDEO_BUFFER_INVALID_STATE` | Offline extract / export / still / thumbnails on a **recording** live buffer, or a composition source that is still recording: finish the live buffer first. |
@@ -1061,7 +1063,7 @@ Thrown / rejected as `VIDEO_…`: an `Error` whose `code` is the code, from JS c
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decode/RGB copy exceeded the process decoded-frame cap. See [Budgets](#budgets). |
 | `VIDEO_HDR_EXPORT_UNSUPPORTED` | `dynamicRange: 'keepHdr'` (or `dolbyVision: 'regenerate'`) without an encoder that writes it. See `getHdrExportSupport()`. |
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts` (a bitmap too large for it, a broken font): change or drop the texts. |
-| `VIDEO_COMPOSE_INTERNAL` | A compositor or encoder pipeline invariant failed. An SDK bug: report it with the message; running the export again may work. |
+| `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor or encoder pipeline invariant failed. An SDK bug: report it with the message; running the export again may work. |
 
 Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](videopreview.md).
 
@@ -1097,16 +1099,17 @@ const images = await createOfflineImageBufferFromVideo(video, {
   fps: 2,
   maxSide: 1280,
 });
-const page = await ocr.recognize(images.imageBufferId, textOut, { granularity: 'line' });
+const page = await ocr.recognize(images, textOut, { granularity: 'line' });
 // spans on `textOut` include ptsMs from each frame’s source PTS
 ```
 
 **STT a time range**
 
 ```ts
-const { audio, mediaStartMs } = await createOfflineAudioBufferFromVideo(video, {
+const { audio, mediaStartUs } = await createOfflineAudioBufferFromVideo(video, {
   targetSampleRateHz: 16000,
-  rangeMs: { startMs: 5_000, endMs: 25_000 },
+  fromUs: 5_000_000,
+  toUs: 25_000_000,
 });
 const text = await recognizer.recognize(audio);
 ```

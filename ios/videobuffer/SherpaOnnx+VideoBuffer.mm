@@ -235,7 +235,7 @@ std::optional<sherpa_onnx::codec::Policy> PolicyFromDict(NSDictionary *options,
 
 NSDictionary *VideoError(const char *code, const std::string &msg) {
   return @{
-    @"errorCode" : [NSString stringWithUTF8String:code ? code : "VIDEO_INTERNAL"],
+    @"errorCode" : [NSString stringWithUTF8String:code ? code : "VIDEO_INTERNAL_ERROR"],
     @"errorMessage" : [NSString stringWithUTF8String:msg.c_str()] ?: @"",
   };
 }
@@ -247,15 +247,19 @@ void BindVideoModule(SherpaOnnx *mod) {
   EnsureVideoInit();
 }
 
-/** E23: the canvas and per-segment framing of an options dictionary (the `framing` array), or empty. */
-static std::vector<double> FramingFromOptions(NSDictionary *options) {
-  std::vector<double> out;
-  NSArray *a = [options isKindOfClass:[NSDictionary class]] &&
-                       [options[@"framing"] isKindOfClass:[NSArray class]]
-                   ? options[@"framing"]
-                   : nil;
+/**
+ * E23: the canvas and per-segment framing of an options dictionary (the
+ * `framing` array and the `canvasColor` string), or empty.
+ */
+static sherpa_onnx::video::compose::FramingWire FramingFromOptions(NSDictionary *options) {
+  sherpa_onnx::video::compose::FramingWire out;
+  if (![options isKindOfClass:[NSDictionary class]]) return out;
+  NSArray *a = [options[@"framing"] isKindOfClass:[NSArray class]] ? options[@"framing"] : nil;
   for (id n in a) {
-    out.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+    out.numbers.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+  }
+  if ([options[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    out.canvasColor = [options[@"canvasColor"] UTF8String];
   }
   return out;
 }
@@ -472,7 +476,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     [FileIOResolver unpinNofdPath:path];
   }
   if (!st.ok) {
-    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL",
+    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL_ERROR",
            [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
            nil);
     return;
@@ -956,18 +960,15 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     sherpa_onnx::video::AudioExtractResult result;
     auto st = sherpa_onnx::video::VideoAudioExtractor::Run(
         e, opts, [outF32 UTF8String], cancelFlag.get(),
-        [weakSelf, opIdNs](int percent, int64_t decodedMs) {
+        [weakSelf, opIdNs](int percent, int64_t decodedUs) {
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
           dispatch_async(dispatch_get_main_queue(), ^{
             [strongSelf sendEventWithName:@"decodeProgress"
                                      body:@{
                                        @"operationId" : opIdNs,
-                                       @"framesDecoded" : @((double)decodedMs),
-                                       @"totalFramesEstimate" : @(0),
+                                       @"decodedUs" : @((double)decodedUs),
                                        @"percent" : @(percent),
-                                       @"sourceSampleRate" : @(0),
-                                       @"sourceChannels" : @(0),
                                      }];
           });
         },
@@ -1008,7 +1009,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
         @"channelCount" : @(1),
         @"numSamples" : @(result.numSamples),
         @"durationMs" : @(durationMs),
-        @"mediaStartMs" : @(result.mediaStartUs / 1000.0),
+        @"mediaStartUs" : @((double)result.mediaStartUs),
         @"sourceCodec" : [NSString stringWithUTF8String:result.sourceCodec.c_str()]
             ?: @"",
         @"sourceSampleRate" : @(result.sourceSampleRate),
@@ -1257,10 +1258,6 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
                                        @"percent" : @(percent),
                                        @"encodedUs" : @((double)encodedUs),
                                        @"phase" : phaseName,
-                                       @"framesDecoded" : @((double)encodedUs),
-                                       @"totalFramesEstimate" : @(0),
-                                       @"sourceSampleRate" : @(0),
-                                       @"sourceChannels" : @(0),
                                      }];
           });
         });
@@ -1318,7 +1315,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
   id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   if (![parsed isKindOfClass:[NSDictionary class]]) {
-    reject(@"VIDEO_INTERNAL", @"decoder budget", nil);
+    reject(@"VIDEO_INTERNAL_ERROR", @"decoder budget", nil);
     return;
   }
   resolve(parsed);
@@ -1340,7 +1337,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
     id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![parsed isKindOfClass:[NSDictionary class]]) {
-      reject(@"VIDEO_INTERNAL", @"hdr export support", nil);
+      reject(@"VIDEO_INTERNAL_ERROR", @"hdr export support", nil);
       return;
     }
     resolve(parsed);
@@ -1556,7 +1553,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
         @"height" : @(th.height),
         @"renderer" : [NSString stringWithUTF8String:th.renderer.c_str()],
         @"decodePath" : [NSString stringWithUTF8String:th.decodePath.c_str()],
-        @"ms" : @(th.ms),
+        @"renderMs" : @(th.renderMs),
         @"frames" : frames,
       });
     });

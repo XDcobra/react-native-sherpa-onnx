@@ -5,7 +5,6 @@ import type {
   OfflineSegmentBufferRef,
 } from '../segmentbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-import type { DiarizationDetectModelResult } from '../types/modelDetect';
 
 export {
   DETECTION_SOURCES,
@@ -16,15 +15,16 @@ export {
   type ModelDetectResultBase,
 } from '../types/modelDetect';
 
-export type DiarizationModelKind = 'pyannote' | 'reverb' | 'sortformer';
+export type DiarizationConcreteModelType = 'pyannote' | 'reverb' | 'sortformer';
 
-export const DIARIZATION_MODEL_KINDS: readonly DiarizationModelKind[] = [
+export type DiarizationModelType = DiarizationConcreteModelType | 'auto';
+
+export const DIARIZATION_MODEL_TYPES: readonly DiarizationModelType[] = [
   'pyannote',
   'reverb',
   'sortformer',
+  'auto',
 ] as const;
-
-export type DiarizationDetectResult = DiarizationDetectModelResult;
 
 export const DiarizationErrorCode = {
   INVALID_ARGUMENT: 'DIARIZATION_INVALID_ARGUMENT',

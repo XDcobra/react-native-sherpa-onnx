@@ -275,9 +275,9 @@ class SherpaOnnxPdfHelper(
 
   companion object {
     private const val TAG = "SherpaOnnx:pdf"
-    const val ERR_DISABLED = "ERR_PDF_PDFIUM_DISABLED"
-    const val ERR_INVALID = "ERR_PDF_INVALID_ARGUMENT"
-    const val ERR_OPEN = "ERR_PDF_OPEN_FAILED"
-    const val ERR_INTERNAL = "ERR_PDF_INTERNAL"
+    const val ERR_DISABLED = "PDF_PDFIUM_DISABLED"
+    const val ERR_INVALID = "PDF_INVALID_ARGUMENT"
+    const val ERR_OPEN = "PDF_OPEN_FAILED"
+    const val ERR_INTERNAL = "PDF_INTERNAL_ERROR"
   }
 }

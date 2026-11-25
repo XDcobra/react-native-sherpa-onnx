@@ -20,7 +20,6 @@ import type {
   AudioPeaksImages,
 } from './types';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
-import { parseColorString } from '../videobuffer/colorString';
 import { sdkError } from '../sdkError';
 
 export type {
@@ -76,16 +75,10 @@ function encodeSource(source: AudioPeaksSource): {
   throw invalid('source needs file, buffer or video');
 }
 
-function rgb(
-  hex: string | undefined,
-  fallback: string,
-  what: string
-): number[] {
-  const [r, g, b] = parseColorString(hex ?? fallback, what, {
-    alpha: false,
-    code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
-  });
-  return [r, g, b].map((c) => Math.round(c * 255));
+/** A color option as the caller wrote it (parsed natively), or the default. */
+function colorOption(value: string | undefined, fallback: string): string {
+  if (value === undefined) return fallback;
+  return typeof value === 'string' ? value : String(value);
 }
 
 function copyChecked(
@@ -261,16 +254,12 @@ export async function computeAudioPeaks(
       }
       if (!(gain > 0) || !Number.isFinite(gain))
         throw invalid('gain must be > 0');
-      const res = (await native.renderAudioPeaksImage(peaksId, [
-        from,
-        opts.bucketsPerImage,
-        images,
-        opts.width,
-        opts.height,
-        gain,
-        ...rgb(opts.waveColor, '#2563eb', 'waveColor'),
-        ...rgb(opts.backgroundColor, '#111827', 'backgroundColor'),
-      ])) as Record<string, unknown>;
+      const res = (await native.renderAudioPeaksImage(
+        peaksId,
+        [from, opts.bucketsPerImage, images, opts.width, opts.height, gain],
+        colorOption(opts.waveColor, '#2563eb'),
+        colorOption(opts.backgroundColor, '#111827')
+      )) as Record<string, unknown>;
       const info = await getOfflineImageBufferInfo(
         String(res.imageBufferId) as never
       );
@@ -284,7 +273,7 @@ export async function computeAudioPeaks(
         images: Number(res.images),
       };
     },
-    async release() {
+    async destroy() {
       if (released) return;
       released = true;
       await native.releaseAudioPeaks(peaksId);

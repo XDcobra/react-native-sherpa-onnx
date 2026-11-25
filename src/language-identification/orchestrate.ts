@@ -7,7 +7,7 @@ import { validateSegmentationConfig } from '../segment/validation';
 import {
   appendLiveSegment,
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -230,7 +230,7 @@ export async function runOfflineLanguageIdSegmentation(
     throwIfOrchestrationAborted(signal);
 
     if (targetSegmentBufferId != null) {
-      const staging = await createLiveSegmentBuffer({
+      const staging = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: audioBufferId,
         spooling: { mode: 'on' },
       });
@@ -392,7 +392,7 @@ export async function runOfflineLanguageIdLabeling(
   let stagingLiveBufferId: string | null = null;
 
   try {
-    const staging = await createLiveSegmentBuffer({
+    const staging = await createEmptyLiveSegmentBuffer({
       sourceAudioBufferId: audioBufferId,
       spooling: { mode: 'on' },
     });

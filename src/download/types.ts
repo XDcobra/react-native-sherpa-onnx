@@ -1,4 +1,3 @@
-import type { TTSModelType } from '../tts/types';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 export enum ModelCategory {
@@ -18,7 +17,6 @@ export enum ModelCategory {
   AudioTagging = 'audioTagging',
 }
 
-export type TtsModelType = TTSModelType | 'unknown';
 export type QuantizationPreference =
   | 'auto'
   | 'int8'
@@ -100,12 +98,10 @@ export function isActiveExtractionPhase(
   return phase === 'extracting' || phase === 'extracting_resume_skipping';
 }
 
-export type EnsureModelResult = {
+export type DownloadResult = {
   modelId: string;
   localPath: string;
 };
-
-export type DownloadResult = EnsureModelResult;
 
 export type DownloadState = {
   modelId: string;
@@ -188,7 +184,7 @@ export type SourceSelectorOptions = {
   source?: string | 'default';
 };
 
-export type EnsureModelOptions = SourceSelectorOptions & {
+export type DownloadOptions = SourceSelectorOptions & {
   onProgress?: (progress: Progress) => void;
   signal?: AbortSignal;
   overwrite?: boolean;
@@ -207,9 +203,7 @@ export type EnsureModelOptions = SourceSelectorOptions & {
   showExtractionNotifications?: boolean;
 };
 
-export type DownloadOptions = EnsureModelOptions;
-
-export type ExtractOptions = Omit<EnsureModelOptions, 'overwrite'>;
+export type ExtractOptions = Omit<DownloadOptions, 'overwrite'>;
 
 export class PauseError extends Error {
   public readonly category: ModelCategory;

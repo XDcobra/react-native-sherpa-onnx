@@ -11,9 +11,8 @@ namespace compose {
 /**
  * The one colour grammar of the SDK: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`
  * (hex digits in either case, the `#` required), straight sRGB. Every colour
- * string that reaches native code (texts, layer borders) is read here. The JS
- * side reads the colours it sends as numbers (canvas background, peaks images)
- * with the same grammar (`src/videobuffer/colorString.ts`); both are tested on
+ * of the API crosses the bridge as the caller's string and is read here
+ * (texts, layer borders, the canvas background, peaks images); tested on
  * `test/fixtures/color/color_strings.json`. `hasAlpha` (optional) tells whether
  * the string carried an alpha digit (pair).
  */
@@ -50,6 +49,25 @@ inline bool ParseColorString(const std::string& s, Rgba* out, bool* hasAlpha = n
 
 /** The grammar as error messages name it. */
 inline constexpr const char* kColorStringGrammar = "'#rgb', '#rgba', '#rrggbb' or '#rrggbbaa'";
+
+/**
+ * A colour field that is opaque by nature (a solid canvas, an RGB image: an
+ * alpha digit has nothing to blend with). False with `*error` naming `field`
+ * ("<field> must be …" / "<field> has no alpha: …"); the caller adds its code.
+ */
+inline bool ParseOpaqueColorString(const std::string& s, const std::string& field, Rgba* out,
+                                   std::string* error) {
+  bool alpha = false;
+  if (!ParseColorString(s, out, &alpha)) {
+    *error = field + " must be " + kColorStringGrammar;
+    return false;
+  }
+  if (alpha) {
+    *error = field + " has no alpha: use '#rgb' or '#rrggbb'";
+    return false;
+  }
+  return true;
+}
 
 }  // namespace compose
 }  // namespace video

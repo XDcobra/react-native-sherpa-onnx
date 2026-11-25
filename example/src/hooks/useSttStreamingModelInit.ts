@@ -7,7 +7,7 @@ import {
   createStreamingSTT,
   detectSttModel,
   type StreamingSttEngine,
-  type OnlineSTTModelType,
+  type StreamingSttConcreteModelType,
   type StreamingSttCustomConfig,
   type SttCustomConfig,
   type SttEngine,
@@ -241,7 +241,8 @@ export function useSttStreamingModelInit(
           engine,
           modelFolder,
           message,
-          (detection.modelType as OnlineSTTModelType | undefined) ?? null
+          (detection.modelType as StreamingSttConcreteModelType | undefined) ??
+            null
         );
         onEngineReadyRef.current?.();
       } catch (err) {

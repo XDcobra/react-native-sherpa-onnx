@@ -43,7 +43,7 @@ export interface VideoPreviewComposition {
   /**
    * E24: videos and images over the segments, as `exportVideo`'s `layers`
    * (and `segments[].source`). Their files are opened for the player's
-   * lifetime (until the composition is replaced or the player released). The
+   * lifetime (until the composition is replaced or the player destroyed). The
    * preview keeps one decoder per video of the composition open:
    * `getMaxConcurrentVideoDecoders` tells how many videos a preview holds.
    */
@@ -105,14 +105,14 @@ export type VideoPreviewState =
   | 'buffering'
   | 'ended'
   | 'error'
-  | 'released';
+  | 'destroyed';
 
 export type VideoPreviewSeekMode = 'exact' | 'keyframe' | 'closestKeyframe';
 
 export interface VideoPreviewSeekResult {
   status: 'completed' | 'clamped' | 'superseded';
-  requestedMs: number;
-  actualMs: number;
+  requestedUs: number;
+  actualUs: number;
 }
 
 export type VideoPreviewAudioUnavailableEvent = {
@@ -125,7 +125,7 @@ export type VideoPreviewAudioUnavailableEvent = {
     | 'VIDEO_PREVIEW_AUDIO_OUTPUT_FAILED';
   message: string;
   codec: string | null;
-  atMs: number;
+  atUs: number;
   videoContinues: true;
 };
 
@@ -141,15 +141,16 @@ export type VideoPreviewAudioStatus =
     }
   | { status: 'interrupted'; reason: 'focusLoss' | 'sessionInterruption' };
 
-export interface VideoPreviewSnapshot {
+/** What `getStatus()` reads. Times (`…Us`) are microseconds on the preview's timeline. */
+export interface VideoPreviewStatus {
   playerId: VideoPreviewPlayerId;
   bufferId: string;
   bufferKind: PipelineVideoBufferKind;
   state: VideoPreviewState;
-  positionMs: number;
-  durationMs: number | null;
-  seekableRange: { startMs: number; endMs: number };
-  liveEdgeMs: number | null;
+  positionUs: number;
+  durationUs: number | null;
+  seekableRange: { startUs: number; endUs: number };
+  liveEdgeUs: number | null;
   atLiveEdge: boolean;
   playbackRate: 1;
   videoAttached: boolean;
@@ -173,7 +174,7 @@ export interface VideoPreviewSnapshot {
   videoSize: { width: number; height: number } | null;
   /** Present when the preview plays a composition. */
   composition: {
-    durationMs: number;
+    durationUs: number;
     frames: number;
     fps: number;
     pieces: number;
@@ -187,17 +188,17 @@ export type VideoPreviewEvent =
       type: 'stateChanged';
       state: VideoPreviewState;
       previousState: VideoPreviewState;
-      positionMs: number;
+      positionUs: number;
     }
   | {
       type: 'progress';
-      positionMs: number;
-      seekableRange: { startMs: number; endMs: number };
-      liveEdgeMs: number | null;
+      positionUs: number;
+      seekableRange: { startUs: number; endUs: number };
+      liveEdgeUs: number | null;
       nativeTimestampMs: number;
     }
-  | { type: 'firstFrameRendered'; positionMs: number }
-  | { type: 'videoSize'; width: number; height: number }
+  | { type: 'firstFrameRendered'; positionUs: number }
+  | { type: 'videoSizeChanged'; width: number; height: number }
   | {
       type: 'seekCompleted';
       result: VideoPreviewSeekResult;
@@ -205,12 +206,12 @@ export type VideoPreviewEvent =
     }
   | {
       type: 'seekClamped';
-      requestedMs: number;
-      actualMs: number;
+      requestedUs: number;
+      actualUs: number;
       reason: 'beforeStart' | 'afterLiveEdge';
     }
-  | { type: 'positionEvicted'; previousMs: number; newMs: number }
-  | { type: 'liveEdgeResync'; lagMs: number; newMs: number }
+  | { type: 'positionEvicted'; previousUs: number; newUs: number }
+  | { type: 'liveEdgeResynced'; lagMs: number; newUs: number }
   | VideoPreviewAudioUnavailableEvent
   | { type: 'audioInterrupted'; reason: 'focusLoss' | 'sessionInterruption' }
   | { type: 'ended' }
@@ -224,7 +225,7 @@ export type VideoPreviewEventOf<T extends VideoPreviewEventType> = Extract<
 
 export const VideoPreviewErrorCode = {
   VIDEO_PREVIEW_NOT_FOUND: 'VIDEO_PREVIEW_NOT_FOUND',
-  VIDEO_PREVIEW_RELEASED: 'VIDEO_PREVIEW_RELEASED',
+  VIDEO_PREVIEW_DESTROYED: 'VIDEO_PREVIEW_DESTROYED',
   VIDEO_PREVIEW_INVALID_STATE: 'VIDEO_PREVIEW_INVALID_STATE',
   VIDEO_PREVIEW_INVALID_ARGUMENT: 'VIDEO_PREVIEW_INVALID_ARGUMENT',
   VIDEO_PREVIEW_DECODER_BUSY: 'VIDEO_PREVIEW_DECODER_BUSY',
@@ -243,7 +244,7 @@ export const VideoPreviewErrorCode = {
   /** The platform text engine is missing or failed on one of the `texts`: change or drop them. */
   VIDEO_COMPOSE_TEXT_FAILED: 'VIDEO_COMPOSE_TEXT_FAILED',
   /** A compositor pipeline invariant failed (an SDK bug); recreating the player may help. */
-  VIDEO_COMPOSE_INTERNAL: 'VIDEO_COMPOSE_INTERNAL',
+  VIDEO_COMPOSE_INTERNAL_ERROR: 'VIDEO_COMPOSE_INTERNAL_ERROR',
 } as const;
 
 export type VideoPreviewErrorCode =
@@ -263,7 +264,8 @@ export class VideoPreviewError extends Error {
 export interface VideoPreviewPlayerOptions {
   decodePolicy?: import('../codec/types').CodecPolicy;
   audio?: VideoPreviewAudioOption;
-  startAtMs?: number;
+  /** Where playback starts, microseconds on the preview's timeline. */
+  startAtUs?: number;
   live?: {
     startAt?: 'liveEdge' | 'oldest';
     targetLatencyMs?: number;
@@ -315,7 +317,7 @@ export interface VideoPreviewPlayerOptions {
    * clip's upright size (E23). Called with the initial size right after the
    * player is created, and again from native code when it changes.
    */
-  onVideoSize?: (size: { width: number; height: number }) => void;
+  onVideoSizeChanged?: (size: { width: number; height: number }) => void;
   /**
    * Texts and captions drawn over the picture (E26), the same description and
    * the same native text engine as `exportVideo({ texts })`, so the preview
@@ -342,7 +344,7 @@ export interface VideoPreviewRendererDecoder {
   tier?: string;
 }
 
-/** Readouts of the renderer in use (`snapshot.stats.renderer`). */
+/** Readouts of the renderer in use (`status.stats.renderer`). */
 export interface VideoPreviewRendererStats {
   /** The renderer in use. */
   kind: 'compositor' | 'legacy';
@@ -387,10 +389,10 @@ export interface VideoPreviewFrameCapture {
    * the source frame of that output frame); -1 for a blank or a frame of
    * another source.
    */
-  sourcePtsMs: number;
+  sourcePtsUs: number;
   sourceFrameIndex: number;
   /** Its time on the preview's timeline: a composition's output time (the clip's pts without one). */
-  outputPtsMs: number;
+  outputPtsUs: number;
   /** With `compareTo`: the difference to that image (same size), per RGB channel. */
   difference?: { psnrDb: number; maxError: number; meanError: number };
 }
@@ -398,89 +400,89 @@ export interface VideoPreviewFrameCapture {
 export interface VideoPreviewPlayer {
   readonly playerId: VideoPreviewPlayerId;
   readonly bufferId: string;
-  readonly initialSnapshot: VideoPreviewSnapshot;
+  readonly initialStatus: VideoPreviewStatus;
   /**
    * Start or resume playback.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — display decode slot is full.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — play is not legal in the current state.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RENDER_FAILED` — first-frame or present failed.
    */
   play(): Promise<void>;
   /**
    * Pause playback.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — pause is not legal in the current state.
    */
   pause(): Promise<void>;
   /**
-   * Seek to an absolute position in milliseconds.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `positionMs` is not finite.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * Seek to an absolute position on the preview's timeline, in microseconds.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `positionUs` is not finite.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   seekTo(
-    positionMs: number,
+    positionUs: number,
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
-   * Seek by a relative delta in milliseconds.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `deltaMs` is not finite.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * Seek by a relative delta, in microseconds.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `deltaUs` is not finite.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   seekBy(
-    deltaMs: number,
+    deltaUs: number,
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
    * Seek to the live edge (minus target latency).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — seek target is not usable.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   seekToLiveEdge(): Promise<VideoPreviewSeekResult>;
   /**
    * Step one frame forward (`1`) or backward (`-1`).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `direction` is not `1` or `-1`.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   stepFrame(direction: 1 | -1): Promise<VideoPreviewSeekResult>;
   /**
    * Set playback volume in `[0, 1]`.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `volume` is outside `[0, 1]` or not finite.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   setVolume(volume: number): Promise<void>;
   /**
    * Mute or unmute preview audio.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    */
   setMuted(muted: boolean): Promise<void>;
   /**
    * Enable or disable looping.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    */
   setLoop(loop: boolean): Promise<void>;
   /**
-   * Read the current player snapshot.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * Read the player's current status.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
    */
-  getSnapshot(): Promise<VideoPreviewSnapshot>;
+  getStatus(): Promise<VideoPreviewStatus>;
   /**
    * Replace the composition while the preview runs. Overlay changes do not
    * touch the feeds; changed frames restart the picture at the same output
    * time (the sound is swapped live: a mix plan through `updatePlan`, never a
-   * flush). Resolves with the new snapshot. An update while the view's
+   * flush). Resolves with the new status. An update while the view's
    * compositor still starts waits for it; a refused update changes nothing.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — malformed composition, or the player was made without one.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the view's compositor failed to start, or the view went meanwhile.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   updateComposition(
     composition: VideoPreviewComposition
-  ): Promise<VideoPreviewSnapshot>;
+  ): Promise<VideoPreviewStatus>;
   /**
    * Read back the picture the compositor presented last (its canvas: the
    * export's picture of that frame, at the export's size) into a new offline
@@ -489,7 +491,7 @@ export interface VideoPreviewPlayer {
    * natively. Compositor renderer only.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — no view, the legacy renderer, or no frame shown yet.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `compareTo` is not an image of the same size.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   captureFrame(options?: {
     compareTo?: OfflineImageBufferRef;
@@ -502,9 +504,10 @@ export interface VideoPreviewPlayer {
     listener: (e: VideoPreviewEventOf<T>) => void
   ): () => void;
   /**
-   * Release native player resources. Idempotent in JS; typically does not throw.
+   * Stop playback and free the native player (and a mixer it made for a
+   * composition). Idempotent in JS; typically does not throw.
    */
-  release(): Promise<void>;
+  destroy(): Promise<void>;
 }
 
 export interface VideoPreviewViewProps extends ViewProps {

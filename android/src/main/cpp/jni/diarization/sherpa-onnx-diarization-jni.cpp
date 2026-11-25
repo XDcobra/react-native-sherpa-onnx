@@ -750,7 +750,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     sherpaonnx::StreamingDiarizationFeedResult res;
     res.success = false;
     res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "NOT_INITIALIZED";
+    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
     return StreamingFeedResultToHashMap(env, res);
   }
 
@@ -778,7 +778,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     sherpaonnx::StreamingDiarizationFeedResult res;
     res.success = false;
     res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "NOT_INITIALIZED";
+    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
     return StreamingFeedResultToHashMap(env, res);
   }
 
@@ -809,7 +809,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
     sherpaonnx::StreamingDiarizationFeedResult res;
     res.success = false;
     res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "NOT_INITIALIZED";
+    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
     return StreamingFeedResultToHashMap(env, res);
   }
 

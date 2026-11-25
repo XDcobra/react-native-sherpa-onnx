@@ -1,5 +1,4 @@
 import type { FileSource } from '../fileio/types';
-import type { VadDetectModelResult } from '../types/modelDetect';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
@@ -21,11 +20,14 @@ export {
   type VadDetectModelResult,
 } from '../types/modelDetect';
 
-export type VADModelType = 'silero_vad' | 'ten_vad';
+export type VADConcreteModelType = 'silero_vad' | 'ten_vad';
+
+export type VADModelType = VADConcreteModelType | 'auto';
 
 export const VAD_MODEL_TYPES: readonly VADModelType[] = [
   'silero_vad',
   'ten_vad',
+  'auto',
 ] as const;
 
 export type VADPipelineStatus = {
@@ -81,13 +83,13 @@ export type VADAutoInitializeOptions = VADInitOptionsShared & {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
-  modelType?: VADModelType | 'auto';
+  modelType?: VADModelType;
 };
 
 /** Explicit model file path; skips native auto-detection. */
 export type VADCustomInitializeOptions = VADInitOptionsShared & {
   initMode: 'custom';
-  modelType: VADModelType;
+  modelType: VADConcreteModelType;
   customConfig: import('./customConfig').VadCustomConfig;
 };
 
@@ -179,8 +181,6 @@ export type VADOfflineResult = {
   summary: VADSummary;
   segmentBufferId: string;
 };
-
-export type VADDetectResult = VadDetectModelResult;
 
 export type { OrchestrationProgress };
 

@@ -298,8 +298,9 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 
 | Type | Description |
 | --- | --- |
-| `AudioTaggingModelType` | `'ced' \| 'zipformer'` |
-| `AUDIO_TAGGING_MODEL_TYPES` | Readonly runtime list of model types |
+| `AudioTaggingModelType` | `AudioTaggingConcreteModelType \| 'auto'` |
+| `AudioTaggingConcreteModelType` | `'ced' \| 'zipformer'` |
+| `AUDIO_TAGGING_MODEL_TYPES` | Readonly runtime list of every `AudioTaggingModelType` (`'auto'` last) |
 | `AudioTaggingDetectOptions` | Options for `detectAudioTaggingModel` (`modelType?`, `assetName?`, `quantization?`) |
 | `AudioTaggingDetectModelResult` | Return of `detectAudioTaggingModel()` |
 | `AudioTaggingInitializeOptions` | Auto or custom init union for `createAudioTagging` |

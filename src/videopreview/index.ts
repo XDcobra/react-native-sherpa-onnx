@@ -27,7 +27,7 @@ export type {
   VideoPreviewRendererStats,
   VideoPreviewSeekMode,
   VideoPreviewSeekResult,
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
   VideoPreviewState,
   VideoPreviewSyncStats,
   VideoPreviewViewProps,

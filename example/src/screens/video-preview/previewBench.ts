@@ -12,7 +12,7 @@ import {
 import {
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   renderVideoThumbnails,
   type ExportVideoCanvas,
   type ExportVideoCrop,
@@ -23,7 +23,7 @@ import {
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   configureCodecs,
@@ -34,7 +34,7 @@ import {
   createVideoPreviewPlayer,
   type VideoPreviewPlayer,
   type VideoPreviewRendererMode,
-  type VideoPreviewSnapshot,
+  type VideoPreviewStatus,
 } from 'react-native-sherpa-onnx/videopreview';
 
 /**
@@ -65,11 +65,12 @@ export type BenchCase = {
   /** File name inside `g6-preview/in/`. */
   clip: string;
   renderer: VideoPreviewRendererMode;
-  /** Played (and measured) for this long, from `startMs`. */
+  /** Played (and measured) for this long, from `startAtUs`. */
   playMs: number;
-  startMs?: number;
-  /** After playback: an exact seek here, then the preview's frame against the export's. */
-  parityAtMs?: number;
+  /** Where playback starts (an exact seek), µs on the preview's timeline. */
+  startAtUs?: number;
+  /** After playback: an exact seek here (µs from the clip's start), then the preview's frame against the export's. */
+  parityAtUs?: number;
   /** Timeline thumbnails of the clip (count, longest side). */
   thumbnails?: { count: number; maxSide: number };
   /** E23: the picture's frame; the preview and the parity still use it. */
@@ -77,7 +78,7 @@ export type BenchCase = {
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
   /**
-   * E26: texts the preview draws; with `parityAtMs` the reference is the
+   * E26: texts the preview draws; with `parityAtUs` the reference is the
    * export's composited still with the same texts, and both pictures are
    * written to `g6-preview/out/<name>.preview.png` / `.export.png`.
    */
@@ -96,8 +97,8 @@ export type BenchCaseResult = {
   name: string;
   ok: boolean;
   error?: string;
-  /** Snapshot when the measurement ended. */
-  snapshot?: VideoPreviewSnapshot;
+  /** Status when the measurement ended (key read by preview_latency.py). */
+  snapshot?: VideoPreviewStatus;
   /** Frames presented / dropped during the measured span. */
   presented?: number;
   dropped?: number;
@@ -110,15 +111,20 @@ export type BenchCaseResult = {
     maxError: number;
     meanError: number;
   };
-  thumbnails?: { count: number; width: number; height: number; ms: number };
+  thumbnails?: {
+    count: number;
+    width: number;
+    height: number;
+    renderMs: number;
+  };
   /**
-   * E23: the picture's size (`videoSize`, from the snapshot and `onVideoSize`)
+   * E23: the picture's size (`videoSize`, from the status and `onVideoSizeChanged`)
    * against the canvas and the view the compositor drew into; `error` is the
    * relative difference of their aspects (0 = the view has the picture's aspect).
    */
   aspect?: {
     videoSize: { width: number; height: number } | null;
-    onVideoSize: { width: number; height: number } | null;
+    onVideoSizeChanged: { width: number; height: number } | null;
     canvas: { width: number; height: number } | null;
     view: { width: number; height: number } | null;
     error: number | null;
@@ -139,12 +145,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function waitFor(
   player: VideoPreviewPlayer,
-  pred: (s: VideoPreviewSnapshot) => boolean,
+  pred: (s: VideoPreviewStatus) => boolean,
   timeoutMs: number
-): Promise<VideoPreviewSnapshot> {
+): Promise<VideoPreviewStatus> {
   const t0 = Date.now();
   for (;;) {
-    const s = await player.getSnapshot();
+    const s = await player.getStatus();
     if (pred(s) || Date.now() - t0 > timeoutMs) return s;
     await sleep(100);
   }
@@ -178,7 +184,7 @@ async function runCase(
       crop: c.crop,
       texts: c.texts,
       dynamicRange: c.dynamicRange,
-      onVideoSize: (size) => {
+      onVideoSizeChanged: (size) => {
         eventSize = size;
       },
     });
@@ -189,23 +195,23 @@ async function runCase(
       (s) => s.videoAttached && s.stats.renderer != null,
       5000
     );
-    if (c.startMs) {
-      await player.seekTo(c.startMs, { mode: 'exact' });
+    if (c.startAtUs) {
+      await player.seekTo(c.startAtUs, { mode: 'exact' });
     }
     await player.play();
     await sleep(800);
-    const before = await player.getSnapshot();
+    const before = await player.getStatus();
     console.log(`[G6-PREVIEW] measure ${c.name}`);
     const t0 = Date.now();
     await sleep(c.playMs);
-    const after = await player.getSnapshot();
+    const after = await player.getStatus();
     const measuredMs = Date.now() - t0;
     console.log(`[G6-PREVIEW] measured ${c.name}`);
     // A clip shorter than the measurement has ended by now.
     try {
       await player.pause();
     } catch (e) {
-      if ((await player.getSnapshot()).state !== 'ended') throw e;
+      if ((await player.getStatus()).state !== 'ended') throw e;
     }
     const rb = before.stats.renderer;
     const ra = after.stats.renderer;
@@ -218,7 +224,7 @@ async function runCase(
         s.width / Math.max(1, s.height);
       result.aspect = {
         videoSize: after.videoSize,
-        onVideoSize: eventSize,
+        onVideoSizeChanged: eventSize,
         canvas: cv,
         view: vw,
         error:
@@ -232,10 +238,10 @@ async function runCase(
       result.dropped = ra.framesDropped - rb.framesDropped;
       result.fps = (result.presented * 1000) / measuredMs;
     }
-    if (c.parityAtMs !== undefined && ra?.kind === 'compositor') {
+    if (c.parityAtUs !== undefined && ra?.kind === 'compositor') {
       // Clip times on both sides: the preview's position and the still's.
-      const atUs = (video.info.seekableStartUs ?? 0) + c.parityAtMs * 1000;
-      await player.seekTo(atUs / 1000, { mode: 'exact' });
+      const atUs = (video.info.seekableStartUs ?? 0) + c.parityAtUs;
+      await player.seekTo(atUs, { mode: 'exact' });
       await waitFor(player, (s) => s.state === 'paused', 3000);
       await sleep(300);
       // The export's frame at that time, full size (the still's rule). With
@@ -296,9 +302,9 @@ async function runCase(
             { format: 'png' }
           );
         }
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
       } finally {
-        await releaseOfflineImageBuffer(still.image).catch(() => {});
+        await releasePipelineImageBuffer(still.image).catch(() => {});
       }
     }
     if (c.thumbnails) {
@@ -315,9 +321,9 @@ async function runCase(
         count: th.frames.length,
         width: th.width,
         height: th.height,
-        ms: th.ms,
+        renderMs: th.renderMs,
       };
-      await releaseOfflineImageBuffer(th.image).catch(() => {});
+      await releasePipelineImageBuffer(th.image).catch(() => {});
     }
     result.ok = true;
   } catch (e) {
@@ -325,8 +331,8 @@ async function runCase(
   } finally {
     show(null);
     await sleep(300);
-    if (player) await player.release().catch(() => {});
-    if (video) await releaseVideoBuffer(video).catch(() => {});
+    if (player) await player.destroy().catch(() => {});
+    if (video) await releasePipelineVideoBuffer(video).catch(() => {});
     // A slot still taken here is held by something that outlived the case.
     const info = await getCodecInfo().catch(() => null);
     result.slotsAfter = (info?.slots ?? [])

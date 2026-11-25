@@ -15,7 +15,7 @@
 
 `fullIfSpooled` is strict: if spool is unavailable, conversion rejects with `SEGMENT_SPOOL_*`.
 
-**Live events (opt-in, notify + pull):** `createLiveSegmentBuffer` supports `onSegmentAppended` / `onError` and optional throttling via `streamEvents.segmentAppended` (`enabled` + `minIntervalMs`). Appended events carry **scalar routing/timing fields only** (no `payload` dump on the RN bridge). Pull richness with `readLiveSegment(event)` / `getLiveSegmentBufferSegments`.
+**Live events (opt-in, notify + pull):** `createEmptyLiveSegmentBuffer` supports `onSegmentAppended` / `onError` and optional throttling via `streamEvents.segmentAppended` (`enabled` + `minIntervalMs`). Appended events carry **scalar routing/timing fields only** (no `payload` dump on the RN bridge). Pull richness with `readLiveSegment(event)` / `getLiveSegmentBufferSegments`.
 
 `sourceAudioBufferId` accepts `PipelineAudioBufferIdSource` (audio ref/info/handle/id), not only raw strings.
 
@@ -29,7 +29,7 @@ Live segment buffers collect **time-range events** (VAD, future streaming alignm
 
 ### Create and lifecycle
 
-- `createLiveSegmentBuffer`
+- `createEmptyLiveSegmentBuffer`
 - `finalizeLiveSegmentBuffer`
 - `createOfflineSegmentBufferFromLive`
 - `releasePipelineSegmentBuffer`
@@ -55,11 +55,11 @@ Pull `SegmentMeta` (including `payload`) with **`readLiveSegment(event)`** or `g
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const live = await createLiveSegmentBuffer({
+const live = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: liveAudio,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
@@ -104,7 +104,7 @@ Runtime validation behavior:
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   appendLiveSegment,
   finalizeLiveSegmentBuffer,
   createOfflineSegmentBufferFromLive,
@@ -116,7 +116,7 @@ import {
 import { createEmptyLiveAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 
 const liveAudio = await createEmptyLiveAudioBuffer({ sampleRate: 16000 });
-const live = await createLiveSegmentBuffer({
+const live = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: liveAudio, // or: 'live_<uuid>'
   maxSegments: 2048,
   spooling: { mode: 'on' },
@@ -184,16 +184,16 @@ await releasePipelineSegmentBuffer(live);
 
 ### Create and lifecycle
 
-#### `createLiveSegmentBuffer(options?)`
+#### `createEmptyLiveSegmentBuffer(options?)`
 
 ```ts
-function createLiveSegmentBuffer(
-  options?: CreateLiveSegmentBufferOptions
+function createEmptyLiveSegmentBuffer(
+  options?: CreateEmptyLiveSegmentBufferOptions
 ): Promise<LiveSegmentBufferRef>;
 ```
 
 ```ts
-const live = await createLiveSegmentBuffer({
+const live = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: liveAudioRef, // or: 'live_<uuid>'
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   // cheap notify scalars — pull with readLiveSegment when you need payload
@@ -350,7 +350,7 @@ The following codes are the relevant runtime outcomes for live/streaming segment
 <summary>Stream VAD segments and mirror to UI in real time</summary>
 
 ```ts
-const liveSegments = await createLiveSegmentBuffer({
+const liveSegments = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: liveAudio,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {

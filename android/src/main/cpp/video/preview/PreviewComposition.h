@@ -47,10 +47,10 @@ struct PreviewCompositionSpec {
   std::vector<OverlayImage> overlayImages;
   CompositionAudio audio = CompositionAudio::Track;
   /**
-   * E23: the canvas and one look per segment (`compose::ParseFraming`'s wire
-   * format, as `exportVideo` sends it); empty = the clip's own size.
+   * E23: the canvas and one look per segment (`compose::FramingWire`, as
+   * `exportVideo` sends it); empty = the clip's own size.
    */
-  std::vector<double> framing;
+  compose::FramingWire framing;
   /** E24: further sources, segment sources and layers (`compose::ParseCompositionJson`). */
   std::string compositionJson;
   /**

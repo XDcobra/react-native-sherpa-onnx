@@ -1,6 +1,6 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
 }));
 
 jest.mock('react-native', () => {
@@ -274,8 +274,8 @@ describe('createAudioMixer', () => {
 
   it('refuses calls after release', async () => {
     const mixer = await createAudioMixer(plan);
-    await mixer.release();
-    await mixer.release();
+    await mixer.destroy();
+    await mixer.destroy();
     expect(native.releaseAudioMixer).toHaveBeenCalledTimes(1);
     await expect(mixer.play()).rejects.toThrow('AUDIO_MIX_NOT_FOUND');
   });

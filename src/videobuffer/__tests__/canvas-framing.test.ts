@@ -1,6 +1,6 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
   getOfflineImageBufferInfo: jest.fn(),
 }));
 
@@ -81,26 +81,27 @@ describe('canvas and framing wire format', () => {
     });
     // The blur is a fraction of the shorter side; the wire carries its pixels.
     expect(exportOptions().framing).toEqual([
-      1080, 1920, 1, 0, 0, 0, 67.5, 2, 0.5, 0.5, 1, 0,
+      1080, 1920, 1, 67.5, 2, 0.5, 0.5, 1, 0,
     ]);
+    expect(exportOptions().canvasColor).toBeUndefined();
   });
 
-  it('sends a color background as sRGB', async () => {
+  it('sends a color background as the caller wrote it, for native parsing', async () => {
     await exportVideo(OFF, dest, 'mp4', {
       canvas: { width: 1080, height: 1080, background: { color: '#ff8000' } },
     });
-    const f = exportOptions().framing as number[];
-    expect(f.slice(0, 3)).toEqual([1080, 1080, 0]);
-    expect(f[3]).toBeCloseTo(1, 6);
-    expect(f[4]).toBeCloseTo(128 / 255, 6);
-    expect(f[5]).toBeCloseTo(0, 6);
-    expect(f[6]).toBe(0);
-    // '#f80' is '#ff8800'
-    await exportVideo(OFF, dest, 'mp4', {
-      canvas: { width: 4, height: 4, background: { color: '#f80' } },
-    });
-    const g = exportOptions().framing as number[];
-    expect(g[4]).toBeCloseTo(136 / 255, 6);
+    expect(exportOptions().framing).toEqual([
+      1080, 1080, 2, 0, 0, 0.5, 0.5, 1, 0,
+    ]);
+    expect(exportOptions().canvasColor).toBe('#ff8000');
+    // Every form of the grammar, and one outside it, cross unchanged: the
+    // native parser reads and rejects them (compose_color_string_test).
+    for (const color of ['#f80', '#FF8800', '#f808', 'red']) {
+      await exportVideo(OFF, dest, 'mp4', {
+        canvas: { width: 4, height: 4, background: { color } },
+      });
+      expect(exportOptions().canvasColor).toBe(color);
+    }
   });
 
   it('puts per-segment fit and crop in segment order, blanks as zeros', async () => {
@@ -121,7 +122,7 @@ describe('canvas and framing wire format', () => {
       0, 1_000_000, 0, 0, 0, 500_000, 1_000_000, 2_000_000, 0,
     ]);
     expect(exportOptions().framing).toEqual([
-      1080, 1350, 0, 0, 0, 0, 0,
+      1080, 1350, 0, 0,
       // fit, x, y, zoom, hasCrop per segment
       2, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 0, 1, 0.25, 0.75, 2, 1,
     ]);
@@ -129,19 +130,13 @@ describe('canvas and framing wire format', () => {
 
   it('a crop alone is framing too (the canvas stays the clip)', async () => {
     await exportVideo(OFF, dest, 'mp4', { crop: { zoom: 1.5 } });
-    expect(exportOptions().framing).toEqual([
-      0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1.5, 1,
-    ]);
+    expect(exportOptions().framing).toEqual([0, 0, 0, 0, 0, 0.5, 0.5, 1.5, 1]);
   });
 
   it.each([
     [{ canvas: { width: 0, height: 100 } }, /canvas.width/],
     [{ canvas: { width: 100, height: 20000 } }, /canvas.height/],
     [{ canvas: { width: NaN, height: 100 } }, /canvas.width/],
-    [
-      { canvas: { width: 10, height: 10, background: { color: 'red' } } },
-      /#rgb/,
-    ],
     [
       {
         canvas: {
@@ -161,14 +156,6 @@ describe('canvas and framing wire format', () => {
         },
       },
       /blur.radius must be 0..0.25 \(of the canvas's shorter side\)/,
-    ],
-    [
-      { canvas: { width: 10, height: 10, background: { color: '#f808' } } },
-      /canvas.background.color has no alpha/,
-    ],
-    [
-      { canvas: { width: 10, height: 10, background: { color: '#ff880080' } } },
-      /canvas.background.color has no alpha/,
     ],
     [
       {
@@ -215,20 +202,23 @@ describe('canvas and framing wire format', () => {
   it('stills and thumbnails get the same framing', async () => {
     native.renderVideoFrame.mockResolvedValue({ imageBufferId: 'img_off_x' });
     await exportVideoFrame(OFF, 0, dest, {
-      canvas: { width: 1080, height: 1920 },
+      canvas: {
+        width: 1080,
+        height: 1920,
+        background: { color: '#1d4ed8' },
+      },
       fit: 'fit',
     }).catch(() => undefined);
     const stillOpts = native.renderVideoFrame.mock.calls[0][2];
-    expect(stillOpts.framing).toEqual([
-      1080, 1920, 0, 0, 0, 0, 0, 2, 0.5, 0.5, 1, 0,
-    ]);
+    expect(stillOpts.framing).toEqual([1080, 1920, 2, 0, 2, 0.5, 0.5, 1, 0]);
+    expect(stillOpts.canvasColor).toBe('#1d4ed8');
     native.renderVideoThumbnails.mockRejectedValue(new Error('stop'));
     await renderVideoThumbnails(OFF, [0], {
-      canvas: { width: 1080, height: 1080 },
+      canvas: { width: 1080, height: 1080, background: { color: '#abc' } },
     }).catch(() => undefined);
-    expect(native.renderVideoThumbnails.mock.calls[0][2].framing).toEqual([
-      1080, 1080, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 0,
-    ]);
+    const thumbOpts = native.renderVideoThumbnails.mock.calls[0][2];
+    expect(thumbOpts.framing).toEqual([1080, 1080, 2, 0, 0, 0.5, 0.5, 1, 0]);
+    expect(thumbOpts.canvasColor).toBe('#abc');
   });
 });
 
@@ -242,12 +232,14 @@ describe('getExportOutputSize and probeVideo', () => {
     expect(size).toEqual({ width: 540, height: 960 });
     expect(native.getExportOutputSize).toHaveBeenCalledWith(OFF, {
       maxSide: 960,
-      framing: [1080, 1920, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 0],
+      framing: [1080, 1920, 0, 0, 0, 0.5, 0.5, 1, 0],
+      canvasColor: undefined,
     });
     await getExportOutputSize(OFF);
     expect(native.getExportOutputSize).toHaveBeenLastCalledWith(OFF, {
       maxSide: 0,
       framing: undefined,
+      canvasColor: undefined,
     });
     await expect(getExportOutputSize(OFF, { maxSide: -1 })).rejects.toThrow(
       /maxSide/

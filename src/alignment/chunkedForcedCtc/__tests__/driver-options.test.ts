@@ -72,7 +72,7 @@ jest.mock('../../../segmentbuffer', () => ({
       durationMs: 62.5,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
   }),
   appendLiveSegment: jest.fn().mockResolvedValue({

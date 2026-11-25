@@ -209,7 +209,7 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
       std::ostringstream j;
       j << "{\"state\":\"" << PreviewStateName(state_.state)
         << "\",\"previousState\":\"" << PreviewStateName(prev)
-        << "\",\"positionMs\":" << (state_.positionUs / 1000) << "}";
+        << "\",\"positionUs\":" << state_.positionUs << "}";
       Emit("stateChanged", j.str());
     }
   } else {
@@ -246,7 +246,7 @@ void PreviewPlayer::Emit(const std::string& type, const std::string& json) {
 }
 
 void PreviewPlayer::EmitProgress(bool force) {
-  const int64_t posMs = state_.positionUs / 1000;
+  const int64_t posUs = state_.positionUs;
   const int intervalMs =
       opts_.progressIntervalMs < 50
           ? 50
@@ -254,23 +254,23 @@ void PreviewPlayer::EmitProgress(bool force) {
   const int64_t intervalNs = static_cast<int64_t>(intervalMs) * 1'000'000LL;
   const int64_t nowNs = NowNs();
   if (!force) {
-    if (posMs == lastEmittedPosMs_) return;
+    if (posUs == lastEmittedPosUs_) return;
     if (lastProgressEmitNs_ > 0 && nowNs - lastProgressEmitNs_ < intervalNs) {
       return;
     }
   }
-  lastEmittedPosMs_ = posMs;
+  lastEmittedPosUs_ = posUs;
   lastProgressEmitNs_ = nowNs;
   const int64_t wallMs =
       std::chrono::duration_cast<std::chrono::milliseconds>(
           std::chrono::system_clock::now().time_since_epoch())
           .count();
   std::ostringstream j;
-  j << "{\"positionMs\":" << posMs << ",\"seekableRange\":{\"startMs\":"
-    << (state_.seekableStartUs / 1000) << ",\"endMs\":"
-    << (state_.seekableEndUs / 1000) << "},\"liveEdgeMs\":";
+  j << "{\"positionUs\":" << posUs << ",\"seekableRange\":{\"startUs\":"
+    << state_.seekableStartUs << ",\"endUs\":" << state_.seekableEndUs
+    << "},\"liveEdgeUs\":";
   if (state_.isLive) {
-    j << (state_.liveEdgeUs / 1000);
+    j << state_.liveEdgeUs;
   } else {
     j << "null";
   }
@@ -305,25 +305,24 @@ std::string PreviewPlayer::SnapshotJson() const {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   VideoBufferInfo info;
   if (entry_) info = entry_->Info();
-  const int64_t posMs = state_.positionUs / 1000;
   const bool liveRec = state_.isLive && state_.isRecording;
   std::ostringstream o;
   o << "{\"playerId\":\"" << id_ << "\",\"bufferId\":\""
     << (entry_ ? entry_->id() : "") << "\",\"bufferKind\":\""
     << (info.kind == VideoKind::Live ? "liveVideoBuffer" : "offlineVideoBuffer")
     << "\",\"state\":\"" << PreviewStateName(state_.state)
-    << "\",\"positionMs\":" << posMs << ",\"durationMs\":";
+    << "\",\"positionUs\":" << state_.positionUs << ",\"durationUs\":";
   if (liveRec) {
     o << "null";
   } else if (timing_) {
-    o << (timing_->durationUs() / 1000);
+    o << timing_->durationUs();
   } else {
-    o << (info.seekableRange.endUs / 1000);
+    o << info.seekableRange.endUs;
   }
-  o << ",\"seekableRange\":{\"startMs\":" << (state_.seekableStartUs / 1000)
-    << ",\"endMs\":" << (state_.seekableEndUs / 1000) << "},\"liveEdgeMs\":";
+  o << ",\"seekableRange\":{\"startUs\":" << state_.seekableStartUs
+    << ",\"endUs\":" << state_.seekableEndUs << "},\"liveEdgeUs\":";
   if (state_.isLive) {
-    o << (state_.liveEdgeUs / 1000);
+    o << state_.liveEdgeUs;
   } else {
     o << "null";
   }
@@ -345,7 +344,7 @@ std::string PreviewPlayer::SnapshotJson() const {
     o << ",\"videoSize\":{\"width\":" << vw << ",\"height\":" << vh << "}";
   }
   if (timing_) {
-    o << ",\"composition\":{\"durationMs\":" << (timing_->durationUs() / 1000)
+    o << ",\"composition\":{\"durationUs\":" << timing_->durationUs()
       << ",\"frames\":" << timing_->frameCount() << ",\"fps\":" << timing_->fps()
       << ",\"pieces\":" << timing_->plan().pieces.size() << ",\"overlays\":"
       << (composition_ ? composition_->overlays.size() : 0) << ",\"audio\":\""
@@ -741,7 +740,7 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       in.shownPtsUs = pts;
       Post(in, pts, NowNs());
       std::ostringstream j;
-      j << "{\"positionMs\":" << (pts / 1000) << "}";
+      j << "{\"positionUs\":" << pts << "}";
       Emit("firstFrameRendered", j.str());
       int vw = 0;
       int vh = 0;
@@ -751,7 +750,7 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
               ((static_cast<int64_t>(vw) << 32) | vh)) {
         std::ostringstream sz;
         sz << "{\"width\":" << vw << ",\"height\":" << vh << "}";
-        Emit("videoSize", sz.str());
+        Emit("videoSizeChanged", sz.str());
       }
     };
     video_->onEos = [this](uint64_t g) {
@@ -897,8 +896,8 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           mode = "closestKeyframe";
         }
         std::ostringstream j;
-        j << "{\"result\":{\"status\":\"completed\",\"requestedMs\":"
-          << (e.tUs / 1000) << ",\"actualMs\":" << (e.actualUs / 1000)
+        j << "{\"result\":{\"status\":\"completed\",\"requestedUs\":"
+          << e.tUs << ",\"actualUs\":" << e.actualUs
           << "},\"mode\":\"" << mode << "\"}";
         Emit("seekCompleted", j.str());
         EmitProgress(true);
@@ -918,22 +917,22 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         std::ostringstream j;
         j << "{\"reason\":\"" << e.code << "\",\"code\":\"" << e.message
           << "\",\"message\":\"" << e.message
-          << "\",\"codec\":null,\"atMs\":" << (e.tUs / 1000)
+          << "\",\"codec\":null,\"atUs\":" << e.tUs
           << ",\"videoContinues\":true}";
         Emit("audioUnavailable", j.str());
         break;
       }
       case PreviewEffectKind::EmitPositionEvicted: {
         std::ostringstream j;
-        j << "{\"previousMs\":" << (state_.positionUs / 1000) << ",\"newMs\":"
-          << (e.actualUs / 1000) << "}";
+        j << "{\"previousUs\":" << state_.positionUs << ",\"newUs\":" << e.actualUs
+          << "}";
         Emit("positionEvicted", j.str());
         break;
       }
       case PreviewEffectKind::EmitSeekClamped: {
         std::ostringstream j;
-        j << "{\"requestedMs\":" << (e.tUs / 1000) << ",\"actualMs\":"
-          << (e.actualUs / 1000) << ",\"reason\":\"" << e.message << "\"}";
+        j << "{\"requestedUs\":" << e.tUs << ",\"actualUs\":" << e.actualUs
+          << ",\"reason\":\"" << e.message << "\"}";
         Emit("seekClamped", j.str());
         break;
       }

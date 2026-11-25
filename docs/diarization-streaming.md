@@ -45,7 +45,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegments,
   readLiveSegment,
   releasePipelineSegmentBuffer,
@@ -82,7 +82,7 @@ console.log('Model properties:', {
 
 // 3. Set up pipeline buffers
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: engine.sampleRate });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   onSegmentAppended: async (e) => {
     const meta = await readLiveSegment(e);
@@ -148,8 +148,8 @@ Inspects the provided file source. For Sortformer streaming models, returns `isS
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
-): Promise<DiarizationDetectResult>;
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
+): Promise<DiarizationDetectModelResult>;
 ```
 
 ```ts
@@ -402,17 +402,17 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | native worker appends a speaker turn to `LiveSegmentBuffer` | set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | native worker appends a speaker turn to `LiveSegmentBuffer` | set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 
 Live segment commits are **notify + pull**. Timing/routing fields come on the event; `payload.speaker` (cluster index) only after pull. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
@@ -447,7 +447,7 @@ const segmentOut = await createLiveSegmentBuffer({
 | `StreamingDiarizationOptions` | Pipeline start options: `{ chunkSize?: number }` |
 | `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
 | `DiarizationPipelineHandle` | `stop`, `flush`, `reset`, `getStatus`, `completed` + read-only `instanceId`, `pipelineId` |
-| `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
+| `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationCustomConfig` | `{ model: FileSource; metadata?: FileSource }` |
 
 ### Shared pipeline types (`react-native-sherpa-onnx/audiobuffer`)
@@ -536,7 +536,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -546,7 +546,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: engine.sampleRate });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   onSegmentAppended: async (e) => {
     const meta = await readLiveSegment(e);

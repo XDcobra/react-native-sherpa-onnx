@@ -138,7 +138,7 @@ TEST_F(RegistryFixture, CreateFromFiles_CancelReleasesPartial) {
         return decodeStarts.load() >= 1;
       });
   EXPECT_FALSE(result.ok);
-  EXPECT_EQ(result.errorCode, "ERR_IMAGE_CANCELLED");
+  EXPECT_EQ(result.errorCode, "IMAGE_CANCELLED");
   EXPECT_TRUE(result.bufferId.empty());
 
   // No registered buffer should exist from the cancelled create.

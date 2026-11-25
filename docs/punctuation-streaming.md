@@ -18,7 +18,7 @@ import {
   detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegmentCount,
@@ -39,8 +39,8 @@ const engine = await createStreamingPunctuation({
   provider: 'cpu',
 });
 
-const textIn = await createLiveTextBuffer({ maxSegments: 2048 });
-const textOut = await createLiveTextBuffer({ maxSegments: 2048 });
+const textIn = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
 
 const pipeline = await engine.punctuate(textIn, textOut, {
   segmentation: { mode: 'off' },
@@ -276,15 +276,15 @@ No pipeline-level JS event callbacks. The native worker processes committed segm
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | punctuated text committed to `textOut` | set on `createLiveTextBuffer`; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
+| `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | punctuated text committed to `textOut` | set on `createEmptyLiveTextBuffer`; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -304,7 +304,7 @@ const textOut = await createLiveTextBuffer({
 | Type | Description |
 | --- | --- |
 | `PunctuationModelType` | `'ct_transformer' \| 'cnn_bilstm' \| 'auto'` (detection) |
-| `OnlinePunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
+| `StreamingPunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
 | `StreamingPunctuationConcreteModelType` | `'cnn_bilstm'` |
 | `StreamingPunctuationInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `StreamingPunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |
@@ -355,7 +355,7 @@ Start the punctuation pipeline first, then append ASR segments into `textIn`. Pu
 ```ts
 import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   readLiveTextSegment,
@@ -366,8 +366,8 @@ const engine = await createStreamingPunctuation({
   modelSource: { kind: 'fs', path: '/path/to/punct-cnn-bilstm' },
   modelType: 'auto',
 });
-const textIn = await createLiveTextBuffer({ maxSegments: 2048 });
-const textOut = await createLiveTextBuffer({
+const textIn = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

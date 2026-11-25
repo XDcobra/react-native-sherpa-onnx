@@ -1,19 +1,19 @@
-import type { VideoPreviewSnapshot } from './types';
+import type { VideoPreviewStatus } from './types';
 
 /**
  * useSyncExternalStore compares snapshots with Object.is. Always return the
  * same object while the event-sourced snap reference is unchanged.
  */
 export function snapshotForStatusHook(
-  snap: VideoPreviewSnapshot | null,
+  snap: VideoPreviewStatus | null,
   _nativeTs: number,
   _now: number,
   _smoothPosition: boolean,
   cache: {
-    base: VideoPreviewSnapshot | null;
-    out: VideoPreviewSnapshot | null;
+    base: VideoPreviewStatus | null;
+    out: VideoPreviewStatus | null;
   }
-): VideoPreviewSnapshot | null {
+): VideoPreviewStatus | null {
   if (!snap) {
     cache.base = null;
     cache.out = null;

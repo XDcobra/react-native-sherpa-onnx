@@ -23,7 +23,7 @@ import type { SpeechSegment } from '../segment/segment';
 import {
   appendLiveSegment,
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -35,7 +35,7 @@ import type {
   DetectedModelEntry,
   DetectionSource,
   OrchestrationProgress,
-  VADDetectResult,
+  VadDetectModelResult,
   VADEngine,
   VADInitializeOptions,
   VADLiveProcessInput,
@@ -199,7 +199,7 @@ export async function detectVadModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<VADDetectResult> {
+): Promise<VadDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -532,7 +532,7 @@ export async function createStreamingVAD(
           if (stagingLiveBufferId != null) {
             return stagingLiveBufferId;
           }
-          const staging = await createLiveSegmentBuffer({
+          const staging = await createEmptyLiveSegmentBuffer({
             sourceAudioBufferId: audioInBufferId,
             spooling: { mode: 'on' },
           });

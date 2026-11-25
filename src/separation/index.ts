@@ -38,7 +38,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import type {
-  SeparationDetectResult,
+  SeparationDetectModelResult,
   SeparationEngine,
   SeparationInitializeOptions,
   SeparationLivePipelineOptions,
@@ -221,11 +221,11 @@ function readNonEmptyPath(value: unknown): string | undefined {
 export async function detectSeparationModel(
   source: FileSource,
   options?: {
-    modelType?: SeparationModelType | 'auto';
+    modelType?: SeparationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<SeparationDetectResult> {
+): Promise<SeparationDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -479,6 +479,7 @@ export async function createSeparation(
 }
 
 export type {
+  SeparationConcreteModelType,
   SeparationModelType,
   SeparationInitOptionsShared,
   SeparationAutoInitializeOptions,
@@ -491,7 +492,6 @@ export type {
   SeparationEngineInfo,
   SeparationEngine,
   SeparationLivePipelineOptions,
-  SeparationDetectResult,
   SeparationDetectModelResult,
 } from './types';
 export type { SeparationPipelineHandle } from './streamingTypes';

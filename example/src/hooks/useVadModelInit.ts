@@ -5,7 +5,7 @@ import {
   createStreamingVAD,
   detectVadModel,
   type VADEngine,
-  type VADModelType,
+  type VADConcreteModelType,
   type VADRuntimeOptions,
 } from 'react-native-sherpa-onnx/vad';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -41,7 +41,7 @@ export function formatVadInitError(err: unknown): string {
 }
 
 function buildVadRuntimeOptions(
-  modelType: VADModelType,
+  modelType: VADConcreteModelType,
   threshold: number
 ): VADRuntimeOptions {
   return modelType === 'ten_vad'
@@ -68,7 +68,7 @@ function parseThreshold(input: string): number {
 
 async function detectResolvedModelType(
   modelPath: FileSource
-): Promise<VADModelType> {
+): Promise<VADConcreteModelType> {
   const detection = await detectVadModel(modelPath, {
     modelType: 'auto',
   });

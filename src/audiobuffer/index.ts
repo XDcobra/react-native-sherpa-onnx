@@ -430,7 +430,7 @@ function ensureLiveEventSubscriptions(): void {
         // Notify-only: no embedded SpeechSegment / payload. Pull SegmentMeta via
         // segmentbuffer `readLiveSegment` when needed (avoid bridge dump).
         const event: LiveAudioBufferSegmentEvent = {
-          bufferId: sourceAudioBufferId,
+          liveBufferId: sourceAudioBufferId,
           segmentBufferId:
             typeof rawEvent.segmentBufferId === 'string'
               ? rawEvent.segmentBufferId
@@ -485,7 +485,9 @@ export function liveAudioNotifyToSpeechSegment(
   return {
     segmentId:
       event.segmentId ||
-      `seg_${event.segmentBufferId || event.bufferId}_${event.segmentIndex}`,
+      `seg_${event.segmentBufferId || event.liveBufferId}_${
+        event.segmentIndex
+      }`,
     domain: 'speech',
     startOffset: event.startSample,
     endOffset: event.endSample,
@@ -493,7 +495,7 @@ export function liveAudioNotifyToSpeechSegment(
     source,
     createdAtMs,
     segmentIndex: event.segmentIndex,
-    sourceAudioBufferId: event.bufferId,
+    sourceAudioBufferId: event.liveBufferId,
     sampleRate: event.sampleRate,
     durationMs: event.durationMs,
     ...(typeof event.confidence === 'number'
@@ -683,7 +685,7 @@ async function commitFinalizeSegmentIfNeeded(
  * @throws {Error} `DECODE_OPEN_FAILED` — FFmpeg could not open or probe the input.
  * @throws {Error} `DECODE_NO_AUDIO_STREAM` — container has no audio stream.
  * @throws {Error} `DECODE_CODEC_UNSUPPORTED` — decoder init failed (unsupported codec).
- * @throws {Error} `DECODE_DECODE_ERROR` — decode loop failed (corrupt frames or read error).
+ * @throws {Error} `DECODE_FAILED` — decode loop failed (corrupt frames or read error).
  * @throws {Error} `DECODE_RESAMPLE_ERROR` — resample or downmix setup failed.
  * @throws {Error} `DECODE_EMPTY` — decode produced no PCM.
  * @throws {Error} `DECODE_INVALID_SOURCE` — `FileSource` could not be opened for decode.

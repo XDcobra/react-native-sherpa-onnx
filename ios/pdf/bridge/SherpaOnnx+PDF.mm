@@ -95,7 +95,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
                       options resolve : (RCTPromiseResolveBlock)
                           resolve reject : (RCTPromiseRejectBlock)reject) {
   if (!sherpa_onnx::pdf::IsPdfiumCompiledIn()) {
-    reject(@"ERR_PDF_PDFIUM_DISABLED",
+    reject(@"PDF_PDFIUM_DISABLED",
            @"PDFium is not linked. Rebuild with SHERPA_ONNX_ENABLE_PDFIUM=1 "
            @"and ensure pdfium prebuilts resolve.",
            nil);
@@ -103,7 +103,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
   }
 
   if (textOutBufferId.length == 0) {
-    reject(@"ERR_PDF_INVALID_ARGUMENT", @"textOutBufferId required", nil);
+    reject(@"PDF_INVALID_ARGUMENT", @"textOutBufferId required", nil);
     return;
   }
 
@@ -112,16 +112,16 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
   FileIOReadHandle *handle =
       [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
   if (!handle) {
-    reject(errCode ?: @"ERR_PDF_OPEN_FAILED",
+    reject(errCode ?: @"PDF_OPEN_FAILED",
            errMsg ?: @"Failed to resolve PDF FileSource", nil);
     return;
   }
 
   const auto src = SherpaOnnxSeekableSourceFromHandle(
-      handle, @"ERR_PDF_OPEN_FAILED", @"SherpaOnnx:pdf", &errCode, &errMsg);
+      handle, @"PDF_OPEN_FAILED", @"SherpaOnnx:pdf", &errCode, &errMsg);
   if (src.path.empty()) {
     [handle cleanup];
-    reject(errCode ?: @"ERR_PDF_OPEN_FAILED",
+    reject(errCode ?: @"PDF_OPEN_FAILED",
            errMsg ?: @"Failed to resolve PDF FileSource", nil);
     return;
   }
@@ -154,7 +154,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
   [handle cleanup];
   if (!result.ok) {
     NSString *code = result.error_code.empty()
-                         ? @"ERR_PDF_INTERNAL"
+                         ? @"PDF_INTERNAL_ERROR"
                          : [NSString stringWithUTF8String:result.error_code.c_str()];
     NSString *msg =
         result.error_message.empty()
@@ -170,7 +170,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
   const bool ok = sherpa_onnx::pdf::PopulateTextFromPdf(
       [textOutBufferId UTF8String], result, &popErr);
   if (!ok) {
-    reject(@"ERR_PDF_INVALID_ARGUMENT",
+    reject(@"PDF_INVALID_ARGUMENT",
            popErr.empty()
                ? @"Failed to populate text buffer"
                : [NSString stringWithUTF8String:popErr.c_str()],
@@ -200,7 +200,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
                       NSDictionary *)options resolve : (RCTPromiseResolveBlock)
                           resolve reject : (RCTPromiseRejectBlock)reject) {
   if (!sherpa_onnx::pdf::IsPdfiumCompiledIn()) {
-    reject(@"ERR_PDF_PDFIUM_DISABLED",
+    reject(@"PDF_PDFIUM_DISABLED",
            @"PDFium is not linked. Rebuild with SHERPA_ONNX_ENABLE_PDFIUM=1 "
            @"and ensure pdfium prebuilts resolve.",
            nil);
@@ -214,16 +214,16 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
   FileIOReadHandle *handle =
       [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
   if (!handle) {
-    reject(errCode ?: @"ERR_PDF_OPEN_FAILED",
+    reject(errCode ?: @"PDF_OPEN_FAILED",
            errMsg ?: @"Failed to resolve PDF FileSource", nil);
     return;
   }
 
   const auto src = SherpaOnnxSeekableSourceFromHandle(
-      handle, @"ERR_PDF_OPEN_FAILED", @"SherpaOnnx:pdf", &errCode, &errMsg);
+      handle, @"PDF_OPEN_FAILED", @"SherpaOnnx:pdf", &errCode, &errMsg);
   if (src.path.empty()) {
     [handle cleanup];
-    reject(errCode ?: @"ERR_PDF_OPEN_FAILED",
+    reject(errCode ?: @"PDF_OPEN_FAILED",
            errMsg ?: @"Failed to resolve PDF FileSource", nil);
     return;
   }
@@ -285,7 +285,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
     if (!session) {
       [handle cleanup];
       NSString *code = err_code.empty()
-                           ? @"ERR_PDF_INTERNAL"
+                           ? @"PDF_INTERNAL_ERROR"
                            : [NSString stringWithUTF8String:err_code.c_str()];
       NSString *msg = err_msg.empty()
                           ? @"Failed to open PDF for lazy-lru"
@@ -299,7 +299,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
     if (!created.ok) {
       [handle cleanup];
       NSString *code = created.errorCode.empty()
-                           ? @"ERR_PDF_INTERNAL"
+                           ? @"PDF_INTERNAL_ERROR"
                            : [NSString stringWithUTF8String:created.errorCode.c_str()];
       NSString *msg =
           created.errorMessage.empty()
@@ -340,7 +340,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
   [handle cleanup];
   if (!raster.ok) {
     NSString *code = raster.error_code.empty()
-                         ? @"ERR_PDF_INTERNAL"
+                         ? @"PDF_INTERNAL_ERROR"
                          : [NSString stringWithUTF8String:raster.error_code.c_str()];
     NSString *msg =
         raster.error_message.empty()
@@ -354,7 +354,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
       std::move(raster.frames), ImageThresholdPathType::FileOrigin);
   if (!created.ok) {
     NSString *code = created.errorCode.empty()
-                         ? @"ERR_PDF_INTERNAL"
+                         ? @"PDF_INTERNAL_ERROR"
                          : [NSString stringWithUTF8String:created.errorCode.c_str()];
     NSString *msg = created.errorMessage.empty()
                         ? @"Failed to create ImageBuffer from PDF pages"

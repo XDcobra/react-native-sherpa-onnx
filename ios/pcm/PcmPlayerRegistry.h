@@ -27,7 +27,7 @@ struct PcmPlayerSession {
     // ---- onEnded support ----
     std::function<void()> onEndedCallback;
     /** Native playhead push while playing; invoked on the timer queue. */
-    std::function<void(double positionMs)> onPositionCallback;
+    std::function<void(double positionUs)> onPositionCallback;
     std::atomic<int32_t> buffersInFlight{0};
     std::atomic<bool> sourceExhausted{false};
     std::atomic<bool> endedEmitted{false};
@@ -65,7 +65,7 @@ struct PcmPlayerSession {
     void pause();
     void resume();
     void destroy();
-    double getPositionMs();
+    double getPositionUs();
     void startPositionReporting();
     void stopPositionReporting();
 

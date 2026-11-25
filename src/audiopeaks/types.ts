@@ -125,8 +125,8 @@ export interface AudioPeaks {
    * per-frame work in JavaScript.
    */
   renderImage(options: RenderAudioPeaksImageOptions): Promise<AudioPeaksImages>;
-  /** Frees the native result. */
-  release(): Promise<void>;
+  /** Frees the native result. Idempotent. */
+  destroy(): Promise<void>;
 }
 
 /** Native memory the computed peaks hold in total. */

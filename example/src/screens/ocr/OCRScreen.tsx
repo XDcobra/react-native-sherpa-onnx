@@ -15,7 +15,7 @@ import {
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
-  type OcrGranularity,
+  type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrContent,
   type OcrPixelRect,
@@ -32,7 +32,7 @@ import {
 import {
   OfflineImageBufferAnnotatedView,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyOfflineTextBuffer,
@@ -217,7 +217,7 @@ export default function OCRScreen() {
   const [graniteTask, setGraniteTask] = useState<OcrTaskOf<'doc_vlm'>>('page');
   const [graniteElement, setGraniteElement] =
     useState<OcrDocVlmElement>('table');
-  const [granularity, setGranularity] = useState<OcrGranularity>('line');
+  const [granularity, setGranularity] = useState<TextSpatialSpanLevel>('line');
   const [vlmRaw, setVlmRaw] = useState<OcrVlmRawMode>('accepted');
   const [cropX, setCropX] = useState('');
   const [cropY, setCropY] = useState('');
@@ -245,7 +245,7 @@ export default function OCRScreen() {
       return;
     }
     const allowed = OCR_CAPABILITIES[family]
-      .granularities as readonly OcrGranularity[];
+      .granularities as readonly TextSpatialSpanLevel[];
     const next = allowed[0] ?? 'line';
     if (!allowed.includes(granularity) && next !== granularity) {
       setGranularity(next);
@@ -263,7 +263,7 @@ export default function OCRScreen() {
       const rasterId = rasterBufferIdRef.current;
       rasterBufferIdRef.current = null;
       if (rasterId) {
-        releaseOfflineImageBuffer(rasterId).catch(() => {});
+        releasePipelineImageBuffer(rasterId).catch(() => {});
       }
     };
   }, []);
@@ -300,7 +300,7 @@ export default function OCRScreen() {
     const id = rasterBufferIdRef.current;
     rasterBufferIdRef.current = null;
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 

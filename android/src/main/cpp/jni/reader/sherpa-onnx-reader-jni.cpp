@@ -36,7 +36,7 @@ jobjectArray Result(JNIEnv* env, bool ok, const std::string& json,
   jclass strCls = env->FindClass("java/lang/String");
   jobjectArray out = env->NewObjectArray(2, strCls, nullptr);
   env->DeleteLocalRef(strCls);
-  jstring a = sherpaonnx::NewJStringUtf8(env, ok ? json : (err.code.empty() ? "ERR_READER_INVALID_ARGUMENT" : err.code));
+  jstring a = sherpaonnx::NewJStringUtf8(env, ok ? json : (err.code.empty() ? "READER_INVALID_ARGUMENT" : err.code));
   jstring b = sherpaonnx::NewJStringUtf8(env, ok ? std::string() : err.message);
   env->SetObjectArrayElement(out, 0, a);
   env->SetObjectArrayElement(out, 1, b);
@@ -60,7 +60,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeSha256OfSource(JNIEnv* env, jclass
   sherpa_onnx::reader::ReaderError err;
   const bool ok = sherpa_onnx::reader::Sha256HexOfSource(src, &hex, &msg);
   if (!ok) {
-    err.code = "ERR_READER_INVALID_ARGUMENT";
+    err.code = "READER_INVALID_ARGUMENT";
     err.message = msg;
   }
   return Result(env, ok, hex, err);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <map>
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <sstream>
 
+#include "compose/ColorString.h"
 #include "peaks/PeaksCompute.h"
 #include "peaks/PeaksRaster.h"
 #include "peaks/PeaksStore.h"
@@ -104,8 +106,9 @@ std::string Compute(int kind, const std::string& ref, const std::vector<double>&
   return o.str();
 }
 
-std::string RenderImage(const std::string& peaksId, const std::vector<double>& n) {
-  if (n.size() < 12) return ErrorJson(kErrPeaksInvalid, "peaks image: bad request");
+std::string RenderImage(const std::string& peaksId, const std::vector<double>& n,
+                        const std::string& waveColor, const std::string& backgroundColor) {
+  if (n.size() < 6) return ErrorJson(kErrPeaksInvalid, "peaks image: bad request");
   auto data = PeaksStore::Instance().Get(peaksId);
   if (!data) return ErrorJson(kErrPeaksNotFound, "peaks " + peaksId + " were released");
   RasterOptions o;
@@ -115,10 +118,25 @@ std::string RenderImage(const std::string& peaksId, const std::vector<double>& n
   o.width = static_cast<int>(n[3]);
   o.height = static_cast<int>(n[4]);
   o.gain = static_cast<float>(n[5]);
-  for (int i = 0; i < 3; ++i) {
-    o.wave[i] = static_cast<uint8_t>(std::clamp(n[6 + i], 0.0, 255.0));
-    o.background[i] = static_cast<uint8_t>(std::clamp(n[9 + i], 0.0, 255.0));
+  // The caller's colour strings, read by the one parser (an RGB image: no alpha).
+  compose::Rgba colors[2];
+  const std::string* given[2] = {&waveColor, &backgroundColor};
+  const char* field[2] = {"waveColor", "backgroundColor"};
+  for (int c = 0; c < 2; ++c) {
+    std::string error;
+    if (!compose::ParseOpaqueColorString(*given[c], field[c], &colors[c], &error)) {
+      return ErrorJson(kErrPeaksInvalid, error);
+    }
   }
+  auto byte = [](double v) {
+    return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0));
+  };
+  o.wave[0] = byte(colors[0].r);
+  o.wave[1] = byte(colors[0].g);
+  o.wave[2] = byte(colors[0].b);
+  o.background[0] = byte(colors[1].r);
+  o.background[1] = byte(colors[1].g);
+  o.background[2] = byte(colors[1].b);
   std::string id;
   auto st = RasterizePeaks(*data, o, &id);
   if (!st.ok) return ErrorJson(st.errorCode, st.errorMessage);

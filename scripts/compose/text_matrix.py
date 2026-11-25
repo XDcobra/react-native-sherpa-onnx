@@ -86,10 +86,10 @@ def make_cases(d):
             json.dump(c["texts"], open(os.path.join(d, "texts", c["name"] + ".json"), "w"))
     open(os.path.join(d, "cases.txt"), "w").write("\n".join(lines) + "\n")
     bench = []
-    for name, texts, at in (("p_box", CAPTIONS_BOX, 1500), ("p_word", WORD_HIGHLIGHT, 1000),
-                            ("p_stroke", TEXT_STROKE, 1500)):
+    for name, texts, at in (("p_box", CAPTIONS_BOX, 1_500_000), ("p_word", WORD_HIGHLIGHT, 1_000_000),
+                            ("p_stroke", TEXT_STROKE, 1_500_000)):
         bench.append({"name": name, "clip": CLIP, "renderer": "compositor", "playMs": 1500,
-                      "parityAtMs": at, "texts": texts})
+                      "parityAtUs": at, "texts": texts})
     json.dump({"cases": bench}, open(os.path.join(d, "preview_request.json"), "w"), indent=1)
     print("wrote", d)
 

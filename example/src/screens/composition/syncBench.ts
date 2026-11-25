@@ -11,20 +11,23 @@ import {
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import {
+  createOfflineAudioBufferFromVideo,
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
+import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
+import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createVideoPreviewPlayer,
   type VideoPreviewComposition,
   type VideoPreviewPlayer,
-  type VideoPreviewSnapshot,
+  type VideoPreviewStatus,
 } from 'react-native-sherpa-onnx/videopreview';
 import { computeAudioPeaks } from 'react-native-sherpa-onnx/audiopeaks';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
@@ -84,6 +87,12 @@ export type SyncRequest = {
    * the end (see `runTailChecks`).
    */
   tailChecks?: boolean;
+  /**
+   * The PCM player on the clip's sound: a paused start at `startAtUs`, play,
+   * the position events, `seekTo(positionUs)`, `getStatus()` and the destroyed
+   * state (`[P5-SYNC] pcm ...`), before the preview run.
+   */
+  pcmChecks?: boolean;
 };
 
 /** `computeAudioPeaks` of a pushed clip: bucket count, start and frames per request, logged for the checker. */
@@ -112,11 +121,11 @@ async function runPeaksCheck(dir: string, file: string): Promise<void> {
             `bucketUs=${p.bucketUs} channels=${p.channels} startUs=${p.startUs} ` +
             `durationUs=${p.durationUs} frames=${p.decodedFrames}`
         );
-        await p.release();
+        await p.destroy();
       }
     }
   } finally {
-    await releaseVideoBuffer(clip).catch(() => {});
+    await releasePipelineVideoBuffer(clip).catch(() => {});
   }
 }
 
@@ -151,7 +160,7 @@ async function runUpdateChecks(
   preset: PreviewPresetId,
   log: (l: FunctionLine) => void
 ): Promise<void> {
-  const snap = () => player.getSnapshot();
+  const snap = () => player.getStatus();
   const step = async (
     name: string,
     c: ReturnType<typeof buildPreviewComposition>,
@@ -162,21 +171,29 @@ async function runUpdateChecks(
     await player.updateComposition(c);
     await sleep(1000);
     const after = await snap();
-    const ran = after.positionMs - before.positionMs;
-    const okPos = ran > 700 && ran < 1700;
+    const ranUs = after.positionUs - before.positionUs;
+    const okPos = ranUs > 700_000 && ranUs < 1_700_000;
     const okUnder = after.stats.audioUnderruns === before.stats.audioUnderruns;
     const okOv = (after.composition?.overlays ?? -1) === wantOverlays;
     const okDur =
       !wantLonger ||
-      (after.composition?.durationMs ?? 0) >
-        (before.composition?.durationMs ?? 0) + 400;
+      (after.composition?.durationUs ?? 0) >
+        (before.composition?.durationUs ?? 0) + 400_000;
     const okSound = after.composition?.audio === before.composition?.audio;
     const ok =
       after.state === 'playing' && okPos && okUnder && okOv && okDur && okSound;
     log({
       step: name,
       ok,
-      detail: `state ${after.state}, position +${ran} ms in 1000, underruns ${before.stats.audioUnderruns}->${after.stats.audioUnderruns}, overlays ${after.composition?.overlays}, duration ${before.composition?.durationMs}->${after.composition?.durationMs}, sound ${before.composition?.audio}->${after.composition?.audio}`,
+      detail: `state ${after.state}, position +${logMs(
+        ranUs
+      )} ms in 1000, underruns ${before.stats.audioUnderruns}->${
+        after.stats.audioUnderruns
+      }, overlays ${after.composition?.overlays}, duration ${logMs(
+        before.composition?.durationUs
+      )}->${logMs(after.composition?.durationUs)}, sound ${
+        before.composition?.audio
+      }->${after.composition?.audio}`,
     });
   };
   await player.seekTo(0, { mode: 'exact' });
@@ -226,20 +243,28 @@ async function runParityChecks(
   log: (l: ParityLine) => void
 ): Promise<void> {
   for (const c of PARITY_TIMES) {
-    const sr = await player.seekTo(c.tUs / 1000, { mode: 'exact' });
+    const sr = await player.seekTo(c.tUs, { mode: 'exact' });
     console.log(
-      `[P5-SYNC] parity seek ${c.name}: ${sr.status} requested ${sr.requestedMs} actual ${sr.actualMs}`
+      `[P5-SYNC] parity seek ${c.name}: ${sr.status} requested ${logMs(
+        sr.requestedUs
+      )} actual ${logMs(sr.actualUs)}`
     );
     for (let i = 0; i < 40; i += 1) {
-      const s = await player.getSnapshot();
+      const s = await player.getStatus();
       if (s.state === 'paused' && (s.stats.renderer?.framesPresented ?? 0) > 0)
         break;
       await sleep(100);
     }
     await sleep(700);
-    const ps = await player.getSnapshot();
+    const ps = await player.getStatus();
     console.log(
-      `[P5-SYNC] parity state ${ps.state} position ${ps.positionMs} presented ${ps.stats.renderer?.framesPresented} dropped ${ps.stats.renderer?.framesDropped} pieces ${ps.composition?.pieces} duration ${ps.composition?.durationMs}`
+      `[P5-SYNC] parity state ${ps.state} position ${logMs(
+        ps.positionUs
+      )} presented ${ps.stats.renderer?.framesPresented} dropped ${
+        ps.stats.renderer?.framesDropped
+      } pieces ${ps.composition?.pieces} duration ${logMs(
+        ps.composition?.durationUs
+      )}`
     );
     const dest = {
       kind: 'app' as const,
@@ -263,11 +288,11 @@ async function runParityChecks(
         console.log(
           `[P5-SYNC] parity ${c.name} first read psnr=${first.psnrDb.toFixed(
             2
-          )} max=${first.maxError} shown frame at ${
-            cap.outputPtsMs
-          } ms (source ${cap.sourcePtsMs} ms; read again)`
+          )} max=${first.maxError} shown frame at ${logMs(
+            cap.outputPtsUs
+          )} ms (source ${logMs(cap.sourcePtsUs)} ms; read again)`
         );
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
         await sleep(800);
         cap = await player.captureFrame({ compareTo: image });
       }
@@ -291,7 +316,9 @@ async function runParityChecks(
           }
         }
         console.log(
-          `[P5-SYNC] parity ${c.name} shown frame at ${cap.outputPtsMs} ms (source ${cap.sourcePtsMs} ms)`
+          `[P5-SYNC] parity ${c.name} shown frame at ${logMs(
+            cap.outputPtsUs
+          )} ms (source ${logMs(cap.sourcePtsUs)} ms)`
         );
         log({
           name: c.name,
@@ -302,16 +329,82 @@ async function runParityChecks(
           sameFrame: true,
         });
       } finally {
-        await releaseOfflineImageBuffer(cap.image).catch(() => {});
+        await releasePipelineImageBuffer(cap.image).catch(() => {});
       }
     } finally {
-      await releaseOfflineImageBuffer(image).catch(() => {});
+      await releasePipelineImageBuffer(image).catch(() => {});
       if (ref.kind === 'fs') await unlink(ref.path).catch(() => {});
     }
   }
 }
 
 type FunctionLine = { step: string; ok: boolean; detail: string };
+
+/** The PCM player's times are microseconds: start, play, position events, seek, status, destroy. */
+async function runPcmChecks(
+  video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
+  log: (l: FunctionLine) => void
+): Promise<void> {
+  const { audio } = await createOfflineAudioBufferFromVideo(video);
+  const positions: number[] = [];
+  const player = await createPcmPlayer(audio, {
+    startAtUs: 500_000,
+    autoplay: false,
+    onPosition: (e) => positions.push(e.positionUs),
+  });
+  const check = (step: string, ok: boolean, detail: string) =>
+    log({ step, ok, detail });
+  try {
+    let s = await player.getStatus();
+    check(
+      'created paused at startAtUs 500000',
+      s.state === 'paused' && Math.abs(s.positionUs - 500_000) < 50_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    await player.resume();
+    await sleep(1000);
+    s = await player.getStatus();
+    check(
+      'plays on from the start (about 1500000 after 1 s)',
+      s.state === 'playing' &&
+        s.positionUs > 1_100_000 &&
+        s.positionUs < 2_200_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    check(
+      'position events in microseconds',
+      positions.length > 0 &&
+        positions.every((u) => u >= 400_000 && u < 2_500_000),
+      `${positions.length} events, first ${positions[0]} last ${
+        positions[positions.length - 1]
+      } us`
+    );
+    await player.pause();
+    await player.seekTo(3_000_000);
+    await sleep(200);
+    s = await player.getStatus();
+    check(
+      'seekTo(3000000) while paused',
+      s.state === 'paused' && Math.abs(s.positionUs - 3_000_000) < 50_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    await player.destroy();
+    try {
+      await player.getStatus();
+      check('a destroyed player rejects', false, 'getStatus resolved');
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      check(
+        'a destroyed player rejects',
+        code === 'PCM_PLAYER_DESTROYED',
+        `${code}`
+      );
+    }
+  } finally {
+    await player.destroy().catch(() => {});
+    await releasePipelineAudioBuffer(audio).catch(() => {});
+  }
+}
 
 /** The function check: what the controls do on the composition's output timeline. */
 async function runFunctionChecks(
@@ -330,51 +423,54 @@ async function runFunctionChecks(
       });
     }
   };
-  const snap = () => player.getSnapshot();
+  const snap = () => player.getStatus();
   await check('plays', async () => {
     await player.play();
     await sleep(1500);
     const s = await snap();
-    return s.state === 'playing' && s.positionMs > 400
+    return s.state === 'playing' && s.positionUs > 400_000
       ? true
-      : `${s.state} ${s.positionMs}`;
+      : `${s.state} ${logMs(s.positionUs)}`;
   });
   await check('pause holds the position', async () => {
     await player.pause();
     const a = await snap();
     await sleep(800);
     const b = await snap();
-    return b.state === 'paused' && Math.abs(b.positionMs - a.positionMs) < 50
+    return b.state === 'paused' &&
+      Math.abs(b.positionUs - a.positionUs) < 50_000
       ? true
-      : `${b.state} ${a.positionMs} -> ${b.positionMs}`;
+      : `${b.state} ${logMs(a.positionUs)} -> ${logMs(b.positionUs)}`;
   });
   await check('seek into the blank (2.4 s)', async () => {
-    const r = await player.seekTo(2400, { mode: 'exact' });
+    const r = await player.seekTo(2_400_000, { mode: 'exact' });
     await sleep(500);
     const s = await snap();
-    return s.state === 'paused' && s.positionMs >= 2300 && s.positionMs <= 2500
+    return s.state === 'paused' &&
+      s.positionUs >= 2_300_000 &&
+      s.positionUs <= 2_500_000
       ? true
-      : `${s.state} ${s.positionMs} (${r.status})`;
+      : `${s.state} ${logMs(s.positionUs)} (${r.status})`;
   });
   await check('step crosses the blank', async () => {
     const a = await snap();
     await player.stepFrame(1);
     await sleep(400);
     const b = await snap();
-    return b.positionMs > a.positionMs && b.positionMs - a.positionMs < 100
+    return b.positionUs > a.positionUs && b.positionUs - a.positionUs < 100_000
       ? true
-      : `${a.positionMs} -> ${b.positionMs}`;
+      : `${logMs(a.positionUs)} -> ${logMs(b.positionUs)}`;
   });
   await check('play across a seam (from 1.7 s)', async () => {
-    await player.seekTo(1700, { mode: 'exact' });
+    await player.seekTo(1_700_000, { mode: 'exact' });
     await player.play();
     await sleep(2200);
     const s = await snap();
     return s.state === 'playing' &&
-      s.positionMs > 3500 &&
+      s.positionUs > 3_500_000 &&
       s.stats.audioUnderruns === 0
       ? true
-      : `${s.state} ${s.positionMs} underruns ${s.stats.audioUnderruns}`;
+      : `${s.state} ${logMs(s.positionUs)} underruns ${s.stats.audioUnderruns}`;
   });
   await check('update while playing (1 s blank)', async () => {
     const before = await snap();
@@ -392,17 +488,19 @@ async function runFunctionChecks(
     await sleep(1200);
     const after = await snap();
     return after.state === 'playing' &&
-      (after.composition?.durationMs ?? 0) > composition.durationMs + 400
+      (after.composition?.durationUs ?? 0) > composition.durationUs + 400_000
       ? true
-      : `${after.state} ${composition.durationMs} -> ${after.composition?.durationMs}`;
+      : `${after.state} ${logMs(composition.durationUs)} -> ${logMs(
+          after.composition?.durationUs
+        )}`;
   });
   await check('plays to the end', async () => {
     const s0 = await snap();
-    await player.seekTo((s0.durationMs ?? 0) - 400, { mode: 'exact' });
+    await player.seekTo((s0.durationUs ?? 0) - 400_000, { mode: 'exact' });
     await player.play();
     await sleep(1500);
     const s = await snap();
-    return s.state === 'ended' ? true : `${s.state} ${s.positionMs}`;
+    return s.state === 'ended' ? true : `${s.state} ${logMs(s.positionUs)}`;
   });
 }
 
@@ -413,7 +511,7 @@ async function runFunctionChecks(
  */
 async function runTailChecks(
   player: VideoPreviewPlayer,
-  soundMs: number,
+  soundUs: number,
   log: (l: FunctionLine) => void
 ): Promise<void> {
   const check = async (step: string, fn: () => Promise<string | true>) => {
@@ -428,14 +526,14 @@ async function runTailChecks(
       });
     }
     // The A/V readout after each step: which step a large offset came from.
-    const sy = (await player.getSnapshot()).stats.sync;
+    const sy = (await player.getStatus()).stats.sync;
     console.log(
       `[P5-SYNC] tail sync after "${step}": max=${
         sy?.maxAbsMs?.toFixed(1) ?? '-'
       } mean=${sy?.meanMs?.toFixed(1) ?? '-'} frames=${sy?.frames ?? 0}`
     );
   };
-  const snap = () => player.getSnapshot();
+  const snap = () => player.getStatus();
   /** The snapshot once `cond` holds (checked every 100 ms), or the last one after `ms`. */
   const until = async (
     cond: (s: Awaited<ReturnType<typeof snap>>) => boolean,
@@ -453,23 +551,23 @@ async function runTailChecks(
   const av = (s: Awaited<ReturnType<typeof snap>>) =>
     s.stats.sync ? ` av ${s.stats.sync.offsetMs.toFixed(1)} ms` : '';
   const s0 = await snap();
-  const durationMs = s0.durationMs ?? 0;
+  const durationUs = s0.durationUs ?? 0;
   const u0 = s0.stats.audioUnderruns;
   log({
     step: 'clip',
-    ok: soundMs > 0 && soundMs < durationMs,
-    detail: `picture ${durationMs} ms, sound ${soundMs} ms`,
+    ok: soundUs > 0 && soundUs < durationUs,
+    detail: `picture ${logMs(durationUs)} ms, sound ${logMs(soundUs)} ms`,
   });
   await check('play into the tail', async () => {
-    await player.seekTo(soundMs - 700, { mode: 'exact' });
+    await player.seekTo(soundUs - 700_000, { mode: 'exact' });
     await player.play();
     const s = await until(
-      (x) => x.positionMs > soundMs + 200 || x.state === 'ended',
+      (x) => x.positionUs > soundUs + 200_000 || x.state === 'ended',
       4000
     );
-    return s.state === 'playing' && s.positionMs > soundMs
+    return s.state === 'playing' && s.positionUs > soundUs
       ? true
-      : `${s.state} ${s.positionMs} (sound ends at ${soundMs})`;
+      : `${s.state} ${logMs(s.positionUs)} (sound ends at ${logMs(soundUs)})`;
   });
   await check('pause in the tail holds the position', async () => {
     await player.pause();
@@ -477,55 +575,59 @@ async function runTailChecks(
     await sleep(600);
     const b = await snap();
     return b.state === 'paused' &&
-      Math.abs(b.positionMs - a.positionMs) < 50 &&
-      a.positionMs > soundMs
+      Math.abs(b.positionUs - a.positionUs) < 50_000 &&
+      a.positionUs > soundUs
       ? true
-      : `${b.state} ${a.positionMs} -> ${b.positionMs}`;
+      : `${b.state} ${logMs(a.positionUs)} -> ${logMs(b.positionUs)}`;
   });
   await check('play in the tail runs to the end', async () => {
     await player.play();
     const s = await until((x) => x.state === 'ended', 4000);
     return s.state === 'ended' && s.stats.audioUnderruns === u0
       ? true
-      : `${s.state} ${s.positionMs} underruns ${u0}->${s.stats.audioUnderruns}`;
+      : `${s.state} ${logMs(s.positionUs)} underruns ${u0}->${
+          s.stats.audioUnderruns
+        }`;
   });
   await check('seek after the end, then play with sound', async () => {
-    const r = await player.seekTo(soundMs / 2, { mode: 'exact' });
+    const r = await player.seekTo(soundUs / 2, { mode: 'exact' });
     await player.play();
-    await until((x) => x.positionMs > soundMs / 2 + 1500, 4000);
+    await until((x) => x.positionUs > soundUs / 2 + 1_500_000, 4000);
     await sleep(1000); // a second of steady playback for the A/V readout
     const s = await snap();
     const off = s.stats.sync?.offsetMs ?? 0;
     return s.state === 'playing' &&
-      s.positionMs > soundMs / 2 + 1500 &&
+      s.positionUs > soundUs / 2 + 1_500_000 &&
       s.stats.audioUnderruns === u0 &&
       Math.abs(off) < 45
       ? true
-      : `${s.state} ${s.positionMs} (${r.status}) underruns ${u0}->${
+      : `${s.state} ${logMs(s.positionUs)} (${r.status}) underruns ${u0}->${
           s.stats.audioUnderruns
         }${av(s)}`;
   });
   await check('seek past the end', async () => {
     await player.pause();
-    const r = await player.seekTo(durationMs + 2000, { mode: 'exact' });
-    const s = await until((x) => x.positionMs >= durationMs - 100, 2000);
-    return s.positionMs <= durationMs && s.positionMs >= durationMs - 100
+    const r = await player.seekTo(durationUs + 2_000_000, { mode: 'exact' });
+    const s = await until((x) => x.positionUs >= durationUs - 100_000, 2000);
+    return s.positionUs <= durationUs && s.positionUs >= durationUs - 100_000
       ? true
-      : `${s.state} ${s.positionMs} of ${durationMs} (${r.status})`;
+      : `${s.state} ${logMs(s.positionUs)} of ${logMs(durationUs)} (${
+          r.status
+        })`;
   });
   await check('play after the seek past the end restarts', async () => {
-    await player.seekTo(1000, { mode: 'exact' });
+    await player.seekTo(1_000_000, { mode: 'exact' });
     await player.play();
-    await until((x) => x.positionMs > 2500, 4000);
+    await until((x) => x.positionUs > 2_500_000, 4000);
     await sleep(1000);
     const s = await snap();
     const off = s.stats.sync?.offsetMs ?? 0;
     return s.state === 'playing' &&
-      s.positionMs > 2500 &&
+      s.positionUs > 2_500_000 &&
       s.stats.audioUnderruns === u0 &&
       Math.abs(off) < 45
       ? true
-      : `${s.state} ${s.positionMs} underruns ${u0}->${
+      : `${s.state} ${logMs(s.positionUs)} underruns ${u0}->${
           s.stats.audioUnderruns
         }${av(s)}`;
   });
@@ -542,9 +644,15 @@ export async function syncRequestExists(): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A timeline value (µs) in ms, as the log lines print it. */
+// A source pts of -1 (a blank, a frame of another source) stays -1.
+const logMs = (us: number | null | undefined) =>
+  us == null || us < 0 ? `${us}` : `${us / 1000}`;
+
 type SeriesPoint = {
   tSec: number;
   state: string;
+  /** The preview's position (µs) in ms, as the result has always held it. */
   positionMs: number;
   offsetMs: number | null;
   windowMaxAbsMs: number | null;
@@ -562,13 +670,13 @@ type SeriesPoint = {
   decoders: string[];
 };
 
-function point(tSec: number, s: VideoPreviewSnapshot): SeriesPoint {
+function point(tSec: number, s: VideoPreviewStatus): SeriesPoint {
   const sy = s.stats.sync;
   const r = s.stats.renderer;
   return {
     tSec,
     state: s.state,
-    positionMs: s.positionMs,
+    positionMs: s.positionUs / 1000,
     offsetMs: sy?.offsetMs ?? null,
     windowMaxAbsMs: sy?.windowMaxAbsMs ?? null,
     meanMs: sy?.meanMs ?? null,
@@ -625,6 +733,14 @@ export async function runSyncRequest(
         ? { kind: 'fs', path: `${dir}/${req.clipFile}` }
         : fileSourceFromBundledPath(CLAP_CLIP)
     );
+    if (req.pcmChecks) {
+      await runPcmChecks(video, (l) => {
+        functionLines.push(l);
+        console.log(
+          `[P5-SYNC] pcm ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+        );
+      });
+    }
     const clipUs = Math.max(
       1,
       (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
@@ -648,7 +764,7 @@ export async function runSyncRequest(
     });
     show(player);
     for (let i = 0; i < 50; i += 1) {
-      const s = await player.getSnapshot();
+      const s = await player.getStatus();
       if (s.videoAttached && s.stats.renderer != null) break;
       await sleep(100);
     }
@@ -666,7 +782,9 @@ export async function runSyncRequest(
     if (req.parityChecks) {
       player.addListener('stateChanged', (e) =>
         console.log(
-          `[P5-SYNC] state ${e.previousState} -> ${e.state} at ${e.positionMs} ms`
+          `[P5-SYNC] state ${e.previousState} -> ${e.state} at ${logMs(
+            e.positionUs
+          )} ms`
         )
       );
       await runParityChecks(
@@ -693,7 +811,8 @@ export async function runSyncRequest(
       });
     }
     if (req.tailChecks) {
-      await runTailChecks(player, video.info.audio?.durationMs ?? 0, (l) => {
+      const soundUs = video.info.audio?.durationUs ?? 0;
+      await runTailChecks(player, soundUs, (l) => {
         functionLines.push(l);
         console.log(
           `[P5-SYNC] tail ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
@@ -713,7 +832,7 @@ export async function runSyncRequest(
     for (;;) {
       await sleep(every);
       const t = (Date.now() - t0) / 1000;
-      const s = await player.getSnapshot();
+      const s = await player.getStatus();
       const p = point(t, s);
       series.push(p);
       console.log(
@@ -742,8 +861,8 @@ export async function runSyncRequest(
     console.log(`[P5-SYNC] error ${error}`);
   } finally {
     show(null);
-    await player?.release().catch(() => {});
-    if (video) await releaseVideoBuffer(video).catch(() => {});
+    await player?.destroy().catch(() => {});
+    if (video) await releasePipelineVideoBuffer(video).catch(() => {});
   }
   try {
     await mkdir(dir);

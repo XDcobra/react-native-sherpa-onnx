@@ -20,7 +20,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import {
   createOfflineImageBufferFromFiles,
   getOfflineImageBufferFrameInfo,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { rasterizePdfPages } from 'react-native-sherpa-onnx/pdf';
@@ -282,7 +282,7 @@ export const OfflineImageBufferWidget = forwardRef<
       const id = bufferIdRef.current;
       bufferIdRef.current = null;
       if (id) {
-        releaseOfflineImageBuffer(id).catch(() => {});
+        releasePipelineImageBuffer(id).catch(() => {});
       }
     };
   }, []);
@@ -292,7 +292,7 @@ export const OfflineImageBufferWidget = forwardRef<
     bufferIdRef.current = null;
     setBufferInfo(null);
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 
@@ -351,7 +351,7 @@ export const OfflineImageBufferWidget = forwardRef<
         });
 
         if (requestId !== requestRef.current) {
-          await releaseOfflineImageBuffer(created.bufferId).catch(() => {});
+          await releasePipelineImageBuffer(created.bufferId).catch(() => {});
           return;
         }
 
@@ -426,7 +426,7 @@ export const OfflineImageBufferWidget = forwardRef<
         });
 
         if (requestId !== requestRef.current) {
-          await releaseOfflineImageBuffer(pages.bufferId).catch(() => {});
+          await releasePipelineImageBuffer(pages.bufferId).catch(() => {});
           return;
         }
 

@@ -174,6 +174,7 @@ internal object VideoBufferService {
     textTracks: VideoExportTextTracks? = null,
     textsJson: String? = null,
     framing: DoubleArray? = null,
+    canvasColor: String? = null,
     compositionJson: String? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
@@ -185,6 +186,7 @@ internal object VideoBufferService {
       textTracks?.cueTexts,
       textsJson,
       framing,
+      canvasColor,
       compositionJson,
     )
 

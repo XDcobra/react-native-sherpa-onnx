@@ -2,7 +2,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { buildStreamingSttInitBridgeOptions } from './sttNativeBridge';
 import type {
-  OnlineSTTModelType,
+  StreamingSttConcreteModelType,
   StreamingSttEngine,
   StreamingSttInitializeOptions,
   SttPipelineHandle,
@@ -32,12 +32,12 @@ function logSttPipelineStart(args: {
 }
 
 /**
- * Normalize a raw detected model type string to an {@link OnlineSTTModelType}.
+ * Normalize a raw detected model type string to an {@link StreamingSttConcreteModelType}.
  * Used internally by `createStreamingSTT` for auto-detection.
  */
 function normalizeToOnlineType(
   detectedType: string | undefined
-): OnlineSTTModelType {
+): StreamingSttConcreteModelType {
   const t = detectedType ?? '';
   switch (t) {
     case 'transducer':
@@ -71,7 +71,7 @@ export async function createStreamingSTT(
 ): Promise<StreamingSttEngine> {
   const instanceId = `streaming_stt_${++streamingSttInstanceCounter}`;
 
-  let effectiveModelType: OnlineSTTModelType;
+  let effectiveModelType: StreamingSttConcreteModelType;
   if (options.initMode === 'custom') {
     effectiveModelType = normalizeToOnlineType(options.modelType);
   } else if (options.modelType === 'auto' || options.modelType === undefined) {

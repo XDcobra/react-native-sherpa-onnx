@@ -35,7 +35,7 @@ jest.mock('../../segmentbuffer', () => {
   return {
     ...actual,
     getOfflineSegmentBufferSegments: jest.fn(),
-    createLiveSegmentBuffer: jest.fn(),
+    createEmptyLiveSegmentBuffer: jest.fn(),
     createEmptyOfflineSegmentBuffer: jest.fn(),
     appendLiveSegment: jest.fn(),
     finalizeLiveSegmentBuffer: jest.fn(),
@@ -66,7 +66,7 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import { segmentOfflineBuffer } from '../../segment';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -245,7 +245,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         durationMs: 1000,
       },
     ]);
-    (createLiveSegmentBuffer as jest.Mock).mockResolvedValue({
+    (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
       bufferId: 'seg_live_44444444-4444-4444-4444-444444444444',
     });
     (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
@@ -355,7 +355,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         durationMs: 3000,
       },
     ]);
-    (createLiveSegmentBuffer as jest.Mock).mockResolvedValue({
+    (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
       bufferId: 'seg_live_77777777-7777-7777-7777-777777777777',
     });
     (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
@@ -521,7 +521,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       (getOfflineSegmentBufferSegments as jest.Mock).mockResolvedValue(
         twoSpans
       );
-      (createLiveSegmentBuffer as jest.Mock).mockResolvedValue({
+      (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
         bufferId: 'seg_live_staging',
       });
       (appendLiveSegment as jest.Mock).mockResolvedValue({

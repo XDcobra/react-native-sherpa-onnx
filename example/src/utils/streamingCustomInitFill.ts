@@ -5,13 +5,13 @@ import {
   resolveFileSourceForModelInit,
 } from 'react-native-sherpa-onnx/detect';
 import type {
-  OnlineSTTModelType,
+  StreamingSttConcreteModelType,
   StreamingSttCustomPathKey,
 } from 'react-native-sherpa-onnx/stt';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
 export type FillStreamingCustomConfigResult = {
-  modelType: OnlineSTTModelType;
+  modelType: StreamingSttConcreteModelType;
   customConfig: Partial<Record<StreamingSttCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -56,7 +56,7 @@ function findTokens(files: string[]): string {
 
 function scanOnlinePaths(
   files: string[],
-  modelType: OnlineSTTModelType
+  modelType: StreamingSttConcreteModelType
 ): Partial<Record<StreamingSttCustomPathKey, string>> {
   const tokens = findTokens(files);
   switch (modelType) {
@@ -92,7 +92,7 @@ function toFileSource(path: string): FileSource {
 
 export async function fillStreamingCustomConfigFromFolder(args: {
   modelSource: FileSource;
-  modelType: OnlineSTTModelType;
+  modelType: StreamingSttConcreteModelType;
 }): Promise<FillStreamingCustomConfigResult> {
   const modelDir = await resolveFileSourceForModelInit(args.modelSource);
   const files = await listFilesRecursive(modelDir);

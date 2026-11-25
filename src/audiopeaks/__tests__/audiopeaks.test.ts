@@ -1,6 +1,6 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
   getOfflineImageBufferInfo: jest.fn(async (id: string) => ({ bufferId: id })),
 }));
 
@@ -249,8 +249,8 @@ describe('copyInto', () => {
       /copyAudioPeaksInto is not available/
     );
     installJsi();
-    await peaks.release();
-    await peaks.release();
+    await peaks.destroy();
+    await peaks.destroy();
     expect(native.releaseAudioPeaks).toHaveBeenCalledTimes(1);
     expect(native.releaseAudioPeaks).toHaveBeenCalledWith('pk_1');
     expect(() => peaks.copyInto(new Float32Array(8))).toThrow(
@@ -285,15 +285,25 @@ describe('renderImage', () => {
       waveColor: '#ff8000',
       backgroundColor: '#000',
     });
+    // The colours cross as the caller wrote them; native code parses them.
     expect(native.renderAudioPeaksImage).toHaveBeenCalledWith(
       'pk_1',
-      [10, 120, 3, 240, 48, 2, 255, 128, 0, 0, 0, 0]
+      [10, 120, 3, 240, 48, 2],
+      '#ff8000',
+      '#000'
     );
     expect(r.image.bufferId).toBe('img_off_1');
     expect(r.images).toBe(3);
+    await peaks.renderImage({ bucketsPerImage: 5, width: 10, height: 10 });
+    expect(native.renderAudioPeaksImage).toHaveBeenLastCalledWith(
+      'pk_1',
+      [0, 5, 1, 10, 10, 1],
+      '#2563eb',
+      '#111827'
+    );
   });
 
-  it('rejects bad geometry and colours before the native call', async () => {
+  it('rejects bad geometry before the native call', async () => {
     const peaks = await computeAudioPeaks({ buffer: OFF }, { bucketUs: 1 });
     await expect(
       peaks.renderImage({ bucketsPerImage: 0, width: 10, height: 10 })
@@ -301,34 +311,6 @@ describe('renderImage', () => {
     await expect(
       peaks.renderImage({ bucketsPerImage: 5, width: 10.5, height: 10 })
     ).rejects.toThrow(/width/);
-    await expect(
-      peaks.renderImage({
-        bucketsPerImage: 5,
-        width: 10,
-        height: 10,
-        waveColor: 'red',
-      })
-    ).rejects.toThrow(/waveColor/);
-    // The image is opaque RGB: no alpha, and the '#' is required.
-    await expect(
-      peaks.renderImage({
-        bucketsPerImage: 5,
-        width: 10,
-        height: 10,
-        waveColor: '#ff800080',
-      })
-    ).rejects.toMatchObject({
-      code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
-      message: expect.stringMatching(/waveColor has no alpha/),
-    });
-    await expect(
-      peaks.renderImage({
-        bucketsPerImage: 5,
-        width: 10,
-        height: 10,
-        backgroundColor: '000000',
-      })
-    ).rejects.toMatchObject({ code: 'AUDIO_PEAKS_INVALID_ARGUMENT' });
     expect(native.renderAudioPeaksImage).not.toHaveBeenCalled();
   });
 });

@@ -336,7 +336,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
 - (void)so_createPcmPlayer:(NSString *)playerId
                           audioBufferId:(NSString *)audioBufferId
                                       volume:(double)volume
-                                     startMs:(double)startMs
+                                   startAtUs:(double)startAtUs
                                     autoplay:(BOOL)autoplay
                     resolve:(RCTPromiseResolveBlock)resolve
                      reject:(RCTPromiseRejectBlock)reject
@@ -411,10 +411,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     // Create-time start position. Negative (or NaN) means "not set": offline
     // buffers start at 0, live buffers at the cursor's default position.
     // Offline clamps to [0, numSamples], live to the retained ring window.
-    const bool hasStartPosition = startMs >= 0.0;
+    const bool hasStartPosition = startAtUs >= 0.0;
     int64_t startSample = 0;
     if (hasStartPosition) {
-        startSample = std::max<int64_t>(0, (int64_t)((startMs / 1000.0) * (double)sampleRate));
+        startSample = std::max<int64_t>(0, (int64_t)((startAtUs / 1e6) * (double)sampleRate));
         if (liveEntry) {
             const int64_t oldest = liveEntry->oldestAvailablePos();
             const int64_t newest = std::max<int64_t>(oldest, liveEntry->totalSamplesWritten);
@@ -491,7 +491,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                 }];
             });
         };
-        session->onPositionCallback = [weakSelf, playerIdCopy, bufferIdCopy](double positionMs) {
+        session->onPositionCallback = [weakSelf, playerIdCopy, bufferIdCopy](double positionUs) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 SherpaOnnx *strongSelf = weakSelf;
                 if (!strongSelf) return;
@@ -499,7 +499,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                                          body:@{
                     @"playerId": playerIdCopy,
                     @"bufferId": bufferIdCopy,
-                    @"positionMs": @(positionMs),
+                    @"positionUs": @(positionUs),
                 }];
             });
         };
@@ -773,9 +773,9 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     }
 }
 
-- (void)so_seekPcmPlayerToMs:(NSString *)playerId
-                  positionMs:(double)positionMs
-                     resolve:(RCTPromiseResolveBlock)resolve
+- (void)so_seekPcmPlayer:(NSString *)playerId
+              positionUs:(double)positionUs
+                 resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
     if (playerId == nil || [playerId length] == 0) {
@@ -794,7 +794,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         return;
     }
 
-    int64_t sampleIndex = (int64_t)((positionMs / 1000.0) * session->sampleRate);
+    int64_t sampleIndex = (int64_t)((positionUs / 1e6) * session->sampleRate);
     if (sampleIndex < 0) sampleIndex = 0;
 
     // Check for live entry
@@ -813,8 +813,8 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         int64_t newest = liveEntry->totalSamplesWritten;
         if (sampleIndex < oldest || sampleIndex > newest) {
             reject(@"PCM_PLAYER_SEEK_OUT_OF_RANGE",
-                   [NSString stringWithFormat:@"Seek position %.0f ms (sample %lld) is outside available range [%lld, %lld]",
-                    positionMs, (long long)sampleIndex, (long long)oldest, (long long)newest], nil);
+                   [NSString stringWithFormat:@"Seek position %.0f us (sample %lld) is outside available range [%lld, %lld]",
+                    positionUs, (long long)sampleIndex, (long long)oldest, (long long)newest], nil);
             return;
         }
 
@@ -889,18 +889,18 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (it != g_pcm_live_entries.end()) liveEntry = it->second;
     }
 
-    double startMs = 0.0;
+    double startUs = 0.0;
     if (liveEntry) {
         int64_t oldest = liveEntry->oldestAvailablePos();
-        startMs = (double)oldest / (double)liveEntry->sampleRate * 1000.0;
+        startUs = (double)oldest / (double)liveEntry->sampleRate * 1e6;
     }
 
-    [self so_seekPcmPlayerToMs:playerId positionMs:startMs resolve:resolve reject:reject];
+    [self so_seekPcmPlayer:playerId positionUs:startUs resolve:resolve reject:reject];
 }
 
-- (void)so_getPcmPlayerPositionMs:(NSString *)playerId
-                          resolve:(RCTPromiseResolveBlock)resolve
-                           reject:(RCTPromiseRejectBlock)reject
+- (void)so_getPcmPlayerStatus:(NSString *)playerId
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject
 {
     if (playerId == nil || [playerId length] == 0) {
         reject(@"PCM_PLAYER_NOT_FOUND", @"playerId is required", nil);
@@ -915,7 +915,16 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     if (so_reject_if_terminal_oom(session, reject)) {
         return;
     }
-    resolve(@(session->getPositionMs()));
+    // `ended` once the end of the buffer was played; `paused` also before the first play.
+    NSString *state = session->endedEmitted.load()
+                          ? @"ended"
+                          : (session->isPlaying.load() ? @"playing" : @"paused");
+    resolve(@{
+        @"playerId" : [NSString stringWithUTF8String:session->playerId.c_str()],
+        @"bufferId" : [NSString stringWithUTF8String:session->bufferId.c_str()],
+        @"state" : state,
+        @"positionUs" : @(session->getPositionUs()),
+    });
 }
 
 - (void)so_destroyPcmPlayer:(NSString *)playerId

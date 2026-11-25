@@ -35,7 +35,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   appendLiveTextSegment,
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
@@ -126,7 +126,7 @@ async function createStreamingSessionEngine(options: {
   return {
     getSampleRate: () => ttsEngine.getSampleRate(),
     async startSession(audioOut, pipelineOptions) {
-      const textBuffer = await createLiveTextBuffer({
+      const textBuffer = await createEmptyLiveTextBuffer({
         streamEvents: { partial: { enabled: false, minIntervalMs: 0 } },
       });
       activeTextBufferId = textBuffer.bufferId;

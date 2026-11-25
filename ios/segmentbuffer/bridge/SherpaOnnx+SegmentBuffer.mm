@@ -326,7 +326,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
 #ifdef __cplusplus
   std::string error;
   if (!seg_engine_detach(seg_std_from_ns(engineId), flushFinal.boolValue, &error)) {
-    std::string code = "ENGINE_DETACHED";
+    std::string code = "SEGMENTATION_ENGINE_DETACHED";
     const auto colon = error.find(':');
     if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
     seg_reject_coded(reject, code, error);
@@ -347,7 +347,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
   std::string code;
   std::string error;
   if (!seg_engine_get_info(seg_std_from_ns(engineId), &info, &code, &error)) {
-    seg_reject_coded(reject, code.empty() ? std::string("ENGINE_DETACHED") : code, error);
+    seg_reject_coded(reject, code.empty() ? std::string("SEGMENTATION_ENGINE_DETACHED") : code, error);
     return;
   }
   resolve(seg_engine_info_to_dict(info));

@@ -528,7 +528,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   if (!_resolvedMarkers.invalidIds.empty() && _resolvedMarkers.invalidIds != _reportedInvalidMarkers) {
     std::string ids;
     for (const auto &id : _resolvedMarkers.invalidIds) ids += (ids.empty() ? "" : ", ") + id;
-    [self emitError:"ERR_READER_INVALID_ARGUMENT" message:"Unknown marker block or range: " + ids];
+    [self emitError:"READER_INVALID_ARGUMENT" message:"Unknown marker block or range: " + ids];
   }
   _reportedInvalidMarkers = _resolvedMarkers.invalidIds;
   return changed;
@@ -748,7 +748,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   if (!_resolved.invalidIds.empty() && _resolved.invalidIds != _reportedInvalid) {
     std::string ids;
     for (const auto &id : _resolved.invalidIds) ids += (ids.empty() ? "" : ", ") + id;
-    [self emitError:"ERR_READER_INVALID_ARGUMENT" message:"Unknown highlight range: " + ids];
+    [self emitError:"READER_INVALID_ARGUMENT" message:"Unknown highlight range: " + ids];
   }
   _reportedInvalid = _resolved.invalidIds;
   return changed;
@@ -1062,7 +1062,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   if (!_documentId.empty()) {
     next = rdr::ReaderRegistry::Instance().Snapshot(_documentId);
     if (!next) {
-      [self emitError:"ERR_READER_NOT_FOUND" message:"Reader document not found: " + _documentId];
+      [self emitError:"READER_NOT_FOUND" message:"Reader document not found: " + _documentId];
     }
   } else if (_debugRowCount > 0) {
     next = rdr::MakePlaceholderSnapshot(_debugRowCount);
@@ -1802,7 +1802,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
     if (sec >= 0 && _snap->sections[sec].blockCount > 0) block = _snap->sections[sec].firstBlock;
   }
   if (block < 0) {
-    [self emitError:"ERR_READER_INVALID_ARGUMENT" message:"Unknown locator: " + std::string(blockId.UTF8String ?: "")];
+    [self emitError:"READER_INVALID_ARGUMENT" message:"Unknown locator: " + std::string(blockId.UTF8String ?: "")];
     return;
   }
   [self scrollToBlock:block offset:(int)offset animated:animated];
