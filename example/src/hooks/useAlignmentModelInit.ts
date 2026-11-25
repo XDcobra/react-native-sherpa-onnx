@@ -4,7 +4,7 @@ import {
   createAlignment,
   detectAlignmentModel,
   type AlignmentEngine,
-  type AlignmentModelType,
+  type AlignmentModelFamily,
 } from 'react-native-sherpa-onnx/alignment';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { getModelDisplayName, toDetectSource } from '../modelConfig';
@@ -65,7 +65,7 @@ export function useAlignmentModelInit(
     null
   );
   const [preparedModelType, setPreparedModelType] = useState<
-    AlignmentModelType | string | null
+    AlignmentModelFamily | string | null
   >(null);
   const [initializedSummary, setInitializedSummary] = useState<string | null>(
     null
@@ -186,7 +186,7 @@ export function useAlignmentModelInit(
       const modelSource = resolveModelPath(modelFolder);
       const detection = await detectAlignmentModel(
         await toDetectSource(modelSource),
-        { modelType: 'auto' as AlignmentModelType }
+        { modelType: 'auto' as AlignmentModelFamily }
       );
       const modelPath = detection.paths?.model?.trim();
       if (!detection.success || !modelPath) {

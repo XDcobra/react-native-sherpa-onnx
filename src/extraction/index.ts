@@ -203,9 +203,7 @@ export async function extractArchive(
   // Filesystem: probe unless skipped. Do not pass archive.fileSize as
   // expectedBytes (usually on-disk size). Catalog size → probeArchiveIntegrity.
   if (options?.skipIntegrityProbe !== true) {
-    await probeArchiveIntegrity(archive.archivePath, {
-      format: archive.format,
-    });
+    await probeArchiveIntegrity(archive.archivePath);
   }
 
   return extractTarBz2(

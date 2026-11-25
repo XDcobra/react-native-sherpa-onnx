@@ -14,11 +14,6 @@ export type ProbeArchiveFormat = 'tar.bz2' | 'tar.zst' | 'tar.gz' | 'tar.xz';
 export type ProbeArchiveIntegrityOptions = {
   /** When set and file size is smaller → truncated. */
   expectedBytes?: number;
-  /**
-   * Declared format hint (unused by native auto-detect; kept for API compat).
-   * @deprecated Native libarchive auto-detects; this field is ignored.
-   */
-  format?: ProbeArchiveFormat;
 };
 
 export type ProbeArchiveIntegrityOk = {

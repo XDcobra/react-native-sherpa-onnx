@@ -5,7 +5,7 @@ import type { ExtractArchiveResult } from './extraction/types';
 /**
  * TurboModule init bridge option shapes (flat ReadableMap / NSDictionary).
  * Must live in this file — React Native codegen does not resolve imported type aliases.
- * Builders: `buildSttInitBridgeOptions`, `buildOnlineSttInitBridgeOptions`, `buildTtsInitBridgeOptions`, `buildVadInitBridgeOptions`.
+ * Builders: `buildSttInitBridgeOptions`, `buildStreamingSttInitBridgeOptions`, `buildTtsInitBridgeOptions`, `buildVadInitBridgeOptions`.
  */
 
 /** `initializeStt(instanceId, options)` — offline STT. */
