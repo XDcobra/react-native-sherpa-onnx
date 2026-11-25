@@ -347,7 +347,10 @@ Status ExportMuxer::Open(const ExportMuxSpec& spec) {
   if (spec.pcm) {
     auto st = audio_.Open(av_.fmt, FormatWantsAac(spec.format), spec.pcm, spec.totalUs);
     if (!st.ok) {
-      if (spec.pcmRequired) {
+      // Only a build without the encoder exports the clip's track as video
+      // only; any other failure (the encoder, its stream, the resampler) fails
+      // the export, as the encoder's own failures did before.
+      if (spec.pcmRequired || st.errorCode != kErrEncoderUnavailable) {
         return st;
       }
       // Clip track without a matching encoder in this build: video only, as before.

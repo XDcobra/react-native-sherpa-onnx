@@ -16,6 +16,7 @@
 #include "encode/FakeEncoder.h"
 #include "encode/GpuExportVideo.h"
 #include "encode/VideoExportSession.h"
+#include "encode/ExportMux.h"
 #ifdef HAVE_FFMPEG
 #include "encode/FfmpegVideoEncoder.h"
 #endif
@@ -2804,3 +2805,33 @@ TEST_F(ExportColorFollowsDecoderTest, FailedSegmentedExportLeavesNoFile) {
 }
 
 #endif  // HAVE_FFMPEG
+
+// The clip's sound is dropped (video only) only when the build has no audio
+// encoder. Any other failure of the audio writer (here its resampler, from a
+// source at 0 Hz) fails the muxer: before, the muxer went on with a writer
+// that looked open and crashed on the first video packet.
+TEST(ExportMuxerAudio, AnAudioWriterThatFailsToOpenFailsTheExport) {
+  struct ZeroRate : ExportPcmSource {
+    int sampleRate() const override { return 0; }
+    int64_t frameCount() const override { return 48000; }
+    int64_t Read(int64_t, float* dst, int64_t count) override {
+      std::fill(dst, dst + count, 0.f);
+      return count;
+    }
+  };
+  ZeroRate pcm;
+  ExportMuxSpec spec;
+  spec.outPath = ::testing::TempDir() + "/mux_audio_open_fail.mp4";
+  spec.format = "mp4";
+  spec.codec = VideoCodec::H264;
+  spec.width = 64;
+  spec.height = 64;
+  spec.bitrate = 100000;
+  spec.totalUs = 1'000'000;
+  spec.pcm = &pcm;
+  spec.pcmRequired = false;  // the clip's track
+  ExportMuxer mux;
+  const Status st = mux.Open(spec);
+  EXPECT_FALSE(st.ok) << "the muxer kept a half-open audio writer";
+  EXPECT_NE(st.errorMessage.find("audio"), std::string::npos) << st.errorMessage;
+}

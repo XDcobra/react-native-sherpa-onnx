@@ -60,7 +60,8 @@ class ExportAudioWriter {
   /** Writes the rest of the track and flushes the encoder. */
   Status Finish(std::atomic<bool>* cancel);
 
-  bool open() const { return enc_ != nullptr; }
+  /** `Open` succeeded (a failed `Open` leaves the writer closed). */
+  bool open() const { return source_ != nullptr; }
   const char* codecName() const;
   int encoderSampleRate() const;
 
