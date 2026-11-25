@@ -205,11 +205,20 @@ class CompositorRenderer : public IVideoRenderer {
   /**
    * E5 `updateComposition`: swaps the composition on the render thread (the
    * overlays are re-uploaded, the scenes follow) while playing. `*timingChanged`
-   * is true when the output frames differ (the player then restarts the video
-   * feed at the same output time; the sound is not touched). Waits for the
-   * render thread.
+   * is true when the output frames differ: the frames of the old ones stop, and
+   * the caller restarts the video feed at the same output time (the sound is
+   * not touched); the same frames go on, with the new scenes.
+   *
+   * An update while the render thread still opens waits for the open (X-1):
+   * refused only when the open failed or the view went
+   * (`VIDEO_PREVIEW_INVALID_STATE`); a composition the render thread cannot
+   * build is refused with its code (the preview fails when the old one was torn
+   * down already: other video sources). Any thread: it waits for the render
+   * thread (up to `timeoutUs` for it to start the update; one it started is
+   * waited out), never for the pump.
    */
-  Status UpdateComposition(std::shared_ptr<const PreviewCompositionSpec> spec, bool* timingChanged);
+  Status UpdateComposition(std::shared_ptr<const PreviewCompositionSpec> spec, bool* timingChanged,
+                           int64_t timeoutUs = 10'000'000);
 
   CompositorReadouts readouts() const;
   /** Waits until the render thread opened (or failed to); true when open. */
@@ -220,8 +229,11 @@ class CompositorRenderer : public IVideoRenderer {
     std::vector<uint8_t> rgba;
     int width = 0;
     int height = 0;
+    /** The clip's frame it shows: pts and presentation index (-1: a blank or another source's frame). */
     int64_t ptsUs = 0;
     int64_t frameIndex = -1;
+    /** Its time on the preview's timeline (a composition's output time; the pts for a clip). */
+    int64_t outPtsUs = 0;
   };
   /** `VIDEO_INVALID_STATE` before the first frame; waits up to `timeoutUs` for the GPU. */
   Status CaptureLast(Capture* out, int64_t timeoutUs);
@@ -242,19 +254,32 @@ class CompositorRenderer : public IVideoRenderer {
     std::vector<LayerPart> parts;
   };
   enum class JobKind { Frame, Capture, Reopen, Recompose };
+  /** What a recompose did (written by the render thread under `jobsMu_`). */
+  struct RecomposeResult {
+    Status status = Status::Fail(kErrTryAgain, "pending");
+    bool changed = false;
+    /** The old composition's layers were closed (a failure leaves no usable composition). */
+    bool tornDown = false;
+    bool started = false;
+    bool done = false;
+  };
   struct Job {
     JobKind kind = JobKind::Frame;
+    /** Reopen: after a lost session, the further sources' decoders too. */
+    bool withLayers = false;
     uint64_t gen = 0;
     DecodedRawFrame frame;
     int64_t presentAtNs = 0;
     bool first = false;
     int64_t outIndex = -1;
+    /** The clip's frame (presentation index) of a composition frame; -1: none or unknown. */
+    int64_t pres = -1;
     bool blank = false;
     int64_t schedPtsUs = 0;
     std::shared_ptr<compose::DecodeAhead> ahead;
     std::vector<LayerPart> parts;
     std::shared_ptr<const PreviewCompositionSpec> spec;
-    bool* timingChanged = nullptr;
+    std::shared_ptr<RecomposeResult> recompose;
     Capture* capture = nullptr;
     Status* captureStatus = nullptr;
     bool* captureDone = nullptr;
@@ -272,7 +297,8 @@ class CompositorRenderer : public IVideoRenderer {
   void CloseOnRenderThread();
   Status PresentOnRenderThread(Job& job);
   void CaptureOnRenderThread(Job& job);
-  Status ReopenDecoderOnRenderThread();
+  /** `withLayers`: after a lost session, the further sources' decoders are opened again too. */
+  Status ReopenDecoderOnRenderThread(bool withLayers);
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
   Status BuildComposition();
   /** E5: the composition of `opts_.composition` with the decoder's range and the overlays uploaded. */
@@ -288,6 +314,13 @@ class CompositorRenderer : public IVideoRenderer {
   /** E24: the layer sources the composition `spec` needs differ from the open ones. */
   bool LayerSourcesChanged(const PreviewCompositionSpec& spec) const;
   void FailLocked(Status st);
+  /**
+   * X-4 (`mu_`): the decoders lost their session (`compose::IsDecoderSessionLost`):
+   * the sequence stops, the decoders are opened again on the render thread and
+   * `onDecoderLost` asks the player for a seek. A few times in a row at most
+   * (no frame shown in between); then it is a failure.
+   */
+  void LoseDecoderLocked(const Status& st);
   void EnqueueJob(Job job);
   /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
   bool TrySignalEndLocked();
@@ -328,6 +361,9 @@ class CompositorRenderer : public IVideoRenderer {
   bool failReported_ = false;
   Status failure_ = Status::Ok();
   bool failed_ = false;
+  /** X-4: sessions lost since a frame was last shown, and a seek for the player is due. */
+  int lostInARow_ = 0;
+  bool lostPending_ = false;
 
   // E5 sequence state (pump thread, `mu_`).
   std::shared_ptr<compose::DecodeAhead> ahead_;
@@ -345,6 +381,12 @@ class CompositorRenderer : public IVideoRenderer {
   int64_t seqRequestUs_ = 0;
   int64_t seqRequestedGen_ = 0;
   bool seqActive_ = false;
+  /**
+   * An update runs on the render thread (X-1, X-2): `Drain` neither takes the
+   * composition it publishes nor starts a sequence until `UpdateComposition`
+   * swapped it in (with the restart of a changed one).
+   */
+  bool recomposing_ = false;
 
   // Shared with the render thread (jobsMu_).
   mutable std::mutex jobsMu_;
@@ -363,6 +405,8 @@ class CompositorRenderer : public IVideoRenderer {
   bool publishedInOrder_ = true;
   /** E5: the composition the render thread built (the pump thread takes a copy in `Drain`). */
   std::shared_ptr<const compose::Composition> publishedComp_;
+  /** The update in progress changed the frames: `Drain` hands no frame of the old ones on. */
+  bool recomposeChangedTiming_ = false;
   std::vector<Event> events_;
   std::atomic<uint64_t> renderGen_{0};
   CompositorReadouts readouts_;
@@ -373,6 +417,7 @@ class CompositorRenderer : public IVideoRenderer {
   /** Frames the presenter could not take (iOS in the background). */
   int64_t droppedRender_ = 0;
   int64_t lastPtsUs_ = 0;
+  int64_t lastOutPtsUs_ = 0;
   int64_t lastIndex_ = -1;
   int64_t lastOut_ = -1;
   bool havePresented_ = false;
@@ -396,6 +441,8 @@ class CompositorRenderer : public IVideoRenderer {
   LayerSources layers_;
   /** The generation the layers' bindings belong to (render thread). */
   uint64_t boundGen_ = 0;
+  /** The composition the render thread built last (layers are opened again from it). */
+  std::shared_ptr<const PreviewCompositionSpec> renderSpec_;
   struct CompositionHolder;
   std::unique_ptr<CompositionHolder> comp_;
 };

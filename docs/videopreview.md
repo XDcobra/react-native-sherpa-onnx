@@ -99,7 +99,7 @@ A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIE
 
 **Seams.** A jump to another place in the clip (a non-contiguous seam) is a decoder seek: a hardware decoder needs a moment to restart from its keyframe, and the picture holds the last frame and then drops frames to catch up with the clock. The sound does not wait for it: the audio feed never runs on the decode thread, and the sound across a seam is sample for sample what the offline render of the same plan makes (a hard cut, as in the export). A seam that continues the clip (the next range starts where the last ended) is not a jump.
 
-**A/V sync readout.** `stats.sync` is measured against the audio output's own timestamps (not against the clock the frames were scheduled from, which would read zero): for every frame handed to the display, the sound heard at its present time minus the frame's output time.
+**A/V sync readout.** `stats.sync` is measured against the audio output's own timestamps (not against the clock the frames were scheduled from, which would read zero): for every frame handed to the display, the sound heard at its present time minus the frame's output time. Only frames shown while the sound plays are measured: not the first 1.5 s after a start or seek, and not the picture after the end of the sound (a clip whose picture runs on, where nothing plays to be in sync with).
 
 | Field | Meaning |
 | --- | --- |
@@ -144,6 +144,8 @@ const player = await createVideoPreviewPlayer(hdrClip, { dynamicRange: 'keepHdr'
 const { stats } = await player.getSnapshot();
 // stats.renderer ≈ { kind: 'compositor', dynamicRange: 'hlg', dynamicRangeReason: 'HDR display', … }
 ```
+
+**Back from the background (iOS).** VideoToolbox may invalidate a decoder's session while the app is in the background. The compositor then opens the decoder again (the clip's and the composition's other videos) and the preview seeks to where it was (a `seekCompleted` event), so the picture goes on instead of freezing; when the session is lost again before a frame was shown, three times in a row, the preview reports `VIDEO_PREVIEW_RENDER_FAILED`.
 
 `snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 
@@ -383,7 +385,7 @@ Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewSt
 await player.updateComposition({ segments: [{ fromUs: 0, toUs: 3_000_000 }] });
 ```
 
-Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes.
+Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes. The view's compositor takes the new composition first and the player only after it did: an update right after the view attached waits until the compositor started; one it cannot take (`VIDEO_PREVIEW_INVALID_STATE`: the compositor failed to start, or the view went) changes nothing. The images are decoded and the timing and sound are planned while the preview goes on playing (the sound does not stop during an update of the overlays).
 
 ### `player.captureFrame(options?)`
 
@@ -393,11 +395,11 @@ captureFrame(options?: { compareTo?: OfflineImageBufferRef }): Promise<VideoPrev
 
 ```ts
 const cap = await player.captureFrame({ compareTo: exportFrame });
-// { image, width, height, sourcePtsMs, sourceFrameIndex, difference?: { psnrDb, maxError, meanError } }
+// { image, width, height, sourcePtsMs, sourceFrameIndex, outputPtsMs, difference?: { psnrDb, maxError, meanError } }
 await releaseOfflineImageBuffer(cap.image);
 ```
 
-The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the source frame it shows. With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
+The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the clip's frame it shows (`sourcePtsMs`, `sourceFrameIndex`; in a composition the source frame of that output frame, -1 for a blank or a frame of another source) and its time on the preview's timeline (`outputPtsMs`: the output time of a composition). With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
 
 ### `player.addListener(type, listener)`
 

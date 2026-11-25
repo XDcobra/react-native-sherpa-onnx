@@ -14,6 +14,7 @@
 #include "compose/CompositionDescription.h"
 #include "compose/DecodeAhead.h"
 #include "compose/FrameLifetime.h"
+#include "compose/GpuDecodeSession.h"
 #include "compose/SceneBuilder.h"
 #include "encode/ExportPlan.h"
 #include "preview/FrameScheduler.h"
@@ -31,6 +32,8 @@ constexpr size_t kMaxFrameJobs = 2;
 constexpr size_t kMeanWindow = 60;
 constexpr int64_t kEosOutputQuietNs = 1'000'000'000LL;
 constexpr int kBindTries = 2500;  // x 200 us
+// Lost decoder sessions opened again with no frame shown in between (X-4).
+constexpr int kMaxLostInARow = 3;
 
 int64_t SteadyNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -98,6 +101,8 @@ Status CompositorRenderer::Configure(const VideoTrackInfo& track) {
     eosWanted_ = eosSignaled_ = eosFired_ = flushAfterEos_ = false;
     failed_ = failReported_ = false;
     failure_ = Status::Ok();
+    lostInARow_ = 0;
+    lostPending_ = false;
     watchdog_ = SilenceWatchdog(opts_.silenceTimeoutNs);
   }
   if (!opts_.makePresenter) {
@@ -135,6 +140,11 @@ Status CompositorRenderer::Submit(const EncodedPacket& pkt, bool displayFlag, ui
   }
   displayByPts_[pkt.ptsUs] = displayFlag;
   Status st = decoder_->Submit(pkt);
+  if (!st.ok && compose::IsDecoderSessionLost(st)) {
+    // Opened again on the render thread; the player seeks once it is back.
+    LoseDecoderLocked(st);
+    return Status::Fail(kErrTryAgain, "the decoder is being opened again");
+  }
   if (!st.ok) {
     displayByPts_.erase(pkt.ptsUs);
     if (st.errorCode == kErrTryAgain) {
@@ -292,7 +302,13 @@ bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of,
     Status st = ahead_->Take(&pres, &f, 0);
     if (!st.ok) {
       // Nothing ready yet, or the decoder failed (then `failedAt` says so).
-      if (ahead_->failedAt() >= 0) FailLocked(st);
+      if (ahead_->failedAt() >= 0) {
+        if (compose::IsDecoderSessionLost(st)) {
+          LoseDecoderLocked(st);
+        } else {
+          FailLocked(st);
+        }
+      }
       return false;
     }
     if (pres != of.sourceFrame) {
@@ -305,7 +321,11 @@ bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of,
   }
   Status fail = Status::Ok();
   if (!layers_.Pull(*seqComp_, of, &r->parts, &fail)) {
-    if (!fail.ok) FailLocked(fail);
+    if (!fail.ok && compose::IsDecoderSessionLost(fail)) {
+      LoseDecoderLocked(fail);
+    } else if (!fail.ok) {
+      FailLocked(fail);
+    }
     return false;
   }
   // No decoded frame of the clip: a blank, a still, or a segment of another source.
@@ -410,6 +430,37 @@ void CompositorRenderer::FailLocked(Status st) {
   failure_ = std::move(st);
 }
 
+void CompositorRenderer::LoseDecoderLocked(const Status& st) {
+  if (failed_ || !decoder_) return;
+  if (++lostInARow_ > kMaxLostInARow) {
+    FailLocked(Status::Fail(kErrPreviewRenderFailed,
+                            "the decoder lost its session again after being opened again: " +
+                                st.errorMessage));
+    return;
+  }
+  VIDEO_LOGW("video.preview compositor: decoder session lost (%s); opening it again",
+             st.errorMessage.c_str());
+  // Every frame of the old session goes: those decoded, handed to the render
+  // thread and not started, and the decode-aheads' (stopped first).
+  StopSequenceLocked();
+  ready_.clear();
+  displayByPts_.clear();
+  expectedNext_ = -1;
+  decoder_.reset();
+  lostPending_ = true;
+  std::lock_guard<std::mutex> jl(jobsMu_);
+  for (auto it = jobs_.begin(); it != jobs_.end();) {
+    it = it->kind == JobKind::Frame ? jobs_.erase(it) : std::next(it);
+  }
+  published_.reset();
+  reopening_ = true;
+  Job j;
+  j.kind = JobKind::Reopen;
+  j.withLayers = true;
+  jobs_.push_back(std::move(j));
+  jobsCv_.notify_all();
+}
+
 void CompositorRenderer::EnqueueJob(Job job) {
   std::lock_guard<std::mutex> jl(jobsMu_);
   jobs_.push_back(std::move(job));
@@ -423,6 +474,8 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
   std::function<void(uint64_t, int64_t, int64_t)> presentedCb;
   std::function<void(uint64_t)> eosCb;
   std::function<void(Status)> failCb;
+  std::function<void(uint64_t)> lostCb;
+  uint64_t lostGen = 0;
   Status fail = Status::Ok();
   bool fireEos = false;
   uint64_t eosGen = 0;
@@ -449,7 +502,9 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         // E5: the decoder's frames come through a DecodeAhead in output order.
         inOrder_ = true;
         readyDepth_ = kReadyDepth;
-        if (publishedComp_ != seqComp_ && publishedComp_ != nullptr) seqComp_ = publishedComp_;
+        if (publishedComp_ != seqComp_ && publishedComp_ != nullptr && !recomposing_) {
+          seqComp_ = publishedComp_;
+        }
       }
       for (auto& e : events_) {
         if (e.gen == gen_) events.push_back(e);
@@ -464,7 +519,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
     if (decoder_ && !failed_) {
       // Decoded frames, up to the queue depth (deeper for a decode-order decoder).
       const bool sequence = opts_.composition != nullptr;
-      if (sequence && seqRequested_ && seqComp_ != nullptr && !seqActive_) {
+      if (sequence && seqRequested_ && seqComp_ != nullptr && !seqActive_ && !recomposing_) {
         // E5: start decoding at the requested output time. The frame nearest
         // to it comes first; the rest of the output follows in order, jumps
         // between ranges included (the export's decode-ahead and session).
@@ -546,7 +601,12 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       bool firstNow = false;
       for (const auto& e : events) firstNow = firstNow || e.first;
       if (firstNow) firstSeen_ = true;
-      const bool holdForFirst = firstQueued_ && (!firstSeen_ || firstNow);
+      bool holdForFirst = firstQueued_ && (!firstSeen_ || firstNow);
+      if (recomposing_) {
+        // An update changed the frames: the ones queued here are of the old ones.
+        std::lock_guard<std::mutex> jl(jobsMu_);
+        holdForFirst = holdForFirst || recomposeChangedTiming_;
+      }
       // One decision per frame, the legacy renderers' rules.
       const int64_t vs = vsyncNs > 0 ? vsyncNs : 16'666'666;
       while (!failed_ && !ready_.empty() && !holdForFirst) {
@@ -609,6 +669,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         const bool first = job.first;
         job.frame = std::move(head.frame);
         job.outIndex = head.outIndex;
+        job.pres = head.pres;
         job.blank = head.blank;
         job.schedPtsUs = head.schedPtsUs;
         job.ahead = std::move(head.ahead);
@@ -636,6 +697,12 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         }
       }
     }
+    if (!events.empty()) lostInARow_ = 0;  // a frame came after the last loss
+    if (lostPending_ && !failed_) {
+      lostPending_ = false;
+      lostCb = onDecoderLost;
+      lostGen = gen_;
+    }
     for (const auto& e : events) {
       ++stats_.rendered;
       stats_.avOffsetMsMean = stats_.avOffsetMsMean * 0.9 + (e.ptsUs - clockUs) / 10000.0;
@@ -648,6 +715,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
   }
   // Callbacks without the locks: a loop seek flushes this renderer.
   if (failCb) failCb(fail);
+  if (lostCb) lostCb(lostGen);
   for (const auto& e : events) {
     if (e.first && firstCb) firstCb(e.gen, e.ptsUs);
     if (frameCb) frameCb(e.gen, e.ptsUs);
@@ -761,6 +829,7 @@ void CompositorRenderer::RenderThread() {
       job = std::move(jobs_.front());
       jobs_.pop_front();
       busy_ = true;
+      if (job.recompose) job.recompose->started = true;
     }
     if (job.kind == JobKind::Frame) {
       if (opened_ && job.gen == renderGen_.load()) {
@@ -779,31 +848,37 @@ void CompositorRenderer::RenderThread() {
     } else if (job.kind == JobKind::Capture) {
       CaptureOnRenderThread(job);
     } else if (job.kind == JobKind::Reopen) {
-      Status st = ReopenDecoderOnRenderThread();
+      Status st = ReopenDecoderOnRenderThread(job.withLayers);
       std::lock_guard<std::mutex> jl(jobsMu_);
       if (!st.ok && renderFailure_.ok) renderFailure_ = st;
     } else if (job.kind == JobKind::Recompose) {
-      Status st = opened_ ? RecomposeOnRenderThread(job) : Status::Fail(kErrInvalidState, "not open");
+      // Queued while the render thread opened, it runs after the open (X-1).
+      Status st = opened_ ? RecomposeOnRenderThread(job)
+                          : Status::Fail(kErrPreviewInvalidState,
+                                         "the compositor did not open: " + open.errorMessage);
       std::lock_guard<std::mutex> jl(jobsMu_);
-      if (job.captureStatus) *job.captureStatus = st;
+      job.recompose->status = st;
     }
     {
       std::lock_guard<std::mutex> jl(jobsMu_);
       busy_ = false;
       if (job.kind == JobKind::Reopen) reopening_ = false;
-      if ((job.kind == JobKind::Capture || job.kind == JobKind::Recompose) && job.captureDone) {
-        *job.captureDone = true;
-      }
+      if (job.kind == JobKind::Capture && job.captureDone) *job.captureDone = true;
+      if (job.recompose) job.recompose->done = true;
       jobsCv_.notify_all();
     }
   }
   CloseOnRenderThread();
   std::lock_guard<std::mutex> jl(jobsMu_);
-  // Captures that never ran.
+  // Captures and updates that never ran.
   for (auto& j : jobs_) {
-    if ((j.kind == JobKind::Capture || j.kind == JobKind::Recompose) && j.captureDone) {
+    if (j.kind == JobKind::Capture && j.captureDone) {
       *j.captureStatus = Status::Fail(kErrInvalidState, "the preview closed");
       *j.captureDone = true;
+    }
+    if (j.recompose) {
+      j.recompose->status = Status::Fail(kErrPreviewInvalidState, "the preview closed");
+      j.recompose->done = true;
     }
   }
   jobs_.clear();
@@ -879,6 +954,7 @@ Status CompositorRenderer::OpenOnRenderThread() {
              source_.range == ColorRange::Full ? "full" : "limited");
   Status st = BuildComposition();
   if (!st.ok) return st;
+  renderSpec_ = opts_.composition;
   if (opts_.composition != nullptr && opts_.composition->loaded && comp_) {
     // E24: a decoder per further video source, under the decoder budget.
     st = layers_.Open(platform_.get(), *opts_.composition->loaded, comp_->comp, opts_.ownerKey,
@@ -897,7 +973,7 @@ Status CompositorRenderer::OpenOnRenderThread() {
   return Status::Ok();
 }
 
-Status CompositorRenderer::ReopenDecoderOnRenderThread() {
+Status CompositorRenderer::ReopenDecoderOnRenderThread(bool withLayers) {
   if (!platform_) return Status::Fail(kErrInvalidState, "not open");
   const VideoTrackInfo& track = track_;
   if (inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
@@ -906,6 +982,13 @@ Status CompositorRenderer::ReopenDecoderOnRenderThread() {
   auto opened = platform_->OpenDecoder(decision_.provider, track);
   if (!opened.ok()) return opened.status;
   source_ = std::move(opened.value);
+  if (withLayers && renderSpec_ && renderSpec_->loaded && comp_ && !layers_.empty()) {
+    // X-4: the further sources' decoders lost their sessions with the clip's.
+    layers_.Close();
+    Status st = layers_.Open(platform_.get(), *renderSpec_->loaded, comp_->comp, opts_.ownerKey,
+                             opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
+    if (!st.ok) return st;
+  }
   // `Drain` picks the new decoder up on the pump thread.
   std::lock_guard<std::mutex> jl(jobsMu_);
   published_ = source_.decoder;
@@ -1047,7 +1130,10 @@ bool SameTiming(const compose::Composition& a, const compose::Composition& b) {
     b.SourceSpan(k, &bf, &bp);
     if (af != bf || ap != bp) return false;
   }
-  for (int64_t k = 0; k < a.frameCount(); k += std::max<int64_t>(1, a.frameCount() / 64)) {
+  // Every output frame: a layer of a few frames that shows other frames of its
+  // source falls between the frames of a sample (the decode-ahead would then
+  // get frames out of order: "layer decode out of order", a software switch).
+  for (int64_t k = 0; k < a.frameCount(); ++k) {
     compose::OutputFrame fa;
     compose::OutputFrame fb;
     if (!a.FrameAt(k, &fa).ok || !b.FrameAt(k, &fb).ok) return false;
@@ -1077,9 +1163,12 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
     // E24: other videos: the pump stopped their decode-aheads (`UpdateComposition`).
     if (inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
     layers_.Close();
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    job.recompose->tornDown = true;
   }
   Status st = BuildSequenceComposition(*job.spec);
   if (!st.ok) return st;
+  renderSpec_ = job.spec;
   if (sourcesChanged && job.spec->loaded && comp_) {
     st = layers_.Open(platform_.get(), *job.spec->loaded, comp_->comp, opts_.ownerKey,
                       opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
@@ -1091,43 +1180,122 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
   std::lock_guard<std::mutex> jl(jobsMu_);
   readouts_.decodersInUse = 1 + layers_.decoderCount();
   readouts_.sourceDecoders = layers_.Describe();
-  if (job.timingChanged != nullptr) {
-    *job.timingChanged =
-        sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
+  const bool changed = sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
+  job.recompose->changed = changed;
+  if (changed) {
+    // The frames handed over meanwhile are of the old frames: the scenes now
+    // are the new ones' (and the pump hands no more on until the update ends).
+    recomposeChangedTiming_ = true;
+    for (auto it = jobs_.begin(); it != jobs_.end();) {
+      it = it->kind == JobKind::Frame ? jobs_.erase(it) : std::next(it);
+    }
   }
   return Status::Ok();
 }
 
+namespace {
+
+/** A compositor condition as the preview reports it (`VIDEO_PREVIEW_*`). */
+Status PreviewStatus(const Status& st) {
+  if (st.ok) return st;
+  if (st.errorCode == kErrInvalidState) return Status::Fail(kErrPreviewInvalidState, st.errorMessage);
+  if (st.errorCode == kErrInvalidArgument) {
+    return Status::Fail(kErrPreviewInvalidArgument, st.errorMessage);
+  }
+  return st;
+}
+
+}  // namespace
+
 Status CompositorRenderer::UpdateComposition(std::shared_ptr<const PreviewCompositionSpec> spec,
-                                             bool* timingChanged) {
+                                             bool* timingChanged, int64_t timeoutUs) {
   if (!spec || opts_.composition == nullptr) {
-    return Status::Fail(kErrInvalidState, "compositor without a composition");
+    return Status::Fail(kErrPreviewInvalidState, "compositor without a composition");
   }
-  if (LayerSourcesChanged(*spec)) {
-    // E24: the decoders of other videos change: their decode-aheads stop first.
+  {
+    // Refused before anything stops: only a renderer that cannot run it (X-1).
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    if (!thread_.joinable() || stop_) {
+      return Status::Fail(kErrPreviewInvalidState, "the preview has no view");
+    }
+    if (openDone_ && !opened_) {
+      return Status::Fail(kErrPreviewInvalidState,
+                          "the compositor did not open: " + openStatus_.errorMessage);
+    }
+    recomposeChangedTiming_ = false;
+  }
+  auto result = std::make_shared<RecomposeResult>();
+  bool stoppedForSources = false;
+  {
     std::lock_guard<std::mutex> lock(mu_);
-    StopSequenceLocked();
-    ready_.clear();
+    recomposing_ = true;
+    if (LayerSourcesChanged(*spec)) {
+      // E24: the decoders of other videos change: their decode-aheads stop
+      // before the render thread closes those decoders.
+      StopSequenceLocked();
+      ready_.clear();
+      stoppedForSources = true;
+    }
   }
-  Status result = Status::Fail(kErrTryAgain, "pending");
+  {
+    Job j;
+    j.kind = JobKind::Recompose;
+    j.spec = std::move(spec);
+    j.recompose = result;
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    jobs_.push_back(std::move(j));
+    jobsCv_.notify_all();
+  }
+  bool taken = false;
+  {
+    // A render thread that does not start the update in time gets it taken
+    // back (nothing changed); one it started is waited out.
+    std::unique_lock<std::mutex> jl(jobsMu_);
+    if (!jobsCv_.wait_for(jl, std::chrono::microseconds(timeoutUs),
+                          [&] { return result->done || stop_; })) {
+      if (!result->started) {
+        for (auto it = jobs_.begin(); it != jobs_.end(); ++it) {
+          if (it->recompose == result) {
+            jobs_.erase(it);
+            break;
+          }
+        }
+        taken = true;
+      } else {
+        jobsCv_.wait(jl, [&] { return result->done || stop_; });
+      }
+    }
+  }
+  Status st = Status::Ok();
   bool changed = false;
-  bool done = false;
-  Job j;
-  j.kind = JobKind::Recompose;
-  j.spec = std::move(spec);
-  j.timingChanged = &changed;
-  j.captureStatus = &result;
-  j.captureDone = &done;
-  std::unique_lock<std::mutex> jl(jobsMu_);
-  if (!thread_.joinable() || stop_ || !opened_) {
-    return Status::Fail(kErrInvalidState, "the preview has no view");
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    recomposing_ = false;
+    recomposeChangedTiming_ = false;
+    if (taken) {
+      st = Status::Fail(kErrPreviewInvalidState, "the preview's render thread is busy");
+    } else if (!result->done) {
+      st = Status::Fail(kErrPreviewInvalidState, "the preview closed");
+    } else {
+      st = PreviewStatus(result->status);
+      changed = result->changed;
+    }
+    if (!st.ok) {
+      // Torn down (other videos closed, or their feed stopped): no
+      // composition plays any more; the preview reports it as its failure.
+      if (result->tornDown || stoppedForSources) FailLocked(st);
+    } else {
+      if (changed) {
+        // The old frames stop here; the caller restarts the feed at its time.
+        StopSequenceLocked();
+        ready_.clear();
+      }
+      if (publishedComp_ != nullptr) seqComp_ = publishedComp_;
+    }
   }
-  jobs_.push_back(std::move(j));
-  jobsCv_.notify_all();
-  jobsCv_.wait(jl, [&] { return done || stop_; });
-  if (!done) return Status::Fail(kErrInvalidState, "the preview closed");
-  if (timingChanged != nullptr) *timingChanged = changed;
-  return result;
+  if (st.ok && timingChanged != nullptr) *timingChanged = changed;
+  return st;
 }
 
 Status CompositorRenderer::SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene) {
@@ -1162,7 +1330,11 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   // A clip preview is timed by the decoded frame's pts, a composition by the
   // output time of the frame.
   const int64_t ptsUs = sequence ? job.schedPtsUs : job.frame.ptsUs;
+  // The clip's frame shown (a capture reports it): none for a blank or a
+  // frame of another source. Read before the binder takes the frame.
+  const int64_t srcPtsUs = job.blank ? -1 : job.frame.ptsUs;
   const int64_t pres = job.blank ? -1
+                       : sequence ? job.pres
                        : (job.frame.presentationIndex >= 0 ? job.frame.presentationIndex
                           : (opts_.timeline != nullptr ? opts_.timeline->SampleAtPts(ptsUs) : -1));
   // Bind: a one-image source (a SurfaceTexture) answers TRY_AGAIN while its
@@ -1309,7 +1481,8 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   ++readouts_.presented;
   readouts_.viewWidth = target.value.width;
   readouts_.viewHeight = target.value.height;
-  lastPtsUs_ = ptsUs;
+  lastPtsUs_ = srcPtsUs;
+  lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
   havePresented_ = true;
   if (sequence) lastOut_ = job.outIndex;
@@ -1353,6 +1526,7 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   st = device->ReadPixels(rb.value, job.capture->rgba.data(), static_cast<size_t>(canvas_.width) * 4);
   std::lock_guard<std::mutex> jl(jobsMu_);
   job.capture->ptsUs = lastPtsUs_;
+  job.capture->outPtsUs = lastOutPtsUs_;
   job.capture->frameIndex = lastIndex_;
 }
 

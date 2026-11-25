@@ -80,6 +80,7 @@ export interface VideoPreviewSyncStats {
   /**
    * Audio minus picture when a frame is handed to the display, from the audio
    * output's own timestamps (ms, + = the sound is ahead). Mean of the last second.
+   * Frames after the end of the sound (a picture that runs on) are not measured.
    */
   offsetMs: number;
   /** Largest |offset| in the last second. */
@@ -375,9 +376,15 @@ export interface VideoPreviewFrameCapture {
   image: OfflineImageBufferRef;
   width: number;
   height: number;
-  /** Presentation time and index of the source frame it shows. */
+  /**
+   * Presentation time and index of the clip's frame it shows (in a composition:
+   * the source frame of that output frame); -1 for a blank or a frame of
+   * another source.
+   */
   sourcePtsMs: number;
   sourceFrameIndex: number;
+  /** Its time on the preview's timeline: a composition's output time (the clip's pts without one). */
+  outputPtsMs: number;
   /** With `compareTo`: the difference to that image (same size), per RGB channel. */
   difference?: { psnrDb: number; maxError: number; meanError: number };
 }
@@ -459,8 +466,10 @@ export interface VideoPreviewPlayer {
    * Replace the composition while the preview runs. Overlay changes do not
    * touch the feeds; changed frames restart the picture at the same output
    * time (the sound is swapped live: a mix plan through `updatePlan`, never a
-   * flush). Resolves with the new snapshot.
+   * flush). Resolves with the new snapshot. An update while the view's
+   * compositor still starts waits for it; a refused update changes nothing.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — malformed composition, or the player was made without one.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the view's compositor failed to start, or the view went meanwhile.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    */
   updateComposition(

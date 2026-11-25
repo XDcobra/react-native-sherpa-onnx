@@ -63,6 +63,12 @@ class IVideoRenderer {
   std::function<void(uint64_t gen, int64_t ptsUs, int64_t presentAtNs)> onFramePresented;
   std::function<void(uint64_t gen)> onEos;
   std::function<void(Status)> onFailed;
+  /**
+   * The decoder lost its session (VideoToolbox after the background) and is
+   * being opened again: the frames fed since are gone, the player restarts the
+   * picture at its position (a seek).
+   */
+  std::function<void(uint64_t gen)> onDecoderLost;
 };
 
 class IAudioRenderer {

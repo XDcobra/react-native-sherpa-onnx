@@ -15,6 +15,7 @@
 #include <deque>
 #include <fstream>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -22,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include "ImageRegistry.h"
 #include "OfflineVideoEntry.h"
 #include "VideoRegistry.h"
 #include "compose/ColorStage.h"
@@ -45,7 +47,6 @@
 #if defined(__APPLE__)
 #include <cmath>
 
-#include "ImageRegistry.h"
 #include "encode/GpuExportVideo.h"
 #endif
 
@@ -94,6 +95,8 @@ struct ViewLog {
   std::atomic<int> refuse{0};
   int refuseAfter = 0;
   std::vector<compose::FenceValue> fences;
+  /** Each present takes this long (a busy render thread). */
+  std::atomic<int> presentDelayMs{0};
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -139,6 +142,9 @@ class FakePresenter : public PreviewPresenter {
     return r;
   }
   Status SubmitAndPresent(int64_t at, compose::FenceValue* fence) override {
+    if (log_->presentDelayMs.load() > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(log_->presentDelayMs.load()));
+    }
     auto f = d_->Submit();
     if (!f.ok()) return f.status;
     *fence = f.value;
@@ -289,6 +295,44 @@ class ReorderingDecoder : public DecoderBackend {
   int emitted_ = 0;
 };
 
+/** The first decoder a platform opens loses its session (VideoToolbox after the background) after `after` packets. */
+struct SessionLoss {
+  int after = 20;
+  std::atomic<int> opens{0};
+  std::atomic<int> refused{0};
+};
+
+/** A decoder whose session is gone after `after` packets: every later packet is refused with "invalid-session". */
+class LosingDecoder : public DecoderBackend {
+ public:
+  LosingDecoder(std::shared_ptr<DecoderBackend> inner, std::shared_ptr<SessionLoss> loss)
+      : inner_(std::move(inner)), loss_(std::move(loss)) {}
+  Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
+  Status Submit(const EncodedPacket& p) override {
+    if (submitted_ >= loss_->after) {
+      ++loss_->refused;
+      return Status::Fail("invalid-session", "vt session");
+    }
+    ++submitted_;
+    return inner_->Submit(p);
+  }
+  Status Flush() override { return inner_->Flush(); }
+  Status SignalEnd() override { return inner_->SignalEnd(); }
+  bool Receive(DecodedRawFrame* out) override { return inner_->Receive(out); }
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override {
+    return inner_->ReceiveWait(out, timeoutUs);
+  }
+  void Close() override { inner_->Close(); }
+  int submitCount() const override { return inner_->submitCount(); }
+  int flushCount() const override { return inner_->flushCount(); }
+  ColorRange OutputRange(const VideoTrackInfo& t) const override { return inner_->OutputRange(t); }
+
+ private:
+  std::shared_ptr<DecoderBackend> inner_;
+  std::shared_ptr<SessionLoss> loss_;
+  int submitted_ = 0;
+};
+
 class FakePlatform : public compose::GpuExportPlatform {
  public:
   explicit FakePlatform(bool silent, std::shared_ptr<DecodeCounts> counts = nullptr,
@@ -318,8 +362,12 @@ class FakePlatform : public compose::GpuExportPlatform {
       r.value.decoder = std::make_shared<ReorderingDecoder>(r.value.decoder, hold_);
       r.value.presentationOrder = false;
     }
+    if (r.ok() && loss_ && loss_->opens++ == 0) {
+      r.value.decoder = std::make_shared<LosingDecoder>(r.value.decoder, loss_);
+    }
     return r;
   }
+  void SetLoss(std::shared_ptr<SessionLoss> loss) { loss_ = std::move(loss); }
   Result<std::unique_ptr<compose::OutputSink>> MakeSink(EncoderBackend*, EncoderInput,
                                                         const compose::OutputColor&,
                                                         const compose::AffineMap&, int,
@@ -335,6 +383,7 @@ class FakePlatform : public compose::GpuExportPlatform {
   std::shared_ptr<DecodeCounts> counts_;
   bool decodeOrder_;
   std::shared_ptr<HoldBack> hold_;
+  std::shared_ptr<SessionLoss> loss_;
 };
 
 struct Harness {
@@ -434,6 +483,19 @@ struct Harness {
     const int64_t end = SteadyNowNs() + forMs * 1'000'000;
     while (SteadyNowNs() < end) {
       feeder->Pump();
+      r->Drain(clockUs, SteadyNowNs(), 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(mu);
+        if (firstPts >= 0 || !failures.empty()) return firstPts >= 0;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+  }
+  /** A sequence start under a clock frozen at `clockUs`: true when its first frame was shown. */
+  bool PumpUntilFirstSequence(int64_t clockUs, int64_t forMs) {
+    const int64_t end = SteadyNowNs() + forMs * 1'000'000;
+    while (SteadyNowNs() < end) {
       r->Drain(clockUs, SteadyNowNs(), 16'666'667);
       {
         std::lock_guard<std::mutex> l(mu);
@@ -1561,6 +1623,41 @@ TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
   VideoRegistry::Instance().Release(opened.value->id());
 }
 
+// A step goes from the frame shown at the position (paused past a frame's
+// middle, that is still the frame that started before it), not from the
+// nearest frame: a step forward skipped a frame, a step back did not move.
+TEST(PreviewPlayerComposition, AStepFromThePositionInsideAFrameGoesToItsNeighbour) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  PreviewPlayerOptions popts;
+  popts.audioDecision = AudioDecision::Absent;
+  popts.controller.audioOff = true;
+  auto player = PreviewRegistry::Instance().Create(opened.value, popts);
+  player->Post({PreviewInputKind::Prepare}, 0);
+  player->Post({PreviewInputKind::Prepared}, 0);
+  auto spec = MakeSpec({Seg(500'000, 900'000)});
+  spec->audio = CompositionAudio::None;
+  ASSERT_TRUE(player->SetComposition(spec).ok);
+  auto timing = BuildPreviewTiming(*opened.value, *spec);
+  ASSERT_TRUE(timing.ok());
+  compose::OutputFrame f2, f3, f4;
+  ASSERT_TRUE(timing.value.FrameAt(2, &f2).ok);
+  ASSERT_TRUE(timing.value.FrameAt(3, &f3).ok);
+  ASSERT_TRUE(timing.value.FrameAt(4, &f4).ok);
+  const int64_t inside3 = f3.outPtsUs + (f4.outPtsUs - f3.outPtsUs) * 6 / 10;
+  PreviewInput step;
+  step.kind = PreviewInputKind::StepFrame;
+  step.stepDir = 1;
+  player->Post(step, inside3);
+  EXPECT_EQ(player->state().positionUs, f4.outPtsUs) << "forward from inside frame 3";
+  step.stepDir = -1;
+  player->Post(step, inside3);
+  EXPECT_EQ(player->state().positionUs, f2.outPtsUs) << "back from inside frame 3";
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
 // A composition cannot go to the legacy renderer: the Auto rule, the explicit
 // request and the hand-overs all end in the compositor (or an error).
 TEST(RendererChoice, AnHdrOrLogClipStaysOnTheCompositor) {
@@ -2046,6 +2143,73 @@ TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
   ReleaseLayerSpec(&ls);
 }
 #endif
+
+namespace {
+
+/**
+ * The dark clip's first second and a 20 s blank, with one 0.1 s video layer at
+ * 0.4 s (output frames 12..14) showing its source from `sourceInUs`.
+ */
+std::shared_ptr<PreviewCompositionSpec> ShortLayerSpec(const LayerSpec& ls, int64_t sourceInUs) {
+  auto spec = std::make_shared<PreviewCompositionSpec>();
+  spec->segments = {Seg(0, 1'000'000), Gap(20'000'000)};
+  spec->audio = CompositionAudio::None;
+  spec->compositionJson = "{\"sources\":[{\"video\":\"" + ls.ids[1] +
+                          "\"}],\"layers\":[{\"source\":1,\"fromUs\":400000,\"toUs\":500000,"
+                          "\"sourceInUs\":" + std::to_string(sourceInUs) +
+                          ",\"cx\":0.5,\"cy\":0.5,\"w\":0.4}]}";
+  auto loaded = std::make_shared<LoadedComposition>();
+  Status st = LoadComposition(spec->compositionJson, ls.main, ls.main->id(), loaded.get());
+  EXPECT_TRUE(st.ok) << st.errorMessage;
+  spec->loaded = loaded;
+  return spec;
+}
+
+}  // namespace
+
+// X-12: a short layer that shows other frames of its source in the same
+// output frames is a change of the frames (the decode-ahead's order), also
+// when those frames fall between the ones a sample of the output looks at.
+TEST(PreviewLayers, AShortLayerShowingOtherSourceFramesIsATimingChange) {
+  LayerSpec ls = MakeLayerSpec();
+  {
+    auto a = ShortLayerSpec(ls, 0);
+    auto b = ShortLayerSpec(ls, 200'000);
+    auto ta = BuildPreviewTiming(*ls.main, *a);
+    ASSERT_TRUE(ta.ok()) << ta.status.errorMessage;
+    ASSERT_GT(ta.value.frameCount(), 600);
+    Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, false, false, a);
+    h.Open();
+    bool changed = false;
+    ASSERT_TRUE(h.r->UpdateComposition(b, &changed).ok);
+    EXPECT_TRUE(changed) << "output frames 12..14 show other frames of the layer";
+    h.r->Close();
+  }
+  ReleaseLayerSpec(&ls);
+}
+
+// X-12: `captureFrame` of a composition reports the source frame it shows
+// (its pts on the clip and its index), not the output time.
+TEST(PreviewComposition, ACaptureReportsTheSourceFrameNotTheOutputTime) {
+  auto spec = MakeSpec({Seg(1'000'000, 1'500'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok());
+  compose::OutputFrame want;
+  ASSERT_TRUE(timing.value.FrameNear(200'000, &want).ok);
+  ASSERT_FALSE(want.blank);
+  SampleEntry src;
+  ASSERT_TRUE(h.entry->timeline()->Get(want.sourceFrame, &src).ok);
+  h.Open();
+  ASSERT_TRUE(h.r->StartSequence(200'000, 1, false).ok);
+  ASSERT_TRUE(h.PumpUntilFirstSequence(200'000, 5000));
+  CompositorRenderer::Capture cap;
+  Status cs = h.r->CaptureLast(&cap, 3'000'000);
+  ASSERT_TRUE(cs.ok) << cs.errorMessage;
+  h.r->Close();
+  EXPECT_EQ(cap.ptsUs, src.ptsUs) << "the source frame's pts (output time " << want.outPtsUs << ")";
+  EXPECT_EQ(cap.frameIndex, want.sourceFrame);
+}
 
 // Over the decoder budget a composition is refused by `SetComposition` (with
 // the limit), not later by the view; under it, it is taken.
@@ -2609,4 +2773,239 @@ TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) 
     EXPECT_EQ(h.firstPts, want.outPtsUs) << "t=" << t;
   }
   h.r->Close();
+}
+
+// --- The player's composition updates and the decoder's lost session --------
+// X-1: an update while the view's compositor still opens is applied once it
+// opened (it was refused, after the player had taken the new timing). X-2: the
+// player's lock is not held while it waits for the render thread. X-4: a
+// decoder whose session is gone (VideoToolbox after the background) is opened
+// again and the picture goes on.
+
+namespace {
+
+/** Holds a compositor's open until `Open` (a first decoder probe that takes long). */
+struct OpenGate {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool open = false;
+  void Wait() {
+    std::unique_lock<std::mutex> l(mu);
+    cv.wait_for(l, std::chrono::seconds(10), [&] { return open; });
+  }
+  void Open() {
+    std::lock_guard<std::mutex> l(mu);
+    open = true;
+    cv.notify_all();
+  }
+};
+
+struct RunOptions {
+  RendererMode mode = RendererMode::Compositor;
+  std::shared_ptr<OpenGate> gate;
+  std::shared_ptr<SessionLoss> loss;
+  bool noGpu = false;
+};
+
+/** A player on a view with the fake GPU (FFmpeg + plane upload), made the way the platforms make it. */
+struct ViewRun {
+  std::shared_ptr<VideoEntry> entry;
+  std::shared_ptr<PreviewPlayer> player;
+  std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
+  RunOptions ro;
+
+  explicit ViewRun(RunOptions o, const char* clip = "mkv_h264_bf_3s.mkv") : ro(std::move(o)) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
+    EXPECT_TRUE(opened.ok());
+    entry = opened.value;
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.controller.audioOff = true;
+    opts.renderer = ro.mode;
+    player = std::make_shared<PreviewPlayer>("vprev_view_run", entry, opts);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  }
+  Status Attach() {
+    auto v = view;
+    RunOptions o = ro;
+    PreviewPlayer* p = player.get();
+    return player->AttachCompositor(
+        [p, v, o](bool softwareOnly) -> std::unique_ptr<IVideoRenderer> {
+          const PreviewPlayer::CompositorBase base = p->compositorBase();
+          CompositorOptions co;
+          co.ownerKey = base.ownerKey;
+          co.timeline = base.timeline;
+          co.softwareOnly = softwareOnly;
+          co.silenceTimeoutNs = 500'000'000;
+          if (base.composition) {
+            co.composition = base.composition();
+            co.entry = base.entry;
+          }
+          co.makePlatform = [o]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+            Result<std::unique_ptr<compose::GpuExportPlatform>> r;
+            if (o.gate) o.gate->Wait();
+            if (o.noGpu) {
+              r.status = Status::Fail(kErrGpuUnavailable, "no GPU in this test");
+              return r;
+            }
+            auto fp = std::make_unique<FakePlatform>(false);
+            fp->SetLoss(o.loss);
+            r.value = std::move(fp);
+            return r;
+          };
+          co.makePresenter = [v](compose::GpuDevice* d) -> Result<std::unique_ptr<PreviewPresenter>> {
+            Result<std::unique_ptr<PreviewPresenter>> r;
+            r.value = std::make_unique<FakePresenter>(d, v);
+            return r;
+          };
+          return std::make_unique<CompositorRenderer>(std::move(co));
+        },
+        []() { return Status::Ok(); });
+  }
+  int Frames() {
+    std::lock_guard<std::mutex> l(view->mu);
+    return view->frames;
+  }
+  template <class Cond>
+  bool WaitFor(Cond cond, int ms) {
+    const int64_t end = SteadyNowNs() + int64_t{ms} * 1'000'000;
+    while (!cond() && SteadyNowNs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return cond();
+  }
+  ~ViewRun() {
+    player->DetachVideoRenderer();
+    player->StopPump();
+    player->Post({PreviewInputKind::Release}, 0);
+    player.reset();
+    VideoRegistry::Instance().Release(entry->id());
+  }
+};
+
+std::shared_ptr<PreviewCompositionSpec> Silent(std::shared_ptr<PreviewCompositionSpec> s) {
+  s->audio = CompositionAudio::None;
+  return s;
+}
+
+/** The image buffer id of a `captureFrame` JSON (empty when none). */
+std::string CapturedImage(const std::string& json) {
+  const std::string key = "\"imageBufferId\":\"";
+  const size_t at = json.find(key);
+  if (at == std::string::npos) return "";
+  const size_t from = at + key.size();
+  return json.substr(from, json.find('"', from) - from);
+}
+
+}  // namespace
+
+TEST(PreviewPlayerComposition, AnUpdateWhileTheViewStillOpensIsAppliedOnceItOpened) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.gate = std::make_shared<OpenGate>();
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  // The compositor is opening (held at the gate) when the update comes.
+  std::thread opener([g = o.gate] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    g->Open();
+  });
+  const Status st =
+      run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000), Seg(2'000'000, 2'500'000)})));
+  opener.join();
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(run.player->compositionDurationUs(), 1'500'000);
+  run.player->Post({PreviewInputKind::Play}, run.player->state().positionUs);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 8000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs;
+  EXPECT_GE(run.Frames(), 40) << "the picture played the new composition (45 frames)";
+}
+
+TEST(PreviewPlayerComposition, AnUpdateAfterTheViewFailedToOpenIsRefusedAndChangesNothing) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.noGpu = true;
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  ASSERT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Error; }, 4000))
+      << PreviewStateName(run.player->state().state);
+  const Status st =
+      run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000), Seg(2'000'000, 2'500'000)})));
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrPreviewInvalidState) << st.errorMessage;
+  EXPECT_EQ(run.player->compositionDurationUs(), 1'000'000) << "nothing taken from the refused update";
+}
+
+TEST(PreviewPlayerComposition, ThePlayerLockIsFreeWhileItWaitsForABusyRenderThread) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  ViewRun run(RunOptions{});
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  ASSERT_TRUE(run.WaitFor([&] { return run.Frames() >= 5; }, 5000));
+  run.view->presentDelayMs = 120;  // every present now holds the render thread
+  std::atomic<bool> stop{false};
+  std::atomic<int64_t> worstNs{0};
+  std::thread probe([&] {
+    while (!stop.load()) {
+      const int64_t t0 = SteadyNowNs();
+      (void)run.player->SnapshotJson();
+      worstNs = std::max<int64_t>(worstNs.load(), SteadyNowNs() - t0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  const int64_t before = worstNs.load();
+  // The same frames: an update in place (as an overlay change), then a capture.
+  const Status st = run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)})));
+  const int64_t afterUpdate = worstNs.load();
+  const std::string cap = run.player->CaptureFrameJson("");
+  stop = true;
+  probe.join();
+  run.view->presentDelayMs = 0;
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  EXPECT_NE(CapturedImage(cap), "") << cap;
+  EXPECT_LT(afterUpdate / 1'000'000, 60)
+      << "updateComposition held the player lock (before it: " << before / 1'000'000 << " ms)";
+  EXPECT_LT(worstNs.load() / 1'000'000, 60) << "captureFrame held the player lock";
+  if (!CapturedImage(cap).empty()) {
+    sherpa_onnx::image::ImageRegistry::Instance().Release(CapturedImage(cap));
+  }
+}
+
+TEST(PreviewPlayerCompositor, ALostDecoderSessionIsOpenedAgainAndTheClipPlaysOn) {
+  RunOptions o;
+  o.loss = std::make_shared<SessionLoss>();
+  o.loss->after = 25;
+  ViewRun run(o);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 10000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs
+      << ", frames " << run.Frames();
+  EXPECT_GT(o.loss->refused.load(), 0) << "the session was lost";
+  EXPECT_GE(o.loss->opens.load(), 2) << "the decoder was opened again";
+  EXPECT_GE(run.Frames(), 60) << "the picture went on after the loss";
+  const std::string snap = run.player->SnapshotJson();
+  EXPECT_NE(snap.find("\"fellBack\":false"), std::string::npos) << "no software switch: " << snap;
+}
+
+TEST(PreviewPlayerComposition, ALostDecoderSessionIsOpenedAgainAndTheCompositionPlaysOn) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.loss = std::make_shared<SessionLoss>();
+  o.loss->after = 25;
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 10000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs
+      << ", frames " << run.Frames();
+  EXPECT_GT(o.loss->refused.load(), 0);
+  EXPECT_GE(o.loss->opens.load(), 2);
+  EXPECT_GE(run.Frames(), 60);
+  const std::string snap = run.player->SnapshotJson();
+  EXPECT_NE(snap.find("\"fellBack\":false"), std::string::npos) << snap;
 }

@@ -185,6 +185,16 @@ struct VideoToolboxEncoder::Impl {
   std::vector<uint8_t> codecConfig;
   int inFlight = 0;
   bool failed = false;
+  /**
+   * The session's generation, every frame's `sourceFrameRefcon`: frames of a
+   * session that was given up (VideoToolbox invalidated it in the background)
+   * come back failed while it is torn down; they are not the new session's.
+   */
+  uintptr_t generation = 0;
+  void* FrameRef() {
+    std::lock_guard<std::mutex> lock(mu);
+    return reinterpret_cast<void*>(generation);
+  }
   int width = 0;
   int height = 0;
   int fps = 30;
@@ -215,11 +225,13 @@ struct VideoToolboxEncoder::Impl {
     if (dvGen) CFRelease(dvGen);
   }
 
-  static void Callback(void* outputCallbackRefCon, void* /*sourceFrameRefCon*/,
+  static void Callback(void* outputCallbackRefCon, void* sourceFrameRefCon,
                        OSStatus status, VTEncodeInfoFlags /*infoFlags*/,
                        CMSampleBufferRef sampleBuffer) {
     auto* impl = static_cast<Impl*>(outputCallbackRefCon);
     std::lock_guard<std::mutex> lock(impl->mu);
+    // A frame of a session given up: neither in flight nor a failure of this one.
+    if (reinterpret_cast<uintptr_t>(sourceFrameRefCon) != impl->generation) return;
     impl->inFlight = std::max(0, impl->inFlight - 1);
     if (status != noErr || sampleBuffer == nullptr) {
       impl->failed = true;
@@ -533,13 +545,13 @@ Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
     if (out != nullptr) impl_->DrainLocked(out);
   }
   OSStatus st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
-                                                kCMTimeInvalid, nullptr, nullptr, nullptr);
+                                                kCMTimeInvalid, nullptr, impl_->FrameRef(), nullptr);
   if (st == kVTInvalidSessionErr && RecreateSession()) {
     // A fresh session starts with a keyframe and its own parameter sets.
     NSDictionary* key = @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame : @YES};
     st = VTCompressionSessionEncodeFrame(impl_->session, pb, CMTimeMake(ptsUs, 1000000),
-                                         kCMTimeInvalid, (__bridge CFDictionaryRef)key, nullptr,
-                                         nullptr);
+                                         kCMTimeInvalid, (__bridge CFDictionaryRef)key,
+                                         impl_->FrameRef(), nullptr);
   }
   if (st != noErr) {
     std::lock_guard<std::mutex> lock(impl_->mu);
@@ -557,6 +569,8 @@ bool VideoToolboxEncoder::RecreateSession() {
     std::lock_guard<std::mutex> lock(impl_->mu);
     dead = impl_->session;
     impl_->session = nullptr;
+    // From here the dead session's frames are ignored (they come back while it is torn down).
+    ++impl_->generation;
   }
   if (dead) {
     VTCompressionSessionInvalidate(dead);
@@ -564,7 +578,9 @@ bool VideoToolboxEncoder::RecreateSession() {
   }
   {
     std::lock_guard<std::mutex> lock(impl_->mu);
-    // Frames inside the dead session will not come back.
+    // Frames inside the dead session will not come back as the new one's, and
+    // a failure it reported is not the new session's.
+    impl_->failed = false;
     impl_->inFlight = 1;  // the frame about to be encoded again
     impl_->configBefore = impl_->codecConfig;
     impl_->codecConfig.clear();
@@ -572,6 +588,17 @@ bool VideoToolboxEncoder::RecreateSession() {
     ++recreations_;
   }
   return impl_->createSession() == noErr;
+}
+
+void VideoToolboxEncoder::InvalidateSessionForTest() {
+  if (!impl_) return;
+  VTCompressionSessionRef s = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    s = impl_->session;
+  }
+  // Outside the lock: frames still inside come back through the callback now.
+  if (s) VTCompressionSessionInvalidate(s);
 }
 
 Status VideoToolboxEncoder::DrainAvailable(std::vector<EncodedPacket>* out) {
@@ -657,7 +684,7 @@ Status VideoToolboxEncoder::Encode(const RawFrame& frame,
   }
   OSStatus st = VTCompressionSessionEncodeFrame(impl_->session, pb, pts,
                                                 kCMTimeInvalid, nullptr,
-                                                nullptr, nullptr);
+                                                impl_->FrameRef(), nullptr);
   CVPixelBufferRelease(pb);
   if (st != noErr) {
     std::lock_guard<std::mutex> lock(impl_->mu);

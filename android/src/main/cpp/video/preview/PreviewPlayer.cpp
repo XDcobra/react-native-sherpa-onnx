@@ -42,6 +42,14 @@ namespace preview {
 
 namespace {
 
+/** Close the renderer that holds the view and drop it (`CloseHeld` of the shared slot). */
+void CloseHeld(std::shared_ptr<IVideoRenderer>& slot) {
+  if (slot) {
+    slot->Close();
+    slot.reset();
+  }
+}
+
 int64_t HostNowNs() {
 #if defined(__APPLE__)
   static mach_timebase_info_data_t tb;
@@ -158,9 +166,16 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
         input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1;
     const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
     if (timing_) {
-      // A composition steps over its output frames (blanks included).
+      // A composition steps over its output frames (blanks included), from
+      // the frame shown at the position: the last one that started at or
+      // before it (`FrameNear` is the nearest one, a frame ahead past a
+      // frame's middle).
       compose::OutputFrame cur;
-      if (timing_->FrameNear(nowMediaUs, &cur).ok) {
+      bool found = timing_->FrameNear(nowMediaUs, &cur).ok;
+      if (found && cur.outPtsUs > nowMediaUs && cur.index > 0) {
+        found = timing_->FrameAt(cur.index - 1, &cur).ok;
+      }
+      if (found) {
         const int64_t idx = cur.index + input.stepDir;
         compose::OutputFrame next;
         if (idx < 0 || idx >= timing_->frameCount() || !timing_->FrameAt(idx, &next).ok) {
@@ -206,6 +221,26 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     lastEffects_.clear();
   }
   return r;
+}
+
+void PreviewPlayer::SetClock(std::unique_ptr<IPlaybackClock> clock) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  clock_ = std::move(clock);
+  if (clock_ && clockRate_ > 0) clock_->SetRate(clockRate_, state_.positionUs);
+}
+
+void PreviewPlayer::SetAudioRenderer(IAudioRenderer* r) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (r != audio_) afeed_.reset();
+  audio_ = r;
+}
+
+void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  // The feeder holds the old output: it goes before that output does.
+  afeed_.reset();
+  ownedAudio_ = std::move(r);
+  audio_ = ownedAudio_.get();
 }
 
 void PreviewPlayer::Emit(const std::string& type, const std::string& json) {
@@ -615,13 +650,21 @@ void PreviewPlayer::HandleCompositorFailure() {
 }
 
 std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
-  std::lock_guard<std::recursive_mutex> lock(mu_);
-  auto* c = dynamic_cast<CompositorRenderer*>(video_);
-  if (c == nullptr) {
-    return ErrorJson(kErrPreviewInvalidState,
-                     video_ == nullptr ? "the preview has no view"
-                                       : "captureFrame needs the compositor renderer");
+  // The compositor stays alive while it is waited for; the pump goes on (X-2).
+  std::shared_ptr<IVideoRenderer> held;
+  {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    if (dynamic_cast<CompositorRenderer*>(video_) == nullptr) {
+      return ErrorJson(kErrPreviewInvalidState,
+                       video_ == nullptr ? "the preview has no view"
+                                         : "captureFrame needs the compositor renderer");
+    }
+    if (ownedVideo_.get() != video_) {
+      return ErrorJson(kErrPreviewInvalidState, "the preview's compositor is not its own");
+    }
+    held = ownedVideo_;
   }
+  auto* c = static_cast<CompositorRenderer*>(held.get());
   CompositorRenderer::Capture cap;
   Status st = c->CaptureLast(&cap, 3'000'000);
   if (!st.ok) return ErrorJson(kErrPreviewInvalidState, st.errorMessage);
@@ -674,7 +717,8 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
   std::ostringstream j;
   j << "{\"imageBufferId\":\"" << img << "\",\"width\":" << cap.width
     << ",\"height\":" << cap.height << ",\"sourcePtsUs\":" << cap.ptsUs
-    << ",\"sourceFrameIndex\":" << cap.frameIndex << o.str() << "}";
+    << ",\"sourceFrameIndex\":" << cap.frameIndex << ",\"outputPtsUs\":" << cap.outPtsUs
+    << o.str() << "}";
   return j.str();
 }
 
@@ -723,6 +767,16 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
     video_->onFrameShown = [this](uint64_t, int64_t) { RecordFrameShown(); };
+    video_->onDecoderLost = [this](uint64_t g) {
+      // X-4: the decoder was opened again (its session was lost in the
+      // background); the picture restarts at the position, as a seek.
+      if (g != gen_.load()) return;
+      PreviewInput in;
+      in.kind = PreviewInputKind::Seek;
+      in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
+      in.tUs = state_.positionUs;
+      (void)Post(in, state_.positionUs, NowNs());
+    };
     video_->onFramePresented = [this](uint64_t g, int64_t pts, int64_t at) {
       if (g == gen_.load()) RecordPresented(pts, at);
     };
@@ -976,6 +1030,7 @@ int PreviewPlayer::AudioRate() const {
 }
 
 Status PreviewPlayer::SetAudioProvider(std::shared_ptr<IPcmProvider> provider) {
+  std::lock_guard<std::mutex> serial(compositionMu_);
   std::lock_guard<std::recursive_mutex> lock(mu_);
   if (provider && (audio_ == nullptr || !state_.audioPlayable)) {
     return Status::Fail(kErrPreviewAudioUnsupported,
@@ -1035,101 +1090,134 @@ bool PreviewPlayer::CompositionAudioFormat(int* sampleRate, int* channels) const
   return false;
 }
 
-Status PreviewPlayer::ApplyCompositionAudioLocked() {
-  const CompositionAudio audio = composition_->audio;
+struct PreviewPlayer::CompositionAudioPlan {
+  CompositionAudio audio = CompositionAudio::Track;
+  /** Some source of the composition has a playable sound. */
+  bool trackOk = false;
+  /** The clip has no audio track (and no other source sounds). */
+  bool absent = false;
+  /** Track: the clip's track (and the other sources') cut like the picture. */
+  mix::MixPlan plan;
+  /** Track, no mixer playing yet: the new one (taken at the commit). */
+  std::shared_ptr<mix::AudioMixer> created;
+};
+
+Status PreviewPlayer::PrepareCompositionAudio(const PreviewCompositionSpec& spec,
+                                              const compose::Composition& timing, bool haveMixer,
+                                              CompositionAudioPlan* out) const {
   const AudioTrackInfo* track = entry_->audioTrack();
   const bool clipOk = SourceHasAudio(entry_);
   // E24: other sources (segments of other files, video layers) sound too.
   bool trackOk = clipOk;
   int channels = clipOk ? std::clamp(track->channels, 1, 2) : 1;
-  if (composition_->loaded) {
-    for (const auto& v : composition_->loaded->videos) {
+  if (spec.loaded) {
+    for (const auto& v : spec.loaded->videos) {
       if (v && v != entry_ && SourceHasAudio(v)) {
         trackOk = true;
         channels = std::max(channels, std::clamp(v->audioTrack()->channels, 1, 2));
       }
     }
   }
-  if (audio == CompositionAudio::None) {
+  out->audio = spec.audio;
+  out->trackOk = trackOk;
+  out->absent = track == nullptr && !trackOk;
+  if (spec.audio != CompositionAudio::Track || !trackOk) return Status::Ok();
+  // The clip's track cut like the picture: a mix with one clip per source piece
+  // of the snapped plan (the export's `TrackMixPlan`), exact ranges.
+  const int rate = clipOk && track->sampleRate > 0 ? track->sampleRate : 48000;
+  out->plan = spec.loaded ? CompositionTrackMix(*spec.loaded, timing.plan(), rate, channels)
+                          : mix::TrackMixPlan(timing.plan(), entry_->id(), rate, channels);
+  if (haveMixer) return Status::Ok();  // a live swap of the plan, before the commit
+  auto created = mix::AudioMixer::Create(out->plan, VideoRegistry::Instance().cacheDir(), nullptr);
+  if (!created.ok()) return created.status;
+  created.value->SetExactVideoRanges(true);
+  // The exact-range flag is read when sources are acquired: rebuild with it set.
+  Status st = created.value->Update(out->plan, nullptr);
+  if (!st.ok) return st;
+  out->created = created.value;
+  return Status::Ok();
+}
+
+void PreviewPlayer::CommitCompositionAudioLocked(CompositionAudioPlan& p) {
+  auto silence = [&] {
+    trackMixer_.reset();
+    audioProvider_.reset();
+    afeed_.reset();
+  };
+  if (p.audio == CompositionAudio::None) {
     state_.audioDecision = AudioDecision::Off;
     state_.audioOff = true;
     state_.audioPlayable = false;
     state_.noAudio = true;
-    trackMixer_.reset();
-    audioProvider_.reset();
-    afeed_.reset();
-    return Status::Ok();
+    silence();
+    return;
   }
   state_.audioOff = false;
-  if (audio == CompositionAudio::Mix) {
+  if (p.audio == CompositionAudio::Mix) {
     // The sound is a mixer attached with `SetAudioProvider`.
     state_.audioDecision = AudioDecision::Track;
     state_.audioPlayable = true;
     state_.noAudio = false;
-    if (trackMixer_) {
-      trackMixer_.reset();
-      audioProvider_.reset();
-      afeed_.reset();
-    }
-    return Status::Ok();
+    if (trackMixer_) silence();
+    return;
   }
-  if (!trackOk) {
-    state_.audioDecision = track == nullptr && !trackOk ? AudioDecision::Absent : AudioDecision::Unsupported;
+  if (!p.trackOk) {
+    state_.audioDecision = p.absent ? AudioDecision::Absent : AudioDecision::Unsupported;
     state_.audioPlayable = false;
     state_.noAudio = true;
-    trackMixer_.reset();
-    audioProvider_.reset();
-    afeed_.reset();
-    return Status::Ok();
+    silence();
+    return;
   }
-  // The clip's track cut like the picture: a mix with one clip per source piece
-  // of the snapped plan (the export's `TrackMixPlan`), exact ranges.
-  const int rate = clipOk && track->sampleRate > 0 ? track->sampleRate : 48000;
-  const mix::MixPlan plan =
-      composition_->loaded
-          ? CompositionTrackMix(*composition_->loaded, timing_->plan(), rate, channels)
-          : mix::TrackMixPlan(timing_->plan(), entry_->id(), rate, channels);
   state_.audioDecision = AudioDecision::Track;
   state_.audioPlayable = true;
   state_.noAudio = false;
-  if (trackMixer_) {
+  if (p.created) {
+    trackMixer_ = p.created;
+    audioProvider_ = mix::bridge::MakePreviewProvider(trackMixer_);
+    afeed_.reset();
+  }
+}
+
+Status PreviewPlayer::ApplyCompositionAudioLocked() {
+  CompositionAudioPlan p;
+  Status st = PrepareCompositionAudio(*composition_, *timing_, trackMixer_ != nullptr, &p);
+  if (!st.ok) return st;
+  if (trackMixer_ && p.audio == CompositionAudio::Track && p.trackOk) {
     // Live swap at a block boundary: the sound neither flushes nor restarts.
-    return trackMixer_->Update(plan, nullptr);
+    st = trackMixer_->Update(p.plan, nullptr);
+    if (!st.ok) return st;
   }
-  auto created = mix::AudioMixer::Create(plan, VideoRegistry::Instance().cacheDir(), nullptr);
-  if (!created.ok()) return created.status;
-  trackMixer_ = created.value;
-  trackMixer_->SetExactVideoRanges(true);
-  // The exact-range flag is read when sources are acquired: rebuild with it set.
-  Status st = trackMixer_->Update(plan, nullptr);
-  if (!st.ok) {
-    trackMixer_.reset();
-    return st;
-  }
-  audioProvider_ = mix::bridge::MakePreviewProvider(trackMixer_);
-  afeed_.reset();
+  CommitCompositionAudioLocked(p);
   return Status::Ok();
 }
 
 Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpec> spec) {
-  std::lock_guard<std::recursive_mutex> lock(mu_);
+  // One update at a time. The player's lock only for the checks and the
+  // commit: loading, image decodes, the timing and the sound's plan, and the
+  // wait for the render thread run while the pump goes on feeding (X-2).
+  std::lock_guard<std::mutex> serial(compositionMu_);
   if (!spec) return Status::Fail(kErrPreviewInvalidArgument, "composition is missing");
-  if (!entry_ || state_.isLive || entry_->timeline() == nullptr) {
-    return Status::Fail(kErrPreviewInvalidArgument,
-                        "a composition needs an offline video buffer");
-  }
-  if (opts_.renderer == RendererMode::Legacy) {
-    return Status::Fail(kErrPreviewInvalidArgument,
-                        "a composition needs the compositor: renderer 'legacy' cannot composite "
-                        "segments, blanks or overlays");
-  }
-  if (!compose::HasGpuExportPlatform()) {
-    return Status::Fail(kErrGpuUnavailable,
-                        "a composition needs the GPU compositor, which this device cannot start");
-  }
-  if (video_ != nullptr && !video_->IsSequenceRenderer()) {
-    return Status::Fail(kErrPreviewInvalidState,
-                        "set the composition before a view is attached (the view runs the clip)");
+  std::shared_ptr<mix::AudioMixer> runningMixer;
+  {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    if (!entry_ || state_.isLive || entry_->timeline() == nullptr) {
+      return Status::Fail(kErrPreviewInvalidArgument,
+                          "a composition needs an offline video buffer");
+    }
+    if (opts_.renderer == RendererMode::Legacy) {
+      return Status::Fail(kErrPreviewInvalidArgument,
+                          "a composition needs the compositor: renderer 'legacy' cannot composite "
+                          "segments, blanks or overlays");
+    }
+    if (!compose::HasGpuExportPlatform()) {
+      return Status::Fail(kErrGpuUnavailable,
+                          "a composition needs the GPU compositor, which this device cannot start");
+    }
+    if (video_ != nullptr && !video_->IsSequenceRenderer()) {
+      return Status::Fail(kErrPreviewInvalidState,
+                          "set the composition before a view is attached (the view runs the clip)");
+    }
+    runningMixer = trackMixer_;
   }
   std::shared_ptr<LoadedComposition> loaded;
   if (!spec->compositionJson.empty() && !spec->loaded) {
@@ -1145,18 +1233,18 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     own->loaded = loaded;
     spec = std::move(own);
   }
-  auto timing = BuildPreviewTiming(*entry_, *spec);
-  if (!timing.ok()) {
-    return Status::Fail(timing.status.errorCode == kErrDecoderBudget ? kErrDecoderBudget
-                                                                     : kErrPreviewInvalidArgument,
-                        timing.status.errorMessage);
+  auto built = BuildPreviewTiming(*entry_, *spec);
+  if (!built.ok()) {
+    return Status::Fail(built.status.errorCode == kErrDecoderBudget ? kErrDecoderBudget
+                                                                    : kErrPreviewInvalidArgument,
+                        built.status.errorMessage);
   }
   if (loaded) {
     // E24: over the decoder budget the composition is refused here, not by the view.
-    Status bst = LayerSources::Check(*loaded, timing.value, id_);
+    Status bst = LayerSources::Check(*loaded, built.value, id_);
     if (!bst.ok) return bst;
     // The images are decoded now, while their files are open (as the overlays).
-    Status ist = DecodeLoadedImages(loaded.get(), timing.value.width(), timing.value.height());
+    Status ist = DecodeLoadedImages(loaded.get(), built.value.width(), built.value.height());
     if (!ist.ok) return Status::Fail(kErrPreviewInvalidArgument, ist.errorMessage);
   }
   // The overlay images are decoded here, for the canvas: their files are open
@@ -1166,66 +1254,118 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     own->overlayImages.clear();
     for (size_t i = 0; i < own->overlays.size(); ++i) {
       OverlayImage img;
-      Status ist = LoadOverlayImage(own->overlays[i], i, timing.value.width(),
-                                    timing.value.height(), &img);
+      Status ist = LoadOverlayImage(own->overlays[i], i, built.value.width(),
+                                    built.value.height(), &img);
       if (!ist.ok) return Status::Fail(kErrPreviewInvalidArgument, ist.errorMessage);
       own->overlayImages.push_back(std::move(img));
     }
     spec = std::move(own);
   }
-  const bool first = composition_ == nullptr;
-  const bool hadProvider = audioProvider_ != nullptr;
-  const std::shared_ptr<const compose::Composition> before = timing_;
-  const std::shared_ptr<const PreviewCompositionSpec> beforeSpec = composition_;
-  composition_ = spec;
-  timing_ = std::make_shared<const compose::Composition>(std::move(timing.value));
-  Status st = ApplyCompositionAudioLocked();
-  if (!st.ok) {
-    composition_ = beforeSpec;
-    timing_ = before;
-    return st;
+  auto timing = std::make_shared<const compose::Composition>(std::move(built.value));
+  CompositionAudioPlan audio;
+  {
+    Status ast = PrepareCompositionAudio(*spec, *timing, runningMixer != nullptr, &audio);
+    if (!ast.ok) return ast;
   }
-  state_.seekableStartUs = 0;
-  state_.seekableEndUs = timing_->durationUs();
-  state_.positionUs = std::clamp<int64_t>(state_.positionUs, 0, timing_->durationUs());
-  if (auto* c = dynamic_cast<CompositorRenderer*>(video_)) {
-    // Playing: swap the scenes in place. Changed frames restart the video feed
-    // alone at the same output time; the sound was swapped live above.
-    bool changed = false;
-    Status u = c->UpdateComposition(spec, &changed);
-    if (!u.ok) return u;
-    if (changed) {
-      const uint64_t g = gen_.load();
-      video_->Flush(g);
-      (void)video_->StartSequence(state_.positionUs, g, state_.state == PreviewState::Playing);
+
+  // The view's compositor takes it first (X-1); the player only after it did.
+  // A compositor made meanwhile (a software switch) was made from the previous
+  // composition: it is updated too.
+  std::shared_ptr<IVideoRenderer> updated;
+  std::shared_ptr<const PreviewCompositionSpec> beforeSpec;
+  bool changed = false;
+  bool soundSwapped = false;
+  // A compositor that took the new composition goes back to the old one (and
+  // its feed restarts when that changed the frames).
+  auto setBack = [&] {
+    if (!updated || !beforeSpec) return;
+    bool back = false;
+    auto* c = static_cast<CompositorRenderer*>(updated.get());
+    if (!c->UpdateComposition(beforeSpec, &back).ok || !back) return;
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    if (video_ != updated.get()) return;
+    const uint64_t g = gen_.load();
+    video_->Flush(g);
+    (void)video_->StartSequence(state_.positionUs, g, state_.state == PreviewState::Playing);
+  };
+  for (int round = 0;; ++round) {
+    std::shared_ptr<IVideoRenderer> current;
+    {
+      std::lock_guard<std::recursive_mutex> lock(mu_);
+      if (video_ != nullptr && !video_->IsSequenceRenderer()) {
+        return Status::Fail(kErrPreviewInvalidState,
+                            "set the composition before a view is attached (the view runs the clip)");
+      }
+      if (ownedVideo_.get() == video_ && dynamic_cast<CompositorRenderer*>(video_) != nullptr) {
+        current = ownedVideo_;
+      }
+      beforeSpec = composition_;
+      if (soundSwapped && (current == updated || round > 3)) {
+        // --- The commit ---
+        const bool first = composition_ == nullptr;
+        const bool hadProvider = audioProvider_ != nullptr;
+        composition_ = spec;
+        timing_ = timing;
+        CommitCompositionAudioLocked(audio);
+        state_.seekableStartUs = 0;
+        state_.seekableEndUs = timing_->durationUs();
+        state_.positionUs = std::clamp<int64_t>(state_.positionUs, 0, timing_->durationUs());
+        if (current && current == updated && changed) {
+          // Changed frames restart the video feed alone at the same output
+          // time; the sound was swapped live.
+          const uint64_t g = gen_.load();
+          video_->Flush(g);
+          (void)video_->StartSequence(state_.positionUs, g, state_.state == PreviewState::Playing);
+        }
+        // The output's stream was ended (the sound reached its end): a new plan is swapped into
+        // the mixer, but the feeder is done and the output stopped, so the feeds restart at the
+        // position (flush, then start) to play what the new plan has from there.
+        // The sound is cut or padded to the picture: a new length applies to the running feed
+        // at once, and a feed already written to the old, shorter end starts over too.
+        bool longerAfterItsEnd = false;
+        if (afeed_) {
+          longerAfterItsEnd = afeed_->fedToEnd() && timing_->durationUs() > afeed_->durationUs();
+          afeed_->SetDurationUs(timing_->durationUs());
+        }
+        const bool audioChanged = first || (audioProvider_ != nullptr) != hadProvider ||
+                                  audioDrain_.ended() || longerAfterItsEnd;
+        if (state_.state == PreviewState::Ready || state_.state == PreviewState::Paused ||
+            state_.state == PreviewState::Preparing || audioChanged) {
+          // Feeds start over at the (clamped) position: a view not yet attached, or a
+          // new kind of sound.
+          if (state_.state != PreviewState::Idle && state_.state != PreviewState::Preparing &&
+              state_.state != PreviewState::Released) {
+            PreviewInput in;
+            in.kind = PreviewInputKind::Seek;
+            in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
+            in.tUs = state_.positionUs;
+            (void)Post(in, state_.positionUs, NowNs());
+          }
+        }
+        return Status::Ok();
+      }
+    }
+    if (current != updated && current) {
+      Status u = static_cast<CompositorRenderer*>(current.get())->UpdateComposition(spec, &changed);
+      if (!u.ok) {
+        // Refused: nothing was taken (a compositor updated before is set back).
+        setBack();
+        return u;
+      }
+    }
+    updated = current;
+    if (!soundSwapped) {
+      if (runningMixer && audio.audio == CompositionAudio::Track && audio.trackOk) {
+        // Live swap at a block boundary: the sound neither flushes nor restarts.
+        Status st = runningMixer->Update(audio.plan, nullptr);
+        if (!st.ok) {
+          setBack();
+          return st;
+        }
+      }
+      soundSwapped = true;
     }
   }
-  // The output's stream was ended (the sound reached its end): a new plan is swapped into
-  // the mixer, but the feeder is done and the output stopped, so the feeds restart at the
-  // position (flush, then start) to play what the new plan has from there.
-  // The sound is cut or padded to the picture: a new length applies to the running feed
-  // at once, and a feed already written to the old, shorter end starts over too.
-  bool longerAfterItsEnd = false;
-  if (afeed_ && timing_) {
-    longerAfterItsEnd = afeed_->fedToEnd() && timing_->durationUs() > afeed_->durationUs();
-    afeed_->SetDurationUs(timing_->durationUs());
-  }
-  const bool audioChanged = first || (audioProvider_ != nullptr) != hadProvider ||
-                            audioDrain_.ended() || longerAfterItsEnd;
-  if (state_.state == PreviewState::Ready || state_.state == PreviewState::Paused ||
-      state_.state == PreviewState::Preparing || audioChanged) {
-    // Feeds start over at the (clamped) position: a view not yet attached, or a
-    // new kind of sound.
-    if (state_.state != PreviewState::Idle && state_.state != PreviewState::Preparing &&
-        state_.state != PreviewState::Released) {
-      PreviewInput in;
-      in.kind = PreviewInputKind::Seek;
-      in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
-      in.tUs = state_.positionUs;
-      (void)Post(in, state_.positionUs, NowNs());
-    }
-  }
-  return Status::Ok();
 }
 
 void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
@@ -1233,6 +1373,11 @@ void PreviewPlayer::RecordPresented(int64_t ptsUs, int64_t presentAtNs) {
   // A start or a seek restarts the sound and the picture: the first moments are
   // not steady playback (they would read as drift).
   if (NowNs() < sync_.holdoffNs) return;
+  // The sound has ended (a picture that runs on after it): nothing plays to be
+  // in sync with. The output's timestamps stopped with it, and its last one,
+  // extrapolated, would count whatever happened since (a pause there read as
+  // an offset of the pause's length for every frame after it).
+  if (state_.audioEos) return;
   bool ok = false;
   int64_t heard = audioClock_.DeviceMedia(presentAtNs, &ok);
   if (!ok && clock_ && clock_->audioMastered()) {

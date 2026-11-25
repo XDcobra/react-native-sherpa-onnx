@@ -8,9 +8,13 @@
 #include "codec/CodecArbiter.h"
 #include "synth.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -286,6 +290,233 @@ TEST(PreviewPlayerSurface, PausedPictureIsNotDrainedUntilPlay) {
   for (int i = 0; i < 5; ++i) player->PumpOnce();
   EXPECT_GT(drains->load(), 0);
 
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+namespace {
+
+int64_t TestNowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+/** `"key":<number>` of a JSON object (-1 when absent). */
+double JsonNumber(const std::string& json, const std::string& key) {
+  const size_t at = json.find("\"" + key + "\":");
+  if (at == std::string::npos) return -1;
+  return std::atof(json.c_str() + at + key.size() + 3);
+}
+
+/**
+ * An output that plays in real time: it holds up to 0.2 s of what was
+ * written, its timestamps are the frames it played until now, a pause stops
+ * them, a flush starts over at 0 (as an AudioTrack does).
+ */
+class RealTimeOutput : public IAudioRenderer {
+ public:
+  static constexpr int kRate = 48000;
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override {
+    std::lock_guard<std::mutex> l(mu_);
+    if (playing_) return;
+    playing_ = true;
+    startNs_ = TestNowNs();
+    base_ = played_;
+  }
+  void Pause() override {
+    std::lock_guard<std::mutex> l(mu_);
+    played_ = PlayedLocked();
+    playing_ = false;
+  }
+  void Flush(uint64_t) override {
+    std::lock_guard<std::mutex> l(mu_);
+    written_ = played_ = base_ = 0;
+    startNs_ = TestNowNs();
+  }
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float*, int frames, int64_t) override {
+    std::lock_guard<std::mutex> l(mu_);
+    const int64_t room = PlayedLocked() + kRate / 5 - written_;
+    const int n = static_cast<int>(std::max<int64_t>(0, std::min<int64_t>(frames, room)));
+    written_ += n;
+    return n;
+  }
+  void Close() override {}
+  bool Timestamp(int64_t* framePosition, int64_t* nanoTime) override {
+    std::lock_guard<std::mutex> l(mu_);
+    *framePosition = PlayedLocked();
+    *nanoTime = TestNowNs();
+    return true;
+  }
+  int64_t HeadPosition() override {
+    std::lock_guard<std::mutex> l(mu_);
+    return PlayedLocked();
+  }
+  int64_t FramesWritten() override {
+    std::lock_guard<std::mutex> l(mu_);
+    return written_;
+  }
+
+ private:
+  int64_t PlayedLocked() const {
+    if (!playing_) return played_;
+    const int64_t p = base_ + (TestNowNs() - startNs_) * kRate / 1'000'000'000LL;
+    return std::min(p, written_);
+  }
+  mutable std::mutex mu_;
+  bool playing_ = false;
+  int64_t startNs_ = 0;
+  int64_t base_ = 0;
+  int64_t played_ = 0;
+  int64_t written_ = 0;
+};
+
+/** Silence for `totalFrames` frames, then the end of the sound. */
+class ShortSound : public IPcmProvider {
+ public:
+  explicit ShortSound(int64_t totalFrames) : total_(totalFrames) {}
+  int sampleRate() const override { return RealTimeOutput::kRate; }
+  int channels() const override { return 1; }
+  void Seek(int64_t tUs) override { next_ = tUs * RealTimeOutput::kRate / 1'000'000; }
+  int Render(float* out, int frames, int64_t* ptsUs) override {
+    if (ptsUs) *ptsUs = next_ * 1'000'000 / RealTimeOutput::kRate;
+    const int n = static_cast<int>(std::max<int64_t>(0, std::min<int64_t>(frames, total_ - next_)));
+    std::fill(out, out + n, 0.f);
+    next_ += n;
+    return n;
+  }
+
+ private:
+  int64_t total_;
+  int64_t next_ = 0;
+};
+
+/**
+ * A picture shown at the player's clock: the first frame of every start at
+ * once, then one frame per drain presented now with the clock's time as its
+ * content time (so the A/V offset is the audio against that clock).
+ */
+class ClockPicture : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t gen) override {
+    if (gen != gen_) {
+      gen_ = gen;
+      first_ = true;
+    }
+    return Status::Ok();
+  }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t gen) override {
+    gen_ = gen;
+    first_ = true;
+  }
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t clockUs, int64_t nowNs, int64_t) override {
+    if (first_) {
+      first_ = false;
+      if (onFirstFrameShown) onFirstFrameShown(gen_, std::max<int64_t>(1, clockUs));
+      return;
+    }
+    if (onFramePresented) onFramePresented(gen_, clockUs, nowNs);
+  }
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+
+ private:
+  uint64_t gen_ = 0;
+  bool first_ = false;
+};
+
+template <class Cond>
+bool WaitFor(Cond cond, int ms) {
+  const int64_t end = TestNowNs() + int64_t{ms} * 1'000'000;
+  while (!cond() && TestNowNs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return cond();
+}
+
+}  // namespace
+
+// S1 readout: a clip whose picture runs on after its sound (the tail). Paused
+// there and played again, the readout measured the picture against the audio
+// output's last timestamp from before the pause, extrapolated over the pause:
+// +600 ms for every frame of the tail, though no sound plays there.
+TEST(PreviewSyncReadout, TheTailAfterTheSoundIsNotMeasuredAgainstAStaleTimestamp) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 150, 15, false);  // 5 s of picture
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Track;
+  auto player = std::make_shared<PreviewPlayer>("vprev_sync_tail", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  player->TakeAudioRenderer(std::make_unique<RealTimeOutput>());
+  player->TakeVideoRenderer(std::make_unique<ClockPicture>());
+  PreviewInput attached;
+  attached.kind = PreviewInputKind::SurfaceAttached;
+  player->Post(attached, 0);
+  // 1.8 s of sound: after the 1.5 s hold-off of a start there is sound to measure.
+  ASSERT_TRUE(
+      player->SetAudioProvider(std::make_shared<ShortSound>(RealTimeOutput::kRate * 9 / 5)).ok);
+  ASSERT_TRUE(WaitFor(
+      [&] {
+        return player->state().state == PreviewState::Paused ||
+               player->state().state == PreviewState::Ready;
+      },
+      2000))
+      << PreviewStateName(player->state().state);
+  player->Post({PreviewInputKind::Play}, player->state().positionUs);
+  ASSERT_TRUE(WaitFor(
+      [&] { return player->state().audioEos && player->state().positionUs > 2'100'000; }, 4000))
+      << "the sound did not end: " << player->state().positionUs;
+  const std::string withSound = player->SyncJson();
+  ASSERT_GT(JsonNumber(withSound, "frames"), 5) << withSound;
+  EXPECT_LT(JsonNumber(withSound, "maxAbsMs"), 40) << withSound;
+  // Pause in the tail, then play on.
+  player->Post({PreviewInputKind::Pause}, player->state().positionUs);
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  player->Post({PreviewInputKind::Play}, player->state().positionUs);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const std::string after = player->SyncJson();
+  EXPECT_LT(JsonNumber(after, "maxAbsMs"), 40) << after;
+  player->StopPump();
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+// X-12: iOS opens the audio output of a composition (and its clock) after
+// `setComposition`, while the pump runs: the clock and the output are swapped
+// under the player's lock, never under a pump that reads them (the thread
+// sanitizer build reports the race; without it a freed clock may be read).
+TEST(PreviewPlayerSurface, TheClockAndTheAudioOutputAreSwappedUnderThePlayersLock) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 300, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Track;
+  auto player = std::make_shared<PreviewPlayer>("vprev_swap_clock", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  player->TakeVideoRenderer(std::make_unique<ClockPicture>());
+  PreviewInput attached;
+  attached.kind = PreviewInputKind::SurfaceAttached;
+  player->Post(attached, 0);
+  player->Post({PreviewInputKind::Play}, 0);
+  player->EnsurePump();
+  for (int i = 0; i < 300; ++i) {
+    player->SetClock(std::make_unique<MonotonicClock>());
+    if (i % 50 == 0) player->TakeAudioRenderer(std::make_unique<RealTimeOutput>());
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  player->StopPump();
+  EXPECT_NE(player->clock(), nullptr);
   player->Post({PreviewInputKind::Release}, 0);
   player.reset();
   VideoRegistry::Instance().Release(entry->id());
