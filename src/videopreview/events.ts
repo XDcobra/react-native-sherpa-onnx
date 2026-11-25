@@ -1,7 +1,37 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
 import { TurboModuleRegistry } from 'react-native';
-import type { VideoPreviewEvent, VideoPreviewEventType } from './types';
+import type {
+  VideoPreviewEvent,
+  VideoPreviewEventType,
+  VideoPreviewSeekResult,
+} from './types';
+
+const SEEK_STATUSES: ReadonlyArray<VideoPreviewSeekResult['status']> = [
+  'completed',
+  'clamped',
+  'superseded',
+];
+
+/**
+ * A native seek result (`seekTo` / `seekBy` / `stepFrame` / `seekToLiveEdge`,
+ * and `seekCompleted.result`) as `VideoPreviewSeekResult`: the status as
+ * native says it, the times as numbers (milliseconds, fractions kept).
+ */
+export function parseSeekResult(raw: unknown): VideoPreviewSeekResult {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const status = SEEK_STATUSES.includes(r.status as never)
+    ? (r.status as VideoPreviewSeekResult['status'])
+    : 'completed';
+  return {
+    status,
+    requestedMs: Number(r.requestedMs ?? 0),
+    actualMs: Number(r.actualMs ?? 0),
+  };
+}
 
 const NativeSherpaOnnx = TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 const emitter = new NativeEventEmitter(
@@ -112,7 +142,7 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
     case 'seekCompleted':
       return {
         type: 'seekCompleted',
-        result: p.result as never,
+        result: parseSeekResult(p.result),
         mode: (p.mode as never) ?? 'exact',
       };
     case 'seekClamped':

@@ -5,13 +5,16 @@ import type {
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
-import { addTypedListener, emitLocalPreviewEvent } from './events';
+import {
+  addTypedListener,
+  emitLocalPreviewEvent,
+  parseSeekResult,
+} from './events';
 import type {
   VideoPreviewEventOf,
   VideoPreviewEventType,
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
-  VideoPreviewSeekResult,
   VideoPreviewSnapshot,
 } from './types';
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
@@ -153,13 +156,15 @@ function wrapPlayer(
     seekTo: (positionMs, opts) => {
       validateSeekMs(positionMs);
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeek(
-          id,
-          positionMs,
-          opts?.mode ?? 'exact',
-          false,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeek(
+            id,
+            positionMs,
+            opts?.mode ?? 'exact',
+            false,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('seekTo');
         return r;
       });
@@ -167,23 +172,24 @@ function wrapPlayer(
     seekBy: (deltaMs, opts) => {
       validateSeekMs(deltaMs);
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeek(
-          id,
-          deltaMs,
-          opts?.mode ?? 'exact',
-          true,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeek(
+            id,
+            deltaMs,
+            opts?.mode ?? 'exact',
+            true,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('seekBy');
         return r;
       });
     },
     seekToLiveEdge: () =>
       guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeekToLiveEdge(
-          id,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeekToLiveEdge(id, nextRequestId())
+        );
         await publishSnapshot('seekToLiveEdge');
         return r;
       }),
@@ -197,11 +203,13 @@ function wrapPlayer(
         );
       }
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewStepFrame(
-          id,
-          direction,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewStepFrame(
+            id,
+            direction,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('stepFrame');
         return r;
       });

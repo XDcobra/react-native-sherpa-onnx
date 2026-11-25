@@ -9,6 +9,11 @@ export type VideoPreviewAudioOption =
   | { source: 'track'; required?: boolean }
   | { source: 'none' };
 
+/**
+ * `buffering`: playing a recording live buffer, the clock reached its newest
+ * frame and holds there (the last frame stays, sound paused) until about 300 ms
+ * more arrived or the buffer finished; then it plays on.
+ */
 export type VideoPreviewState =
   | 'idle'
   | 'preparing'
@@ -23,11 +28,26 @@ export type VideoPreviewState =
 
 export type VideoPreviewSeekMode = 'exact' | 'keyframe' | 'closestKeyframe';
 
+/**
+ * How a seek ended. A seek command resolves when its frame is shown, or when a
+ * newer seek command replaced it. Times are milliseconds with the microseconds
+ * kept (`1533.333`), the same on Android and iOS, like every time of the
+ * preview's snapshot and events.
+ */
 export interface VideoPreviewSeekResult {
+  /**
+   * `completed`: the frame is shown. `clamped`: the target was outside the
+   * seekable range and the preview went to its nearest end (or the live ring
+   * dropped it during the seek). `superseded`: a newer seek command replaced
+   * this one before its frame was shown.
+   */
   status: 'completed' | 'clamped' | 'superseded';
   /** The position the call asked for (for `seekBy`: the current position plus the delta). */
   requestedMs: number;
-  /** Where the preview went: `requestedMs` clamped to the seekable range. */
+  /**
+   * Where the preview went: the frame shown (an exact seek shows the frame
+   * nearest to the target). `superseded`: where the newer seek goes.
+   */
   actualMs: number;
 }
 
@@ -104,7 +124,18 @@ export type VideoPreviewEvent =
       actualMs: number;
       reason: 'beforeStart' | 'afterLiveEdge';
     }
-  | { type: 'positionEvicted'; previousMs: number; newMs: number }
+  | {
+      /**
+       * A bounded live buffer (`retention: 'none'` or a `maxSeconds` spool)
+       * dropped the data under the playhead: the preview moved to the oldest
+       * keyframe it still holds and kept playing or stayed paused.
+       */
+      type: 'positionEvicted';
+      /** Where the playhead was. */
+      previousMs: number;
+      /** The oldest keyframe the buffer still holds. */
+      newMs: number;
+    }
   | {
       /** A preview following a recording live buffer fell more than `live.maxLatencyMs` behind its edge and jumped back to it. */
       type: 'liveEdgeResync';
@@ -196,9 +227,11 @@ export interface VideoPreviewPlayer {
    */
   pause(): Promise<void>;
   /**
-   * Seek to an absolute position in milliseconds.
+   * Seek to an absolute position in milliseconds (fractions are kept to the
+   * microsecond). Resolves when the frame is shown (`completed` / `clamped`)
+   * or a newer seek command replaced this one (`superseded`).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `positionMs` is not finite.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released (also while the seek ran).
    */
   seekTo(
     positionMs: number,
