@@ -24,23 +24,20 @@ namespace compose {
  * `Scene` of that output frame. No GPU, no decoding: a video draw names the
  * frame it shows and the renderer binds it.
  *
- * Frame rule (the one rule for every path): the output timeline is the
- * export's frames, laid out exactly as `VideoExportSession` lays them out
- * (source pieces keep the frames whose midpoint lies in their range, blanks
- * are whole frames on the output fps grid). A time `t` shows the output frame
- * nearest to it: the first frame whose midpoint is at or after `t`
+ * Frame rule (the one rule for every path that renders through the
+ * compositor): the output timeline is the export's frames (source pieces keep
+ * the frames whose midpoint lies in their range, blanks are whole frames on
+ * the output fps grid). A time `t` shows the output frame nearest to it: the
+ * first frame whose midpoint is at or after `t`
  * (`Timeline::FirstSampleAtOrAfterMid` applied to the output frames), so
  * export, preview seek, stills and thumbnails agree.
  *
- * Not switched yet: `IterateRequest` fps / strideUs sampling and
- * `DecodeSession::Acquire` still pick the frame covering a time
- * (`Timeline::SampleAtPts`). They move to this rule when those paths render
- * through the compositor (G5 stills, G6 preview and thumbnails).
+ * `IterateRequest` fps / strideUs sampling (`VideoFrameAccess.cpp`) does not
+ * go through the compositor: it picks the frame covering a time
+ * (`Timeline::SampleAtPts`).
  *
- * The plan-timing helpers below repeat the export's private ones
- * (`SnapPlanToFrames`, `BlankFrameCount`, `FrameGridUs`, `OutputSize`,
- * `FpsFrom` in `VideoExportSession.cpp`); a host test runs the real export
- * and checks frame for frame that both agree. G5 deletes the export's copies.
+ * The plan-timing helpers below (`SnapPlanToFrames`, `BlankFrameCount`,
+ * `FrameGridUs`) are the one copy the export and the preview share.
  */
 
 /**
@@ -334,10 +331,9 @@ class Composition {
   /**
    * Validates `input` and snaps its plan. Fails with `VIDEO_INVALID_ARGUMENT`
    * on a missing timeline, an empty plan, `looks` of the wrong length, an
-   * invalid overlay, or a feature that is declared but not implemented yet
-   * (further sources, stills, layers, colour operations), an invalid canvas
-   * (one side only, over 16384, a negative blur radius) or crop, or texts
-   * without a text rasteriser.
+   * invalid overlay, source, segment or layer, an invalid canvas (one side
+   * only, over 16384, a negative blur radius) or crop, or texts without a
+   * text rasteriser.
    */
   static Result<Composition> Prepare(CompositionInput input);
 
