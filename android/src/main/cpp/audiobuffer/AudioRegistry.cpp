@@ -957,7 +957,8 @@ bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *
 }
 
 bool pa_adopt_offline_samples_if_empty(const std::string &bufferId, std::vector<float> &&samples,
-                                       std::string *errorCode, std::string *errorMessage) {
+                                       std::string *errorCode, std::string *errorMessage,
+                                       int producerSampleRate) {
   int targetSampleRate = 0;
   int targetChannelCount = 0;
   {
@@ -973,7 +974,7 @@ bool pa_adopt_offline_samples_if_empty(const std::string &bufferId, std::vector<
       if (errorMessage) *errorMessage = "Offline buffer is not empty";
       return false;
     }
-    targetSampleRate = it->second->sampleRate;
+    targetSampleRate = producerSampleRate > 0 ? producerSampleRate : it->second->sampleRate;
     targetChannelCount = it->second->channelCount;
   }
   auto replacement =

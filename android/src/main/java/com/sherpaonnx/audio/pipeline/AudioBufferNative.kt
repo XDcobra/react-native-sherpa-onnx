@@ -88,7 +88,12 @@ internal object AudioBufferNative {
     channelCount: Int,
   ): String?
 
-  @JvmStatic external fun nativeAdoptIfEmpty(bufferId: String, samples: FloatArray): Boolean
+  @JvmStatic
+  external fun nativeAdoptIfEmpty(
+    bufferId: String,
+    samples: FloatArray,
+    producerSampleRate: Int,
+  ): Boolean
 
   /** Move source offline PCM into empty target (C SoT); erases source id. */
   @JvmStatic

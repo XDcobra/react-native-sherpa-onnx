@@ -263,14 +263,15 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromF32F
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAdoptIfEmpty(JNIEnv *env, jclass,
                                                                         jstring bufferId,
-                                                                        jfloatArray samples) {
+                                                                        jfloatArray samples,
+                                                                        jint producerSampleRate) {
   if (!samples) return JNI_FALSE;
   jsize n = env->GetArrayLength(samples);
   std::vector<float> buf((size_t)n);
   if (n > 0) env->GetFloatArrayRegion(samples, 0, n, buf.data());
   std::string errCode, errMsg;
   return pa_adopt_offline_samples_if_empty(jstringToUtf8(env, bufferId), std::move(buf), &errCode,
-                                           &errMsg)
+                                           &errMsg, static_cast<int>(producerSampleRate))
              ? JNI_TRUE
              : JNI_FALSE;
 }

@@ -362,6 +362,11 @@ object PipelineAudioRegistry {
     return AudioBufferNative.nativeRelease(bufferId)
   }
 
+  /** Re-reads rate / channels / storage from the native entry (after a relabelling adopt). */
+  fun refreshOffline(bufferId: String) {
+    OfflineEntry.wrap(bufferId)?.let { offlineEntries[bufferId] = it }
+  }
+
   fun getOffline(bufferId: String): OfflineEntry? {
     offlineEntries[bufferId]?.let { return it }
     val wrapped = OfflineEntry.wrap(bufferId) ?: return null
