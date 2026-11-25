@@ -27,6 +27,7 @@ jest.mock('../../detect', () => ({
 const mockGetOfflineAudioBufferSamplesSlice = jest.fn();
 const mockCreateOfflineAudioBufferFromSamples = jest.fn();
 const mockReleasePipelineAudioBuffer = jest.fn().mockResolvedValue(undefined);
+const mockGetPipelineAudioBufferInfo = jest.fn();
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: (source: unknown) =>
@@ -39,6 +40,8 @@ jest.mock('../../audiobuffer', () => ({
     mockCreateOfflineAudioBufferFromSamples(...args),
   releasePipelineAudioBuffer: (...args: unknown[]) =>
     mockReleasePipelineAudioBuffer(...args),
+  getPipelineAudioBufferInfo: (...args: unknown[]) =>
+    mockGetPipelineAudioBufferInfo(...args),
 }));
 
 const mockSegmentOfflineBuffer = jest.fn();
@@ -97,6 +100,14 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
     nextSliceAudio = 0;
     nextSliceSegment = 0;
     nextAppendedIndex = 0;
+    mockGetPipelineAudioBufferInfo.mockResolvedValue({
+      bufferId: 'off_audio',
+      kind: 'offlinePcmBuffer',
+      sampleRate: 16000,
+      channelCount: 1,
+      numSamples: 16000,
+      durationMs: 1000,
+    });
 
     const speechSegments: SpeechSegment[] = [
       {
@@ -278,6 +289,27 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       sampleRate: 16000,
     });
   }
+
+  it('rejects a multi-channel offline buffer before it segments or runs the native pass', async () => {
+    mockGetPipelineAudioBufferInfo.mockResolvedValue({
+      bufferId: 'off_audio',
+      kind: 'offlinePcmBuffer',
+      sampleRate: 16000,
+      channelCount: 2,
+      numSamples: 32000,
+      durationMs: 1000,
+    });
+    const engine = await createEngine();
+
+    await expect(
+      engine.process({ audioIn: 'off_audio', segmentOut: 'seg_off_output' })
+    ).rejects.toMatchObject({
+      code: 'AUDIO_INVALID_ARGUMENT',
+      message: expect.stringMatching(/mono.*2 channels/),
+    });
+    expect(mockSegmentOfflineBuffer).not.toHaveBeenCalled();
+    expect(mockRunVadOffline).not.toHaveBeenCalled();
+  });
 
   it('keeps single native pass when options are omitted', async () => {
     const engine = await createEngine();

@@ -16,6 +16,7 @@ import type {
   OfflineAudioBufferRef,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
+import { monoInputError } from './monoInput';
 import { getSegments, segmentOfflineBuffer } from '../segment';
 import type { Segment, SpeechSegment, TextSegment } from '../segment/segment';
 import type { SegmentationPolicy } from '../segment/engine-types';
@@ -532,6 +533,7 @@ async function collectSpeechSegments(
 ): Promise<SpeechSegment[]> {
   const mode = config.segmentation?.mode ?? 'off';
   if (mode === 'off') {
+    // Mono (checked at the entry): frames and samples are the same numbers.
     if (info.numSamples <= 0) return [];
     return [
       {
@@ -778,6 +780,24 @@ async function runOfflineAudioSegmentLoop(
           segmentIndex: -1,
           segmentId: 'audio_input_kind_mismatch',
           error: `ORCHESTRATION_INVALID_ARGUMENT: ${callerLabel} expects an offline audio buffer`,
+          retryCount: 0,
+        },
+        processingTimeMs: Date.now() - session.startedAtMs,
+        linkMap: config.linkMap,
+      };
+    }
+
+    const monoError = monoInputError(inputInfo, callerLabel);
+    if (monoError) {
+      return {
+        status: 'failed',
+        totalSegments: 0,
+        completedSegments: 0,
+        skippedSegments: [],
+        failedSegment: {
+          segmentIndex: -1,
+          segmentId: 'audio_input_not_mono',
+          error: monoError,
           retryCount: 0,
         },
         processingTimeMs: Date.now() - session.startedAtMs,
@@ -1767,6 +1787,25 @@ export async function runOfflineAudioToTextPipeline(
           segmentId: 'audio_input_kind_mismatch',
           error:
             'ORCHESTRATION_INVALID_ARGUMENT: runOfflineAudioToTextPipeline expects an offline audio buffer',
+          retryCount: 0,
+        },
+        processingTimeMs: Date.now() - session.startedAtMs,
+        linkMap: config.linkMap,
+        segmentMappings,
+      };
+    }
+
+    const monoError = monoInputError(info, 'runOfflineAudioToTextPipeline');
+    if (monoError) {
+      return {
+        status: 'failed',
+        totalSegments: 0,
+        completedSegments: 0,
+        skippedSegments: [],
+        failedSegment: {
+          segmentIndex: -1,
+          segmentId: 'audio_input_not_mono',
+          error: monoError,
           retryCount: 0,
         },
         processingTimeMs: Date.now() - session.startedAtMs,

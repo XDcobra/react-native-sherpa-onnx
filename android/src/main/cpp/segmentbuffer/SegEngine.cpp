@@ -935,6 +935,18 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
                     "Offline audio buffer has invalid sample rate: " + bufferId);
   }
   if (totalSamples < 0) totalSamples = 0;
+  // The evaluators below read the buffer as one mono stream and count its samples as
+  // time (`numSamples` of an offline buffer is frames * channels): a multi-channel
+  // buffer would give wrong segment times. There is no native downmix of a finished
+  // buffer; decode with forceMono (the default) to get a mono one.
+  int channelCount = 1;
+  if (pa_get_offline_channel_count(bufferId, &channelCount, &metaErrCode, &metaErrMessage) &&
+      channelCount != 1) {
+    return seg_fail(errorCode, error, "AUDIO_INVALID_ARGUMENT",
+                    "Speech segmentation needs a mono offline audio buffer (got " +
+                        std::to_string(channelCount) +
+                        " channels); decode with forceMono or downmix first");
+  }
 
   SegEnginePolicy p = policyIn;
   seg_normalize_policy(p, false);
