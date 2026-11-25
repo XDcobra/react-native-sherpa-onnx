@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "VideoEntry.h"
+#include "live/LiveVideoEntry.h"
 #include "codec/CodecArbiter.h"
 #include "codec/CodecTypes.h"
 #include "decode/DecoderPool.h"
@@ -48,9 +49,14 @@ struct PreviewPlayerOptions {
 struct PreviewSeekOutcome {
   /** The controller's answer; not ok: the command was rejected. */
   Status status = Status::Ok();
+  /** `completed`, `clamped` (the target was outside the seekable range) or `superseded`. */
   const char* result = "completed";
+  /** What the command asked for (seekBy: the position plus the delta; seekToLiveEdge: the edge). */
   int64_t requestedUs = 0;
+  /** Where it went: the frame shown (superseded: where the newer seek goes). */
   int64_t actualUs = 0;
+  /** The seek ended (its frame is shown, or a newer seek replaced it). */
+  bool settled = true;
 };
 
 /** Settles one seek command: called once with its result (or its rejection). */
@@ -73,7 +79,13 @@ class PreviewPlayer {
 
   /**
    * Seek commands of the bridges. A rejected command returns a failed status
-   * and does not call `done`; otherwise `done` gets the seek result JS gets.
+   * and does not call `done`. Otherwise `done` is called once, when the seek
+   * ends: its frame is shown (`completed` / `clamped`), a newer seek command
+   * replaced it (`superseded`), or the player was released or failed (a failed
+   * status). Without a view that is at once (the returned outcome is settled
+   * then); with one it is on the thread that shows the frame. A seek the player
+   * starts itself meanwhile (a view attaching, a decoder retry, an eviction)
+   * does not end it.
    */
   PreviewSeekOutcome SeekTo(int64_t tUs, SeekMode mode, SeekDone done = {});
   PreviewSeekOutcome SeekBy(int64_t deltaUs, SeekMode mode, SeekDone done = {});
@@ -121,8 +133,16 @@ class PreviewPlayer {
   void SetVolume(float v);
   void SetMuted(bool muted);
   void SetLoop(bool loop);
+  /**
+   * The platform took the sound away (Android focus loss, iOS session
+   * interruption): `audioInterrupted { reason }`, the preview pauses, and the
+   * snapshot's audio says `interrupted` until the next play.
+   */
+  void AudioInterrupted(const std::string& reason);
   float volume() const { return volume_; }
   bool muted() const { return muted_; }
+  /** The reason of the last audio interruption since the last play ("" when none). */
+  const std::string& audioInterruption() const { return audioInterruption_; }
 
   std::string SnapshotJson() const;
 
@@ -141,6 +161,17 @@ class PreviewPlayer {
   void EmitProgress(bool force);
   /** A live buffer's edge, range and end, handed to the controller (at most every 100 ms). */
   void RefreshLive(int64_t clockUs);
+  /**
+   * Each pump, for a live buffer: the clock reached the newest frame of a
+   * recording buffer (`DataStarved`, held there), enough arrived again
+   * (`DataAvailable`), or the ring dropped the data under the playhead
+   * (`Evicted`).
+   */
+  void CheckLiveData(int64_t clockUs);
+  /** Runs one seek command: its completion is taken by the seek it starts. */
+  PreviewSeekOutcome RunSeek(const PreviewInput& in, SeekDone done);
+  /** Ends the running seek command (and one not yet started) with a failure. */
+  void FailSeeks(const Status& st);
   void StartFeeds(const PreviewEffect& e);
   /** The neighbouring frame's pts in `direction`; false when there is none. */
   bool StepTarget(int direction, int64_t fromUs, int64_t* targetUs) const;
@@ -154,7 +185,14 @@ class PreviewPlayer {
 
   std::string id_;
   std::shared_ptr<VideoEntry> entry_;
+  /** `entry_` when it is a live buffer (its edge and range are read each pump). */
+  std::shared_ptr<LiveVideoEntry> live_;
   PreviewPlayerOptions opts_;
+  /** The completion of the seek command being posted (taken by its StartFeed). */
+  SeekDone incomingSeek_;
+  /** The completion of the running seek command. */
+  SeekDone pendingSeek_;
+  std::string audioInterruption_;
   ControllerState state_;
   std::vector<PreviewEffect> lastEffects_;
   std::unique_ptr<IPlaybackClock> clock_;
@@ -188,7 +226,7 @@ class PreviewPlayer {
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;
   int64_t lastLiveRefreshNs_ = 0;
-  int64_t lastEmittedPosMs_ = -1;
+  int64_t lastEmittedPosUs_ = -1;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
@@ -216,6 +254,8 @@ class PreviewRegistry {
   std::vector<std::string> Ids();
   /** The app went to the background: pauses every playing preview that asked for pauseOnBackground (one path for Android and iOS). */
   void NotifyAppBackground();
+  /** The platform interrupted the sound (iOS session interruption): every preview with audio. */
+  void NotifyAudioInterrupted(const std::string& reason);
   void SetEventSink(EventFn fn);
   void Emit(const std::string& type, const std::string& playerId,
             const std::string& json);

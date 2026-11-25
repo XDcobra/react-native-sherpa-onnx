@@ -1,3 +1,4 @@
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
 #import "SherpaOnnx.h"
@@ -9,6 +10,7 @@
 #include "codec/CodecTypes.h"
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
+#include "preview/PreviewTime.h"
 
 #include <string>
 
@@ -22,7 +24,10 @@ using sherpa_onnx::video::preview::PreviewPlayerOptions;
 using sherpa_onnx::video::preview::PreviewSeekOutcome;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
+using sherpa_onnx::video::preview::SeekDone;
 using sherpa_onnx::video::preview::SynchronizerClock;
+using sherpa_onnx::video::preview::MsValue;
+using sherpa_onnx::video::preview::UsFromMs;
 using sherpa_onnx::video::SeekMode;
 
 namespace {
@@ -38,11 +43,24 @@ std::string OptionsJson(NSDictionary *options) {
   return std::string(static_cast<const char *>(data.bytes), data.length);
 }
 
+// Milliseconds with the microseconds kept, as the events, the snapshot and Android.
 NSDictionary *SeekOutcomeDict(const PreviewSeekOutcome &o) {
   return @{
     @"status" : @(o.result),
-    @"requestedMs" : @(o.requestedUs / 1000.0),
-    @"actualMs" : @(o.actualUs / 1000.0),
+    @"requestedMs" : @(MsValue(o.requestedUs)),
+    @"actualMs" : @(MsValue(o.actualUs)),
+  };
+}
+
+// A seek command's promise settles when the seek ends (its frame is shown, a
+// newer seek replaced it, or the player went away), on the thread that ends it.
+SeekDone SeekSettler(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject) {
+  return [resolve, reject](const PreviewSeekOutcome &o) {
+    if (!o.status.ok) {
+      reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
+      return;
+    }
+    resolve(SeekOutcomeDict(o));
   };
 }
 
@@ -80,6 +98,10 @@ void InstallPreviewSink(SherpaOnnx *mod) {
 // preview that asked for pauseOnBackground pauses (one shared registry path).
 // The observer exists while at least one preview does.
 id gBackgroundObserver = nil;
+// Like Android's audio focus loss: an audio session interruption (a call, an
+// alarm, another app's sound) pauses the previews that play sound and emits
+// audioInterrupted { reason: 'sessionInterruption' }.
+id gInterruptionObserver = nil;
 
 void InstallBackgroundObserver() {
   @synchronized([UIApplication class]) {
@@ -91,6 +113,17 @@ void InstallBackgroundObserver() {
                 usingBlock:^(NSNotification *) {
                   PreviewRegistry::Instance().NotifyAppBackground();
                 }];
+    gInterruptionObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionInterruptionNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                  NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+                  if (type != nil &&
+                      type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan) {
+                    PreviewRegistry::Instance().NotifyAudioInterrupted("sessionInterruption");
+                  }
+                }];
   }
 }
 
@@ -99,6 +132,10 @@ void RemoveBackgroundObserverIfIdle() {
     if (gBackgroundObserver == nil || !PreviewRegistry::Instance().Ids().empty()) return;
     [[NSNotificationCenter defaultCenter] removeObserver:gBackgroundObserver];
     gBackgroundObserver = nil;
+    if (gInterruptionObserver != nil) {
+      [[NSNotificationCenter defaultCenter] removeObserver:gInterruptionObserver];
+      gInterruptionObserver = nil;
+    }
   }
 }
 
@@ -205,14 +242,15 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  const int64_t tUs = (int64_t)(positionMs * 1000.0);
-  const PreviewSeekOutcome o =
-      relative ? p->SeekBy(tUs, ParseMode(mode)) : p->SeekTo(tUs, ParseMode(mode));
+  // Fractional milliseconds rounded once to µs (as on Android).
+  const int64_t tUs = UsFromMs(positionMs);
+  SeekDone done = SeekSettler(resolve, reject);
+  const PreviewSeekOutcome o = relative
+                                   ? p->SeekBy(tUs, ParseMode(mode), std::move(done))
+                                   : p->SeekTo(tUs, ParseMode(mode), std::move(done));
   if (!o.status.ok) {
     reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
-    return;
   }
-  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewSeekToLiveEdge:(NSString *)playerId
@@ -224,12 +262,10 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  const PreviewSeekOutcome o = p->SeekToLiveEdge();
+  const PreviewSeekOutcome o = p->SeekToLiveEdge(SeekSettler(resolve, reject));
   if (!o.status.ok) {
     reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
-    return;
   }
-  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewStepFrame:(NSString *)playerId
@@ -242,12 +278,11 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  const PreviewSeekOutcome o = p->StepFrame(direction < 0 ? -1 : 1);
+  const PreviewSeekOutcome o =
+      p->StepFrame(direction < 0 ? -1 : 1, SeekSettler(resolve, reject));
   if (!o.status.ok) {
     reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
-    return;
   }
-  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewSetVolume:(NSString *)playerId

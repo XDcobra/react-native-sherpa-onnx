@@ -11,11 +11,21 @@ internal object VideoPreviewNative {
 
   external fun nativeCommand(playerId: String, command: String, arg: String): HashMap<String, Any>?
 
+  /** The result arrives through [VideoPreviewService.onSeekSettled] under [requestId]. */
   external fun nativeSeek(
     playerId: String,
-    positionMs: Long,
+    positionMs: Double,
     mode: String,
     relative: Boolean,
+    requestId: String,
+  ): HashMap<String, Any>?
+
+  /** `stepFrame` (arg "1" / "-1") or `seekToLiveEdge`, settled like [nativeSeek]. */
+  external fun nativeSeekCommand(
+    playerId: String,
+    command: String,
+    arg: String,
+    requestId: String,
   ): HashMap<String, Any>?
 
   external fun nativeSetVolume(playerId: String, volume: Float)

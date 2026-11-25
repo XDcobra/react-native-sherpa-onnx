@@ -1334,6 +1334,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_reorder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_review_fix_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_options_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_live_hold_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"

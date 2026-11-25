@@ -5049,13 +5049,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.seek(playerId, positionMs, mode, relative)
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
+      // Resolves when the seek ends (or rejects), from the native player.
+      com.sherpaonnx.video.preview.VideoPreviewService.seek(
+        playerId, positionMs, mode, relative, requestId, promise,
+      )
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5064,13 +5061,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewSeekToLiveEdge(playerId: String, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(playerId, "seekToLiveEdge")
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
+      com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
+        playerId, "seekToLiveEdge", "", requestId, promise,
+      )
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5079,15 +5072,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewStepFrame(playerId: String, direction: Double, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
-        playerId, "stepFrame", if (direction < 0) "-1" else "1"
+      com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
+        playerId, "stepFrame", if (direction < 0) "-1" else "1", requestId, promise,
       )
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
