@@ -28,7 +28,7 @@ The React Native package uses two layers for engine initialization:
 
 Bridge option types are defined in `src/NativeSherpaOnnx.ts` (required for React Native codegen) and re-exported from `src/nativeBridge/initBridgeTypes.ts` for builders.
 
-There is **no** legacy positional overload and **no** `*WithOptions` suffix on the TurboModule names.
+There is **no** positional overload and **no** `*WithOptions` suffix on the TurboModule names.
 
 ## Mapping examples
 
@@ -146,7 +146,7 @@ Bridge fields for Enhancement init:
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
 | `numThreads`, `provider`, `debug` | same names | Scalars on both modes |
 
-**Positional → options migration:** `initializeEnhancement` and `initializeOnlineEnhancement` previously accepted positional `(instanceId, modelDir, modelType?, …)` arguments. They now take `(instanceId, options: EnhancementInitBridgeOptions)` only. App code should use `createEnhancement` / `createStreamingEnhancement`; direct TurboModule callers must pass an options map.
+**Options only:** `initializeEnhancement` and `initializeOnlineEnhancement` take `(instanceId, options: EnhancementInitBridgeOptions)`. App code should use `createEnhancement` / `createStreamingEnhancement`; direct TurboModule callers must pass an options map.
 
 **Punctuation — custom init (offline and streaming use separate public unions, shared bridge shape):**
 
@@ -185,7 +185,7 @@ Bridge fields for Punctuation init:
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
 | `numThreads`, `provider`, `debug` | same names | Scalars on both modes |
 
-**Positional → options migration:** `initializeOfflinePunctuation` and `initializeOnlinePunctuation` previously accepted positional `(instanceId, modelDir, modelType?, …)` arguments. They now take `(instanceId, options: PunctuationInitBridgeOptions)` only.
+**Options only:** `initializeOfflinePunctuation` and `initializeOnlinePunctuation` take `(instanceId, options: PunctuationInitBridgeOptions)`.
 
 ## TTS language fields (bridge)
 

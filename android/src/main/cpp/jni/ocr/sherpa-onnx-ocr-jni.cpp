@@ -327,7 +327,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
     }
   }
 
-  // Legacy files map with path strings (same keys as before).
+  // Files map with path strings.
   jmethodID filesPut = nullptr;
   jobject filesMap = NewHashMap(env, &filesPut);
   if (filesMap) {

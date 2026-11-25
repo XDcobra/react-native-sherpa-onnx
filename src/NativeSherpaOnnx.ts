@@ -384,7 +384,7 @@ export type OcrDetectNativeResult = {
     patch_embed_data?: string;
     pos_embed?: string;
   };
-  /** Legacy path map (string values). */
+  /** Path map (string values). */
   files?: {
     det?: string;
     rec?: string;
@@ -418,7 +418,7 @@ export type OcrDetectNativeResult = {
   recPath?: string;
   clsPath?: string;
   recDictPath?: string;
-  /** `ocr_manifest.json` path — doctr family (top-level legacy). */
+  /** `ocr_manifest.json` path — doctr family (top-level). */
   manifestPath?: string;
 };
 
