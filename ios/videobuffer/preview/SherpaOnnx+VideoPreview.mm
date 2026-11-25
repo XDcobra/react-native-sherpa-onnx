@@ -14,7 +14,6 @@
 
 #include <string>
 
-using sherpa_onnx::video::VideoKind;
 using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::preview::AudioDecision;
 using sherpa_onnx::video::preview::PreviewInput;
@@ -177,10 +176,12 @@ void RemoveBackgroundObserverIfIdle() {
                                                    needsInput:NO
                                                   needsOutput:YES]];
     player->TakeAudioRenderer(std::move(ar));
-  } else if (info.kind != VideoKind::Live) {
-    // No audio to master the clock: the display layer still needs a timebase,
-    // or it shows every frame as soon as it is enqueued (picture ahead of the
-    // position, then frozen).
+  } else {
+    // No audio to master the clock (a clip without sound, or a live preview
+    // with `audio: { source: 'none' }`): the display layer still needs a
+    // timebase driven by the player's clock, or it shows every frame as soon
+    // as it is enqueued (picture ahead of the position, then frozen). A live
+    // preview holds this clock at the live edge while it buffers.
     player->SetClock(SynchronizerClock::CreateStandalone());
   }
   PreviewInput prep;
