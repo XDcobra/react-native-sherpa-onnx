@@ -14,6 +14,8 @@ internal class SeparationOfflineLivePipelineWorker(
   private val audioInputRef: AudioInput,
   private val processSeparation: (FloatArray, Int) -> Array<FloatArray>?,
   private val audioOutputEntries: List<LiveEntry>,
+  /** Rate the engine returns the stems at (the model's output rate; it resamples the chunk). */
+  private val stemSampleRate: Int,
 ) : OfflineLivePipelineWorker(
   pipelineId = pipelineId,
   attachedSegmentationEngineId = attachedSegmentationEngineId,
@@ -60,7 +62,7 @@ internal class SeparationOfflineLivePipelineWorker(
 
       val result = output.tryAppendSamples(
         samples = stemSamples,
-        inputSampleRate = speech.sampleRate,
+        inputSampleRate = if (stemSampleRate > 0) stemSampleRate else speech.sampleRate,
         origin = LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.SEPARATION),
       )
       if (result == LiveEntry.AppendResult.BUFFER_FINALIZED) {

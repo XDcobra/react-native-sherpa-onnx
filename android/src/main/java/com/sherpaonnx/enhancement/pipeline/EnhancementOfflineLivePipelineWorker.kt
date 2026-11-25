@@ -46,7 +46,8 @@ internal class EnhancementOfflineLivePipelineWorker(
     if (denoised.samples.isNotEmpty()) {
       val result = audioOutputEntry.tryAppendSamples(
         samples = denoised.samples,
-        inputSampleRate = speech.sampleRate,
+        // The denoiser returns audio at its model rate; the live buffer resamples to its own rate.
+        inputSampleRate = if (denoised.sampleRate > 0) denoised.sampleRate else speech.sampleRate,
         origin = com.sherpaonnx.audio.pipeline.LiveAppendOrigin.Pipeline(
           com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter.ENHANCEMENT,
         ),
