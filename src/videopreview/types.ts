@@ -238,6 +238,10 @@ export const VideoPreviewErrorCode = {
   VIDEO_DECODER_BUDGET_EXCEEDED: 'VIDEO_DECODER_BUDGET_EXCEEDED',
   /** A composition (or `renderer: 'compositor'`) needs the GPU compositor and there is none. */
   VIDEO_GPU_UNAVAILABLE: 'VIDEO_GPU_UNAVAILABLE',
+  /** The platform text engine is missing or failed on one of the `texts`: change or drop them. */
+  VIDEO_COMPOSE_TEXT_FAILED: 'VIDEO_COMPOSE_TEXT_FAILED',
+  /** A compositor pipeline invariant failed (an SDK bug); recreating the player may help. */
+  VIDEO_COMPOSE_INTERNAL: 'VIDEO_COMPOSE_INTERNAL',
 } as const;
 
 export type VideoPreviewErrorCode =

@@ -882,7 +882,7 @@ TEST(PreviewCompositorCapture, ReadsBackTheLastPresentedCanvas) {
   Harness h("mkv_h264_bf_3s.mkv");
   h.Open();
   CompositorRenderer::Capture cap;
-  EXPECT_EQ(h.r->CaptureLast(&cap, 1'000'000).errorCode, kErrInvalidState);
+  EXPECT_EQ(h.r->CaptureLast(&cap, 1'000'000).errorCode, kErrPreviewInvalidState);
   h.Seek(1'000'000, 1);
   h.Pump([](int64_t) { return int64_t{0}; }, 400);
   ASSERT_TRUE(h.r->CaptureLast(&cap, 2'000'000).ok);
@@ -1187,7 +1187,7 @@ TEST(PreviewCompositorHdr, AKeepHdrPreviewPresentsFromATenBitCanvas) {
     // The canvas is not RGBA8: a capture (an 8-bit comparison) is refused.
     CompositorRenderer::Capture cap;
     const Status cs = h.r->CaptureLast(&cap, 3'000'000);
-    EXPECT_EQ(cs.errorCode, kErrInvalidState);
+    EXPECT_EQ(cs.errorCode, kErrPreviewInvalidState);
     EXPECT_NE(cs.errorMessage.find("dynamicRange 'sdr'"), std::string::npos) << cs.errorMessage;
     h.r->Close();
   }

@@ -51,7 +51,7 @@ class IVideoRenderer {
     (void)tUs;
     (void)gen;
     (void)soft;
-    return Status::Fail(kErrInvalidState, "renderer does not play compositions");
+    return Status::Fail(kErrComposeInternal, "renderer does not play compositions");
   }
 
   /**

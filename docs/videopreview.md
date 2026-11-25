@@ -513,4 +513,6 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | `VIDEO_FRAME_EVICTED` | Live ring dropped the PTS under the playhead (`positionEvicted`). Raise `ringSeconds` or use `retention: 'session'`. |
 | `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition (`composition.layers`, `segments[].source`) keeps more videos open than the device decodes at once (`getMaxConcurrentVideoDecoders()`). Rejected by `createVideoPreviewPlayer` / `updateComposition`; the player keeps its composition. |
 | `VIDEO_GPU_UNAVAILABLE` | A composition or `renderer: 'compositor'` without a GPU compositor on the device. |
+| `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`. |
+| `VIDEO_COMPOSE_INTERNAL` | A compositor pipeline invariant failed (an SDK bug); recreate the player. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decoded-frame cap. Unusual for preview alone. See [Decoder budget](#decoder-budget). |

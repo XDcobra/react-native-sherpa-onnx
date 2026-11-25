@@ -71,7 +71,7 @@ std::string TakeException(JNIEnv* env) {
 Status DecodeAndroid(const std::string& path, int maxSide, DecodedImage* out) {
   JNIEnv* env = Env();
   if (env == nullptr || gClass == nullptr) {
-    return Status::Fail(kErrInvalidState, "image decoder bridge unavailable");
+    return Status::Fail(kErrDecoderUnavailable, "image decoder bridge unavailable");
   }
   jstring jpath = sherpaonnx::NewJStringUtf8(env, path);
   jobject bmp = env->CallStaticObjectMethod(gClass, gDecode, jpath, static_cast<jint>(maxSide));

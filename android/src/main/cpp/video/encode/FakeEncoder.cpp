@@ -85,7 +85,7 @@ void FakeEncoder::MaybeConfig() {
 Status FakeEncoder::TakeFrame(int64_t ptsUs, std::vector<EncodedPacket>* out) {
   // Buffer input keeps today's fake (frames after Flush are accepted).
   if (ended_ && mode_ != EncoderInput::Buffers) {
-    return Status::Fail(kErrInvalidState, "frame after end of stream");
+    return Status::Fail(kErrComposeInternal, "frame after end of stream");
   }
   inputPts_.push_back(ptsUs);
   queued_.push_back(ptsUs);
@@ -99,7 +99,7 @@ Status FakeEncoder::Encode(const RawFrame& frame,
     return Status::Fail(kErrEncodeFailed, "encoder");
   }
   if (mode_ != EncoderInput::Buffers) {
-    return Status::Fail(kErrInvalidState, "Encode needs buffer input");
+    return Status::Fail(kErrComposeInternal, "Encode needs buffer input");
   }
   if (frame.nv12.width <= 0 || frame.nv12.height <= 0 ||
       frame.nv12.y.data == nullptr) {
@@ -110,7 +110,7 @@ Status FakeEncoder::Encode(const RawFrame& frame,
 
 Status FakeEncoder::PresentForTest(int64_t ptsUs) {
   if (!configured_ || mode_ != EncoderInput::Surface) {
-    return Status::Fail(kErrInvalidState, "present without a surface");
+    return Status::Fail(kErrComposeInternal, "present without a surface");
   }
   return TakeFrame(ptsUs, nullptr);
 }
@@ -118,7 +118,7 @@ Status FakeEncoder::PresentForTest(int64_t ptsUs) {
 Status FakeEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
                                       std::vector<EncodedPacket>* out) {
   if (!configured_ || mode_ != EncoderInput::PixelBufferPool) {
-    return Status::Fail(kErrInvalidState, "EncodePixelBuffer needs pool input");
+    return Status::Fail(kErrComposeInternal, "EncodePixelBuffer needs pool input");
   }
   if (pixelBuffer == nullptr) {
     return Status::Fail(kErrInvalidArgument, "no pixel buffer");

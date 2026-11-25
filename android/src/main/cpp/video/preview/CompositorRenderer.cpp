@@ -274,7 +274,7 @@ void CompositorRenderer::StopSequenceLocked() {
 Status CompositorRenderer::StartSequence(int64_t tUs, uint64_t gen, bool soft) {
   std::lock_guard<std::mutex> lock(mu_);
   if (opts_.composition == nullptr) {
-    return Status::Fail(kErrInvalidState, "compositor without a composition");
+    return Status::Fail(kErrComposeInternal, "compositor without a composition");
   }
   gen_ = gen;
   renderGen_.store(gen);
@@ -294,7 +294,7 @@ bool CompositorRenderer::TakeSequenceFrameLocked(const compose::OutputFrame& of,
   const bool clip = !of.blank && of.source == 0;
   if (clip && !mainCarry_) {
     if (!ahead_) {
-      FailLocked(Status::Fail(kErrInvalidState, "composition without the clip's decoder"));
+      FailLocked(Status::Fail(kErrComposeInternal, "composition without the clip's decoder"));
       return false;
     }
     int64_t pres = -1;
@@ -761,7 +761,7 @@ Status CompositorRenderer::CaptureLast(Capture* out, int64_t timeoutUs) {
   {
     std::unique_lock<std::mutex> jl(jobsMu_);
     if (!running_ || stop_) {
-      return Status::Fail(kErrInvalidState, "the preview has no view");
+      return Status::Fail(kErrPreviewInvalidState, "the preview has no view");
     }
     jobs_.push_back(std::move(j));
     jobsCv_.notify_all();
@@ -870,7 +870,7 @@ void CompositorRenderer::RenderThread() {
   // Captures and updates that never ran.
   for (auto& j : jobs_) {
     if (j.kind == JobKind::Capture && j.captureDone) {
-      *j.captureStatus = Status::Fail(kErrInvalidState, "the preview closed");
+      *j.captureStatus = Status::Fail(kErrPreviewInvalidState, "the preview closed");
       *j.captureDone = true;
     }
     if (j.recompose) {
@@ -969,7 +969,7 @@ Status CompositorRenderer::OpenOnRenderThread() {
 }
 
 Status CompositorRenderer::ReopenDecoderOnRenderThread(bool withLayers) {
-  if (!platform_) return Status::Fail(kErrInvalidState, "not open");
+  if (!platform_) return Status::Fail(kErrPreviewInvalidState, "not open");
   const VideoTrackInfo& track = track_;
   if (inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
   if (source_.decoder) source_.decoder->Close();
@@ -1147,7 +1147,7 @@ bool SameTiming(const compose::Composition& a, const compose::Composition& b) {
 }  // namespace
 
 Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
-  if (!platform_ || !job.spec) return Status::Fail(kErrInvalidState, "not open");
+  if (!platform_ || !job.spec) return Status::Fail(kErrPreviewInvalidState, "not open");
   std::shared_ptr<const compose::Composition> before;
   {
     std::lock_guard<std::mutex> jl(jobsMu_);
@@ -1488,12 +1488,12 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
 void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   Status& st = *job.captureStatus;
   if (!opened_ || !havePresented_ || canvas_.texture == 0) {
-    st = Status::Fail(kErrInvalidState, "no frame presented yet");
+    st = Status::Fail(kErrPreviewInvalidState, "no frame presented yet");
     return;
   }
   if (canvas_.format != compose::TextureFormat::Rgba8) {
     // E25: an HDR preview's canvas is RGBA16F; captures compare SDR frames.
-    st = Status::Fail(kErrInvalidState,
+    st = Status::Fail(kErrPreviewInvalidState,
                       "captureFrame needs dynamicRange 'sdr' (this preview shows HDR)");
     return;
   }

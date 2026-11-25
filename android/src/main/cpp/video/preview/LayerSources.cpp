@@ -155,7 +155,7 @@ Status LayerSources::Bind(LayerPart& part, const std::function<void()>& collect)
   }
   if (d == nullptr) {
     if (part.ahead) part.ahead->Bound();
-    return Status::Fail(kErrInvalidState, "layer source " + std::to_string(part.source) + " not open");
+    return Status::Fail(kErrComposeInternal, "layer source " + std::to_string(part.source) + " not open");
   }
   if (part.reuse) {
     // Its first frame went with an output frame that was not shown.
@@ -287,7 +287,7 @@ bool LayerSources::Pull(const compose::Composition& comp, const compose::OutputF
     if (sf.source == 0) continue;
     Ahead* a = AheadOf(sf.source);
     if (a == nullptr || !a->ahead) {
-      *fail = Status::Fail(kErrInvalidState,
+      *fail = Status::Fail(kErrComposeInternal,
                            "composition source " + std::to_string(sf.source) + " has no decoder");
       return false;
     }

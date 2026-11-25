@@ -181,7 +181,7 @@ class MetalLayerPresenter final : public PreviewPresenter {
   }
 
   Status SubmitAndPresentPooled(int64_t presentAtNs, compose::FenceValue *fence) {
-    if (drawable_ == nil) return Status::Fail(kErrInvalidState, "no frame begun");
+    if (drawable_ == nil) return Status::Fail(kErrComposeInternal, "no frame begun");
     // Host time: the clock of CACurrentMediaTime and of the player's now.
     const double at = presentAtNs > 0 ? static_cast<double>(presentAtNs) / 1e9 : 0;
     Status st = compose::MetalPresentWithNextSubmit(device_, (__bridge void *)drawable_, at);

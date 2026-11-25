@@ -51,14 +51,14 @@ Status TextAtlas::Make(const TextRun& run, Entry* entry) {
   Status st = rasterizer_->Render(run.request, &layout, &layers);
   if (!st.ok) return st;
   if (layout.width != run.layout.width || layout.height != run.layout.height) {
-    return Status::Fail(kErrInvalidState, "the text engine's layers changed size since the layout");
+    return Status::Fail(kErrComposeTextFailed, "the text engine's layers changed size since the layout");
   }
   const size_t expected = static_cast<size_t>(layout.width) * static_cast<size_t>(layout.height) * 4;
   for (int l = 0; l < kTextLayerCount; ++l) {
     const std::vector<uint8_t>& px = layers.layer[l];
     if (px.empty()) continue;
     if (px.size() != expected) {
-      return Status::Fail(kErrInvalidState, "the text engine returned a layer of the wrong size");
+      return Status::Fail(kErrComposeTextFailed, "the text engine returned a layer of the wrong size");
     }
     TextureDesc td;
     td.format = TextureFormat::Rgba8;

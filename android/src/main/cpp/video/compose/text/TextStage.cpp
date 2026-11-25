@@ -17,7 +17,7 @@ Status TextStage::Prepare(const std::string& textsJson, GpuExportPlatform* platf
   if (parsed.value.empty()) return Status::Ok();
   if (!raster) raster = platform->CreateTextRasterizer();
   if (!raster) {
-    return Status::Fail(kErrInvalidState, "this platform has no text engine for the compositor");
+    return Status::Fail(kErrComposeTextFailed, "this platform has no text engine for the compositor");
   }
   input->texts = std::move(parsed.value);
   input->textRasterizer = raster.get();

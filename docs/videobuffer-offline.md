@@ -751,7 +751,7 @@ await exportVideo(video, dest, 'mp4', {
 | `position`, `anchor`, `maxWidth`, `scale`, `opacity` | `position` is where the block's `anchor` (default its centre) sits, fractions of the frame (default `{ x: 0.5, y: 0.85 }`); `maxWidth` is the widest block (box included) as a fraction of the frame width (0.9); `scale` multiplies size, padding and width; `opacity` multiplies the alpha. |
 | `words`, `highlight` | `words[i] = { fromUs, toUs }` times the i-th whitespace-separated word (or give `start` / `end` UTF-16 offsets on every word); `highlight = { color?, box? }` paints the word active at time `t` (`fromUs <= t < toUs`) in `color` and/or on a box. |
 
-Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the one colour grammar of the SDK (also for layer borders, the canvas background and peaks images; those last two take no alpha). Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine → `VIDEO_BUFFER_INVALID_STATE`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
+Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the one colour grammar of the SDK (also for layer borders, the canvas background and peaks images; those last two take no alpha). Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine, or one that fails on a text → `VIDEO_COMPOSE_TEXT_FAILED`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
 
 **Overlays.** Every overlay image is decoded and premultiplied once at the start (an image more than twice its box is box-filtered down to it first) and drawn by the GPU with its opacity. The decoded frame cache is not used by the export.
 
@@ -1030,14 +1030,14 @@ subscribeCodecEvents((e) => {
 
 ## Error codes
 
-Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native reject code the same). Budget codes: [Budgets](#budgets).
+Thrown / rejected as `VIDEO_…`: an `Error` whose `code` is the code, from JS checks and native rejections alike (JS messages start with `VIDEO_…: `). Budget codes: [Budgets](#budgets).
 
 | Code | Typical cause |
 | --- | --- |
 | `VIDEO_INVALID_ARGUMENT` | Malformed id, `rangeMs`, sampling fields. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_KIND_MISMATCH` | Live recording passed where an offline/finished clip is required. |
-| `VIDEO_BUFFER_INVALID_STATE` | Offline extract/export on a **recording** live buffer; also an internal state of the compositor that should not happen (for example no text engine on the platform). |
+| `VIDEO_BUFFER_INVALID_STATE` | Offline extract / export / still / thumbnails on a **recording** live buffer, or a composition source that is still recording: finish the live buffer first. |
 | `VIDEO_FFMPEG_DISABLED` | File open, probe, audio extract, or `exportVideo` mux with FFmpeg compiled out. |
 | `VIDEO_DURATION_UNKNOWN` | Probe could not read or estimate duration. JS wrappers return `null`. |
 | `VIDEO_CONTAINER_UNSUPPORTED` | Container not in the v1 set. |
@@ -1060,6 +1060,8 @@ Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native rejec
 | `VIDEO_CANCELLED` | `signal` aborted image-from-video, audio extract, or `exportVideo`. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decode/RGB copy exceeded the process decoded-frame cap. See [Budgets](#budgets). |
 | `VIDEO_HDR_EXPORT_UNSUPPORTED` | `dynamicRange: 'keepHdr'` (or `dolbyVision: 'regenerate'`) without an encoder that writes it. See `getHdrExportSupport()`. |
+| `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts` (a bitmap too large for it, a broken font): change or drop the texts. |
+| `VIDEO_COMPOSE_INTERNAL` | A compositor or encoder pipeline invariant failed. An SDK bug: report it with the message; running the export again may work. |
 
 Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](videopreview.md).
 

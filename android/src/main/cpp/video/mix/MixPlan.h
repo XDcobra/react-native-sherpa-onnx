@@ -12,7 +12,6 @@ namespace video {
 namespace mix {
 
 inline const char* kErrMixInvalidPlan = "AUDIO_MIX_INVALID_PLAN";
-inline const char* kErrMixUnsupported = "AUDIO_MIX_UNSUPPORTED";
 inline const char* kErrMixNotFound = "AUDIO_MIX_NOT_FOUND";
 inline const char* kErrMixSourceFailed = "AUDIO_MIX_SOURCE_FAILED";
 inline const char* kErrMixOutputFailed = "AUDIO_MIX_OUTPUT_FAILED";

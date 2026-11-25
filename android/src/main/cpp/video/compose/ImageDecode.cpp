@@ -26,7 +26,7 @@ Status DecodeImageFile(const std::string& path, int maxSide, DecodedImage* out) 
     fn = gDecoder;
   }
   if (!fn) {
-    return Status::Fail(kErrInvalidState, "no image decoder on this platform (" + path + ")");
+    return Status::Fail(kErrDecoderUnavailable, "no image decoder on this platform (" + path + ")");
   }
   *out = DecodedImage();
   Status st = fn(path, maxSide, out);

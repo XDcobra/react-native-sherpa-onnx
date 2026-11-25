@@ -59,7 +59,7 @@ Result<const UploadedLut*> LutTextures::Load(const std::string& path) {
 Result<const UploadedLut*> LutTextures::Upload(const CubeLut& lut) {
   Result<const UploadedLut*> r;
   if (device_ == nullptr) {
-    r.status = Status::Fail(kErrInvalidState, "lut: no GPU device");
+    r.status = Status::Fail(kErrGpuUnavailable, "lut: no GPU device");
     return r;
   }
   auto u = std::make_unique<UploadedLut>();

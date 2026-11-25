@@ -496,7 +496,7 @@ class SourceFrameSet {
     if (!st.ok) return st;
     for (const auto& need : needs_[i]) {
       State& s = states_[static_cast<size_t>(need.first)];
-      if (!s.source) return Status::Fail(kErrInvalidState, "composition source not open");
+      if (!s.source) return Status::Fail(kErrComposeInternal, "composition source not open");
       if (!s.current || s.currentFrame != need.second || s.currentPos + 1 != static_cast<int64_t>(i)) {
         // A one-image source (a SurfaceTexture) takes its next frame only once
         // the previous one is released: drop ours first.

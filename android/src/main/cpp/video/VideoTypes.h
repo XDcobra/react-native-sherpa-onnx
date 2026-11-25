@@ -62,6 +62,13 @@ inline const char* kErrGpuUnavailable = "VIDEO_GPU_UNAVAILABLE";
 inline const char* kErrGpuPaused = "VIDEO_GPU_PAUSED";
 /** Internal (G5): an export broken by a pause starts over (one retry). */
 inline const char* kErrExportRestart = "VIDEO_EXPORT_RESTART";
+/** The platform text engine is missing or failed on a text (E26): change or drop the texts. */
+inline const char* kErrComposeTextFailed = "VIDEO_COMPOSE_TEXT_FAILED";
+/**
+ * A compositor or encoder pipeline invariant failed (a sink, a readback ring, an encoder
+ * input or a source that is not open): an SDK bug; retrying may help.
+ */
+inline const char* kErrComposeInternal = "VIDEO_COMPOSE_INTERNAL";
 
 struct Status {
   bool ok = true;

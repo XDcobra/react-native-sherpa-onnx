@@ -116,7 +116,7 @@ class AndroidTextRasterizer : public TextRasterizer {
   Status Run(const TextRequest& r, TextLayout* layout, TextLayers* layers) {
     JNIEnv* env = Env();
     if (env == nullptr || gClass == nullptr) {
-      return Status::Fail(kErrInvalidState, "the text engine is not available");
+      return Status::Fail(kErrComposeTextFailed, "the text engine is not available");
     }
     // Not NewStringUTF: that takes modified UTF-8, and the text is UTF-16 already.
     jstring jText = env->NewString(reinterpret_cast<const jchar*>(r.text.data()),
@@ -143,7 +143,7 @@ class AndroidTextRasterizer : public TextRasterizer {
     env->DeleteLocalRef(jP);
     env->DeleteLocalRef(jWords);
     if (ClearException(env, "run") || out == nullptr) {
-      return Status::Fail(kErrInvalidState, "the text engine failed");
+      return Status::Fail(kErrComposeTextFailed, "the text engine failed");
     }
     Status st = Read(env, out, layout, layers, r);
     env->DeleteLocalRef(out);
@@ -165,7 +165,7 @@ class AndroidTextRasterizer : public TextRasterizer {
     layout->rtl = env->GetBooleanField(out, gRtl) == JNI_TRUE;
     const auto block = FloatArray(env, out, gBlock);
     if (block.size() < 4) {
-      return Status::Fail(kErrInvalidState, "the text engine reported no block");
+      return Status::Fail(kErrComposeTextFailed, "the text engine reported no block");
     }
     layout->block = {block[0], block[1], block[2], block[3]};
     const auto lines = FloatArray(env, out, gLines);
