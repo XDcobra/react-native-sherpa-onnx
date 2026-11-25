@@ -41,6 +41,18 @@ struct PreviewPlayerOptions {
   int progressIntervalMs = 250;
 };
 
+/**
+ * What `seekTo`, `seekBy`, `stepFrame` and `seekToLiveEdge` resolve with
+ * (`VideoPreviewSeekResult`): the same on both platforms.
+ */
+struct PreviewSeekOutcome {
+  /** The controller's answer; not ok: the command was rejected. */
+  Status status = Status::Ok();
+  const char* result = "completed";
+  int64_t requestedUs = 0;
+  int64_t actualUs = 0;
+};
+
 class PreviewPlayer {
  public:
   PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
@@ -55,6 +67,12 @@ class PreviewPlayer {
 
   HandleResult Post(const PreviewInput& input, int64_t nowMediaUs,
                     int64_t nowNs = 0);
+
+  /** Seek commands of the bridges; each returns the seek result JS gets. */
+  PreviewSeekOutcome SeekTo(int64_t tUs, SeekMode mode);
+  PreviewSeekOutcome SeekBy(int64_t deltaUs, SeekMode mode);
+  PreviewSeekOutcome StepFrame(int direction);
+  PreviewSeekOutcome SeekToLiveEdge();
 
   void SetClock(std::unique_ptr<IPlaybackClock> clock) {
     clock_ = std::move(clock);
@@ -115,7 +133,11 @@ class PreviewPlayer {
  private:
   void Emit(const std::string& type, const std::string& json);
   void EmitProgress(bool force);
+  /** A live buffer's edge, range and end, handed to the controller (at most every 100 ms). */
+  void RefreshLive(int64_t clockUs);
   void StartFeeds(const PreviewEffect& e);
+  /** The neighbouring frame's pts in `direction`; false when there is none. */
+  bool StepTarget(int direction, int64_t fromUs, int64_t* targetUs) const;
   int64_t NowNs() const;
 #ifdef __ANDROID__
   std::unique_ptr<IVideoRenderer> MakeSurfaceRenderer(
@@ -159,6 +181,7 @@ class PreviewPlayer {
   mutable std::recursive_mutex mu_;
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;
+  int64_t lastLiveRefreshNs_ = 0;
   int64_t lastEmittedPosMs_ = -1;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;

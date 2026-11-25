@@ -25,7 +25,9 @@ export type VideoPreviewSeekMode = 'exact' | 'keyframe' | 'closestKeyframe';
 
 export interface VideoPreviewSeekResult {
   status: 'completed' | 'clamped' | 'superseded';
+  /** The position the call asked for (for `seekBy`: the current position plus the delta). */
   requestedMs: number;
+  /** Where the preview went: `requestedMs` clamped to the seekable range. */
   actualMs: number;
 }
 
@@ -103,7 +105,14 @@ export type VideoPreviewEvent =
       reason: 'beforeStart' | 'afterLiveEdge';
     }
   | { type: 'positionEvicted'; previousMs: number; newMs: number }
-  | { type: 'liveEdgeResync'; lagMs: number; newMs: number }
+  | {
+      /** A preview following a recording live buffer fell more than `live.maxLatencyMs` behind its edge and jumped back to it. */
+      type: 'liveEdgeResync';
+      /** How far behind the edge it was. */
+      lagMs: number;
+      /** The new position: the live edge minus `live.targetLatencyMs`. */
+      newMs: number;
+    }
   | VideoPreviewAudioUnavailableEvent
   | { type: 'audioInterrupted'; reason: 'focusLoss' | 'sessionInterruption' }
   | { type: 'ended' }
@@ -146,12 +155,18 @@ export class VideoPreviewError extends Error {
 export interface VideoPreviewPlayerOptions {
   decodePolicy?: import('../codec/types').CodecPolicy;
   audio?: VideoPreviewAudioOption;
+  /** Where an offline clip (or a finished live buffer) starts, clamped to the clip. Default `0`. */
   startAtMs?: number;
+  /** A live buffer that is still recording. */
   live?: {
+    /** `'liveEdge'` (default): the edge minus `targetLatencyMs`, following it. `'oldest'`: the oldest frame kept. */
     startAt?: 'liveEdge' | 'oldest';
+    /** How far behind the edge it plays while following. Default `1000`. */
     targetLatencyMs?: number;
+    /** Lag at which a following preview jumps back to the edge (`liveEdgeResync`). Default `targetLatencyMs + 2000`. */
     maxLatencyMs?: number;
   };
+  /** Linear gain `0…1` of the preview's sound. Default `1`. */
   volume?: number;
   muted?: boolean;
   loop?: boolean;
@@ -190,7 +205,8 @@ export interface VideoPreviewPlayer {
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
-   * Seek by a relative delta in milliseconds.
+   * Seek by a relative delta in milliseconds. `requestedMs` of the result is the
+   * target (current position plus `deltaMs`), `actualMs` where it went.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `deltaMs` is not finite.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    */
@@ -199,13 +215,16 @@ export interface VideoPreviewPlayer {
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
-   * Seek to the live edge (minus target latency).
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — seek target is not usable.
+   * Seek to the live edge (minus target latency) and follow it again.
+   * `requestedMs` of the result is the live edge, `actualMs` the edge minus the
+   * target latency.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the buffer is not a live buffer.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    */
   seekToLiveEdge(): Promise<VideoPreviewSeekResult>;
   /**
-   * Step one frame forward (`1`) or backward (`-1`).
+   * Step one frame forward (`1`) or backward (`-1`). The result's `requestedMs`
+   * and `actualMs` are the frame it steps to (the current one at the clip's ends).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `direction` is not `1` or `-1`.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    */

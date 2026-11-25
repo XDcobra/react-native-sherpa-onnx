@@ -48,6 +48,13 @@ Result<EncodedPacket> AudioPacketReader::Next(int timeoutMs) {
         r.status = Status::Fail(kErrCancelled, "EOS");
         return r;
       }
+      // Past the last packet of a buffer that still records (the live entry
+      // reports any missing audio packet as evicted): not an end, ask again.
+      const AudioTimeline* tl = entry_->audioTimeline();
+      if (tl != nullptr && index_ >= tl->size()) {
+        r.status = Status::Fail(kErrTryAgain, "live tail");
+        return r;
+      }
     }
     eos_ = true;
     r.status = st;

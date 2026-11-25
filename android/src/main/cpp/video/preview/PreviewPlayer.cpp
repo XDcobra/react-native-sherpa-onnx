@@ -113,6 +113,11 @@ PreviewPlayer::PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
     state_.seekableEndUs = info.seekableRange.endUs;
     state_.liveEdgeUs = info.liveEdgeUs;
   }
+  // The create options say where it starts; the view's attach seeks there.
+  bool following = false;
+  state_.positionUs =
+      PlaybackController::StartPosition(state_, opts_.controller, &following);
+  state_.atLiveEdge = following;
   clock_ = std::make_unique<MonotonicClock>();
 }
 
@@ -140,20 +145,9 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   state_.loop = desiredLoop_.load();
   state_.noVideoRenderer = video_ == nullptr;
   PreviewInput resolved = input;
-  if (input.kind == PreviewInputKind::StepFrame) {
-    bool atEdge = false;
-    int64_t toIdx = -1;
-    int64_t targetUs =
-        input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1;
-    const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
-    if (tl) {
-      toIdx = tl->NeighborSample(nowMediaUs, input.stepDir, &atEdge);
-      SampleEntry s;
-      if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
-        targetUs = s.ptsUs;
-      }
-    }
-    if (atEdge) {
+  if (input.kind == PreviewInputKind::StepFrame && !input.hasTarget) {
+    int64_t targetUs = 0;
+    if (!StepTarget(input.stepDir, nowMediaUs, &targetUs)) {
       HandleResult edge;
       edge.state = state_;
       return edge;
@@ -183,6 +177,80 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     lastEffects_.clear();
   }
   return r;
+}
+
+bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
+                               int64_t* targetUs) const {
+  bool atEdge = false;
+  *targetUs = direction < 0 ? fromUs - 1 : fromUs + 1;
+  const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
+  if (tl) {
+    const int64_t toIdx = tl->NeighborSample(fromUs, direction, &atEdge);
+    SampleEntry s;
+    if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
+      *targetUs = s.ptsUs;
+    }
+  }
+  return !atEdge;
+}
+
+PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.mode = mode;
+  in.tUs = tUs;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = tUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.mode = mode;
+  in.tUs = state_.positionUs + deltaUs;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  // The position it was asked to go to; actualUs is where it went (clamped).
+  out.requestedUs = in.tUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::StepFrame;
+  in.stepDir = direction < 0 ? -1 : 1;
+  PreviewSeekOutcome out;
+  int64_t targetUs = 0;
+  if (!StepTarget(in.stepDir, state_.positionUs, &targetUs)) {
+    // No frame further that way: the picture stays.
+    out.requestedUs = state_.positionUs;
+    out.actualUs = state_.positionUs;
+    return out;
+  }
+  in.tUs = targetUs;
+  in.hasTarget = true;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = targetUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::SeekToLiveEdge() {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::SeekLiveEdge;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = state_.liveEdgeUs;
+  out.actualUs = state_.positionUs;
+  return out;
 }
 
 void PreviewPlayer::Emit(const std::string& type, const std::string& json) {
@@ -222,6 +290,34 @@ void PreviewPlayer::EmitProgress(bool force) {
   Emit("progress", j.str());
 }
 
+void PreviewPlayer::RefreshLive(int64_t clockUs) {
+  if (!state_.isLive || !entry_) return;
+  const PreviewState st = state_.state;
+  if (st == PreviewState::Idle || st == PreviewState::Error ||
+      st == PreviewState::Released) {
+    return;
+  }
+  const int64_t now = NowNs();
+  constexpr int64_t kLiveRefreshNs = 100'000'000;
+  if (lastLiveRefreshNs_ != 0 && now - lastLiveRefreshNs_ < kLiveRefreshNs) {
+    return;
+  }
+  lastLiveRefreshNs_ = now;
+  const VideoBufferInfo info = entry_->Info();
+  const bool wasRecording = state_.isRecording;
+  PreviewInput in;
+  in.kind = PreviewInputKind::LiveUpdate;
+  in.range = info.seekableRange;
+  in.tUs = info.liveEdgeUs;
+  Post(in, clockUs, now);
+  if (wasRecording && info.state != VideoBufferState::Recording) {
+    PreviewInput fin;
+    fin.kind = PreviewInputKind::BufferFinished;
+    fin.tUs = info.seekableRange.endUs;
+    Post(fin, state_.positionUs, now);
+  }
+}
+
 void PreviewPlayer::SetVolume(float v) {
   volume_ = v < 0 ? 0 : (v > 1 ? 1 : v);
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
@@ -248,7 +344,9 @@ std::string PreviewPlayer::SnapshotJson() const {
   VideoBufferInfo info;
   if (entry_) info = entry_->Info();
   const int64_t posMs = state_.positionUs / 1000;
-  const bool liveRec = state_.isLive && state_.isRecording;
+  // The buffer's own state: it can have finished since the last live check.
+  const bool liveRec =
+      state_.isLive && entry_ && info.state == VideoBufferState::Recording;
   std::ostringstream o;
   o << "{\"playerId\":\"" << id_ << "\",\"bufferId\":\""
     << (entry_ ? entry_->id() : "") << "\",\"bufferKind\":\""
@@ -462,6 +560,13 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         Emit("seekClamped", j.str());
         break;
       }
+      case PreviewEffectKind::EmitLiveEdgeResync: {
+        std::ostringstream j;
+        j << "{\"lagMs\":" << (e.tUs / 1000) << ",\"newMs\":"
+          << (e.actualUs / 1000) << "}";
+        Emit("liveEdgeResync", j.str());
+        break;
+      }
       case PreviewEffectKind::SwitchMonotonicClock: {
         int64_t now = clock_ ? clock_->NowMediaUs() : state_.positionUs;
         auto mono = std::make_unique<MonotonicClock>();
@@ -515,6 +620,7 @@ void PreviewPlayer::PumpOnce() {
   } else if (clock_) {
     state_.positionUs = clockUs;
   }
+  RefreshLive(clockUs);
   if (state_.state == PreviewState::Playing) {
     EmitProgress(false);
   }

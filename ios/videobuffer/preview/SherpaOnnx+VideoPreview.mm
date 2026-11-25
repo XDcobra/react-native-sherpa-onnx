@@ -7,6 +7,7 @@
 #include "SampleBufferAudioRenderer.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
 
 #include <string>
@@ -16,7 +17,9 @@ using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::preview::AudioDecision;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
+using sherpa_onnx::video::preview::ParsePreviewCreateOptions;
 using sherpa_onnx::video::preview::PreviewPlayerOptions;
+using sherpa_onnx::video::preview::PreviewSeekOutcome;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
 using sherpa_onnx::video::preview::SynchronizerClock;
@@ -24,11 +27,23 @@ using sherpa_onnx::video::SeekMode;
 
 namespace {
 
-AudioDecision DecideAudio(const sherpa_onnx::video::VideoBufferInfo &info, bool off) {
-  if (off) return AudioDecision::Off;
-  if (!info.audio) return AudioDecision::Absent;
-  if (!info.audio->decodable) return AudioDecision::Unsupported;
-  return AudioDecision::Track;
+// The create options as the JSON the shared reader takes (the same one Android uses).
+std::string OptionsJson(NSDictionary *options) {
+  if (![options isKindOfClass:[NSDictionary class]] ||
+      ![NSJSONSerialization isValidJSONObject:options]) {
+    return "{}";
+  }
+  NSData *data = [NSJSONSerialization dataWithJSONObject:options options:0 error:nil];
+  if (data == nil) return "{}";
+  return std::string(static_cast<const char *>(data.bytes), data.length);
+}
+
+NSDictionary *SeekOutcomeDict(const PreviewSeekOutcome &o) {
+  return @{
+    @"status" : @(o.result),
+    @"requestedMs" : @(o.requestedUs / 1000.0),
+    @"actualMs" : @(o.actualUs / 1000.0),
+  };
 }
 
 id JsonToId(NSString *json) {
@@ -103,28 +118,8 @@ void RemoveBackgroundObserverIfIdle() {
     return;
   }
   auto info = entry->Info();
-  BOOL audioOff = [options[@"audio"][@"source"] isEqualToString:@"none"];
-  BOOL required = [options[@"audio"][@"required"] boolValue];
-  PreviewPlayerOptions popts;
-  popts.controller.isLive = info.kind == VideoKind::Live;
-  popts.audioDecision = DecideAudio(info, audioOff);
-  popts.controller.audioOff = audioOff;
-  popts.controller.audioRequired = required;
-  popts.controller.loop = [options[@"loop"] boolValue];
-  popts.controller.pauseOnBackground = options[@"pauseOnBackground"] == nil ||
-                                       [options[@"pauseOnBackground"] boolValue];
-  popts.muted = [options[@"muted"] boolValue];
-  if ([options[@"decodePolicy"] isKindOfClass:[NSString class]]) {
-    popts.decodePolicy =
-        sherpa_onnx::codec::ParsePolicy([options[@"decodePolicy"] UTF8String]);
-  }
-  if (options[@"progressIntervalMs"] != nil) {
-    int interval = [options[@"progressIntervalMs"] intValue];
-    if (interval < 50) interval = 50;
-    if (interval > 5000) interval = 5000;
-    popts.progressIntervalMs = interval;
-  }
-  if (required && popts.audioDecision != AudioDecision::Track) {
+  PreviewPlayerOptions popts = ParsePreviewCreateOptions(OptionsJson(options), info);
+  if (popts.controller.audioRequired && popts.audioDecision != AudioDecision::Track) {
     reject(@"VIDEO_PREVIEW_AUDIO_UNSUPPORTED", @"audio required but not playable",
            nil);
     return;
@@ -210,22 +205,14 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::Seek;
-  in.mode = ParseMode(mode);
-  int64_t tUs = (int64_t)(positionMs * 1000.0);
-  if (relative) tUs = p->state().positionUs + tUs;
-  in.tUs = tUs;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
+  const int64_t tUs = (int64_t)(positionMs * 1000.0);
+  const PreviewSeekOutcome o =
+      relative ? p->SeekBy(tUs, ParseMode(mode)) : p->SeekTo(tUs, ParseMode(mode));
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
     return;
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedMs" : @(positionMs),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
-  });
+  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewSeekToLiveEdge:(NSString *)playerId
@@ -237,18 +224,12 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::SeekLiveEdge;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
+  const PreviewSeekOutcome o = p->SeekToLiveEdge();
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
     return;
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedMs" : @(p->state().liveEdgeUs / 1000.0),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
-  });
+  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewStepFrame:(NSString *)playerId
@@ -261,19 +242,12 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::StepFrame;
-  in.stepDir = direction < 0 ? -1 : 1;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
+  const PreviewSeekOutcome o = p->StepFrame(direction < 0 ? -1 : 1);
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
     return;
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedMs" : @(p->state().positionUs / 1000.0),
-    @"actualMs" : @(p->state().positionUs / 1000.0),
-  });
+  resolve(SeekOutcomeDict(o));
 }
 
 - (void)videoPreviewSetVolume:(NSString *)playerId

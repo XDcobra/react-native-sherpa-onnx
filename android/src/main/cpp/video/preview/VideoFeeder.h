@@ -75,6 +75,8 @@ class VideoFeeder {
     if (!pending_) {
       auto pkt = reader_.Next(0);
       if (!pkt.ok()) {
+        // The tail of a live buffer that still records: more comes later.
+        if (pkt.status.errorCode == kErrTryAgain) return false;
         renderer_->SignalEos(gen_);
         eos_ = true;
         return false;

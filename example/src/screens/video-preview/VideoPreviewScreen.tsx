@@ -9,6 +9,7 @@ import {
 import {
   createVideoPreviewPlayer,
   useVideoPreviewStatus,
+  VideoPreviewView,
   type VideoPreviewAudioStatus,
   type VideoPreviewAudioUnavailableEvent,
   type VideoPreviewError,
@@ -19,6 +20,7 @@ import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import { TEST_VIDEO_FILES } from '../../videoConfig';
 import { styles } from './VideoPreviewScreen.styles';
+import { previewChecksRequested, runPreviewChecks } from './previewChecks';
 
 const BUNDLED_VIDEO = TEST_VIDEO_FILES.PREVIEW_H264_AAC;
 
@@ -43,6 +45,25 @@ export default function VideoPreviewScreen() {
   const [audioHint, setAudioHint] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
+  // Automated preview checks (a request file): they run instead of the clip.
+  const [checks, setChecks] = useState<boolean | null>(null);
+  const [checkPlayer, setCheckPlayer] = useState<VideoPreviewPlayer | null>(
+    null
+  );
+
+  useEffect(() => {
+    previewChecksRequested()
+      .then((requested) => {
+        setChecks(requested);
+        return requested
+          ? runPreviewChecks(
+              fileSourceFromBundledPath(BUNDLED_VIDEO),
+              setCheckPlayer
+            )
+          : undefined;
+      })
+      .catch(() => setChecks(false));
+  }, []);
 
   const onError = useCallback((error: VideoPreviewError) => {
     setPlayError(`${error.code}: ${error.message}`);
@@ -62,6 +83,7 @@ export default function VideoPreviewScreen() {
   const status = useVideoPreviewStatus(player);
 
   useEffect(() => {
+    if (checks !== false) return;
     let cancelled = false;
     let playerLocal: VideoPreviewPlayer | null = null;
     let bufferLocal: OfflineVideoBufferRef | null = null;
@@ -130,7 +152,7 @@ export default function VideoPreviewScreen() {
       cancelled = true;
       void releaseAll();
     };
-  }, [onAudioUnavailable, onError]);
+  }, [checks, onAudioUnavailable, onError]);
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
@@ -163,6 +185,13 @@ export default function VideoPreviewScreen() {
         {audioHint ? (
           <View style={styles.hintBox}>
             <Text style={styles.hintText}>{audioHint}</Text>
+          </View>
+        ) : null}
+
+        {checks ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Preview checks</Text>
+            <VideoPreviewView player={checkPlayer} style={styles.checkView} />
           </View>
         ) : null}
 

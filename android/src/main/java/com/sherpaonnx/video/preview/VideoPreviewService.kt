@@ -74,6 +74,16 @@ internal object VideoPreviewService : LifecycleEventListener {
 
   fun seek(playerId: String, positionMs: Double, mode: String, relative: Boolean): WritableMap {
     val raw = VideoPreviewNative.nativeSeek(playerId, positionMs.toLong(), mode, relative) ?: emptyMap()
+    return seekResultFromRaw(raw, positionMs)
+  }
+
+  /** `stepFrame` / `seekToLiveEdge`: the seek result, like `seek`. */
+  fun seekCommand(playerId: String, command: String, arg: String = ""): WritableMap {
+    val raw = VideoPreviewNative.nativeCommand(playerId, command, arg) ?: emptyMap()
+    return seekResultFromRaw(raw, 0.0)
+  }
+
+  private fun seekResultFromRaw(raw: Map<String, Any>, fallbackMs: Double): WritableMap {
     val map = Arguments.createMap()
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
@@ -82,8 +92,8 @@ internal object VideoPreviewService : LifecycleEventListener {
       return map
     }
     map.putString("status", raw["status"] as? String ?: "completed")
-    map.putDouble("requestedMs", (raw["requestedMs"] as? String)?.toDoubleOrNull() ?: positionMs)
-    map.putDouble("actualMs", (raw["actualMs"] as? String)?.toDoubleOrNull() ?: positionMs)
+    map.putDouble("requestedMs", (raw["requestedMs"] as? String)?.toDoubleOrNull() ?: fallbackMs)
+    map.putDouble("actualMs", (raw["actualMs"] as? String)?.toDoubleOrNull() ?: fallbackMs)
     return map
   }
 

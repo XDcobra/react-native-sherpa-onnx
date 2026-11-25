@@ -1,9 +1,23 @@
 import { useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { Platform, PermissionsAndroid, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
+import { previewChecksRequested } from './screens/video-preview/previewChecks';
+import type { RootStackParamList } from './types/navigation';
+
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+// A preview checks request in the documents dir opens the Video preview screen.
+async function openPreviewChecksIfRequested() {
+  if (await previewChecksRequested()) {
+    navigationRef.navigate('VideoPreview');
+  }
+}
 
 async function requestAndroidPermissions() {
   if (Platform.OS !== 'android') return;
@@ -35,7 +49,10 @@ export default function App() {
       <DeviceProvidersProvider>
         <View style={styles.container}>
           <View style={styles.content}>
-            <NavigationContainer>
+            <NavigationContainer
+              ref={navigationRef}
+              onReady={openPreviewChecksIfRequested}
+            >
               <RootNavigator />
             </NavigationContainer>
           </View>

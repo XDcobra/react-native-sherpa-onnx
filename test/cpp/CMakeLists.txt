@@ -1296,6 +1296,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PlaybackClock.cpp"
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/PreviewOptions.cpp"
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
 )
@@ -1332,6 +1333,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_surface_handover_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_reorder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_review_fix_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_options_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
