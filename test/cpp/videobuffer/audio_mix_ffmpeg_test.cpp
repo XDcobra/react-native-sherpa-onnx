@@ -25,6 +25,7 @@
 #include <thread>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <unistd.h>
@@ -146,6 +147,31 @@ TEST(AudioMixFfmpeg, MixedSampleRatesAreResampledBandLimited) {
   EXPECT_EQ(ram, 48000 * sizeof(float)) << "a resampled source is held in RAM";
   pa_release_buffer(a);
   pa_release_buffer(b);
+}
+
+// A resampled buffer above the RAM limit is written to its spool file while it
+// is resampled (no copy of it in memory), and holds the same samples as the
+// whole-buffer resampler gives.
+TEST(AudioMixFfmpeg, ALongResampledBufferIsStreamedIntoTheSpool) {
+  const int64_t inFrames = 16000 * 46;  // 46 s -> 2208000 frames at 48 kHz: 8.4 MiB
+  const auto in = Sine(inFrames, 440, 0.4f, 16000);
+  const std::string id = Buffer(in, 16000);
+  SourceStore store(48000, 2, ::testing::TempDir());
+  SourceNeed need;
+  need.ref.kind = SourceKind::Buffer;
+  need.ref.ref = id;
+  auto got = store.Acquire(need, nullptr);
+  ASSERT_TRUE(got.ok()) << got.status.errorMessage;
+  size_t ram = 0;
+  size_t mapped = 0;
+  store.Memory(&ram, &mapped);
+  EXPECT_EQ(ram, 0u);
+  EXPECT_EQ(mapped, 2208000u * sizeof(float));
+  std::vector<float> ref;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(in.data(), in.size(), 16000, 48000, &ref, &err)) << err;
+  ASSERT_EQ(got.value->frames, static_cast<int64_t>(ref.size()));
+  EXPECT_EQ(std::memcmp(got.value->data, ref.data(), ref.size() * sizeof(float)), 0);
 }
 
 TEST(AudioMixFfmpeg, HighFrequenciesDoNotFoldBackWhenDownsampling) {

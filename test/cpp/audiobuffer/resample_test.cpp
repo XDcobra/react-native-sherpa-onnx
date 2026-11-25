@@ -4,6 +4,7 @@
 #include "AudioRegistry.h"
 #include "PaResample.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -66,6 +67,84 @@ TEST_F(ResampleTest, ExactLengthAndAligned) {
 
   ASSERT_TRUE(pa_resample_mono(in.data(), 441, 48000, 44100, &out, &err));
   EXPECT_EQ(out.size(), 405u) << "llround(441 * 44100 / 48000)";
+}
+
+TEST_F(ResampleTest, StreamDeliversBoundedBlocksThatAddUpToTheWholeOutput) {
+  const auto in = Sine(440, 16000, 16000 * 12);  // 12 s -> 576000 frames at 48 kHz
+  std::vector<float> whole;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(in.data(), in.size(), 16000, 48000, &whole, &err)) << err;
+  std::vector<float> joined;
+  size_t blocks = 0;
+  size_t biggest = 0;
+  ASSERT_TRUE(pa_resample_stream(
+      in.data(), in.size(), 1, 16000, 48000, -1,
+      [&](const float* d, size_t n) {
+        ++blocks;
+        biggest = std::max(biggest, n);
+        joined.insert(joined.end(), d, d + n);
+        return true;
+      },
+      &err))
+      << err;
+  EXPECT_EQ(joined, whole);
+  EXPECT_EQ(joined.size(), 576000u);
+  EXPECT_GE(blocks, 3u) << "delivered in blocks, not as one vector";
+  EXPECT_LE(biggest, 4u * 65536u) << "a block is bounded";
+}
+
+TEST_F(ResampleTest, StreamFiltersEveryChannelLikeTheMonoResampler) {
+  const auto left = Sine(300, 22050, 22050 * 2);
+  const auto right = Sine(1700, 22050, 22050 * 2, 0.3);
+  std::vector<float> inter(left.size() * 2);
+  for (size_t i = 0; i < left.size(); ++i) {
+    inter[i * 2] = left[i];
+    inter[i * 2 + 1] = right[i];
+  }
+  std::vector<float> l, r;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(left.data(), left.size(), 22050, 48000, &l, &err)) << err;
+  ASSERT_TRUE(pa_resample_mono(right.data(), right.size(), 22050, 48000, &r, &err)) << err;
+  std::vector<float> out;
+  ASSERT_TRUE(pa_resample_stream(
+      inter.data(), left.size(), 2, 22050, 48000, -1,
+      [&](const float* d, size_t n) {
+        out.insert(out.end(), d, d + n * 2);
+        return true;
+      },
+      &err))
+      << err;
+  ASSERT_EQ(out.size(), l.size() * 2);
+  double worst = 0;
+  for (size_t i = 0; i < l.size(); ++i) {
+    worst = std::max(worst, std::fabs(static_cast<double>(out[i * 2]) - l[i]));
+    worst = std::max(worst, std::fabs(static_cast<double>(out[i * 2 + 1]) - r[i]));
+  }
+  EXPECT_LT(worst, 1e-6);
+}
+
+TEST_F(ResampleTest, StreamHonoursAnExplicitLengthAndAStoppingSink) {
+  const auto in = Sine(500, 8000, 8000);
+  std::string err;
+  size_t total = 0;
+  ASSERT_TRUE(pa_resample_stream(
+      in.data(), in.size(), 1, 8000, 12345, 20000, [&](const float*, size_t n) {
+        total += n;
+        return true;
+      },
+      &err));
+  EXPECT_EQ(total, 20000u) << "padded to the length asked for";
+  total = 0;
+  ASSERT_TRUE(pa_resample_stream(
+      in.data(), in.size(), 1, 8000, 12345, 100, [&](const float*, size_t n) {
+        total += n;
+        return true;
+      },
+      &err));
+  EXPECT_EQ(total, 100u) << "trimmed to it";
+  EXPECT_FALSE(pa_resample_stream(
+      in.data(), in.size(), 1, 8000, 16000, -1, [](const float*, size_t) { return false; },
+      &err));
 }
 
 TEST_F(ResampleTest, ContentAboveNewNyquistIsRemoved) {

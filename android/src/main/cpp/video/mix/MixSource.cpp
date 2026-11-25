@@ -1,6 +1,8 @@
 #include "mix/MixSource.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <unistd.h>
 
@@ -51,34 +53,14 @@ bool IsSilenceNotFailure(const Status& st, const AudioExtractResult& res) {
 }
 
 bool ResampleInterleaved(const float* in, int64_t frames, int channels,
-                         int inRate, int outRate, std::vector<float>* out,
-                         std::string* error) {
-  if (channels < 1 || frames < 0 || inRate <= 0 || outRate <= 0) {
+                         int inRate, int outRate, int64_t outFrames,
+                         const PaResampleSink& sink, std::string* error) {
+  if (channels < 1 || frames < 0) {
     if (error) *error = "resample arguments";
     return false;
   }
-  out->clear();
-  if (channels == 1) {
-    return pa_resample_mono(in, static_cast<size_t>(frames), inRate, outRate, out, error);
-  }
-  std::vector<float> plane(static_cast<size_t>(frames));
-  std::vector<float> res;
-  for (int c = 0; c < channels; ++c) {
-    for (int64_t i = 0; i < frames; ++i) {
-      plane[static_cast<size_t>(i)] = in[i * channels + c];
-    }
-    if (!pa_resample_mono(plane.data(), plane.size(), inRate, outRate, &res, error)) {
-      return false;
-    }
-    if (c == 0) {
-      out->assign(res.size() * static_cast<size_t>(channels), 0.f);
-    }
-    const size_t n = std::min(res.size(), out->size() / static_cast<size_t>(channels));
-    for (size_t i = 0; i < n; ++i) {
-      (*out)[i * static_cast<size_t>(channels) + static_cast<size_t>(c)] = res[i];
-    }
-  }
-  return true;
+  return pa_resample_stream(in, static_cast<size_t>(frames), channels, inRate, outRate,
+                            outFrames, sink, error);
 }
 
 void SourceStore::SetFileDecoder(FileDecodeFn fn) {
@@ -152,22 +134,56 @@ Result<SourcePtr> SourceStore::FromBuffer(const std::string& id) {
     src->bufferEntry = std::move(view.entry);
   } else {
     std::string err;
-    std::vector<float> out;
-    if (!ResampleInterleaved(view.data, inFrames, ch, view.sampleRate, rate_, &out, &err)) {
-      r.status = Status::Fail(kErrMixSourceFailed, "resample " + id + ": " + err);
-      return r;
-    }
-    src->frames = static_cast<int64_t>(out.size()) / ch;
-    if (out.size() * sizeof(float) > kRamLimitBytes) {
-      src->mapped = PaMmapRegion::createFromSamples(out.data(), out.size(), spoolDir_,
-                                                    "mix_" + UuidV4());
+    const int64_t outFrames = static_cast<int64_t>(
+        std::llround(static_cast<double>(inFrames) * rate_ / view.sampleRate));
+    src->frames = outFrames;
+    const size_t chs = static_cast<size_t>(ch);
+    if (static_cast<size_t>(outFrames) * chs * sizeof(float) > kRamLimitBytes) {
+      // Straight into a spool file as it is resampled: the output never
+      // exists in memory.
+      const std::string path = spoolDir_ + "/mix_b_" + UuidV4() + ".f32";
+      FILE* f = std::fopen(path.c_str(), "wb");
+      if (f == nullptr) {
+        r.status = Status::Fail(kErrSpoolIo, "open spool for " + id);
+        return r;
+      }
+      bool writeFailed = false;
+      const bool ok = ResampleInterleaved(
+          view.data, inFrames, ch, view.sampleRate, rate_, outFrames,
+          [&](const float* data, size_t n) {
+            const size_t want = n * chs;
+            if (std::fwrite(data, sizeof(float), want, f) == want) return true;
+            writeFailed = true;
+            return false;
+          },
+          &err);
+      const bool closed = std::fclose(f) == 0;
+      if (!ok || !closed) {
+        ::unlink(path.c_str());
+        r.status = writeFailed || !closed
+                       ? Status::Fail(kErrSpoolIo, "write the resampled " + id)
+                       : Status::Fail(kErrMixSourceFailed, "resample " + id + ": " + err);
+        return r;
+      }
+      src->mapped = PaMmapRegion::mapFile(path);
       if (!src->mapped) {
+        ::unlink(path.c_str());
         r.status = Status::Fail(kErrMixSourceFailed, "spool " + id);
         return r;
       }
       src->data = src->mapped->floatPtr();
     } else {
-      src->ram = std::move(out);
+      src->ram.reserve(static_cast<size_t>(outFrames) * chs);
+      if (!ResampleInterleaved(
+              view.data, inFrames, ch, view.sampleRate, rate_, outFrames,
+              [&](const float* data, size_t n) {
+                src->ram.insert(src->ram.end(), data, data + n * chs);
+                return true;
+              },
+              &err)) {
+        r.status = Status::Fail(kErrMixSourceFailed, "resample " + id + ": " + err);
+        return r;
+      }
       src->ram.shrink_to_fit();
       src->data = src->ram.data();
     }

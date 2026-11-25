@@ -24,14 +24,14 @@ int64_t OutFrames(size_t count, int inRate, int outRate) {
 }
 
 #ifdef HAVE_FFMPEG
-/** Mono float swr with the output aligned to the input; caller frees. */
-SwrContext *OpenSwr(int inRate, int outRate, std::string *errorMessage) {
+/** Interleaved float swr with the output aligned to the input; caller frees. */
+SwrContext *OpenSwr(int channels, int inRate, int outRate, std::string *errorMessage) {
   SwrContext *swr = nullptr;
-  AVChannelLayout mono;
-  av_channel_layout_default(&mono, 1);
-  const int r = swr_alloc_set_opts2(&swr, &mono, AV_SAMPLE_FMT_FLT, outRate, &mono,
+  AVChannelLayout layout;
+  av_channel_layout_default(&layout, channels);
+  const int r = swr_alloc_set_opts2(&swr, &layout, AV_SAMPLE_FMT_FLT, outRate, &layout,
                                     AV_SAMPLE_FMT_FLT, inRate, 0, nullptr);
-  av_channel_layout_uninit(&mono);
+  av_channel_layout_uninit(&layout);
   if (r < 0 || swr == nullptr || swr_init(swr) < 0) {
     if (swr) swr_free(&swr);
     if (errorMessage) *errorMessage = "swr init failed";
@@ -41,54 +41,82 @@ SwrContext *OpenSwr(int inRate, int outRate, std::string *errorMessage) {
 }
 
 /**
- * Streams `count` frames through `swr` in chunks into `out`, then trims or
- * pads to the exact length. libswresample buffers about half its filter and
- * releases it on flush, so frame 0 of the output lines up with frame 0 of the
- * input.
+ * Streams `count` interleaved frames through `swr` in chunks into `sink`,
+ * trimmed or padded with silence to exactly `want` frames. libswresample
+ * buffers about half its filter and releases it on flush, so frame 0 of the
+ * output lines up with frame 0 of the input.
  */
-bool ResampleStream(SwrContext *swr, const float *in, size_t count, int inRate,
-                    int outRate, std::vector<float> *out, std::string *errorMessage) {
-  const int64_t want = OutFrames(count, inRate, outRate);
-  out->clear();
-  out->reserve(static_cast<size_t>(want) + 64);
+bool ResampleStream(SwrContext *swr, const float *in, size_t count, int channels,
+                    int64_t want, const PaResampleSink &sink, std::string *errorMessage) {
+  int64_t emitted = 0;
+  auto emit = [&](const float *data, int64_t n) {
+    n = std::min(n, want - emitted);
+    if (n <= 0) return true;
+    emitted += n;
+    if (sink(data, static_cast<size_t>(n))) return true;
+    if (errorMessage) *errorMessage = "resample sink refused the samples";
+    return false;
+  };
+  const size_t ch = static_cast<size_t>(channels);
   std::vector<float> buf;
   size_t pos = 0;
   for (;;) {
     const bool flushing = pos >= count;
     const size_t n = flushing ? 0 : std::min(kChunkFrames, count - pos);
     const int maxOut = std::max(swr_get_out_samples(swr, static_cast<int>(n)), 1);
-    buf.resize(static_cast<size_t>(maxOut));
+    buf.resize(static_cast<size_t>(maxOut) * ch);
     uint8_t *o = reinterpret_cast<uint8_t *>(buf.data());
-    const uint8_t *i = flushing ? nullptr : reinterpret_cast<const uint8_t *>(in + pos);
+    const uint8_t *i = flushing ? nullptr : reinterpret_cast<const uint8_t *>(in + pos * ch);
     const int got = swr_convert(swr, &o, maxOut, flushing ? nullptr : &i, static_cast<int>(n));
     if (got < 0) {
       if (errorMessage) *errorMessage = "swr_convert failed";
       return false;
     }
-    out->insert(out->end(), buf.begin(), buf.begin() + got);
+    if (got > 0 && !emit(buf.data(), got)) return false;
     pos += n;
     if (flushing && got == 0) {
       break;
     }
   }
-  out->resize(static_cast<size_t>(want), 0.f);
+  if (emitted < want) {
+    std::vector<float> zeros(std::min<size_t>(kChunkFrames, static_cast<size_t>(want - emitted)) *
+                                 ch,
+                             0.f);
+    while (emitted < want) {
+      if (!emit(zeros.data(), static_cast<int64_t>(zeros.size() / ch))) return false;
+    }
+  }
   return true;
 }
 #endif
 
-std::vector<float> ResampleLinear(const float *input, size_t inputSize, int inputRate,
-                                  int outputRate) {
-  const size_t outputSize = static_cast<size_t>(OutFrames(inputSize, inputRate, outputRate));
-  std::vector<float> out(outputSize);
-  const double ratio = static_cast<double>(inputRate) / outputRate;
-  for (size_t i = 0; i < outputSize; i++) {
-    const double src = i * ratio;
-    const size_t left = std::min(static_cast<size_t>(src), inputSize - 1);
-    const size_t right = std::min(left + 1, inputSize - 1);
-    const float frac = static_cast<float>(src - static_cast<double>(left));
-    out[i] = input[left] + (input[right] - input[left]) * frac;
+/** The linear fallback of `pa_resample_stream`: output frames computed block by block. */
+bool ResampleLinearStream(const float *in, size_t count, int channels, int inRate, int outRate,
+                          int64_t want, const PaResampleSink &sink, std::string *errorMessage) {
+  const size_t ch = static_cast<size_t>(channels);
+  const double ratio = static_cast<double>(inRate) / outRate;
+  std::vector<float> block;
+  for (int64_t pos = 0; pos < want;) {
+    const size_t n = static_cast<size_t>(std::min<int64_t>(kChunkFrames, want - pos));
+    block.resize(n * ch);
+    for (size_t i = 0; i < n; i++) {
+      const double src = static_cast<double>(pos + static_cast<int64_t>(i)) * ratio;
+      const size_t left = std::min(static_cast<size_t>(src), count - 1);
+      const size_t right = std::min(left + 1, count - 1);
+      const float frac = static_cast<float>(src - static_cast<double>(left));
+      for (size_t c = 0; c < ch; c++) {
+        const float a = in[left * ch + c];
+        const float b = in[right * ch + c];
+        block[i * ch + c] = a + (b - a) * frac;
+      }
+    }
+    if (!sink(block.data(), n)) {
+      if (errorMessage) *errorMessage = "resample sink refused the samples";
+      return false;
+    }
+    pos += static_cast<int64_t>(n);
   }
-  return out;
+  return true;
 }
 
 void SetError(std::string *code, std::string *message, const char *c, const std::string &m) {
@@ -123,32 +151,59 @@ bool pa_resampler_is_band_limited() {
 #endif
 }
 
+bool pa_resample_stream(const float *in, size_t count, int channels, int inRate, int outRate,
+                        int64_t outFrames, const PaResampleSink &sink,
+                        std::string *errorMessage) {
+  if (!sink || channels < 1 || inRate <= 0 || outRate <= 0 || (count > 0 && in == nullptr)) {
+    if (errorMessage) *errorMessage = "invalid resample arguments";
+    return false;
+  }
+  if (count == 0) {
+    return true;
+  }
+  const int64_t want = outFrames >= 0 ? outFrames : OutFrames(count, inRate, outRate);
+  if (inRate == outRate) {
+    const size_t ch = static_cast<size_t>(channels);
+    for (size_t pos = 0; pos < count; pos += kChunkFrames) {
+      const size_t n = std::min(kChunkFrames, count - pos);
+      if (!sink(in + pos * ch, n)) {
+        if (errorMessage) *errorMessage = "resample sink refused the samples";
+        return false;
+      }
+    }
+    return true;
+  }
+#ifdef HAVE_FFMPEG
+  SwrContext *swr = OpenSwr(channels, inRate, outRate, errorMessage);
+  if (swr == nullptr) {
+    return false;
+  }
+  const bool ok = ResampleStream(swr, in, count, channels, want, sink, errorMessage);
+  swr_free(&swr);
+  return ok;
+#else
+  return ResampleLinearStream(in, count, channels, inRate, outRate, want, sink, errorMessage);
+#endif
+}
+
 bool pa_resample_mono(const float *in, size_t count, int inRate, int outRate,
                       std::vector<float> *out, std::string *errorMessage) {
   if (out == nullptr || inRate <= 0 || outRate <= 0 || (count > 0 && in == nullptr)) {
     if (errorMessage) *errorMessage = "invalid resample arguments";
     return false;
   }
+  out->clear();
   if (count == 0) {
-    out->clear();
     return true;
   }
-  if (inRate == outRate) {
-    out->assign(in, in + count);
-    return true;
-  }
-#ifdef HAVE_FFMPEG
-  SwrContext *swr = OpenSwr(inRate, outRate, errorMessage);
-  if (swr == nullptr) {
-    return false;
-  }
-  const bool ok = ResampleStream(swr, in, count, inRate, outRate, out, errorMessage);
-  swr_free(&swr);
-  return ok;
-#else
-  *out = ResampleLinear(in, count, inRate, outRate);
-  return true;
-#endif
+  out->reserve(static_cast<size_t>(OutFrames(count, inRate, outRate)) + 64);
+  return pa_resample_stream(
+      in, count, 1, inRate, outRate, -1,
+      [out](const float *data, size_t frames) {
+        out->insert(out->end(), data, data + frames);
+        return true;
+      },
+      errorMessage);
 }
 
 bool pa_create_offline_from_offline_range(const std::string &sourceId,
