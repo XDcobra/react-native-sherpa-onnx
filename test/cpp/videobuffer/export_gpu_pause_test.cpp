@@ -190,6 +190,49 @@ TEST_F(ExportGpuPauseTest, BrokenTwiceFailsAndLeavesNoFile) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+namespace {
+
+/** A decoder whose session VideoToolbox invalidated (iOS background) after `at` packets. */
+class SessionLostDecoder : public FakeDecoderBackend {
+ public:
+  explicit SessionLostDecoder(int at) : at_(at) {}
+  Status Submit(const EncodedPacket& packet) override {
+    if (++submitted_ > at_) return Status::Fail("invalid-session", "vt session");
+    return FakeDecoderBackend::Submit(packet);
+  }
+
+ private:
+  int at_;
+  int submitted_ = 0;
+};
+
+}  // namespace
+
+// X-4: a decoder session lost to the background (its packets refused with
+// "invalid-session") breaks the attempt like a pause does: the export starts
+// over once, with a new decoder, also when the gate never closed meanwhile.
+TEST_F(ExportGpuPauseTest, ALostDecoderSessionStartsTheExportOver) {
+  RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
+  int made = 0;
+  RegisterDecoderFactory([&made]() {
+    return std::unique_ptr<DecoderBackend>(made++ == 0 ? new SessionLostDecoder(10)
+                                                       : new FakeDecoderBackend());
+  });
+  auto e = MakeClip(30);
+  const std::string path = std::string(::testing::TempDir()) + "gpu_decoder_lost.mp4";
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  std::vector<ExportPhase> phases;
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr,
+                                    [&](int, int64_t, ExportPhase ph) { phases.push_back(ph); });
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_GE(made, 2) << "a new decoder for the second attempt";
+  EXPECT_NE(std::find(phases.begin(), phases.end(), ExportPhase::Resumed), phases.end());
+  EXPECT_EQ(CountVideoPackets(path), 30);
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
 // --- exportVideoFrame: the composited still (G5) ------------------------------
 
 #include "encode/GpuExportVideo.h"
@@ -293,3 +336,63 @@ TEST_F(ExportGpuPauseTest, StillWithoutACompositionIsTheClipFrameNearestToTheTim
   EXPECT_EQ(RenderGpuExportStill(e->id(), 31 * kF, opts, &img).errorCode, kErrFrameOutOfRange);
   VideoRegistry::Instance().Release(e->id());
 }
+
+#if defined(__APPLE__)
+#include <CoreVideo/CoreVideo.h>
+
+#include "VideoToolboxEncoder.h"
+
+// X-4: VideoToolbox invalidates the compression session in the background
+// while frames are inside it. The encoder makes a new session and goes on: the
+// dead session's frames (they come back failed while it is torn down) neither
+// fail the new session's frames nor count as in flight for it.
+TEST(VideoToolboxEncoderSession, AnInvalidatedSessionIsRecreatedAndTheFramesGoOn) {
+  VideoToolboxEncoder enc;
+  ASSERT_TRUE(enc.SetInputMode(EncoderInput::PixelBufferPool));
+  VideoTrackInfo t;
+  t.codec = VideoCodec::H264;
+  t.codedWidth = 256;
+  t.codedHeight = 144;
+  t.nominalFps = {30, 1};
+  const Status cs = enc.Configure(t, 1'000'000);
+  if (!cs.ok) GTEST_SKIP() << "no VideoToolbox H.264 encoder: " << cs.errorMessage;
+  std::vector<EncodedPacket> out;
+  auto encodeOne = [&](int i) -> Status {
+    void* pb = enc.CreatePoolPixelBuffer();
+    if (pb == nullptr) {
+      // An invalidated session has no pool: a buffer of the same format.
+      CFDictionaryRef empty = CFDictionaryCreate(nullptr, nullptr, nullptr, 0,
+                                                 &kCFTypeDictionaryKeyCallBacks,
+                                                 &kCFTypeDictionaryValueCallBacks);
+      const void* keys[] = {kCVPixelBufferIOSurfacePropertiesKey};
+      const void* values[] = {empty};
+      CFDictionaryRef attrs = CFDictionaryCreate(nullptr, keys, values, 1,
+                                                 &kCFTypeDictionaryKeyCallBacks,
+                                                 &kCFTypeDictionaryValueCallBacks);
+      CVPixelBufferRef b = nullptr;
+      CVPixelBufferCreate(nullptr, t.codedWidth, t.codedHeight,
+                          kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs, &b);
+      CFRelease(attrs);
+      CFRelease(empty);
+      pb = b;
+    }
+    if (pb == nullptr) return Status::Fail(kErrInvalidState, "no pixel buffer");
+    Status st = enc.EncodePixelBuffer(pb, int64_t{i} * 33333, &out);
+    CVPixelBufferRelease(static_cast<CVPixelBufferRef>(pb));
+    return st;
+  };
+  for (int i = 0; i < 4; ++i) ASSERT_TRUE(encodeOne(i).ok) << i;
+  enc.InvalidateSessionForTest();
+  for (int i = 4; i < 20; ++i) {
+    const Status st = encodeOne(i);
+    ASSERT_TRUE(st.ok) << "frame " << i << ": " << st.errorMessage;
+  }
+  const Status fs = enc.Flush(&out);
+  ASSERT_TRUE(fs.ok) << fs.errorMessage;
+  EXPECT_EQ(enc.recreations(), 1);
+  int after = 0;
+  for (const auto& p : out) after += p.ptsUs >= 4 * 33333 ? 1 : 0;
+  EXPECT_EQ(after, 16) << "every frame after the loss came out of the new session";
+  enc.Close();
+}
+#endif

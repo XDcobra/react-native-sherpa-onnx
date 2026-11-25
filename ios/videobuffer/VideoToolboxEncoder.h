@@ -44,6 +44,8 @@ class VideoToolboxEncoder : public EncoderBackend {
   static constexpr int kMaxPoolFramesInFlight = 6;
   /** Sessions recreated after VideoToolbox invalidated one (iOS background). */
   int recreations() const { return recreations_; }
+  /** Tests: invalidates the session as VideoToolbox does in the background (the next frame finds it gone). */
+  void InvalidateSessionForTest();
 
  private:
   bool RecreateSession();

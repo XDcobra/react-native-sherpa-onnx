@@ -15,6 +15,7 @@
 #include <deque>
 #include <fstream>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -289,6 +290,44 @@ class ReorderingDecoder : public DecoderBackend {
   int emitted_ = 0;
 };
 
+/** The first decoder a platform opens loses its session (VideoToolbox after the background) after `after` packets. */
+struct SessionLoss {
+  int after = 20;
+  std::atomic<int> opens{0};
+  std::atomic<int> refused{0};
+};
+
+/** A decoder whose session is gone after `after` packets: every later packet is refused with "invalid-session". */
+class LosingDecoder : public DecoderBackend {
+ public:
+  LosingDecoder(std::shared_ptr<DecoderBackend> inner, std::shared_ptr<SessionLoss> loss)
+      : inner_(std::move(inner)), loss_(std::move(loss)) {}
+  Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
+  Status Submit(const EncodedPacket& p) override {
+    if (submitted_ >= loss_->after) {
+      ++loss_->refused;
+      return Status::Fail("invalid-session", "vt session");
+    }
+    ++submitted_;
+    return inner_->Submit(p);
+  }
+  Status Flush() override { return inner_->Flush(); }
+  Status SignalEnd() override { return inner_->SignalEnd(); }
+  bool Receive(DecodedRawFrame* out) override { return inner_->Receive(out); }
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override {
+    return inner_->ReceiveWait(out, timeoutUs);
+  }
+  void Close() override { inner_->Close(); }
+  int submitCount() const override { return inner_->submitCount(); }
+  int flushCount() const override { return inner_->flushCount(); }
+  ColorRange OutputRange(const VideoTrackInfo& t) const override { return inner_->OutputRange(t); }
+
+ private:
+  std::shared_ptr<DecoderBackend> inner_;
+  std::shared_ptr<SessionLoss> loss_;
+  int submitted_ = 0;
+};
+
 class FakePlatform : public compose::GpuExportPlatform {
  public:
   explicit FakePlatform(bool silent, std::shared_ptr<DecodeCounts> counts = nullptr,
@@ -318,8 +357,12 @@ class FakePlatform : public compose::GpuExportPlatform {
       r.value.decoder = std::make_shared<ReorderingDecoder>(r.value.decoder, hold_);
       r.value.presentationOrder = false;
     }
+    if (r.ok() && loss_ && loss_->opens++ == 0) {
+      r.value.decoder = std::make_shared<LosingDecoder>(r.value.decoder, loss_);
+    }
     return r;
   }
+  void SetLoss(std::shared_ptr<SessionLoss> loss) { loss_ = std::move(loss); }
   Result<std::unique_ptr<compose::OutputSink>> MakeSink(EncoderBackend*, EncoderInput,
                                                         const compose::OutputColor&,
                                                         const compose::AffineMap&, int,
@@ -335,6 +378,7 @@ class FakePlatform : public compose::GpuExportPlatform {
   std::shared_ptr<DecodeCounts> counts_;
   bool decodeOrder_;
   std::shared_ptr<HoldBack> hold_;
+  std::shared_ptr<SessionLoss> loss_;
 };
 
 struct Harness {
@@ -2724,4 +2768,154 @@ TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) 
     EXPECT_EQ(h.firstPts, want.outPtsUs) << "t=" << t;
   }
   h.r->Close();
+}
+
+// --- The player's composition updates and the decoder's lost session --------
+// X-1: an update while the view's compositor still opens is applied once it
+// opened (it was refused, after the player had taken the new timing). X-2: the
+// player's lock is not held while it waits for the render thread. X-4: a
+// decoder whose session is gone (VideoToolbox after the background) is opened
+// again and the picture goes on.
+
+namespace {
+
+/** Holds a compositor's open until `Open` (a first decoder probe that takes long). */
+struct OpenGate {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool open = false;
+  void Wait() {
+    std::unique_lock<std::mutex> l(mu);
+    cv.wait_for(l, std::chrono::seconds(10), [&] { return open; });
+  }
+  void Open() {
+    std::lock_guard<std::mutex> l(mu);
+    open = true;
+    cv.notify_all();
+  }
+};
+
+struct RunOptions {
+  RendererMode mode = RendererMode::Compositor;
+  std::shared_ptr<OpenGate> gate;
+  std::shared_ptr<SessionLoss> loss;
+  bool noGpu = false;
+};
+
+/** A player on a view with the fake GPU (FFmpeg + plane upload), made the way the platforms make it. */
+struct ViewRun {
+  std::shared_ptr<VideoEntry> entry;
+  std::shared_ptr<PreviewPlayer> player;
+  std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
+  RunOptions ro;
+
+  explicit ViewRun(RunOptions o, const char* clip = "mkv_h264_bf_3s.mkv") : ro(std::move(o)) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
+    EXPECT_TRUE(opened.ok());
+    entry = opened.value;
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.controller.audioOff = true;
+    opts.renderer = ro.mode;
+    player = std::make_shared<PreviewPlayer>("vprev_view_run", entry, opts);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    EXPECT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  }
+  Status Attach() {
+    auto v = view;
+    RunOptions o = ro;
+    PreviewPlayer* p = player.get();
+    return player->AttachCompositor(
+        [p, v, o](bool softwareOnly) -> std::unique_ptr<IVideoRenderer> {
+          const PreviewPlayer::CompositorBase base = p->compositorBase();
+          CompositorOptions co;
+          co.ownerKey = base.ownerKey;
+          co.timeline = base.timeline;
+          co.softwareOnly = softwareOnly;
+          co.silenceTimeoutNs = 500'000'000;
+          if (base.composition) {
+            co.composition = base.composition();
+            co.entry = base.entry;
+          }
+          co.makePlatform = [o]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
+            Result<std::unique_ptr<compose::GpuExportPlatform>> r;
+            if (o.gate) o.gate->Wait();
+            if (o.noGpu) {
+              r.status = Status::Fail(kErrGpuUnavailable, "no GPU in this test");
+              return r;
+            }
+            auto fp = std::make_unique<FakePlatform>(false);
+            fp->SetLoss(o.loss);
+            r.value = std::move(fp);
+            return r;
+          };
+          co.makePresenter = [v](compose::GpuDevice* d) -> Result<std::unique_ptr<PreviewPresenter>> {
+            Result<std::unique_ptr<PreviewPresenter>> r;
+            r.value = std::make_unique<FakePresenter>(d, v);
+            return r;
+          };
+          return std::make_unique<CompositorRenderer>(std::move(co));
+        },
+        []() { return Status::Ok(); });
+  }
+  int Frames() {
+    std::lock_guard<std::mutex> l(view->mu);
+    return view->frames;
+  }
+  template <class Cond>
+  bool WaitFor(Cond cond, int ms) {
+    const int64_t end = SteadyNowNs() + int64_t{ms} * 1'000'000;
+    while (!cond() && SteadyNowNs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return cond();
+  }
+  ~ViewRun() {
+    player->DetachVideoRenderer();
+    player->StopPump();
+    player->Post({PreviewInputKind::Release}, 0);
+    player.reset();
+    VideoRegistry::Instance().Release(entry->id());
+  }
+};
+
+std::shared_ptr<PreviewCompositionSpec> Silent(std::shared_ptr<PreviewCompositionSpec> s) {
+  s->audio = CompositionAudio::None;
+  return s;
+}
+
+}  // namespace
+
+TEST(PreviewPlayerCompositor, ALostDecoderSessionIsOpenedAgainAndTheClipPlaysOn) {
+  RunOptions o;
+  o.loss = std::make_shared<SessionLoss>();
+  o.loss->after = 25;
+  ViewRun run(o);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 10000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs
+      << ", frames " << run.Frames();
+  EXPECT_GT(o.loss->refused.load(), 0) << "the session was lost";
+  EXPECT_GE(o.loss->opens.load(), 2) << "the decoder was opened again";
+  EXPECT_GE(run.Frames(), 60) << "the picture went on after the loss";
+  const std::string snap = run.player->SnapshotJson();
+  EXPECT_NE(snap.find("\"fellBack\":false"), std::string::npos) << "no software switch: " << snap;
+}
+
+TEST(PreviewPlayerComposition, ALostDecoderSessionIsOpenedAgainAndTheCompositionPlaysOn) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.loss = std::make_shared<SessionLoss>();
+  o.loss->after = 25;
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 10000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs
+      << ", frames " << run.Frames();
+  EXPECT_GT(o.loss->refused.load(), 0);
+  EXPECT_GE(o.loss->opens.load(), 2);
+  EXPECT_GE(run.Frames(), 60);
+  const std::string snap = run.player->SnapshotJson();
+  EXPECT_NE(snap.find("\"fellBack\":false"), std::string::npos) << snap;
 }

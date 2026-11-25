@@ -247,6 +247,8 @@ class CompositorRenderer : public IVideoRenderer {
   enum class JobKind { Frame, Capture, Reopen, Recompose };
   struct Job {
     JobKind kind = JobKind::Frame;
+    /** Reopen: after a lost session, the further sources' decoders too. */
+    bool withLayers = false;
     uint64_t gen = 0;
     DecodedRawFrame frame;
     int64_t presentAtNs = 0;
@@ -277,7 +279,8 @@ class CompositorRenderer : public IVideoRenderer {
   void CloseOnRenderThread();
   Status PresentOnRenderThread(Job& job);
   void CaptureOnRenderThread(Job& job);
-  Status ReopenDecoderOnRenderThread();
+  /** `withLayers`: after a lost session, the further sources' decoders are opened again too. */
+  Status ReopenDecoderOnRenderThread(bool withLayers);
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
   Status BuildComposition();
   /** E5: the composition of `opts_.composition` with the decoder's range and the overlays uploaded. */
@@ -293,6 +296,13 @@ class CompositorRenderer : public IVideoRenderer {
   /** E24: the layer sources the composition `spec` needs differ from the open ones. */
   bool LayerSourcesChanged(const PreviewCompositionSpec& spec) const;
   void FailLocked(Status st);
+  /**
+   * X-4 (`mu_`): the decoders lost their session (`compose::IsDecoderSessionLost`):
+   * the sequence stops, the decoders are opened again on the render thread and
+   * `onDecoderLost` asks the player for a seek. A few times in a row at most
+   * (no frame shown in between); then it is a failure.
+   */
+  void LoseDecoderLocked(const Status& st);
   void EnqueueJob(Job job);
   /** Lock order: `mu_` before `jobsMu_`; the render thread never takes `mu_`. */
   bool TrySignalEndLocked();
@@ -333,6 +343,9 @@ class CompositorRenderer : public IVideoRenderer {
   bool failReported_ = false;
   Status failure_ = Status::Ok();
   bool failed_ = false;
+  /** X-4: sessions lost since a frame was last shown, and a seek for the player is due. */
+  int lostInARow_ = 0;
+  bool lostPending_ = false;
 
   // E5 sequence state (pump thread, `mu_`).
   std::shared_ptr<compose::DecodeAhead> ahead_;
@@ -402,6 +415,8 @@ class CompositorRenderer : public IVideoRenderer {
   LayerSources layers_;
   /** The generation the layers' bindings belong to (render thread). */
   uint64_t boundGen_ = 0;
+  /** The composition the render thread built last (layers are opened again from it). */
+  std::shared_ptr<const PreviewCompositionSpec> renderSpec_;
   struct CompositionHolder;
   std::unique_ptr<CompositionHolder> comp_;
 };

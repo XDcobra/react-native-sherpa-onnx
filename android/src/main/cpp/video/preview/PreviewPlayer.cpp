@@ -751,6 +751,16 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
     video_->onFrameShown = [this](uint64_t, int64_t) { RecordFrameShown(); };
+    video_->onDecoderLost = [this](uint64_t g) {
+      // X-4: the decoder was opened again (its session was lost in the
+      // background); the picture restarts at the position, as a seek.
+      if (g != gen_.load()) return;
+      PreviewInput in;
+      in.kind = PreviewInputKind::Seek;
+      in.mode = ::sherpa_onnx::video::SeekMode::Accurate;
+      in.tUs = state_.positionUs;
+      (void)Post(in, state_.positionUs, NowNs());
+    };
     video_->onFramePresented = [this](uint64_t g, int64_t pts, int64_t at) {
       if (g == gen_.load()) RecordPresented(pts, at);
     };

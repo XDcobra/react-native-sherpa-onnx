@@ -18,6 +18,7 @@
 #include "compose/CompositionDescription.h"
 #include "compose/DecodeAhead.h"
 #include "compose/EncodePipeline.h"
+#include "compose/GpuDecodeSession.h"
 #include "compose/GpuExportPlatform.h"
 #include "compose/Renderer.h"
 #include "compose/SceneBuilder.h"
@@ -1090,8 +1091,13 @@ Status RunGpuExportVideo(const GpuExportJob& job) {
     const uint64_t closures = gate.closures();
     Status st = RunGpuExportOnce(job);
     if (st.ok || st.errorCode == kErrCancelled) return st;
-    // A pause broke the attempt: the GPU refused frames, or VideoToolbox came
-    // back with other parameter sets. The file of the attempt is gone (the
+    if (compose::IsDecoderSessionLost(st)) {
+      // VideoToolbox invalidated a decoder's session (the background): a pause
+      // broke the attempt even when the gate did not see it close.
+      st = Status::Fail(kErrExportRestart, "the decoder session was invalidated: " + st.errorMessage);
+    }
+    // A pause broke the attempt: the GPU refused frames, VideoToolbox came
+    // back with other parameter sets, or it invalidated a decoder's session. The file of the attempt is gone (the
     // muxer removes an unfinished file); start over once, from a clear state.
     const bool broken = st.errorCode == kErrGpuPaused || st.errorCode == kErrExportRestart ||
                         gate.closures() != closures;
