@@ -36,7 +36,7 @@ export type {
   DetectionSource,
   DiarizationClusterEmbedding,
   DiarizationModelKind,
-  DiarizationDetectResult,
+  DiarizationDetectModelResult,
   DiarizationEmbeddingOptions,
   DiarizationEngine,
   DiarizationInitializeOptions,

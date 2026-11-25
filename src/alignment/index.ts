@@ -41,7 +41,6 @@ export {
 export type {
   AlignmentModelProfile,
   AlignmentPackProfileId,
-  AlignmentConcreteModelFamily as AlignmentPackFamily,
 } from './modelProfiles';
 export {
   getRomanizer,
@@ -76,7 +75,6 @@ export type {
   AlignmentCancelOptions,
   AlignmentVadSegmentationConfig,
   AlignmentChunkTimeline,
-  AlignmentDetectResult,
   AlignmentGranularity,
   AlignmentMappingStrategy,
   AlignmentWarning,

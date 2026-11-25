@@ -18,6 +18,7 @@ import type {
   OfflineSegmentBufferIdSource,
   SegmentMeta,
 } from '../segmentbuffer/types';
+import type { SpeakerEmbeddingInitializeOptions } from '../speaker-embedding/types';
 import { createSpeakerEmbeddingEngine } from '../speaker-embedding/engine';
 import { createSpeakerEmbeddingManager } from '../speaker-embedding/manager';
 import {
@@ -40,7 +41,6 @@ import type {
   SpeakerIdentificationEngine,
   SpeakerIdentificationLabelOptions,
   SpeakerIdentificationLiveLabelOptions,
-  SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
   SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
@@ -63,7 +63,6 @@ export type {
   SpeakerIdentificationEngine,
   SpeakerIdentificationLabelOptions,
   SpeakerIdentificationLiveLabelOptions,
-  SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
   SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
@@ -90,7 +89,8 @@ export {
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
-  SpeakerEmbeddingDetectResult,
+  SpeakerEmbeddingDetectModelResult,
+  SpeakerEmbeddingInitializeOptions,
   SpeakerEmbeddingModelType,
 } from '../speaker-embedding';
 
@@ -311,7 +311,7 @@ function resolvePerSpanSpeakerNames(
  * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_ERROR`).
  */
 export async function createSpeakerIdentification(
-  options: SpeakerIdentificationOptions
+  options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerIdentificationEngine> {
   const bridgeOptions = await buildSpeakerEmbeddingInitBridgeOptions(options);
   const modelKey =

@@ -1,5 +1,4 @@
 import type { FileSource } from '../fileio/types';
-import type { VadDetectModelResult } from '../types/modelDetect';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
@@ -179,8 +178,6 @@ export type VADOfflineResult = {
   summary: VADSummary;
   segmentBufferId: string;
 };
-
-export type VADDetectResult = VadDetectModelResult;
 
 export type { OrchestrationProgress };
 

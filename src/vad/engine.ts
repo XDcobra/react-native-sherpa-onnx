@@ -35,7 +35,7 @@ import type {
   DetectedModelEntry,
   DetectionSource,
   OrchestrationProgress,
-  VADDetectResult,
+  VadDetectModelResult,
   VADEngine,
   VADInitializeOptions,
   VADLiveProcessInput,
@@ -199,7 +199,7 @@ export async function detectVadModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<VADDetectResult> {
+): Promise<VadDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =

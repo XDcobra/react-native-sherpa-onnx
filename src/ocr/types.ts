@@ -39,13 +39,6 @@ export function isOcrModelType(s: string): s is OcrModelType {
   return (OCR_MODEL_TYPES as readonly string[]).includes(s);
 }
 
-/**
- * Span granularity requested at recognize time. Backends produce `line` spans.
- * `doc_vlm` titles and tables are `line` when locs exist; `block` is media
- * (picture/chart).
- */
-export type OcrGranularity = TextSpatialSpanLevel;
-
 /** Axis-aligned rectangle in decoded-frame pixels (same space as span quads). */
 export interface OcrPixelRect {
   x: number;
@@ -104,7 +97,7 @@ export const OCR_DEFAULT_INSTRUCTIONS: {
 export interface OcrCapabilitiesOf<F extends OcrFamily> {
   family: F;
   tasks: F extends OcrInstructionFamily ? readonly OcrTaskOf<F>[] : readonly [];
-  granularities: readonly OcrGranularity[];
+  granularities: readonly TextSpatialSpanLevel[];
   supportsCrop: true;
   producesElements: boolean;
 }
@@ -199,8 +192,6 @@ export interface OcrPpocrOptions extends OcrDbDetectorOptions {
   useOrientationCls?: boolean;
 }
 
-export type OcrDoctrOptions = OcrDbDetectorOptions;
-
 /**
  * Shared VLM generation cap (`doc_vlm` / `nemotron_parse` / `paddleocr_vl`).
  * Omit or `0` → backend default (8192). Not valid on `ppocr` / `doctr`.
@@ -255,7 +246,7 @@ export type OcrInitializeOptionsAuto = OcrInitFolderShared &
     initMode?: 'auto';
     modelType?: 'auto';
     ppocr?: OcrPpocrOptions;
-    doctr?: OcrDoctrOptions;
+    doctr?: OcrDbDetectorOptions;
     paddleocrVl?: OcrPaddleocrVlOptions;
   };
 
@@ -271,7 +262,7 @@ export type OcrInitializeOptionsDoctr = OcrInitFolderShared & {
   initMode?: 'auto';
   modelType: 'doctr';
   ppocr?: never;
-  doctr?: OcrDoctrOptions;
+  doctr?: OcrDbDetectorOptions;
   paddleocrVl?: never;
 };
 
@@ -317,7 +308,7 @@ export type OcrCustomInitializeOptions =
   | (OcrCustomInitBase & {
       modelType: 'doctr';
       ppocr?: never;
-      doctr?: OcrDoctrOptions;
+      doctr?: OcrDbDetectorOptions;
       paddleocrVl?: never;
     })
   | (OcrCustomInitBase &
@@ -347,8 +338,12 @@ export type OcrInitializeOptions =
 export type OcrRecognizeOptionsBase = {
   /** Frame indices to run; default = all frames in the image buffer. */
   frames?: number[];
-  /** Span level filter (default `'line'`). */
-  granularity?: OcrGranularity;
+  /**
+   * Span level filter (default `'line'`). Backends produce `line` spans;
+   * `doc_vlm` titles and tables are `line` when locs exist; `block` is media
+   * (picture/chart).
+   */
+  granularity?: TextSpatialSpanLevel;
   /**
    * Reading order for families that detect text lines (`ppocr`, `doctr`,
    * `paddleocr_vl` spotting): lines are put into columns and paragraphs from

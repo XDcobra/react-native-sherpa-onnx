@@ -126,7 +126,7 @@ function detectSpeakerEmbeddingModel(
     modelType?: 'wespeaker' | '3d-speaker' | 'nemo' | 'auto';
     assetName?: string;
   }
-): Promise<SpeakerEmbeddingDetectResult>;
+): Promise<SpeakerEmbeddingDetectModelResult>;
 ```
 
 ```ts
@@ -140,7 +140,7 @@ Creates a `SpeakerIdentificationEngine`. Init modes: **`auto`** (default — `mo
 
 ```ts
 function createSpeakerIdentification(
-  options: SpeakerIdentificationOptions
+  options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerIdentificationEngine>;
 ```
 
@@ -439,8 +439,8 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 | --- | --- |
 | `SpeakerEmbeddingModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
 | `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of model types |
-| `SpeakerEmbeddingDetectResult` | Return of `detectSpeakerEmbeddingModel()` |
-| `SpeakerIdentificationOptions` | Same union as speaker-embedding init (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
+| `SpeakerEmbeddingDetectModelResult` | Return of `detectSpeakerEmbeddingModel()` |
+| `SpeakerEmbeddingInitializeOptions` | Speaker-embedding init options (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
 | `SpeakerIdentificationEngine` | `enroll`, `enrollOfflineSegments`, `identify`, `search`, `labelOfflineSegments`, `labelLiveSegments`, `verify`, `verifyOfflineSegments`, manager helpers, `exportEnrollments`, `importEnrollments`, `destroy` |
 | `IdentifyResult` | `{ name: string \| null }` |
 | `LabelOfflineSegmentsResult` | `{ labeledCount: number; unknownCount: number }` |

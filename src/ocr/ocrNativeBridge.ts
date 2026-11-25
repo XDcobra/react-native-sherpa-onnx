@@ -4,7 +4,7 @@ import { resolveOcrCustomConfigPaths } from './customConfig';
 import { OcrErrorCode } from './types';
 import type {
   OcrCustomInitializeOptions,
-  OcrDoctrOptions,
+  OcrDbDetectorOptions,
   OcrInitializeOptions,
   OcrModelType,
   OcrPaddleocrVlOptions,
@@ -39,7 +39,7 @@ function appendOcrScalarBridgeFields(
     numThreads?: number;
     maxNewTokens?: number;
     ppocr?: OcrPpocrOptions;
-    doctr?: OcrDoctrOptions;
+    doctr?: OcrDbDetectorOptions;
     paddleocrVl?: OcrPaddleocrVlOptions;
   }
 ): Omit<

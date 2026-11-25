@@ -5,7 +5,6 @@ import type {
   OfflineSegmentBufferRef,
 } from '../segmentbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-import type { DiarizationDetectModelResult } from '../types/modelDetect';
 
 export {
   DETECTION_SOURCES,
@@ -23,8 +22,6 @@ export const DIARIZATION_MODEL_KINDS: readonly DiarizationModelKind[] = [
   'reverb',
   'sortformer',
 ] as const;
-
-export type DiarizationDetectResult = DiarizationDetectModelResult;
 
 export const DiarizationErrorCode = {
   INVALID_ARGUMENT: 'DIARIZATION_INVALID_ARGUMENT',

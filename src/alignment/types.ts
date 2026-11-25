@@ -41,8 +41,6 @@ export type AlignmentAccurateModelConfig =
   | AlignmentAccurateModelAuto
   | AlignmentAccurateModelCustom;
 
-export type { AlignmentDetectModelResult as AlignmentDetectResult } from '../types/modelDetect';
-
 /** Subtitle/timestamp granularity (character only with `accurate`). */
 export type AlignmentGranularity = 'sentence' | 'word' | 'character';
 

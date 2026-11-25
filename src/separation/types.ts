@@ -3,7 +3,6 @@ import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import type { SeparationDetectModelResult } from '../types/modelDetect';
 import type { QuantizationPreference } from '../download/types';
 import type { SpleeterCustomConfig, UvrCustomConfig } from './customConfig';
 import type {
@@ -25,8 +24,6 @@ export const SEPARATION_MODEL_TYPES: readonly SeparationModelType[] = [
   'spleeter',
   'uvr',
 ] as const;
-
-export type SeparationDetectResult = SeparationDetectModelResult;
 
 export type SeparationInitOptionsShared = {
   numThreads?: number;

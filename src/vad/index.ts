@@ -9,7 +9,7 @@ export type {
   VADInitOptionsShared,
   VADAutoInitializeOptions,
   VADCustomInitializeOptions,
-  VADDetectResult,
+  VadDetectModelResult,
   VADEngine,
   VADInitializeOptions,
   VADLiveRunOptions,

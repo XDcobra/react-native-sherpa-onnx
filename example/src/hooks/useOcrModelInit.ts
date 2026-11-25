@@ -8,7 +8,7 @@ import {
   type OcrCustomConfig,
   type OcrEngine,
   type OcrFamily,
-  type OcrDoctrOptions,
+  type OcrDbDetectorOptions,
   type OcrInitializeOptions,
   type OcrPaddleocrVlOptions,
   type OcrPpocrOptions,
@@ -62,7 +62,7 @@ function familyInitExtras(
 ): {
   maxNewTokens?: number;
   ppocr?: OcrPpocrOptions;
-  doctr?: OcrDoctrOptions;
+  doctr?: OcrDbDetectorOptions;
   paddleocrVl?: OcrPaddleocrVlOptions;
 } {
   const db = ocrDbDetectorOptions(

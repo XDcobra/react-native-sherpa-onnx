@@ -11,7 +11,7 @@ import { isDetectionSource } from './types';
 import type {
   DetectedModelEntry,
   DetectionSource,
-  SpeakerEmbeddingDetectResult,
+  SpeakerEmbeddingDetectModelResult,
   SpeakerEmbeddingModelType,
 } from './types';
 
@@ -19,7 +19,7 @@ export type {
   DetectedModelEntry,
   DetectionSource,
   SpeakerEmbeddingModelType,
-  SpeakerEmbeddingDetectResult,
+  SpeakerEmbeddingDetectModelResult,
   SpeakerEmbeddingEngine,
   SpeakerEmbeddingExtractOptions,
   SpeakerEmbeddingExtractRange,
@@ -57,7 +57,7 @@ export async function detectSpeakerEmbeddingModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<SpeakerEmbeddingDetectResult> {
+): Promise<SpeakerEmbeddingDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =

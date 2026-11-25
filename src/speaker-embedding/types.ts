@@ -1,6 +1,5 @@
 import type { FileSource } from '../fileio/types';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
-import type { SpeakerEmbeddingDetectModelResult } from '../types/modelDetect';
 import type { SpeakerEmbeddingCustomConfig } from './customConfig';
 import type { QuantizationPreference } from '../download/types';
 
@@ -17,8 +16,6 @@ export type SpeakerEmbeddingModelType = 'wespeaker' | '3d-speaker' | 'nemo';
 
 export const SPEAKER_EMBEDDING_MODEL_TYPES: readonly SpeakerEmbeddingModelType[] =
   ['wespeaker', '3d-speaker', 'nemo'] as const;
-
-export type SpeakerEmbeddingDetectResult = SpeakerEmbeddingDetectModelResult;
 
 export type SpeakerEmbeddingInitOptionsShared = {
   numThreads?: number;

@@ -38,7 +38,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import type {
-  SeparationDetectResult,
+  SeparationDetectModelResult,
   SeparationEngine,
   SeparationInitializeOptions,
   SeparationLivePipelineOptions,
@@ -225,7 +225,7 @@ export async function detectSeparationModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<SeparationDetectResult> {
+): Promise<SeparationDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -491,7 +491,6 @@ export type {
   SeparationEngineInfo,
   SeparationEngine,
   SeparationLivePipelineOptions,
-  SeparationDetectResult,
   SeparationDetectModelResult,
 } from './types';
 export type { SeparationPipelineHandle } from './streamingTypes';

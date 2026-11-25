@@ -113,7 +113,7 @@ function detectEnhancementModel(
     modelType?: EnhancementModelType;
     assetName?: string;
   }
-): Promise<EnhancementDetectResult>;
+): Promise<EnhancementDetectModelResult>;
 ```
 
 ```ts
@@ -273,7 +273,7 @@ const audioOut = await createEmptyLiveAudioBuffer({
 | `StreamingEnhancementEngineOf<F>` | Family-typed online engine |
 | `StreamingEnhancementEngineForInit<O>` | Maps `createStreamingEnhancement({ modelType })` onto `StreamingEnhancementEngineOf` |
 | `EnhancementPipelineHandle` | `StreamingPipelineHandle` plus online denoiser `instanceId` |
-| `EnhancementDetectResult` | Return of `detectEnhancementModel()` |
+| `EnhancementDetectModelResult` | Return of `detectEnhancementModel()` |
 
 ### Related pipeline types
 

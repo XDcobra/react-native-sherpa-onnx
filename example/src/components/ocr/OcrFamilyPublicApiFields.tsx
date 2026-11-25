@@ -4,7 +4,7 @@ import {
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
   type OcrFamily,
-  type OcrGranularity,
+  type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrTaskOf,
   type OcrVlmRawMode,
@@ -35,8 +35,8 @@ export type OcrRecognizeInstructionState = {
   setGraniteTask: (task: OcrTaskOf<'doc_vlm'>) => void;
   graniteElement: OcrDocVlmElement;
   setGraniteElement: (element: OcrDocVlmElement) => void;
-  granularity: OcrGranularity;
-  setGranularity: (granularity: OcrGranularity) => void;
+  granularity: TextSpatialSpanLevel;
+  setGranularity: (granularity: TextSpatialSpanLevel) => void;
   vlmRaw: OcrVlmRawMode;
   setVlmRaw: (raw: OcrVlmRawMode) => void;
 };
