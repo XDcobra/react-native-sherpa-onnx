@@ -132,6 +132,24 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
 
 }  // namespace
 
+int64_t PlaybackController::StartPosition(const ControllerState& s,
+                                          const ControllerConfig& c,
+                                          bool* following) {
+  *following = false;
+  const int64_t start = s.seekableStartUs;
+  const int64_t end = s.seekableEndUs > start ? s.seekableEndUs : start;
+  if (s.isLive && s.isRecording) {
+    if (!c.liveStartAtEdge) return start;
+    *following = true;
+    const int64_t edge = s.liveEdgeUs > start ? s.liveEdgeUs : start;
+    const int64_t t = edge - s.liveTargetLatencyUs;
+    return t < start ? start : t;
+  }
+  if (c.startAtUs < start) return start;
+  if (c.startAtUs > end) return end;
+  return c.startAtUs;
+}
+
 HandleResult PlaybackController::Handle(const ControllerState& in,
                                         const PreviewInput& input,
                                         int64_t nowMediaUs, int64_t nowNs) {
@@ -192,8 +210,10 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         }
         return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/true);
       }
+      // Following the edge stays as it was: it starts at the edge (the start
+      // or seekToLiveEdge) and ends with a pause or a seek elsewhere.
       s.state = PreviewState::Playing;
-      s.atLiveEdge = s.isRecording;
+      s.atLiveEdge = s.atLiveEdge && s.isRecording;
       std::vector<PreviewEffect> fx;
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
       clk.rate = 1;
@@ -384,6 +404,8 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       const bool resume = from == PreviewState::Playing || s.resumeAfter;
       HandleResult inner =
           BeginSeek(s, nowMediaUs, SeekMode::Accurate, resume, from);
+      // A view attaching is not a seek away from the live edge.
+      inner.state.atLiveEdge = s.atLiveEdge;
       inner.effects.insert(inner.effects.begin(),
                            Eff(PreviewEffectKind::RequestDecoder));
       return inner;
@@ -418,7 +440,10 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         return Ok(s, std::move(fx), from);
       }
       const bool resume = from == PreviewState::Playing || s.resumeAfter;
-      return BeginSeek(s, nowMediaUs, SeekMode::Keyframe, resume, from);
+      HandleResult restart =
+          BeginSeek(s, nowMediaUs, SeekMode::Keyframe, resume, from);
+      restart.state.atLiveEdge = s.atLiveEdge;
+      return restart;
     }
     case PreviewInputKind::BufferFinished: {
       s.isRecording = false;

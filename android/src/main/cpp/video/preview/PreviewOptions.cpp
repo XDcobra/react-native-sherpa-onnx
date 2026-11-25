@@ -1,6 +1,7 @@
 #include "preview/PreviewOptions.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
@@ -12,6 +13,8 @@ namespace video {
 namespace preview {
 
 namespace {
+
+constexpr int64_t kDefaultLiveLatencyHeadroomUs = 2'000'000;
 
 /** The scalars of a JSON document by dotted path ("audio.source"). */
 struct FlatJson {
@@ -213,6 +216,31 @@ PreviewPlayerOptions ParsePreviewCreateOptions(const std::string& json,
     popts.controller.pauseOnBackground = *pob;
   }
   if (const bool* muted = o.Bool("muted")) popts.muted = *muted;
+  if (const double* volume = o.Number("volume")) {
+    popts.volume = static_cast<float>(*volume < 0 ? 0 : (*volume > 1 ? 1 : *volume));
+  }
+  // Where an offline clip (or a finished live buffer) starts.
+  if (const double* startAt = o.Number("startAtMs")) {
+    popts.controller.startAtUs = std::llround(*startAt * 1000.0);
+  }
+  // Where a recording live buffer starts, and how far behind its edge it may play.
+  if (const std::string* liveStart = o.String("live.startAt")) {
+    popts.controller.liveStartAtEdge = *liveStart != "oldest";
+  }
+  if (const double* target = o.Number("live.targetLatencyMs")) {
+    popts.controller.liveTargetLatencyUs =
+        *target < 0 ? 0 : std::llround(*target * 1000.0);
+  }
+  // Without a maximum, 2 s above the target (3 s at the default 1 s target): a
+  // fixed default under a large target would resync on every progress check.
+  popts.controller.liveMaxLatencyUs =
+      popts.controller.liveTargetLatencyUs + kDefaultLiveLatencyHeadroomUs;
+  if (const double* maxLatency = o.Number("live.maxLatencyMs")) {
+    const int64_t v = std::llround(*maxLatency * 1000.0);
+    if (v > popts.controller.liveTargetLatencyUs) {
+      popts.controller.liveMaxLatencyUs = v;
+    }
+  }
   if (const double* interval = o.Number("progressIntervalMs")) {
     int v = static_cast<int>(*interval);
     if (v < 50) v = 50;

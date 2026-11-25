@@ -113,6 +113,11 @@ PreviewPlayer::PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
     state_.seekableEndUs = info.seekableRange.endUs;
     state_.liveEdgeUs = info.liveEdgeUs;
   }
+  // The create options say where it starts; the view's attach seeks there.
+  bool following = false;
+  state_.positionUs =
+      PlaybackController::StartPosition(state_, opts_.controller, &following);
+  state_.atLiveEdge = following;
   clock_ = std::make_unique<MonotonicClock>();
 }
 
