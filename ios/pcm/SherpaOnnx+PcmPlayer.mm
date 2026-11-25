@@ -395,6 +395,19 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         return;
     }
 
+    // Same contract as Android: the player renders mono only. Interleaved multi-channel
+    // slices would otherwise be played as mono at twice the length.
+    int channelCount = 1;
+    if (liveEntry) {
+        channelCount = liveEntry->channelCount;
+    } else if (auto offlineEntry = pa_get_offline_entry(bufferId)) {
+        channelCount = offlineEntry->channelCount;
+    }
+    if (channelCount != 1) {
+        reject(@"PCM_PLAYER_INVALID_CONFIG", @"PCM playback supports mono only (channels=1)", nil);
+        return;
+    }
+
     // Create-time start position. Negative (or NaN) means "not set": offline
     // buffers start at 0, live buffers at the cursor's default position.
     // Offline clamps to [0, numSamples], live to the retained ring window.

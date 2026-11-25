@@ -251,7 +251,7 @@ const player = await createPcmPlayer(audioBuffer, {
 | Code | Meaning |
 | --- | --- |
 | `PCM_PLAYER_NOT_FOUND` | Player id not found in native registry |
-| `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startMs`, a non-boolean `autoplay`) or the native backend could not be set up |
+| `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startMs`, a non-boolean `autoplay`, or a buffer with more than one channel: playback is mono-only on both platforms) or the native backend could not be set up |
 | `PCM_PLAYER_INVALID_STATE` | Operation not valid in current player state |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
 | `PCM_PLAYER_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
