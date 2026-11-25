@@ -90,4 +90,8 @@ export const styles = StyleSheet.create({
     color: '#334155',
     lineHeight: 17,
   },
+  checkView: {
+    width: 320,
+    height: 180,
+  },
 });
