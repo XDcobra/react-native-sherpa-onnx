@@ -218,11 +218,14 @@ export function PreviewParity(props: {
           const r = snap.stats.renderer;
           setLines([
             `clip time ${atUs} µs${texts ? ` · ${texts.length} text(s)` : ''}`,
-            `preview frame ${cap.sourceFrameIndex} (${(
-              cap.sourcePtsUs / 1000
-            ).toFixed(1)} ms) · export frame ${ef.sourceFrameIndex} (${(
-              ef.sourcePtsUs / 1000
-            ).toFixed(1)} ms) · ${
+            `preview frame ${cap.sourceFrameIndex} (${(cap.sourcePtsUs < 0
+              ? -1
+              : cap.sourcePtsUs / 1000
+            ).toFixed(1)} ms) · export frame ${
+              ef.sourceFrameIndex
+            } (${(ef.sourcePtsUs < 0 ? -1 : ef.sourcePtsUs / 1000).toFixed(
+              1
+            )} ms) · ${
               ef.sourceFrameIndex < 0
                 ? 'frame index not compared (texts)'
                 : cap.sourceFrameIndex === ef.sourceFrameIndex

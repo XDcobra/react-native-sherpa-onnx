@@ -570,8 +570,9 @@ export async function syncRequestExists(): Promise<boolean> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A timeline value (µs) in ms, as the log lines print it. */
+// A source pts of -1 (a blank, a frame of another source) stays -1.
 const logMs = (us: number | null | undefined) =>
-  us == null ? `${us}` : `${us / 1000}`;
+  us == null || us < 0 ? `${us}` : `${us / 1000}`;
 
 type SeriesPoint = {
   tSec: number;
