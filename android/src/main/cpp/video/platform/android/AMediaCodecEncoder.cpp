@@ -4,6 +4,7 @@
 
 #include "VideoLog.h"
 #include "encode/CodecConfigProfile.h"
+#include "encode/HdrExportSupport.h"
 #include "encode/EosDrainWait.h"
 #include "encode/InputSlotWait.h"
 
@@ -287,10 +288,14 @@ Status AMediaCodecEncoder::DrainAvailable(std::vector<EncodedPacket>* out) {
     return threadStatus_;
   }
   if (tenBit_ && !codecConfig_.empty() && !HevcConfigIsTenBit(codecConfig_)) {
-    return Status::Fail(kErrCodecUnsupported,
+    // Only keep-HDR exports ask for 10 bits: the refusal is theirs, and the
+    // encoder is left out of getHdrExportSupport and the next selections.
+    RecordEightBitTenBitEncoder(allowedName_);
+    return Status::Fail(kErrHdrExportUnsupported,
                         allowedName_ + " wrote an 8-bit stream (SPS profile " +
                             std::to_string(HevcProfileIdcFromConfig(codecConfig_)) +
-                            ") for a 10-bit Surface output");
+                            ") for a 10-bit Surface output; getHdrExportSupport() leaves it out "
+                            "from now on");
   }
   return Status::Ok();
 }

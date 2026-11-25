@@ -1,6 +1,8 @@
 #include "encode/HdrExportSupport.h"
 
 #include <algorithm>
+#include <mutex>
+#include <set>
 
 #include "codec/CodecCatalog.h"
 #include "encode/EncoderInputMode.h"
@@ -25,7 +27,31 @@ std::string Escape(const std::string& s) {
   return o;
 }
 
+std::mutex& VerdictsMu() {
+  static std::mutex mu;
+  return mu;
+}
+std::set<std::string>& EightBitWriters() {
+  static std::set<std::string> s;
+  return s;
+}
+
 }  // namespace
+
+void RecordEightBitTenBitEncoder(const std::string& encoder) {
+  std::lock_guard<std::mutex> l(VerdictsMu());
+  EightBitWriters().insert(encoder);
+}
+
+bool WroteEightBitForTenBit(const std::string& encoder) {
+  std::lock_guard<std::mutex> l(VerdictsMu());
+  return EightBitWriters().count(encoder) > 0;
+}
+
+void ClearEightBitTenBitEncodersForTests() {
+  std::lock_guard<std::mutex> l(VerdictsMu());
+  EightBitWriters().clear();
+}
 
 HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& providers,
                                        const std::function<bool(const std::string&)>& canOpenMain10,
@@ -43,6 +69,11 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
   for (const codec::Provider& p : providers) {
     if (p.media != codec::Media::Video || p.dir != codec::Direction::Encode || p.codec != "hevc" ||
         !p.available) {
+      continue;
+    }
+    if (WroteEightBitForTenBit(p.name)) {
+      refusals += (refusals.empty() ? "" : "; ") + p.name +
+                  ": wrote an 8-bit stream for a 10-bit output in an earlier export";
       continue;
     }
     EncoderInputQuery q = EncoderInputQueryFor(p, VideoCodec::Hevc, 10);

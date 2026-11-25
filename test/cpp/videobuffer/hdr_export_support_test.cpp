@@ -106,3 +106,25 @@ TEST(HdrExportSupport, VideoToolboxNeedsAMain10Session) {
   EXPECT_EQ(QueryHdrExportSupportOn(EncoderHost::Apple, 0, {}, nullptr, false).reason,
             "no HEVC encoder");
 }
+
+// An encoder that accepted Main10 and wrote Main (the export's SPS check) is
+// left out of the answer from then on, so getHdrExportSupport and the export
+// agree; the next 10-bit encoder answers instead.
+TEST(HdrExportSupport, AnEncoderThatWroteEightBitsIsLeftOut) {
+  ClearEightBitTenBitEncodersForTests();
+  const std::vector<Provider> ps = {Hevc("c2.vendor.hevc.encoder", Tier::Hardware, 10, true),
+                                    Hevc("c2.other.hevc.encoder", Tier::Hardware, 10, true)};
+  auto s = QueryHdrExportSupportOn(EncoderHost::Android, 33, ps, nullptr, false);
+  ASSERT_TRUE(s.hlg);
+  EXPECT_EQ(s.encoder, "c2.vendor.hevc.encoder");
+  RecordEightBitTenBitEncoder("c2.vendor.hevc.encoder");
+  EXPECT_TRUE(WroteEightBitForTenBit("c2.vendor.hevc.encoder"));
+  s = QueryHdrExportSupportOn(EncoderHost::Android, 33, ps, nullptr, false);
+  EXPECT_TRUE(s.hlg);
+  EXPECT_EQ(s.encoder, "c2.other.hevc.encoder");
+  s = QueryHdrExportSupportOn(EncoderHost::Android, 33, {ps[0]}, nullptr, false);
+  EXPECT_FALSE(s.hlg);
+  EXPECT_FALSE(s.pq);
+  EXPECT_NE(s.reason.find("8-bit"), std::string::npos) << s.reason;
+  ClearEightBitTenBitEncodersForTests();
+}

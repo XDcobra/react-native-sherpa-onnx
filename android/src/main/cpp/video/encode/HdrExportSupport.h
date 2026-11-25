@@ -42,6 +42,17 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
                                          const std::function<bool(const std::string&)>& canOpenMain10,
                                          bool dolbyVision);
 
+/**
+ * Encoders that took a 10-bit (Main10) Surface output at configure and then
+ * wrote an 8-bit stream (the SPS check, `HevcConfigIsTenBit`): known only
+ * after a first keep-HDR export with them. From then on `getHdrExportSupport`
+ * leaves them out and the export's selector skips them, so both agree with
+ * what the encoder really writes (for the rest of the process).
+ */
+void RecordEightBitTenBitEncoder(const std::string& encoder);
+bool WroteEightBitForTenBit(const std::string& encoder);
+void ClearEightBitTenBitEncodersForTests();
+
 /** The catalog's HEVC encoders, by rank (the order the selector tries them). */
 std::vector<codec::Provider> HevcEncodeProviders();
 
