@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **speaker-embedding:** Operation ids carry a per-session part (time and a random suffix), so a cancel that native code kept for an operation that never started (a JS reload resets the counter) can no longer cancel a later operation that reuses the id.
 * **audiomix:** Releasing a mixer while its output plays (the release racing the first `play`) could terminate the app: the render thread held the mixer's last reference, so the mixer's destructor tried to join the thread it ran on. The render thread now holds only the engine, which outlives the mixer.
 * **videobuffer:** A text whose font size (`style.size` x the short side x `scale`) passes 4096 px, or whose bitmap passes 4096 px a side or 8 Mpx, fails at once with `VIDEO_INVALID_ARGUMENT` naming `texts[i]` (a `size: 1, scale: 20` text asked the font engine for a 21600 px font, a wide one failed late when the texture was created).
 * **videobuffer:** A Rec.709 LUT on a keep-HDR export of a source with a higher peak than the output (Apple Log, about 4000 cd/m², on HLG 1000) tone maps the lifted-back result to the output's peak, so the top of the range no longer clips.
