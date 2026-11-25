@@ -269,16 +269,15 @@ export default function KeywordSpottingScreen() {
         tokens: Array.isArray(event.tokens)
           ? event.tokens.map((t) => String(t))
           : [],
-        timestamps: Array.isArray(event.timestamps)
-          ? event.timestamps
+        timestampsUs: Array.isArray(event.timestampsUs)
+          ? event.timestampsUs
               .map((t) => Number(t))
               .filter((n) => Number.isFinite(n))
           : [],
         segmentIndex: event.segmentIndex,
         atMs: Date.now(),
-        ...(typeof event.startTime === 'number' &&
-        Number.isFinite(event.startTime)
-          ? { startTime: event.startTime }
+        ...(typeof event.startUs === 'number' && Number.isFinite(event.startUs)
+          ? { startUs: event.startUs }
           : {}),
       };
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -291,8 +290,8 @@ export default function KeywordSpottingScreen() {
       setHits((prev) => [record, ...prev].slice(0, 40));
       appendEvent(
         `HIT "${record.keyword}" seg=${record.segmentIndex}` +
-          (record.startTime != null
-            ? ` start=${record.startTime.toFixed(2)}s`
+          (record.startUs != null
+            ? ` start=${(record.startUs / 1e6).toFixed(2)}s`
             : '')
       );
     },
@@ -820,8 +819,8 @@ export default function KeywordSpottingScreen() {
             {lastHit ? (
               <Text style={styles.hudMeta}>
                 seg #{lastHit.segmentIndex}
-                {lastHit.startTime != null
-                  ? ` · start ${lastHit.startTime.toFixed(2)}s`
+                {lastHit.startUs != null
+                  ? ` · start ${(lastHit.startUs / 1e6).toFixed(2)}s`
                   : ''}
               </Text>
             ) : null}

@@ -38,10 +38,10 @@ export const STREAMING_STT_MODEL_TYPES: readonly StreamingSttModelType[] = [
 export interface EndpointRule {
   /** If true, rule only matches when the segment contains non-silence. */
   mustContainNonSilence: boolean;
-  /** Minimum trailing silence in seconds. */
-  minTrailingSilence: number;
-  /** Minimum utterance length in seconds (e.g. max length cap). */
-  minUtteranceLength: number;
+  /** Minimum trailing silence, in ms. */
+  minTrailingSilenceMs: number;
+  /** Minimum utterance length, in ms (e.g. max length cap). */
+  minUtteranceLengthMs: number;
 }
 
 /**

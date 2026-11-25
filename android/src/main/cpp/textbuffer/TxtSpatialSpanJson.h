@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -377,7 +378,8 @@ inline std::string encodeTokensSlice(const std::vector<std::string> &tokens, int
   return out.str();
 }
 
-inline std::string encodeFloatSlice(const std::vector<float> &values, int start, int maxCount) {
+/** JSON array of a slice of whole µs values (token times). */
+inline std::string encodeInt64Slice(const std::vector<int64_t> &values, int start, int maxCount) {
   std::ostringstream out;
   out << '[';
   if (start < 0 || maxCount <= 0 || start >= (int)values.size()) {

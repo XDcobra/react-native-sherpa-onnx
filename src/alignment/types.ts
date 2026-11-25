@@ -8,8 +8,9 @@ import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 
 export interface AlignmentTimestamp {
   text: string;
-  start: number;
-  end: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
 }
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */

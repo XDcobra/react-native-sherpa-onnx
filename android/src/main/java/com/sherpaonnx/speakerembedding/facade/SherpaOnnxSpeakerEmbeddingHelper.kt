@@ -879,8 +879,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             unknownCount++
           }
 
-          val durationMs = if (span.durationMs > 0) span.durationMs else {
-            if (sampleRate > 0) ((span.endSample - span.startSample) * 1000) / sampleRate else 0
+          val durationUs = if (span.durationUs > 0L) span.durationUs else {
+            SegmentRecord.framesToUs((span.endSample - span.startSample).toLong(), sampleRate)
           }
 
           val payloadJson = if (speakerName != null) {
@@ -898,7 +898,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
               startSample = span.startSample,
               endSample = span.endSample,
               sampleRate = span.sampleRate,
-              durationMs = durationMs,
+              durationUs = durationUs,
               confidence = span.confidence,
               payloadJson = payloadJson
             )

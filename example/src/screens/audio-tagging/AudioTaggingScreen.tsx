@@ -596,8 +596,8 @@ export default function AudioTaggingScreen() {
   const oneshotPrimary =
     oneshotResult?.primary?.name ?? oneshotResult?.events[0]?.name ?? null;
   const oneshotRtf =
-    oneshotResult && oneshotResult.audioDuration > 0
-      ? oneshotResult.elapsedMs / (oneshotResult.audioDuration * 1000)
+    oneshotResult && oneshotResult.audioDurationUs > 0
+      ? (oneshotResult.elapsedMs * 1000) / oneshotResult.audioDurationUs
       : null;
 
   return (
@@ -839,7 +839,7 @@ export default function AudioTaggingScreen() {
                     '—';
                   const expanded = expandedLiveSegment === seg.segmentIndex;
                   return (
-                    <View key={`${seg.segmentIndex}_${seg.startTime}`}>
+                    <View key={`${seg.segmentIndex}_${seg.startUs}`}>
                       <Pressable
                         style={styles.timelineRow}
                         onPress={() =>
@@ -857,8 +857,10 @@ export default function AudioTaggingScreen() {
                           </Text>
                         </View>
                         <Text style={styles.timelineMeta}>
-                          #{seg.segmentIndex} · {formatSeconds(seg.startTime)}–
-                          {formatSeconds(seg.endTime)} · {seg.durationMs}ms
+                          #{seg.segmentIndex} ·{' '}
+                          {formatSeconds(seg.startUs / 1e6)}–
+                          {formatSeconds(seg.endUs / 1e6)} ·{' '}
+                          {Math.round(seg.durationUs / 1000)}ms
                         </Text>
                         <Text style={styles.timelineExpand}>
                           {expanded ? 'Hide' : 'Top-K'}
@@ -923,7 +925,7 @@ export default function AudioTaggingScreen() {
               </View>
               <View style={styles.metaRow}>
                 <Text style={styles.metaText}>
-                  Audio {formatSeconds(oneshotResult.audioDuration)}
+                  Audio {formatSeconds(oneshotResult.audioDurationUs / 1e6)}
                 </Text>
                 <Text style={styles.metaText}>
                   {oneshotResult.elapsedMs.toFixed(0)} ms
@@ -972,8 +974,9 @@ export default function AudioTaggingScreen() {
                       </Text>
                     </View>
                     <Text style={styles.timelineMeta}>
-                      #{seg.segmentIndex} · {formatSeconds(seg.startMs / 1000)}–
-                      {formatSeconds(seg.endMs / 1000)} · {seg.durationMs}ms
+                      #{seg.segmentIndex} · {formatSeconds(seg.startUs / 1e6)}–
+                      {formatSeconds(seg.endUs / 1e6)} ·{' '}
+                      {Math.round(seg.durationUs / 1000)}ms
                     </Text>
                     <Text style={styles.timelineExpand}>
                       {expanded ? 'Hide' : 'Top-K'}

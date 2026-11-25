@@ -46,7 +46,7 @@ const pipeline = await tagger.tag(audioIn, textOut, {
     // Or continuous_frames with checkpointIntervalMs >= 1500
   },
   onSegment: (e) =>
-    console.log(e.segmentIndex, e.result.primary?.name, e.durationMs),
+    console.log(e.segmentIndex, e.result.primary?.name, e.durationUs),
 });
 
 await startMicToLiveAudioBuffer(audioIn);
@@ -169,8 +169,8 @@ Each committed span also writes one LiveText segment to `textOut`:
 | --- | --- |
 | `text` | Primary event `name` (highest probability) |
 | `source` | `'audio_tagging'` |
-| `timestamps` | `[startTime, endTime]` (seconds) |
-| `meta.durationMs` | Span duration in ms |
+| `timestampsUs` | `[startUs, endUs]` (µs) |
+| `meta.durationUs` | Span duration in µs |
 | `meta.events` | Nested top-K array `[{ name, index, prob }]` |
 
 LiveText `meta` is a Fabric-safe JSON tree. The JS `onSegment` callback maps it into `AudioTaggingLiveSegmentEvent.result`.

@@ -3,7 +3,7 @@ import { runLinker } from '../linker';
 const fixture = require('./fixtures/short-en.json') as {
   referenceText: string;
   hypothesisTokens: string[];
-  hypothesisTimestampsSec: number[];
+  hypothesisTimestampsUs: number[];
   anchors: Array<{
     id: string;
     kind: 'speech';
@@ -11,7 +11,7 @@ const fixture = require('./fixtures/short-en.json') as {
     startSample: number;
     endSample: number;
     sampleRate: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 };
 
@@ -76,7 +76,7 @@ describe('linker/runLinker', () => {
         state: 'immutable',
         utf16Length: 0,
         tokenCount: fixture.hypothesisTokens.length,
-        timestampCount: fixture.hypothesisTimestampsSec.length,
+        timestampCount: fixture.hypothesisTimestampsUs.length,
       });
     });
 
@@ -87,7 +87,7 @@ describe('linker/runLinker', () => {
       fixture.hypothesisTokens
     );
     textbuffer.getOfflineTextBufferTimestampsSlice.mockResolvedValue(
-      fixture.hypothesisTimestampsSec
+      fixture.hypothesisTimestampsUs
     );
 
     segmentbuffer.getPipelineSegmentBufferInfo.mockResolvedValue({
@@ -164,9 +164,9 @@ describe('linker/runLinker', () => {
             "anchorEndSample": 14400,
             "anchorSegmentId": "seg_a",
             "anchorStartSample": 0,
-            "audioRangeMs": {
-              "endMs": 700,
-              "startMs": 0,
+            "audioRange": {
+              "endUs": 700000,
+              "startUs": 0,
             },
             "confidence": 1,
             "hypRange": {
@@ -185,9 +185,9 @@ describe('linker/runLinker', () => {
             "anchorEndSample": 32000,
             "anchorSegmentId": "seg_b",
             "anchorStartSample": 14400,
-            "audioRangeMs": {
-              "endMs": 1700,
-              "startMs": 700,
+            "audioRange": {
+              "endUs": 1700000,
+              "startUs": 700000,
             },
             "confidence": 0.94,
             "hypRange": {
@@ -212,7 +212,7 @@ describe('linker/runLinker', () => {
 
   test('throws ALIGNMENT_LINKER_FAILED when hypothesis token and timestamp arrays mismatch', async () => {
     textbuffer.getOfflineTextBufferTimestampsSlice.mockResolvedValueOnce([
-      fixture.hypothesisTimestampsSec[0],
+      fixture.hypothesisTimestampsUs[0],
     ]);
 
     await expect(

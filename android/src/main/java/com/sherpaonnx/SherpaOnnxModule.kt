@@ -84,7 +84,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         m.putInt("startSample", rec.startSample)
         m.putInt("endSample", rec.endSample)
         m.putInt("sampleRate", rec.sampleRate)
-        m.putInt("durationMs", rec.durationMs)
+        m.putDouble("durationUs", rec.durationUs.toDouble())
         if (annotation != null) {
           m.putString("reason", annotation.reason)
           m.putString("source", annotation.source)
@@ -3885,11 +3885,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     return Array(arr.size()) { i -> if (arr.isNull(i)) "" else arr.getString(i) ?: "" }
   }
 
-  /** Optional number list in populate options (e.g. STT timestamps); empty when absent. */
-  private fun readPopulateFloatArray(options: ReadableMap?, key: String): FloatArray {
-    if (options == null || !options.hasKey(key) || options.isNull(key)) return floatArrayOf()
-    val arr = options.getArray(key) ?: return floatArrayOf()
-    return FloatArray(arr.size()) { i -> if (arr.isNull(i)) 0f else arr.getDouble(i).toFloat() }
+  /** Optional µs list in populate options (STT token times); empty when absent. */
+  private fun readPopulateUsArray(options: ReadableMap?, key: String): LongArray {
+    if (options == null || !options.hasKey(key) || options.isNull(key)) return longArrayOf()
+    val arr = options.getArray(key) ?: return longArrayOf()
+    return LongArray(arr.size()) { i -> if (arr.isNull(i)) 0L else Math.round(arr.getDouble(i)) }
   }
 
   override fun populateOfflineTextBufferIfEmpty(
@@ -3910,8 +3910,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       entry.populate(
         text = text,
         tokens = readPopulateStringArray(options, "tokens"),
-        timestamps = readPopulateFloatArray(options, "timestamps"),
-        durations = readPopulateFloatArray(options, "durations"),
+        timestampsUs = readPopulateUsArray(options, "timestampsUs"),
+        durationsUs = readPopulateUsArray(options, "durationsUs"),
         lang = options?.getString("lang") ?: "",
         emotion = options?.getString("emotion") ?: "",
         event = options?.getString("event") ?: "",
@@ -6262,7 +6262,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.SLICE_TOO_LARGE, "maxCount exceeds max")
         return
       }
-      val timestamps = entry.timestamps
+      val timestamps = entry.timestampsUs
       if (s >= timestamps.size) {
         promise.resolve(Arguments.createArray())
         return
@@ -6293,7 +6293,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.SLICE_TOO_LARGE, "maxCount exceeds max")
         return
       }
-      val durations = entry.durations
+      val durations = entry.durationsUs
       if (s >= durations.size) {
         promise.resolve(Arguments.createArray())
         return
@@ -6446,7 +6446,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     liveBufferId: String,
     text: String,
     tokens: ReadableArray?,
-    timestamps: ReadableArray?,
+    timestampsUs: ReadableArray?,
     meta: ReadableMap?,
     promise: Promise
   ) {
@@ -6463,10 +6463,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         emptyArray()
       }
 
-      val timestampArray = if (timestamps != null) {
-        FloatArray(timestamps.size()) { i -> timestamps.getDouble(i).toFloat() }
+      val timestampArray = if (timestampsUs != null) {
+        LongArray(timestampsUs.size()) { i -> Math.round(timestampsUs.getDouble(i)) }
       } else {
-        floatArrayOf()
+        longArrayOf()
       }
 
       val metaMap: Map<String, Any?>? = if (meta != null) {
@@ -6478,7 +6478,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val segmentIndex = entry.commitSegment(
         text = text,
         tokens = tokenArray,
-        timestamps = timestampArray,
+        timestampsUs = timestampArray,
         source = "append",
         meta = metaMap,
       )
@@ -6543,8 +6543,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           if (includeTimestamps) {
             val tsArr = Arguments.createArray()
-            segment.timestamps.forEach { tsArr.pushDouble(it.toDouble()) }
-            putArray("timestamps", tsArr)
+            segment.timestampsUs.forEach { tsArr.pushDouble(it.toDouble()) }
+            putArray("timestampsUs", tsArr)
           }
           if (includeMeta && segment.meta != null) {
             com.sherpaonnx.text.pipeline.LiveTextJsonMeta.packMetaMap(segment.meta)?.let { metaMap ->
@@ -6760,7 +6760,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     out.putInt("startSample", obj.optInt("startSample"))
     out.putInt("endSample", obj.optInt("endSample"))
     out.putInt("sampleRate", obj.optInt("sampleRate"))
-    out.putInt("durationMs", obj.optInt("durationMs"))
+    out.putDouble("durationUs", obj.optLong("durationUs").toDouble())
     if (obj.has("confidence")) out.putDouble("confidence", obj.optDouble("confidence"))
 
     val annotation =
@@ -7042,7 +7042,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     startSample: Double,
     endSample: Double,
     sampleRate: Double,
-    durationMs: Double?,
+    durationUs: Double?,
     confidence: Double?,
     payload: ReadableMap?,
     promise: Promise
@@ -7074,7 +7074,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         startSample = startSample.toInt(),
         endSample = endSample.toInt(),
         sampleRate = sampleRate.toInt(),
-        durationMs = durationMs?.toInt(),
+        durationUs = durationUs?.let { Math.round(it) },
         confidence = confidence,
         payloadJson = payload?.toHashMap()?.let { org.json.JSONObject(it as Map<*, *>).toString() },
         annotationReason = if (payload != null && payload.hasKey("__annotationReason")) payload.getString("__annotationReason") else null,

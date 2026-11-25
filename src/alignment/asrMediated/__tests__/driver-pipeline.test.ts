@@ -93,7 +93,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
     {
       id: 'seg_anchor_1',
@@ -102,7 +102,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 16000,
       endSample: 32000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
   createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
@@ -139,7 +139,7 @@ jest.mock('../../linker/linker', () => ({
         referenceEndToken: 2,
         refRange: { startCharIndex: 0, endCharIndex: 11 },
         hypRange: { startCharIndex: 0, endCharIndex: 11 },
-        audioRangeMs: { startMs: 0, endMs: 900 },
+        audioRange: { startUs: 0, endUs: 900_000 },
         confidence: 0.9,
       },
       {
@@ -150,7 +150,7 @@ jest.mock('../../linker/linker', () => ({
         referenceEndToken: 3,
         refRange: { startCharIndex: 12, endCharIndex: 17 },
         hypRange: { startCharIndex: 12, endCharIndex: 17 },
-        audioRangeMs: { startMs: 950, endMs: 1800 },
+        audioRange: { startUs: 950_000, endUs: 1_800_000 },
         confidence: 0.89,
       },
     ],
@@ -222,7 +222,7 @@ describe('asrMediated/driver pipeline', () => {
         currentSegment: 0,
         totalSegments: 2,
         fraction: 0,
-        currentSegmentDurationMs: 1000,
+        currentSegmentDurationUs: 1_000_000,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -231,7 +231,7 @@ describe('asrMediated/driver pipeline', () => {
         currentSegment: 1,
         totalSegments: 2,
         fraction: 0.5,
-        currentSegmentDurationMs: 1000,
+        currentSegmentDurationUs: 1_000_000,
       })
     );
 

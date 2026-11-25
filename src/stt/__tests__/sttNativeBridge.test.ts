@@ -205,8 +205,8 @@ describe('sttNativeBridge', () => {
         endpointConfig: {
           rule1: {
             mustContainNonSilence: false,
-            minTrailingSilence: 2.4,
-            minUtteranceLength: 0,
+            minTrailingSilenceMs: 2400,
+            minUtteranceLengthMs: 0,
           },
         },
       },
@@ -215,7 +215,7 @@ describe('sttNativeBridge', () => {
     expect(bridge.initMode).toBe('auto');
     expect(bridge.modelType).toBe('transducer');
     expect(bridge.enableEndpoint).toBe(true);
-    expect(bridge.rule1MinTrailingSilence).toBe(2.4);
+    expect(bridge.rule1MinTrailingSilenceMs).toBe(2400);
     expect(bridge.rule1MustContainNonSilence).toBe(false);
   });
 });

@@ -344,8 +344,8 @@ internal class SherpaOnnxSttHelper(
         textEntry.populate(
           text = result.text,
           tokens = result.tokens,
-          timestamps = result.timestamps,
-          durations = result.durations,
+          timestampsUs = result.timestampsUs,
+          durationsUs = result.durationsUs,
           lang = result.lang,
           emotion = result.emotion,
           event = result.event
@@ -395,13 +395,13 @@ internal class SherpaOnnxSttHelper(
     @Suppress("UNCHECKED_CAST")
     val tokenList = raw["tokens"] as? ArrayList<*>
     val tokens = tokenList?.map { it?.toString().orEmpty() }?.toTypedArray() ?: emptyArray()
-    val timestamps = raw["timestamps"] as? FloatArray ?: floatArrayOf()
-    val durations = raw["durations"] as? FloatArray ?: floatArrayOf()
+    val timestampsUs = raw["timestampsUs"] as? LongArray ?: longArrayOf()
+    val durationsUs = raw["durationsUs"] as? LongArray ?: longArrayOf()
     return TranscribeResult(
       text = raw["text"] as? String ?: "",
       tokens = tokens,
-      timestamps = timestamps,
-      durations = durations,
+      timestampsUs = timestampsUs,
+      durationsUs = durationsUs,
       lang = raw["lang"] as? String ?: "",
       emotion = raw["emotion"] as? String ?: "",
       event = raw["event"] as? String ?: "",
@@ -411,8 +411,9 @@ internal class SherpaOnnxSttHelper(
   data class TranscribeResult(
     val text: String,
     val tokens: Array<String>,
-    val timestamps: FloatArray,
-    val durations: FloatArray,
+    /** Token start times / durations in µs. */
+    val timestampsUs: LongArray,
+    val durationsUs: LongArray,
     val lang: String,
     val emotion: String,
     val event: String,

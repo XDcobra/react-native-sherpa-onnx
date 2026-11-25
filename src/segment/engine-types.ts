@@ -54,10 +54,10 @@ export type SpeechPyannoteSegmentationPolicy = SegmentationPolicyCommon & {
   modelPath: FileSource;
   /** Window hop as a fraction of window size (default `0.1`). */
   windowShiftRatio?: number;
-  /** Drop spans shorter than this (seconds, default `0.3`). */
-  minDurationOn?: number;
-  /** Merge same-run gaps up to this (seconds, default `0.5`). */
-  minDurationOff?: number;
+  /** Drop spans shorter than this, in ms (default `300`). */
+  minDurationOnMs?: number;
+  /** Merge same-run gaps up to this, in ms (default `500`). */
+  minDurationOffMs?: number;
 };
 
 export type NonSpeechVadSegmentationPolicy = SegmentationPolicyCommon & {

@@ -529,7 +529,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
   cfg.runtime->reset();
   int segmentCount = 0;
-  int64_t speechDurationMs = 0;
+  int64_t speechDurationUs = 0;
   int chunksProcessed = 0;
   std::vector<SegRecord> records;
   const float *pcmData = pcmView.data;
@@ -545,13 +545,13 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       r.startSample = segment.startSample;
       r.endSample = segment.endSample;
       r.sampleRate = cfg.sampleRate;
-      r.durationMs = segment.durationMs;
+      r.durationUs = segment.durationUs;
       r.hasConfidence = true;
       r.confidence = 1.0;
       r.payloadJson = "{\"source\":\"vad\",\"engine\":\"vad\",\"decision\":\"model\"}";
       records.push_back(r);
       segmentCount++;
-      speechDurationMs += segment.durationMs;
+      speechDurationUs += segment.durationUs;
     }
   };
   while (pcmData != nullptr && pcmCount - pcmIndex >= frameSize) {
@@ -578,13 +578,13 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     r.startSample = segment.startSample;
     r.endSample = segment.endSample;
     r.sampleRate = cfg.sampleRate;
-    r.durationMs = segment.durationMs;
+    r.durationUs = segment.durationUs;
     r.hasConfidence = true;
     r.confidence = 1.0;
     r.payloadJson = "{\"source\":\"vad\",\"engine\":\"vad\",\"decision\":\"model\"}";
     records.push_back(r);
     segmentCount++;
-    speechDurationMs += segment.durationMs;
+    speechDurationUs += segment.durationUs;
   }
 
   std::string outId = [segmentOutBufferId UTF8String];
@@ -599,7 +599,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
           @"unitsRead": @((double)pcmView.count),
           @"unitsWritten": @((double)segmentCount),
           @"segmentCount": @((double)segmentCount),
-          @"speechDurationMs": @((double)speechDurationMs)
+          @"speechDurationUs": @((double)speechDurationUs)
         });
         return;
       }
@@ -620,7 +620,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
         record.startSample,
         record.endSample,
         record.sampleRate,
-        record.durationMs,
+        record.durationUs,
         record.hasConfidence,
         record.confidence,
         record.payloadJson,
@@ -640,7 +640,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       @"unitsRead": @((double)pcmView.count),
       @"unitsWritten": @((double)segmentCount),
       @"segmentCount": @((double)segmentCount),
-      @"speechDurationMs": @((double)speechDurationMs)
+      @"speechDurationUs": @((double)speechDurationUs)
     });
     return;
   }

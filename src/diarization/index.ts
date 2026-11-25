@@ -30,6 +30,7 @@ import type {
 import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
+import { diarizationSpansToUs } from './spans';
 
 export type {
   DetectedModelEntry,
@@ -123,7 +124,7 @@ function subscribeDiarizationProgress(
           currentSegment: current,
           totalSegments: total,
           fraction,
-          currentSegmentDurationMs: 0,
+          currentSegmentDurationUs: 0,
           elapsedMs: Date.now() - startedAtMs,
           ...(phase ? { phase } : {}),
         });
@@ -249,7 +250,7 @@ async function finishDiarizeResult(params: {
       currentSegment: Math.max(1, count),
       totalSegments: Math.max(1, count),
       fraction: 1,
-      currentSegmentDurationMs: 0,
+      currentSegmentDurationUs: 0,
       elapsedMs: Date.now() - startedAtMs,
     };
     diarizeOptions.onProgress(progress);
@@ -267,7 +268,7 @@ async function finishDiarizeResult(params: {
     sampleRate: sr,
     processingTimeMs: Date.now() - startedAtMs,
     ...(Array.isArray(nativeResult.segments)
-      ? { segments: nativeResult.segments }
+      ? { segments: diarizationSpansToUs(nativeResult.segments) }
       : {}),
     ...(diarizeOptions?.includeOverlap &&
     Array.isArray(nativeResult.speakersPerFrame)
@@ -442,7 +443,7 @@ export async function createDiarization(
         sampleRate: nativeResult.sampleRate || sampleRate,
         processingTimeMs: Date.now() - startedAtMs,
         ...(Array.isArray(nativeResult.segments)
-          ? { segments: nativeResult.segments }
+          ? { segments: diarizationSpansToUs(nativeResult.segments) }
           : {}),
       };
     },

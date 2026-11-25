@@ -26,6 +26,12 @@
 #include <string>
 #include <unordered_map>
 
+/** Endpoint rule times cross the bridge in ms; sherpa takes seconds. */
+static std::optional<double> SecondsFromMs(std::optional<double> ms) {
+  if (!ms.has_value()) return std::nullopt;
+  return ms.value() / 1000.0;
+}
+
 static std::unordered_map<std::string, std::unique_ptr<sherpaonnx::OnlineSttWrapper>> g_online_stt_instances;
 static std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
 static std::mutex g_online_stt_mutex;
@@ -96,14 +102,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     auto blankPenalty = options.blankPenalty();
     auto debug = options.debug();
     auto rule1MustContainNonSilence = options.rule1MustContainNonSilence();
-    auto rule1MinTrailingSilence = options.rule1MinTrailingSilence();
-    auto rule1MinUtteranceLength = options.rule1MinUtteranceLength();
+    auto rule1MinTrailingSilence = SecondsFromMs(options.rule1MinTrailingSilenceMs());
+    auto rule1MinUtteranceLength = SecondsFromMs(options.rule1MinUtteranceLengthMs());
     auto rule2MustContainNonSilence = options.rule2MustContainNonSilence();
-    auto rule2MinTrailingSilence = options.rule2MinTrailingSilence();
-    auto rule2MinUtteranceLength = options.rule2MinUtteranceLength();
+    auto rule2MinTrailingSilence = SecondsFromMs(options.rule2MinTrailingSilenceMs());
+    auto rule2MinUtteranceLength = SecondsFromMs(options.rule2MinUtteranceLengthMs());
     auto rule3MustContainNonSilence = options.rule3MustContainNonSilence();
-    auto rule3MinTrailingSilence = options.rule3MinTrailingSilence();
-    auto rule3MinUtteranceLength = options.rule3MinUtteranceLength();
+    auto rule3MinTrailingSilence = SecondsFromMs(options.rule3MinTrailingSilenceMs());
+    auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
     NSString *modelingUnit = options.modelingUnit();
     NSString *bpeVocab = options.bpeVocab();
     std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";

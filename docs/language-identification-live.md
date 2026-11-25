@@ -37,7 +37,7 @@ const textOut = await createEmptyLiveTextBuffer();
 
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
-  onSegment: (e) => console.log('#', e.segmentIndex, e.lang, e.durationMs),
+  onSegment: (e) => console.log('#', e.segmentIndex, e.lang, e.durationUs),
   onLanguageChanged: (e) => console.log(e.previousLang, '→', e.currentLang),
 });
 

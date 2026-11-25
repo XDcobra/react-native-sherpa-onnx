@@ -252,21 +252,21 @@ internal class SherpaOnnxLanguageIdHelper {
           if (frameCount == 0) {
             val result = Arguments.createMap()
             result.putString("lang", "")
-            result.putDouble("audioDuration", 0.0)
+            result.putDouble("audioDurationUs", 0.0)
             result.putDouble("elapsedMs", 0.0)
             promise.resolve(result)
             return@execute
           }
         }
-        val audioDuration =
-          if (sampleRate > 0) frameCount.toDouble() / sampleRate.toDouble() else 0.0
+        val audioDurationUs =
+          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(frameCount.toLong(), sampleRate)
 
         val lang = computeLang(instanceId, audioBufferId, start, end, sampleRate, "offline.identify")
         val elapsedMs = (SystemClock.uptimeMillis() - t0).toDouble()
 
         val result = Arguments.createMap()
         result.putString("lang", lang)
-        result.putDouble("audioDuration", audioDuration)
+        result.putDouble("audioDurationUs", audioDurationUs.toDouble())
         result.putDouble("elapsedMs", elapsedMs)
         promise.resolve(result)
       } catch (e: OutOfMemoryError) {
@@ -392,7 +392,7 @@ internal class SherpaOnnxLanguageIdHelper {
         val segmentsArray = Arguments.createArray()
         val switchesArray = Arguments.createArray()
         val durationByLang = HashMap<String, Double>()
-        var totalSpeechDurationMs = 0.0
+        var totalSpeechDurationUs = 0.0
         var previousLang: String? = null
 
         for (i in speechSpans.indices) {
@@ -401,13 +401,11 @@ internal class SherpaOnnxLanguageIdHelper {
           val end = span.endSample.coerceAtMost(audioInEntry.numSamples)
           val lang = computeLang(instanceId, audioInId, start, end, sampleRate, "offline.label")
 
-          val durationMs = if (span.durationMs > 0) span.durationMs else {
-            if (sampleRate > 0) ((span.endSample - span.startSample) * 1000) / sampleRate else 0
+          val durationUs = if (span.durationUs > 0L) span.durationUs else {
+            SegmentRecord.framesToUs((span.endSample - span.startSample).toLong(), sampleRate)
           }
-          val startTime =
-            if (sampleRate > 0) span.startSample.toDouble() / sampleRate.toDouble() else 0.0
-          val endTime =
-            if (sampleRate > 0) span.endSample.toDouble() / sampleRate.toDouble() else 0.0
+          val startUs = SegmentRecord.framesToUs(span.startSample.toLong(), sampleRate)
+          val endUs = SegmentRecord.framesToUs(span.endSample.toLong(), sampleRate)
 
           records.add(
             SegmentRecord(
@@ -417,7 +415,7 @@ internal class SherpaOnnxLanguageIdHelper {
               startSample = span.startSample,
               endSample = span.endSample,
               sampleRate = span.sampleRate,
-              durationMs = durationMs,
+              durationUs = durationUs,
               confidence = span.confidence,
               payloadJson = "{\"source\":\"languageId\",\"lang\":\"$lang\"}"
             )
@@ -425,20 +423,20 @@ internal class SherpaOnnxLanguageIdHelper {
 
           val segMap = Arguments.createMap()
           segMap.putInt("segmentIndex", i)
-          segMap.putDouble("startTime", startTime)
-          segMap.putDouble("endTime", endTime)
-          segMap.putInt("durationMs", durationMs)
+          segMap.putDouble("startUs", startUs.toDouble())
+          segMap.putDouble("endUs", endUs.toDouble())
+          segMap.putDouble("durationUs", durationUs.toDouble())
           segMap.putString("lang", lang)
           segmentsArray.pushMap(segMap)
 
           if (lang.isNotEmpty()) {
-            val dur = durationMs.toDouble()
+            val dur = durationUs.toDouble()
             durationByLang[lang] = (durationByLang[lang] ?: 0.0) + dur
-            totalSpeechDurationMs += dur
+            totalSpeechDurationUs += dur
 
             if (previousLang == null || lang != previousLang) {
               val switchMap = Arguments.createMap()
-              switchMap.putDouble("timestamp", startTime)
+              switchMap.putDouble("atUs", startUs.toDouble())
               if (previousLang == null) {
                 switchMap.putNull("from")
               } else {
@@ -457,13 +455,13 @@ internal class SherpaOnnxLanguageIdHelper {
         var dominantLanguage = ""
         var maxDuration = -1.0
         val distMap = Arguments.createMap()
-        if (totalSpeechDurationMs > 0) {
+        if (totalSpeechDurationUs > 0) {
           for ((l, dur) in durationByLang) {
             if (dur > maxDuration) {
               maxDuration = dur
               dominantLanguage = l
             }
-            val fraction = Math.round((dur / totalSpeechDurationMs) * 10000.0) / 10000.0
+            val fraction = Math.round((dur / totalSpeechDurationUs) * 10000.0) / 10000.0
             distMap.putDouble(l, fraction)
           }
         }

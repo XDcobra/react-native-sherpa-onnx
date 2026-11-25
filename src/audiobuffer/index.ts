@@ -374,7 +374,7 @@ function ensureLiveEventSubscriptions(): void {
         startSample?: number;
         endSample?: number;
         sampleRate?: number;
-        durationMs?: number;
+        durationUs?: number;
         confidence?: number;
         reason?: string;
         source?: string;
@@ -449,8 +449,10 @@ function ensureLiveEventSubscriptions(): void {
             typeof rawEvent.sampleRate === 'number'
               ? Math.trunc(rawEvent.sampleRate)
               : 0,
-          durationMs:
-            typeof rawEvent.durationMs === 'number' ? rawEvent.durationMs : 0,
+          durationUs:
+            typeof rawEvent.durationUs === 'number'
+              ? Math.round(rawEvent.durationUs)
+              : 0,
           reason,
           source,
           createdAtMs,
@@ -496,7 +498,7 @@ export function liveAudioNotifyToSpeechSegment(
     segmentIndex: event.segmentIndex,
     sourceAudioBufferId: event.liveBufferId,
     sampleRate: event.sampleRate,
-    durationMs: event.durationMs,
+    durationUs: event.durationUs,
     ...(typeof event.confidence === 'number'
       ? { confidence: event.confidence }
       : {}),
@@ -635,7 +637,9 @@ async function commitFinalizeSegmentIfNeeded(
     setAssociatedAudioSegmentBuffer(liveBufferId, segmentBufferId);
   }
 
-  const durationMs = ((endSample - startSample) / info.sampleRate) * 1000;
+  const durationUs = Math.round(
+    ((endSample - startSample) * 1_000_000) / info.sampleRate
+  );
   await getNative().appendLiveSegment(
     segmentBufferId,
     'speech',
@@ -643,7 +647,7 @@ async function commitFinalizeSegmentIfNeeded(
     startSample,
     endSample,
     info.sampleRate,
-    durationMs,
+    durationUs,
     undefined,
     {
       source: 'manual',

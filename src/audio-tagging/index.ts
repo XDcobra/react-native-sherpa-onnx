@@ -24,7 +24,7 @@ export {
   collectSpeechSpans,
   normalizeAudioTaggingNativeResult,
   runOfflineAudioTaggingSegmentation,
-  spanDurationMs,
+  spanDurationUs,
 } from './orchestrate';
 export type {
   AudioTaggingPipelineHandle,

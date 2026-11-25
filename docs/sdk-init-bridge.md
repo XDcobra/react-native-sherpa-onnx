@@ -50,7 +50,7 @@ createStt({
 ```ts
 // Public
 createStreamingStt({
-  endpointConfig: { rule1: { minTrailingSilence: 2.4, ... } },
+  endpointConfig: { rule1: { minTrailingSilenceMs: 2400, ... } },
 });
 
 // Bridge map (internal)

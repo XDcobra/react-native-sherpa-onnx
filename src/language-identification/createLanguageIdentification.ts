@@ -161,7 +161,7 @@ export async function createLanguageIdentification(
 
     return {
       lang: res.lang,
-      audioDuration: res.audioDuration,
+      audioDurationUs: Math.round(res.audioDurationUs ?? 0),
       elapsedMs: res.elapsedMs,
     };
   };

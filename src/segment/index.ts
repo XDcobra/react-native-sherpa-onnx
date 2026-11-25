@@ -211,7 +211,8 @@ export interface CommitSegmentOptions {
   reason?: SegmentReason;
   source?: SegmentSource;
   tokens?: string[];
-  timestamps?: number[];
+  /** Start time of each token, in µs. */
+  timestampsUs?: number[];
   lang?: string;
   meta?: Record<string, unknown>;
 }
@@ -470,8 +471,8 @@ async function readTextSegments(
         text: item.text,
         utf16Length,
         ...(Array.isArray(item.tokens) ? { tokens: item.tokens } : {}),
-        ...(Array.isArray(item.timestamps)
-          ? { timestamps: item.timestamps }
+        ...(Array.isArray(item.timestampsUs)
+          ? { timestampsUs: item.timestampsUs }
           : {}),
         ...(typeof langRaw === 'string' && langRaw.length > 0
           ? { lang: langRaw }
@@ -598,7 +599,7 @@ async function readSpeechSegmentsFromSegmentBuffer(
         segmentIndex: annotation?.segmentIndex ?? startIndex + idx,
         sourceAudioBufferId: segment.sourceAudioBufferId || parentBufferId,
         sampleRate: segment.sampleRate,
-        durationMs: segment.durationMs,
+        durationUs: segment.durationUs,
         ...(typeof segment.confidence === 'number'
           ? { confidence: segment.confidence }
           : {}),
@@ -922,7 +923,7 @@ export async function commitSegment(
       rawId,
       text,
       options.tokens,
-      options.timestamps,
+      options.timestampsUs,
       metaWithInternal
     );
     await setPartial(rawId, '');
@@ -973,14 +974,16 @@ export async function commitSegment(
   }
 
   const sampleRate = audioInfo.sampleRate;
-  const durationMs = ((endSample - startSample) / sampleRate) * 1000;
+  const durationUs = Math.round(
+    ((endSample - startSample) * 1_000_000) / sampleRate
+  );
   const appendResult = await appendLiveSegment(segRef.segmentBufferId, {
     kind: 'speech',
     sourceAudioBufferId: liveAudioBufferId,
     startSample,
     endSample,
     sampleRate,
-    durationMs,
+    durationUs,
   });
 
   const total = await getLiveSegmentBufferSegmentCount(segRef.segmentBufferId);

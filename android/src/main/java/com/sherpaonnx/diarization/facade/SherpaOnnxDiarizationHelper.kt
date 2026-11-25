@@ -87,8 +87,9 @@ internal class SherpaOnnxDiarizationHelper(
       options.hasKey("computeConfidence") &&
         !options.isNull("computeConfidence") &&
         options.getBoolean("computeConfidence")
-    val minDurationOn = optDouble(options, "minDurationOn", 0.3).toFloat()
-    val minDurationOff = optDouble(options, "minDurationOff", 0.5).toFloat()
+    // Policy thresholds cross the bridge in ms; sherpa takes seconds.
+    val minDurationOn = (optDouble(options, "minDurationOnMs", 300.0) / 1000.0).toFloat()
+    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
     val numThreads = optDouble(options, "numThreads", 1.0).toInt().coerceAtLeast(1)
     val provider = options.getString("provider")?.trim()?.takeIf { it.isNotEmpty() }
     val debug =
@@ -277,12 +278,7 @@ internal class SherpaOnnxDiarizationHelper(
               .round(endSec * sampleRate)
               .toInt()
               .coerceAtLeast(startSample)
-          val durationMs =
-            if (sampleRate > 0) {
-              ((endSample - startSample) * 1000) / sampleRate
-            } else {
-              0
-            }
+          val durationUs = SegmentRecord.framesToUs((endSample - startSample).toLong(), sampleRate)
           records.add(
             SegmentRecord(
               id = "seg_off_${startSample}_${endSample}",
@@ -291,7 +287,7 @@ internal class SherpaOnnxDiarizationHelper(
               startSample = startSample,
               endSample = endSample,
               sampleRate = sampleRate,
-              durationMs = durationMs,
+              durationUs = durationUs,
               confidence = confidence,
               payloadJson = """{"source":"diarization","speaker":$speaker}""",
             ),
@@ -632,10 +628,11 @@ internal class SherpaOnnxDiarizationHelper(
     val debug = options.hasKey("debug") && !options.isNull("debug") && options.getBoolean("debug")
     val onset = optDouble(options, "onset", 0.5).toFloat()
     val offset = optDouble(options, "offset", 0.5).toFloat()
-    val padOnset = optDouble(options, "padOnset", 0.0).toFloat()
-    val padOffset = optDouble(options, "padOffset", 0.0).toFloat()
-    val minDurationOn = optDouble(options, "minDurationOn", 0.0).toFloat()
-    val minDurationOff = optDouble(options, "minDurationOff", 0.5).toFloat()
+    // Padding crosses in µs, thresholds in ms; sherpa takes seconds.
+    val padOnset = (optDouble(options, "padOnsetUs", 0.0) / 1_000_000.0).toFloat()
+    val padOffset = (optDouble(options, "padOffsetUs", 0.0) / 1_000_000.0).toFloat()
+    val minDurationOn = (optDouble(options, "minDurationOnMs", 0.0) / 1000.0).toFloat()
+    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
     val medianWindow = optDouble(options, "medianWindow", 11.0).toInt().coerceAtLeast(1)
     val chunkLen = if (options.hasKey("chunkLen") && !options.isNull("chunkLen")) options.getInt("chunkLen") else -1
     val rightContext = if (options.hasKey("rightContext") && !options.isNull("rightContext")) options.getInt("rightContext") else -1

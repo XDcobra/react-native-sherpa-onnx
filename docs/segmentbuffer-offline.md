@@ -142,7 +142,7 @@ function getOfflineSegmentBufferSegments(
 
 ```ts
 const segments = await getOfflineSegmentBufferSegments(offline, 0, 64);
-console.log(segments.map((s) => s.durationMs));
+console.log(segments.map((s) => s.durationUs));
 ```
 
 Returned segment payloads are kind-discriminated:

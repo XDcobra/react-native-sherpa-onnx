@@ -64,8 +64,10 @@ export interface DiarizationInitializeOptions {
   segmentation: DiarizationSegmentationOptions;
   embedding: DiarizationEmbeddingOptions;
   clustering?: DiarizationClusteringOptions;
-  minDurationOn?: number;
-  minDurationOff?: number;
+  /** Drop speaker turns shorter than this, in ms (default 300). */
+  minDurationOnMs?: number;
+  /** Merge same-speaker gaps up to this, in ms (default 500). */
+  minDurationOffMs?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -105,9 +107,10 @@ export interface DiarizeResult {
   sampleRate: number;
   processingTimeMs: number;
   speakersPerFrame?: number[];
+  /** Speaker turns; times in µs from the start of the input. */
   segments?: Array<{
-    start: number;
-    end: number;
+    startUs: number;
+    endUs: number;
     speaker: number;
     /** Present when `clustering.computeConfidence` was enabled. Range [-1, 1]. */
     confidence?: number;
@@ -149,8 +152,9 @@ export type NamedDiarizationSpan = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  startSec: number;
-  endSec: number;
+  /** The span in µs (from its samples). */
+  startUs: number;
+  endUs: number;
   clusterId: number;
   name: string | null;
 };

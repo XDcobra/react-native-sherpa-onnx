@@ -350,15 +350,16 @@ export async function detectSttModel(
  * await stt.destroy();
  * ```
  */
-/** Duration of an offline audio buffer in ms, or undefined when unknown. */
-async function readOfflineAudioDurationMs(
+/** Duration of an offline audio buffer in µs (from its frames), or undefined when unknown. */
+async function readOfflineAudioDurationUs(
   bufferId: string
 ): Promise<number | undefined> {
   try {
     const info = await getPipelineAudioBufferInfo(bufferId);
-    if (info.kind !== 'offlinePcmBuffer') return undefined;
-    if (info.sampleRate > 0) return (info.numSamples / info.sampleRate) * 1000;
-    return info.durationUs / 1000;
+    if (info.kind !== 'offlinePcmBuffer' || info.sampleRate <= 0) {
+      return undefined;
+    }
+    return Math.round((info.numSamples * 1_000_000) / info.sampleRate);
   } catch {
     return undefined;
   }
@@ -484,13 +485,13 @@ export async function createStt(
         throwIfOrchestrationAborted(batchOptions?.signal);
         const onProgress = batchOptions?.onProgress;
         const onSegment = batchOptions?.onSegment;
-        const audioDurationMs =
+        const audioDurationUs =
           onProgress || onSegment
-            ? await readOfflineAudioDurationMs(bufferId)
+            ? await readOfflineAudioDurationUs(bufferId)
             : undefined;
         const progressRange =
-          audioDurationMs != null
-            ? { currentSegmentStartMs: 0, currentSegmentEndMs: audioDurationMs }
+          audioDurationUs != null
+            ? { currentSegmentStartUs: 0, currentSegmentEndUs: audioDurationUs }
             : {};
         if (onProgress) {
           onProgress({
@@ -498,7 +499,7 @@ export async function createStt(
             totalSegments: 1,
             fraction: 0,
             elapsedMs: 0,
-            currentSegmentDurationMs: 0,
+            currentSegmentDurationUs: audioDurationUs ?? 0,
             ...progressRange,
           });
         }
@@ -509,7 +510,7 @@ export async function createStt(
             totalSegments: 1,
             fraction: 1,
             elapsedMs: Date.now() - startedAtMs,
-            currentSegmentDurationMs: Date.now() - startedAtMs,
+            currentSegmentDurationUs: audioDurationUs ?? 0,
             ...progressRange,
           });
         }
@@ -517,9 +518,9 @@ export async function createStt(
           notifySttSegment(onSegment, {
             segmentIndex: 0,
             segmentCount: 1,
-            startMs: 0,
-            endMs: audioDurationMs ?? 0,
-            durationMs: audioDurationMs ?? 0,
+            startUs: 0,
+            endUs: audioDurationUs ?? 0,
+            durationUs: audioDurationUs ?? 0,
             text: await readOfflineText(textOutBufferId),
           });
         }
@@ -565,18 +566,18 @@ export async function createStt(
                   notifySttSegment(onSegment, {
                     segmentIndex: segment.segmentIndex,
                     segmentCount: segment.segmentCount,
-                    startMs: segment.startMs,
-                    endMs: segment.endMs,
-                    durationMs: segment.durationMs,
+                    startUs: segment.startUs,
+                    endUs: segment.endUs,
+                    durationUs: segment.durationUs,
                     text: segment.text,
                     speechSegmentId: segment.speechSegmentId,
                     textSegmentId: `txtseg_${textOutBufferId}_${textIndex}`,
                     ...(segment.tokens ? { tokens: segment.tokens } : {}),
-                    ...(segment.timestamps
-                      ? { timestamps: segment.timestamps }
+                    ...(segment.timestampsUs
+                      ? { timestampsUs: segment.timestampsUs }
                       : {}),
-                    ...(segment.durations
-                      ? { durations: segment.durations }
+                    ...(segment.durationsUs
+                      ? { durationsUs: segment.durationsUs }
                       : {}),
                     ...(segment.lang ? { lang: segment.lang } : {}),
                     ...(segment.emotion ? { emotion: segment.emotion } : {}),
@@ -609,11 +610,11 @@ export async function createStt(
         joinedTokens.tokens.length > 0
           ? {
               tokens: joinedTokens.tokens,
-              ...(joinedTokens.timestamps.length > 0
-                ? { timestamps: joinedTokens.timestamps }
+              ...(joinedTokens.timestampsUs.length > 0
+                ? { timestampsUs: joinedTokens.timestampsUs }
                 : {}),
-              ...(joinedTokens.durations.length > 0
-                ? { durations: joinedTokens.durations }
+              ...(joinedTokens.durationsUs.length > 0
+                ? { durationsUs: joinedTokens.durationsUs }
                 : {}),
             }
           : {};
@@ -685,7 +686,9 @@ export async function createStt(
             text: segmentText,
             utf16Length: segmentText.length,
             ...(mapping.tokens ? { tokens: mapping.tokens } : {}),
-            ...(mapping.timestamps ? { timestamps: mapping.timestamps } : {}),
+            ...(mapping.timestampsUs
+              ? { timestampsUs: mapping.timestampsUs }
+              : {}),
             ...(mapping.lang ? { lang: mapping.lang } : {}),
             ...(mapping.emotion ? { emotion: mapping.emotion } : {}),
             ...(mapping.event ? { event: mapping.event } : {}),

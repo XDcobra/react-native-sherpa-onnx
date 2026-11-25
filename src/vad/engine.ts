@@ -57,15 +57,15 @@ type OfflineVadNativeSummary = {
   unitsRead: number;
   unitsWritten: number;
   segmentCount: number;
-  speechDurationMs: number;
+  speechDurationUs: number;
 };
 
 interface VadProgressSession {
   emitStep(
     currentSegment: number,
     totalSegments: number,
-    currentSegmentDurationMs: number,
-    range?: { startMs: number; endMs: number }
+    currentSegmentDurationUs: number,
+    range?: { startUs: number; endUs: number }
   ): void;
 }
 
@@ -77,8 +77,8 @@ function createVadProgressSession(
     emitStep(
       currentSegment: number,
       totalSegments: number,
-      currentSegmentDurationMs: number,
-      range?: { startMs: number; endMs: number }
+      currentSegmentDurationUs: number,
+      range?: { startUs: number; endUs: number }
     ): void {
       if (!onProgress) {
         return;
@@ -89,12 +89,12 @@ function createVadProgressSession(
         currentSegment,
         totalSegments,
         fraction,
-        currentSegmentDurationMs,
+        currentSegmentDurationUs,
         elapsedMs: Date.now() - startedAtMs,
         ...(range
           ? {
-              currentSegmentStartMs: range.startMs,
-              currentSegmentEndMs: range.endMs,
+              currentSegmentStartUs: range.startUs,
+              currentSegmentEndUs: range.endUs,
             }
           : {}),
       });
@@ -143,7 +143,7 @@ function accumulateVadSummary(
   aggregate.unitsRead += chunk.unitsRead;
   aggregate.unitsWritten += chunk.unitsWritten;
   aggregate.segmentCount += chunk.segmentCount;
-  aggregate.speechDurationMs += chunk.speechDurationMs;
+  aggregate.speechDurationUs += chunk.speechDurationUs;
 }
 
 function toStatus(raw: any): VadPipelineStatus {
@@ -177,9 +177,9 @@ function toSummary(raw: any): VadSummary {
       typeof raw?.unitsWritten === 'number' ? Math.trunc(raw.unitsWritten) : 0,
     segmentCount:
       typeof raw?.segmentCount === 'number' ? Math.trunc(raw.segmentCount) : 0,
-    speechDurationMs:
-      typeof raw?.speechDurationMs === 'number'
-        ? Math.trunc(raw.speechDurationMs)
+    speechDurationUs:
+      typeof raw?.speechDurationUs === 'number'
+        ? Math.round(raw.speechDurationUs)
         : 0,
   };
 }
@@ -519,7 +519,7 @@ export async function createStreamingVad(
           unitsRead: 0,
           unitsWritten: 0,
           segmentCount: 0,
-          speechDurationMs: 0,
+          speechDurationUs: 0,
         };
 
         const outputIsOffline = segmentOutBufferId.startsWith('seg_off_');
@@ -559,22 +559,24 @@ export async function createStreamingVad(
               1,
               Math.trunc(speechSegment.sampleRate)
             );
-            let currentSegmentDurationMs = 0;
+            const toUs = (frames: number) =>
+              Math.round((frames * 1_000_000) / sampleRate);
+            let currentSegmentDurationUs = 0;
             if (
-              typeof speechSegment.durationMs === 'number' &&
-              Number.isFinite(speechSegment.durationMs)
+              typeof speechSegment.durationUs === 'number' &&
+              Number.isFinite(speechSegment.durationUs)
             ) {
-              currentSegmentDurationMs = speechSegment.durationMs;
+              currentSegmentDurationUs = speechSegment.durationUs;
             } else if (frameCount > 0) {
-              currentSegmentDurationMs = (frameCount / sampleRate) * 1000;
+              currentSegmentDurationUs = toUs(frameCount);
             }
             progressSession.emitStep(
               segmentIndex,
               totalSegments,
-              currentSegmentDurationMs,
+              currentSegmentDurationUs,
               {
-                startMs: (startSample / sampleRate) * 1000,
-                endMs: (endSample / sampleRate) * 1000,
+                startUs: toUs(startSample),
+                endUs: toUs(endSample),
               }
             );
 
@@ -646,24 +648,28 @@ export async function createStreamingVad(
                     startSample: absStartSample,
                     endSample: absEndSample,
                     sampleRate: segmentSampleRate,
-                    durationMs: segment.durationMs,
+                    durationUs: segment.durationUs,
                     confidence: segment.confidence,
                     ...(segment.payload != null
                       ? { payload: segment.payload }
                       : {}),
                   });
                   if (onSegment) {
-                    const startMs = (absStartSample / segmentSampleRate) * 1000;
-                    const endMs = (absEndSample / segmentSampleRate) * 1000;
+                    const startUs = Math.round(
+                      (absStartSample * 1_000_000) / segmentSampleRate
+                    );
+                    const endUs = Math.round(
+                      (absEndSample * 1_000_000) / segmentSampleRate
+                    );
                     try {
                       onSegment({
                         segmentIndex: segmentsWritten,
                         startSample: absStartSample,
                         endSample: absEndSample,
                         sampleRate: segmentSampleRate,
-                        startMs,
-                        endMs,
-                        durationMs: endMs - startMs,
+                        startUs,
+                        endUs,
+                        durationUs: endUs - startUs,
                         ...(typeof segment.confidence === 'number'
                           ? { confidence: segment.confidence }
                           : {}),

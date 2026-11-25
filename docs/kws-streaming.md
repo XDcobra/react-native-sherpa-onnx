@@ -85,7 +85,7 @@ const textOut = await createEmptyLiveTextBuffer({
 const pipeline = await engine.spot(audioIn, textOut, {
   // Native default chunkSize is 1600 (~100ms @ 16 kHz)
   onKeyword: (e) => {
-    console.log('[kws hit]', e.keyword, e.segmentIndex, e.startTime);
+    console.log('[kws hit]', e.keyword, e.segmentIndex, e.startUs);
   },
 });
 
@@ -327,7 +327,7 @@ Prefer **callbacks**, not polling. `onKeyword` is convenience over the same comm
 
 `onKeyword` already materializes the product fields. Raw buffer `onSegment` is **notify + pull**. Canonical detail: [textbuffer-streaming — Committed text segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
 
-Committed segment text is the keyword **label**. `KeywordDetection` also exposes `tokens`, `timestamps`, and optional `startTime` (usually present on **iOS** via sherpa C-API `start_time`; usually **omitted on Android** because the Kotlin `KeywordSpotterResult` has no start-time field).
+Committed segment text is the keyword **label**. `KeywordDetection` also exposes `tokens`, `timestampsUs`, and optional `startUs` (usually present on **iOS** via sherpa C-API `start_time`; usually **omitted on Android** because the Kotlin `KeywordSpotterResult` has no start-time field).
 
 ```ts
 import {
@@ -351,7 +351,7 @@ const textOut = await createEmptyLiveTextBuffer({
 const pipeline = await engine.spot(audioIn, textOut, {
   // feature callback — already includes keyword (no pull):
   onKeyword: (e) => {
-    console.log('[onKeyword]', e.keyword, e.segmentIndex, e.startTime);
+    console.log('[onKeyword]', e.keyword, e.segmentIndex, e.startUs);
   },
 });
 ```
@@ -373,7 +373,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KeywordSpottingAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization` |
 | `KeywordSpottingCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType: 'transducer'`, `customConfig: KwsCustomConfig` |
 | `KeywordSpottingPipelineOptions` | `chunkSize?`, `keywords?`, `onKeyword?` |
-| `KeywordDetection` | `{ keyword: string; tokens: string[]; timestamps: number[]; startTime?: number }` |
+| `KeywordDetection` | `{ keyword: string; tokens: string[]; timestampsUs: number[]; startUs?: number }` |
 | `KeywordSpottingEngine` | `spot`, `destroy`, readonly `instanceId` |
 | `KwsCustomConfig` | `{ encoder, decoder, joiner, tokens, keywords }` — all `FileSource` |
 | `KwsCustomPathKey` | `'encoder' \| 'decoder' \| 'joiner' \| 'tokens' \| 'keywords'` |
@@ -440,7 +440,7 @@ const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256, spooling: { 
 
 const pipeline = await engine.spot(audioIn, textOut, {
   chunkSize: 1600,
-  onKeyword: (hit) => console.log('wake:', hit.keyword, hit.timestamps),
+  onKeyword: (hit) => console.log('wake:', hit.keyword, hit.timestampsUs),
 });
 const mic = await startMicToLiveAudioBuffer(audioIn);
 

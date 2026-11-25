@@ -1257,7 +1257,7 @@ describe('offline orchestrator', () => {
       segmentIndex: index,
       sourceAudioBufferId: 'off_input',
       sampleRate: 16000,
-      durationMs: ((end - start) / 16000) * 1000,
+      durationUs: Math.round(((end - start) * 1e6) / 16000),
     });
 
     const textSegment = (index: number, segText: string) => ({
@@ -1498,8 +1498,14 @@ describe('offline orchestrator', () => {
       expect(audio.transferOfflineAudioBufferFromLive).not.toHaveBeenCalled();
     });
 
-    it('reports segment start and end in ms for audio input', async () => {
+    it('reports segment start and end in µs for audio input', async () => {
       setupAudioInput();
+      // 16001 frames at 16 kHz = 1 000 062.5 µs: not a whole ms.
+      segment.getSegments.mockResolvedValue([
+        speechSegment(0, 0, 16001),
+        speechSegment(1, 16001, 40000),
+        speechSegment(2, 40000, 48000),
+      ]);
       const onProgress = jest.fn();
 
       await runOfflineAudioPipeline(
@@ -1511,18 +1517,19 @@ describe('offline orchestrator', () => {
       expect(onProgress.mock.calls.map(([p]) => p)).toEqual([
         expect.objectContaining({
           currentSegment: 0,
-          currentSegmentStartMs: 0,
-          currentSegmentEndMs: 1000,
+          currentSegmentStartUs: 0,
+          currentSegmentEndUs: 1_000_063,
+          currentSegmentDurationUs: 1_000_063,
         }),
         expect.objectContaining({
           currentSegment: 1,
-          currentSegmentStartMs: 1000,
-          currentSegmentEndMs: 2500,
+          currentSegmentStartUs: 1_000_063,
+          currentSegmentEndUs: 2_500_000,
         }),
         expect.objectContaining({
           currentSegment: 2,
-          currentSegmentStartMs: 2500,
-          currentSegmentEndMs: 3000,
+          currentSegmentStartUs: 2_500_000,
+          currentSegmentEndUs: 3_000_000,
         }),
       ]);
     });
@@ -1546,8 +1553,8 @@ describe('offline orchestrator', () => {
       expect(onProgress).toHaveBeenCalledTimes(2);
       for (const [p] of onProgress.mock.calls) {
         expect(p).toMatchObject({
-          currentSegmentStartMs: 500,
-          currentSegmentEndMs: 1500,
+          currentSegmentStartUs: 500_000,
+          currentSegmentEndUs: 1_500_000,
         });
       }
     });
@@ -1564,7 +1571,7 @@ describe('offline orchestrator', () => {
 
       expect(onProgress).toHaveBeenCalledTimes(1);
       expect(onProgress.mock.calls[0]![0]).not.toHaveProperty(
-        'currentSegmentStartMs'
+        'currentSegmentStartUs'
       );
     });
 
@@ -1590,24 +1597,24 @@ describe('offline orchestrator', () => {
         {
           segmentIndex: 0,
           segmentCount: 3,
-          startMs: 0,
-          endMs: 1000,
-          durationMs: 1000,
+          startUs: 0,
+          endUs: 1_000_000,
+          durationUs: 1_000_000,
           text: 'one ',
           speechSegmentId: 'seg_1',
           textSegmentId: result.segmentMappings[0]!.textSegmentId,
         },
         expect.objectContaining({
           segmentIndex: 1,
-          startMs: 1000,
-          endMs: 2500,
+          startUs: 1_000_000,
+          endUs: 2_500_000,
           text: 'two ',
           speechSegmentId: 'seg_2',
         }),
         expect.objectContaining({
           segmentIndex: 2,
-          startMs: 2500,
-          endMs: 3000,
+          startUs: 2_500_000,
+          endUs: 3_000_000,
           text: 'three',
           speechSegmentId: 'seg_3',
         }),

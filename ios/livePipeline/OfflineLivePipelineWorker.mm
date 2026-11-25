@@ -262,7 +262,7 @@ bool OfflineLivePipelineWorker::drainNextSegment(DrainedSegment *out) {
         record.startSample,
         record.endSample,
         record.sampleRate,
-        record.durationMs,
+        record.durationUs,
         record.id,
         startIndex,
         record.payloadJson,

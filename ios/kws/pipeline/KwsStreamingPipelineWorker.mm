@@ -151,14 +151,14 @@ void KwsStreamingPipelineWorker::maybeCommitHit(
     // Public meta (survives JS toPublicTextMeta) so onKeyword can filter kws_stream.
     @"source" : @"kws_stream",
     @"keyword" : NsUtf8(keyword),
-    @"startTime" : @(result.startTime),
+    @"startUs" : @((double)result.startUs),
   };
   std::string err;
   if (!txt_live_commit_segment(
           outputEntry_,
           keyword,
           result.tokens,
-          result.timestamps,
+          result.timestampsUs,
           "kws_stream",
           txtMetaJsonFromDict(segmentMeta),
           &err)) {

@@ -288,7 +288,7 @@ export interface SttTranscribeOptions {
   retryExhaustedFallback?: 'abort' | 'skip';
   /**
    * Called at the start of each segment (and of each retry). Audio position of
-   * the segment: `currentSegmentStartMs` / `currentSegmentEndMs`.
+   * the segment: `currentSegmentStartUs` / `currentSegmentEndUs`.
    */
   onProgress?: (progress: OrchestrationProgress) => void;
   /**
@@ -313,10 +313,10 @@ export interface SttSegmentResult {
   /** 0-based position of the segment in this run. */
   segmentIndex: number;
   segmentCount: number;
-  /** Position in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   /** Recognized text of this segment. */
   text: string;
   /** Speech segment of the input audio (segmented runs only). */
@@ -329,12 +329,12 @@ export interface SttSegmentResult {
   /** Tokens of this part (segmented runs; omitted when the model gives none). */
   tokens?: string[];
   /**
-   * Start time of each token in seconds from the start of the input audio, not
+   * Start time of each token in µs from the start of the input audio, not
    * of the part (segmented runs; only set when the model gives one per token).
    */
-  timestamps?: number[];
-  /** Duration of each token in seconds (segmented runs; one per token). */
-  durations?: number[];
+  timestampsUs?: number[];
+  /** Duration of each token in µs (segmented runs; one per token). */
+  durationsUs?: number[];
   /** Language of this part (segmented runs; omitted when the model gives none). */
   lang?: string;
   /** Emotion of this part (segmented runs; omitted when the model gives none). */

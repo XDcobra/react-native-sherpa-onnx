@@ -6,6 +6,8 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+
+#include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-validate-online-stt.h"
@@ -415,7 +417,10 @@ OnlineSttStreamResult OnlineSttWrapper::getResult(
       pImpl->recognizer->GetResult(&it->second);
   r.text = res.text;
   r.tokens = res.tokens;
-  r.timestamps = res.timestamps;
+  r.timestampsUs.reserve(res.timestamps.size());
+  for (float s : res.timestamps) {
+    r.timestampsUs.push_back(static_cast<int64_t>(std::llround(static_cast<double>(s) * 1e6)));
+  }
   return r;
 }
 

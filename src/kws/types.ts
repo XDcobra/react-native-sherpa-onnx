@@ -73,16 +73,16 @@ export interface KeywordDetection {
   /** Token sequence for the hit (model inventory pieces). Empty when native omits tokens. */
   tokens: string[];
   /**
-   * Per-token timestamps in seconds when the native result exposes them.
-   * Empty when native omits timestamps.
+   * Start time of each token in µs on the stream. Empty when native omits
+   * timestamps.
    */
-  timestamps: number[];
+  timestampsUs: number[];
   /**
-   * Keyword start time in seconds when the native result exposes it.
+   * Keyword start in µs on the stream when the native result exposes it.
    * Present on iOS (sherpa C-API `start_time`). On Android the Kotlin
    * `KeywordSpotterResult` has no start-time field, so this is usually omitted.
    */
-  startTime?: number;
+  startUs?: number;
 }
 
 /** Options for a single `spot(...)` streaming session. */

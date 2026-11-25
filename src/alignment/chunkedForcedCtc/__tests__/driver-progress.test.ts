@@ -73,7 +73,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 1600,
       sampleRate: 16000,
-      durationMs: 100,
+      durationUs: 100_000,
     },
   ]),
   createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
@@ -136,8 +136,8 @@ describe('chunkedForcedCtc/driver progress', () => {
       expect.objectContaining({
         currentSegment: 0,
         totalSegments: 1,
-        currentSegmentStartMs: 0,
-        currentSegmentEndMs: 100,
+        currentSegmentStartUs: 0,
+        currentSegmentEndUs: 100_000,
       })
     );
   });

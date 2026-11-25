@@ -505,7 +505,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
               r.startSample = startSample;
               r.endSample = endSample;
               r.sampleRate = inputSampleRate;
-              r.durationMs = static_cast<int>(((std::max(0, endSample - startSample) * 1000.0) / std::max(1, inputSampleRate)));
+              r.durationUs = seg_frames_to_us(std::max(0, endSample - startSample), inputSampleRate);
               NSDictionary *tokenMetadata = @{
                 @"constraintSource": @"vad",
                 @"constraintMode": @"hard",
@@ -629,7 +629,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           r.startSample = anchor.startSample;
           r.endSample = anchor.endSample;
           r.sampleRate = inputSampleRate;
-          r.durationMs = static_cast<int>(((std::max(0, anchor.endSample - anchor.startSample) * 1000.0) / std::max(1, inputSampleRate)));
+          r.durationUs = seg_frames_to_us(std::max(0, anchor.endSample - anchor.startSample), inputSampleRate);
           NSDictionary *tokenMetadata = @{
             @"mappingStrategy": @"vadMonotonicWeightDP",
             @"textUnitCount": @(units.size()),
@@ -681,7 +681,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         r.startSample = startSample;
         r.endSample = endSample;
         r.sampleRate = inputSampleRate;
-        r.durationMs = static_cast<int>(((std::max(0, endSample - startSample) * 1000.0) / std::max(1, inputSampleRate)));
+        r.durationUs = seg_frames_to_us(std::max(0, endSample - startSample), inputSampleRate);
         NSDictionary *payload = @{
           @"text": [NSString stringWithUTF8String:item.text.c_str()] ?: @"",
           @"timingMode": [NSString stringWithUTF8String:timingMode.c_str()] ?: @"",

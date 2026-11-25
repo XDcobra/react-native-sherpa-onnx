@@ -55,7 +55,8 @@ data class TextSegment(
   val text: String,
   val utf16Length: Int,
   val tokens: List<String>? = null,
-  val timestamps: FloatArray? = null,
+  /** Token start times in µs. */
+  val timestampsUs: LongArray? = null,
   val lang: String? = null,
   val meta: Map<String, Any?>? = null,
 ) : Segment {
@@ -72,7 +73,8 @@ data class SpeechSegment(
   override val segmentIndex: Int,
   val sourceAudioBufferId: String,
   val sampleRate: Int,
-  val durationMs: Float,
+  /** Segment length in µs. */
+  val durationUs: Long,
   val confidence: Float? = null,
   val energy: Float? = null,
   val vadInfo: VadInfo? = null,

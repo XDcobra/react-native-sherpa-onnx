@@ -198,7 +198,7 @@ function mapDiarizationToNames(
 const { clusterToName, timeline } = await mapDiarizationToNames(
   diar, sid, segmentOut, { threshold: 0.5, signal: abortController.signal }
 );
-timeline.forEach((s) => console.log(s.name ?? 'Unknown', s.startSec, s.endSec));
+timeline.forEach((s) => console.log(s.name ?? 'Unknown', s.startUs, s.endUs));
 ```
 
 `options.signal` is checked before each name search and before each page of segments is read; on abort the call rejects with `name: 'AbortError'`, `code: 'ORCHESTRATION_CANCELLED'`.
@@ -259,7 +259,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `DiarizationConcreteModelType` | `'pyannote' \| 'reverb' \| 'sortformer'` |
 | `DIARIZATION_MODEL_TYPES` | Readonly runtime list of every `DiarizationModelType` (`'auto'` last) |
 | `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
-| `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOn?, minDurationOff?, numThreads?, provider?, debug? }` |
+| `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOnMs?, minDurationOffMs?, numThreads?, provider?, debug? }` |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |
 | `DiarizationEmbeddingOptions` | `{ modelSource: FileSource; quantization? }` |
 | `DiarizationClusteringOptions` | `{ numClusters?; threshold?; computeConfidence? }` — when `numClusters > 0`, threshold is ignored; `computeConfidence` enables silhouette confidence per segment (default `false`) |
@@ -272,7 +272,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `DiarizationNameSearch` | Duck-typed SID gallery — `{ search(embedding, options?): Promise<string \| null> }` |
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
-| `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startSec, endSec, clusterId, name }` |
+| `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startUs, endUs, clusterId, name }` |
 | `DiarizationErrorCode` | Error code object (`INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 

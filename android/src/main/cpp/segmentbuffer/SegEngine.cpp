@@ -545,9 +545,8 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   if (!live || live->sampleRate <= 0) return false;
 
   const int64_t lengthSamples = endSampleExclusive - engine->segmentStartSample;
-  const int durationMs =
-      static_cast<int>((static_cast<double>(lengthSamples) * 1000.0) / live->sampleRate);
-  if (durationMs <= 0) return false;
+  const int64_t durationUs = seg_frames_to_us(lengthSamples, live->sampleRate);
+  if (durationUs <= 0) return false;
 
   const std::string payloadJson = seg_vad_payload_json(true, score);
   std::string segmentId;
@@ -556,7 +555,7 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId,
       static_cast<int>(engine->segmentStartSample), static_cast<int>(endSampleExclusive),
-      live->sampleRate, durationMs, false, 0.0, payloadJson, &segmentId, &segmentIndex, &err,
+      live->sampleRate, durationUs, false, 0.0, payloadJson, &segmentId, &segmentIndex, &err,
       false);
   if (!ok) return false;
 
@@ -584,9 +583,8 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   auto live = pa_get_live_entry(engine->attachedBufferId);
   if (!live || live->sampleRate <= 0) return false;
 
-  const int durationMs = static_cast<int>(
-      ((static_cast<double>(endSampleExclusive - startSample)) * 1000.0) / live->sampleRate);
-  if (durationMs <= 0) return false;
+  const int64_t durationUs = seg_frames_to_us(endSampleExclusive - startSample, live->sampleRate);
+  if (durationUs <= 0) return false;
 
   const std::string payloadJson = seg_vad_payload_json(false, 0.0);
   std::string segmentId;
@@ -594,7 +592,7 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   std::string err;
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId, static_cast<int>(startSample),
-      static_cast<int>(endSampleExclusive), live->sampleRate, durationMs, false, 0.0, payloadJson,
+      static_cast<int>(endSampleExclusive), live->sampleRate, durationUs, false, 0.0, payloadJson,
       &segmentId, &segmentIndex, &err, false);
   if (!ok) return false;
 
@@ -988,7 +986,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = startSample;
       rec.endSample = endSample;
       rec.sampleRate = sampleRate;
-      rec.durationMs = static_cast<int>(((endSample - startSample) * 1000.0) / std::max(1, sampleRate));
+      rec.durationUs = seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
       rec.payloadJson = seg_vad_payload_json(false, 0.0);
       records.push_back(rec);
       seg_record_annotation(rec.id, reason, static_cast<int>(records.size()) - 1);
@@ -1085,9 +1083,10 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     const std::string payloadJson = seg_pyannote_payload_json();
     auto appendPyannote = [&](int startSample, int endSample, const std::string &reason) {
       if (endSample <= startSample) return;
-      const int durationMs = static_cast<int>(
-          ((endSample - startSample) * 1000.0) / std::max(1, sampleRate));
-      if (durationMs < p.minSegmentMs) return;
+      const int64_t durationUs =
+          seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
+      // minSegmentMs is a policy threshold (ms); the record carries µs.
+      if (durationUs < static_cast<int64_t>(p.minSegmentMs) * 1000) return;
       SegRecord rec;
       rec.id = "seg_" + seg_uuid();
       rec.kind = "speech";
@@ -1095,7 +1094,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = startSample;
       rec.endSample = endSample;
       rec.sampleRate = sampleRate;
-      rec.durationMs = durationMs;
+      rec.durationUs = durationUs;
       rec.payloadJson = payloadJson;
       records.push_back(rec);
       seg_record_annotation(rec.id, reason, static_cast<int>(records.size()) - 1);
@@ -1156,7 +1155,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
         rec.startSample = start;
         rec.endSample = end;
         rec.sampleRate = sampleRate;
-        rec.durationMs = static_cast<int>(((end - start) * 1000.0) / sampleRate);
+        rec.durationUs = seg_frames_to_us(static_cast<int64_t>(end) - start, sampleRate);
         rec.payloadJson = seg_vad_payload_json(true, db);
         records.push_back(rec);
         seg_record_annotation(rec.id, seg_reason_from_eval(p.evaluator, silenceCommit),
@@ -1174,8 +1173,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = start;
       rec.endSample = totalSamples;
       rec.sampleRate = sampleRate;
-      rec.durationMs =
-          static_cast<int>(((totalSamples - start) * 1000.0) / std::max(1, sampleRate));
+      rec.durationUs = seg_frames_to_us(static_cast<int64_t>(totalSamples) - start, sampleRate);
       rec.payloadJson = seg_vad_payload_json(false, 0.0);
       records.push_back(rec);
       seg_record_annotation(rec.id, "finalize", static_cast<int>(records.size()) - 1);

@@ -259,8 +259,8 @@ export function useDiarizationModelInit(
           threshold: initParams.clusteringThreshold,
           computeConfidence: initParams.computeConfidence,
         },
-        minDurationOn: initParams.minDurationOn,
-        minDurationOff: initParams.minDurationOff,
+        minDurationOnMs: Math.round(initParams.minDurationOn * 1000),
+        minDurationOffMs: Math.round(initParams.minDurationOff * 1000),
         numThreads: initParams.numThreads,
       });
 

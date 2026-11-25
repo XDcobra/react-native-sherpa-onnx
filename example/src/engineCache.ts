@@ -693,7 +693,7 @@ export type DiarizationStreamingCachedEngineInfo = {
   maxSpeakers: number;
   feedSamples: number;
   strideSamples: number;
-  latencySeconds: number;
+  latencyUs: number;
 };
 
 let diarizationStreamingEngine: StreamingDiarizationEngine | null = null;

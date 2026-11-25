@@ -178,22 +178,22 @@ describe('language identification live overload', () => {
         text: 'en',
         source: 'unknown',
         segmentIndex: 0,
-        timestamps: [0, 2],
-        meta: { durationMs: 2000 },
+        timestampsUs: [0, 2_000_000],
+        meta: { durationUs: 2_000_000 },
       })
       .mockResolvedValueOnce({
         text: 'en',
         source: 'unknown',
         segmentIndex: 1,
-        timestamps: [2.5, 4],
-        meta: { durationMs: 1500 },
+        timestampsUs: [2_500_000, 4_000_000],
+        meta: { durationUs: 1_500_000 },
       })
       .mockResolvedValueOnce({
         text: 'de',
         source: 'unknown',
         segmentIndex: 2,
-        timestamps: [5, 7],
-        meta: { durationMs: 2000 },
+        timestampsUs: [5_000_000, 7_000_000],
+        meta: { durationUs: 2_000_000 },
       });
 
     const engine = await createEngine();
@@ -241,13 +241,13 @@ describe('language identification live overload', () => {
     expect(onLanguageChanged).toHaveBeenNthCalledWith(1, {
       previousLang: null,
       currentLang: 'en',
-      timestamp: 0,
+      atUs: 0,
       segmentIndex: 0,
     });
     expect(onLanguageChanged).toHaveBeenNthCalledWith(2, {
       previousLang: 'en',
       currentLang: 'de',
-      timestamp: 5,
+      atUs: 5_000_000,
       segmentIndex: 2,
     });
   });

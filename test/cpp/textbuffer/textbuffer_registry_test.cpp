@@ -278,8 +278,9 @@ TEST_F(TextRegistryFixture, OfflinePopulateTokensTimestampsDurations) {
   auto off = txt_get_offline_entry(id);
   ASSERT_NE(off, nullptr);
   std::vector<std::string> tokens = {"hel", "lo"};
-  std::vector<float> timestamps = {0.1f, 0.2f};
-  std::vector<float> durations = {0.05f, 0.06f};
+  // Token times in µs; 100 003 is not a whole ms and would round in a float.
+  std::vector<int64_t> timestamps = {100003, int64_t{5400} * 1000000 + 7};
+  std::vector<int64_t> durations = {50000, 60001};
   ASSERT_TRUE(txt_populate_offline_if_empty(id, "hello", tokens, timestamps, durations, "en", "neutral",
                                             "speech", &err))
       << err;
@@ -288,10 +289,11 @@ TEST_F(TextRegistryFixture, OfflinePopulateTokensTimestampsDurations) {
   EXPECT_EQ(off->tokens[0], "hel");
   EXPECT_EQ(off->tokens[1], "lo");
   ASSERT_EQ(off->timestampCount(), 2);
-  EXPECT_FLOAT_EQ(off->timestamps[0], 0.1f);
-  EXPECT_FLOAT_EQ(off->timestamps[1], 0.2f);
+  EXPECT_EQ(off->timestamps[0], 100003);
+  EXPECT_EQ(off->timestamps[1], int64_t{5400} * 1000000 + 7);
   ASSERT_EQ(off->durationCount(), 2);
-  EXPECT_FLOAT_EQ(off->durations[1], 0.06f);
+  EXPECT_EQ(off->durations[1], 60001);
+  EXPECT_EQ(txt_span_json::encodeInt64Slice(off->timestamps, 0, 2), "[100003,5400000007]");
   EXPECT_EQ(off->lang, "en");
   EXPECT_EQ(off->emotion, "neutral");
   EXPECT_EQ(off->event, "speech");
@@ -374,7 +376,7 @@ TEST_F(TextRegistryFixture, SpatialSpanJsonRoundTrip) {
   EXPECT_EQ(txt_span_json::encodeSlice({span}, 0, 1), json);
   EXPECT_EQ(txt_span_json::encodeSlice({span}, 1, 1), "[]");
   EXPECT_EQ(txt_span_json::encodeTokensSlice({"a", "b"}, 0, 1), "[\"a\"]");
-  EXPECT_EQ(txt_span_json::encodeFloatSlice({1.f, 2.f}, 1, 1), "[2]");
+  EXPECT_EQ(txt_span_json::encodeInt64Slice({1000001, 2000003}, 1, 1), "[2000003]");
 }
 
 TEST_F(TextRegistryFixture, LivePartialCommitFinalize) {
@@ -499,7 +501,7 @@ TEST_F(TextRegistryFixture, LiveCommitTokensTimestampsRoundTrip) {
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   std::vector<std::string> tokens = {"hel", "lo"};
-  std::vector<float> timestamps = {0.1f, 0.2f};
+  std::vector<int64_t> timestamps = {100003, 200000};
   ASSERT_TRUE(txt_live_commit_segment(live, "hello", tokens, timestamps, "stt", "", &err)) << err;
 
   auto segs = live->getSegments(0, 10);
@@ -508,8 +510,8 @@ TEST_F(TextRegistryFixture, LiveCommitTokensTimestampsRoundTrip) {
   EXPECT_EQ(segs[0].tokens[0], "hel");
   EXPECT_EQ(segs[0].tokens[1], "lo");
   ASSERT_EQ(segs[0].timestamps.size(), 2u);
-  EXPECT_FLOAT_EQ(segs[0].timestamps[0], 0.1f);
-  EXPECT_FLOAT_EQ(segs[0].timestamps[1], 0.2f);
+  EXPECT_EQ(segs[0].timestamps[0], 100003);
+  EXPECT_EQ(segs[0].timestamps[1], 200000);
 
   int cursor = live->createSegmentCursor();
   auto drained = live->drainSegments(cursor, 1);

@@ -20,7 +20,8 @@ sealed class CommittedSegmentRef {
     val startSample: Int,
     val endSample: Int,
     val sampleRate: Int,
-    val durationMs: Int,
+    /** Segment length in µs. */
+    val durationUs: Long,
     val segmentId: String,
     val segmentIndex: Int,
     val payloadJson: String?,
@@ -301,7 +302,7 @@ internal abstract class OfflineLivePipelineWorker(
             startSample = record.startSample,
             endSample = record.endSample,
             sampleRate = record.sampleRate,
-            durationMs = record.durationMs,
+            durationUs = record.durationUs,
             segmentId = next.segmentId,
             segmentIndex = next.segmentIndex,
             payloadJson = record.payloadJson,

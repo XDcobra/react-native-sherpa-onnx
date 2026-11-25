@@ -304,28 +304,24 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(tokens);
     }
-    jfloatArray ts =
-        env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
+    jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
     if (ts) {
-      if (!result.timestamps.empty()) {
-        env->SetFloatArrayRegion(ts, 0,
-                                 static_cast<jsize>(result.timestamps.size()),
-                                 result.timestamps.data());
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
       }
-      jstring key = env->NewStringUTF("timestamps");
+      jstring key = env->NewStringUTF("timestampsUs");
       env->CallObjectMethod(map, mapPut, key, ts);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(ts);
     }
-    jfloatArray dur =
-        env->NewFloatArray(static_cast<jsize>(result.durations.size()));
+    jlongArray dur = env->NewLongArray(static_cast<jsize>(result.durationsUs.size()));
     if (dur) {
-      if (!result.durations.empty()) {
-        env->SetFloatArrayRegion(dur, 0,
-                                 static_cast<jsize>(result.durations.size()),
-                                 result.durations.data());
+      if (!result.durationsUs.empty()) {
+        env->SetLongArrayRegion(dur, 0, static_cast<jsize>(result.durationsUs.size()),
+                                reinterpret_cast<const jlong*>(result.durationsUs.data()));
       }
-      jstring key = env->NewStringUTF("durations");
+      jstring key = env->NewStringUTF("durationsUs");
       env->CallObjectMethod(map, mapPut, key, dur);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);
@@ -385,28 +381,24 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(tokens);
     }
-    jfloatArray ts =
-        env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
+    jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
     if (ts) {
-      if (!result.timestamps.empty()) {
-        env->SetFloatArrayRegion(ts, 0,
-                                 static_cast<jsize>(result.timestamps.size()),
-                                 result.timestamps.data());
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
       }
-      jstring key = env->NewStringUTF("timestamps");
+      jstring key = env->NewStringUTF("timestampsUs");
       env->CallObjectMethod(map, mapPut, key, ts);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(ts);
     }
-    jfloatArray dur =
-        env->NewFloatArray(static_cast<jsize>(result.durations.size()));
+    jlongArray dur = env->NewLongArray(static_cast<jsize>(result.durationsUs.size()));
     if (dur) {
-      if (!result.durations.empty()) {
-        env->SetFloatArrayRegion(dur, 0,
-                                 static_cast<jsize>(result.durations.size()),
-                                 result.durations.data());
+      if (!result.durationsUs.empty()) {
+        env->SetLongArrayRegion(dur, 0, static_cast<jsize>(result.durationsUs.size()),
+                                reinterpret_cast<const jlong*>(result.durationsUs.data()));
       }
-      jstring key = env->NewStringUTF("durations");
+      jstring key = env->NewStringUTF("durationsUs");
       env->CallObjectMethod(map, mapPut, key, dur);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);

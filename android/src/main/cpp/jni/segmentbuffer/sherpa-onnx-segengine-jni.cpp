@@ -359,8 +359,11 @@ bool policyFromJson(const std::string &json, SegEnginePolicy *out, std::string *
   out->vadMinSpeechMs = jsonInt(root.field("vadMinSpeechMs"), out->vadMinSpeechMs);
   out->vadMinSilenceMs = jsonInt(root.field("vadMinSilenceMs"), out->vadMinSilenceMs);
   out->windowShiftRatio = jsonDouble(root.field("windowShiftRatio"), out->windowShiftRatio);
-  out->minDurationOn = jsonDouble(root.field("minDurationOn"), out->minDurationOn);
-  out->minDurationOff = jsonDouble(root.field("minDurationOff"), out->minDurationOff);
+  // Policy keys are ms; the engine policy keeps seconds (pyannote runtime).
+  out->minDurationOn =
+      jsonDouble(root.field("minDurationOnMs"), out->minDurationOn * 1000.0) / 1000.0;
+  out->minDurationOff =
+      jsonDouble(root.field("minDurationOffMs"), out->minDurationOff * 1000.0) / 1000.0;
   return true;
 }
 
@@ -390,8 +393,8 @@ std::string policyToJson(const SegEnginePolicy &p) {
   j += ",\"vadMinSpeechMs\":" + std::to_string(p.vadMinSpeechMs);
   j += ",\"vadMinSilenceMs\":" + std::to_string(p.vadMinSilenceMs);
   j += ",\"windowShiftRatio\":" + std::to_string(p.windowShiftRatio);
-  j += ",\"minDurationOn\":" + std::to_string(p.minDurationOn);
-  j += ",\"minDurationOff\":" + std::to_string(p.minDurationOff);
+  j += ",\"minDurationOnMs\":" + std::to_string(p.minDurationOn * 1000.0);
+  j += ",\"minDurationOffMs\":" + std::to_string(p.minDurationOff * 1000.0);
   j += "}";
   return j;
 }
@@ -448,7 +451,7 @@ bool ensureBridge(JNIEnv *env) {
   if (!g_bridge_class) return false;
   g_emit_from_native = env->GetStaticMethodID(
       g_bridge_class, "emitFromNative",
-      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;IIIIZDLjava/"
+      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;IIIJZDLjava/"
       "lang/String;)V");
   if (!g_emit_from_native) {
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -482,7 +485,7 @@ void emitAppended(const std::string &bufferId, const SegRecord &rec, int segment
   if (jBuffer && jId && jKind && jSrc && jPayload) {
     env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jBuffer, jId, jKind, segmentIndex,
                               totalSegments, jSrc, rec.startSample, rec.endSample, rec.sampleRate,
-                              rec.durationMs, rec.hasConfidence ? JNI_TRUE : JNI_FALSE,
+                              static_cast<jlong>(rec.durationUs), rec.hasConfidence ? JNI_TRUE : JNI_FALSE,
                               rec.confidence, jPayload);
     if (env->ExceptionCheck()) {
       env->ExceptionDescribe();

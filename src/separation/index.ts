@@ -403,7 +403,7 @@ export async function createSeparation(
             currentSegment: fraction >= 1 ? 1 : 0,
             totalSegments: 1,
             fraction,
-            currentSegmentDurationMs: 0,
+            currentSegmentDurationUs: 0,
             elapsedMs: Date.now() - startedAtMs,
           });
         emitWhole(0);

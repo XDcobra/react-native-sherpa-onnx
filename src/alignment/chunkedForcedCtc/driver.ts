@@ -549,6 +549,10 @@ export async function runAccurateChunkedForcedCtc(
         anchor.sampleRate > 0
           ? (anchorFrameCount / anchor.sampleRate) * 1000
           : 0;
+      const anchorDurationUs =
+        anchor.sampleRate > 0
+          ? Math.round((anchorFrameCount * 1_000_000) / anchor.sampleRate)
+          : 0;
 
       // Retry the same VAD anchor after skipping tag/digit-only text windows so
       // speech audio is not dropped when non-vocab units lead the cursor.
@@ -599,7 +603,7 @@ export async function runAccurateChunkedForcedCtc(
           continue;
         }
 
-        progressSession.emitStep(i, anchors.length, anchorDurationMs, anchor);
+        progressSession.emitStep(i, anchors.length, anchorDurationUs, anchor);
 
         const preparedWindowText = prepareAlignmentTranscript(
           textWindow.text,
@@ -724,9 +728,11 @@ export async function runAccurateChunkedForcedCtc(
               anchor.endSample,
               Math.max(startSample, anchor.startSample + localEndSample)
             );
-            const durationMs =
+            const durationUs =
               anchor.sampleRate > 0
-                ? ((endSample - startSample) / anchor.sampleRate) * 1000
+                ? Math.round(
+                    ((endSample - startSample) * 1_000_000) / anchor.sampleRate
+                  )
                 : 0;
 
             const appended = await appendLiveSegment(
@@ -737,7 +743,7 @@ export async function runAccurateChunkedForcedCtc(
                 startSample,
                 endSample,
                 sampleRate: anchor.sampleRate,
-                durationMs,
+                durationUs,
                 payload: {
                   text: token.text,
                   timingMode: 'accurate',
@@ -772,9 +778,12 @@ export async function runAccurateChunkedForcedCtc(
         } else {
           const fallbackStart = anchor.startSample;
           const fallbackEnd = anchor.endSample;
-          const fallbackDurationMs =
+          const fallbackDurationUs =
             anchor.sampleRate > 0
-              ? ((fallbackEnd - fallbackStart) / anchor.sampleRate) * 1000
+              ? Math.round(
+                  ((fallbackEnd - fallbackStart) * 1_000_000) /
+                    anchor.sampleRate
+                )
               : 0;
 
           const appended = await appendLiveSegment(
@@ -785,7 +794,7 @@ export async function runAccurateChunkedForcedCtc(
               startSample: fallbackStart,
               endSample: fallbackEnd,
               sampleRate: anchor.sampleRate,
-              durationMs: fallbackDurationMs,
+              durationUs: fallbackDurationUs,
               payload: {
                 text:
                   consumedWindow.text.length > 0

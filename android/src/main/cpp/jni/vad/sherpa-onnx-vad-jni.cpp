@@ -88,6 +88,26 @@ bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
+bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
+             jlong value) {
+  jclass longClass = env->FindClass("java/lang/Long");
+  if (!longClass) return false;
+  jmethodID valueOf =
+      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
+  if (!valueOf) {
+    env->DeleteLocalRef(longClass);
+    return false;
+  }
+  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
+  env->DeleteLocalRef(longClass);
+  if (!boxed) return false;
+  jstring jkey = env->NewStringUTF(key);
+  env->CallObjectMethod(map, putId, jkey, boxed);
+  env->DeleteLocalRef(jkey);
+  env->DeleteLocalRef(boxed);
+  return true;
+}
+
 std::shared_ptr<sherpaonnx::VadEngineWrapper> Lookup(const std::string& id) {
   std::lock_guard<std::mutex> lock(g_vad_mutex);
   auto it = g_vad.find(id);
@@ -247,7 +267,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
     if (!map) continue;
     PutInt(env, map, mapPut, "startSample", seg.startSample);
     PutInt(env, map, mapPut, "endSample", seg.endSample);
-    PutInt(env, map, mapPut, "durationMs", seg.durationMs);
+    PutLong(env, map, mapPut, "durationUs", static_cast<jlong>(seg.durationUs));
     env->CallBooleanMethod(list, listAdd, map);
     env->DeleteLocalRef(map);
   }

@@ -28,14 +28,14 @@ export interface StreamingDiarizationInitializeOptionsShared {
   onset?: number;
   /** Offset probability threshold for hysteresis (default 0.5) */
   offset?: number;
-  /** Seconds to pad before segment onset (default 0.0) */
-  padOnset?: number;
-  /** Seconds to pad after segment offset (default 0.0) */
-  padOffset?: number;
-  /** Minimum segment duration in seconds to keep (default 0.0) */
-  minDurationOn?: number;
-  /** Maximum gap between segments in seconds to merge (default 0.5) */
-  minDurationOff?: number;
+  /** Padding added before each segment onset, in µs (default 0). */
+  padOnsetUs?: number;
+  /** Padding added after each segment offset, in µs (default 0). */
+  padOffsetUs?: number;
+  /** Minimum segment duration to keep, in ms (default 0). */
+  minDurationOnMs?: number;
+  /** Maximum gap between segments to merge, in ms (default 500). */
+  minDurationOffMs?: number;
   /** Filter window size for median filter across time (default 11) */
   medianWindow?: number;
 
@@ -113,7 +113,8 @@ export interface StreamingDiarizationEngine {
   readonly maxSpeakers: number;
   readonly feedSamples: number;
   readonly strideSamples: number;
-  readonly latencySeconds: number;
+  /** Algorithmic delay of the model on the signal, in µs. */
+  readonly latencyUs: number;
 
   /**
    * Starts a zero-JS background worker draining audio directly from `audioIn`
@@ -139,7 +140,7 @@ export interface StreamingDiarizationEngine {
   feed(
     audioIn: OfflineAudioBufferIdSource,
     options?: StreamingDiarizationFeedOptions
-  ): Promise<Array<{ start: number; end: number; speaker: number }>>;
+  ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>>;
 
   /**
    * Flush remaining buffered audio, returning final detected segments.
@@ -150,7 +151,7 @@ export interface StreamingDiarizationEngine {
    */
   flush(
     options?: StreamingDiarizationFeedOptions
-  ): Promise<Array<{ start: number; end: number; speaker: number }>>;
+  ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>>;
 
   /**
    * Reset internal streaming states (FIFO, speaker cache, silence tracking).

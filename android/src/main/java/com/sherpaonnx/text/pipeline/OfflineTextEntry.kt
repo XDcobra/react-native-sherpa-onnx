@@ -159,20 +159,22 @@ class OfflineTextEntry(
       )
     }
 
-  val timestamps: FloatArray
+  /** Token start times in µs. */
+  val timestampsUs: LongArray
     get() {
       val n = timestampCount
-      if (n <= 0) return floatArrayOf()
-      return parseFloatArrayJson(
+      if (n <= 0) return longArrayOf()
+      return parseLongArrayJson(
         TextBufferNative.nativeOfflineTimestampsSlice(bufferId, 0, n) ?: "[]",
       )
     }
 
-  val durations: FloatArray
+  /** Token durations in µs. */
+  val durationsUs: LongArray
     get() {
       val n = durationCount
-      if (n <= 0) return floatArrayOf()
-      return parseFloatArrayJson(
+      if (n <= 0) return longArrayOf()
+      return parseLongArrayJson(
         TextBufferNative.nativeOfflineDurationsSlice(bufferId, 0, n) ?: "[]",
       )
     }
@@ -225,8 +227,8 @@ class OfflineTextEntry(
   fun populate(
     text: String,
     tokens: Array<String>,
-    timestamps: FloatArray,
-    durations: FloatArray,
+    timestampsUs: LongArray,
+    durationsUs: LongArray,
     lang: String,
     emotion: String,
     event: String,
@@ -247,8 +249,8 @@ class OfflineTextEntry(
         bufferId,
         text,
         tokens,
-        timestamps,
-        durations,
+        timestampsUs,
+        durationsUs,
         lang,
         emotion,
         event,
@@ -299,10 +301,10 @@ class OfflineTextEntry(
       return Array(arr.length()) { i -> arr.optString(i, "") }
     }
 
-    internal fun parseFloatArrayJson(json: String): FloatArray {
-      if (json.isEmpty() || json == "[]") return floatArrayOf()
+    internal fun parseLongArrayJson(json: String): LongArray {
+      if (json.isEmpty() || json == "[]") return longArrayOf()
       val arr = JSONArray(json)
-      return FloatArray(arr.length()) { i -> arr.optDouble(i, 0.0).toFloat() }
+      return LongArray(arr.length()) { i -> arr.optLong(i, 0L) }
     }
 
     internal fun parseSpatialSpansJson(json: String): List<TextSpatialSpan> {

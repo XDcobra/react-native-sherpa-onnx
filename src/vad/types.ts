@@ -46,7 +46,8 @@ export type VadSummary = {
   unitsRead: number;
   unitsWritten: number;
   segmentCount: number;
-  speechDurationMs: number;
+  /** Total detected speech, in µs. */
+  speechDurationUs: number;
 };
 
 export type VadRuntimeTuningOptions = {
@@ -161,10 +162,10 @@ export type VadOfflineSegmentEvent = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  /** Segment range in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Segment range in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   confidence?: number;
 };
 

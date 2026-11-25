@@ -125,7 +125,7 @@ void SttPipelineWorker::runLoop() {
                 outputEntry_,
                 result.text,
                 result.tokens,
-                result.timestamps,
+                result.timestampsUs,
                 "stt_stream",
                 txtMetaJsonFromDict(segmentMeta),
                 &err
@@ -235,7 +235,7 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
           outputEntry_,
           result.text,
           result.tokens,
-          result.timestamps,
+          result.timestampsUs,
           "stt_stream",
           txtMetaJsonFromDict(segmentMeta),
           &err

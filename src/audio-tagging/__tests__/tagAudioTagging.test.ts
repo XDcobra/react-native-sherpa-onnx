@@ -68,7 +68,7 @@ describe('tagAudioTagging oneshot', () => {
         { name: 'Speech', index: 0, prob: 0.9 },
         { name: 'Music', index: 1, prob: 0.4 },
       ],
-      audioDuration: 1.5,
+      audioDurationUs: 1_500_000,
       elapsedMs: 12,
       topK: 5,
     });
@@ -89,7 +89,7 @@ describe('tagAudioTagging oneshot', () => {
         { name: 'Music', index: 1, prob: 0.4 },
       ],
       primary: { name: 'Speech', index: 0, prob: 0.9 },
-      audioDuration: 1.5,
+      audioDurationUs: 1_500_000,
       elapsedMs: 12,
       topK: 5,
     });
@@ -98,7 +98,7 @@ describe('tagAudioTagging oneshot', () => {
   it('passes topK override to native', async () => {
     (SherpaOnnx.tagAudioOffline as jest.Mock).mockResolvedValue({
       events: [],
-      audioDuration: 0,
+      audioDurationUs: 0,
       elapsedMs: 1,
       topK: 2,
     });

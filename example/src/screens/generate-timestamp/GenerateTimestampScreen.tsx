@@ -1015,7 +1015,8 @@ export default function GenerateTimestampScreen() {
                           >
                             <Text style={styles.subtitleText}>
                               #{index + 1} [{segment.startSample} -{' '}
-                              {segment.endSample}] ({segment.durationMs}ms)
+                              {segment.endSample}] (
+                              {Math.round(segment.durationUs / 1000)}ms)
                             </Text>
                             <Text style={styles.subtitleTime}>
                               {segment.payload?.text ?? '...'}

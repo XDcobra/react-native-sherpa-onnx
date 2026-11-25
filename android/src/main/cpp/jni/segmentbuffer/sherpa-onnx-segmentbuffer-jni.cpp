@@ -57,14 +57,14 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateLive(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeAppendSegment(
     JNIEnv *env, jclass, jstring liveId, jstring kind, jstring sourceAudioBufferId, jint startSample,
-    jint endSample, jint sampleRate, jint durationMs, jboolean hasConfidence, jdouble confidence,
+    jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence,
     jstring payloadJson, jobjectArray outIds) {
   std::string segId;
   int segIndex = -1;
   std::string err;
   bool ok = seg_live_append_segment(
       jstringToUtf8(env, liveId), jstringToUtf8(env, kind), jstringToUtf8(env, sourceAudioBufferId),
-      startSample, endSample, sampleRate, durationMs, hasConfidence == JNI_TRUE, confidence,
+      startSample, endSample, sampleRate, static_cast<int64_t>(durationUs), hasConfidence == JNI_TRUE, confidence,
       jstringToUtf8(env, payloadJson), &segId, &segIndex, &err);
   if (ok && outIds && env->GetArrayLength(outIds) >= 2) {
     env->SetObjectArrayElement(outIds, 0, utf8ToJstring(env, segId));

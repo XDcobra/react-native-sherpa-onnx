@@ -48,7 +48,7 @@ public:
   bool isSpeechDetectedNow() const;
   int queueDepthNow() const;
   int64_t segmentCountNow() const;
-  int64_t speechDurationMsNow() const;
+  int64_t speechDurationUsNow() const;
 
 private:
   struct PipelineCommand {
@@ -88,7 +88,7 @@ private:
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   int64_t segmentCount_ = 0;
-  int64_t speechDurationMs_ = 0;
+  int64_t speechDurationUs_ = 0;
   std::string error_;
 
   std::atomic<int> queueDepth_{0};

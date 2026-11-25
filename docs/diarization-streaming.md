@@ -69,7 +69,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
   onset: 0.5,
   offset: 0.5,
-  minDurationOff: 0.5, // Merge turns from the same speaker separated by <= 0.5s
+  minDurationOffMs: 500, // Merge turns from the same speaker separated by <= 0.5s
 });
 
 console.log('Model properties:', {
@@ -77,7 +77,7 @@ console.log('Model properties:', {
   maxSpeakers: engine.maxSpeakers,     // 4
   feedSamples: engine.feedSamples,     // 160000 (10.0s window)
   strideSamples: engine.strideSamples, // 158720 (9.92s stride)
-  latencySeconds: engine.latencySeconds, // ~10.0s
+  latencyUs: engine.latencyUs, // ~10 000 000 (10 s)
 });
 
 // 3. Set up pipeline buffers
@@ -163,7 +163,7 @@ console.log(det.modelType);   // 'sortformer'
 
 ### `createStreamingDiarization(options)`
 
-Creates and initializes the native streaming diarization engine. Init modes: **`auto`** (default — `modelSource` + optional `modelType`) or **`custom`** (`initMode: 'custom'` + `customConfig: { model, metadata? }`). Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug`.
+Creates and initializes the native streaming diarization engine. Init modes: **`auto`** (default — `modelSource` + optional `modelType`) or **`custom`** (`initMode: 'custom'` + `customConfig: { model, metadata? }`). Shared tuning: `onset`, `offset`, `padOnsetUs`, `padOffsetUs`, `minDurationOnMs`, `minDurationOffMs`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug`.
 
 ```ts
 function createStreamingDiarization(
@@ -178,7 +178,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
   onset: 0.5,
   offset: 0.5,
-  minDurationOff: 0.5,
+  minDurationOffMs: 500,
 });
 
 // Custom mode
@@ -192,7 +192,7 @@ const engine = await createStreamingDiarization({
 });
 ```
 
-Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencySeconds`.
+Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencyUs`.
 
 ### `engine.startPipeline(audioIn, segmentOut, options?)`
 
@@ -334,7 +334,7 @@ const engine = await createStreamingDiarization({
   rightContext: 7,
   fifoLen: 188,
 });
-console.log(engine.latencySeconds); // 1.04
+console.log(engine.latencyUs); // 1040000
 ```
 
 **Nemotron-3** (`diar_streaming_nemotron3_sortformer_8spk*`) uses the same Sortformer streaming API and runner. Pack metadata includes named presets (`offline`, `low_latency`, `very_low_latency`, `ultra_low_latency`). The pack default is **`offline`** (`default_latency_preset` in `metadata.json`, ≈30.4s) — pass `latencyPreset: 'low_latency'` (or lower) for live mic. Prefer presets over hard-coded v2.1 numbers:
@@ -440,12 +440,12 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | --- | --- |
 | `StreamingDiarizationConcreteModelType` | `'sortformer'` |
 | `StreamingDiarizationModelType` | `'sortformer' \| 'auto'` |
-| `StreamingDiarizationInitializeOptionsShared` | Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
+| `StreamingDiarizationInitializeOptionsShared` | Shared tuning: `onset`, `offset`, `padOnsetUs`, `padOffsetUs`, `minDurationOnMs`, `minDurationOffMs`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
 | `StreamingDiarizationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared tuning |
 | `StreamingDiarizationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType`, `customConfig: { model, metadata? }` + shared tuning |
 | `StreamingDiarizationInitializeOptions` | Union of auto and custom init options |
 | `StreamingDiarizationOptions` | Pipeline start options: `{ chunkSize?: number }` |
-| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
+| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencyUs`) |
 | `DiarizationPipelineHandle` | `stop`, `flush`, `reset`, `getStatus`, `completed` + read-only `instanceId`, `pipelineId` |
 | `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationCustomConfig` | `{ model: FileSource; metadata?: FileSource }` |

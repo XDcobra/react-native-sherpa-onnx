@@ -161,7 +161,7 @@ export interface EnhanceOptions {
   /**
    * With segmentation: keep `audioOut` on the input's timeline (same length).
    * Time no segment covers is the untouched input (`fill: 'input'`, default)
-   * or silence; seams are crossfaded (`crossfadeMs`, default 10).
+   * or silence; seams are crossfaded (`crossfadeUs`, default 10 000).
    * Without it the cleaned segments are joined back to back.
    */
   preserveTiming?: boolean | AudioPreserveTimingOptions;
