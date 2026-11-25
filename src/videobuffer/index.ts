@@ -1494,6 +1494,9 @@ export function normalizeExportOverlays(
  * @throws {Error} `VIDEO_ENCODE_FAILED` — encode or mux failed.
  * @throws {Error} `AUDIO_MIX_INVALID_PLAN` / `AUDIO_MIX_SOURCE_FAILED` — `audio.mix` plan rejected (see `createAudioMixer`).
  * @throws {Error} `AUDIO_MIX_NOT_FOUND` — `audio.mix` is a mixer that was released.
+ * @throws {Error} `VIDEO_BUFFER_INVALID_STATE` — the clip or a composition source is a recording live buffer.
+ * @throws {Error} `VIDEO_COMPOSE_TEXT_FAILED` — the platform text engine is missing or failed on one of the `texts`.
+ * @throws {Error} `VIDEO_COMPOSE_INTERNAL` — a compositor pipeline invariant failed (an SDK bug).
  */
 export async function exportVideo(
   video: OfflineVideoBufferIdSource,
