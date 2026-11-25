@@ -3,8 +3,8 @@ import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { buildStreamingSttInitBridgeOptions } from './sttNativeBridge';
 import type {
   OnlineSTTModelType,
-  LiveSttEngine,
-  StreamingSttInitOptions,
+  StreamingSttEngine,
+  StreamingSttInitializeOptions,
   SttPipelineHandle,
 } from './streamingTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
@@ -67,8 +67,8 @@ function normalizeToOnlineType(
  * @throws {Error} Native init failed (`Streaming STT initialization failed` / `STT_INIT_FAILED`).
  */
 export async function createStreamingSTT(
-  options: StreamingSttInitOptions
-): Promise<LiveSttEngine> {
+  options: StreamingSttInitializeOptions
+): Promise<StreamingSttEngine> {
   const instanceId = `streaming_stt_${++streamingSttInstanceCounter}`;
 
   let effectiveModelType: OnlineSTTModelType;
@@ -131,7 +131,7 @@ export async function createStreamingSTT(
     }
   };
 
-  const engine: LiveSttEngine = {
+  const engine: StreamingSttEngine = {
     get instanceId() {
       return instanceId;
     },

@@ -6,7 +6,7 @@ import {
   createSTT,
   createStreamingSTT,
   detectSttModel,
-  type LiveSttEngine,
+  type StreamingSttEngine,
   type OnlineSTTModelType,
   type StreamingSttCustomConfig,
   type SttCustomConfig,
@@ -106,7 +106,7 @@ export function useSttStreamingModelInit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const streamingEngineRef = useRef<LiveSttEngine | null>(null);
+  const streamingEngineRef = useRef<StreamingSttEngine | null>(null);
   const offlineOverloadEngineRef = useRef<SttEngine | null>(null);
 
   const isEngineInitialized = initializedSummary != null;
@@ -505,7 +505,7 @@ export function useSttStreamingModelInit(
   ]);
 
   const getTranscribeEngine = useCallback(():
-    | LiveSttEngine
+    | StreamingSttEngine
     | SttEngine
     | null => {
     if (activeEngineKind === 'offline-overload') {

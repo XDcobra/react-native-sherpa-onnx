@@ -748,10 +748,10 @@ export async function createSTT(
 export { createStreamingSTT } from './streaming';
 export type {
   OnlineSTTModelType,
-  LiveSttEngine,
-  StreamingSttInitOptions,
-  StreamingSttAutoInitOptions,
-  StreamingSttCustomInitOptions,
+  StreamingSttEngine,
+  StreamingSttInitializeOptions,
+  StreamingSttAutoInitializeOptions,
+  StreamingSttCustomInitializeOptions,
   SttPipelineHandle,
   SttPipelineOptions,
   EndpointConfig,

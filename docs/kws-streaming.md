@@ -242,7 +242,7 @@ Creates a `KeywordSpottingEngine`. Init modes: **`auto`** (default — `modelSou
 
 ```ts
 function createKeywordSpotting(
-  options: KeywordSpottingInitOptions
+  options: KeywordSpottingInitializeOptions
 ): Promise<KeywordSpottingEngine>;
 ```
 
@@ -367,7 +367,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KwsConcreteModelType` | `'transducer'` |
 | `KwsDetectOptions` | Options for `detectKwsModel` (`assetName?`, `modelType?`, `quantization?`) |
 | `KwsDetectModelResult` | Return of `detectKwsModel()` (`success`, `error?`, `isStreaming`, `paths`, `quantization`, …) |
-| `KeywordSpottingInitOptions` | Discriminated union: `KeywordSpottingAutoInitializeOptions \| KeywordSpottingCustomInitializeOptions` |
+| `KeywordSpottingInitializeOptions` | Discriminated union: `KeywordSpottingAutoInitializeOptions \| KeywordSpottingCustomInitializeOptions` |
 | `KeywordSpottingInitOptionsShared` | Shared fields: `keywordsPath?`, `keywordsScore?`, `keywordsThreshold?`, `numTrailingBlanks?`, `maxActivePaths?`, `numThreads?`, `provider?`, `debug?` |
 | `KeywordSpottingAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization` |
 | `KeywordSpottingCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType: 'transducer'`, `customConfig: KwsCustomConfig` |

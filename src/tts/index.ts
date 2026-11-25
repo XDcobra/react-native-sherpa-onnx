@@ -715,12 +715,11 @@ export async function createTTS(
 export type {
   TTSInitializeOptions,
   TTSInitOptionsShared,
-  TTSAutoInitOptionsBase,
+  TTSAutoInitializeOptionsBase,
   TTSAutoInitializeOptions,
   TTSCustomInitializeOptions,
   TTSConcreteModelType,
   TTSInitializeOptionsAuto,
-  TTSInitializeOptionsBase,
   TTSInitializeOptionsVits,
   TTSInitializeOptionsMatcha,
   TTSInitializeOptionsKokoro,

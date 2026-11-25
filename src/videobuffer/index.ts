@@ -46,8 +46,8 @@ import {
 } from '../audiobuffer';
 import type {
   CreateEmptyLiveVideoBufferOptions,
-  CreateOfflineAudioFromVideoOptions,
-  CreateOfflineImageFromVideoOptions,
+  CreateOfflineAudioBufferFromVideoOptions,
+  CreateOfflineImageBufferFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
   ExportOutputSize,
   ExportVideoAudio,
@@ -811,7 +811,7 @@ export async function releaseVideoBuffer(
  */
 export async function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
-  options?: CreateOfflineImageFromVideoOptions
+  options?: CreateOfflineImageBufferFromVideoOptions
 ): Promise<{ imageBufferId: string; frameCount: number }> {
   const id = resolveOfflineVideoBufferId(video);
   const sampling =
@@ -952,7 +952,7 @@ export function subscribeLiveVideoBufferEvents(
  */
 export async function createOfflineAudioBufferFromVideo(
   video: OfflineVideoBufferIdSource,
-  options?: CreateOfflineAudioFromVideoOptions
+  options?: CreateOfflineAudioBufferFromVideoOptions
 ): Promise<VideoAudioExtractResult> {
   const id = resolveOfflineVideoBufferId(video);
   const targetSampleRateHz =
@@ -1855,8 +1855,8 @@ export type {
   RenderVideoThumbnailsResult,
   VideoThumbnailFrame,
   CreateEmptyLiveVideoBufferOptions,
-  CreateOfflineAudioFromVideoOptions,
-  CreateOfflineImageFromVideoOptions,
+  CreateOfflineAudioBufferFromVideoOptions,
+  CreateOfflineImageBufferFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
   ExportOutputSize,
   ExportVideoAudio,

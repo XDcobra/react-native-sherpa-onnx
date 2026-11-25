@@ -68,7 +68,8 @@ function parseStatus(raw: Record<string, unknown>): AudioMixerStatus {
     ramBytes: Number(raw.ramBytes ?? 0),
     mappedBytes: Number(raw.mappedBytes ?? 0),
   };
-  if (typeof raw.previewId === 'string') status.previewId = raw.previewId;
+  if (typeof raw.previewPlayerId === 'string')
+    status.previewPlayerId = raw.previewPlayerId;
   return status;
 }
 

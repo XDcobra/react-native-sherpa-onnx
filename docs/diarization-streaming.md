@@ -113,7 +113,7 @@ await pipeline.completed;
 // 7. Clean up
 await releasePipelineSegmentBuffer(segmentOut);
 await releasePipelineAudioBuffer(audioIn);
-await engine.release();
+await engine.destroy();
 ```
 
 ---
@@ -253,16 +253,16 @@ reset(): Promise<void>;
 await engine.reset();
 ```
 
-### `engine.release()`
+### `engine.destroy()`
 
 Unloads the native ONNX Runtime session, frees C++ DSP scratch buffers, and unregisters the native instance.
 
 ```ts
-release(): Promise<void>;
+destroy(): Promise<void>;
 ```
 
 ```ts
-await engine.release();
+await engine.destroy();
 ```
 
 ### `pipeline.stop()`
@@ -445,7 +445,7 @@ const segmentOut = await createLiveSegmentBuffer({
 | `StreamingDiarizationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType`, `customConfig: { model, metadata? }` + shared tuning |
 | `StreamingDiarizationInitializeOptions` | Union of auto and custom init options |
 | `StreamingDiarizationOptions` | Pipeline start options: `{ chunkSize?: number }` |
-| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `release` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
+| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
 | `DiarizationPipelineHandle` | `stop`, `flush`, `reset`, `getStatus`, `completed` + read-only `instanceId`, `pipelineId` |
 | `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
 | `DiarizationCustomConfig` | `{ model: FileSource; metadata?: FileSource }` |
@@ -570,7 +570,7 @@ await pipeline.completed;
 
 await releasePipelineSegmentBuffer(segmentOut);
 await releasePipelineAudioBuffer(audioIn);
-await engine.release();
+await engine.destroy();
 ```
 
 </details>
@@ -588,7 +588,7 @@ const done = await pipeline.completed;
 console.log('chunks', done.chunksProcessed);
 await releasePipelineSegmentBuffer(segmentOut);
 await releasePipelineAudioBuffer(audioIn);
-await engine.release();
+await engine.destroy();
 ```
 
 </details>

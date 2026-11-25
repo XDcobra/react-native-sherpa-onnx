@@ -123,7 +123,7 @@ export interface CreateOfflineVideoBufferFromFileOptions {
   decodePolicy?: import('../codec/types').CodecPolicy;
 }
 
-export interface CreateOfflineImageFromVideoOptions {
+export interface CreateOfflineImageBufferFromVideoOptions {
   sampling?: 'all' | 'keyframes' | 'fps' | 'uniform' | 'times';
   fps?: number;
   uniformCount?: number;
@@ -766,7 +766,7 @@ export interface ExportVideoOptions {
   dolbyVision?: 'drop' | 'regenerate';
   /**
    * Texts and captions burned into the picture (E26): laid out and drawn
-   * natively on the GPU compositor, so the preview (`createVideoPreview`
+   * natively on the GPU compositor, so the preview (`createVideoPreviewPlayer`
    * `texts`) shows the same picture. Word highlighting follows `words[]`.
    * Times are on the output timeline.
    */
@@ -801,7 +801,7 @@ export type VideoFileContainerProbe = {
   audioCodecName?: string;
 };
 
-export interface CreateOfflineAudioFromVideoOptions {
+export interface CreateOfflineAudioBufferFromVideoOptions {
   targetSampleRateHz?: number;
   rangeMs?: { startMs: number; endMs: number };
   onProgress?: (e: { percent: number; decodedMs: number }) => void;

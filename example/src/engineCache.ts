@@ -11,7 +11,7 @@
  */
 
 import type {
-  LiveSttEngine,
+  StreamingSttEngine,
   OnlineSTTModelType,
   SttEngine,
 } from 'react-native-sherpa-onnx/stt';
@@ -96,15 +96,15 @@ export function clearSttCache(): void {
   sttSelectedModelType = null;
 }
 
-// --- Streaming (online) STT cache (LiveSttEngine / native OnlineStt) ---
+// --- Streaming (online) STT cache (StreamingSttEngine / native OnlineStt) ---
 
-let sttStreamingEngine: LiveSttEngine | null = null;
+let sttStreamingEngine: StreamingSttEngine | null = null;
 let sttStreamingModelFolder: string | null = null;
 let sttStreamingInitMessage: string | null = null;
 let sttStreamingSelectedModelType: OnlineSTTModelType | null = null;
 
 export function getSttStreamingCache(): {
-  engine: LiveSttEngine | null;
+  engine: StreamingSttEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
   selectedModelType: OnlineSTTModelType | null;
@@ -118,7 +118,7 @@ export function getSttStreamingCache(): {
 }
 
 export function setSttStreamingCache(
-  engine: LiveSttEngine,
+  engine: StreamingSttEngine,
   modelFolder: string,
   initMessage: string | null,
   selectedModelType: OnlineSTTModelType | null

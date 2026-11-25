@@ -141,7 +141,7 @@ There is no limiter: a mix above full scale is not clipped in the buffer (player
 | `renderMsMean` / `renderMsMax` | Time to mix one 10 ms block. |
 | `planSwaps` | Plans the playhead has taken (the first included). |
 | `ramBytes` / `mappedBytes` | Native memory of the sources: RAM (resampled buffers) and memory-mapped spool files (decoded files and video ranges, resampled buffers above 8 MiB). A buffer read in place is not counted. |
-| `previewId` | The preview that plays the mixer, if any. |
+| `previewPlayerId` | The preview player that plays the mixer, if any. |
 
 ### `exportVideo(…, { audio: { mix } })`
 

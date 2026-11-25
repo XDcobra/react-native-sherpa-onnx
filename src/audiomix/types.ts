@@ -169,7 +169,7 @@ export interface AudioMixerStatus {
   ramBytes: number;
   mappedBytes: number;
   /** The video preview that plays this mixer, if any. */
-  previewId?: string;
+  previewPlayerId?: string;
 }
 
 /** Peak and RMS (linear) per channel of a range; a mono mix repeats its channel. */

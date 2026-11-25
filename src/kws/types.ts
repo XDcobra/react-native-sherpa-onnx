@@ -55,7 +55,7 @@ export type KeywordSpottingCustomInitializeOptions =
  * Configuration for KWS initialization. Discriminated by `initMode`:
  * auto mode scans a model directory; custom mode supplies explicit paths.
  */
-export type KeywordSpottingInitOptions =
+export type KeywordSpottingInitializeOptions =
   | KeywordSpottingAutoInitializeOptions
   | KeywordSpottingCustomInitializeOptions;
 

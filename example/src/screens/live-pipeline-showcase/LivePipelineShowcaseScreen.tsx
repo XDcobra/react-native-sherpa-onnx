@@ -24,7 +24,7 @@ import {
 import {
   createStreamingSTT,
   detectSttModel,
-  type LiveSttEngine,
+  type StreamingSttEngine,
   type SttPipelineHandle,
 } from 'react-native-sherpa-onnx/stt';
 import {
@@ -162,7 +162,7 @@ export default function LivePipelineShowcaseScreen() {
   } | null>(null);
 
   // ── refs ───────────────────────────────────────────────────────────────────
-  const sttEngineRef = useRef<LiveSttEngine | null>(null);
+  const sttEngineRef = useRef<StreamingSttEngine | null>(null);
   const ttsEngineRef = useRef<TtsEngine | null>(null);
   const sttInputAudioRef = useRef<LiveAudioBufferRef | null>(null);
   const ttsOutputAudioRef = useRef<LiveAudioBufferRef | null>(null);

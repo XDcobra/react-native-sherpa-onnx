@@ -360,7 +360,7 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 ```ts
 function createOfflineImageBufferFromVideo(
   video: OfflineVideoBufferIdSource,
-  options?: CreateOfflineImageFromVideoOptions
+  options?: CreateOfflineImageBufferFromVideoOptions
 ): Promise<{ imageBufferId: string; frameCount: number }>;
 ```
 
@@ -373,7 +373,7 @@ Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pas
 
 Release with `releaseOfflineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
 
-**`options.sampling`** (`CreateOfflineImageFromVideoOptions`)
+**`options.sampling`** (`CreateOfflineImageBufferFromVideoOptions`)
 
 | Value | Extra fields | Frames taken |
 | --- | --- | --- |
@@ -383,7 +383,7 @@ Release with `releaseOfflineImageBuffer` from `react-native-sherpa-onnx/imagebuf
 | `'uniform'` | `uniformCount` (required) | `uniformCount` frames spread across the duration. |
 | `'times'` | `timesUs` (required) | Nearest frame at each PTS (µs). |
 
-**`options`** (`CreateOfflineImageFromVideoOptions`)
+**`options`** (`CreateOfflineImageBufferFromVideoOptions`)
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -713,7 +713,7 @@ flowchart LR
 
 **Where subtitle tracks show.** AVFoundation (AVPlayer on iOS, QuickTime on macOS) lists mp4 and mov tracks as subtitle options with their language, and iOS Photos shows a Captions button for them. In mp4, AVFoundation also offers a "Forced" variant of each track and starts with forced-only subtitles, so the subtitles appear once the viewer picks a language; in mov the `default` track shows right away. AVFoundation cannot open mkv / webm: those need a Matroska-capable player (e.g. VLC, Media3).
 
-**Texts and captions.** `texts` draws text and captions into the picture on the GPU compositor: laid out and rasterised by the platform's text engine (CoreText on iOS, `StaticLayout` on Android), never in JS. The same description goes to `createVideoPreview` (`texts`) and `exportVideoFrame`, so the preview shows the picture the export burns in.
+**Texts and captions.** `texts` draws text and captions into the picture on the GPU compositor: laid out and rasterised by the platform's text engine (CoreText on iOS, `StaticLayout` on Android), never in JS. The same description goes to `createVideoPreviewPlayer` (`texts`) and `exportVideoFrame`, so the preview shows the picture the export burns in.
 
 ```ts
 await exportVideo(video, dest, 'mp4', {
@@ -772,7 +772,7 @@ Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the o
 ```ts
 function createOfflineAudioBufferFromVideo(
   video: OfflineVideoBufferIdSource,
-  options?: CreateOfflineAudioFromVideoOptions
+  options?: CreateOfflineAudioBufferFromVideoOptions
 ): Promise<VideoAudioExtractResult>;
 ```
 
@@ -803,7 +803,7 @@ Decodes the container audio track into an [offline AudioBuffer](audiobuffer-offl
 
 No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → `VIDEO_AUDIO_CODEC_UNSUPPORTED`.
 
-**`options`** (`CreateOfflineAudioFromVideoOptions`)
+**`options`** (`CreateOfflineAudioBufferFromVideoOptions`)
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -893,7 +893,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `PipelineVideoBufferIdSource` | Offline **or** live (recording / finished). |
 | `OfflineVideoBufferInfo` | Metadata (`kind: 'offlineVideoBuffer'`, `state: 'immutable'`). |
 | `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
-| `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
+| `CreateOfflineImageBufferFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
 | `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colorOverride`, `lut`, `onProgress`, `signal`. |
 | `ExportVideoSegment` | `ExportVideoClipSegment` \| `ExportVideoBlankSegment`. |
@@ -904,7 +904,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoText` / `VideoTextStyle` / `VideoTextWord` / `VideoTextHighlight` | E26 text: `{ text, fromUs, toUs, style?, position?, anchor?, maxWidth?, scale?, opacity?, words?, highlight? }`; `style` = `{ fontFamily?, fontFile?, weight?, italic?, size?, color?, stroke?, shadow?, box?, align? }`; `{ fromUs, toUs, start?, end? }`; `{ color?, box? }`. |
 | `ExportVideoTextTrack` / `ExportVideoTextCue` / `ExportVideoTextCodec` | `{ cues, language?, title?, default?, codec? }` / `{ fromUs, toUs, text }` / `'mov_text'` \| `'subrip'` \| `'ass'` \| `'webvtt'`. |
 | `ExportVideoProgress` / `ExportVideoPhase` | `{ percent, encodedUs, phase }`; `'audio'` \| `'video'` \| `'finishing'`. |
-| `CreateOfflineAudioFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
+| `CreateOfflineAudioBufferFromVideoOptions` | `targetSampleRateHz`, `rangeMs`, `onProgress`, `signal`. |
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |

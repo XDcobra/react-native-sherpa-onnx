@@ -15,7 +15,7 @@ export type {
   KeywordSpottingAutoInitializeOptions,
   KeywordSpottingCustomInitializeOptions,
   KeywordSpottingEngine,
-  KeywordSpottingInitOptions,
+  KeywordSpottingInitializeOptions,
   KeywordSpottingInitOptionsShared,
   KeywordSpottingPipelineOptions,
   KwsConcreteModelType,

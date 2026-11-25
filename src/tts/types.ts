@@ -124,7 +124,7 @@ export interface TtsMatchaModelOptions {
 /**
  * Options for Kokoro models. Applied only when modelType is 'kokoro'.
  * Kotlin OfflineTtsKokoroModelConfig. The language comes from the lexicon file
- * ({@link TTSAutoInitOptionsBase.lexiconLanguageId}) and, per synthesis, from
+ * ({@link TTSAutoInitializeOptionsBase.lexiconLanguageId}) and, per synthesis, from
  * {@link TtsSynthesisOptions.lang}.
  */
 export interface TtsKokoroModelOptions {
@@ -212,7 +212,7 @@ export type TTSInitOptionsShared = {
 };
 
 /** Automatic model detection from a model directory (default). */
-export type TTSAutoInitOptionsBase = TTSInitOptionsShared & {
+export type TTSAutoInitializeOptionsBase = TTSInitOptionsShared & {
   initMode?: 'auto';
   /**
    * Path to the model directory.
@@ -246,9 +246,6 @@ export type TTSAutoInitOptionsBase = TTSInitOptionsShared & {
   lexiconLanguageId?: string;
 };
 
-/** Alias for auto-init shared fields (includes `modelSource`). */
-export type TTSInitializeOptionsBase = TTSAutoInitOptionsBase;
-
 type TtsCustomModelOptionsFor<T extends TTSConcreteModelType> = T extends 'vits'
   ? { modelOptions?: { vits: TtsVitsModelOptions } }
   : T extends 'matcha'
@@ -269,42 +266,42 @@ export type TTSCustomInitializeOptions<
 } & TtsCustomModelOptionsFor<T>;
 
 /** `modelType` omitted or `'auto'`: no `modelOptions` (set an explicit `modelType` to pass scales). */
-export type TTSInitializeOptionsAuto = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsAuto = TTSAutoInitializeOptionsBase & {
   modelType?: 'auto' | undefined;
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsVits = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsVits = TTSAutoInitializeOptionsBase & {
   modelType: 'vits';
   modelOptions?: { vits: TtsVitsModelOptions };
 };
 
-export type TTSInitializeOptionsMatcha = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsMatcha = TTSAutoInitializeOptionsBase & {
   modelType: 'matcha';
   modelOptions?: { matcha: TtsMatchaModelOptions };
 };
 
-export type TTSInitializeOptionsKokoro = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsKokoro = TTSAutoInitializeOptionsBase & {
   modelType: 'kokoro';
   modelOptions?: { kokoro: TtsKokoroModelOptions };
 };
 
-export type TTSInitializeOptionsKitten = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsKitten = TTSAutoInitializeOptionsBase & {
   modelType: 'kitten';
   modelOptions?: { kitten: TtsKittenModelOptions };
 };
 
-export type TTSInitializeOptionsPocket = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsPocket = TTSAutoInitializeOptionsBase & {
   modelType: 'pocket';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsZipvoice = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsZipvoice = TTSAutoInitializeOptionsBase & {
   modelType: 'zipvoice';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsSupertonic = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsSupertonic = TTSAutoInitializeOptionsBase & {
   modelType: 'supertonic';
   modelOptions?: never;
 };

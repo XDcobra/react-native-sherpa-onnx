@@ -8,7 +8,7 @@ import type {
   OnlineSttInitBridgeOptions,
   SttInitBridgeOptions,
 } from '../nativeBridge/initBridgeTypes';
-import type { StreamingSttInitOptions } from './streamingTypes';
+import type { StreamingSttInitializeOptions } from './streamingTypes';
 import { resolveStreamingSttCustomConfigPaths } from './streamingCustomConfig';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
@@ -117,7 +117,7 @@ export async function buildSttInitBridgeOptions(
  * Build bridge options for `initializeOnlineStt` (auto or custom init).
  */
 export async function buildStreamingSttInitBridgeOptions(
-  options: StreamingSttInitOptions,
+  options: StreamingSttInitializeOptions,
   resolvedModelType: string
 ): Promise<OnlineSttInitBridgeOptions> {
   const bpeVocab = await resolveOptionalFileSourcePath(options.bpeVocab);
@@ -146,7 +146,7 @@ export async function buildStreamingSttInitBridgeOptions(
 }
 
 function appendStreamingInitBridgeFields(
-  options: StreamingSttInitOptions,
+  options: StreamingSttInitializeOptions,
   bpeVocab: string | undefined
 ): Omit<
   OnlineSttInitBridgeOptions,
