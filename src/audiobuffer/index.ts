@@ -430,7 +430,7 @@ function ensureLiveEventSubscriptions(): void {
         // Notify-only: no embedded SpeechSegment / payload. Pull SegmentMeta via
         // segmentbuffer `readLiveSegment` when needed (avoid bridge dump).
         const event: LiveAudioBufferSegmentEvent = {
-          bufferId: sourceAudioBufferId,
+          liveBufferId: sourceAudioBufferId,
           segmentBufferId:
             typeof rawEvent.segmentBufferId === 'string'
               ? rawEvent.segmentBufferId
@@ -485,7 +485,9 @@ export function liveAudioNotifyToSpeechSegment(
   return {
     segmentId:
       event.segmentId ||
-      `seg_${event.segmentBufferId || event.bufferId}_${event.segmentIndex}`,
+      `seg_${event.segmentBufferId || event.liveBufferId}_${
+        event.segmentIndex
+      }`,
     domain: 'speech',
     startOffset: event.startSample,
     endOffset: event.endSample,
@@ -493,7 +495,7 @@ export function liveAudioNotifyToSpeechSegment(
     source,
     createdAtMs,
     segmentIndex: event.segmentIndex,
-    sourceAudioBufferId: event.bufferId,
+    sourceAudioBufferId: event.liveBufferId,
     sampleRate: event.sampleRate,
     durationMs: event.durationMs,
     ...(typeof event.confidence === 'number'

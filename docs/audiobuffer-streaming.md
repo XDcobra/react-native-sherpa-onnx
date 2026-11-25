@@ -59,7 +59,7 @@ Both are **optional**, **push-based** callbacks on `createEmptyLiveAudioBuffer` 
 
 Live speech commits are **notify + pull** (same contract as live segment buffers). Timing/routing scalars come on the event; embedded `SpeechSegment` / `payload` do **not**.
 
-- `bufferId` — live audio buffer id
+- `liveBufferId` — live audio buffer id
 - `segmentBufferId` — associated live segment buffer (for `readLiveSegment`)
 - `segmentId` / `segmentIndex` / `totalSegments`
 - `startSample` / `endSample` / `sampleRate` / `durationMs` / optional `confidence`
