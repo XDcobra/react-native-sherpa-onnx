@@ -109,12 +109,32 @@ export function validateVolume(volume: number): void {
   }
 }
 
+/** Codes of the shared description checks (export and preview) that mean a bad argument here. */
+const ARGUMENT_CODES = new Set([
+  'VIDEO_INVALID_ARGUMENT',
+  'AUDIO_MIX_INVALID_PLAN',
+]);
+
 export function nativeErrorToPreview(e: unknown): VideoPreviewError {
   if (e instanceof VideoPreviewError) {
     return e;
   }
   const err = e as { code?: string; message?: string };
-  const code = (err.code ??
+  // The composition checks shared with `exportVideo` throw plain errors whose
+  // message starts with their code.
+  const prefixed =
+    typeof err.message === 'string'
+      ? /^([A-Z][A-Z0-9_]+):/.exec(err.message)?.[1]
+      : undefined;
+  const raw = err.code ?? prefixed;
+  if (raw != null && ARGUMENT_CODES.has(raw)) {
+    return new VideoPreviewError(
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      err.message ?? raw,
+      e
+    );
+  }
+  const code = (raw ??
     VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE) as (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode];
   const known = Object.values(VideoPreviewErrorCode) as string[];
   if (known.includes(code)) {

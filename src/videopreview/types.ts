@@ -233,6 +233,10 @@ export const VideoPreviewErrorCode = {
   VIDEO_NO_AUDIO_TRACK: 'VIDEO_NO_AUDIO_TRACK',
   VIDEO_AUDIO_CODEC_UNSUPPORTED: 'VIDEO_AUDIO_CODEC_UNSUPPORTED',
   VIDEO_AUDIO_DECODE_FAILED: 'VIDEO_AUDIO_DECODE_FAILED',
+  /** A composition decodes more videos at once than the device can (`getMaxConcurrentVideoDecoders`). */
+  VIDEO_DECODER_BUDGET_EXCEEDED: 'VIDEO_DECODER_BUDGET_EXCEEDED',
+  /** A composition (or `renderer: 'compositor'`) needs the GPU compositor and there is none. */
+  VIDEO_GPU_UNAVAILABLE: 'VIDEO_GPU_UNAVAILABLE',
 } as const;
 
 export type VideoPreviewErrorCode =
