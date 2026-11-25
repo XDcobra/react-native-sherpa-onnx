@@ -1913,6 +1913,32 @@ if(APPLE)
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
 
+  # X-5: object lifetimes of the Metal device (open buffer at destruction, no
+  # autorelease pool on the export / render threads).
+  add_executable(compose_metal_lifetime_test
+    "${COMPOSE_TEST_DIR}/golden/metal_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    ${COMPOSE_SOURCES}
+    "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/golden/metal_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_metal_lifetime_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${COMPOSE_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  )
+  target_link_libraries(compose_metal_lifetime_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
+    "-framework Foundation")
+  add_test(NAME compose_metal_lifetime_test COMMAND $<TARGET_FILE:compose_metal_lifetime_test>)
+
   # G4: VideoToolbox decode -> renderer -> encoder input (VT pool, Metal
   # readback into VT buffers / libvpx) -> file, on the real GPU and encoder.
   # The files are checked by scripts/compose/verify_encode.py (ffprobe/ffmpeg).

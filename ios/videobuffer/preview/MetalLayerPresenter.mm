@@ -112,6 +112,14 @@ class MetalLayerPresenter final : public PreviewPresenter {
   ~MetalLayerPresenter() override { Close(); }
 
   Result<compose::TargetTexture> BeginFrame(int contentWidth, int contentHeight) override {
+    // The render thread has no pool: the drawable's temporaries are drained per
+    // frame (`drawable_` keeps the drawable itself).
+    @autoreleasepool {
+      return BeginFramePooled(contentWidth, contentHeight);
+    }
+  }
+
+  Result<compose::TargetTexture> BeginFramePooled(int contentWidth, int contentHeight) {
     Result<compose::TargetTexture> r;
     if (layer_ == nil) {
       r.status = Status::Fail(kErrPreviewRenderFailed, "the layer is gone");
@@ -167,6 +175,12 @@ class MetalLayerPresenter final : public PreviewPresenter {
   }
 
   Status SubmitAndPresent(int64_t presentAtNs, compose::FenceValue *fence) override {
+    @autoreleasepool {
+      return SubmitAndPresentPooled(presentAtNs, fence);
+    }
+  }
+
+  Status SubmitAndPresentPooled(int64_t presentAtNs, compose::FenceValue *fence) {
     if (drawable_ == nil) return Status::Fail(kErrInvalidState, "no frame begun");
     // Host time: the clock of CACurrentMediaTime and of the player's now.
     const double at = presentAtNs > 0 ? static_cast<double>(presentAtNs) / 1e9 : 0;

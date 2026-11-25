@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** iOS: the Metal device drains an autorelease pool around its per-frame work (`BeginPass`, `ImportExternal`, `Submit`, and the preview's `BeginFrame` / `SubmitAndPresent`), so the export block and the render thread, which have none, no longer accumulate the frames' command buffers, encoders and descriptors. A device destroyed while a pass is open ends the encoder before it commits (Metal aborted), and releases the pixel buffer textures of the buffer it never submitted.
 * **videobuffer:** The SurfaceTexture decoder no longer loses an input slot for a packet larger than the slot: the slot is returned empty before the call fails.
 * **videobuffer:** A decoder whose RGB output has a singular colour map (grey only, a dropped channel) takes the upload path instead of a plan with a NaN undo matrix.
 * **videobuffer:** A layer of opacity 0 opens no decoder: its source is not counted as used (preview and export decoder budget), since no frame is bound for it.
