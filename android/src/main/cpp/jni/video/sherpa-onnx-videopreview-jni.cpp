@@ -213,11 +213,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
       return ErrorMap(env, o.status.errorCode.c_str(),
                       o.status.errorMessage.c_str());
     }
-    jmethodID put = nullptr;
-    jobject map = NewHashMap(env, &put);
-    PutString(env, map, put, "ok", "true");
-    PutString(env, map, put, "snapshotJson", p->SnapshotJson());
-    return map;
+    return SeekOutcomeMap(env, o);
   }
   PreviewInput in;
   if (cmd == "play") {

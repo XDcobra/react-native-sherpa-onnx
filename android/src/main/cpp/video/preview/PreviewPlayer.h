@@ -136,6 +136,8 @@ class PreviewPlayer {
   /** A live buffer's edge, range and end, handed to the controller (at most every 100 ms). */
   void RefreshLive(int64_t clockUs);
   void StartFeeds(const PreviewEffect& e);
+  /** The neighbouring frame's pts in `direction`; false when there is none. */
+  bool StepTarget(int direction, int64_t fromUs, int64_t* targetUs) const;
   int64_t NowNs() const;
 #ifdef __ANDROID__
   std::unique_ptr<IVideoRenderer> MakeSurfaceRenderer(

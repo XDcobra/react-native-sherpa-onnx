@@ -5036,7 +5036,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewSeekToLiveEdge(playerId: String, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.command(playerId, "seekToLiveEdge")
+      val map = com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(playerId, "seekToLiveEdge")
       val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
       if (!err.isNullOrEmpty()) {
         promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
@@ -5051,7 +5051,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewStepFrame(playerId: String, direction: Double, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.command(
+      val map = com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
         playerId, "stepFrame", if (direction < 0) "-1" else "1"
       )
       val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null

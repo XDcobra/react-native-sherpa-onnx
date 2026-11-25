@@ -145,20 +145,9 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   state_.loop = desiredLoop_.load();
   state_.noVideoRenderer = video_ == nullptr;
   PreviewInput resolved = input;
-  if (input.kind == PreviewInputKind::StepFrame) {
-    bool atEdge = false;
-    int64_t toIdx = -1;
-    int64_t targetUs =
-        input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1;
-    const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
-    if (tl) {
-      toIdx = tl->NeighborSample(nowMediaUs, input.stepDir, &atEdge);
-      SampleEntry s;
-      if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
-        targetUs = s.ptsUs;
-      }
-    }
-    if (atEdge) {
+  if (input.kind == PreviewInputKind::StepFrame && !input.hasTarget) {
+    int64_t targetUs = 0;
+    if (!StepTarget(input.stepDir, nowMediaUs, &targetUs)) {
       HandleResult edge;
       edge.state = state_;
       return edge;
@@ -190,6 +179,21 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   return r;
 }
 
+bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
+                               int64_t* targetUs) const {
+  bool atEdge = false;
+  *targetUs = direction < 0 ? fromUs - 1 : fromUs + 1;
+  const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
+  if (tl) {
+    const int64_t toIdx = tl->NeighborSample(fromUs, direction, &atEdge);
+    SampleEntry s;
+    if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
+      *targetUs = s.ptsUs;
+    }
+  }
+  return !atEdge;
+}
+
 PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   PreviewInput in;
@@ -211,7 +215,8 @@ PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode) {
   in.tUs = state_.positionUs + deltaUs;
   PreviewSeekOutcome out;
   out.status = Post(in, state_.positionUs, NowNs()).status;
-  out.requestedUs = deltaUs;
+  // The position it was asked to go to; actualUs is where it went (clamped).
+  out.requestedUs = in.tUs;
   out.actualUs = state_.positionUs;
   return out;
 }
@@ -222,8 +227,17 @@ PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
   in.kind = PreviewInputKind::StepFrame;
   in.stepDir = direction < 0 ? -1 : 1;
   PreviewSeekOutcome out;
+  int64_t targetUs = 0;
+  if (!StepTarget(in.stepDir, state_.positionUs, &targetUs)) {
+    // No frame further that way: the picture stays.
+    out.requestedUs = state_.positionUs;
+    out.actualUs = state_.positionUs;
+    return out;
+  }
+  in.tUs = targetUs;
+  in.hasTarget = true;
   out.status = Post(in, state_.positionUs, NowNs()).status;
-  out.requestedUs = state_.positionUs;
+  out.requestedUs = targetUs;
   out.actualUs = state_.positionUs;
   return out;
 }
