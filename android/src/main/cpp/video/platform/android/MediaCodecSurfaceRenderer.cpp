@@ -56,6 +56,10 @@ class AMediaCodecPort : public SurfaceCodecPort {
     return true;
   }
 
+  void ReturnInput(ssize_t slot) override {
+    AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(slot), 0, 0, 0, 0);
+  }
+
   OutKind DequeueOutput(int64_t timeoutUs, Output* out) override {
     AMediaCodecBufferInfo info;
     const ssize_t ix = AMediaCodec_dequeueOutputBuffer(codec_, &info, timeoutUs);
