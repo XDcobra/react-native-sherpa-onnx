@@ -57,7 +57,7 @@ function familyInitExtras(
     maxNewTokens: number;
     maxPixels: number;
     maxSideLen: number;
-    useOrientationCls: boolean;
+    enableOrientationClassifier: boolean;
   }
 ): {
   maxNewTokens?: number;
@@ -75,7 +75,7 @@ function familyInitExtras(
       ppocr: {
         ...db,
         ...(args.maxSideLen > 0 ? { maxSideLen: args.maxSideLen } : {}),
-        useOrientationCls: args.useOrientationCls,
+        enableOrientationClassifier: args.enableOrientationClassifier,
       },
     };
   }
@@ -173,7 +173,8 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
   const [detBoxThresh, setDetBoxThresh] = useState(0);
   const [detBoxScoreThresh, setDetBoxScoreThresh] = useState(0);
   const [maxSideLen, setMaxSideLen] = useState(0);
-  const [useOrientationCls, setUseOrientationCls] = useState(true);
+  const [enableOrientationClassifier, setEnableOrientationClassifier] =
+    useState(true);
 
   const selectedFamily = useMemo<OcrFamily | null>(() => {
     if (initMode === 'custom') {
@@ -342,7 +343,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
             maxNewTokens: customInitForm.maxNewTokens,
             maxPixels: customInitForm.maxPixels,
             maxSideLen,
-            useOrientationCls,
+            enableOrientationClassifier,
           }),
         } as OcrInitializeOptions;
         const ocr = await createOCR(initOptions);
@@ -372,7 +373,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
       detBoxThresh,
       detBoxScoreThresh,
       maxSideLen,
-      useOrientationCls,
+      enableOrientationClassifier,
       numThreads,
       provider,
       runDetect,
@@ -408,7 +409,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
         maxNewTokens: customInitForm.maxNewTokens,
         maxPixels: customInitForm.maxPixels,
         maxSideLen,
-        useOrientationCls,
+        enableOrientationClassifier,
       });
       const ocr = await createOCR({
         initMode: 'custom',
@@ -448,7 +449,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     detBoxThresh,
     detBoxScoreThresh,
     maxSideLen,
-    useOrientationCls,
+    enableOrientationClassifier,
     numThreads,
     provider,
     selectedFolder,
@@ -511,8 +512,8 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     setDetBoxScoreThresh,
     maxSideLen,
     setMaxSideLen,
-    useOrientationCls,
-    setUseOrientationCls,
+    enableOrientationClassifier,
+    setEnableOrientationClassifier,
     initBusy,
     error,
     setError,

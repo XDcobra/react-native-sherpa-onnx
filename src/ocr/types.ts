@@ -189,7 +189,7 @@ export interface OcrDbDetectorOptions {
 
 export interface OcrPpocrOptions extends OcrDbDetectorOptions {
   maxSideLen?: number;
-  useOrientationCls?: boolean;
+  enableOrientationClassifier?: boolean;
 }
 
 /**

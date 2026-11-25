@@ -46,8 +46,8 @@ const engine = await createSTT({
       enableTokenTimestamps: false,
       enableSegmentTimestamps: false,
     },
-    // senseVoice: { language: 'auto', useItn: true },
-    // canary: { srcLang: 'en', tgtLang: 'en', usePnc: true },
+    // senseVoice: { language: 'auto', enableItn: true },
+    // canary: { srcLang: 'en', tgtLang: 'en', enablePunctuation: true },
     // … see SttModelOptions in `react-native-sherpa-onnx/stt`
   },
 });
@@ -395,11 +395,11 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `STTInitializeOptionsBase` | Shared fields: `modelSource`, `numThreads?`, `provider?`, `debug?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `modelOptions?`, `ruleFsts?`, … |
 | `SttModelOptions` | Aggregate model-specific options (`whisper?`, `senseVoice?`, `canary?`, `funasrNano?`, `qwen3Asr?`, `cohereTranscribe?`) |
 | `SttWhisperModelOptions` | `{ language?, task?, tailPaddings?, enableTokenTimestamps?, enableSegmentTimestamps? }` |
-| `SttSenseVoiceModelOptions` | `{ language?, useItn? }` |
-| `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, usePnc? }` |
-| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, itn?, hotwords? }` |
+| `SttSenseVoiceModelOptions` | `{ language?, enableItn? }` |
+| `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, enablePunctuation? }` (`enablePunctuation`: punctuation and capitalization) |
+| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }` |
 | `SttQwen3AsrModelOptions` | `{ hotwords?, maxTotalLen?, maxNewTokens?, temperature?, topP?, seed? }` |
-| `SttCohereTranscribeModelOptions` | `{ language?, usePunct?, useItn? }` |
+| `SttCohereTranscribeModelOptions` | `{ language?, enablePunctuation?, enableItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
 | `SttTranscribeOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `onSegment`, `linkMap`, `textSkipPlaceholder`, `signal` |
 | `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, text, speechSegmentId?, textSegmentId?, tokens?, timestamps?, durations?, lang?, emotion?, event? }`. The ids, token fields and lang / emotion / event are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestamps` count in seconds from the start of the input |

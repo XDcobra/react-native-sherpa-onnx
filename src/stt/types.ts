@@ -173,7 +173,7 @@ export interface SttSenseVoiceModelOptions {
   /** Language hint. */
   language?: string;
   /** Inverse text normalization. Default: true (Kotlin), false (C++). */
-  useItn?: boolean;
+  enableItn?: boolean;
 }
 
 /** Options for Canary models. Applied only when modelType is 'canary'. */
@@ -182,8 +182,8 @@ export interface SttCanaryModelOptions {
   srcLang?: string;
   /** Target language code. Default: "en". */
   tgtLang?: string;
-  /** Use punctuation. Default: true. */
-  usePnc?: boolean;
+  /** Punctuation and capitalization. Default: true. */
+  enablePunctuation?: boolean;
 }
 
 /** Options for FunASR Nano models. Applied only when modelType is 'funasr_nano'. */
@@ -203,7 +203,7 @@ export interface SttFunAsrNanoModelOptions {
   /** Language hint. */
   language?: string;
   /** Inverse text normalization. Default: true. */
-  itn?: boolean;
+  enableItn?: boolean;
   /** Hotwords string. */
   hotwords?: string;
 }
@@ -232,9 +232,9 @@ export interface SttCohereTranscribeModelOptions {
   /** Spoken language code (e.g. en, de, zh). Default: "en". */
   language?: string;
   /** Punctuation. Default: true. */
-  usePunct?: boolean;
+  enablePunctuation?: boolean;
   /** Inverse text normalization. Default: true. */
-  useItn?: boolean;
+  enableItn?: boolean;
 }
 
 /**

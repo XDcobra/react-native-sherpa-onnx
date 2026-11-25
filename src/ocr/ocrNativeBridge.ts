@@ -79,8 +79,11 @@ function appendOcrScalarBridgeFields(
     ...(options.ppocr?.maxSideLen !== undefined
       ? { maxSideLen: options.ppocr.maxSideLen }
       : {}),
-    ...(options.ppocr?.useOrientationCls !== undefined
-      ? { useOrientationCls: options.ppocr.useOrientationCls }
+    ...(options.ppocr?.enableOrientationClassifier !== undefined
+      ? {
+          enableOrientationClassifier:
+            options.ppocr.enableOrientationClassifier,
+        }
       : {}),
     ...(detBoxThresh !== undefined ? { detBoxThresh } : {}),
     ...(detBoxScoreThresh !== undefined ? { detBoxScoreThresh } : {}),

@@ -116,7 +116,7 @@ class SherpaOnnxOcrHelper(
       val maxSideLen =
         if (options.hasKey("maxSideLen")) options.getDouble("maxSideLen").toInt() else 960
       val useOrientationCls =
-        if (options.hasKey("useOrientationCls")) options.getBoolean("useOrientationCls") else true
+        if (options.hasKey("enableOrientationClassifier")) options.getBoolean("enableOrientationClassifier") else true
       val detBoxThresh =
         if (options.hasKey("detBoxThresh")) options.getDouble("detBoxThresh").toFloat() else -1f
       val detBoxScoreThresh =

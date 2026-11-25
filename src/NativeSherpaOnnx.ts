@@ -305,7 +305,7 @@ export type OcrInitBridgeOptions = {
   provider?: string;
   // ppocr
   maxSideLen?: number;
-  useOrientationCls?: boolean;
+  enableOrientationClassifier?: boolean;
   // doctr
   detBoxThresh?: number;
   detBoxScoreThresh?: number;
