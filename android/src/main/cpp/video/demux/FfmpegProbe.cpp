@@ -3,6 +3,7 @@
 #include "VideoLog.h"
 #include "core/FileIo.h"
 #include "demux/BitstreamUtil.h"
+#include "demux/FfmpegDemuxer.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -258,7 +259,7 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
   const bool quarter = out->rotation == 90 || out->rotation == 270;
   out->displayWidth = quarter ? par->height : par->width;
   out->displayHeight = quarter ? par->width : par->height;
-  out->color = StreamColorDescription(par);
+  out->color = ReadStreamColour(par);
   out->bitDepth = StreamCodedBitDepth(par);
   {
     StreamColourExtras extras;
@@ -270,7 +271,7 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
         vst,
         [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
         avioState.size, isMov, &extras);
-    ApplyStreamColourExtras(extras, &out->color, &out->hdr, &out->dolbyVision, &out->log);
+    ApplyStreamColourExtras(extras, &out->hdr, &out->dolbyVision, &out->log);
     // The HDR10 SEI of the first access unit (as the demuxer reads it).
     if (par->codec_id == AV_CODEC_ID_HEVC && !out->hdr.hasMastering && !out->hdr.hasContentLight) {
       AVPacket* pkt = av_packet_alloc();

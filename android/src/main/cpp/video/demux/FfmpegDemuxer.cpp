@@ -4,6 +4,7 @@
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
+#include "demux/BitstreamUtil.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -414,38 +415,21 @@ CttsResult ReadMovCompositionOffsets(const std::vector<uint8_t>& moovPayload,
   return CttsResult::Unusable;
 }
 
-}  // namespace
-
-int StreamDisplayRotationDegrees(AVStream* st) { return DisplayRotationDegrees(st); }
-
-ColorDescription StreamColorDescription(const AVCodecParameters* par) {
-  ColorDescription c;
-  c.primaries = static_cast<int>(par->color_primaries);
-  c.transfer = static_cast<int>(par->color_trc);
-  c.matrix = static_cast<int>(par->color_space);
-  c.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
-            : par->color_range == AVCOL_RANGE_JPEG ? 2
-                                                   : 0;
-  return c;
-}
-
-int StreamCodedBitDepth(const AVCodecParameters* par) { return StreamBitDepth(par); }
-
-namespace {
-
-double Q(AVRational r) { return r.den != 0 ? static_cast<double>(r.num) / r.den : 0.0; }
-
 /**
- * The colour the HEVC parameter sets declare (VUI): MP4 / MOV are opened
- * without a codec probe, so a file without a `colr` box would read as
- * untagged. The FFmpeg HEVC decoder exports the SPS fields at open.
+ * HEVC: the FFmpeg decoder exports the SPS VUI fields when it opens on the
+ * hvcC extradata. (The H.264 decoder only does so once a slice is decoded,
+ * hence the SPS reader in BitstreamUtil for H.264.)
  */
 ColorDescription HevcVuiColour(const AVCodecParameters* par) {
   ColorDescription c;
   const AVCodec* dec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
-  if (dec == nullptr || par->extradata == nullptr || par->extradata_size <= 0) return c;
+  if (dec == nullptr || par->extradata == nullptr || par->extradata_size <= 0) {
+    return c;
+  }
   AVCodecContext* ctx = avcodec_alloc_context3(dec);
-  if (ctx == nullptr) return c;
+  if (ctx == nullptr) {
+    return c;
+  }
   if (avcodec_parameters_to_context(ctx, par) >= 0) {
     ctx->thread_count = 1;
     if (avcodec_open2(ctx, dec, nullptr) >= 0) {
@@ -460,6 +444,42 @@ ColorDescription HevcVuiColour(const AVCodecParameters* par) {
   avcodec_free_context(&ctx);
   return c;
 }
+
+}  // namespace
+
+int StreamDisplayRotationDegrees(AVStream* st) { return DisplayRotationDegrees(st); }
+
+ColorDescription ReadStreamColour(const AVCodecParameters* par) {
+  ColorDescription c;
+  c.primaries = static_cast<int>(par->color_primaries);
+  c.transfer = static_cast<int>(par->color_trc);
+  c.matrix = static_cast<int>(par->color_space);
+  c.range = par->color_range == AVCOL_RANGE_MPEG   ? 1
+            : par->color_range == AVCOL_RANGE_JPEG ? 2
+                                                   : 0;
+  if (c.primaries != 2 && c.transfer != 2 && c.matrix != 2 && c.range != 0) {
+    return c;  // the container said it all
+  }
+  if (par->extradata == nullptr || par->extradata_size <= 0) {
+    return c;
+  }
+  ColorDescription vui;
+  if (par->codec_id == AV_CODEC_ID_H264) {
+    // avcC only: Annex-B extradata (raw streams) is not an MP4 / MOV case.
+    const std::vector<uint8_t> avcc(par->extradata,
+                                    par->extradata + par->extradata_size);
+    BitstreamUtil::ReadH264SpsColour(avcc, &vui);
+  } else if (par->codec_id == AV_CODEC_ID_HEVC) {
+    vui = HevcVuiColour(par);
+  }
+  return FillUnspecifiedColour(c, vui);
+}
+
+int StreamCodedBitDepth(const AVCodecParameters* par) { return StreamBitDepth(par); }
+
+namespace {
+
+double Q(AVRational r) { return r.den != 0 ? static_cast<double>(r.num) / r.den : 0.0; }
 
 }  // namespace
 
@@ -509,10 +529,6 @@ void ReadStreamColourExtras(AVStream* st, const PreadFn& pread, int64_t fileSize
     if (par->extradata != nullptr && par->extradata_size > 0) {
       ScanHevcConfigForHdr(par->extradata, static_cast<size_t>(par->extradata_size), &out->hdr);
     }
-    const ColorDescription declared = StreamColorDescription(par);
-    if (declared.primaries == 2 || declared.transfer == 2 || declared.matrix == 2) {
-      out->vui = HevcVuiColour(par);
-    }
   }
   if (isMov && pread) {
     std::vector<uint8_t> moov;
@@ -522,13 +538,8 @@ void ReadStreamColourExtras(AVStream* st, const PreadFn& pread, int64_t fileSize
   }
 }
 
-void ApplyStreamColourExtras(const StreamColourExtras& x, ColorDescription* color,
-                             HdrStaticInfo* hdr, DolbyVisionConfig* dv, StreamLogCurve* log) {
-  // The container's tags win; the VUI fills what it leaves unspecified.
-  if (color->primaries == 2) color->primaries = x.vui.primaries;
-  if (color->transfer == 2) color->transfer = x.vui.transfer;
-  if (color->matrix == 2) color->matrix = x.vui.matrix;
-  if (color->range == 0) color->range = x.vui.range;
+void ApplyStreamColourExtras(const StreamColourExtras& x, HdrStaticInfo* hdr,
+                             DolbyVisionConfig* dv, StreamLogCurve* log) {
   *hdr = x.hdr;
   *dv = x.dolbyVision;
   *log = x.log;
@@ -673,17 +684,19 @@ Status FfmpegDemuxer::Open(const std::string& path) {
       track_.transform.rotationDegrees == 270) {
     std::swap(track_.displayWidth, track_.displayHeight);
   }
-  track_.color = StreamColorDescription(par);
+  // Container tags, with the SPS VUI filling what they leave unspecified (an
+  // MP4 / MOV is opened without a codec probe). Matrix and range both come
+  // from this one description.
+  track_.color = ReadStreamColour(par);
   {
-    // E25: HDR metadata, Dolby Vision, Apple's log curve, and the VUI's colour
-    // where the container says none (MP4 / MOV skip the codec probe).
+    // E25: HDR metadata, Dolby Vision and Apple's log curve.
     StreamColourExtras extras;
     const int fd = impl_->fd;
     ReadStreamColourExtras(
         st,
         [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
         impl_->size, impl_->isMov, &extras);
-    ApplyStreamColourExtras(extras, &track_.color, &track_.hdr, &track_.dolbyVision, &track_.log);
+    ApplyStreamColourExtras(extras, &track_.hdr, &track_.dolbyVision, &track_.log);
   }
   track_.matrix =
       MapColorSpace(static_cast<AVColorSpace>(track_.color.matrix), par->height);

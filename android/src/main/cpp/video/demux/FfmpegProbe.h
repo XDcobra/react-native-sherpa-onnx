@@ -40,7 +40,6 @@ struct VideoFileProbe {
  * 2) and the declared colour (ITU-T H.273 codes; range 1 limited, 2 full).
  */
 int StreamDisplayRotationDegrees(AVStream* st);
-ColorDescription StreamColorDescription(const AVCodecParameters* par);
 /** Bits per luma sample (codec parameters, else the hvcC / avcC record). */
 int StreamCodedBitDepth(const AVCodecParameters* par);
 
@@ -48,19 +47,18 @@ int StreamCodedBitDepth(const AVCodecParameters* par);
  * E25 detection beyond the H.273 tags: the HDR static metadata (container side
  * data, else the HEVC SEI in the configuration record), the Dolby Vision
  * configuration record, Apple's log curve (mp4 / mov sample entry atom, read
- * through `pread`), and the colour the HEVC VUI declares when the container
- * leaves a field unspecified (`vui`; all unspecified when not read).
+ * through `pread`). The colour tags themselves (container plus SPS VUI) come
+ * from `ReadStreamColour` in FfmpegDemuxer.h.
  */
 struct StreamColourExtras {
   HdrStaticInfo hdr;
   DolbyVisionConfig dolbyVision;
   StreamLogCurve log = StreamLogCurve::None;
-  ColorDescription vui;
 };
 void ReadStreamColourExtras(AVStream* st, const PreadFn& pread, int64_t fileSize, bool isMov,
                             StreamColourExtras* out);
-void ApplyStreamColourExtras(const StreamColourExtras& extras, ColorDescription* color,
-                             HdrStaticInfo* hdr, DolbyVisionConfig* dv, StreamLogCurve* log);
+void ApplyStreamColourExtras(const StreamColourExtras& extras, HdrStaticInfo* hdr,
+                             DolbyVisionConfig* dv, StreamLogCurve* log);
 
 /** Content sniff only: no sample index, no VideoBuffer, no HW decode. */
 Status ProbeVideoFile(const std::string& path, VideoFileProbe* out);

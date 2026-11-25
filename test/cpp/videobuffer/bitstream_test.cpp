@@ -1,5 +1,7 @@
 #include "demux/BitstreamUtil.h"
 
+#include <vector>
+
 #include <gtest/gtest.h>
 
 using sherpa_onnx::video::BitstreamUtil;
@@ -248,4 +250,201 @@ TEST(BitstreamUtil, StripHevcParameterSetsKeepsTheSlices) {
                   .ok);
   EXPECT_FALSE(stripped);
   EXPECT_TRUE(out.empty());
+}
+
+// ---------------------------------------------------------------------------
+// H.264 SPS VUI colour (MP4 / MOV without a `colr` box carry it only there).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+class BitWriter {
+ public:
+  void Bits(uint32_t v, int n) {
+    for (int i = n - 1; i >= 0; --i) Push((v >> i) & 1u);
+  }
+  void Ue(uint32_t v) {
+    const uint32_t x = v + 1;
+    int len = 0;
+    while ((x >> len) > 1) ++len;
+    Bits(0, len);
+    Bits(x, len + 1);
+  }
+  void Se(int v) { Ue(v > 0 ? static_cast<uint32_t>(2 * v - 1) : static_cast<uint32_t>(-2 * v)); }
+  std::vector<uint8_t> Bytes() {
+    Push(1);  // rbsp stop bit
+    while (n_ % 8 != 0) Push(0);
+    return buf_;
+  }
+
+ private:
+  void Push(uint32_t b) {
+    if (n_ % 8 == 0) buf_.push_back(0);
+    if (b) buf_.back() |= static_cast<uint8_t>(0x80u >> (n_ % 8));
+    ++n_;
+  }
+  std::vector<uint8_t> buf_;
+  size_t n_ = 0;
+};
+
+struct VuiSpec {
+  int profile = 66;
+  bool scalingMatrix = false;
+  bool aspect = false;       // aspect_ratio_idc 255 with explicit SAR
+  bool overscan = false;
+  bool signalType = true;
+  bool fullRange = false;
+  bool described = true;
+  int primaries = 1, transfer = 1, matrix = 1;
+  bool vui = true;
+};
+
+/** avcC record around one SPS built from `s`. */
+std::vector<uint8_t> AvccWithSps(const VuiSpec& s, size_t cut = 0) {
+  BitWriter w;
+  w.Bits(s.profile, 8);
+  w.Bits(0, 8);
+  w.Bits(30, 8);
+  w.Ue(0);  // sps id
+  if (s.profile >= 100) {
+    w.Ue(1);  // chroma_format_idc
+    w.Ue(0);
+    w.Ue(0);
+    w.Bits(0, 1);
+    w.Bits(s.scalingMatrix ? 1 : 0, 1);
+    if (s.scalingMatrix) {
+      for (int i = 0; i < 8; ++i) {
+        const bool present = i == 0 || i == 6;
+        w.Bits(present ? 1 : 0, 1);
+        if (present) {
+          const int n = i < 6 ? 16 : 64;
+          w.Se(-3);  // next = 5
+          for (int j = 1; j < n && j < 4; ++j) w.Se(2);
+          // The rest of the list: nextScale 11 -> 0 ends it (delta -11).
+          w.Se(-11);
+        }
+      }
+    }
+  }
+  w.Ue(0);  // log2_max_frame_num_minus4
+  w.Ue(1);  // poc type 1
+  w.Bits(0, 1);
+  w.Se(-1);
+  w.Se(2);
+  w.Ue(2);
+  w.Se(1);
+  w.Se(-1);
+  w.Ue(4);       // max_num_ref_frames
+  w.Bits(0, 1);  // gaps
+  w.Ue(9);
+  w.Ue(7);
+  w.Bits(0, 1);  // frame_mbs_only = 0
+  w.Bits(1, 1);  // mb_adaptive
+  w.Bits(1, 1);  // direct_8x8
+  w.Bits(1, 1);  // cropping
+  w.Ue(0); w.Ue(1); w.Ue(0); w.Ue(2);
+  w.Bits(s.vui ? 1 : 0, 1);
+  if (s.vui) {
+    w.Bits(s.aspect ? 1 : 0, 1);
+    if (s.aspect) {
+      w.Bits(255, 8);
+      w.Bits(16, 16);
+      w.Bits(9, 16);
+    }
+    w.Bits(s.overscan ? 1 : 0, 1);
+    if (s.overscan) w.Bits(1, 1);
+    w.Bits(s.signalType ? 1 : 0, 1);
+    if (s.signalType) {
+      w.Bits(5, 3);
+      w.Bits(s.fullRange ? 1 : 0, 1);
+      w.Bits(s.described ? 1 : 0, 1);
+      if (s.described) {
+        w.Bits(s.primaries, 8);
+        w.Bits(s.transfer, 8);
+        w.Bits(s.matrix, 8);
+      }
+    }
+    w.Bits(0, 1);  // chroma_loc_info_present
+  }
+  std::vector<uint8_t> rbsp = w.Bytes();
+  if (cut > 0 && cut < rbsp.size()) rbsp.resize(rbsp.size() - cut);
+  std::vector<uint8_t> nal = {0x67};
+  nal.insert(nal.end(), rbsp.begin(), rbsp.end());
+  std::vector<uint8_t> avcc = {1, 66, 0, 30, 0xff, 0xe1,
+                               static_cast<uint8_t>(nal.size() >> 8),
+                               static_cast<uint8_t>(nal.size() & 0xff)};
+  avcc.insert(avcc.end(), nal.begin(), nal.end());
+  avcc.insert(avcc.end(), {1, 0, 1, 0x68});  // one PPS
+  return avcc;
+}
+
+}  // namespace
+
+using sherpa_onnx::video::ColorDescription;
+
+TEST(BitstreamUtil, H264SpsVuiColourBaseline) {
+  VuiSpec s;
+  ColorDescription c;
+  ASSERT_TRUE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(s), &c));
+  EXPECT_EQ(c, (ColorDescription{1, 1, 1, 1}));
+}
+
+TEST(BitstreamUtil, H264SpsVuiColourSkipsAspectOverscanScalingLists) {
+  VuiSpec s;
+  s.profile = 100;
+  s.scalingMatrix = true;
+  s.aspect = true;
+  s.overscan = true;
+  s.fullRange = true;
+  s.primaries = 9;
+  s.transfer = 16;
+  s.matrix = 9;
+  ColorDescription c;
+  ASSERT_TRUE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(s), &c));
+  EXPECT_EQ(c, (ColorDescription{9, 16, 9, 2}));
+}
+
+TEST(BitstreamUtil, H264SpsVuiRangeWithoutColourDescription) {
+  VuiSpec s;
+  s.described = false;
+  s.fullRange = true;
+  ColorDescription c;
+  ASSERT_TRUE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(s), &c));
+  EXPECT_EQ(c, (ColorDescription{2, 2, 2, 2}));
+}
+
+TEST(BitstreamUtil, H264SpsWithoutVuiOrSignalTypeStaysUnspecified) {
+  ColorDescription c;
+  VuiSpec noVui;
+  noVui.vui = false;
+  ASSERT_TRUE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(noVui), &c));
+  EXPECT_FALSE(c.any());
+  VuiSpec noSignal;
+  noSignal.signalType = false;
+  c = ColorDescription{};
+  ASSERT_TRUE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(noSignal), &c));
+  EXPECT_FALSE(c.any());
+}
+
+TEST(BitstreamUtil, H264SpsColourRejectsTruncatedAndKeepsOutput) {
+  VuiSpec s;
+  ColorDescription c{7, 7, 7, 1};
+  EXPECT_FALSE(BitstreamUtil::ReadH264SpsColour(AvccWithSps(s, 3), &c));
+  EXPECT_EQ(c, (ColorDescription{7, 7, 7, 1}));
+  EXPECT_FALSE(BitstreamUtil::ReadH264SpsColour({1, 2, 3}, &c));
+}
+
+TEST(BitstreamUtil, FillUnspecifiedColourContainerWins) {
+  using sherpa_onnx::video::FillUnspecifiedColour;
+  const ColorDescription vui{1, 1, 1, 1};
+  // Nothing from the container: the VUI fills everything.
+  EXPECT_EQ(FillUnspecifiedColour(ColorDescription{}, vui), vui);
+  // A tagged field is never replaced, the unspecified ones are filled.
+  EXPECT_EQ(FillUnspecifiedColour(ColorDescription{6, 2, 2, 0}, vui),
+            (ColorDescription{6, 1, 1, 1}));
+  EXPECT_EQ(FillUnspecifiedColour(ColorDescription{6, 6, 6, 2}, vui),
+            (ColorDescription{6, 6, 6, 2}));
+  // An empty VUI changes nothing.
+  EXPECT_EQ(FillUnspecifiedColour(ColorDescription{9, 18, 9, 1}, ColorDescription{}),
+            (ColorDescription{9, 18, 9, 1}));
 }
