@@ -502,7 +502,9 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         // E5: the decoder's frames come through a DecodeAhead in output order.
         inOrder_ = true;
         readyDepth_ = kReadyDepth;
-        if (publishedComp_ != seqComp_ && publishedComp_ != nullptr) seqComp_ = publishedComp_;
+        if (publishedComp_ != seqComp_ && publishedComp_ != nullptr && !recomposing_) {
+          seqComp_ = publishedComp_;
+        }
       }
       for (auto& e : events_) {
         if (e.gen == gen_) events.push_back(e);
@@ -517,7 +519,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
     if (decoder_ && !failed_) {
       // Decoded frames, up to the queue depth (deeper for a decode-order decoder).
       const bool sequence = opts_.composition != nullptr;
-      if (sequence && seqRequested_ && seqComp_ != nullptr && !seqActive_) {
+      if (sequence && seqRequested_ && seqComp_ != nullptr && !seqActive_ && !recomposing_) {
         // E5: start decoding at the requested output time. The frame nearest
         // to it comes first; the rest of the output follows in order, jumps
         // between ranges included (the export's decode-ahead and session).
@@ -599,7 +601,12 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       bool firstNow = false;
       for (const auto& e : events) firstNow = firstNow || e.first;
       if (firstNow) firstSeen_ = true;
-      const bool holdForFirst = firstQueued_ && (!firstSeen_ || firstNow);
+      bool holdForFirst = firstQueued_ && (!firstSeen_ || firstNow);
+      if (recomposing_) {
+        // An update changed the frames: the ones queued here are of the old ones.
+        std::lock_guard<std::mutex> jl(jobsMu_);
+        holdForFirst = holdForFirst || recomposeChangedTiming_;
+      }
       // One decision per frame, the legacy renderers' rules.
       const int64_t vs = vsyncNs > 0 ? vsyncNs : 16'666'666;
       while (!failed_ && !ready_.empty() && !holdForFirst) {
@@ -822,6 +829,7 @@ void CompositorRenderer::RenderThread() {
       job = std::move(jobs_.front());
       jobs_.pop_front();
       busy_ = true;
+      if (job.recompose) job.recompose->started = true;
     }
     if (job.kind == JobKind::Frame) {
       if (opened_ && job.gen == renderGen_.load()) {
@@ -844,27 +852,33 @@ void CompositorRenderer::RenderThread() {
       std::lock_guard<std::mutex> jl(jobsMu_);
       if (!st.ok && renderFailure_.ok) renderFailure_ = st;
     } else if (job.kind == JobKind::Recompose) {
-      Status st = opened_ ? RecomposeOnRenderThread(job) : Status::Fail(kErrInvalidState, "not open");
+      // Queued while the render thread opened, it runs after the open (X-1).
+      Status st = opened_ ? RecomposeOnRenderThread(job)
+                          : Status::Fail(kErrPreviewInvalidState,
+                                         "the compositor did not open: " + open.errorMessage);
       std::lock_guard<std::mutex> jl(jobsMu_);
-      if (job.captureStatus) *job.captureStatus = st;
+      job.recompose->status = st;
     }
     {
       std::lock_guard<std::mutex> jl(jobsMu_);
       busy_ = false;
       if (job.kind == JobKind::Reopen) reopening_ = false;
-      if ((job.kind == JobKind::Capture || job.kind == JobKind::Recompose) && job.captureDone) {
-        *job.captureDone = true;
-      }
+      if (job.kind == JobKind::Capture && job.captureDone) *job.captureDone = true;
+      if (job.recompose) job.recompose->done = true;
       jobsCv_.notify_all();
     }
   }
   CloseOnRenderThread();
   std::lock_guard<std::mutex> jl(jobsMu_);
-  // Captures that never ran.
+  // Captures and updates that never ran.
   for (auto& j : jobs_) {
-    if ((j.kind == JobKind::Capture || j.kind == JobKind::Recompose) && j.captureDone) {
+    if (j.kind == JobKind::Capture && j.captureDone) {
       *j.captureStatus = Status::Fail(kErrInvalidState, "the preview closed");
       *j.captureDone = true;
+    }
+    if (j.recompose) {
+      j.recompose->status = Status::Fail(kErrPreviewInvalidState, "the preview closed");
+      j.recompose->done = true;
     }
   }
   jobs_.clear();
@@ -1149,6 +1163,8 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
     // E24: other videos: the pump stopped their decode-aheads (`UpdateComposition`).
     if (inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
     layers_.Close();
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    job.recompose->tornDown = true;
   }
   Status st = BuildSequenceComposition(*job.spec);
   if (!st.ok) return st;
@@ -1164,43 +1180,122 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
   std::lock_guard<std::mutex> jl(jobsMu_);
   readouts_.decodersInUse = 1 + layers_.decoderCount();
   readouts_.sourceDecoders = layers_.Describe();
-  if (job.timingChanged != nullptr) {
-    *job.timingChanged =
-        sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
+  const bool changed = sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
+  job.recompose->changed = changed;
+  if (changed) {
+    // The frames handed over meanwhile are of the old frames: the scenes now
+    // are the new ones' (and the pump hands no more on until the update ends).
+    recomposeChangedTiming_ = true;
+    for (auto it = jobs_.begin(); it != jobs_.end();) {
+      it = it->kind == JobKind::Frame ? jobs_.erase(it) : std::next(it);
+    }
   }
   return Status::Ok();
 }
 
+namespace {
+
+/** A compositor condition as the preview reports it (`VIDEO_PREVIEW_*`). */
+Status PreviewStatus(const Status& st) {
+  if (st.ok) return st;
+  if (st.errorCode == kErrInvalidState) return Status::Fail(kErrPreviewInvalidState, st.errorMessage);
+  if (st.errorCode == kErrInvalidArgument) {
+    return Status::Fail(kErrPreviewInvalidArgument, st.errorMessage);
+  }
+  return st;
+}
+
+}  // namespace
+
 Status CompositorRenderer::UpdateComposition(std::shared_ptr<const PreviewCompositionSpec> spec,
-                                             bool* timingChanged) {
+                                             bool* timingChanged, int64_t timeoutUs) {
   if (!spec || opts_.composition == nullptr) {
-    return Status::Fail(kErrInvalidState, "compositor without a composition");
+    return Status::Fail(kErrPreviewInvalidState, "compositor without a composition");
   }
-  if (LayerSourcesChanged(*spec)) {
-    // E24: the decoders of other videos change: their decode-aheads stop first.
+  {
+    // Refused before anything stops: only a renderer that cannot run it (X-1).
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    if (!thread_.joinable() || stop_) {
+      return Status::Fail(kErrPreviewInvalidState, "the preview has no view");
+    }
+    if (openDone_ && !opened_) {
+      return Status::Fail(kErrPreviewInvalidState,
+                          "the compositor did not open: " + openStatus_.errorMessage);
+    }
+    recomposeChangedTiming_ = false;
+  }
+  auto result = std::make_shared<RecomposeResult>();
+  bool stoppedForSources = false;
+  {
     std::lock_guard<std::mutex> lock(mu_);
-    StopSequenceLocked();
-    ready_.clear();
+    recomposing_ = true;
+    if (LayerSourcesChanged(*spec)) {
+      // E24: the decoders of other videos change: their decode-aheads stop
+      // before the render thread closes those decoders.
+      StopSequenceLocked();
+      ready_.clear();
+      stoppedForSources = true;
+    }
   }
-  Status result = Status::Fail(kErrTryAgain, "pending");
+  {
+    Job j;
+    j.kind = JobKind::Recompose;
+    j.spec = std::move(spec);
+    j.recompose = result;
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    jobs_.push_back(std::move(j));
+    jobsCv_.notify_all();
+  }
+  bool taken = false;
+  {
+    // A render thread that does not start the update in time gets it taken
+    // back (nothing changed); one it started is waited out.
+    std::unique_lock<std::mutex> jl(jobsMu_);
+    if (!jobsCv_.wait_for(jl, std::chrono::microseconds(timeoutUs),
+                          [&] { return result->done || stop_; })) {
+      if (!result->started) {
+        for (auto it = jobs_.begin(); it != jobs_.end(); ++it) {
+          if (it->recompose == result) {
+            jobs_.erase(it);
+            break;
+          }
+        }
+        taken = true;
+      } else {
+        jobsCv_.wait(jl, [&] { return result->done || stop_; });
+      }
+    }
+  }
+  Status st = Status::Ok();
   bool changed = false;
-  bool done = false;
-  Job j;
-  j.kind = JobKind::Recompose;
-  j.spec = std::move(spec);
-  j.timingChanged = &changed;
-  j.captureStatus = &result;
-  j.captureDone = &done;
-  std::unique_lock<std::mutex> jl(jobsMu_);
-  if (!thread_.joinable() || stop_ || !opened_) {
-    return Status::Fail(kErrInvalidState, "the preview has no view");
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::mutex> jl(jobsMu_);
+    recomposing_ = false;
+    recomposeChangedTiming_ = false;
+    if (taken) {
+      st = Status::Fail(kErrPreviewInvalidState, "the preview's render thread is busy");
+    } else if (!result->done) {
+      st = Status::Fail(kErrPreviewInvalidState, "the preview closed");
+    } else {
+      st = PreviewStatus(result->status);
+      changed = result->changed;
+    }
+    if (!st.ok) {
+      // Torn down (other videos closed, or their feed stopped): no
+      // composition plays any more; the preview reports it as its failure.
+      if (result->tornDown || stoppedForSources) FailLocked(st);
+    } else {
+      if (changed) {
+        // The old frames stop here; the caller restarts the feed at its time.
+        StopSequenceLocked();
+        ready_.clear();
+      }
+      if (publishedComp_ != nullptr) seqComp_ = publishedComp_;
+    }
   }
-  jobs_.push_back(std::move(j));
-  jobsCv_.notify_all();
-  jobsCv_.wait(jl, [&] { return done || stop_; });
-  if (!done) return Status::Fail(kErrInvalidState, "the preview closed");
-  if (timingChanged != nullptr) *timingChanged = changed;
-  return result;
+  if (st.ok && timingChanged != nullptr) *timingChanged = changed;
+  return st;
 }
 
 Status CompositorRenderer::SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene) {

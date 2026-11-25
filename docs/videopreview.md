@@ -385,7 +385,7 @@ Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewSt
 await player.updateComposition({ segments: [{ fromUs: 0, toUs: 3_000_000 }] });
 ```
 
-Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes.
+Replaces the composition of a player made with one, while it plays ([Composition](#composition)). Resolves with the new snapshot. Rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` for a malformed composition (the export's rules for segments and overlays), before anything changes. The view's compositor takes the new composition first and the player only after it did: an update right after the view attached waits until the compositor started; one it cannot take (`VIDEO_PREVIEW_INVALID_STATE`: the compositor failed to start, or the view went) changes nothing. The images are decoded and the timing and sound are planned while the preview goes on playing (the sound does not stop during an update of the overlays).
 
 ### `player.captureFrame(options?)`
 

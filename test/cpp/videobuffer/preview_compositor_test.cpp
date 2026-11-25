@@ -23,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include "ImageRegistry.h"
 #include "OfflineVideoEntry.h"
 #include "VideoRegistry.h"
 #include "compose/ColorStage.h"
@@ -46,7 +47,6 @@
 #if defined(__APPLE__)
 #include <cmath>
 
-#include "ImageRegistry.h"
 #include "encode/GpuExportVideo.h"
 #endif
 
@@ -95,6 +95,8 @@ struct ViewLog {
   std::atomic<int> refuse{0};
   int refuseAfter = 0;
   std::vector<compose::FenceValue> fences;
+  /** Each present takes this long (a busy render thread). */
+  std::atomic<int> presentDelayMs{0};
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -140,6 +142,9 @@ class FakePresenter : public PreviewPresenter {
     return r;
   }
   Status SubmitAndPresent(int64_t at, compose::FenceValue* fence) override {
+    if (log_->presentDelayMs.load() > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(log_->presentDelayMs.load()));
+    }
     auto f = d_->Submit();
     if (!f.ok()) return f.status;
     *fence = f.value;
@@ -2882,7 +2887,92 @@ std::shared_ptr<PreviewCompositionSpec> Silent(std::shared_ptr<PreviewCompositio
   return s;
 }
 
+/** The image buffer id of a `captureFrame` JSON (empty when none). */
+std::string CapturedImage(const std::string& json) {
+  const std::string key = "\"imageBufferId\":\"";
+  const size_t at = json.find(key);
+  if (at == std::string::npos) return "";
+  const size_t from = at + key.size();
+  return json.substr(from, json.find('"', from) - from);
+}
+
 }  // namespace
+
+TEST(PreviewPlayerComposition, AnUpdateWhileTheViewStillOpensIsAppliedOnceItOpened) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.gate = std::make_shared<OpenGate>();
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  // The compositor is opening (held at the gate) when the update comes.
+  std::thread opener([g = o.gate] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    g->Open();
+  });
+  const Status st =
+      run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000), Seg(2'000'000, 2'500'000)})));
+  opener.join();
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(run.player->compositionDurationUs(), 1'500'000);
+  run.player->Post({PreviewInputKind::Play}, run.player->state().positionUs);
+  EXPECT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Ended; }, 8000))
+      << PreviewStateName(run.player->state().state) << " at " << run.player->state().positionUs;
+  EXPECT_GE(run.Frames(), 40) << "the picture played the new composition (45 frames)";
+}
+
+TEST(PreviewPlayerComposition, AnUpdateAfterTheViewFailedToOpenIsRefusedAndChangesNothing) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  RunOptions o;
+  o.noGpu = true;
+  ViewRun run(o);
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  ASSERT_TRUE(run.WaitFor([&] { return run.player->state().state == PreviewState::Error; }, 4000))
+      << PreviewStateName(run.player->state().state);
+  const Status st =
+      run.player->SetComposition(Silent(MakeSpec({Seg(0, 1'000'000), Seg(2'000'000, 2'500'000)})));
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrPreviewInvalidState) << st.errorMessage;
+  EXPECT_EQ(run.player->compositionDurationUs(), 1'000'000) << "nothing taken from the refused update";
+}
+
+TEST(PreviewPlayerComposition, ThePlayerLockIsFreeWhileItWaitsForABusyRenderThread) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  ViewRun run(RunOptions{});
+  ASSERT_TRUE(run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)}))).ok);
+  ASSERT_TRUE(run.Attach().ok);
+  run.player->Post({PreviewInputKind::Play}, 0);
+  ASSERT_TRUE(run.WaitFor([&] { return run.Frames() >= 5; }, 5000));
+  run.view->presentDelayMs = 120;  // every present now holds the render thread
+  std::atomic<bool> stop{false};
+  std::atomic<int64_t> worstNs{0};
+  std::thread probe([&] {
+    while (!stop.load()) {
+      const int64_t t0 = SteadyNowNs();
+      (void)run.player->SnapshotJson();
+      worstNs = std::max<int64_t>(worstNs.load(), SteadyNowNs() - t0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  const int64_t before = worstNs.load();
+  // The same frames: an update in place (as an overlay change), then a capture.
+  const Status st = run.player->SetComposition(Silent(MakeSpec({Seg(0, 3'000'000)})));
+  const int64_t afterUpdate = worstNs.load();
+  const std::string cap = run.player->CaptureFrameJson("");
+  stop = true;
+  probe.join();
+  run.view->presentDelayMs = 0;
+  ASSERT_TRUE(st.ok) << st.errorMessage;
+  EXPECT_NE(CapturedImage(cap), "") << cap;
+  EXPECT_LT(afterUpdate / 1'000'000, 60)
+      << "updateComposition held the player lock (before it: " << before / 1'000'000 << " ms)";
+  EXPECT_LT(worstNs.load() / 1'000'000, 60) << "captureFrame held the player lock";
+  if (!CapturedImage(cap).empty()) {
+    sherpa_onnx::image::ImageRegistry::Instance().Release(CapturedImage(cap));
+  }
+}
 
 TEST(PreviewPlayerCompositor, ALostDecoderSessionIsOpenedAgainAndTheClipPlaysOn) {
   RunOptions o;

@@ -196,8 +196,9 @@ class PreviewPlayer {
    * G6 `captureFrame`: the compositor's last presented canvas into a new
    * offline image buffer, compared with `compareTo` (an image buffer id) when
    * given. JSON `{ imageBufferId, width, height, sourcePtsUs,
-   * sourceFrameIndex, psnrDb?, maxError?, meanError? }` or `{ errorCode,
-   * message }`.
+   * sourceFrameIndex, outputPtsUs, psnrDb?, maxError?, meanError? }` or
+   * `{ errorCode, message }`. Waits for the render thread without the
+   * player's lock (the pump goes on).
    */
   std::string CaptureFrameJson(const std::string& compareTo);
 
@@ -212,6 +213,13 @@ class PreviewPlayer {
    * sound is swapped live, never flushed). Needs the compositor renderer
    * (`VIDEO_PREVIEW_INVALID_ARGUMENT` for `renderer: 'legacy'`, a live
    * buffer, or an unusable range).
+   *
+   * Nothing is taken before the view's compositor took the new composition
+   * (X-1): an update while it still opens waits for the open, one it refuses
+   * (`VIDEO_PREVIEW_INVALID_STATE` after a failed open) changes nothing. The
+   * composition is loaded, its images decoded and its timing and sound
+   * planned without the player's lock, and the render thread is waited for
+   * without it (X-2): the pump keeps feeding the sound and the picture.
    */
   Status SetComposition(std::shared_ptr<const PreviewCompositionSpec> spec);
   std::shared_ptr<const PreviewCompositionSpec> composition() const;
@@ -268,7 +276,12 @@ class PreviewPlayer {
   std::unique_ptr<IPlaybackClock> clock_;
   IVideoRenderer* video_ = nullptr;
   IAudioRenderer* audio_ = nullptr;
-  std::unique_ptr<IVideoRenderer> ownedVideo_;
+  /**
+   * Shared: `SetComposition` and `CaptureFrameJson` wait for the compositor
+   * without the player's lock, and a view that goes meanwhile closes it (a
+   * closed compositor answers at once) without destroying it under them.
+   */
+  std::shared_ptr<IVideoRenderer> ownedVideo_;
   std::unique_ptr<IAudioRenderer> ownedAudio_;
   std::unique_ptr<VideoFeeder> vfeed_;
   std::unique_ptr<AudioFeeder> afeed_;
@@ -278,7 +291,17 @@ class PreviewPlayer {
   std::shared_ptr<const compose::Composition> timing_;
   /** The clip's track cut like the picture, as a mixer (CompositionAudio::Track). */
   std::shared_ptr<mix::AudioMixer> trackMixer_;
+  /** The sound of a composition, planned without the player's lock (X-2). */
+  struct CompositionAudioPlan;
+  /** Plans the sound of `spec` (no lock); makes the mixer of the clip's cut track when none plays yet. */
+  Status PrepareCompositionAudio(const PreviewCompositionSpec& spec,
+                                 const compose::Composition& timing, bool haveMixer,
+                                 CompositionAudioPlan* out) const;
+  /** Takes a planned sound (the player's lock; a running mixer was updated before). */
+  void CommitCompositionAudioLocked(CompositionAudioPlan& plan);
   Status ApplyCompositionAudioLocked();
+  /** One `SetComposition` (or a sound change of it) at a time; taken before `mu_`. */
+  std::mutex compositionMu_;
   void RecordPresented(int64_t ptsUs, int64_t presentAtNs);
   int AudioRate() const;
   /**

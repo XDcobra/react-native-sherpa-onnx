@@ -466,8 +466,10 @@ export interface VideoPreviewPlayer {
    * Replace the composition while the preview runs. Overlay changes do not
    * touch the feeds; changed frames restart the picture at the same output
    * time (the sound is swapped live: a mix plan through `updatePlan`, never a
-   * flush). Resolves with the new snapshot.
+   * flush). Resolves with the new snapshot. An update while the view's
+   * compositor still starts waits for it; a refused update changes nothing.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — malformed composition, or the player was made without one.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the view's compositor failed to start, or the view went meanwhile.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    */
   updateComposition(
