@@ -1543,6 +1543,7 @@ void PreviewPlayer::DetachVideoRenderer() {
   usingCompositor_ = false;
   compositorFactory_ = nullptr;
   legacyFactory_ = nullptr;
+  legacyDecoder_.clear();
   // The decoder is closed: its slot in the arbiter goes back to the pool so a
   // second preview can use the hardware decoder while this view is detached.
   displayLease_.Reset();

@@ -106,11 +106,17 @@ class PreviewPlayer {
   std::shared_ptr<IPcmProvider> audioProvider() const { return audioProvider_; }
   /** As `SetAudioRenderer`, owning the output. */
   void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r);
-  void TakeVideoRenderer(std::unique_ptr<IVideoRenderer> r) {
+  /**
+   * Installs a legacy (not compositor) renderer. `decoder`: the decoder provider
+   * it plays with (iOS: the codec plan's choice), shown in
+   * `stats.renderer.decoders`; empty when the platform layer decodes unseen.
+   */
+  void TakeVideoRenderer(std::unique_ptr<IVideoRenderer> r, std::string decoder = {}) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     vfeed_.reset();
     ownedVideo_ = std::move(r);
     video_ = ownedVideo_.get();
+    legacyDecoder_ = std::move(decoder);
   }
   /**
    * The view's surface/layer is going away (unmount, off screen, other
@@ -355,6 +361,7 @@ class PreviewPlayer {
   Status rendererFail_ = Status::Ok();
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;
+  /** The decoder provider of the legacy renderer in use (`TakeVideoRenderer`). */
   std::string legacyDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;

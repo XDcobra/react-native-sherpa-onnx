@@ -2894,6 +2894,43 @@ CompositionEnd PlayCompositionToTheEnd(bool withView) {
 }
 }  // namespace
 
+namespace {
+/** A legacy renderer that takes every packet (no picture). */
+class NullPicture : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override { return Status::Ok(); }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+};
+}  // namespace
+
+// The legacy readout names the decoder the view chose (iOS: the codec plan's
+// provider); it was always empty because nothing filled it.
+TEST(PreviewPlayerLegacy, TheRendererReadoutNamesTheLegacyDecoder) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  player->TakeVideoRenderer(std::make_unique<NullPicture>(), "vt.sw");
+  std::string snap = player->SnapshotJson();
+  EXPECT_NE(snap.find("\"kind\":\"legacy\""), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"decoders\":[{\"provider\":\"vt.sw\",\"path\":\"display-layer\"}]"),
+            std::string::npos)
+      << snap;
+  // A detached view has no renderer readout; the next renderer names its own decoder.
+  player->DetachVideoRenderer();
+  EXPECT_NE(player->SnapshotJson().find("\"renderer\":null"), std::string::npos);
+  player->TakeVideoRenderer(std::make_unique<NullPicture>());
+  snap = player->SnapshotJson();
+  EXPECT_NE(snap.find("\"decoders\":[]"), std::string::npos) << snap;
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 // A composition whose picture ended before its sound (the frame is shown, then the
 // view reports the end) ends once the output played the sound it still buffers, not
 // when the feeder wrote the last of it.
