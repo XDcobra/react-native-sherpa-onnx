@@ -23,7 +23,21 @@ namespace preview {
  * presenter exists; `device` must be the export platform's Metal device.
  */
 Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
-    compose::GpuDevice* device, void* layer, std::shared_ptr<VsyncGrid> vsync);
+    compose::GpuDevice* device, void* layer, std::shared_ptr<VsyncGrid> vsync,
+    int surfaceTransfer = 1);
+
+/**
+ * E25: the layer for `surfaceTransfer` (H.273: 18 HLG, 16 PQ, else SDR): an
+ * HDR preview sets `wantsExtendedDynamicRangeContent` (iOS 16+) and the
+ * BT.2100 HLG / PQ colour space, so the canvas' HDR signal is shown as HDR on
+ * an EDR display; SDR resets both. Runs on the main thread.
+ */
+void ConfigureMetalLayerDynamicRange(void* layer, int surfaceTransfer);
+
+/** E25: registers the iOS preview's HDR caps (the screen's EDR headroom, recorded by the view). */
+void RegisterApplePreviewHdrCaps();
+/** The view records its screen's potential EDR headroom. */
+void RecordPreviewEdrHeadroom(double headroom);
 
 }  // namespace preview
 }  // namespace video

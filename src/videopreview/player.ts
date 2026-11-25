@@ -185,6 +185,11 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
     canvas: sizeOrNull(r.canvas),
     view: sizeOrNull(r.view),
     fellBack: Boolean(r.fellBack),
+    dynamicRange:
+      r.dynamicRange === 'hlg' || r.dynamicRange === 'pq'
+        ? r.dynamicRange
+        : 'sdr',
+    dynamicRangeReason: String(r.dynamicRangeReason ?? ''),
   };
 }
 
@@ -579,6 +584,7 @@ export async function createVideoPreviewPlayer(
       progressIntervalMs: options?.progressIntervalMs ?? 250,
       decodePolicy: options?.decodePolicy,
       renderer: options?.renderer ?? 'auto',
+      dynamicRange: options?.dynamicRange ?? 'sdr',
       framing,
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;

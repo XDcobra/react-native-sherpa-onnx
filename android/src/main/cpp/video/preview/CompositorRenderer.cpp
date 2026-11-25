@@ -1,5 +1,7 @@
 #include "preview/CompositorRenderer.h"
 
+#include "compose/CanvasFormat.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -928,7 +930,7 @@ Status CompositorRenderer::BuildComposition() {
   }
   // As the export: the source's colour in the range the decoder delivers, so
   // the colour stage is the identity and the canvas is the export's picture.
-  compose::SetOutputColour(t, source_.range, &in);
+  compose::SetOutputColour(t, source_.range, opts_.outputRequest, &in);
   if (!opts_.textsJson.empty()) {
     if (!texts_) texts_ = std::make_unique<compose::text::TextStage>();
     Status ts = texts_->Prepare(opts_.textsJson, platform_.get(), &in);
@@ -967,7 +969,7 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
   // E23: the composition's canvas and looks, as the export takes them.
   st = compose::MainInput(t, tl, plan, fps, 0, spec.framing, &in, &w, &h);
   if (!st.ok) return st;
-  compose::SetOutputColour(t, source_.range, &in);
+  compose::SetOutputColour(t, source_.range, opts_.outputRequest, &in);
   auto holder = std::make_unique<CompositionHolder>();
   holder->overlays = std::make_unique<compose::OverlayTextures>();
   holder->overlays->device = platform_->device();
@@ -1220,8 +1222,12 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (canvas_.texture == 0 || canvas_.width != scene.canvas.width ||
       canvas_.height != scene.canvas.height) {
     if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
-    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height,
-                                     compose::TextureFormat::Rgba8);
+    // E25: a 10-bit canvas for an HDR preview, as the export's.
+    const compose::TextureFormat fmt =
+        opts_.outputRequest.range == compose::DynamicRange::KeepHdr
+            ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
+            : compose::TextureFormat::Rgba8;
+    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
     if (!c.ok()) return c.status;
     canvas_ = c.value;
   }
@@ -1287,6 +1293,12 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   Status& st = *job.captureStatus;
   if (!opened_ || !havePresented_ || canvas_.texture == 0) {
     st = Status::Fail(kErrInvalidState, "no frame presented yet");
+    return;
+  }
+  if (canvas_.format != compose::TextureFormat::Rgba8) {
+    // E25: an HDR preview's canvas is RGBA16F; captures compare SDR frames.
+    st = Status::Fail(kErrInvalidState,
+                      "captureFrame needs dynamicRange 'sdr' (this preview shows HDR)");
     return;
   }
   compose::GpuDevice* device = platform_->device();

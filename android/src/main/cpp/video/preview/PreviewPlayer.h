@@ -22,6 +22,7 @@
 #include "preview/PlaybackClock.h"
 #include "preview/PlaybackController.h"
 #include "preview/Renderers.h"
+#include "preview/PreviewDynamicRange.h"
 #include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
 #include "preview/VsyncGrid.h"
@@ -56,6 +57,12 @@ struct PreviewPlayerOptions {
    * Only the compositor draws them: `Auto` then resolves to the compositor.
    */
   std::string textsJson;
+  /**
+   * E25 `dynamicRange: 'keepHdr'`: an HDR / Log clip is shown as HDR where
+   * the display and the presenter can (`ResolvePreviewDynamicRange`); else,
+   * and by default, the export's SDR picture.
+   */
+  bool keepHdr = false;
 };
 
 class CompositorRenderer;
@@ -168,8 +175,13 @@ class PreviewPlayer {
     std::shared_ptr<VideoEntry> entry;
     /** E26 texts (JSON), drawn by the compositor. */
     std::string textsJson;
+    /** E25: the composition's output (SDR, or HDR on an HDR display) and the surface's transfer. */
+    compose::OutputRequest outputRequest;
+    int surfaceTransfer = 1;
   };
   CompositorBase compositorBase() const;
+  /** E25: what this preview shows (SDR or HDR) and why. */
+  PreviewRangeDecision DynamicRange() const;
   /**
    * E23: the size of the picture the preview shows (the canvas: the clip's
    * upright size, or the framing's canvas), known before a view attached.

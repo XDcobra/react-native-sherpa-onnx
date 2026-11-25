@@ -117,6 +117,9 @@ function describeRenderer(
     `${r.kind} (asked: ${r.requested})${
       r.fellBack ? ', switched to software' : ''
     }`,
+    `dynamic range ${r.dynamicRange}${
+      r.dynamicRangeReason ? ` (${r.dynamicRangeReason})` : ''
+    }`,
     `fps ${r.fps.toFixed(0)} · presented ${r.framesPresented} · dropped ${
       r.framesDropped
     }` + (r.kind === 'compositor' ? ` · preroll ${r.prerollSkipped}` : ''),
@@ -147,6 +150,8 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [loading, setLoading] = useState(true);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [renderer, setRenderer] = useState<VideoPreviewRendererMode>('auto');
+  // E25: SDR (the export's picture) or HDR on an HDR display.
+  const [dynamicRange, setDynamicRange] = useState<'sdr' | 'keepHdr'>('sdr');
   const [clipId, setClipId] = useState<ClipId>('landscape');
   const [canvasPreset, setCanvasPreset] = useState<CanvasPresetId>('off');
   const [canvasFit, setCanvasFit] = useState<ExportVideoFit>('fit');
@@ -172,8 +177,8 @@ export default function VideoPreviewScreen({ route }: Props) {
               : ''
           }${c.contentLight ? `, MaxCLL ${c.contentLight.maxCll}` : ''}${
             c.dolbyVision ? `, Dolby Vision ${c.dolbyVision.profile}` : ''
-          } → preview SDR${
-            c.curve === 'sdr' ? '' : ' (tone mapped on the compositor)'
+          }${
+            c.curve === 'sdr' ? '' : ' (tone mapped on the compositor for SDR)'
           }`
         );
       })
@@ -262,6 +267,7 @@ export default function VideoPreviewScreen({ route }: Props) {
           audio: { source: 'track', required: false },
           progressIntervalMs: 250,
           renderer,
+          dynamicRange,
           canvas,
           fit: canvas ? canvasFit : undefined,
           onVideoSize: (size) =>
@@ -296,6 +302,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     onAudioUnavailable,
     onError,
     renderer,
+    dynamicRange,
     bundledVideo,
     canvasPreset,
     canvasFit,
@@ -481,6 +488,25 @@ export default function VideoPreviewScreen({ route }: Props) {
                 style={[styles.statusChip, r === renderer && styles.chipActive]}
               >
                 <Text style={styles.statusValue}>{r}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.sectionHint}>
+            Dynamic range (E25): sdr shows an HDR / Log clip as the export's SDR
+            picture; keepHdr shows it as HDR on an HDR display (iOS EDR), else
+            SDR. The renderer readout says which and why.
+          </Text>
+          <View style={styles.statusRow}>
+            {(['sdr', 'keepHdr'] as const).map((d) => (
+              <Pressable
+                key={d}
+                onPress={() => setDynamicRange(d)}
+                style={[
+                  styles.statusChip,
+                  d === dynamicRange && styles.chipActive,
+                ]}
+              >
+                <Text style={styles.statusValue}>{d}</Text>
               </Pressable>
             ))}
           </View>

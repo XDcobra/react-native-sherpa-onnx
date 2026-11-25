@@ -114,6 +114,8 @@ struct CompositorOptions {
    * frame); drawn by the platform's text engine through the text atlas.
    */
   std::string textsJson;
+  /** E25: the composition's output colour request (SDR by default; HDR for an HDR preview). */
+  compose::OutputRequest outputRequest;
   /** After a decoder failure: software decoders only (one switch per preview). */
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */

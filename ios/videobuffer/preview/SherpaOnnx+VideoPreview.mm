@@ -97,6 +97,9 @@ void InstallPreviewSink(SherpaOnnx *mod) {
       popts.framing.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
     }
   }
+  // E25: `dynamicRange: 'keepHdr'` (HDR on an EDR display; SDR by default).
+  popts.keepHdr = [options[@"dynamicRange"] isKindOfClass:[NSString class]] &&
+                  [options[@"dynamicRange"] isEqualToString:@"keepHdr"];
   if ([options[@"textsJson"] isKindOfClass:[NSString class]] &&
       [options[@"textsJson"] length] > 0) {
     // E26 texts: validated here, drawn by the compositor.

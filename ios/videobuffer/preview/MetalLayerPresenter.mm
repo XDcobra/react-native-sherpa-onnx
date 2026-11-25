@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "../compose/MetalGpuDevice.h"
+#include "preview/PreviewDynamicRange.h"
 
 /** The display link's target: forwards each vsync into the grid. */
 @interface SherpaVsyncLinkTarget : NSObject {
@@ -212,8 +213,53 @@ class MetalLayerPresenter final : public PreviewPresenter {
 
 }  // namespace
 
+namespace {
+std::atomic<double> gEdrHeadroom{1.0};
+}  // namespace
+
+void RecordPreviewEdrHeadroom(double headroom) { gEdrHeadroom.store(headroom); }
+
+void RegisterApplePreviewHdrCaps() {
+  SetPreviewHdrCapsProvider([] {
+    PreviewHdrCaps c;
+    const double headroom = gEdrHeadroom.load();
+    if (@available(iOS 16.0, macOS 10.15, *)) {
+      c.displayHdr = headroom > 1.0;
+      c.hlgSurface = c.pqSurface = true;
+      if (!c.displayHdr) c.why = "the screen has no EDR headroom (potentialEDRHeadroom 1)";
+    } else {
+      c.why = "an EDR preview needs iOS 16";
+    }
+    return c;
+  });
+}
+
+void ConfigureMetalLayerDynamicRange(void *layer, int surfaceTransfer) {
+  CAMetalLayer *ml = (__bridge CAMetalLayer *)layer;
+  if (ml == nil) return;
+  const bool hdr = surfaceTransfer == 18 || surfaceTransfer == 16;
+  dispatch_block_t apply = ^{
+    if (@available(iOS 16.0, macOS 10.15, *)) {
+      ml.wantsExtendedDynamicRangeContent = hdr ? YES : NO;
+    }
+    CGColorSpaceRef cs = nullptr;
+    if (hdr) {
+      cs = CGColorSpaceCreateWithName(surfaceTransfer == 18 ? kCGColorSpaceITUR_2100_HLG
+                                                            : kCGColorSpaceITUR_2100_PQ);
+    }
+    ml.colorspace = cs;  // null: the layer's default (SDR)
+    if (cs != nullptr) CGColorSpaceRelease(cs);
+  };
+  if ([NSThread isMainThread]) {
+    apply();
+  } else {
+    dispatch_async(dispatch_get_main_queue(), apply);
+  }
+}
+
 Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
-    compose::GpuDevice *device, void *layer, std::shared_ptr<VsyncGrid> vsync) {
+    compose::GpuDevice *device, void *layer, std::shared_ptr<VsyncGrid> vsync,
+    int surfaceTransfer) {
   Result<std::unique_ptr<PreviewPresenter>> r;
   CAMetalLayer *ml = (__bridge CAMetalLayer *)layer;
   if (device == nullptr || ml == nil) {
@@ -224,6 +270,7 @@ Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
     r.status = Status::Fail(kErrPreviewRenderFailed, "the preview layer must be RGBA16Float");
     return r;
   }
+  ConfigureMetalLayerDynamicRange(layer, surfaceTransfer);
   r.value = std::make_unique<MetalLayerPresenter>(device, ml, std::move(vsync));
   return r;
 }

@@ -388,6 +388,14 @@ std::string PreviewPlayer::RendererJson() const {
   }
   std::ostringstream o;
   o << "{\"requested\":\"" << RendererModeName(opts_.renderer) << "\",\"fps\":" << fps;
+  {
+    // E25: SDR (the export's picture) or HDR on an HDR display, and why.
+    const PreviewRangeDecision range = DynamicRange();
+    const bool compositor = dynamic_cast<const CompositorRenderer*>(video_) != nullptr;
+    o << ",\"dynamicRange\":\"" << (compositor ? range.resolved : std::string("sdr"))
+      << "\",\"dynamicRangeReason\":\""
+      << JsonEscape(compositor ? range.reason : std::string("legacy renderer")) << "\"";
+  }
   if (const auto* c = dynamic_cast<const CompositorRenderer*>(video_)) {
     const CompositorReadouts r = c->readouts();
     o << ",\"kind\":\"compositor\",\"framesPresented\":" << r.presented
@@ -439,6 +447,15 @@ std::string PreviewPlayer::RendererJson() const {
   }
   o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false") << "}";
   return o.str();
+}
+
+PreviewRangeDecision PreviewPlayer::DynamicRange() const {
+  compose::SourceColor clip;
+  if (entry_ && entry_->packets()) {
+    const VideoTrackInfo& t = entry_->packets()->track();
+    clip = compose::SourceColorForTrack(t, t.range);
+  }
+  return ResolvePreviewDynamicRange(opts_.keepHdr, clip, CurrentPreviewHdrCaps());
 }
 
 bool PreviewPlayer::HdrOrLogClip() const {
@@ -507,6 +524,11 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
                    composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
+  {
+    const PreviewRangeDecision range = DynamicRange();
+    b.outputRequest = range.request;
+    b.surfaceTransfer = range.transfer;
+  }
   if (composition_) {
     b.composition = [this] { return composition(); };
     b.entry = entry_;
@@ -1369,6 +1391,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
         o.entry = base.entry;
       }
       o.textsJson = base.textsJson;
+      o.outputRequest = base.outputRequest;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

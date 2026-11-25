@@ -17,6 +17,7 @@
 #include "compose/SceneBuilder.h"
 #include "core/Timeline.h"
 #include "encode/ExportPlan.h"
+#include "preview/PreviewDynamicRange.h"
 
 using namespace sherpa_onnx::video;
 using namespace sherpa_onnx::video::compose;
@@ -647,4 +648,57 @@ TEST(ComposeE25Stage, Bt709ColoursInABt2020ContainerComeBackAsThemselves) {
       EXPECT_NEAR(o[k] * 255, c[k] * 255, 0.5) << c[0] << "," << c[1] << "," << c[2] << " ch " << k;
     }
   }
+}
+
+// The preview's dynamic range: SDR (the export's picture) unless keepHdr was
+// asked, the clip is HDR / Log, the display is HDR and the surface takes it.
+TEST(ComposeE25Preview, ShowsHdrOnlyWhenAskedOnAnHdrDisplayWithASurface) {
+  using sherpa_onnx::video::preview::PreviewHdrCaps;
+  using sherpa_onnx::video::preview::ResolvePreviewDynamicRange;
+  PreviewHdrCaps edr;
+  edr.displayHdr = edr.hlgSurface = edr.pqSurface = true;
+  const SourceColor pq = Video(9, 16);
+  const SourceColor hlg = Video(9, 18);
+  const SourceColor sdr = Video(1, 1);
+  SourceColor log = Video(9, 18);
+  log.log = LogCurve::AppleLog;
+
+  auto d = ResolvePreviewDynamicRange(false, pq, edr);
+  EXPECT_EQ(d.resolved, "sdr");
+  EXPECT_EQ(d.request.range, DynamicRange::Sdr);
+  EXPECT_EQ(d.transfer, 1);
+
+  d = ResolvePreviewDynamicRange(true, sdr, edr);
+  EXPECT_EQ(d.resolved, "sdr");
+  EXPECT_EQ(d.reason, "the clip is SDR");
+
+  d = ResolvePreviewDynamicRange(true, pq, edr);
+  EXPECT_EQ(d.resolved, "pq");
+  EXPECT_EQ(d.request.range, DynamicRange::KeepHdr);
+  EXPECT_EQ(d.request.format, HdrFormat::Pq);
+  EXPECT_EQ(d.transfer, 16);
+
+  d = ResolvePreviewDynamicRange(true, hlg, edr);
+  EXPECT_EQ(d.resolved, "hlg");
+  EXPECT_EQ(d.transfer, 18);
+  EXPECT_EQ(ResolvePreviewDynamicRange(true, log, edr).resolved, "hlg");
+
+  // Only the other format there: that one.
+  PreviewHdrCaps hlgOnly = edr;
+  hlgOnly.pqSurface = false;
+  EXPECT_EQ(ResolvePreviewDynamicRange(true, pq, hlgOnly).resolved, "hlg");
+
+  // An SDR display or no HDR surface: SDR with the reason.
+  PreviewHdrCaps sdrScreen = edr;
+  sdrScreen.displayHdr = false;
+  sdrScreen.why = "no EDR headroom";
+  d = ResolvePreviewDynamicRange(true, pq, sdrScreen);
+  EXPECT_EQ(d.resolved, "sdr");
+  EXPECT_EQ(d.reason, "no EDR headroom");
+  PreviewHdrCaps noSurface;
+  noSurface.displayHdr = true;
+  EXPECT_EQ(ResolvePreviewDynamicRange(true, hlg, noSurface).resolved, "sdr");
+
+  // Without a registered provider (Android today): SDR.
+  EXPECT_FALSE(sherpa_onnx::video::preview::CurrentPreviewHdrCaps().displayHdr);
 }
