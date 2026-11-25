@@ -180,7 +180,7 @@ export interface ExportVideoFrameOptions {
   /** Layers (E24), as for `exportVideo`. */
   layers?: ExportVideoLayer[];
   /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
-  colourOverride?: VideoColourOverride;
+  colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
 
@@ -203,7 +203,7 @@ export interface RenderVideoThumbnailsOptions {
   /** Layers (E24), as for `exportVideo` (a strip of a composition shows them). */
   layers?: ExportVideoLayer[];
   /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
-  colourOverride?: VideoColourOverride;
+  colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
 
@@ -256,10 +256,11 @@ export interface ExportVideoCrop {
 /**
  * What fills the canvas where the picture does not (E23).
  * - `{ blur: { radius } }`: a blurred copy of the same picture covering the
- *   canvas. `radius` is the Gaussian sigma in pixels of the canvas as
- *   declared (0..256); `maxSide` scales it with the output.
- * - `{ color }`: a solid colour, `'#rgb'` or `'#rrggbb'` (sRGB). Default
- *   `'#000000'`.
+ *   canvas. `radius` is the Gaussian sigma as a fraction of the canvas's
+ *   shorter side (0..0.25; 0.03 is a soft background), so it keeps its look
+ *   at any `maxSide`.
+ * - `{ color }`: a solid colour, `'#rgb'` or `'#rrggbb'` (sRGB; a solid canvas
+ *   has no alpha). Default `'#000000'`.
  */
 export type ExportVideoCanvasBackground =
   | { blur: { radius: number }; color?: never }
@@ -293,7 +294,7 @@ export interface ExportOutputSize {
  *   stored; give it the maker's LUT with `inputSpace: 'source'`.
  * - `unknown`: a transfer the compositor cannot show (probe only).
  */
-export type VideoColourCurve =
+export type VideoColorCurve =
   | 'sdr'
   | 'hlg'
   | 'pq'
@@ -301,16 +302,16 @@ export type VideoColourCurve =
   | 'log'
   | 'unknown';
 
-/** E25: the colour of a video file (`probeVideo(...).colour`). */
-export interface VideoProbeColour {
+/** E25: the colour of a video file (`probeVideo(...).color`). */
+export interface VideoProbeColor {
   /** ITU-T H.273 codes as declared (container, else the HEVC VUI); 2 = unspecified. */
   primaries: number;
   transfer: number;
   matrix: number;
   /** 0 unspecified, 1 limited, 2 full. */
   range: number;
-  /** What the compositor reads it as (see `VideoColourCurve`). */
-  curve: VideoColourCurve;
+  /** What the compositor reads it as (see `VideoColorCurve`). */
+  curve: VideoColorCurve;
   /** Bits per luma sample of the stream (8 or 10). */
   bitDepth: number;
   /** A Dolby Vision configuration record: the RPU is dropped, the base layer is shown. */
@@ -322,12 +323,12 @@ export interface VideoProbeColour {
 }
 
 /**
- * E25 `colourOverride`: what the file says about its colour is replaced, for
+ * E25 `colorOverride`: what the file says about its colour is replaced, for
  * wrongly tagged clips and log footage tagged as Rec.709 (for example Samsung
  * Log: `{ curve: 'log' }` with the maker's LUT).
  */
-export interface VideoColourOverride {
-  curve?: Exclude<VideoColourCurve, 'unknown'>;
+export interface VideoColorOverride {
+  curve?: Exclude<VideoColorCurve, 'unknown'>;
   /** ITU-T H.273 primaries: 1 BT.709, 5 / 6 BT.601, 9 BT.2020, 11 DCI-P3, 12 Display P3. */
   primaries?: number;
 }
@@ -354,8 +355,8 @@ export interface VideoLut {
 }
 
 /** E25: the colour look of a segment or a layer. */
-export interface VideoColourLook {
-  colourOverride?: VideoColourOverride;
+export interface VideoColorLook {
+  colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
 
@@ -392,7 +393,7 @@ export interface VideoProbe {
   /** Clockwise rotation the player applies: 0, 90, 180 or 270. */
   rotation: number;
   /** The colour description the file declares and how the compositor reads it (E25). */
-  colour: VideoProbeColour;
+  color: VideoProbeColor;
   /** Size of the coded frames, before the rotation. */
   codedWidth: number;
   codedHeight: number;
@@ -427,8 +428,8 @@ export interface ExportVideoClipSegment {
   crop?: ExportVideoCrop;
   /** How the picture meets the canvas, see `ExportVideoFit`. Overrides `ExportVideoOptions.fit`. */
   fit?: ExportVideoFit;
-  /** E25: overrides `ExportVideoOptions.colourOverride` for this segment. */
-  colourOverride?: VideoColourOverride;
+  /** E25: overrides `ExportVideoOptions.colorOverride` for this segment. */
+  colorOverride?: VideoColorOverride;
   /** E25: overrides `ExportVideoOptions.lut` for this segment (`null`: none). */
   lut?: VideoLut | null;
 }
@@ -506,8 +507,12 @@ export interface ExportVideoLayerBox {
   rotation?: number;
 }
 
-/** The part of a layer's picture shown: fractions of the upright picture. */
-export interface ExportVideoLayerCrop {
+/**
+ * The part of a layer's picture shown (`ExportVideoLayer.sourceRect`): a
+ * rectangle of the upright picture, its corner `x`, `y` and its size `w`, `h`
+ * as fractions of the picture. Its aspect sets the height of the layer's box.
+ */
+export interface ExportVideoSourceRect {
   x: number;
   y: number;
   w: number;
@@ -533,7 +538,7 @@ export interface ExportVideoLayer {
   sourceInUs?: number;
   box: ExportVideoLayerBox;
   /** Default: the whole picture. `shape: 'circle'` narrows it to its centred square. */
-  crop?: ExportVideoLayerCrop;
+  sourceRect?: ExportVideoSourceRect;
   /**
    * `rect` (default; straight edges on whole pixels, so boxes that touch meet
    * without a seam), `round` (corners of `cornerRadius`), `circle` (the
@@ -542,11 +547,11 @@ export interface ExportVideoLayer {
   shape?: 'rect' | 'round' | 'circle';
   /** `round`: a fraction of the box's shorter side, 0..0.5. */
   cornerRadius?: number;
-  /** A band inside the edge: `width` a fraction of the frame's shorter side (0..0.5), `color` `#rrggbb` or `#rrggbbaa`. */
+  /** A band inside the edge: `width` a fraction of the frame's shorter side (0..0.5), `color` `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. */
   border?: { width: number; color: string };
   /** 0..1, default 1. */
   opacity?: number;
-  /** Drawing order among layers, default 0. */
+  /** Drawing order among layers: an integer, default 0. */
   z?: number;
   /**
    * Video: the gain of its sound in the mix with `audio: { source: 'track' }`
@@ -554,7 +559,7 @@ export interface ExportVideoLayer {
    */
   volume?: number;
   /** E25: the layer's own colour (not inherited from the options). */
-  colourOverride?: VideoColourOverride;
+  colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
 
@@ -650,9 +655,9 @@ export interface ExportVideoReport {
   encoderInput: string;
   encoderInputReason: string;
   /** What the encoder colour probe decided (Android Surface encoders). */
-  colourPlan: string;
+  colorPlan: string;
   /** The colour description written into the stream and the container (ITU-T H.273 codes; range 1 limited, 2 full). */
-  colour: {
+  color: {
     primaries: number;
     transfer: number;
     matrix: number;
@@ -741,9 +746,9 @@ export interface ExportVideoOptions {
   layers?: ExportVideoLayer[];
   /**
    * E25: the default colour look of every clip segment (a segment's own
-   * `colourOverride` / `lut` wins). Layers carry their own.
+   * `colorOverride` / `lut` wins). Layers carry their own.
    */
-  colourOverride?: VideoColourOverride;
+  colorOverride?: VideoColorOverride;
   lut?: VideoLut;
   /**
    * E25: `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC,

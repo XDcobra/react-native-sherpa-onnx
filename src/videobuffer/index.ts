@@ -31,7 +31,7 @@ import type {
 } from '../audiobuffer/types';
 import { createAudioMixer } from '../audiomix';
 import { buildFraming, normalizeCrop, normalizeFit } from './framing';
-import { prepareColour, type PreparedColour } from './colour';
+import { prepareColor, type PreparedColor } from './color';
 import {
   normalizeCompositionSource,
   normalizeExportLayers,
@@ -83,8 +83,8 @@ import type {
   VideoFileContainerProbe,
   VideoFileDurationProbe,
   VideoProbe,
-  VideoColourCurve,
-  VideoProbeColour,
+  VideoColorCurve,
+  VideoProbeColor,
   HdrExportSupport,
 } from './types';
 
@@ -350,7 +350,7 @@ export async function probeVideoFileContainer(
   }
 }
 
-const PROBE_CURVES: readonly VideoColourCurve[] = [
+const PROBE_CURVES: readonly VideoColorCurve[] = [
   'sdr',
   'hlg',
   'pq',
@@ -359,11 +359,11 @@ const PROBE_CURVES: readonly VideoColourCurve[] = [
   'unknown',
 ];
 
-/** @internal the probe's colour: H.273 codes plus the native E25 extras (`colourJson`). */
-export function parseProbeColour(
-  colour: Record<string, unknown>,
+/** @internal the probe's colour: H.273 codes plus the native E25 extras (`colorJson`). */
+export function parseProbeColor(
+  color: Record<string, unknown>,
   extrasJson: unknown
-): VideoProbeColour {
+): VideoProbeColor {
   let x: Record<string, unknown> = {};
   if (typeof extrasJson === 'string' && extrasJson.length > 0) {
     try {
@@ -372,9 +372,9 @@ export function parseProbeColour(
       x = {};
     }
   }
-  const transfer = Number(colour.transfer ?? 2);
+  const transfer = Number(color.transfer ?? 2);
   // Without the native extras (an older bridge), the curve the H.273 code names.
-  const fromTransfer: VideoColourCurve =
+  const fromTransfer: VideoColorCurve =
     transfer === 16
       ? 'pq'
       : transfer === 18
@@ -382,26 +382,26 @@ export function parseProbeColour(
       : [1, 2, 6, 7, 13, 14, 15].includes(transfer)
       ? 'sdr'
       : 'unknown';
-  const curve = PROBE_CURVES.includes(x.curve as VideoColourCurve)
-    ? (x.curve as VideoColourCurve)
+  const curve = PROBE_CURVES.includes(x.curve as VideoColorCurve)
+    ? (x.curve as VideoColorCurve)
     : fromTransfer;
-  const out: VideoProbeColour = {
-    primaries: Number(colour.primaries ?? 2),
-    transfer: Number(colour.transfer ?? 2),
-    matrix: Number(colour.matrix ?? 2),
-    range: Number(colour.range ?? 0),
+  const out: VideoProbeColor = {
+    primaries: Number(color.primaries ?? 2),
+    transfer: Number(color.transfer ?? 2),
+    matrix: Number(color.matrix ?? 2),
+    range: Number(color.range ?? 0),
     curve,
     bitDepth: typeof x.bitDepth === 'number' ? x.bitDepth : 8,
   };
   if (x.dolbyVision && typeof x.dolbyVision === 'object') {
-    out.dolbyVision = x.dolbyVision as VideoProbeColour['dolbyVision'];
+    out.dolbyVision = x.dolbyVision as VideoProbeColor['dolbyVision'];
   }
   if (x.masteringDisplay && typeof x.masteringDisplay === 'object') {
     out.masteringDisplay =
-      x.masteringDisplay as VideoProbeColour['masteringDisplay'];
+      x.masteringDisplay as VideoProbeColor['masteringDisplay'];
   }
   if (x.contentLight && typeof x.contentLight === 'object') {
-    out.contentLight = x.contentLight as VideoProbeColour['contentLight'];
+    out.contentLight = x.contentLight as VideoProbeColor['contentLight'];
   }
   return out;
 }
@@ -445,12 +445,12 @@ export async function probeVideo(source: FileSource): Promise<VideoProbe> {
     }
     return v;
   };
-  const colour = (raw.colour ?? {}) as Record<string, unknown>;
+  const color = (raw.color ?? {}) as Record<string, unknown>;
   return {
     displayWidth: num(raw.displayWidth, 'displayWidth'),
     displayHeight: num(raw.displayHeight, 'displayHeight'),
     rotation: num(raw.rotation, 'rotation'),
-    colour: parseProbeColour(colour, raw.colourJson),
+    color: parseProbeColor(color, raw.colorJson),
     codedWidth: num(raw.codedWidth, 'codedWidth'),
     codedHeight: num(raw.codedHeight, 'codedHeight'),
   };
@@ -1207,9 +1207,8 @@ export function normalizeExportSegments(
     if (fit !== undefined) clip.fit = fit;
     const crop = normalizeCrop(seg.crop, `segments[${i}].crop`);
     if (crop !== undefined) clip.crop = crop;
-    // E25: checked by `prepareColour`.
-    if (seg.colourOverride !== undefined)
-      clip.colourOverride = seg.colourOverride;
+    // E25: checked by `prepareColor`.
+    if (seg.colorOverride !== undefined) clip.colorOverride = seg.colorOverride;
     if (seg.lut !== undefined) clip.lut = seg.lut;
     return clip;
   });
@@ -1242,7 +1241,7 @@ export function prepareExportComposition(
   mainId: string,
   segments: ExportVideoSegment[] | undefined,
   layers: ExportVideoOptions['layers'],
-  colour?: PreparedColour
+  color?: PreparedColor
 ): Promise<PreparedComposition> {
   return prepareComposition(
     mainId,
@@ -1255,7 +1254,7 @@ export function prepareExportComposition(
         resolveOfflineVideoBufferId(source as OfflineVideoBufferIdSource),
       release: (id) => releaseVideoBuffer(id),
     },
-    colour
+    color
   );
 }
 
@@ -1503,7 +1502,7 @@ export async function exportVideo(
   const framing = buildFraming(options, segments);
   const texts = normalizeVideoTexts(options?.texts);
   const textTracks = normalizeExportTextTracks(options?.textTracks, format);
-  const colour = prepareColour(options, segments, layers);
+  const color = prepareColor(options, segments, layers);
   if (options?.dynamicRange === 'keepHdr' && codec !== 'hevc') {
     throw new Error(
       "VIDEO_INVALID_ARGUMENT: dynamicRange 'keepHdr' needs codec 'hevc'"
@@ -1519,7 +1518,7 @@ export async function exportVideo(
   let audioMixerId: string | undefined;
   let composition: PreparedComposition | null = null;
   try {
-    composition = await prepareExportComposition(id, segments, layers, colour);
+    composition = await prepareExportComposition(id, segments, layers, color);
     if (audio.mix) {
       if ('mixerId' in audio.mix && typeof audio.mix.mixerId === 'string') {
         audioMixerId = audio.mix.mixerId;
@@ -1648,8 +1647,8 @@ export async function exportVideoFrame(
     videoId,
     segments,
     layers,
-    prepareColour(
-      { colourOverride: options?.colourOverride, lut: options?.lut },
+    prepareColor(
+      { colorOverride: options?.colorOverride, lut: options?.lut },
       segments,
       layers
     )
@@ -1731,8 +1730,8 @@ export async function renderVideoThumbnails(
     videoId,
     segments,
     layers,
-    prepareColour(
-      { colourOverride: options?.colourOverride, lut: options?.lut },
+    prepareColor(
+      { colorOverride: options?.colorOverride, lut: options?.lut },
       segments,
       layers
     )
@@ -1829,7 +1828,7 @@ export type {
   ExportVideoImageSource,
   ExportVideoLayer,
   ExportVideoLayerBox,
-  ExportVideoLayerCrop,
+  ExportVideoSourceRect,
   ExportVideoSegment,
   ExportVideoStillSegment,
   ExportVideoVideoSource,
@@ -1860,10 +1859,10 @@ export type {
   VideoFileContainerProbe,
   VideoFileDurationProbe,
   VideoProbe,
-  VideoProbeColour,
-  VideoColourCurve,
-  VideoColourOverride,
-  VideoColourLook,
+  VideoProbeColor,
+  VideoColorCurve,
+  VideoColorOverride,
+  VideoColorLook,
   VideoLut,
   VideoDynamicRange,
   HdrExportSupport,

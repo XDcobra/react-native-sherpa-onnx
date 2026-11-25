@@ -2,8 +2,8 @@ import type { FileSource } from '../fileio/types';
 import type {
   ExportVideoLayer,
   ExportVideoSegment,
-  VideoColourLook,
-  VideoColourOverride,
+  VideoColorLook,
+  VideoColorOverride,
   VideoDynamicRange,
   VideoLut,
 } from './types';
@@ -24,7 +24,7 @@ export type LookWire = {
   lut?: { index: number; strength: number; inputSpace: string };
 };
 
-export type ColourWire = {
+export type ColorWire = {
   dynamicRange?: VideoDynamicRange;
   hdrFormat?: 'hlg' | 'pq';
   dolbyVision?: 'drop' | 'regenerate';
@@ -33,8 +33,8 @@ export type ColourWire = {
 };
 
 /** What `prepareComposition` puts into the wire: the colour object and each layer's look. */
-export type PreparedColour = {
-  wire: ColourWire;
+export type PreparedColor = {
+  wire: ColorWire;
   layers: Array<LookWire | null>;
 };
 
@@ -50,9 +50,9 @@ function isFileSource(v: unknown): v is FileSource {
   );
 }
 
-function checkOverride(o: unknown, at: string): VideoColourOverride {
+function checkOverride(o: unknown, at: string): VideoColorOverride {
   if (o === null || typeof o !== 'object') fail(at, 'must be an object');
-  const v = o as VideoColourOverride;
+  const v = o as VideoColorOverride;
   if (
     v.curve !== undefined &&
     !(CURVES as readonly string[]).includes(v.curve)
@@ -93,7 +93,7 @@ function checkLut(l: unknown, at: string): VideoLut {
 }
 
 /** The colour options of `exportVideo` (or a still / thumbnails / the preview). */
-export type ColourOptions = VideoColourLook & {
+export type ColorOptions = VideoColorLook & {
   dynamicRange?: VideoDynamicRange;
   hdrFormat?: 'hlg' | 'pq';
   dolbyVision?: 'drop' | 'regenerate';
@@ -105,11 +105,11 @@ export type ColourOptions = VideoColourLook & {
  * none); without segments the one range takes it. `undefined`: no colour
  * options at all (today's export; HDR clips are still tone mapped natively).
  */
-export function prepareColour(
-  options: ColourOptions | undefined,
+export function prepareColor(
+  options: ColorOptions | undefined,
   segments: ExportVideoSegment[] | undefined,
   layers: ExportVideoLayer[] | undefined
-): PreparedColour | undefined {
+): PreparedColor | undefined {
   const o = options ?? {};
   if (
     o.dynamicRange !== undefined &&
@@ -150,7 +150,7 @@ export function prepareColour(
   ): LookWire | null => {
     const w: LookWire = {};
     if (override !== undefined) {
-      const ov = checkOverride(override, `${at}.colourOverride`);
+      const ov = checkOverride(override, `${at}.colorOverride`);
       w.override = {};
       if (ov.curve !== undefined) w.override.curve = ov.curve;
       if (ov.primaries !== undefined) w.override.primaries = ov.primaries;
@@ -172,33 +172,33 @@ export function prepareColour(
     }
     return w.override || w.lut ? w : null;
   };
-  const defaultLook = (at: string) => look(o.colourOverride, o.lut, at);
+  const defaultLook = (at: string) => look(o.colorOverride, o.lut, at);
   let pieces: Array<LookWire | null> | undefined;
   if (segments && segments.length > 0) {
     pieces = segments.map((s, i) => {
       const seg = s as {
         blankUs?: number;
         durationUs?: number;
-        colourOverride?: unknown;
+        colorOverride?: unknown;
         lut?: unknown;
       };
       if (seg.blankUs !== undefined || seg.durationUs !== undefined)
         return null;
-      const own = seg.colourOverride !== undefined || seg.lut !== undefined;
+      const own = seg.colorOverride !== undefined || seg.lut !== undefined;
       return own
         ? look(
-            seg.colourOverride ?? o.colourOverride,
+            seg.colorOverride ?? o.colorOverride,
             seg.lut === undefined ? o.lut : seg.lut,
             `segments[${i}]`
           )
         : defaultLook(`segments[${i}]`);
     });
-  } else if (o.colourOverride !== undefined || o.lut !== undefined) {
+  } else if (o.colorOverride !== undefined || o.lut !== undefined) {
     pieces = [defaultLook('options')];
   }
   if (pieces && pieces.every((p) => p === null)) pieces = undefined;
   const layerLooks = (layers ?? []).map((l, i) =>
-    look(l.colourOverride, l.lut, `layers[${i}]`)
+    look(l.colorOverride, l.lut, `layers[${i}]`)
   );
   const anyLayer = layerLooks.some((l) => l !== null);
   if (
@@ -210,7 +210,7 @@ export function prepareColour(
   ) {
     return undefined;
   }
-  const wire: ColourWire = { luts };
+  const wire: ColorWire = { luts };
   if (o.dynamicRange !== undefined) wire.dynamicRange = o.dynamicRange;
   if (o.hdrFormat !== undefined) wire.hdrFormat = o.hdrFormat;
   if (o.dolbyVision !== undefined) wire.dolbyVision = o.dolbyVision;

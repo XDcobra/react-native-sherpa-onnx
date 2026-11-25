@@ -1227,7 +1227,7 @@ export async function runFileioVideoEncode(
     let colourLines: string[] = [];
     try {
       const probe = await probeVideo(input.inputSource);
-      const c = probe.colour;
+      const c = probe.color;
       colourLines.push(
         `colour: ${c.curve}, ${c.bitDepth}-bit, H.273 ${c.primaries}/${c.transfer}/${c.matrix}/${c.range}` +
           (c.dolbyVision

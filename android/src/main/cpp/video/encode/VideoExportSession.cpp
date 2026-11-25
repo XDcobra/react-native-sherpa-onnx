@@ -56,8 +56,8 @@ std::string ExportReportToJson(const ExportReport& r) {
   j += ",\"decodePath\":" + JsonString(r.decodePath);
   j += ",\"encoderInput\":" + JsonString(r.encoderInput);
   j += ",\"encoderInputReason\":" + JsonString(r.encoderInputWhy);
-  j += ",\"colourPlan\":" + JsonString(r.colourPlan);
-  j += ",\"colour\":{\"primaries\":" + std::to_string(r.color.primaries) +
+  j += ",\"colorPlan\":" + JsonString(r.colourPlan);
+  j += ",\"color\":{\"primaries\":" + std::to_string(r.color.primaries) +
        ",\"transfer\":" + std::to_string(r.color.transfer) +
        ",\"matrix\":" + std::to_string(r.color.matrix) +
        ",\"range\":" + std::to_string(r.color.range) + "}";

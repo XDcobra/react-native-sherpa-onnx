@@ -396,7 +396,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   }
   out[@"sources"] = resolved;
   // E25: the LUT FileSources of `colour.luts` become paths, like the images.
-  NSDictionary *colour = [c[@"colour"] isKindOfClass:[NSDictionary class]] ? c[@"colour"] : nil;
+  NSDictionary *colour = [c[@"color"] isKindOfClass:[NSDictionary class]] ? c[@"color"] : nil;
   if (colour != nil) {
     NSMutableDictionary *col = [colour mutableCopy];
     NSArray *luts = [colour[@"luts"] isKindOfClass:[NSArray class]] ? colour[@"luts"] : @[];
@@ -414,7 +414,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
       if (path.length == 0) {
         [rh cleanup];
         *code = ec ?: @"VIDEO_INVALID_ARGUMENT";
-        *message = em ?: [NSString stringWithFormat:@"colour.luts[%lu]: not a readable file",
+        *message = em ?: [NSString stringWithFormat:@"color.luts[%lu]: not a readable file",
                                                     (unsigned long)i];
         return nil;
       }
@@ -422,7 +422,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
       [paths addObject:path];
     }
     col[@"luts"] = paths;
-    out[@"colour"] = col;
+    out[@"color"] = col;
   }
   NSError *err = nil;
   NSData *data = [NSJSONSerialization dataWithJSONObject:out options:0 error:&err];
@@ -493,7 +493,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     @"displayWidth" : @(probe.displayWidth),
     @"displayHeight" : @(probe.displayHeight),
     @"rotation" : @(probe.rotation),
-    @"colour" : @{
+    @"color" : @{
       @"primaries" : @(probe.color.primaries),
       @"transfer" : @(probe.color.transfer),
       @"matrix" : @(probe.color.matrix),
@@ -511,7 +511,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     probe.log = SherpaAppleLogCurve(path);
   }
   // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
-  dict[@"colourJson"] =
+  dict[@"colorJson"] =
       [NSString stringWithUTF8String:sherpa_onnx::video::ProbeColourJson(probe).c_str()] ?: @"{}";
   resolve(dict);
 }

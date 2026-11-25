@@ -20,6 +20,7 @@ import type {
   AudioPeaksImages,
 } from './types';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
+import { parseColorString } from '../videobuffer/colorString';
 
 export type {
   AudioPeaks,
@@ -81,10 +82,11 @@ function rgb(
   fallback: string,
   what: string
 ): number[] {
-  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex ?? fallback);
-  if (!m) throw invalid(`${what} must be #rrggbb`);
-  const v = parseInt(m[1]!, 16);
-  return [Math.floor(v / 65536) % 256, Math.floor(v / 256) % 256, v % 256];
+  const [r, g, b] = parseColorString(hex ?? fallback, what, {
+    alpha: false,
+    code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
+  });
+  return [r, g, b].map((c) => Math.round(c * 255));
 }
 
 function copyChecked(

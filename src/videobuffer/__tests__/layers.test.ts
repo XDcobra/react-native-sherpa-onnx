@@ -177,6 +177,24 @@ describe('layers wire format', () => {
     expect(native.releaseVideoBuffer).toHaveBeenCalledTimes(3);
   });
 
+  it('takes every form of the colour grammar for a border, and its source rectangle', async () => {
+    for (const color of ['#fff', '#fff8', '#ffffff', '#ffffff80']) {
+      await exportVideo(OFF, dest, 'mp4', {
+        layers: [
+          layer({
+            border: { width: 0.01, color },
+            sourceRect: { x: 0.25, y: 0, w: 0.5, h: 1 },
+            z: -3,
+          }),
+        ],
+      });
+      const l = lastExportOptions().composition.layers[0];
+      expect(l.border).toEqual({ width: 0.01, color });
+      expect(l.sourceRect).toEqual([0.25, 0, 0.5, 1]);
+      expect(l.z).toBe(-3);
+    }
+  });
+
   it('rejects the exported clip itself as a layer', async () => {
     await expect(
       exportVideo(OFF, dest, 'mp4', {
@@ -190,7 +208,13 @@ describe('layers wire format', () => {
     [{ shape: 'oval' as never }, /shape/],
     [{ cornerRadius: 0.7 }, /cornerRadius/],
     [{ border: { width: 0.01, color: 'red' } }, /border\.color/],
-    [{ crop: { x: 0.5, y: 0, w: 0.6, h: 1 } }, /crop/],
+    [{ sourceRect: { x: 0.5, y: 0, w: 0.6, h: 1 } }, /sourceRect/],
+    [
+      { border: { width: 0.01, color: '#ffffff0' } },
+      /border\.color must be '#rgb'/,
+    ],
+    [{ z: 1.5 }, /layers\[0\]\.z must be an integer/],
+    [{ z: Infinity }, /layers\[0\]\.z must be an integer/],
     [{ volume: 5 }, /volume/],
     [{ opacity: -1 }, /opacity/],
     [{ toUs: 0 }, /fromUs < toUs/],

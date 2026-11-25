@@ -167,7 +167,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     probeVideo(fileSourceFromBundledPath(bundledVideo))
       .then((p) => {
         if (!alive) return;
-        const c = p.colour;
+        const c = p.color;
         setColourReadout(
           `${c.curve}, ${c.bitDepth}-bit, H.273 ${c.primaries}/${c.transfer}/${
             c.matrix

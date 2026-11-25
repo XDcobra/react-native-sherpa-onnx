@@ -110,7 +110,7 @@ Curve SdrCurve(const SourceColor& s) {
 }
 
 Status Invalid(const std::string& what) {
-  return Status::Fail(kErrInvalidArgument, "colour: " + what);
+  return Status::Fail(kErrInvalidArgument, "color: " + what);
 }
 
 /** The gamut step from `from` to `to`: identity within one class, else the matrix. */

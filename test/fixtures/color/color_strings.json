@@ -1,0 +1,34 @@
+{
+  "comment": "The one colour grammar of the SDK: '#rgb', '#rgba', '#rrggbb', '#rrggbbaa' (hex digits in either case, '#' required). Read by the host tests (compose_color_string_test.cpp) and by jest (colorString.test.ts). rgba is 0..255 per channel.",
+  "valid": [
+    { "s": "#fff", "rgba": [255, 255, 255, 255], "alpha": false },
+    { "s": "#000", "rgba": [0, 0, 0, 255], "alpha": false },
+    { "s": "#1a2", "rgba": [17, 170, 34, 255], "alpha": false },
+    { "s": "#0f08", "rgba": [0, 255, 0, 136], "alpha": true },
+    { "s": "#ABCD", "rgba": [170, 187, 204, 221], "alpha": true },
+    { "s": "#ff0000", "rgba": [255, 0, 0, 255], "alpha": false },
+    { "s": "#2563eb", "rgba": [37, 99, 235, 255], "alpha": false },
+    { "s": "#2563EB", "rgba": [37, 99, 235, 255], "alpha": false },
+    { "s": "#FF000080", "rgba": [255, 0, 0, 128], "alpha": true },
+    { "s": "#0000009e", "rgba": [0, 0, 0, 158], "alpha": true },
+    { "s": "#ffffff00", "rgba": [255, 255, 255, 0], "alpha": true }
+  ],
+  "invalid": [
+    "",
+    "#",
+    "ff0000",
+    "fff",
+    "#ff",
+    "#12345",
+    "#1234567",
+    "#123456789",
+    "#gggggg",
+    "#12 456",
+    " #ffffff",
+    "#ffffff ",
+    "##ffffff",
+    "#ff00zz",
+    "rgb(255,0,0)",
+    "red"
+  ]
+}

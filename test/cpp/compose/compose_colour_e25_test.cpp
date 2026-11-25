@@ -566,11 +566,11 @@ TEST(ComposeE25Output, DynamicRangeChoosesTheOutput) {
 TEST(ComposeE25Spec, ParsesTheColourOfAComposition) {
   CompositionSpec spec;
   const std::string json = R"({"sources":[{"image":"/a.png"}],
-    "colour":{"dynamicRange":"keepHdr","hdrFormat":"pq","dolbyVision":"regenerate",
+    "color":{"dynamicRange":"keepHdr","hdrFormat":"pq","dolbyVision":"regenerate",
               "luts":["/look.cube","/log.cube"],
               "pieces":[{"override":{"curve":"appleLog","primaries":9},
                          "lut":{"index":1,"strength":0.25,"inputSpace":"appleLog"}},null]},
-    "layers":[{"source":1,"fromUs":0,"toUs":1000,"colour":{"lut":{"index":0}}}]})";
+    "layers":[{"source":1,"fromUs":0,"toUs":1000,"color":{"lut":{"index":0}}}]})";
   const Status st = ParseCompositionJson(json, &spec);
   ASSERT_TRUE(st.ok) << st.errorMessage;
   EXPECT_EQ(spec.colour.request.range, DynamicRange::KeepHdr);
@@ -589,7 +589,7 @@ TEST(ComposeE25Spec, ParsesTheColourOfAComposition) {
   EXPECT_EQ(spec.layers[0].look.inputSpace, LutInputSpace::Rec709);
   EXPECT_FALSE(spec.empty());
   // A colour-only composition is not empty either (the clip alone with a look).
-  ASSERT_TRUE(ParseCompositionJson(R"({"sources":[],"colour":{"dynamicRange":"keepHdr"}})", &spec).ok);
+  ASSERT_TRUE(ParseCompositionJson(R"({"sources":[],"color":{"dynamicRange":"keepHdr"}})", &spec).ok);
   EXPECT_FALSE(spec.empty());
   // Errors name the field.
   auto bad = [&](const std::string& j, const std::string& want) {
@@ -597,13 +597,13 @@ TEST(ComposeE25Spec, ParsesTheColourOfAComposition) {
     EXPECT_FALSE(s.ok) << j;
     EXPECT_NE(s.errorMessage.find(want), std::string::npos) << s.errorMessage;
   };
-  bad(R"({"colour":{"dynamicRange":"hdr"}})", "dynamicRange");
-  bad(R"({"colour":{"hdrFormat":"hdr10"}})", "hdrFormat");
-  bad(R"({"colour":{"pieces":[{"lut":{"index":0}}]}})", "segments[0].colour.lut.index");
-  bad(R"({"colour":{"luts":["/a"],"pieces":[{"lut":{"index":0,"strength":2}}]}})", "strength");
-  bad(R"({"colour":{"pieces":[{"override":{"curve":"slog3"}}]}})", "curve");
-  bad(R"({"colour":{"pieces":[{"override":{"primaries":3}}]}})", "primaries");
-  bad(R"({"colour":{"luts":["/a"],"pieces":[{"lut":{"index":0,"inputSpace":"aces"}}]}})",
+  bad(R"({"color":{"dynamicRange":"hdr"}})", "dynamicRange");
+  bad(R"({"color":{"hdrFormat":"hdr10"}})", "hdrFormat");
+  bad(R"({"color":{"pieces":[{"lut":{"index":0}}]}})", "segments[0].color.lut.index");
+  bad(R"({"color":{"luts":["/a"],"pieces":[{"lut":{"index":0,"strength":2}}]}})", "strength");
+  bad(R"({"color":{"pieces":[{"override":{"curve":"slog3"}}]}})", "curve");
+  bad(R"({"color":{"pieces":[{"override":{"primaries":3}}]}})", "primaries");
+  bad(R"({"color":{"luts":["/a"],"pieces":[{"lut":{"index":0,"inputSpace":"aces"}}]}})",
       "inputSpace");
 }
 

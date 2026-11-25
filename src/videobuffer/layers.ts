@@ -1,6 +1,7 @@
 import { assertFileSourceSupportedOnPlatform } from '../fileio/platformValidation';
 import type { FileSource } from '../fileio/types';
-import type { ColourWire, PreparedColour } from './colour';
+import type { ColorWire, PreparedColor } from './color';
+import { parseColorString } from './colorString';
 import type {
   ExportVideoImageSource,
   ExportVideoLayer,
@@ -27,8 +28,6 @@ function isFraction(v: unknown): v is number {
 function fail(at: string, what: string): never {
   throw new Error(`VIDEO_INVALID_ARGUMENT: ${at} ${what}`);
 }
-
-const HEX_COLOUR = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function isBufferSource(v: unknown): boolean {
   if (typeof v === 'string') return true;
@@ -113,26 +112,27 @@ export function normalizeExportLayers(
     }
     const rotation = b.rotation ?? 0;
     if (!isFiniteNumber(rotation)) fail(`${at}.box.rotation`, 'must be finite');
-    let crop = l.crop;
-    if (crop !== undefined) {
+    let sourceRect = l.sourceRect;
+    if (sourceRect !== undefined) {
+      const r = sourceRect;
       if (
-        crop === null ||
-        typeof crop !== 'object' ||
-        !isFraction(crop.x) ||
-        !isFraction(crop.y) ||
-        !isFraction(crop.w) ||
-        !isFraction(crop.h) ||
-        crop.w === 0 ||
-        crop.h === 0 ||
-        crop.x + crop.w > 1 + 1e-9 ||
-        crop.y + crop.h > 1 + 1e-9
+        r === null ||
+        typeof r !== 'object' ||
+        !isFraction(r.x) ||
+        !isFraction(r.y) ||
+        !isFraction(r.w) ||
+        !isFraction(r.h) ||
+        r.w === 0 ||
+        r.h === 0 ||
+        r.x + r.w > 1 + 1e-9 ||
+        r.y + r.h > 1 + 1e-9
       ) {
         fail(
-          `${at}.crop`,
+          `${at}.sourceRect`,
           'must be { x, y, w, h }: fractions of the picture, inside it'
         );
       }
-      crop = { x: crop.x, y: crop.y, w: crop.w, h: crop.h };
+      sourceRect = { x: r.x, y: r.y, w: r.w, h: r.h };
     }
     const shape = l.shape ?? 'rect';
     if (shape !== 'rect' && shape !== 'round' && shape !== 'circle') {
@@ -160,15 +160,16 @@ export function normalizeExportLayers(
           'must be 0..0.5 (of the frame’s shorter side)'
         );
       }
-      if (typeof border.color !== 'string' || !HEX_COLOUR.test(border.color)) {
-        fail(`${at}.border.color`, "must be '#rrggbb' or '#rrggbbaa'");
-      }
+      parseColorString(border.color, `${at}.border.color`, {
+        alpha: true,
+        code: 'VIDEO_INVALID_ARGUMENT',
+      });
       border = { width: border.width, color: border.color };
     }
     const opacity = l.opacity ?? 1;
     if (!isFraction(opacity)) fail(`${at}.opacity`, 'must be 0..1');
     const z = l.z ?? 0;
-    if (!isFiniteNumber(z)) fail(`${at}.z`, 'must be a finite number');
+    if (!Number.isInteger(z)) fail(`${at}.z`, 'must be an integer');
     const volume = l.volume ?? 1;
     if (!isFiniteNumber(volume) || volume < 0 || volume > 4) {
       fail(`${at}.volume`, 'must be 0..4');
@@ -182,13 +183,13 @@ export function normalizeExportLayers(
       shape,
       cornerRadius,
       opacity,
-      z: Math.round(z),
+      z,
       volume,
     };
-    if (crop) out.crop = crop;
+    if (sourceRect) out.sourceRect = sourceRect;
     if (border) out.border = border;
-    // E25: checked by `prepareColour`.
-    if (l.colourOverride !== undefined) out.colourOverride = l.colourOverride;
+    // E25: checked by `prepareColor`.
+    if (l.colorOverride !== undefined) out.colorOverride = l.colorOverride;
     if (l.lut !== undefined) out.lut = l.lut;
     return out;
   });
@@ -199,8 +200,8 @@ export type CompositionWire = {
   sources: Array<{ video: string } | { image: FileSource }>;
   pieces?: number[];
   layers?: Array<Record<string, unknown>>;
-  /** E25 (`colour.ts`). */
-  colour?: ColourWire;
+  /** E25 (`color.ts`). */
+  color?: ColorWire;
 };
 
 /** A composition's wire object and the VideoBuffers opened for it. */
@@ -236,7 +237,7 @@ export async function prepareComposition(
   segments: ExportVideoSegment[] | undefined,
   layers: ExportVideoLayer[] | undefined,
   openers: CompositionOpeners,
-  colour?: PreparedColour
+  color?: PreparedColor
 ): Promise<PreparedComposition> {
   const anySource = (segments ?? []).some((s) => s.source !== undefined);
   const anyLayer = (layers ?? []).length > 0;
@@ -249,7 +250,7 @@ export async function prepareComposition(
   };
   if (!anySource && !anyLayer) {
     return {
-      wire: colour ? { sources: [], colour: colour.wire } : undefined,
+      wire: color ? { sources: [], color: color.wire } : undefined,
       opened,
       release,
     };
@@ -333,16 +334,19 @@ export async function prepareComposition(
         z: l.z ?? 0,
         volume: l.volume ?? 1,
       };
-      if (l.crop) w.crop = [l.crop.x, l.crop.y, l.crop.w, l.crop.h];
+      if (l.sourceRect) {
+        const r = l.sourceRect;
+        w.sourceRect = [r.x, r.y, r.w, r.h];
+      }
       if (l.border) w.border = { width: l.border.width, color: l.border.color };
-      const look = colour?.layers[i];
-      if (look) w.colour = look;
+      const look = color?.layers[i];
+      if (look) w.color = look;
       wireLayers.push(w);
     }
     const wire: CompositionWire = { sources };
     if (anySource) wire.pieces = pieces;
     if (wireLayers.length > 0) wire.layers = wireLayers;
-    if (colour) wire.colour = colour.wire;
+    if (color) wire.color = color.wire;
     return { wire, opened, release };
   } catch (e) {
     await release();

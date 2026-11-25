@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "compose/ColorString.h"
 #include "compose/text/MiniJson.h"
 #include "compose/text/TextSpec.h"
 
@@ -59,12 +60,15 @@ Status ReadLayer(const JsonValue& l, size_t i, LayerSpec* out) {
   double z = 0;
   st = ReadNumber(l, "z", at, &z);
   if (!st.ok) return st;
-  li.z = static_cast<int>(std::lround(z));
-  if (const JsonValue* c = l.find("crop"); c != nullptr && !c->isNull()) {
-    if (!c->isArray() || c->array.size() != 4) return Bad(at + ".crop must be [x, y, w, h]");
+  if (z != std::floor(z) || std::fabs(z) > 2147483647.0) {
+    return Bad(at + ".z must be an integer");
+  }
+  li.z = static_cast<int>(z);
+  if (const JsonValue* c = l.find("sourceRect"); c != nullptr && !c->isNull()) {
+    if (!c->isArray() || c->array.size() != 4) return Bad(at + ".sourceRect must be [x, y, w, h]");
     double r[4];
     for (int k = 0; k < 4; ++k) {
-      if (!c->array[k].isNumber()) return Bad(at + ".crop must be [x, y, w, h]");
+      if (!c->array[k].isNumber()) return Bad(at + ".sourceRect must be [x, y, w, h]");
       r[k] = c->array[k].number;
     }
     li.crop = RectD{r[0], r[1], r[2], r[3]};
@@ -87,8 +91,8 @@ Status ReadLayer(const JsonValue& l, size_t i, LayerSpec* out) {
     if (!st.ok) return st;
     if (const JsonValue* col = b->find("color"); col != nullptr && !col->isNull()) {
       Rgba rgba;
-      if (!col->isString() || !text::ParseHexColor(col->string, &rgba)) {
-        return Bad(at + ".border.color must be a colour string like \"#RRGGBB\" or \"#RRGGBBAA\"");
+      if (!col->isString() || !ParseColorString(col->string, &rgba)) {
+        return Bad(at + ".border.color must be " + kColorStringGrammar);
       }
       li.borderColor = rgba;
     }
@@ -97,14 +101,14 @@ Status ReadLayer(const JsonValue& l, size_t i, LayerSpec* out) {
 }
 
 Status ReadColour(const JsonValue& c, ColourSpec* out) {
-  if (!c.isObject()) return Bad("colour must be an object");
+  if (!c.isObject()) return Bad("color must be an object");
   if (const JsonValue* d = c.find("dynamicRange"); d != nullptr && !d->isNull()) {
     if (d->isString() && d->string == "sdr") {
       out->request.range = DynamicRange::Sdr;
     } else if (d->isString() && d->string == "keepHdr") {
       out->request.range = DynamicRange::KeepHdr;
     } else {
-      return Bad("colour.dynamicRange must be 'sdr' or 'keepHdr'");
+      return Bad("color.dynamicRange must be 'sdr' or 'keepHdr'");
     }
   }
   if (const JsonValue* f = c.find("hdrFormat"); f != nullptr && !f->isNull()) {
@@ -113,7 +117,7 @@ Status ReadColour(const JsonValue& c, ColourSpec* out) {
     } else if (f->isString() && f->string == "pq") {
       out->request.format = HdrFormat::Pq;
     } else {
-      return Bad("colour.hdrFormat must be 'hlg' or 'pq'");
+      return Bad("color.hdrFormat must be 'hlg' or 'pq'");
     }
   }
   if (const JsonValue* d = c.find("dolbyVision"); d != nullptr && !d->isNull()) {
@@ -122,22 +126,22 @@ Status ReadColour(const JsonValue& c, ColourSpec* out) {
     } else if (d->isString() && d->string == "regenerate") {
       out->dolbyVision = DolbyVisionMode::Regenerate;
     } else {
-      return Bad("colour.dolbyVision must be 'drop' or 'regenerate'");
+      return Bad("color.dolbyVision must be 'drop' or 'regenerate'");
     }
   }
   if (const JsonValue* l = c.find("luts"); l != nullptr && !l->isNull()) {
-    if (!l->isArray()) return Bad("colour.luts must be an array of paths");
+    if (!l->isArray()) return Bad("color.luts must be an array of paths");
     for (const JsonValue& p : l->array) {
-      if (!p.isString() || p.string.empty()) return Bad("colour.luts must be an array of paths");
+      if (!p.isString() || p.string.empty()) return Bad("color.luts must be an array of paths");
       out->luts.push_back(p.string);
     }
   }
   if (const JsonValue* p = c.find("pieces"); p != nullptr && !p->isNull()) {
-    if (!p->isArray()) return Bad("colour.pieces must be an array");
+    if (!p->isArray()) return Bad("color.pieces must be an array");
     for (size_t i = 0; i < p->array.size(); ++i) {
       LookSpec look;
       if (!p->array[i].isNull()) {
-        Status st = ParseLookJson(p->array[i], "segments[" + std::to_string(i) + "].colour",
+        Status st = ParseLookJson(p->array[i], "segments[" + std::to_string(i) + "].color",
                                   out->luts.size(), &look);
         if (!st.ok) return st;
       }
@@ -188,7 +192,7 @@ Status ParseLookJson(const JsonValue& v, const std::string& at, size_t lutCount,
     double index = -1;
     if (!Num(*l, "index", &index) || index < 0 || index != std::floor(index) ||
         index >= static_cast<double>(lutCount)) {
-      return Bad(at + ".lut.index must name a LUT of colour.luts");
+      return Bad(at + ".lut.index must name a LUT of color.luts");
     }
     out->lut = static_cast<int>(index);
     Status st = ReadNumber(*l, "strength", at + ".lut", &out->strength);
@@ -220,7 +224,7 @@ Status ParseCompositionJson(const std::string& json, CompositionSpec* out) {
   const JsonValue& root = parsed.value;
   if (!root.isObject()) return Bad("must be an object");
   // Colour first: looks of layers name its LUTs.
-  if (const JsonValue* c = root.find("colour"); c != nullptr && !c->isNull()) {
+  if (const JsonValue* c = root.find("color"); c != nullptr && !c->isNull()) {
     Status st = ReadColour(*c, &out->colour);
     if (!st.ok) return st;
   }
@@ -262,8 +266,8 @@ Status ParseCompositionJson(const std::string& json, CompositionSpec* out) {
       if (!std::isfinite(spec.volume) || spec.volume < 0 || spec.volume > 4) {
         return Bad("layers[" + std::to_string(i) + "].volume must be 0..4");
       }
-      if (const JsonValue* c = l->array[i].find("colour"); c != nullptr && !c->isNull()) {
-        st = ParseLookJson(*c, "layers[" + std::to_string(i) + "].colour",
+      if (const JsonValue* c = l->array[i].find("color"); c != nullptr && !c->isNull()) {
+        st = ParseLookJson(*c, "layers[" + std::to_string(i) + "].color",
                            out->colour.luts.size(), &spec.look);
         if (!st.ok) return st;
       }

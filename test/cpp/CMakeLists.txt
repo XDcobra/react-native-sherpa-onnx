@@ -1729,6 +1729,8 @@ add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_encode_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_text_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_layers_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_color_string_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_spec_names_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_decoder_budget_test.cpp"
   "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
   ${COMPOSE_SOURCES}

@@ -18,7 +18,7 @@ import {
   getHdrExportSupport,
   releaseVideoBuffer,
   type HdrExportSupport,
-  type VideoColourOverride,
+  type VideoColorOverride,
   type VideoDynamicRange,
   type ExportVideoCanvas,
   type ExportVideoCrop,
@@ -121,7 +121,7 @@ export type MatrixCase = {
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
   /** E25: the clip's look (a LUT by file name inside `in/`, or a bundled asset path `asset:<path>`). */
-  colourOverride?: VideoColourOverride;
+  colorOverride?: VideoColorOverride;
   lut?: {
     file: string;
     strength?: number;
@@ -244,7 +244,7 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
       overlays,
       texts: c.texts,
       textTracks: c.textTracks,
-      colourOverride: c.colourOverride,
+      colorOverride: c.colorOverride,
       lut,
       dynamicRange: c.dynamicRange,
       hdrFormat: c.hdrFormat,
@@ -298,7 +298,7 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
             toUs: c.toUs,
             overlays,
             texts: c.texts,
-            colourOverride: c.colourOverride,
+            colorOverride: c.colorOverride,
             lut,
             decodePolicy: c.decodePolicy,
             encodePolicy: c.encodePolicy,

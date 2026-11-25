@@ -272,7 +272,7 @@ Content sniff only (extension is not used as a demuxer hint). Compare `inputForm
 | `codecName` | Primary **video** codec short name (`h264`, `hevc`, `vp9`, …). |
 | `codedWidth` / `codedHeight` | Coded frame size from the video stream. |
 | `audioCodecName` | Present when a primary audio track exists (`aac`, `opus`, …). |
-| `displayWidth` / `displayHeight` / `rotation` / `colour` | The upright size, the clockwise rotation and the declared colour, as `probeVideo` returns them. |
+| `displayWidth` / `displayHeight` / `rotation` / `color` | The upright size, the clockwise rotation and the declared colour, as `probeVideo` returns them. |
 
 A string path is rejected (`VIDEO_INVALID_ARGUMENT`). Same `FileSource` resolver as open (including `fileio_nofd` copy + unpin when the call returns).
 
@@ -290,7 +290,7 @@ const p = await probeVideo({ kind: 'fs', path: '/tmp/portrait.mov' });
 //       codedWidth: 1920, codedHeight: 1080 }
 ```
 
-What a player sees of the file, without opening a buffer: the **upright** size (the coded size with the rotation applied), the clockwise `rotation` (0, 90, 180 or 270) and the colour description the file declares (ITU-T H.273 codes, `range` 0 unspecified / 1 limited / 2 full; without a `colr` box the H.264 / HEVC VUI). `colour` also says how the compositor reads the clip (`curve`: `sdr`, `hlg`, `pq`, `appleLog`, `log` or `unknown`), its `bitDepth`, a Dolby Vision configuration (`dolbyVision: { profile, level, compatibility }`) and the static HDR metadata (`masteringDisplay`, `contentLight`, from the container, the HEVC configuration or the first frame's SEI); see [Colour: HDR, Log and LUTs](#colour-hdr-log-and-luts). Use it to choose a canvas before the clip is opened. The rotation is the one the export applies. Unlike `probeVideoFileContainer` it rejects on failure (`VIDEO_CONTAINER_UNSUPPORTED`, `VIDEO_NO_VIDEO_TRACK`, `VIDEO_FILE_CORRUPT`).
+What a player sees of the file, without opening a buffer: the **upright** size (the coded size with the rotation applied), the clockwise `rotation` (0, 90, 180 or 270) and the colour description the file declares (ITU-T H.273 codes, `range` 0 unspecified / 1 limited / 2 full; without a `colr` box the H.264 / HEVC VUI). `color` also says how the compositor reads the clip (`curve`: `sdr`, `hlg`, `pq`, `appleLog`, `log` or `unknown`), its `bitDepth`, a Dolby Vision configuration (`dolbyVision: { profile, level, compatibility }`) and the static HDR metadata (`masteringDisplay`, `contentLight`, from the container, the HEVC configuration or the first frame's SEI); see [Colour: HDR, Log and LUTs](#colour-hdr-log-and-luts). Use it to choose a canvas before the clip is opened. The rotation is the one the export applies. Unlike `probeVideoFileContainer` it rejects on failure (`VIDEO_CONTAINER_UNSUPPORTED`, `VIDEO_NO_VIDEO_TRACK`, `VIDEO_FILE_CORRUPT`).
 
 #### `getExportOutputSize(video, options?)`
 
@@ -432,7 +432,7 @@ Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAIL
 | `maxSide` | no cap | Longest side of the still; it is rendered at that size. |
 | `segments`, `fromUs` / `toUs`, `overlays`, `texts`, `layers` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
 | `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo` (see **Canvas and framing**); the still has the canvas size (`maxSide` applies). |
-| `colourOverride`, `lut` | — | The looks, as for `exportVideo` (see [Colour](#colour-hdr-log-and-luts)); a still is SDR. |
+| `colorOverride`, `lut` | — | The looks, as for `exportVideo` (see [Colour](#colour-hdr-log-and-luts)); a still is SDR. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
 
@@ -463,7 +463,7 @@ Timeline thumbnails from the GPU compositor: the frames an export of the same co
 | `segments`, `fromUs` / `toUs` | — | The composition, as for `exportVideo`; the times are then output times. |
 | `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo`; a thumbnail has the canvas aspect at `maxSide`, its blur scaled with it. |
 | `layers` | — | The layers, as for `exportVideo`. |
-| `colourOverride`, `lut` | — | The looks, as for `exportVideo`. |
+| `colorOverride`, `lut` | — | The looks, as for `exportVideo`. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 
 #### `exportVideo(video, output, format, options?)`
@@ -524,7 +524,7 @@ The frames are decoded ahead on a thread of their own while the GPU draws the pr
 A composition can show other files than the exported clip (E24 / E15 / E16):
 
 - **`segments[].source`**: a segment of another video (`{ fromUs, toUs, source: { video } }`, times on that video) or a still image (`{ durationUs, source: { image } }`, timed like a blank, silent). They meet the frame like the clip's segments (`fit`, `crop`; default `fill`) and keep the clip's frame rate.
-- **`layers`**: videos or images drawn over the segments for `[fromUs, toUs)` of the output: a `box { cx, cy, w, rotation }` in fractions of the frame (the height follows the cropped picture), `crop { x, y, w, h }` of the picture, `shape: 'rect' | 'round' | 'circle'` (anti-aliased; a straight `rect` sits on whole pixels so tiles meet without a seam), `cornerRadius` (of the box's shorter side), `border { width, color }` (width of the frame's shorter side), `opacity`, `z`, and for videos `sourceInUs` and `volume`.
+- **`layers`**: videos or images drawn over the segments for `[fromUs, toUs)` of the output: a `box { cx, cy, w, rotation }` in fractions of the frame (the height follows the cropped picture), `sourceRect { x, y, w, h }`, the part of the picture shown (its corner and size as fractions of the picture; segments zoom with `crop { x, y, zoom }` instead), `shape: 'rect' | 'round' | 'circle'` (anti-aliased; a straight `rect` sits on whole pixels so tiles meet without a seam), `cornerRadius` (of the box's shorter side), `border { width, color }` (width of the frame's shorter side), `opacity`, `z` (an integer), and for videos `sourceInUs` and `volume`.
 - **Order:** the segment's picture, then the layers by `z` (equal `z` keeps the list order), then `overlays`, then `texts`: captions are above every layer.
 - **Time:** output time t shows the layer frame nearest to `sourceInUs + (t - fromUs)` (the export's frame rule), so a 24 or 60 fps layer on a 30 fps output shows the right frames; past its last frame the last one stays.
 - **Sound:** with `audio: { source: 'track' }` the mix has every segment's sound from its own file and every video layer's sound at its `volume` (`0` = silent). Images and `audio: { mix }` / `{ buffer }` exports take no layer sound.
@@ -579,14 +579,14 @@ flowchart LR
   L --> T[tone map<br/>BT.2390 EETF on the largest channel]
   T --> G[gamut<br/>BT.2020 to BT.709]
   G --> E[encode the output transfer]
-  O[colourOverride] -.-> D
+  O[colorOverride] -.-> D
 ```
 
 - **Tone map.** One operator on both platforms: the BT.2390 EETF applied to the largest channel in PQ, from the source's peak (PQ: MaxCLL or the mastering display's maximum, else 1000 cd/m²; HLG: the BT.2100 OOTF at 1000 cd/m²) to 203 cd/m² (BT.2408 reference white) for SDR, or 1000 cd/m² for keep-HDR HLG. Colours inside BT.709 stay as they are on the way from BT.2020; colours outside move towards the grey of their own luminance until they reach the edge.
 - **Keep HDR.** HLG and PQ are tagged in the stream and the container (`colr`); PQ also writes the mastering display and the content light level (`mdcv`, `clli`). Android needs a 10-bit HEVC encoder with `FEATURE_HdrEditing` (Main10, or Main10HDR10 for PQ; for HLG `FEATURE_HlgEditing` on Android 15 is enough) and an RGBA1010102 input surface; iOS uses VideoToolbox HEVC Main10. Without one the export fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` instead of writing SDR. `keepHdr` needs `codec: 'hevc'`.
 - **Dolby Vision.** A source's Dolby Vision metadata is dropped and its base layer is shown (profile 5, which has no compatible base, is refused). `dolbyVision: 'regenerate'` with keep-HDR HLG (`hdrFormat: 'pq'` with it fails with `VIDEO_INVALID_ARGUMENT`) writes Dolby Vision 8.4 that VideoToolbox derives from the picture (iOS 18 / macOS 15; `getHdrExportSupport().dolbyVision`).
-- **Log.** Apple Log (its `logs` sample entry atom; iOS cross-checks AVFoundation's log transfer on 17.2+) is decoded with Apple's published curve and rendered like HLG. Apple Log 2 and Samsung Log are read as `curve: 'log'`: shown as stored, for the maker's LUT with `inputSpace: 'source'` (Samsung's white paper has no licence the SDK can use, so it has no built-in curve). Log footage tagged as Rec.709 takes `colourOverride: { curve: 'log' }`.
-- **`colourOverride`** replaces what the file says (`curve`, `primaries`) for wrongly tagged clips.
+- **Log.** Apple Log (its `logs` sample entry atom; iOS cross-checks AVFoundation's log transfer on 17.2+) is decoded with Apple's published curve and rendered like HLG. Apple Log 2 and Samsung Log are read as `curve: 'log'`: shown as stored, for the maker's LUT with `inputSpace: 'source'` (Samsung's white paper has no licence the SDK can use, so it has no built-in curve). Log footage tagged as Rec.709 takes `colorOverride: { curve: 'log' }`.
+- **`colorOverride`** replaces what the file says (`curve`, `primaries`) for wrongly tagged clips.
 - **LUTs.** `.cube` files, 1D, 3D or both (3D up to 65³, `DOMAIN_MIN` / `DOMAIN_MAX` and Resolve's input ranges), applied on the GPU with tetrahedral interpolation. `inputSpace` is what the LUT reads: `rec709` (default: the picture rendered to SDR first; with keep-HDR the result is lifted back by the inverse tone map to the source's peak, then tone mapped to the output's peak where that is lower, e.g. Apple Log on HLG), `appleLog`, `linear` (BT.709 linear light, 1.0 = 203 cd/m²) or `source` (the stored signal). `strength` blends it with the picture without it. The SDK bundles no looks. A file that does not parse fails with `VIDEO_INVALID_ARGUMENT` and its line number.
 - **Report.** `report.dynamicRange` (`sdr`, `hlg`, `pq`), `bitDepth`, `dolbyVision` (`none` or `8.4`) and the HDR metadata written.
 
@@ -632,7 +632,7 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 | `dynamicRange` | `'sdr'` | `'sdr'`: HDR and Log clips tone mapped to 8-bit BT.709. `'keepHdr'`: 10-bit HEVC HLG / PQ, see **Colour: HDR, Log and LUTs**. |
 | `hdrFormat` | the main clip's | `keepHdr`: `'hlg'` or `'pq'` (HLG for Apple Log and Dolby Vision 8.4). |
 | `dolbyVision` | `'drop'` | `'regenerate'`: Dolby Vision 8.4 from the picture (keep-HDR HLG, Apple). |
-| `colourOverride` / `lut` | — | The colour look of every clip segment (`segments[].colourOverride` / `segments[].lut` override it, `lut: null` removes it; layers carry their own). |
+| `colorOverride` / `lut` | — | The colour look of every clip segment (`segments[].colorOverride` / `segments[].lut` override it, `lut: null` removes it; layers carry their own). |
 | `textTracks` | — | `[{ cues: [{ fromUs, toUs, text }], language?, title?, default?, codec? }]`: switchable subtitle streams, one per language; cues on the **output** timeline, `\n` = line break. Codec by container: mp4 / mov → `mov_text`, mkv → `subrip` (or `ass` / `webvtt`), webm → `webvtt`. `language` is ISO 639-2 (`deu`, `eng`); mov stores the bibliographic form (`ger`). At most one `default`. Cues past the end are dropped; in mp4 / mov overlapping cues end where the next starts. Needs an FFmpeg build with the subtitle encoders (the SDK prebuilts have them from `9.1-1` on), else `VIDEO_ENCODER_UNAVAILABLE`. |
 | `onProgress` | — | `{ percent, encodedUs, phase }`, see below. |
 | `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
@@ -648,7 +648,7 @@ A cancel is seen within milliseconds also while the decoder is slow or stuck (th
 // A landscape clip as a vertical video: the whole picture over a blurred copy of itself,
 // then a zoomed range filling the frame.
 const file = await exportVideo(video, { kind: 'fs', path: '/tmp/vertical.mp4' }, 'mp4', {
-  canvas: { width: 1080, height: 1920, background: { blur: { radius: 40 } } },
+  canvas: { width: 1080, height: 1920, background: { blur: { radius: 0.04 } } },
   fit: 'fit',
   segments: [
     { fromUs: 0, toUs: 2_000_000 },
@@ -661,7 +661,7 @@ const { width, height } = await getExportOutputSize(video, { canvas: { width: 10
 | Option | Meaning |
 | --- | --- |
 | `canvas.width` / `height` | The output size in pixels (each 1..16384, made even; `maxSide` then scales both). Presets are plain numbers: 9:16 1080×1920, 1:1 1080×1080, 4:5 1080×1350, 16:9 1920×1080. |
-| `canvas.background` | `{ blur: { radius } }`: a blurred copy of the same frame covering the canvas, where the picture does not (`radius` is the Gaussian sigma in pixels of the declared canvas, 0..256; `maxSide` scales it with the output). `{ color: '#rrggbb' }` (or `'#rgb'`, sRGB): a solid colour; the default is black. Blanks are always the colour (black by default). |
+| `canvas.background` | `{ blur: { radius } }`: a blurred copy of the same frame covering the canvas, where the picture does not (`radius` is the Gaussian sigma as a fraction of the canvas's shorter side, 0..0.25, so it looks the same at any `maxSide`). `{ color: '#rrggbb' }` (or `'#rgb'`, sRGB; a solid canvas takes no alpha): a solid colour; the default is black. Blanks are always the colour (black by default). |
 | `fit: 'fill'` | The picture covers the canvas and the overflow is cropped (the picture's centre stays). |
 | `fit: 'fit'` | The whole picture is drawn inside the canvas, centred, on whole pixels; the background shows around it. A blur background is only drawn where the picture leaves the canvas bare. |
 | `crop: { x, y, zoom }` | Zooms into the picture: the visible window is `1 / zoom` (1..32) of the picture (`fill`: of the canvas-aspect window) centred on (`x`, `y`) in `0..1` of the picture (default `0.5`) and never leaves it. With `fit` the zoomed window goes into the same place the whole picture would. |
@@ -751,7 +751,7 @@ await exportVideo(video, dest, 'mp4', {
 | `position`, `anchor`, `maxWidth`, `scale`, `opacity` | `position` is where the block's `anchor` (default its centre) sits, fractions of the frame (default `{ x: 0.5, y: 0.85 }`); `maxWidth` is the widest block (box included) as a fraction of the frame width (0.9); `scale` multiplies size, padding and width; `opacity` multiplies the alpha. |
 | `words`, `highlight` | `words[i] = { fromUs, toUs }` times the i-th whitespace-separated word (or give `start` / `end` UTF-16 offsets on every word); `highlight = { color?, box? }` paints the word active at time `t` (`fromUs <= t < toUs`) in `color` and/or on a box. |
 
-Colours are CSS hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB. Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine → `VIDEO_BUFFER_INVALID_STATE`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
+Colours are hex strings (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in sRGB, the one colour grammar of the SDK (also for layer borders, the canvas background and peaks images; those last two take no alpha). Layout is done once per text for the output size and the bitmaps are cached per text and style (a caption shown for 100 frames is drawn once; identical captions share their bitmaps; the cache is capped at 64 MB of bitmaps and drops the least recently used ones). The block is placed on whole pixels and drawn 1:1. Text is SDR graphics: on SDR output its colours are literal sRGB, on an HDR output it will sit at graphics white (203 cd/m2, BT.2408) like images. Differences between platforms come from their fonts (SF on iOS, Roboto on Android) and engines, not from the description. Known limits: the shadow of a colour emoji is coloured on Android; a highlight box with a translucent colour doubles its alpha where two neighbouring words' boxes overlap (use an opaque colour or a padding below half the word gap); an invalid description, an unreadable font file → `VIDEO_INVALID_ARGUMENT` before the export starts; a platform without a text engine → `VIDEO_BUFFER_INVALID_STATE`. A text is limited to a 4096 px font (`size` x the short side x `scale`) and a bitmap of at most 4096 px per side and 8 Mpx (a long line, a big size or `scale`): above that the call fails at once with `VIDEO_INVALID_ARGUMENT` naming the text (`texts[i]`).
 
 **Overlays.** Every overlay image is decoded and premultiplied once at the start (an image more than twice its box is box-filtered down to it first) and drawn by the GPU with its opacity. The decoded frame cache is not used by the export.
 
@@ -895,7 +895,7 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoAudioTrackInfo` | `codec`, `decodable`, `sampleRate`, `channels`, `startMs`, `durationMs`. |
 | `CreateOfflineImageFromVideoOptions` | `sampling`, `fps`, `uniformCount`, `timesUs`, `maxSide`, `onProgress`, `signal`. |
 | `ExportVideoFrameOptions` | `format`, `maxSide`, `quality`, `encodePolicy`. |
-| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colourOverride`, `lut`, `onProgress`, `signal`. |
+| `ExportVideoOptions` | `codec`, `bitrate`, `fromUs`, `toUs`, `segments`, `maxSide`, `audio`, `overlays`, `texts`, `dynamicRange`, `hdrFormat`, `dolbyVision`, `colorOverride`, `lut`, `onProgress`, `signal`. |
 | `ExportVideoSegment` | `ExportVideoClipSegment` \| `ExportVideoBlankSegment`. |
 | `ExportVideoClipSegment` | `{ fromUs, toUs }` range of the clip. |
 | `ExportVideoBlankSegment` | `{ blankUs }`: black picture (silent clip sound) for `blankUs` µs. |
@@ -908,9 +908,9 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoAudioExtractResult` | `{ audio, mediaStartMs, sourceCodec, sourceSampleRate, sourceChannels }`. |
 | `VideoFileDurationProbe` | `{ durationUs, isExact }` from `probeVideoFileDuration`. |
 | `VideoFileContainerProbe` | `{ inputFormatName, codecName, codedWidth, codedHeight, audioCodecName? }`. |
-| `VideoProbe` / `VideoProbeColour` / `VideoColourCurve` | `probeVideo`'s result; `colour` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
+| `VideoProbe` / `VideoProbeColor` / `VideoColorCurve` | `probeVideo`'s result; `color` = `{ primaries, transfer, matrix, range, curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }`; `'sdr'` \| `'hlg'` \| `'pq'` \| `'appleLog'` \| `'log'` \| `'unknown'`. |
 | `VideoDynamicRange` / `HdrExportSupport` | `'sdr'` \| `'keepHdr'`; `{ hlg, pq, dolbyVision, encoder, reason }` from `getHdrExportSupport`. |
-| `VideoColourOverride` / `VideoLut` / `VideoColourLook` | `{ curve?, primaries? }`; `{ source, strength?, inputSpace? }`; `{ colourOverride?, lut? }` (E25 looks of an export, segment or layer). |
+| `VideoColorOverride` / `VideoLut` / `VideoColorLook` | `{ curve?, primaries? }`; `{ source, strength?, inputSpace? }`; `{ colorOverride?, lut? }` (E25 looks of an export, segment or layer). |
 
 ---
 

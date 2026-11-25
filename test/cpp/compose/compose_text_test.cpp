@@ -253,18 +253,6 @@ TEST(ComposeText, Utf8ToUtf16TakesStandardAndJavaModifiedUtf8AndRefusesTheRest) 
   EXPECT_EQ(a.value[0].text16, b.value[0].text16);
 }
 
-TEST(ComposeText, HexColours) {
-  Rgba c;
-  EXPECT_TRUE(ParseHexColor("#fff", &c));
-  EXPECT_DOUBLE_EQ(c.a, 1.0);
-  EXPECT_TRUE(ParseHexColor("#0f08", &c));
-  EXPECT_NEAR(c.a, 136 / 255.0, 1e-9);
-  EXPECT_TRUE(ParseHexColor("#FF000080", &c));
-  EXPECT_FALSE(ParseHexColor("ff0000", &c));
-  EXPECT_FALSE(ParseHexColor("#12345", &c));
-  EXPECT_FALSE(ParseHexColor("#gggggg", &c));
-}
-
 TEST(ComposeText, ActiveWordIsHalfOpenAndTheFirstOfAnOverlap) {
   auto t = Parse(R"([{"text":"a b c","fromUs":0,"toUs":900,
     "words":[{"fromUs":0,"toUs":300},{"fromUs":300,"toUs":600},{"fromUs":500,"toUs":900}]}])");

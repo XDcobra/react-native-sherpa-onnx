@@ -74,9 +74,9 @@ export interface RenderAudioPeaksImageOptions {
   height: number;
   /** Scales the amplitude (default 1: a full-scale sample reaches the lane's edge). */
   gain?: number;
-  /** `#rrggbb` (default `#2563eb`). */
+  /** `#rgb` or `#rrggbb` (default `#2563eb`; the image has no alpha). */
   waveColor?: string;
-  /** `#rrggbb` (default `#111827`). */
+  /** `#rgb` or `#rrggbb` (default `#111827`). */
   backgroundColor?: string;
 }
 

@@ -57,10 +57,10 @@ export interface VideoPreviewComposition {
   crop?: ExportVideoCrop;
   /**
    * E25: the default colour look of the clip segments (a segment's own
-   * `colourOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
+   * `colorOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
    * SDR picture of the export (HDR and Log tone mapped).
    */
-  colourOverride?: import('../videobuffer/types').VideoColourOverride;
+  colorOverride?: import('../videobuffer/types').VideoColorOverride;
   lut?: import('../videobuffer/types').VideoLut;
   /**
    * The sound. `{ source: 'track' }` (default): the clip's track cut like the

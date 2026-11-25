@@ -320,27 +320,27 @@ def cases():
          lut={"file": "look33.cube"}, check="hdr:pq")
     case("applelog_lut", "applelog.mov", lut={"file": "loglook17.cube", "inputSpace": "appleLog"},
          check="rawlut:loglook17.cube")
-    case("log_override_lut", "hlg10.mp4", colourOverride={"curve": "log"},
+    case("log_override_lut", "hlg10.mp4", colorOverride={"curve": "log"},
          lut={"file": "loglook17.cube", "inputSpace": "source"}, check="rawlut:loglook17.cube")
     return c
 
 
 def composition_wire(x, d):
-    """The native wire (`compose::ColourSpec`), as src/videobuffer/colour.ts builds it."""
+    """The native wire (`compose::ColourSpec`), as src/videobuffer/color.ts builds it."""
     col = {"luts": []}
     for k in ("dynamicRange", "hdrFormat", "dolbyVision"):
         if k in x:
             col[k] = x[k]
     lk = {}
-    if "colourOverride" in x:
-        lk["override"] = x["colourOverride"]
+    if "colorOverride" in x:
+        lk["override"] = x["colorOverride"]
     if "lut" in x:
         col["luts"].append(lut_path(d, x["lut"]["file"]))
         lk["lut"] = {"index": 0, "strength": x["lut"].get("strength", 1),
                      "inputSpace": x["lut"].get("inputSpace", "rec709")}
     if lk:
         col["pieces"] = [lk]
-    return {"sources": [], "colour": col}
+    return {"sources": [], "color": col}
 
 
 def write_cases(d):

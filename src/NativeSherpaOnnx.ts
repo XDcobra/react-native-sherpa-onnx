@@ -3554,14 +3554,14 @@ export interface Spec extends TurboModule {
     displayWidth: number;
     displayHeight: number;
     rotation: number;
-    colour: {
+    color: {
       primaries: number;
       transfer: number;
       matrix: number;
       range: number;
     };
     /** E25: `{ curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }` as JSON. */
-    colourJson?: string;
+    colorJson?: string;
   }>;
 
   /**

@@ -280,7 +280,7 @@ TEST_F(ExportLayersTest, ImageLayerWithOpacityAndZOrder) {
   opts.compositionJson = "{\"sources\":[{\"video\":\"" + mid + "\"},{\"image\":\"" + white +
                          "\"}],\"layers\":["
                          "{\"source\":1,\"fromUs\":0,\"toUs\":1000000,\"cx\":0.25,\"cy\":0.5,"
-                         "\"w\":0.5,\"crop\":[0,0.125,1,0.75],\"z\":1},"
+                         "\"w\":0.5,\"sourceRect\":[0,0.125,1,0.75],\"z\":1},"
                          "{\"source\":2,\"fromUs\":0,\"toUs\":1000000,\"cx\":0.5,\"cy\":0.5,"
                          "\"w\":0.4,\"opacity\":0.5,\"z\":2}]}";
   auto st = Export(main, opts, "layers_opacity.mp4");

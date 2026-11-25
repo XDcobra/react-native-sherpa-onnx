@@ -35,7 +35,7 @@ import {
   getHdrExportSupport,
   probeVideo,
 } from '../index';
-import { prepareColour } from '../colour';
+import { prepareColor } from '../color';
 
 const OFF = 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const dest = { kind: 'fs' as const, path: '/tmp/out.mp4' };
@@ -64,8 +64,8 @@ beforeEach(() => {
   native.releaseVideoBuffer!.mockResolvedValue(undefined);
 });
 
-describe('colour wire (E25)', () => {
-  it('sends nothing for an export without colour options', async () => {
+describe('color wire (E25)', () => {
+  it('sends nothing for an export without color options', async () => {
     await exportVideo(OFF, dest, 'mp4');
     expect(lastExportOptions().composition).toBeUndefined();
   });
@@ -78,7 +78,7 @@ describe('colour wire (E25)', () => {
     });
     expect(lastExportOptions().composition).toEqual({
       sources: [],
-      colour: { dynamicRange: 'keepHdr', hdrFormat: 'pq', luts: [] },
+      color: { dynamicRange: 'keepHdr', hdrFormat: 'pq', luts: [] },
     });
   });
 
@@ -109,7 +109,7 @@ describe('colour wire (E25)', () => {
   it('gives every clip segment the options look, a segment its own, blanks none', async () => {
     await exportVideo(OFF, dest, 'mp4', {
       lut: { source: look, strength: 0.5 },
-      colourOverride: { curve: 'log' },
+      colorOverride: { curve: 'log' },
       segments: [
         { fromUs: 0, toUs: 1_000_000 },
         { blankUs: 500_000 },
@@ -122,8 +122,8 @@ describe('colour wire (E25)', () => {
       ],
     });
     const c = lastExportOptions().composition;
-    expect(c.colour.luts).toEqual([look, logLut]);
-    expect(c.colour.pieces).toEqual([
+    expect(c.color.luts).toEqual([look, logLut]);
+    expect(c.color.pieces).toEqual([
       {
         override: { curve: 'log' },
         lut: { index: 0, strength: 0.5, inputSpace: 'rec709' },
@@ -147,16 +147,16 @@ describe('colour wire (E25)', () => {
           toUs: 1_000_000,
           box: { cx: 0.5, cy: 0.5, w: 0.3 },
           lut: { source: look, inputSpace: 'linear' },
-          colourOverride: { curve: 'hlg', primaries: 9 },
+          colorOverride: { curve: 'hlg', primaries: 9 },
         },
       ],
     });
     const c = lastExportOptions().composition;
-    expect(c.colour.luts).toEqual([look]);
-    expect(c.colour.pieces).toEqual([
+    expect(c.color.luts).toEqual([look]);
+    expect(c.color.pieces).toEqual([
       { lut: { index: 0, strength: 1, inputSpace: 'rec709' } },
     ]);
-    expect(c.layers[0].colour).toEqual({
+    expect(c.layers[0].color).toEqual({
       override: { curve: 'hlg', primaries: 9 },
       lut: { index: 0, strength: 1, inputSpace: 'linear' },
     });
@@ -164,27 +164,23 @@ describe('colour wire (E25)', () => {
 
   it('checks looks and names the field', () => {
     expect(() =>
-      prepareColour(
-        { lut: { source: look, strength: 2 } },
-        undefined,
-        undefined
-      )
+      prepareColor({ lut: { source: look, strength: 2 } }, undefined, undefined)
     ).toThrow(/options.lut.strength must be 0..1/);
     expect(() =>
-      prepareColour(
-        { colourOverride: { curve: 'slog3' as any } },
+      prepareColor(
+        { colorOverride: { curve: 'slog3' as any } },
         undefined,
         undefined
       )
-    ).toThrow(/colourOverride.curve/);
+    ).toThrow(/colorOverride.curve/);
     expect(() =>
-      prepareColour({ colourOverride: { primaries: 3 } }, undefined, undefined)
+      prepareColor({ colorOverride: { primaries: 3 } }, undefined, undefined)
     ).toThrow(/primaries/);
     expect(() =>
-      prepareColour({ lut: { source: '/x.cube' as any } }, undefined, undefined)
+      prepareColor({ lut: { source: '/x.cube' as any } }, undefined, undefined)
     ).toThrow(/lut.source must be a FileSource/);
     expect(() =>
-      prepareColour(
+      prepareColor(
         { lut: { source: look, inputSpace: 'aces' as any } },
         undefined,
         undefined
@@ -202,14 +198,14 @@ describe('colour wire (E25)', () => {
       }
     );
     const call = native.renderVideoFrame!.mock.calls[0];
-    expect(call[2].composition.colour).toEqual({
+    expect(call[2].composition.color).toEqual({
       luts: [look],
       pieces: [{ lut: { index: 0, strength: 1, inputSpace: 'rec709' } }],
     });
   });
 });
 
-describe('probeVideo colour (E25)', () => {
+describe('probeVideo color (E25)', () => {
   it('reads the curve, bit depth, Dolby Vision and the HDR metadata', async () => {
     native.probeVideoFileContainer!.mockResolvedValue({
       displayWidth: 640,
@@ -217,8 +213,8 @@ describe('probeVideo colour (E25)', () => {
       rotation: 0,
       codedWidth: 640,
       codedHeight: 360,
-      colour: { primaries: 9, transfer: 18, matrix: 9, range: 1 },
-      colourJson: JSON.stringify({
+      color: { primaries: 9, transfer: 18, matrix: 9, range: 1 },
+      colorJson: JSON.stringify({
         curve: 'hlg',
         bitDepth: 10,
         dolbyVision: { profile: 8, level: 3, compatibility: 4 },
@@ -227,7 +223,7 @@ describe('probeVideo colour (E25)', () => {
       }),
     });
     const p = await probeVideo({ kind: 'fs', path: '/tmp/dv.mp4' });
-    expect(p.colour).toEqual({
+    expect(p.color).toEqual({
       primaries: 9,
       transfer: 18,
       matrix: 9,
@@ -247,10 +243,10 @@ describe('probeVideo colour (E25)', () => {
       rotation: 0,
       codedWidth: 2,
       codedHeight: 2,
-      colour: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
+      color: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
     });
     const p = await probeVideo({ kind: 'fs', path: '/tmp/a.mp4' });
-    expect(p.colour).toEqual({
+    expect(p.color).toEqual({
       primaries: 1,
       transfer: 1,
       matrix: 1,
