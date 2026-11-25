@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "PaResample.h"
 #include "VideoTypes.h"
+#include "audio/VideoAudioExtractor.h"
 #include "mix/MixPlan.h"
 
 struct PaOfflineEntry;
@@ -150,10 +152,24 @@ class SourceStore {
   std::vector<StretchEntry> stretched_;
 };
 
-/** Resamples interleaved PCM per channel with the band-limited resampler. */
+/**
+ * Resamples interleaved PCM per channel with the band-limited resampler into
+ * `sink`, in blocks: the output never exists in memory as a whole. The blocks
+ * add up to exactly `outFrames` frames (negative: `llround(frames * outRate /
+ * inRate)`).
+ */
 bool ResampleInterleaved(const float* in, int64_t frames, int channels,
-                         int inRate, int outRate, std::vector<float>* out,
-                         std::string* error);
+                         int inRate, int outRate, int64_t outFrames,
+                         const PaResampleSink& sink, std::string* error);
+
+/**
+ * What a failed audio extraction of a video source means for the mix: a range
+ * without audio samples (the track ends early or starts late, or the range is
+ * under one sample) is silence; every other failure (a decoder or the
+ * resampler failing, the spool) fails the mix with its own code instead of
+ * playing silence.
+ */
+bool IsSilenceNotFailure(const Status& st, const AudioExtractResult& res);
 
 }  // namespace mix
 }  // namespace video

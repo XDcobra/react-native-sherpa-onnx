@@ -443,6 +443,25 @@ TEST(Layers, PeakCountsVideosShownTogether) {
   EXPECT_FALSE(c.UsesVideo(4)) << "an image needs no decoder";
 }
 
+TEST(Layers, ALayerOfOpacityZeroOpensNoDecoder) {
+  Clip main(90, 30, 640, 360);
+  Clip a(90, 30, 320, 240);
+  Clip b(90, 30, 320, 240);
+  auto in = Input(main, {{0, 90 * kF}}, {a.info, b.info}, {Bounds(a), Bounds(b)});
+  in.layers = {Layer(1, 0, 90 * kF), Layer(2, 0, 90 * kF)};
+  in.layers[0].opacity = 0;
+  const Composition c = Prepared(std::move(in));
+  EXPECT_FALSE(c.UsesVideo(1)) << "invisible: nothing to decode";
+  EXPECT_TRUE(c.UsesVideo(2));
+  EXPECT_EQ(c.PeakVideoSources(), 2) << "the clip and the visible layer";
+  OutputFrame f;
+  ASSERT_TRUE(c.FrameAt(10, &f).ok);
+  std::vector<SourceFrame> frames;
+  c.VideoFramesFor(f, &frames);
+  EXPECT_EQ(frames.size(), 2u);
+  for (const SourceFrame& sf : frames) EXPECT_NE(sf.source, 1);
+}
+
 TEST(Layers, PlanWithoutTheClipDoesNotUseIt) {
   Clip main(30, 30, 640, 360);
   Clip a(30, 30, 320, 240);

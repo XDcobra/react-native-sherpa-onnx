@@ -528,6 +528,47 @@ bool pa_copy_offline_samples(const std::string &bufferId, int startSample, float
   return true;
 }
 
+bool pa_copy_offline_frames(const std::string &bufferId, int64_t startFrame, float *dest,
+                            int64_t destFloats, int64_t *outFrames, std::string *errorCode,
+                            std::string *errorMessage) {
+  if (outFrames) *outFrames = 0;
+  if (!dest) {
+    if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
+    if (errorMessage) *errorMessage = "dest must be non-null";
+    return false;
+  }
+  if (startFrame < 0 || destFloats < 0) {
+    if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
+    if (errorMessage) *errorMessage = "startFrame/destFloats must be >= 0";
+    return false;
+  }
+  std::shared_ptr<PaOfflineEntry> entry;
+  {
+    std::lock_guard<std::mutex> lock(g_pa_mutex);
+    auto it = g_pa_offline.find(bufferId);
+    if (it == g_pa_offline.end()) {
+      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
+      if (errorMessage) *errorMessage = "Offline buffer not found";
+      return false;
+    }
+    entry = it->second;
+  }
+  const int64_t ch = std::max(entry->channelCount, 1);
+  const int64_t totalFrames = static_cast<int64_t>(entry->numSamples()) / ch;
+  const int64_t fit = destFloats / ch;
+  if (startFrame >= totalFrames || fit == 0) {
+    return true;
+  }
+  const float *base = entry->floatPtr();
+  if (!base) {
+    return true;
+  }
+  const int64_t frames = std::min(fit, totalFrames - startFrame);
+  std::memcpy(dest, base + startFrame * ch, static_cast<size_t>(frames * ch) * sizeof(float));
+  if (outFrames) *outFrames = frames;
+  return true;
+}
+
 bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int frameCount,
                                std::vector<float> *out, std::string *errorCode,
                                std::string *errorMessage) {

@@ -240,8 +240,11 @@ jsi::Value jsiTakeVisualizationFrames(jsi::Runtime &rt, const jsi::Value &,
   return arrayBufferWithPressure(rt, std::move(out), bytes);
 }
 
-// Copies offline samples straight into a caller-owned ArrayBuffer (the memory
-// of a Float32Array): no allocation, so a render loop can reuse one array.
+// Copies whole frames of an offline buffer straight into a caller-owned
+// ArrayBuffer (the memory of a Float32Array): no allocation, so a render loop
+// can reuse one array. `destFloats` is the room in `dest` (floats); a frame is
+// `channelCount` interleaved floats and at most `destFloats / channelCount`
+// frames are copied. Returns the frames copied.
 jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
                                      const jsi::Value *args, size_t count) {
   if (count < 5) {
@@ -252,28 +255,28 @@ jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
   const int start_frame = requireIntArg(rt, args, 1, "startFrame");
   jsi::ArrayBuffer dest = requireArrayBufferArg(rt, args, 2, "dest");
   const int byte_offset = requireIntArg(rt, args, 3, "byteOffset");
-  const int frame_count = requireIntArg(rt, args, 4, "frameCount");
+  const int dest_floats = requireIntArg(rt, args, 4, "destFloats");
   const size_t dest_size = dest.size(rt);
-  if (byte_offset < 0 || frame_count < 0 ||
+  if (byte_offset < 0 || dest_floats < 0 ||
       (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
       static_cast<size_t>(byte_offset) +
-              static_cast<size_t>(frame_count) * sizeof(float) >
+              static_cast<size_t>(dest_floats) * sizeof(float) >
           dest_size) {
     throw jsi::JSError(
         rt, "[INVALID_ARGS] copyOfflineBufferSamplesInto: dest range is outside the ArrayBuffer");
   }
-  if (frame_count == 0) {
+  if (dest_floats == 0) {
     return jsi::Value(0);
   }
   float *out = reinterpret_cast<float *>(dest.data(rt) + byte_offset);
-  int copied = 0;
+  int64_t copied = 0;
   std::string error_code;
   std::string error_message;
-  if (!pa_copy_offline_samples(buffer_id, start_frame, out, frame_count, &copied,
-                               &error_code, &error_message)) {
+  if (!pa_copy_offline_frames(buffer_id, start_frame, out, dest_floats, &copied, &error_code,
+                              &error_message)) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
-  return jsi::Value(copied);
+  return jsi::Value(static_cast<double>(copied));
 }
 
 // Audio peaks (E11): copies buckets of a native peaks result straight into a

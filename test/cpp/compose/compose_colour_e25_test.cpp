@@ -389,6 +389,34 @@ TEST(ComposeE25Stage, Rec709LutOnKeepHdrIsLiftedBack) {
   }
 }
 
+TEST(ComposeE25Stage, Rec709LutOnAHigherPeakSourceIsToneMappedToTheHlgPeak) {
+  // An Apple Log clip (about 4000 cd/m2) with a Rec.709 LUT, kept as HLG 1000:
+  // the LUT result is lifted back to the source peak, so it must be tone mapped
+  // to the HLG peak again; without that the top of the range clips at 1000.
+  SourceColor al = Video(9, 1);
+  al.log = LogCurve::AppleLog;
+  const auto ident = MakeLut3(33, IdentityF);
+  const ColorStageDesc d = Stage(al, Out(9, 18, 10), LutOps(ident, 33, LutInputSpace::Rec709));
+  ASSERT_TRUE(d.liftBack);
+  EXPECT_TRUE(d.toneMap) << "lifted back above the HLG peak";
+  EXPECT_DOUBLE_EQ(d.eetf.targetPeakNits, 1000);
+  // A ramp over the whole stored range stays strictly rising to the top.
+  double prev = -1;
+  for (int i = 0; i <= 40; ++i) {
+    const double code = 0.5 + 0.5 * i / 40.0;
+    const double v = EvaluateColorStage(d, Grey(code))[1];
+    EXPECT_GT(v, prev + 1e-5) << "code " << code << " clips";
+    prev = v;
+  }
+  EXPECT_NEAR(prev, 1.0, 2e-3) << "the source peak lands on the HLG peak";
+  // Without a tone map the clip case: an HLG-peak source needs none.
+  const ColorStageDesc same =
+      Stage(Video(9, 16, 1000), Out(9, 18, 10), LutOps(ident, 33, LutInputSpace::Rec709));
+  EXPECT_FALSE(same.toneMap);
+  // SDR output keeps the SDR render as the result.
+  EXPECT_FALSE(Stage(al, Out(1, 1), LutOps(ident, 33, LutInputSpace::Rec709)).toneMap);
+}
+
 TEST(ComposeE25Stage, SignalLutReadsTheStoredCodes) {
   // A Samsung-Log-style clip tagged HLG: the override says "a log, its curve
   // unknown", the LUT reads the codes as stored (exact for an affine LUT).

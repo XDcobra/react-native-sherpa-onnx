@@ -1057,10 +1057,13 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
              ps.waitMs, ps.slotWaits, ps.maxInFlight, primed, flushed ? " (flush)" : "",
              source.Stats().c_str());
 
-  // The decoder and the encoder go before the rest of the mux.
+  // The decoder and the encoder go before the rest of the mux. A composition
+  // that starts with a long blank opens its first decoder only later: the path
+  // is read here, when every decoder that ran has been opened.
   sink.reset();
   encoder->Close();
   encoderCloser.enc = nullptr;
+  if (opts.report.decodePath.empty()) opts.report.decodePath = source.path();
   source.Close();
   opts.report.decodedFrames = source.decoded();
   opts.report.decodeWaits = source.starved();
@@ -1274,13 +1277,8 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     compose::StillReadback still(&renderer);
     auto ticket = still.Request(scene.value, bound.Lookup(), std::move(bound.leases));
     if (!ticket.ok()) return ticket.status;
-    const double t0 = NowMs();
-    for (;;) {
-      Status st = still.Read(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4);
-      if (st.ok) break;
-      if (st.errorCode != kErrTryAgain || NowMs() - t0 > 5000.0) return st;
-      std::this_thread::sleep_for(std::chrono::microseconds(500));
-    }
+    Status st = still.ReadWait(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4, 5000.0, 500);
+    if (!st.ok) return st;
   }
   bound.frames.clear();
   source.Close();
@@ -1405,12 +1403,9 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
     if (!ticket.ok()) return fail(ticket.status);
     // Read before the next frame binds: a SurfaceTexture holds one image, and
     // its lease goes back only once this still's GPU work completed.
-    const double w0 = NowMs();
-    for (;;) {
-      Status st = still.Read(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4);
-      if (st.ok) break;
-      if (st.errorCode != kErrTryAgain || NowMs() - w0 > 5000.0) return fail(st);
-      std::this_thread::sleep_for(std::chrono::microseconds(300));
+    {
+      Status st = still.ReadWait(ticket.value, rgba.data(), static_cast<size_t>(outW) * 4, 5000.0, 300);
+      if (!st.ok) return fail(st);
     }
     const bool own = !frame.blank && frame.source == 0;
     image::RgbFrame rgb = RgbOf(rgba, outW, outH);

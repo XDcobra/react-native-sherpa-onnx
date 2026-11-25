@@ -304,8 +304,11 @@ Status BuildColorStage(const SourceColor& sourceIn, const OutputColor& output,
   out->eetf709.sourcePeakNits = srcPeak;
   out->eetf709.targetPeakNits = kBt2408ReferenceWhiteNits;
   out->toneMap709 = fromHdr && srcPeak > kBt2408ReferenceWhiteNits;
-  out->toneMap = false;
   out->liftBack = toHdr && out->toneMap709;
+  // The lift-back returns the light to the source peak: where that is above
+  // what the output holds (Apple Log 4000 cd/m2 on HLG 1000), the main tone
+  // map follows, or the top of the range clips.
+  out->toneMap = out->liftBack && srcPeak > outPeak;
   if (to == TransferFamily::Sdr) {
     out->encode = out->sdrCurve;
   }

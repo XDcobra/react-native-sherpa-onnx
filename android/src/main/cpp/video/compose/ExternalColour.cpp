@@ -209,6 +209,19 @@ ExternalPlan PlanDriverRgb(const std::vector<ProbeSample>& samples, int streamMa
   AffineMap undo;
   undo.m = Identity3();
   if (!same) {
+    // A driver whose colour map cannot be inverted (a grey-only output, a
+    // channel dropped) has no undo: its inverse would be NaN, which no check
+    // below would catch.
+    const Mat3& d = driver.m;
+    const double det = d[0] * (d[4] * d[8] - d[5] * d[7]) - d[1] * (d[3] * d[8] - d[5] * d[6]) +
+                       d[2] * (d[3] * d[7] - d[4] * d[6]);
+    double big = 0;
+    for (double v : d) big = std::max(big, std::fabs(v));
+    // Relative to the map's own scale (its entries are per code, about 1/219).
+    if (!std::isfinite(det) || !(big > 0) || std::fabs(det) < 1e-9 * big * big * big) {
+      plan.why = "driver colour map is singular: it cannot be undone";
+      return plan;
+    }
     undo = Compose(stream, Inverse(driver));
   }
   // Every patch, the saturated check bars included, must come back.

@@ -13,6 +13,7 @@
 #include "compose/EncoderColour.h"
 #include "compose/ReadbackSink.h"
 #include "compose/ShaderUniforms.h"
+#include "compose/ProbeCache.h"
 #include "compose/StillReadback.h"
 #include "encode/EncoderConfigWait.h"
 #include "encode/FakeEncoder.h"
@@ -358,6 +359,56 @@ TEST(ComposeStillReadback, AStillTheGpuRefusedFails) {
   EXPECT_FALSE(st.ok) << "an empty picture came back as a still";
   EXPECT_EQ(st.errorCode, kErrGpuUnavailable);
   EXPECT_EQ(stills.pending(), 0u) << "the refused still is released";
+}
+
+// A GPU that never finishes the still ends the wait with a code JS can name, not
+// the internal retry code.
+TEST(ComposeStillReadback, AStillTheGpuNeverFinishesFailsWithAGpuCode) {
+  FakeGpuDevice dev;
+  Renderer renderer(&dev);
+  StillReadback stills(&renderer);
+  Scene a = SolidScene(0, 1.0);
+  auto ta = stills.Request(a, kNoFrames, {});
+  ASSERT_TRUE(ta.ok());
+  std::vector<uint8_t> px(kW * kH * 4, 0);
+  const Status st = stills.ReadWait(ta.value, px.data(), kW * 4, 30.0, 200);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrGpuUnavailable);
+  EXPECT_NE(st.errorMessage.find("30 ms"), std::string::npos) << st.errorMessage;
+  // Done in time it reads like Read.
+  dev.CompleteUpTo(1);
+  ASSERT_TRUE(stills.ReadWait(ta.value, px.data(), kW * 4, 30.0, 200).ok);
+  EXPECT_EQ(px[0], 255);
+}
+
+// --- The probe cache ---------------------------------------------------------
+
+namespace {
+struct FakeProbeClock {
+  std::chrono::steady_clock::time_point now = std::chrono::steady_clock::time_point{};
+};
+}  // namespace
+
+TEST(ComposeProbeCache, AFailedProbeIsRetriedAndASuccessIsKept) {
+  FakeProbeClock clk;
+  ProbeCache<int> cache(std::chrono::seconds(30), [&clk] { return clk.now; });
+  int runs = 0;
+  auto failed = [](int v) { return v < 0; };
+  // The first probe fails (a one-off); within the window it is not asked again.
+  EXPECT_EQ(cache.GetOrRun("k", [&] { ++runs; return -1; }, failed), -1);
+  EXPECT_EQ(cache.GetOrRun("k", [&] { ++runs; return 7; }, failed), -1);
+  EXPECT_EQ(runs, 1);
+  // After the window the probe runs again and its success is the answer for good.
+  clk.now += std::chrono::seconds(31);
+  EXPECT_EQ(cache.GetOrRun("k", [&] { ++runs; return 7; }, failed), 7);
+  EXPECT_EQ(runs, 2);
+  clk.now += std::chrono::hours(100);
+  EXPECT_EQ(cache.GetOrRun("k", [&] { ++runs; return 9; }, failed), 7);
+  EXPECT_EQ(runs, 2);
+  // Keys are independent; Clear forgets.
+  EXPECT_EQ(cache.GetOrRun("other", [&] { ++runs; return 3; }, failed), 3);
+  cache.Clear();
+  EXPECT_EQ(cache.GetOrRun("k", [&] { ++runs; return 5; }, failed), 5);
 }
 
 // --- Encoder colour probe maths ------------------------------------------------------

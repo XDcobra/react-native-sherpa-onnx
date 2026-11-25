@@ -185,6 +185,20 @@ void ProbeContainer(const std::string& path, const char* needle,
 
 }  // namespace
 
+// The last frame of an export ends where the export ends: a composition whose
+// end (here 1.083334 s, a 60 fps piece last) falls inside a 30 fps frame writes
+// a shorter last packet, so the video is not longer than its sound.
+TEST(ExportMuxDuration, TheLastPacketEndsWhereTheExportEnds) {
+  constexpr int64_t kFrame = 33333;
+  EXPECT_EQ(VideoPacketDurationUs(0, kFrame, 1'100'000), kFrame);
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 1'083'334), 16'667);
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 1'100'000), kFrame) << "a whole frame fits";
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 0), kFrame) << "unknown end";
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, 0, 0), 33333) << "no rate: the default frame";
+  EXPECT_EQ(VideoPacketDurationUs(2'000'000, kFrame, 1'000'000), kFrame)
+      << "past the end: unchanged";
+}
+
 TEST_F(ExportSessionTest, MuxesSyntheticPackets) {
   auto e = MakeClip();
   ASSERT_NE(e, nullptr);

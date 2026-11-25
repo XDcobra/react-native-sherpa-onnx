@@ -575,6 +575,41 @@ TEST_F(AudioRegistryFixture, CopyOfflineSamples_ParityWithSlice) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
+TEST_F(AudioRegistryFixture, CopyOfflineFramesCountsFramesOfAStereoBuffer) {
+  pa_configure_threshold(4ULL * 1024ULL * 1024ULL * 1024ULL);
+  std::vector<float> samples(200);  // 100 stereo frames: L = 2f, R = 2f + 1
+  for (int i = 0; i < 200; ++i) samples[static_cast<size_t>(i)] = static_cast<float>(i);
+  std::string json, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 2, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  const std::string id = bufferIdFromCreateJson(json);
+  ASSERT_FALSE(id.empty());
+  std::vector<float> dest(50, -1.f);
+  int64_t frames = -1;
+  // Frame 10 on: 25 frames fit 50 floats.
+  ASSERT_TRUE(pa_copy_offline_frames(id, 10, dest.data(), 50, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 25);
+  EXPECT_FLOAT_EQ(dest[0], 20.f) << "frame 10 starts at float 20";
+  EXPECT_FLOAT_EQ(dest[49], 69.f);
+  // An odd room takes whole frames only.
+  std::vector<float> odd(7, -1.f);
+  ASSERT_TRUE(pa_copy_offline_frames(id, 0, odd.data(), 7, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 3);
+  EXPECT_FLOAT_EQ(odd[5], 5.f);
+  EXPECT_FLOAT_EQ(odd[6], -1.f) << "no half frame";
+  // Near the end: 100 frames in the buffer, 95 on leaves 5.
+  std::vector<float> big(100, -1.f);
+  ASSERT_TRUE(pa_copy_offline_frames(id, 95, big.data(), 100, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 5);
+  EXPECT_FLOAT_EQ(big[9], 199.f);
+  EXPECT_FLOAT_EQ(big[10], -1.f);
+  ASSERT_TRUE(pa_copy_offline_frames(id, 100, big.data(), 100, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 0);
+  EXPECT_FALSE(pa_copy_offline_frames("off_missing", 0, big.data(), 4, &frames, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_FOUND");
+}
+
 TEST_F(AudioRegistryFixture, OptInLargeMmap_SkippedWithoutEnv) {
   const char *flag = std::getenv("SHERPA_HOST_AUDIO_MMAP");
   if (flag == nullptr || std::string(flag) != "1") {

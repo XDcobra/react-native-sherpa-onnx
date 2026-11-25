@@ -18,27 +18,32 @@ namespace {
 constexpr int64_t kBlock = 4096;
 
 Status ResampleForSpeed(const float* in, int64_t frames, int channels, double speed,
-                        const StretchSink& sink) {
+                        const StretchSink& sink, std::atomic<bool>* cancel) {
   // Reading the input `speed` times as fast = converting a rate of
-  // `speed · 10⁶` to 10⁶ (reduced), so the pitch moves with the speed.
+  // `speed · 10⁶` to 10⁶ (reduced), so the pitch moves with the speed. The
+  // output goes to the sink block by block, never whole.
   const int64_t a = std::llround(speed * 1e6);
   const int64_t b = 1000000;
   const int64_t g = std::gcd(a, b);
-  std::string err;
-  std::vector<float> res;
-  if (!ResampleInterleaved(in, frames, channels, static_cast<int>(a / g),
-                           static_cast<int>(b / g), &res, &err)) {
-    return Status::Fail(kErrMixSourceFailed, "resample for speed: " + err);
-  }
   const int64_t want = StretchedFrames(frames, speed);
-  res.resize(static_cast<size_t>(want) * static_cast<size_t>(channels), 0.f);
-  constexpr int64_t kChunk = 1 << 16;
-  for (int64_t pos = 0; pos < want; pos += kChunk) {
-    const int64_t n = std::min(kChunk, want - pos);
-    if (!sink(res.data() + pos * channels, n)) {
-      return Status::Fail(kErrSpoolIo, "stretch output");
-    }
-  }
+  std::string err;
+  bool cancelled = false;
+  bool sinkFailed = false;
+  const bool ok = ResampleInterleaved(
+      in, frames, channels, static_cast<int>(a / g), static_cast<int>(b / g), want,
+      [&](const float* data, size_t n) {
+        if (cancel != nullptr && cancel->load()) {
+          cancelled = true;
+          return false;
+        }
+        if (sink(data, static_cast<int64_t>(n))) return true;
+        sinkFailed = true;
+        return false;
+      },
+      &err);
+  if (cancelled) return Status::Fail(kErrCancelled, "stretch");
+  if (sinkFailed) return Status::Fail(kErrSpoolIo, "stretch output");
+  if (!ok) return Status::Fail(kErrMixSourceFailed, "resample for speed: " + err);
   return Status::Ok();
 }
 
@@ -51,7 +56,7 @@ Status StretchPcm(const float* in, int64_t frames, int channels, int rate,
       !(speed >= kMinSpeed && speed <= kMaxSpeed)) {
     return Status::Fail(kErrMixInvalidPlan, "stretch arguments");
   }
-  if (!keepPitch) return ResampleForSpeed(in, frames, channels, speed, sink);
+  if (!keepPitch) return ResampleForSpeed(in, frames, channels, speed, sink, cancel);
 
   const int64_t want = StretchedFrames(frames, speed);
   const size_t C = static_cast<size_t>(channels);

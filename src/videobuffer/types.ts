@@ -376,8 +376,11 @@ export interface HdrExportSupport {
   pq: boolean;
   /** Dolby Vision 8.4 regenerated from the picture (`dolbyVision: 'regenerate'`; Apple only). */
   dolbyVision: boolean;
-  /** The encoder the export would use, or why there is none. */
-  encoder: string;
+  /** The encoder a keep-HDR HLG export would use (`''` when `hlg` is false). */
+  hlgEncoder: string;
+  /** The encoder a keep-HDR PQ export would use (`''` when `pq` is false). It can differ from `hlgEncoder`. */
+  pqEncoder: string;
+  /** What decided it, or why there is no encoder. */
   reason: string;
 }
 

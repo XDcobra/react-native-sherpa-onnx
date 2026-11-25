@@ -413,7 +413,8 @@ Status ExportMuxer::WriteVideo(EncodedPacket pkt, std::atomic<bool>* cancel) {
     }
   }
   encodedUs_ = std::max(encodedUs_, pkt.ptsUs);
-  return WriteVideoPacket(av_.fmt, vs_, std::move(pkt), spec_.frameDurUs, spec_.codec, framing_);
+  const int64_t durationUs = VideoPacketDurationUs(pkt.ptsUs, spec_.frameDurUs, spec_.totalUs);
+  return WriteVideoPacket(av_.fmt, vs_, std::move(pkt), durationUs, spec_.codec, framing_);
 }
 
 Status ExportMuxer::Finish(std::atomic<bool>* cancel) {

@@ -25,6 +25,7 @@
 #include <thread>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <unistd.h>
@@ -148,6 +149,31 @@ TEST(AudioMixFfmpeg, MixedSampleRatesAreResampledBandLimited) {
   pa_release_buffer(b);
 }
 
+// A resampled buffer above the RAM limit is written to its spool file while it
+// is resampled (no copy of it in memory), and holds the same samples as the
+// whole-buffer resampler gives.
+TEST(AudioMixFfmpeg, ALongResampledBufferIsStreamedIntoTheSpool) {
+  const int64_t inFrames = 16000 * 46;  // 46 s -> 2208000 frames at 48 kHz: 8.4 MiB
+  const auto in = Sine(inFrames, 440, 0.4f, 16000);
+  const std::string id = Buffer(in, 16000);
+  SourceStore store(48000, 2, ::testing::TempDir());
+  SourceNeed need;
+  need.ref.kind = SourceKind::Buffer;
+  need.ref.ref = id;
+  auto got = store.Acquire(need, nullptr);
+  ASSERT_TRUE(got.ok()) << got.status.errorMessage;
+  size_t ram = 0;
+  size_t mapped = 0;
+  store.Memory(&ram, &mapped);
+  EXPECT_EQ(ram, 0u);
+  EXPECT_EQ(mapped, 2208000u * sizeof(float));
+  std::vector<float> ref;
+  std::string err;
+  ASSERT_TRUE(pa_resample_mono(in.data(), in.size(), 16000, 48000, &ref, &err)) << err;
+  ASSERT_EQ(got.value->frames, static_cast<int64_t>(ref.size()));
+  EXPECT_EQ(std::memcmp(got.value->data, ref.data(), ref.size() * sizeof(float)), 0);
+}
+
 TEST(AudioMixFfmpeg, HighFrequenciesDoNotFoldBackWhenDownsampling) {
   // 20 kHz at 48 kHz mixed at 16 kHz: above the new Nyquist, so it is filtered
   // out instead of aliasing to 4 kHz.
@@ -204,6 +230,45 @@ TEST(AudioMixFfmpeg, VideoTrackStaysStereoAndMatchesTheExtractor) {
     ASSERT_EQ(out[static_cast<size_t>((24000 + f) * 2 + 1)],
               ref[static_cast<size_t>(f * 2 + 1)])
         << f;
+  }
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A video source's extraction that fails because its decoder died must fail the
+// mix with the decoder's code; only a range without samples is silence.
+TEST(AudioMixFfmpeg, OnlyAnEmptyRangeOfAVideoSourceIsSilence) {
+  AudioExtractResult empty;
+  empty.noSamplesInRange = true;
+  const Status noSamples = Status::Fail(kErrAudioDecodeFailed, "no samples in range");
+  EXPECT_TRUE(IsSilenceNotFailure(noSamples, empty));
+  EXPECT_TRUE(IsSilenceNotFailure(Status::Fail(kErrInvalidArgument, "empty extract range"),
+                                  AudioExtractResult{}));
+  // The same code without the flag is a real decode failure.
+  const Status dead = Status::Fail(kErrAudioDecodeFailed, "extract swr_convert");
+  EXPECT_FALSE(IsSilenceNotFailure(dead, AudioExtractResult{}));
+  EXPECT_FALSE(IsSilenceNotFailure(Status::Fail(kErrSpoolIo, "open extract f32"),
+                                   AudioExtractResult{}));
+  EXPECT_FALSE(IsSilenceNotFailure(Status::Ok(), AudioExtractResult{}));
+}
+
+// The extractor flags the empty range, so a range past the decoded audio is
+// told from a decode failure.
+TEST(AudioMixFfmpeg, TheExtractorFlagsAnEmptyRange) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto e = opened.value;
+  AudioExtractOptions o;
+  o.rangeStartUs = 0;
+  o.rangeEndUs = 1000;  // under the first real sample (priming) or a fraction of a frame
+  o.targetSampleRate = 48000;
+  o.channels = 2;
+  AudioExtractResult res;
+  const std::string path = std::string("/tmp/mix_empty_") + UuidV4() + ".f32";
+  const Status st = VideoAudioExtractor::Run(e, o, path, nullptr, nullptr, &res);
+  std::remove(path.c_str());
+  if (!st.ok) {
+    EXPECT_TRUE(IsSilenceNotFailure(st, res)) << st.errorCode << " " << st.errorMessage;
   }
   VideoRegistry::Instance().Release(e->id());
 }

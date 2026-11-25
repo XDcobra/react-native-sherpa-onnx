@@ -38,6 +38,14 @@ class StillReadback {
   bool Ready(uint32_t ticket);
   /** Copies the still (rows of `stride` bytes) and frees the ticket; TRY_AGAIN while in flight. */
   Status Read(uint32_t ticket, void* dst, size_t stride);
+  /**
+   * `Read`, waiting up to `timeoutMs` for the GPU (polling every `pollUs`).
+   * A GPU that does not finish in time fails with `VIDEO_GPU_UNAVAILABLE`
+   * (the still stays requested; it is released with the object), never with
+   * the internal `VIDEO_TRY_AGAIN`.
+   */
+  Status ReadWait(uint32_t ticket, void* dst, size_t stride, double timeoutMs,
+                  int pollUs = 500);
   /** Stills requested and not read yet. */
   size_t pending() const { return tickets_.size(); }
 

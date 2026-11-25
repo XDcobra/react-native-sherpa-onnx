@@ -10,6 +10,7 @@
  */
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,21 @@ bool pa_resampler_is_band_limited();
  */
 bool pa_resample_mono(const float *in, size_t count, int inRate, int outRate,
                       std::vector<float> *out, std::string *errorMessage);
+
+/** Receives resampled interleaved frames in order; false stops the resampling. */
+using PaResampleSink = std::function<bool(const float *interleaved, size_t frames)>;
+
+/**
+ * Streams `count` interleaved `channels`-channel frames from `inRate` to
+ * `outRate` into `sink` in blocks (never the whole output in memory), the
+ * channels filtered independently, aligned like `pa_resample_mono`. The blocks
+ * add up to exactly `outFrames` frames (`outFrames < 0`: `llround(count *
+ * outRate / inRate)`), padded with silence or trimmed at the end. Returns
+ * false on an error or when `sink` returns false.
+ */
+bool pa_resample_stream(const float *in, size_t count, int channels, int inRate, int outRate,
+                        int64_t outFrames, const PaResampleSink &sink,
+                        std::string *errorMessage);
 
 /**
  * Creates a new offline buffer from frames `[startFrame, endFrame)` of an

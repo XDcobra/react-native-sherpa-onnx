@@ -7,12 +7,17 @@ type SherpaOnnxJSI = {
     startFrame: number,
     frameCount: number
   ): ArrayBuffer;
+  /**
+   * Copies whole frames (`channelCount` interleaved floats each) into `dest`
+   * at `byteOffset`; `destFloats` is the room there in floats. Returns the
+   * frames copied.
+   */
   copyOfflineBufferSamplesInto(
     bufferId: string,
     startFrame: number,
     dest: ArrayBuffer,
     byteOffset: number,
-    frameCount: number
+    destFloats: number
   ): number;
   /** `targetRate` > 0 and different from `sampleRate`: resampled natively. */
   createOfflineFromSamples(

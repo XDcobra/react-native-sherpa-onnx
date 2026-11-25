@@ -29,10 +29,12 @@ double NowMs() {
 MixPlayer::MixPlayer(std::shared_ptr<AudioMixer> mixer,
                      std::unique_ptr<preview::IAudioRenderer> output,
                      std::unique_ptr<preview::IPlaybackClock> clock)
-    : mixer_(mixer), out_(std::move(output)), clock_(std::move(clock)) {
+    : out_(std::move(output)), clock_(std::move(clock)) {
   if (mixer) {
     rate_ = mixer->sampleRate();
     channels_ = mixer->channels();
+    engine_ = mixer->sharedEngine();
+    mixerId_ = mixer->id();
   }
   block_ = std::max(1, rate_ / 100);
   pending_.resize(static_cast<size_t>(block_) * static_cast<size_t>(channels_));
@@ -125,8 +127,7 @@ void MixPlayer::ApplyCommands() {
     volume = wantVolume_;
     wantVolume_ = -1;
   }
-  auto mixer = mixer_.lock();
-  if (!mixer) return;
+  if (!engine_) return;
   if (volume >= 0) out_->SetVolume(volume);
   // Play after the end starts over; any other command after the end (volume,
   // seek) leaves the player where the end left it.
@@ -154,11 +155,10 @@ void MixPlayer::ApplyCommands() {
 }
 
 void MixPlayer::RestartAt(int64_t frame) {
-  auto mixer = mixer_.lock();
-  if (!mixer) return;
+  if (!engine_) return;
   out_->Pause();
   out_->Flush(0);
-  mixer->engine().RequestSeek(frame);
+  engine_->RequestSeek(frame);
   // The engine moves its playhead at its next block; until then its cursor
   // still says where it was (e.g. the end, for a play after the end).
   seekPending_ = frame;
@@ -174,9 +174,8 @@ void MixPlayer::RestartAt(int64_t frame) {
 }
 
 void MixPlayer::Fill() {
-  auto mixer = mixer_.lock();
-  if (!mixer) return;
-  MixEngine& engine = mixer->engine();
+  if (!engine_) return;
+  MixEngine& engine = *engine_;
   if (endFrame_ >= 0 && seekPending_ < 0 && engine.hasPendingPlan()) {
     // The output holds the end's silence and renders nothing more, so the
     // engine would never take a plan published now: take it (an empty block),
@@ -284,25 +283,24 @@ void MixPlayer::Loop() {
     ApplyCommands();
     if (playing_) Fill();
     {
-      auto mixer = mixer_.lock();
       const int64_t pos = PositionFrames();
       std::lock_guard<std::mutex> lock(statsMu_);
       stats_.state = ended_ ? "ended" : playing_ ? "playing" : "paused";
-      const int64_t total = mixer ? mixer->engine().frames() : 0;
+      const int64_t total = engine_ ? engine_->frames() : 0;
       stats_.positionUs = std::clamp<int64_t>(pos, 0, std::max<int64_t>(total, 0)) *
                           1000000LL / rate_;
       stats_.durationUs = total * 1000000LL / rate_;
       stats_.aheadMs = static_cast<double>(std::max<int64_t>(0, baseFrame_ + written_ - pos)) *
                        1000.0 / rate_;
       stats_.outputUnderruns = out_->UnderrunCount();
-      stats_.planSwaps = mixer ? mixer->engine().swaps() : 0;
+      stats_.planSwaps = engine_ ? engine_->swaps() : 0;
       // A device run reads these from the log (one line every 10 s of playing).
-      if (playing_ && mixer && NowMs() - lastLogMs_ >= 10000) {
+      if (playing_ && engine_ && NowMs() - lastLogMs_ >= 10000) {
         lastLogMs_ = NowMs();
         VIDEO_LOGI(
             "audio.mix stats id=%s pos=%lld underruns=%lld output=%lld ahead=%.1f "
             "renderMean=%.3f renderMax=%.3f blocks=%lld swaps=%llu",
-            mixer->id().c_str(), static_cast<long long>(stats_.positionUs / 1000),
+            mixerId_.c_str(), static_cast<long long>(stats_.positionUs / 1000),
             static_cast<long long>(stats_.underruns),
             static_cast<long long>(stats_.outputUnderruns), stats_.aheadMs,
             stats_.renderMsMean, stats_.renderMsMax, static_cast<long long>(stats_.blocks),

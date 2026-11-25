@@ -82,6 +82,18 @@ describe('colour wire (E25)', () => {
     });
   });
 
+  it("refuses dolbyVision 'regenerate' with hdrFormat 'pq' (it writes HLG-based 8.4)", async () => {
+    await expect(
+      exportVideo(OFF, dest, 'mp4', {
+        codec: 'hevc',
+        dynamicRange: 'keepHdr',
+        hdrFormat: 'pq',
+        dolbyVision: 'regenerate',
+      })
+    ).rejects.toThrow(/regenerate' writes Dolby Vision 8.4.*'pq'/);
+    expect(native.exportVideo!).not.toHaveBeenCalled();
+  });
+
   it('refuses keepHdr without HEVC and regenerate without keepHdr', async () => {
     await expect(
       exportVideo(OFF, dest, 'mp4', { dynamicRange: 'keepHdr' })
@@ -255,14 +267,16 @@ describe('getHdrExportSupport (E25)', () => {
       hlg: true,
       pq: true,
       dolbyVision: false,
-      encoder: 'vt.hw',
+      hlgEncoder: 'vt.hw',
+      pqEncoder: 'vt.hw',
       reason: 'vt.hw: VideoToolbox pool, x420',
     });
     await expect(getHdrExportSupport()).resolves.toEqual({
       hlg: true,
       pq: true,
       dolbyVision: false,
-      encoder: 'vt.hw',
+      hlgEncoder: 'vt.hw',
+      pqEncoder: 'vt.hw',
       reason: 'vt.hw: VideoToolbox pool, x420',
     });
   });

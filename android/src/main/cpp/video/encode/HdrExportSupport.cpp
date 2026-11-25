@@ -67,13 +67,14 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
     }
     if (!s.hlg) {
       s.hlg = true;
-      s.encoder = p.name;
+      s.hlgEncoder = p.name;
       s.reason = p.name + ": " + hlg.why;
     }
     if (pq.status.ok) {
-      // `encoder`: one that writes both when there is one.
+      // The first by rank that writes PQ: the one a PQ export picks, which
+      // may rank after the one an HLG export picks.
       s.pq = true;
-      s.encoder = p.name;
+      s.pqEncoder = p.name;
       s.reason = p.name + ": " + pq.why;
       break;
     }
@@ -100,8 +101,9 @@ std::vector<codec::Provider> HevcEncodeProviders() {
 std::string HdrExportSupportToJson(const HdrExportSupport& s) {
   return std::string("{\"hlg\":") + (s.hlg ? "true" : "false") +
          ",\"pq\":" + (s.pq ? "true" : "false") +
-         ",\"dolbyVision\":" + (s.dolbyVision ? "true" : "false") + ",\"encoder\":\"" +
-         Escape(s.encoder) + "\",\"reason\":\"" + Escape(s.reason) + "\"}";
+         ",\"dolbyVision\":" + (s.dolbyVision ? "true" : "false") + ",\"hlgEncoder\":\"" +
+         Escape(s.hlgEncoder) + "\",\"pqEncoder\":\"" + Escape(s.pqEncoder) +
+         "\",\"reason\":\"" + Escape(s.reason) + "\"}";
 }
 
 }  // namespace video

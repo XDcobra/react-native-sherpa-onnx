@@ -1,5 +1,8 @@
 #include "compose/StillReadback.h"
 
+#include <chrono>
+#include <thread>
+
 namespace sherpa_onnx {
 namespace video {
 namespace compose {
@@ -88,6 +91,24 @@ Status StillReadback::Read(uint32_t ticket, void* dst, size_t stride) {
   tickets_.erase(it);
   held_.Collect(*renderer_->device());
   return Status::Ok();
+}
+
+Status StillReadback::ReadWait(uint32_t ticket, void* dst, size_t stride, double timeoutMs,
+                               int pollUs) {
+  const auto t0 = std::chrono::steady_clock::now();
+  for (;;) {
+    Status st = Read(ticket, dst, stride);
+    if (st.ok || st.errorCode != kErrTryAgain) return st;
+    const double ms = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - t0)
+                          .count();
+    if (ms >= timeoutMs) {
+      return Status::Fail(kErrGpuUnavailable,
+                          "the GPU did not finish the still within " +
+                              std::to_string(static_cast<int>(timeoutMs)) + " ms");
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds(pollUs));
+  }
 }
 
 }  // namespace compose

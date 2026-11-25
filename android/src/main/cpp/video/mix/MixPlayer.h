@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "mix/MixEngine.h"
 #include "preview/PlaybackClock.h"
 #include "preview/Renderers.h"
 
@@ -69,7 +70,14 @@ class MixPlayer {
   /** Render thread: drop what the output holds and continue from `frame`. */
   void RestartAt(int64_t frame);
 
-  std::weak_ptr<AudioMixer> mixer_;
+  /**
+   * What the render thread uses of the mixer: its engine (shared, so the
+   * thread never holds the mixer itself: the last reference of a mixer that
+   * dropped on the render thread would make the mixer's destructor join it)
+   * and its id for the log.
+   */
+  std::shared_ptr<MixEngine> engine_;
+  std::string mixerId_;
   std::unique_ptr<preview::IAudioRenderer> out_;
   std::unique_ptr<preview::IPlaybackClock> clock_;
   int rate_ = 48000;

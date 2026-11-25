@@ -174,6 +174,22 @@ TEST(ComposeExternalColour, ClampingDriverTakesUpload) {
   EXPECT_GT(plan.checkError, 2.0 / 255.0);
 }
 
+// A driver that outputs grey only (every channel the luma) has a singular
+// colour map: no undo exists, so the stream uploads; the plan never carries a
+// NaN matrix.
+TEST(ComposeExternalColour, ASingularDriverMapTakesUploadWithoutNaN) {
+  const auto codes = ClipCodes(h273::kMatrixBt709, ColorRange::Limited, 8);
+  const auto samples = Measure(codes, [&](const Vec3& c) {
+    const double y = (c[0] - 16.0 / 255.0) / (219.0 / 255.0);
+    return Vec3{y, y, y};
+  });
+  const ExternalPlan plan = PlanDriverRgb(samples, h273::kMatrixBt709, ColorRange::Limited, 8);
+  EXPECT_EQ(plan.mode, ExternalMode::Upload) << plan.why;
+  EXPECT_NE(plan.why.find("singular"), std::string::npos) << plan.why;
+  for (double v : plan.undo) EXPECT_TRUE(std::isfinite(v));
+  for (double v : plan.driverToCodes.m) EXPECT_TRUE(std::isfinite(v));
+}
+
 // The phone (MediaTek, P): the stream's own matrix, so the driver is used as
 // is, with an exact identity.
 TEST(ComposeExternalColour, MatchingDriverIsUsedAsIs) {
