@@ -76,5 +76,5 @@ TEST(ComposeErrorCodes, APipelineMisuseIsInternal) {
   EncodePipeline pipe(&renderer, nullptr);
   Status st = pipe.Begin(16, 16, TextureFormat::Rgba8);
   ASSERT_FALSE(st.ok);
-  EXPECT_EQ(st.errorCode, std::string("VIDEO_COMPOSE_INTERNAL")) << st.errorMessage;
+  EXPECT_EQ(st.errorCode, std::string("VIDEO_COMPOSE_INTERNAL_ERROR")) << st.errorMessage;
 }

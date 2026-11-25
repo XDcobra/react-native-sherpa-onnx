@@ -34,7 +34,7 @@ struct ExtractOptions {
 
 /**
  * Extract digital PDF text layer into UTF-16 text + spatial spans.
- * When PDFium is not compiled in, returns ERR_PDF_PDFIUM_DISABLED.
+ * When PDFium is not compiled in, returns PDF_PDFIUM_DISABLED.
  */
 PdfTextLayerResult ExtractPdfTextLayer(
     const PdfSource& src,

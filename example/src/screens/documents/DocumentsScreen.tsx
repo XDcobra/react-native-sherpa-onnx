@@ -566,7 +566,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'document',
-            branch: 'ERR_DOC_NO_TEXT',
+            branch: 'DOCUMENT_NO_TEXT',
             sourceKind: source.kind,
           });
           await runExtractImages(source);
@@ -584,7 +584,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'pdf',
-            branch: 'ERR_PDF_NO_TEXT_LAYER',
+            branch: 'PDF_NO_TEXT_LAYER',
           });
           return;
         }
@@ -596,7 +596,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'document',
-            branch: 'ERR_DOC_DRM',
+            branch: 'DOCUMENT_DRM',
             sourceKind: source.kind,
           });
           return;

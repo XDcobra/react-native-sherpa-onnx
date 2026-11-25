@@ -8,14 +8,14 @@ export type { OfflineTextBufferIdSource };
 export type { OfflineImageBufferRef };
 
 export const PdfErrorCode = {
-  PDFIUM_DISABLED: 'ERR_PDF_PDFIUM_DISABLED',
-  INVALID_ARGUMENT: 'ERR_PDF_INVALID_ARGUMENT',
-  OPEN_FAILED: 'ERR_PDF_OPEN_FAILED',
-  ENCRYPTED: 'ERR_PDF_ENCRYPTED',
-  NO_TEXT_LAYER: 'ERR_PDF_NO_TEXT_LAYER',
-  CANCELLED: 'ERR_PDF_CANCELLED',
-  RENDER_FAILED: 'ERR_PDF_RENDER_FAILED',
-  INTERNAL: 'ERR_PDF_INTERNAL',
+  PDFIUM_DISABLED: 'PDF_PDFIUM_DISABLED',
+  INVALID_ARGUMENT: 'PDF_INVALID_ARGUMENT',
+  OPEN_FAILED: 'PDF_OPEN_FAILED',
+  ENCRYPTED: 'PDF_ENCRYPTED',
+  NO_TEXT_LAYER: 'PDF_NO_TEXT_LAYER',
+  CANCELLED: 'PDF_CANCELLED',
+  RENDER_FAILED: 'PDF_RENDER_FAILED',
+  INTERNAL_ERROR: 'PDF_INTERNAL_ERROR',
 } as const;
 
 export type PdfErrorCodeValue =
@@ -26,7 +26,7 @@ export type ExtractPdfTextLayerOptions = {
   pages?: 'all' | number[];
   /**
    * User or owner password for standard PDF encryption.
-   * Missing or wrong → `ERR_PDF_ENCRYPTED`. Not logged.
+   * Missing or wrong → `PDF_ENCRYPTED`. Not logged.
    */
   password?: string;
   /**
@@ -74,7 +74,7 @@ export type RasterizePdfPagesOptions = {
   hotFrames?: number;
   /**
    * User or owner password for standard PDF encryption.
-   * Missing or wrong → `ERR_PDF_ENCRYPTED`. Not logged.
+   * Missing or wrong → `PDF_ENCRYPTED`. Not logged.
    */
   password?: string;
   signal?: AbortSignal;

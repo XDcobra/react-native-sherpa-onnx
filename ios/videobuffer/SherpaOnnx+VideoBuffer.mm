@@ -235,7 +235,7 @@ std::optional<sherpa_onnx::codec::Policy> PolicyFromDict(NSDictionary *options,
 
 NSDictionary *VideoError(const char *code, const std::string &msg) {
   return @{
-    @"errorCode" : [NSString stringWithUTF8String:code ? code : "VIDEO_INTERNAL"],
+    @"errorCode" : [NSString stringWithUTF8String:code ? code : "VIDEO_INTERNAL_ERROR"],
     @"errorMessage" : [NSString stringWithUTF8String:msg.c_str()] ?: @"",
   };
 }
@@ -472,7 +472,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     [FileIOResolver unpinNofdPath:path];
   }
   if (!st.ok) {
-    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL",
+    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL_ERROR",
            [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
            nil);
     return;
@@ -1318,7 +1318,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
   id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   if (![parsed isKindOfClass:[NSDictionary class]]) {
-    reject(@"VIDEO_INTERNAL", @"decoder budget", nil);
+    reject(@"VIDEO_INTERNAL_ERROR", @"decoder budget", nil);
     return;
   }
   resolve(parsed);
@@ -1340,7 +1340,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
     id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![parsed isKindOfClass:[NSDictionary class]]) {
-      reject(@"VIDEO_INTERNAL", @"hdr export support", nil);
+      reject(@"VIDEO_INTERNAL_ERROR", @"hdr export support", nil);
       return;
     }
     resolve(parsed);

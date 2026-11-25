@@ -137,7 +137,7 @@ void InstallAndroidHeicHook(JNIEnv* env) {
           -> sherpa_onnx::image::DecodeResult {
         sherpa_onnx::image::DecodeResult fail;
         fail.ok = false;
-        fail.errorCode = "ERR_IMAGE_FORMAT_UNSUPPORTED";
+        fail.errorCode = "IMAGE_FORMAT_UNSUPPORTED";
         fail.errorMessage = "HEIC JNI decode failed";
         fail.format = sherpa_onnx::image::DecodeFormat::Heic;
         if (!gJvm || !gHeicClass || !gHeicMethod || !data || size == 0) {
@@ -251,7 +251,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromFiles(
   if (!jPaths) {
     if (errMap) {
       PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+      PutString(env, errMap, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
       PutString(env, errMap, put, "errorMessage", "paths required");
     }
     return errMap;
@@ -291,7 +291,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromBytesList(
   if (!jBlobs) {
     if (errMap) {
       PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+      PutString(env, errMap, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
       PutString(env, errMap, put, "errorMessage", "blobs required");
     }
     return errMap;
@@ -355,7 +355,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeDecodeAndAppend(
   const std::string bufferId = JstringToStd(env, jBufferId);
   if (bufferId.empty() || !jBytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "missing bufferId or bytes");
     return map;
   }
@@ -364,7 +364,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeDecodeAndAppend(
   jbyte* bytes = env->GetByteArrayElements(jBytes, nullptr);
   if (!bytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_DECODE_FAILED");
+    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
     PutString(env, map, put, "errorMessage", "GetByteArrayElements failed");
     return map;
   }
@@ -392,7 +392,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeDecodeAndAppend(
           bufferId, std::move(decoded.frame), pathType);
   if (!appended) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "append failed (unknown bufferId?)");
     return map;
   }
@@ -415,7 +415,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
   const std::string bufferId = JstringToStd(env, jBufferId);
   if (bufferId.empty() || !jRgb || width <= 0 || height <= 0) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "invalid appendRgb args");
     return map;
   }
@@ -425,7 +425,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
   const jsize len = env->GetArrayLength(jRgb);
   if (static_cast<size_t>(len) < need) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "rgb byte array too short");
     return map;
   }
@@ -433,7 +433,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
   jbyte* bytes = env->GetByteArrayElements(jRgb, nullptr);
   if (!bytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_DECODE_FAILED");
+    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
     PutString(env, map, put, "errorMessage", "GetByteArrayElements failed");
     return map;
   }
@@ -452,7 +452,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
       bufferId, std::move(frame), pathType);
   PutBool(env, map, put, "ok", ok ? JNI_TRUE : JNI_FALSE);
   if (!ok) {
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "appendRgb failed");
   }
   return map;
@@ -556,7 +556,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeProbe(
   if (!map) return nullptr;
   if (!jBytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_DECODE_FAILED");
+    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
     PutString(env, map, put, "errorMessage", "empty image bytes");
     return map;
   }
@@ -567,7 +567,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeProbe(
       env->ReleaseByteArrayElements(jBytes, bytes, JNI_ABORT);
     }
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_DECODE_FAILED");
+    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
     PutString(env, map, put, "errorMessage", "empty image bytes");
     return map;
   }
@@ -617,7 +617,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeExportFrame(
   sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
   if (!sherpa_onnx::image::ParseExportFormat(formatName, &format)) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "unsupported export format");
     return map;
   }
@@ -800,7 +800,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendLive(
   const std::string bufferId = JstringToStd(env, jBufferId);
   if (!jBytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "ERR_IMAGE_INVALID_ARGUMENT");
+    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage", "bytes required");
     return map;
   }

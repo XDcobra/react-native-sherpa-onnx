@@ -154,7 +154,7 @@ describe('offline ImageBuffer public API', () => {
   it('rejects a non-FileSource on probeImageFileContainer', async () => {
     await expect(
       probeImageFileContainer('/tmp/a.jpg' as never)
-    ).rejects.toThrow(/ERR_IMAGE_INVALID_ARGUMENT/);
+    ).rejects.toThrow(/IMAGE_INVALID_ARGUMENT/);
     expect(mockNative.probeImageFileContainer).not.toHaveBeenCalled();
   });
 
@@ -174,14 +174,14 @@ describe('offline ImageBuffer public API', () => {
     });
     expect(mockNative.probeImageFileContainer).toHaveBeenCalledWith(source);
     mockNative.probeImageFileContainer.mockRejectedValue(
-      new Error('ERR_IMAGE_DECODE_FAILED')
+      new Error('IMAGE_DECODE_FAILED')
     );
     await expect(probeImageFileContainer(source)).resolves.toBeNull();
   });
 
   it('rejects malformed buffer ids on getInfo', async () => {
     await expect(getOfflineImageBufferInfo('not-an-id')).rejects.toThrow(
-      /ERR_IMAGE_INVALID_ARGUMENT/
+      /IMAGE_INVALID_ARGUMENT/
     );
     expect(mockNative.getOfflineImageBufferInfo).not.toHaveBeenCalled();
   });
@@ -292,22 +292,22 @@ describe('offline ImageBuffer public API', () => {
         { kind: 'fs', path: '/tmp/a.jpg' },
         { signal: controller.signal }
       )
-    ).rejects.toMatchObject({ code: 'ERR_IMAGE_CANCELLED' });
+    ).rejects.toMatchObject({ code: 'IMAGE_CANCELLED' });
     expect(mockNative.createOfflineImageBufferFromFiles).not.toHaveBeenCalled();
   });
 
-  it('maps disabled native error to ERR_IMAGE_WEBP_DISABLED', async () => {
+  it('maps disabled native error to IMAGE_WEBP_DISABLED', async () => {
     mockNative.createOfflineImageBufferFromFiles.mockRejectedValue(
-      new Error('ERR_IMAGE_WEBP_DISABLED: libwebp is not linked')
+      new Error('IMAGE_WEBP_DISABLED: libwebp is not linked')
     );
     await expect(
       createOfflineImageBufferFromFiles({ kind: 'fs', path: '/tmp/a.webp' })
     ).rejects.toMatchObject({ code: ImageErrorCode.WEBP_DISABLED });
   });
 
-  it('export webp maps disabled native error to ERR_IMAGE_WEBP_DISABLED', async () => {
+  it('export webp maps disabled native error to IMAGE_WEBP_DISABLED', async () => {
     mockNative.exportOfflineImageBufferFrame.mockRejectedValue(
-      new Error('ERR_IMAGE_WEBP_DISABLED: libwebp is not linked')
+      new Error('IMAGE_WEBP_DISABLED: libwebp is not linked')
     );
     await expect(
       exportOfflineImageBufferFrame(
@@ -379,7 +379,7 @@ describe('offline ImageBuffer public API', () => {
         { kind: 'fs', path: '/tmp/out.gif' },
         { format: 'gif' as never }
       )
-    ).rejects.toThrow(/ERR_IMAGE_INVALID_ARGUMENT/);
+    ).rejects.toThrow(/IMAGE_INVALID_ARGUMENT/);
     expect(mockNative.exportOfflineImageBufferFrame).not.toHaveBeenCalled();
   });
 

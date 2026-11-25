@@ -51,8 +51,8 @@ async function getPages(
  * the same page is replaced. Resolves the new document value (higher
  * `revision`). The document keeps the text; the caller may release its handle.
  *
- * @throws {Error} `ERR_READER_INVALID_ARGUMENT` — the buffer has no OCR layout, or was recognized on another image buffer.
- * @throws {Error} `ERR_READER_NOT_FOUND` — document or text buffer not found.
+ * @throws {Error} `READER_INVALID_ARGUMENT` — the buffer has no OCR layout, or was recognized on another image buffer.
+ * @throws {Error} `READER_NOT_FOUND` — document or text buffer not found.
  */
 export async function attachReaderPageText(
   doc: ReaderDocument,
@@ -101,8 +101,8 @@ export async function saveReaderRecognition(
  * Loads a sidecar from {@link saveReaderRecognition} and attaches its text to
  * the same pages, natively. Resolves the new document value.
  *
- * @throws {Error} `ERR_READER_SIDECAR_INVALID` — not a reader OCR sidecar, or corrupt.
- * @throws {Error} `ERR_READER_SIDECAR_MISMATCH` — saved for another file (`documentKey`), another model (`modelId`, when both name one), or with pages this document does not have.
+ * @throws {Error} `READER_SIDECAR_INVALID` — not a reader OCR sidecar, or corrupt.
+ * @throws {Error} `READER_SIDECAR_MISMATCH` — saved for another file (`documentKey`), another model (`modelId`, when both name one), or with pages this document does not have.
  */
 export async function loadReaderRecognition(
   doc: ReaderDocument,

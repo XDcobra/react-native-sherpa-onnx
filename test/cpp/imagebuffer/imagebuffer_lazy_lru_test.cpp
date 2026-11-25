@@ -29,12 +29,12 @@ class FakePdfLazyBackend final : public sherpa_onnx::pdf::PdfLazyBackend {
   bool RasterizePage(int page_1based, RgbFrame* out, std::string* err_code,
                      std::string* err_message) override {
     if (!out) {
-      if (err_code) *err_code = "ERR_PDF_INVALID_ARGUMENT";
+      if (err_code) *err_code = "PDF_INVALID_ARGUMENT";
       if (err_message) *err_message = "out required";
       return false;
     }
     if (page_1based < 1 || page_1based > page_count_) {
-      if (err_code) *err_code = "ERR_PDF_INVALID_ARGUMENT";
+      if (err_code) *err_code = "PDF_INVALID_ARGUMENT";
       if (err_message) *err_message = "page out of range";
       return false;
     }

@@ -488,7 +488,7 @@ export interface OcrEngineOf<F extends OcrFamily> {
   /**
    * Run OCR into `textOut`.
    * @throws {Error} `OCR_INSTANCE_NOT_FOUND` — engine was destroyed.
-   * @throws {Error} `ERR_IMAGE_INVALID_STATE` — live image buffer is still recording.
+   * @throws {Error} `IMAGE_INVALID_STATE` — live image buffer is still recording.
    * @throws {Error} `OCR_UNSUPPORTED_GRANULARITY` — granularity is not valid for this family.
    * @throws {Error} `OCR_INSTRUCTION_UNSUPPORTED` — instruction is not valid for this family.
    * @throws {Error} `OCR_INVALID_RECOGNIZE_SPEC` — region/spec is malformed.

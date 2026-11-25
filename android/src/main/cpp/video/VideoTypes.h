@@ -68,7 +68,7 @@ inline const char* kErrComposeTextFailed = "VIDEO_COMPOSE_TEXT_FAILED";
  * A compositor or encoder pipeline invariant failed (a sink, a readback ring, an encoder
  * input or a source that is not open): an SDK bug; retrying may help.
  */
-inline const char* kErrComposeInternal = "VIDEO_COMPOSE_INTERNAL";
+inline const char* kErrComposeInternal = "VIDEO_COMPOSE_INTERNAL_ERROR";
 
 struct Status {
   bool ok = true;

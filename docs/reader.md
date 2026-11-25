@@ -235,7 +235,7 @@ await saveReaderRecognition(doc, { kind: 'app', base: 'documents', path: 'book.o
 doc = await loadReaderRecognition(doc, { kind: 'app', base: 'documents', path: 'book.ocr' });
 ```
 
-Saves the document's recognized pages to a sidecar file, and loads them back in a later session without running OCR again. Loading rejects a file of another book (`documentKey`), of another model (when you pass `modelId` on save and load and they differ), and one with pages this document does not have (`ERR_READER_SIDECAR_MISMATCH`). It also rejects a corrupt file (`ERR_READER_SIDECAR_INVALID`).
+Saves the document's recognized pages to a sidecar file, and loads them back in a later session without running OCR again. Loading rejects a file of another book (`documentKey`), of another model (when you pass `modelId` on save and load and they differ), and one with pages this document does not have (`READER_SIDECAR_MISMATCH`). It also rejects a corrupt file (`READER_SIDECAR_INVALID`).
 
 #### `computeDocumentKey(source)`
 
@@ -326,7 +326,7 @@ Sentence ranges of the given blocks, by the same shared rules as `selectionSnap:
 | Initials and ordinals | `J. R. R. Tolkien`, `A. Smith` stay whole (not `I.`); `1. Januar`, `3. und`, `19. Jh.` stay whole, `5. Danach` ends |
 | Line break, end of text | always end a sentence, also after an abbreviation (`Call the Dr.`) |
 | Blocks without text | no sentences (images, pages, separators) |
-| Unknown block ID | rejects with `ERR_READER_INVALID_ARGUMENT` |
+| Unknown block ID | rejects with `READER_INVALID_ARGUMENT` |
 
 Note: read-aloud sentences come from the TTS segments, not from these rules.
 
@@ -559,7 +559,7 @@ When the theme changes, the first visible line stays in place. The same holds fo
 | `onSelectionAction` | `ReaderSelectionAction` `{ itemId, blockId, start, end, text, sentenceStart, sentenceEnd }` | A `selectionMenuItems` entry was chosen. `start` / `end` is the (snapped) selection in the block, `sentenceStart` / `sentenceEnd` the sentences it touches as one range. The selection is cleared afterwards. |
 | `onMarkerPress` | `{ id, blockId }` | A marker view was tapped (outside its own pressable children) or activated with VoiceOver / TalkBack. |
 | `onFollowChange` | `{ following, reason }` | Follow scrolling paused (`'user'`) or resumed (`'resumed'`, `'command'`). |
-| `onError` | `{ code, message }` | For example `ERR_READER_NOT_FOUND` for a released document, or `ERR_READER_INVALID_ARGUMENT` for a highlight with unknown block IDs. |
+| `onError` | `{ code, message }` | For example `READER_NOT_FOUND` for a released document, or `READER_INVALID_ARGUMENT` for a highlight with unknown block IDs. |
 
 Rules (shared C++ tracker, identical on iOS and Android):
 
@@ -642,7 +642,7 @@ With `selectable`, a long press selects text with the platform's handles and men
 - **Accessibility:** each marker view is one button for VoiceOver / TalkBack with `accessibilityLabel`; activating it fires `onMarkerPress`. VoiceOver reads it after its row's text; TalkBack reads the visible marker views after the visible rows.
 - **Cost:** markers are compared by `id` and anchor; a change re-places only the affected visible rows (no relayout). Only a few dozen views are mounted at a time, however many markers there are; flinging through 200 markers in the example stays smooth.
 - **Measure:** `measure` / `measureInWindow` inside a marker view return its on-screen position once the list is at rest (not while it scrolls).
-- A marker with an unknown block ID or a reversed range is skipped and reported through `onError` (`ERR_READER_INVALID_ARGUMENT`).
+- A marker with an unknown block ID or a reversed range is skipped and reported through `onError` (`READER_INVALID_ARGUMENT`).
 
 ## Follow scrolling
 
@@ -941,14 +941,14 @@ import type {
 
 | Code | Meaning |
 | --- | --- |
-| `ERR_READER_NOT_FOUND` | Document or text buffer not found, for example after `releaseReaderDocument`. |
-| `ERR_READER_NO_STRUCTURE` | The text buffer has no reading structure. Extract an EPUB with `extractDocumentText` first. |
-| `ERR_READER_UNSUPPORTED_STRUCTURE` | The structure was made with other structure rules than this SDK supports. |
-| `ERR_READER_SIDECAR_INVALID` | `loadReaderRecognition`: not a reader OCR sidecar, or a corrupt one. |
-| `ERR_READER_SIDECAR_MISMATCH` | `loadReaderRecognition`: the sidecar is for another book or model, or has pages this document does not have. |
-| `ERR_READER_INVALID_ARGUMENT` | Invalid app section ID or block key, a highlight with an unknown block ID (`onError`), or OCR text without an OCR layout or from another image buffer (`attachReaderPageText`). |
+| `READER_NOT_FOUND` | Document or text buffer not found, for example after `releaseReaderDocument`. |
+| `READER_NO_STRUCTURE` | The text buffer has no reading structure. Extract an EPUB with `extractDocumentText` first. |
+| `READER_UNSUPPORTED_STRUCTURE` | The structure was made with other structure rules than this SDK supports. |
+| `READER_SIDECAR_INVALID` | `loadReaderRecognition`: not a reader OCR sidecar, or a corrupt one. |
+| `READER_SIDECAR_MISMATCH` | `loadReaderRecognition`: the sidecar is for another book or model, or has pages this document does not have. |
+| `READER_INVALID_ARGUMENT` | Invalid app section ID or block key, a highlight with an unknown block ID (`onError`), or OCR text without an OCR layout or from another image buffer (`attachReaderPageText`). |
 
-Errors from extraction (`ERR_DOC_*`, for example `ERR_DOC_DRM`) and file access (`FILEIO_*`) surface unchanged from `loadReaderDocument`.
+Errors from extraction (`DOCUMENT_*`, for example `DOCUMENT_DRM`) and file access (`FILEIO_*`) surface unchanged from `loadReaderDocument`.
 
 ## Use case examples
 
@@ -1162,7 +1162,7 @@ const spoken = useReadAloudHighlights(timeline, positionMs);
 <ReaderView document={doc} highlights={spoken} follow={{ mode: 'keepVisible' }} onFollowChange={(c) => setPaused(!c.following)} />;
 ```
 
-At the end of the book `createReaderTextSlice` throws `ERR_READER_INVALID_ARGUMENT` (no text from `from` on). The example app's `useReaderReadAloud.ts` (`example/src/screens/reader/`) has the full chunk loop.
+At the end of the book `createReaderTextSlice` throws `READER_INVALID_ARGUMENT` (no text from `from` on). The example app's `useReaderReadAloud.ts` (`example/src/screens/reader/`) has the full chunk loop.
 
 </details>
 

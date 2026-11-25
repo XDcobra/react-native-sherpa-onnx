@@ -25,8 +25,8 @@ std::recursive_mutex& PdfiumMutex();
  * RAII wrapper around FPDF_DOCUMENT.
  * Path → FPDF_LoadDocument. Fd → dup + FPDF_LoadCustomDocument (pread).
  * `password` is the PDF user or owner password (nullptr / empty = none).
- * Missing or wrong → ERR_PDF_ENCRYPTED. Never log the value.
- * When PDFium is not compiled in, Open* fail with ERR_PDF_PDFIUM_DISABLED.
+ * Missing or wrong → PDF_ENCRYPTED. Never log the value.
+ * When PDFium is not compiled in, Open* fail with PDF_PDFIUM_DISABLED.
  */
 class PdfDocument {
  public:

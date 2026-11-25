@@ -548,7 +548,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv 
   SegEnginePolicy policy;
   std::string policyError;
   if (!policyFromJson(jstringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("POLICY_INVALID", policyError));
+    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
   }
   SegEngineInfoSnapshot info;
   std::string code;
@@ -568,7 +568,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeDetach(JNIEnv 
                                                                         jboolean flushFinal) {
   std::string error;
   if (!seg_engine_detach(jstringToUtf8(env, engineId), flushFinal == JNI_TRUE, &error)) {
-    std::string code = "ENGINE_DETACHED";
+    std::string code = "SEGMENTATION_ENGINE_DETACHED";
     const auto colon = error.find(':');
     if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
     return utf8ToJstring(env, failJson(code, messageOnly(code, error)));
@@ -583,7 +583,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeGetInfo(JNIEnv
   std::string code;
   std::string error;
   if (!seg_engine_get_info(jstringToUtf8(env, engineId), &info, &code, &error)) {
-    return utf8ToJstring(env, failJson(code.empty() ? "ENGINE_DETACHED" : code,
+    return utf8ToJstring(env, failJson(code.empty() ? "SEGMENTATION_ENGINE_DETACHED" : code,
                                        error.empty() ? "engine not found" : error));
   }
   return utf8ToJstring(env, okInfo(info));
@@ -595,7 +595,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeSegmentOffline
   SegEnginePolicy policy;
   std::string policyError;
   if (!policyFromJson(jstringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("POLICY_INVALID", policyError));
+    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
   }
   const std::string bid = jstringToUtf8(env, bufferId);
   const std::string domainRaw = jstringToUtf8(env, domain);

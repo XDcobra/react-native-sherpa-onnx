@@ -121,7 +121,10 @@ function normalizeSegmentationPolicyFromNative(
   raw: unknown
 ): SegmentationPolicy {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw sdkError('SEGMENT_INTERNAL', 'invalid native segmentation policy');
+    throw sdkError(
+      'SEGMENT_INTERNAL_ERROR',
+      'invalid native segmentation policy'
+    );
   }
   const p = { ...(raw as Record<string, unknown>) } as Record<string, unknown>;
   const mp = p.modelPath;
@@ -657,10 +660,10 @@ async function resolveSpeechSegmentBufferRef(
  * Attach an auto-segmentation engine to a live text or live audio buffer.
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — not a live text or live audio buffer, or invalid policy fields.
  * @throws {Error} `SEGMENTATION_POLICY_INVALID` — pyannote policy used on a live buffer.
- * @throws {Error} `POLICY_MODEL_UNAVAILABLE` — VAD or pyannote model could not be resolved.
- * @throws {Error} `POLICY_INVALID` — native rejected the policy.
- * @throws {Error} `ENGINE_ALREADY_ATTACHED` — an engine is already attached to this buffer.
- * @throws {Error} `BUFFER_STATE_INVALID` — buffer cannot accept an engine in its current state.
+ * @throws {Error} `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` — VAD or pyannote model could not be resolved.
+ * @throws {Error} `SEGMENTATION_POLICY_INVALID` — native rejected the policy.
+ * @throws {Error} `SEGMENTATION_ENGINE_ALREADY_ATTACHED` — an engine is already attached to this buffer.
+ * @throws {Error} `SEGMENTATION_BUFFER_STATE_INVALID` — buffer cannot accept an engine in its current state.
  */
 export async function attachSegmentationEngine(
   buffer: PipelineTextBufferIdSource | PipelineAudioBufferIdSource,
@@ -758,9 +761,9 @@ export async function getSegmentationEngineInfo(
 /**
  * Segment an offline text or offline audio buffer with a policy.
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — not an offline text/audio buffer, or invalid policy fields.
- * @throws {Error} `POLICY_MODEL_UNAVAILABLE` — VAD or pyannote model could not be resolved.
+ * @throws {Error} `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` — VAD or pyannote model could not be resolved.
  * @throws {Error} `SEGMENT_INTERNAL_ERROR` — native speech path did not return a segment buffer id.
- * @throws {Error} `POLICY_INVALID` — native rejected the policy.
+ * @throws {Error} `SEGMENTATION_POLICY_INVALID` — native rejected the policy.
  */
 export async function segmentOfflineBuffer(
   buffer: PipelineTextBufferIdSource | PipelineAudioBufferIdSource,

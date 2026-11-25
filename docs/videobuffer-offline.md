@@ -1061,7 +1061,7 @@ Thrown / rejected as `VIDEO_…`: an `Error` whose `code` is the code, from JS c
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decode/RGB copy exceeded the process decoded-frame cap. See [Budgets](#budgets). |
 | `VIDEO_HDR_EXPORT_UNSUPPORTED` | `dynamicRange: 'keepHdr'` (or `dolbyVision: 'regenerate'`) without an encoder that writes it. See `getHdrExportSupport()`. |
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts` (a bitmap too large for it, a broken font): change or drop the texts. |
-| `VIDEO_COMPOSE_INTERNAL` | A compositor or encoder pipeline invariant failed. An SDK bug: report it with the message; running the export again may work. |
+| `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor or encoder pipeline invariant failed. An SDK bug: report it with the message; running the export again may work. |
 
 Preview-only codes (`VIDEO_PREVIEW_…`) are documented in [videopreview.md](videopreview.md).
 

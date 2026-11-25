@@ -135,7 +135,7 @@ describe('read aloud timeline', () => {
     expect(t.sentences[0]!.textStart).toBe(0);
     await expect(
       createReadAloudTimeline(DOC, { tts: TTS } as never)
-    ).rejects.toMatchObject({ code: 'ERR_READER_INVALID_ARGUMENT' });
+    ).rejects.toMatchObject({ code: 'READER_INVALID_ARGUMENT' });
   });
 
   it('uses aligned word times in order and keeps estimates for misses', async () => {

@@ -41,13 +41,13 @@ std::shared_ptr<LiveImageEntry> LiveImageEntry::Create(
 LiveImageEntry::Status LiveImageEntry::AppendCompressed(std::vector<uint8_t> bytes) {
   Status s;
   if (bytes.empty()) {
-    s.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    s.errorCode = "IMAGE_INVALID_ARGUMENT";
     s.errorMessage = "empty compressed frame";
     return s;
   }
   std::lock_guard<std::mutex> lock(mu_);
   if (state_ != ImageBufferState::Recording) {
-    s.errorCode = "ERR_IMAGE_INVALID_STATE";
+    s.errorCode = "IMAGE_INVALID_STATE";
     s.errorMessage = "append after finish rejected";
     return s;
   }
@@ -71,7 +71,7 @@ LiveImageEntry::Status LiveImageEntry::Finish() {
   Status s;
   std::lock_guard<std::mutex> lock(mu_);
   if (state_ != ImageBufferState::Recording) {
-    s.errorCode = "ERR_IMAGE_INVALID_STATE";
+    s.errorCode = "IMAGE_INVALID_STATE";
     s.errorMessage = "finish requires recording state";
     return s;
   }
@@ -135,7 +135,7 @@ LiveImageEntry::Status LiveImageEntry::MaterializeLocked(int64_t index,
 
   const CompressedImageFrame* src = FindCompressedLocked(index);
   if (!src) {
-    s.errorCode = "ERR_IMAGE_FRAME_EVICTED";
+    s.errorCode = "IMAGE_FRAME_EVICTED";
     s.errorMessage = "live frame not in ring or spool";
     return s;
   }
@@ -145,7 +145,7 @@ LiveImageEntry::Status LiveImageEntry::MaterializeLocked(int64_t index,
                        id_);
   decode_count_.fetch_add(1);
   if (!decoded.ok) {
-    s.errorCode = decoded.errorCode.empty() ? "ERR_IMAGE_DECODE_FAILED"
+    s.errorCode = decoded.errorCode.empty() ? "IMAGE_DECODE_FAILED"
                                             : decoded.errorCode;
     s.errorMessage = decoded.errorMessage;
     return s;
@@ -187,12 +187,12 @@ LiveImageEntry::Status LiveImageEntry::EnsureFrame(int frameIndex,
   Status s;
   std::lock_guard<std::mutex> lock(mu_);
   if (state_ == ImageBufferState::Recording) {
-    s.errorCode = "ERR_IMAGE_INVALID_STATE";
+    s.errorCode = "IMAGE_INVALID_STATE";
     s.errorMessage = "ensure/OCR requires finished live image buffer";
     return s;
   }
   if (frameIndex < 0) {
-    s.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    s.errorCode = "IMAGE_INVALID_ARGUMENT";
     s.errorMessage = "frameIndex out of range";
     return s;
   }

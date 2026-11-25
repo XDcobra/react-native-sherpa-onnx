@@ -68,7 +68,7 @@ export const DOCUMENT_FILES: DocumentFileInfo[] = [
   {
     id: TEST_EDOC_FILES.DRM_MOBI,
     name: 'DRM — MOBI',
-    description: 'Kindle encryption type 2 → ERR_DOC_DRM (cannot extract)',
+    description: 'Kindle encryption type 2 → DOCUMENT_DRM (cannot extract)',
     extract: 'document',
     expect: 'drm',
     section: 'DRM',
@@ -86,7 +86,7 @@ export const DOCUMENT_FILES: DocumentFileInfo[] = [
     id: TEST_EDOC_FILES.MANGA_CBZ,
     name: 'Manga — CBZ',
     description:
-      'Cover + 2 manga pages, no markup → ERR_DOC_NO_TEXT → images → OCR',
+      'Cover + 2 manga pages, no markup → DOCUMENT_NO_TEXT → images → OCR',
     extract: 'document',
     expect: 'imagesOnly',
     section: 'Mixed / comics',
@@ -110,7 +110,7 @@ export const DOCUMENT_FILES: DocumentFileInfo[] = [
   {
     id: TEST_PDF_FILES.SCAN_ONLY_PAGE,
     name: 'Scan-only PDF',
-    description: 'No text layer → ERR_PDF_NO_TEXT_LAYER (use OCR screen)',
+    description: 'No text layer → PDF_NO_TEXT_LAYER (use OCR screen)',
     extract: 'pdf',
     expect: 'noTextLayer',
     section: 'PDF no text layer',
@@ -118,7 +118,7 @@ export const DOCUMENT_FILES: DocumentFileInfo[] = [
   {
     id: TEST_PDF_FILES.SCAN_ONLY_MULTIPAGE,
     name: 'Scan-only PDF — 3 pages',
-    description: 'No text layer → ERR_PDF_NO_TEXT_LAYER (use OCR screen)',
+    description: 'No text layer → PDF_NO_TEXT_LAYER (use OCR screen)',
     extract: 'pdf',
     expect: 'noTextLayer',
     section: 'PDF no text layer',

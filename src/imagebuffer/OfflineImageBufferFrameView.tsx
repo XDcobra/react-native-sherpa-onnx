@@ -24,7 +24,7 @@ function resolveBufferId(source: OfflineImageBufferIdSource): string {
   if (source && typeof source === 'object' && 'bufferId' in source) {
     return String((source as { bufferId: string }).bufferId);
   }
-  throw sdkError('ERR_IMAGE_INVALID_ARGUMENT', 'invalid OfflineImageBuffer id');
+  throw sdkError('IMAGE_INVALID_ARGUMENT', 'invalid OfflineImageBuffer id');
 }
 
 export type OfflineImageBufferFrameViewProps = {

@@ -117,11 +117,11 @@ describe('reader ocr', () => {
       ''
     );
     mockNative.loadReaderRecognition.mockRejectedValue(
-      new Error('ERR_READER_SIDECAR_MISMATCH: another document')
+      new Error('READER_SIDECAR_MISMATCH: another document')
     );
     await expect(
       loadReaderRecognition(DOC as never, dest)
-    ).rejects.toMatchObject({ code: 'ERR_READER_SIDECAR_MISMATCH' });
+    ).rejects.toMatchObject({ code: 'READER_SIDECAR_MISMATCH' });
   });
 
   it('attachReaderPageText resolves the new revision', async () => {

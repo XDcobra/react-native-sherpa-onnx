@@ -63,7 +63,7 @@ bool PdfPagePixelSize(
 /**
  * Rasterize PDF pages to packed RGB8 frames (top-left, y-down).
  * Each frame has pageNumber (1-based) and dpi set.
- * When PDFium is not compiled in, returns ERR_PDF_PDFIUM_DISABLED.
+ * When PDFium is not compiled in, returns PDF_PDFIUM_DISABLED.
  */
 PdfRasterResult RasterizePdfPages(
     const PdfSource& src,

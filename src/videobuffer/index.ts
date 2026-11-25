@@ -448,7 +448,7 @@ export async function probeVideo(source: FileSource): Promise<VideoProbe> {
   const raw = await getNative().probeVideoFileContainer(source as Object);
   const num = (v: unknown, name: string): number => {
     if (typeof v !== 'number' || !Number.isFinite(v)) {
-      throw sdkError('VIDEO_INTERNAL', `probe result without ${name}`);
+      throw sdkError('VIDEO_INTERNAL_ERROR', `probe result without ${name}`);
     }
     return v;
   };
@@ -675,7 +675,7 @@ export async function createOfflineVideoBufferFromFile(
 /**
  * Create a recording live video ring (optional spool).
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected ring or retention options.
- * @throws {Error} `VIDEO_INTERNAL` — native create failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveVideoBuffer(
   options?: CreateEmptyLiveVideoBufferOptions
@@ -710,7 +710,7 @@ export async function createEmptyLiveVideoBuffer(
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad `FileSource` or live id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `VIDEO_FILE_CORRUPT` — ingest demux failed.
- * @throws {Error} `VIDEO_INTERNAL` — native ingest failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native ingest failed.
  */
 export async function ingestFileToLiveVideoBuffer(
   source: FileSource,
@@ -743,7 +743,7 @@ export async function ingestFileToLiveVideoBuffer(
  * Stop ingest and freeze a live video buffer as finished.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released.
- * @throws {Error} `VIDEO_INTERNAL` — native finalize failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native finalize failed.
  */
 export async function finalizeLiveVideoBuffer(
   live: LiveVideoBufferIdSource
@@ -1072,7 +1072,7 @@ export async function createOfflineAudioBufferFromVideo(
  * Tap live-video audio into a recording AudioBuffer. `stop()` ends the tap and finalizes audio.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
- * @throws {Error} `VIDEO_INTERNAL` — native tap failed.
+ * @throws {Error} `VIDEO_INTERNAL_ERROR` — native tap failed.
  */
 export async function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
@@ -1496,7 +1496,7 @@ export function normalizeExportOverlays(
  * @throws {Error} `AUDIO_MIX_NOT_FOUND` — `audio.mix` is a mixer that was released.
  * @throws {Error} `VIDEO_BUFFER_INVALID_STATE` — the clip or a composition source is a recording live buffer.
  * @throws {Error} `VIDEO_COMPOSE_TEXT_FAILED` — the platform text engine is missing or failed on one of the `texts`.
- * @throws {Error} `VIDEO_COMPOSE_INTERNAL` — a compositor pipeline invariant failed (an SDK bug).
+ * @throws {Error} `VIDEO_COMPOSE_INTERNAL_ERROR` — a compositor pipeline invariant failed (an SDK bug).
  */
 export async function exportVideo(
   video: OfflineVideoBufferIdSource,
@@ -1658,7 +1658,7 @@ export async function exportVideo(
  * @throws {Error} `VIDEO_DECODER_UNAVAILABLE` — no usable decoder for the policy.
  * @throws {Error} `VIDEO_MEMORY_BUDGET_EXCEEDED` — decoded/RGB copy exceeded the process cap.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination kind is not valid on this OS.
- * @throws {Error} `ERR_IMAGE_ENCODE_FAILED` — still encode failed.
+ * @throws {Error} `IMAGE_ENCODE_FAILED` — still encode failed.
  */
 export async function exportVideoFrame(
   video: OfflineVideoBufferIdSource,

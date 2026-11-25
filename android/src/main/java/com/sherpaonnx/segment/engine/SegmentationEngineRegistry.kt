@@ -75,7 +75,7 @@ object SegmentationEngineRegistry {
       JSONObject(rawPolicy).toString()
     } catch (error: Exception) {
       throw SegmentationEngineException(
-        code = "POLICY_INVALID",
+        code = "SEGMENTATION_POLICY_INVALID",
         message = error.message ?: "Invalid segmentation policy",
       )
     }

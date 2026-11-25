@@ -576,7 +576,7 @@ import {
 | `DECODE_OPEN_FAILED` | Input could not be opened/probed by native decode |
 | `DECODE_NO_AUDIO_STREAM` | Input file/container has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Codec could not be initialized/decoded |
-| `DECODE_DECODE_ERROR` | Decode loop failed while reading audio frames |
+| `DECODE_FAILED` | Decode loop failed while reading audio frames |
 | `DECODE_RESAMPLE_ERROR` | Resample/downmix stage failed |
 | `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
