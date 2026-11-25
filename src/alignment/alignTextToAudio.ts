@@ -24,6 +24,7 @@ import type {
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
+import { sdkError } from '../sdkError';
 
 type NativeAlignmentMode = 'proportional' | 'estimated' | 'accurate' | 'vad';
 type NativeGranularity = 'sentence' | 'word' | 'character';
@@ -92,8 +93,9 @@ async function buildNativeOptions(
       ...(model.numThreads != null ? { numThreads: model.numThreads } : {}),
     };
     if (options.segmentation?.mode !== 'off' && options.segmentation != null) {
-      throw new Error(
-        'ALIGNMENT_OPTIONS_INVALID: accurate segmentation options are routed by the strategy drivers and cannot be sent through native options directly.'
+      throw sdkError(
+        'ALIGNMENT_OPTIONS_INVALID',
+        'accurate segmentation options are routed by the strategy drivers and cannot be sent through native options directly.'
       );
     }
     return base;
@@ -123,8 +125,9 @@ async function buildNativeOptions(
   if (options.mode === 'vad') {
     const segmentation = options.segmentation;
     if (!segmentation || segmentation.source !== 'vad') {
-      throw new Error(
-        'ALIGNMENT_ERROR: mode=vad requires options.segmentation with source="vad".'
+      throw sdkError(
+        'ALIGNMENT_ERROR',
+        'mode=vad requires options.segmentation with source="vad".'
       );
     }
     const segmentationBufferId = resolveOfflineSegmentBufferId(
@@ -192,15 +195,17 @@ export async function runAlignTextToAudio(
   const normalizedMode = mode === 'accurate' ? 'aligned' : mode;
   assertAlignmentGranularityForMode(normalizedMode, granularity);
   if (mode === 'vad' && granularity === 'character') {
-    throw new Error(
-      'ALIGNMENT_ERROR: mode=vad supports only sentence or word granularity.'
+    throw sdkError(
+      'ALIGNMENT_ERROR',
+      'mode=vad supports only sentence or word granularity.'
     );
   }
   if (options.mode === 'vad') {
     const segmentation = options.segmentation;
     if (!segmentation || segmentation.source !== 'vad') {
-      throw new Error(
-        'ALIGNMENT_ERROR: mode=vad requires options.segmentation with source="vad".'
+      throw sdkError(
+        'ALIGNMENT_ERROR',
+        'mode=vad requires options.segmentation with source="vad".'
       );
     }
     const anchors = await getOfflineSegmentBufferSegments(

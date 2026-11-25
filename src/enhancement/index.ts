@@ -46,6 +46,7 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
+import { sdkError } from '../sdkError';
 
 let enhancementInstanceCounter = 0;
 
@@ -141,8 +142,9 @@ async function enhanceLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'ENHANCEMENT_ERROR: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'ENHANCEMENT_ERROR',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -330,8 +332,9 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
 
       if (inIsLive || outIsLive) {
         if (!(inIsLive && outIsLive)) {
-          throw new Error(
-            'ENHANCE_INVALID_ARGUMENT: enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
+          throw sdkError(
+            'ENHANCE_INVALID_ARGUMENT',
+            'enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
           );
         }
         return enhanceLiveOverload(

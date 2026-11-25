@@ -15,6 +15,7 @@ import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveTtsCustomConfigPaths } from './customConfig';
+import { sdkError } from '../sdkError';
 
 export type FlattenedTtsModelNativeOptions = {
   noiseScale: number | undefined;
@@ -265,8 +266,9 @@ function toNativeExtra(
     ) {
       out[key] = String(value);
     } else {
-      throw new Error(
-        `TTS_INVALID_ARGUMENT: extra.${key} must be a string, a finite number or a boolean.`
+      throw sdkError(
+        'TTS_INVALID_ARGUMENT',
+        `extra.${key} must be a string, a finite number or a boolean.`
       );
     }
   }

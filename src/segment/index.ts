@@ -69,6 +69,7 @@ import {
   resolveSpeechPyannoteModelForPolicy,
 } from './resolveSpeechPyannoteModelForPolicy';
 import { toSegmentReason, toSegmentSource } from './utils';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -83,28 +84,32 @@ function normalizeSentenceBoundaryCharsForNative(
     return undefined;
   }
   if (!Array.isArray(raw)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: sentenceBoundaryChars must be an array of strings when provided'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'sentenceBoundaryChars must be an array of strings when provided'
     );
   }
   if (raw.length > MAX_SENTENCE_BOUNDARY_DELIMITER_ENTRIES) {
-    throw new Error(
-      `SEGMENT_INVALID_ARGUMENT: sentenceBoundaryChars must have at most ${MAX_SENTENCE_BOUNDARY_DELIMITER_ENTRIES} entries`
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      `sentenceBoundaryChars must have at most ${MAX_SENTENCE_BOUNDARY_DELIMITER_ENTRIES} entries`
     );
   }
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== 'string') {
-      throw new Error(
-        'SEGMENT_INVALID_ARGUMENT: sentenceBoundaryChars must contain only strings'
+      throw sdkError(
+        'SEGMENT_INVALID_ARGUMENT',
+        'sentenceBoundaryChars must contain only strings'
       );
     }
     if (item.length === 0) {
       continue;
     }
     if (item.length > MAX_SENTENCE_BOUNDARY_DELIMITER_STRLEN) {
-      throw new Error(
-        `SEGMENT_INVALID_ARGUMENT: each sentenceBoundaryChars entry must be at most ${MAX_SENTENCE_BOUNDARY_DELIMITER_STRLEN} characters`
+      throw sdkError(
+        'SEGMENT_INVALID_ARGUMENT',
+        `each sentenceBoundaryChars entry must be at most ${MAX_SENTENCE_BOUNDARY_DELIMITER_STRLEN} characters`
       );
     }
     out.push(item);
@@ -116,7 +121,7 @@ function normalizeSegmentationPolicyFromNative(
   raw: unknown
 ): SegmentationPolicy {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('SEGMENT_INTERNAL: invalid native segmentation policy');
+    throw sdkError('SEGMENT_INTERNAL', 'invalid native segmentation policy');
   }
   const p = { ...(raw as Record<string, unknown>) } as Record<string, unknown>;
   const mp = p.modelPath;
@@ -164,8 +169,9 @@ async function segmentationPolicyForNative(
     out.modelPath = resolved.modelPath;
     out.modelType = resolved.modelType;
   } else if ('modelPath' in policy && policy.modelPath != null) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: policy.modelPath is only valid for speech_vad_model or speech_pyannote_segmentation'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'policy.modelPath is only valid for speech_vad_model or speech_pyannote_segmentation'
     );
   }
   return out as Object;
@@ -282,27 +288,27 @@ function normalizeReadWindow(
   maxCount: number
 ): { startIndex: number; maxCount: number } {
   if (!Number.isFinite(startIndex) || !Number.isInteger(startIndex)) {
-    throw new Error(
-      `SEGMENT_INVALID_ARGUMENT: startIndex must be a finite integer; received ${String(
-        startIndex
-      )}`
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      `startIndex must be a finite integer; received ${String(startIndex)}`
     );
   }
   if (!Number.isFinite(maxCount) || !Number.isInteger(maxCount)) {
-    throw new Error(
-      `SEGMENT_INVALID_ARGUMENT: maxCount must be a finite integer; received ${String(
-        maxCount
-      )}`
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      `maxCount must be a finite integer; received ${String(maxCount)}`
     );
   }
   if (startIndex < 0) {
-    throw new Error(
-      `SEGMENT_INVALID_ARGUMENT: startIndex must be >= 0; received ${startIndex}`
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      `startIndex must be >= 0; received ${startIndex}`
     );
   }
   if (maxCount < 0) {
-    throw new Error(
-      `SEGMENT_INVALID_ARGUMENT: maxCount must be >= 0; received ${maxCount}`
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      `maxCount must be >= 0; received ${maxCount}`
     );
   }
   return {
@@ -316,8 +322,9 @@ function assertSegmentIndexInRange(
   totalCount: number
 ): void {
   if (totalCount > 0 && startIndex >= totalCount) {
-    throw new Error(
-      `SEGMENT_INDEX_OUT_OF_RANGE: startIndex ${startIndex} is outside segment count ${totalCount}`
+    throw sdkError(
+      'SEGMENT_INDEX_OUT_OF_RANGE',
+      `startIndex ${startIndex} is outside segment count ${totalCount}`
     );
   }
 }
@@ -334,7 +341,7 @@ function normalizeLinkType(raw: unknown): SegmentLinkType {
   ) {
     return raw;
   }
-  throw new Error(`SEGMENT_LINK_INVALID: invalid linkType "${String(raw)}"`);
+  throw sdkError('SEGMENT_LINK_INVALID', `invalid linkType "${String(raw)}"`);
 }
 
 function sanitizeLink(raw: {
@@ -372,8 +379,9 @@ async function ensureAudioSegmentBuffer(
   const state = getLiveAudioSegmentation(liveAudioBufferId);
   const mode = normalizeSegmentationMode(state?.mode, 'off');
   if (mode === 'off') {
-    throw new Error(
-      'SEGMENT_NOT_AVAILABLE: segmentation is disabled for this live audio buffer'
+    throw sdkError(
+      'SEGMENT_NOT_AVAILABLE',
+      'segmentation is disabled for this live audio buffer'
     );
   }
   if (state?.associatedSegmentBufferId) {
@@ -492,8 +500,9 @@ async function readOfflineTextSegments(
   }
 
   if (!hasOfflineTextSegments(offlineTextBufferId)) {
-    throw new Error(
-      'SEGMENT_NOT_AVAILABLE: offline text segmentation is not materialized; call segmentOfflineBuffer() first'
+    throw sdkError(
+      'SEGMENT_NOT_AVAILABLE',
+      'offline text segmentation is not materialized; call segmentOfflineBuffer() first'
     );
   }
 
@@ -606,7 +615,10 @@ async function resolveSpeechSegmentBufferRef(
 ): Promise<SegmentBufferRef> {
   if (isSegmentBufferRef(source)) {
     if (source.domain === 'speech') return source;
-    throw new Error('SEGMENT_INVALID_ARGUMENT: expected speech segment buffer');
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'expected speech segment buffer'
+    );
   }
 
   const id = resolveSourceBufferId(source);
@@ -628,8 +640,9 @@ async function resolveSpeechSegmentBufferRef(
     source as PipelineAudioBufferIdSource
   );
   if (!isLiveAudioBufferId(liveAudioId)) {
-    throw new Error(
-      'SEGMENT_NOT_AVAILABLE: offline audio buffers do not expose live segment commits'
+    throw sdkError(
+      'SEGMENT_NOT_AVAILABLE',
+      'offline audio buffers do not expose live segment commits'
     );
   }
   const associatedSegmentBufferId = await ensureAudioSegmentBuffer(liveAudioId);
@@ -668,8 +681,9 @@ export async function attachSegmentationEngine(
       buffer as PipelineAudioBufferIdSource
     );
     if (!isLiveAudioBufferId(bufferId)) {
-      throw new Error(
-        'SEGMENT_INVALID_ARGUMENT: attachSegmentationEngine() requires a live text or live audio buffer'
+      throw sdkError(
+        'SEGMENT_INVALID_ARGUMENT',
+        'attachSegmentationEngine() requires a live text or live audio buffer'
       );
     }
     domain = 'speech';
@@ -678,8 +692,9 @@ export async function attachSegmentationEngine(
 
   const policy = config.policy ?? resolveDefaultPolicy(domain);
   if (isSpeechPyannoteSegmentationPolicy(policy)) {
-    throw new Error(
-      'SEGMENTATION_POLICY_INVALID: speech_pyannote_segmentation is offline-only'
+    throw sdkError(
+      'SEGMENTATION_POLICY_INVALID',
+      'speech_pyannote_segmentation is offline-only'
     );
   }
   const nativePolicy = await segmentationPolicyForNative(policy);
@@ -799,8 +814,9 @@ export async function segmentOfflineBuffer(
     buffer as PipelineAudioBufferIdSource
   );
   if (!isOfflineAudioBufferId(audioBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: segmentOfflineBuffer() requires an offline text or offline audio buffer'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'segmentOfflineBuffer() requires an offline text or offline audio buffer'
     );
   }
 
@@ -811,8 +827,9 @@ export async function segmentOfflineBuffer(
     nativePolicy
   );
   if (!isSegmentBufferId(out.bufferId)) {
-    throw new Error(
-      'SEGMENT_INTERNAL_ERROR: native segmentOfflineBuffer must return a segment buffer id for speech domain'
+    throw sdkError(
+      'SEGMENT_INTERNAL_ERROR',
+      'native segmentOfflineBuffer must return a segment buffer id for speech domain'
     );
   }
   offlineAudioSegmentBufferByParentBufferId.set(audioBufferId, out.bufferId);
@@ -833,8 +850,9 @@ export async function setPartial(
 ): Promise<void> {
   const liveTextBufferId = resolvePipelineTextBufferId(buffer);
   if (!isLiveTextBufferId(liveTextBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: setPartial() requires a live text buffer'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'setPartial() requires a live text buffer'
     );
   }
   await getNative().setLiveTextBufferPartial(liveTextBufferId, text);
@@ -850,8 +868,9 @@ export async function appendPartial(
 ): Promise<void> {
   const liveTextBufferId = resolvePipelineTextBufferId(buffer);
   if (!isLiveTextBufferId(liveTextBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: appendPartial() requires a live text buffer'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'appendPartial() requires a live text buffer'
     );
   }
   await getNative().appendLiveTextBufferPartial(liveTextBufferId, text);
@@ -873,15 +892,17 @@ export async function commitSegment(
     const state = getLiveTextSegmentation(rawId);
     const mode = normalizeSegmentationMode(state?.mode, 'manual');
     if (mode === 'off') {
-      throw new Error(
-        'SEGMENT_NOT_AVAILABLE: segmentation is disabled for this live text buffer'
+      throw sdkError(
+        'SEGMENT_NOT_AVAILABLE',
+        'segmentation is disabled for this live text buffer'
       );
     }
 
     const text = await getLiveTextBufferPartialSlice(rawId, 0, 2_000_000_000);
     if (text.length === 0) {
-      throw new Error(
-        'SEGMENT_COMMIT_FAILED: no partial text available to commit'
+      throw sdkError(
+        'SEGMENT_COMMIT_FAILED',
+        'no partial text available to commit'
       );
     }
 
@@ -906,8 +927,9 @@ export async function commitSegment(
     const total = await getLiveTextBufferSegmentCount(rawId);
     const segments = await readTextSegments(rawId, total - 1, 1);
     if (segments.length === 0) {
-      throw new Error(
-        'SEGMENT_COMMIT_FAILED: failed to materialize committed text segment'
+      throw sdkError(
+        'SEGMENT_COMMIT_FAILED',
+        'failed to materialize committed text segment'
       );
     }
     return segments[0]!;
@@ -917,30 +939,33 @@ export async function commitSegment(
     buffer as PipelineAudioBufferIdSource
   );
   if (!isLiveAudioBufferId(liveAudioBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: commitSegment() requires a live text or live audio buffer'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'commitSegment() requires a live text or live audio buffer'
     );
   }
 
   const state = getLiveAudioSegmentation(liveAudioBufferId);
   const mode = normalizeSegmentationMode(state?.mode, 'off');
   if (mode === 'off') {
-    throw new Error(
-      'SEGMENT_NOT_AVAILABLE: segmentation is disabled for this live audio buffer'
+    throw sdkError(
+      'SEGMENT_NOT_AVAILABLE',
+      'segmentation is disabled for this live audio buffer'
     );
   }
 
   const segRef = await resolveSpeechSegmentBufferRef(liveAudioBufferId);
   const audioInfo = await getPipelineAudioBufferInfo(liveAudioBufferId);
   if (audioInfo.kind !== 'livePcmBuffer') {
-    throw new Error('SEGMENT_INVALID_ARGUMENT: expected a live audio buffer');
+    throw sdkError('SEGMENT_INVALID_ARGUMENT', 'expected a live audio buffer');
   }
 
   const startSample = state?.nextCommitStartSample ?? 0;
   const endSample = Math.trunc(audioInfo.totalSamplesWritten);
   if (endSample <= startSample) {
-    throw new Error(
-      'SEGMENT_COMMIT_FAILED: no uncommitted audio frames available'
+    throw sdkError(
+      'SEGMENT_COMMIT_FAILED',
+      'no uncommitted audio frames available'
     );
   }
 
@@ -976,8 +1001,9 @@ export async function commitSegment(
     1
   );
   if (segments.length === 0) {
-    throw new Error(
-      'SEGMENT_COMMIT_FAILED: failed to materialize committed speech segment'
+    throw sdkError(
+      'SEGMENT_COMMIT_FAILED',
+      'failed to materialize committed speech segment'
     );
   }
   return segments[0]!;
@@ -1062,14 +1088,16 @@ export async function getSegments(
         window.maxCount
       );
     }
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: unsupported text segment buffer source'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'unsupported text segment buffer source'
     );
   }
 
   if (!isSegmentBufferId(segBuffer.segmentBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: expected a live/offline segment buffer id for speech domain'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'expected a live/offline segment buffer id for speech domain'
     );
   }
 
@@ -1096,8 +1124,9 @@ export async function getSegmentCount(
     }
     if (isOfflineTextBufferId(segBuffer.parentBufferId)) {
       if (!hasOfflineTextSegments(segBuffer.parentBufferId)) {
-        throw new Error(
-          'SEGMENT_NOT_AVAILABLE: offline text segmentation is not materialized; call segmentOfflineBuffer() first'
+        throw sdkError(
+          'SEGMENT_NOT_AVAILABLE',
+          'offline text segmentation is not materialized; call segmentOfflineBuffer() first'
         );
       }
       return getOfflineTextSegments(segBuffer.parentBufferId)?.length ?? 0;
@@ -1106,8 +1135,9 @@ export async function getSegmentCount(
   }
 
   if (!isSegmentBufferId(segBuffer.segmentBufferId)) {
-    throw new Error(
-      'SEGMENT_INVALID_ARGUMENT: expected a live/offline segment buffer id for speech domain'
+    throw sdkError(
+      'SEGMENT_INVALID_ARGUMENT',
+      'expected a live/offline segment buffer id for speech domain'
     );
   }
 
@@ -1131,8 +1161,9 @@ export async function createSegmentLinkMap(options?: {
   const linkMapId =
     typeof out?.linkMapId === 'string' ? out.linkMapId.trim() : '';
   if (!linkMapId) {
-    throw new Error(
-      'SEGMENT_LINK_INTERNAL_ERROR: createSegmentLinkMap returned empty linkMapId'
+    throw sdkError(
+      'SEGMENT_LINK_INTERNAL_ERROR',
+      'createSegmentLinkMap returned empty linkMapId'
     );
   }
   return { linkMapId };

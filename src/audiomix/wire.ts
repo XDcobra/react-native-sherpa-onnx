@@ -23,6 +23,7 @@ import type { FileSource } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolveOfflineVideoBufferId } from '../videobuffer';
 import type { MixClip, MixFadeCurve, MixPlan } from './types';
+import { sdkError } from '../sdkError';
 
 export interface MixPlanWire {
   numbers: number[];
@@ -39,9 +40,7 @@ const CURVES: Record<MixFadeCurve, number> = {
 };
 
 function invalid(message: string): Error {
-  return Object.assign(new Error(`AUDIO_MIX_INVALID_PLAN: ${message}`), {
-    code: 'AUDIO_MIX_INVALID_PLAN',
-  });
+  return sdkError('AUDIO_MIX_INVALID_PLAN', message);
 }
 
 function wholeUs(v: unknown, what: string, min = 0): number {

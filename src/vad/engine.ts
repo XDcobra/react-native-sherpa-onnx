@@ -47,6 +47,7 @@ import type {
 } from './types';
 import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
+import { sdkError } from '../sdkError';
 
 let vadInstanceCounter = 0;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -435,8 +436,9 @@ export async function createStreamingVAD(
         typeof offlineOptions.onProgress !== 'function'
       ) {
         throw Object.assign(
-          new Error(
-            'VAD_INVALID_OPTIONS: options.onProgress must be a function'
+          sdkError(
+            'VAD_INVALID_OPTIONS',
+            'options.onProgress must be a function'
           ),
           { code: 'VAD_INVALID_OPTIONS' }
         );
@@ -446,8 +448,9 @@ export async function createStreamingVAD(
         typeof offlineOptions.onSegment !== 'function'
       ) {
         throw Object.assign(
-          new Error(
-            'VAD_INVALID_OPTIONS: options.onSegment must be a function'
+          sdkError(
+            'VAD_INVALID_OPTIONS',
+            'options.onSegment must be a function'
           ),
           { code: 'VAD_INVALID_OPTIONS' }
         );
@@ -492,8 +495,9 @@ export async function createStreamingVAD(
         const segmentationPolicy = segmentation.policy;
         if (!segmentationPolicy) {
           throw Object.assign(
-            new Error(
-              'SEGMENTATION_POLICY_INVALID: offline VAD requires segmentation.policy when segmentation.mode=auto'
+            sdkError(
+              'SEGMENTATION_POLICY_INVALID',
+              'offline VAD requires segmentation.policy when segmentation.mode=auto'
             ),
             { code: 'SEGMENTATION_POLICY_INVALID' }
           );

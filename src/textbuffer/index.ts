@@ -57,6 +57,7 @@ import type {
   TextSpatialSpanLevel,
   TextSpatialSpanOrigin,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_TEXT_SEGMENTATION_POLICY = {
   evaluator: 'text_synthetic_auto' as const,
@@ -103,8 +104,9 @@ function createInvalidTextBufferIdError(
   sourceName: string,
   rawValue: string
 ): Error {
-  return new Error(
-    `${PipelineTextErrorCode.INVALID_ARGUMENT}: ${sourceName} must be a pipeline text buffer id in the form txt_off_<uuid> or txt_live_<uuid>; received "${rawValue}".`
+  return sdkError(
+    PipelineTextErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be a pipeline text buffer id in the form txt_off_<uuid> or txt_live_<uuid>; received "${rawValue}".`
   );
 }
 

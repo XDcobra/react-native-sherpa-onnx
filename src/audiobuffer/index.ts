@@ -62,6 +62,7 @@ import type {
   OfflineFromSamplesOptions,
   DecodeProgressEvent,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -153,8 +154,9 @@ function createInvalidAudioBufferIdError(
   sourceName: string,
   rawValue: string
 ): Error {
-  return new Error(
-    `${PipelineAudioErrorCode.INVALID_ARGUMENT}: ${sourceName} must be a pipeline audio buffer id in the form off_<uuid> or live_<uuid>; received "${rawValue}".`
+  return sdkError(
+    PipelineAudioErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be a pipeline audio buffer id in the form off_<uuid> or live_<uuid>; received "${rawValue}".`
   );
 }
 
@@ -800,13 +802,15 @@ export function createOfflineAudioBufferFromSamples(
   const resample = outputSampleRateHz !== inputSampleRateHz;
   if (resample) {
     if (!Number.isFinite(inputSampleRateHz) || inputSampleRateHz <= 0) {
-      throw new Error(
-        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: inputSampleRateHz must be > 0.`
+      throw sdkError(
+        PipelineAudioErrorCode.INVALID_ARGUMENT,
+        `inputSampleRateHz must be > 0.`
       );
     }
     if (!Number.isFinite(outputSampleRateHz) || outputSampleRateHz <= 0) {
-      throw new Error(
-        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: targetSampleRateHz must be > 0 when forcing resampling.`
+      throw sdkError(
+        PipelineAudioErrorCode.INVALID_ARGUMENT,
+        `targetSampleRateHz must be > 0 when forcing resampling.`
       );
     }
   }
@@ -824,8 +828,9 @@ export function createOfflineAudioBufferFromSamples(
   try {
     info = JSON.parse(json) as OfflineAudioBufferInfo;
   } catch {
-    throw new Error(
-      `${PipelineAudioErrorCode.INTERNAL_ERROR}: Failed to parse offline buffer info from JSI.`
+    throw sdkError(
+      PipelineAudioErrorCode.INTERNAL_ERROR,
+      `Failed to parse offline buffer info from JSI.`
     );
   }
 
@@ -887,8 +892,9 @@ export async function createOfflineAudioBufferFromOffline(
       startMs < 0 ||
       endMs <= startMs
     ) {
-      throw new Error(
-        `${PipelineAudioErrorCode.INVALID_ARGUMENT}: rangeMs needs finite 0 <= startMs < endMs`
+      throw sdkError(
+        PipelineAudioErrorCode.INVALID_ARGUMENT,
+        `rangeMs needs finite 0 <= startMs < endMs`
       );
     }
   }
@@ -924,15 +930,17 @@ export async function createOfflineAudioBufferFromDifference(
   const partId = resolveOfflineAudioBufferId(part);
   for (const id of [mixId, partId]) {
     if (!id.startsWith('off_')) {
-      throw new Error(
-        `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: createOfflineAudioBufferFromDifference requires offline buffers; received "${id}".`
+      throw sdkError(
+        PipelineAudioErrorCode.BUFFER_KIND_MISMATCH,
+        `createOfflineAudioBufferFromDifference requires offline buffers; received "${id}".`
       );
     }
   }
   const gain = options?.gain ?? 1;
   if (typeof gain !== 'number' || !Number.isFinite(gain)) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: gain must be a finite number`
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `gain must be a finite number`
     );
   }
   const result = await getNative().createOfflineAudioBufferFromDifference(
@@ -1210,8 +1218,9 @@ export async function refreshLiveAudioBufferInfo(
 ): Promise<LiveAudioBufferInfo> {
   const info = await getPipelineAudioBufferInfo(source);
   if (info.kind !== 'livePcmBuffer') {
-    throw new Error(
-      `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: refreshLiveAudioBufferInfo requires a live buffer`
+    throw sdkError(
+      PipelineAudioErrorCode.BUFFER_KIND_MISMATCH,
+      `refreshLiveAudioBufferInfo requires a live buffer`
     );
   }
   return info;
@@ -1297,13 +1306,15 @@ export function copyOfflineAudioBufferSamplesInto(
   dest: Float32Array
 ): number {
   if (!(dest instanceof Float32Array)) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: copyOfflineAudioBufferSamplesInto needs a Float32Array dest`
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `copyOfflineAudioBufferSamplesInto needs a Float32Array dest`
     );
   }
   if (!Number.isInteger(startFrame) || startFrame < 0) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: startFrame must be an integer >= 0`
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `startFrame must be an integer >= 0`
     );
   }
   const id = resolveOfflineAudioBufferId(offlineBufferId);

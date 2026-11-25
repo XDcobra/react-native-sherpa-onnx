@@ -62,6 +62,7 @@ import {
   OCR_PROGRESS_MIN_INTERVAL_MS,
   OcrErrorCode,
 } from './types';
+import { sdkError } from '../sdkError';
 
 type NativeSubscription = { remove: () => void };
 
@@ -625,8 +626,9 @@ export async function createOCR<O extends OcrInitializeOptions>(
         const liveInfo = await getNative().getOfflineImageBufferInfo(imageId);
         if (liveInfo.state !== 'finished') {
           throw Object.assign(
-            new Error(
-              `ERR_IMAGE_INVALID_STATE: OCR requires a finished live image buffer`
+            sdkError(
+              'ERR_IMAGE_INVALID_STATE',
+              `OCR requires a finished live image buffer`
             ),
             { code: 'ERR_IMAGE_INVALID_STATE' }
           );

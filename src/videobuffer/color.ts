@@ -7,6 +7,7 @@ import type {
   VideoDynamicRange,
   VideoLut,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /**
  * E25: the colour of a composition, checked, and its native wire object
@@ -39,7 +40,7 @@ export type PreparedColor = {
 };
 
 function fail(at: string, what: string): never {
-  throw new Error(`VIDEO_INVALID_ARGUMENT: ${at} ${what}`);
+  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} ${what}`);
 }
 
 function isFileSource(v: unknown): v is FileSource {

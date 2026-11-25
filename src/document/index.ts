@@ -32,6 +32,7 @@ import {
   type ExtractDocumentTextResult,
   type OfflineTextBufferIdSource,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -64,8 +65,9 @@ function assertFileSource(source: FileSource): void {
     typeof source.kind !== 'string'
   ) {
     throw Object.assign(
-      new Error(
-        `${DocumentErrorCode.INVALID_ARGUMENT}: source must be a FileSource`
+      sdkError(
+        DocumentErrorCode.INVALID_ARGUMENT,
+        `source must be a FileSource`
       ),
       { code: DocumentErrorCode.INVALID_ARGUMENT }
     );
@@ -141,12 +143,9 @@ export async function extractDocumentText(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(
-      new Error(`${DocumentErrorCode.CANCELLED}: cancelled`),
-      {
-        code: DocumentErrorCode.CANCELLED,
-      }
-    );
+    throw Object.assign(sdkError(DocumentErrorCode.CANCELLED, `cancelled`), {
+      code: DocumentErrorCode.CANCELLED,
+    });
   }
 
   const progressSub = subscribeDocProgress(options?.onProgress);
@@ -204,12 +203,9 @@ export async function extractDocumentImages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(
-      new Error(`${DocumentErrorCode.CANCELLED}: cancelled`),
-      {
-        code: DocumentErrorCode.CANCELLED,
-      }
-    );
+    throw Object.assign(sdkError(DocumentErrorCode.CANCELLED, `cancelled`), {
+      code: DocumentErrorCode.CANCELLED,
+    });
   }
 
   const nativeOptions: {
@@ -228,8 +224,9 @@ export async function extractDocumentImages(
   if (strategy !== undefined) {
     if (strategy !== 'decode-all' && strategy !== 'lazy-lru') {
       throw Object.assign(
-        new Error(
-          `${DocumentErrorCode.INVALID_ARGUMENT}: strategy must be 'decode-all' or 'lazy-lru'`
+        sdkError(
+          DocumentErrorCode.INVALID_ARGUMENT,
+          `strategy must be 'decode-all' or 'lazy-lru'`
         ),
         { code: DocumentErrorCode.INVALID_ARGUMENT }
       );
@@ -256,8 +253,9 @@ export async function extractDocumentImages(
     const bufferId = String(raw.bufferId ?? '') as OfflineImageBufferHandle;
     if (!bufferId) {
       throw Object.assign(
-        new Error(
-          `${DocumentErrorCode.OPEN_FAILED}: extractDocumentImages returned no bufferId`
+        sdkError(
+          DocumentErrorCode.OPEN_FAILED,
+          `extractDocumentImages returned no bufferId`
         ),
         { code: DocumentErrorCode.OPEN_FAILED }
       );

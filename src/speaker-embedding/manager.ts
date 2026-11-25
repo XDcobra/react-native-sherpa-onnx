@@ -1,5 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { SpeakerEmbeddingManager } from './types';
+import { sdkError } from '../sdkError';
 
 let speakerEmbeddingManagerCounter = 0;
 
@@ -131,7 +132,7 @@ export async function createSpeakerEmbeddingManager(
     async getEmbedding(name: string): Promise<Float32Array | null> {
       guard();
       if (name.length === 0) {
-        throw new Error('SPEAKER_EMBEDDING_MANAGER_ERROR: name is empty');
+        throw sdkError('SPEAKER_EMBEDDING_MANAGER_ERROR', 'name is empty');
       }
       const result = await SherpaOnnx.speakerEmbeddingManagerGetEmbedding(
         managerId,

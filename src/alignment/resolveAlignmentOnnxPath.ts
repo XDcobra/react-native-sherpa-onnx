@@ -16,6 +16,7 @@ import type {
   AlignTextToAudioOptionsAccurate,
   AlignmentAccurateModelConfig,
 } from './types';
+import { sdkError } from '../sdkError';
 
 export interface AlignmentResolvedModelPaths {
   modelPath: string;
@@ -62,8 +63,9 @@ export async function resolveAlignmentOnnxPath(
     );
     const onnxPath = paths.model?.trim() ?? '';
     if (!onnxPath) {
-      throw new Error(
-        'ALIGNMENT_MODEL_LOAD_FAILED: Custom alignment model path is missing after validation.'
+      throw sdkError(
+        'ALIGNMENT_MODEL_LOAD_FAILED',
+        'Custom alignment model path is missing after validation.'
       );
     }
     const vocabPath = paths.vocab?.trim() ?? '';
@@ -89,8 +91,9 @@ export async function resolveAlignmentOnnxPath(
     await resolveFileSourceForModelInit(model.modelSource)
   ).trim();
   if (!modelDir) {
-    throw new Error(
-      'ALIGNMENT_MODEL_MISSING: Provide modelSource for accurate alignment.'
+    throw sdkError(
+      'ALIGNMENT_MODEL_MISSING',
+      'Provide modelSource for accurate alignment.'
     );
   }
   const det = await SherpaOnnx.detectAlignmentModel(
@@ -105,7 +108,7 @@ export async function resolveAlignmentOnnxPath(
       typeof det.error === 'string' && det.error.trim().length > 0
         ? det.error.trim()
         : 'Alignment model detection failed: no ONNX path.';
-    throw new Error(`ALIGNMENT_MODEL_LOAD_FAILED: ${err}`);
+    throw sdkError('ALIGNMENT_MODEL_LOAD_FAILED', `${err}`);
   }
   const vocabPath =
     typeof det.paths?.vocab === 'string' ? det.paths.vocab.trim() : '';

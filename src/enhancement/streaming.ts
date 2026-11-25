@@ -18,6 +18,7 @@ import type {
   StreamingEnhancementEnhanceOptions,
   StreamingEnhancementInitializeOptions,
 } from './streamingTypes';
+import { sdkError } from '../sdkError';
 
 let streamingEnhancementInstanceCounter = 0;
 
@@ -162,15 +163,17 @@ export async function createStreamingEnhancement<
 
       const normalizedInputId = resolvePipelineAudioBufferId(inputBufferId);
       if (!normalizedInputId.startsWith('live_')) {
-        throw new Error(
-          'ENHANCEMENT_INVALID_ARGUMENT: streaming enhancement input buffer must be live_*'
+        throw sdkError(
+          'ENHANCEMENT_INVALID_ARGUMENT',
+          'streaming enhancement input buffer must be live_*'
         );
       }
 
       const normalizedOutputId = resolvePipelineAudioBufferId(outputBufferId);
       if (!normalizedOutputId.startsWith('live_')) {
-        throw new Error(
-          'ENHANCEMENT_INVALID_ARGUMENT: streaming enhancement output buffer must be live_*'
+        throw sdkError(
+          'ENHANCEMENT_INVALID_ARGUMENT',
+          'streaming enhancement output buffer must be live_*'
         );
       }
 

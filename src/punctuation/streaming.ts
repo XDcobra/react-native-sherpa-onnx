@@ -17,6 +17,7 @@ import type {
   StreamingPunctuationInitializeOptions,
   StreamingPunctuationOptions,
 } from './streamingTypes';
+import { sdkError } from '../sdkError';
 
 let streamingPunctuationInstanceCounter = 0;
 
@@ -128,13 +129,15 @@ export async function createStreamingPunctuation(
       const inputInfo = await getPipelineTextBufferInfo(inputId);
       const outputInfo = await getPipelineTextBufferInfo(outputId);
       if (inputInfo.kind !== 'liveTextBuffer') {
-        throw new Error(
-          'PUNCTUATION_INVALID_ARGUMENT: streaming punctuation input buffer must be txt_live_*'
+        throw sdkError(
+          'PUNCTUATION_INVALID_ARGUMENT',
+          'streaming punctuation input buffer must be txt_live_*'
         );
       }
       if (outputInfo.kind !== 'liveTextBuffer') {
-        throw new Error(
-          'PUNCTUATION_INVALID_ARGUMENT: streaming punctuation output buffer must be txt_live_*'
+        throw sdkError(
+          'PUNCTUATION_INVALID_ARGUMENT',
+          'streaming punctuation output buffer must be txt_live_*'
         );
       }
 

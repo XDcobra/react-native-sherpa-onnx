@@ -39,6 +39,7 @@ import type {
   LanguageIdentificationLivePipelineOptions,
 } from './types';
 import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import { sdkError } from '../sdkError';
 
 export function isLiveAudioSource(
   buffer: unknown
@@ -92,16 +93,18 @@ function assertLiveOptions(
   options: LanguageIdentificationLivePipelineOptions
 ): void {
   if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.onSegment must be a function`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.onSegment must be a function`
     );
   }
   if (
     options?.onLanguageChanged != null &&
     typeof options.onLanguageChanged !== 'function'
   ) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.onLanguageChanged must be a function`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.onLanguageChanged must be a function`
     );
   }
 }
@@ -254,8 +257,9 @@ export async function identifyLiveOverload(
   assertLiveOptions(options);
 
   if (!isLiveAudioSource(audioIn) || !isLiveTextSource(textOut)) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: identify(liveAudio, liveText, options) requires live buffers. ` +
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `identify(liveAudio, liveText, options) requires live buffers. ` +
         'For offline identification use identify(OfflineAudio, options?).'
     );
   }
@@ -264,8 +268,9 @@ export async function identifyLiveOverload(
     options.targetSegmentBuffer != null &&
     !isLiveSegmentSource(options.targetSegmentBuffer)
   ) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
     );
   }
 
@@ -306,8 +311,9 @@ export async function identifyLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      `${LanguageIdErrorCode.IDENTIFY_FAILED}: segmentation engine did not produce a segment buffer for speech domain`
+    throw sdkError(
+      LanguageIdErrorCode.IDENTIFY_FAILED,
+      `segmentation engine did not produce a segment buffer for speech domain`
     );
   }
 

@@ -48,6 +48,7 @@ import {
 } from './cancellation';
 import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
+import { sdkError } from '../sdkError';
 
 export {
   OrchestrationErrorCode,
@@ -406,8 +407,9 @@ class OrchestrationSession {
 
   private assertState(expected: SessionState): void {
     if (this._state !== expected) {
-      throw new Error(
-        `ORCHESTRATION_INVALID_STATE: expected ${expected}, got ${this._state}`
+      throw sdkError(
+        'ORCHESTRATION_INVALID_STATE',
+        `expected ${expected}, got ${this._state}`
       );
     }
   }
@@ -544,8 +546,9 @@ async function resolveOrchestrationAccumulatorPath(
 
 function asSpeechSegment(seg: Segment): SpeechSegment {
   if (seg.domain !== 'speech') {
-    throw new Error(
-      `ORCHESTRATION_INVALID_SEGMENT: expected speech segment, received ${seg.domain}`
+    throw sdkError(
+      'ORCHESTRATION_INVALID_SEGMENT',
+      `expected speech segment, received ${seg.domain}`
     );
   }
   return seg;
@@ -553,8 +556,9 @@ function asSpeechSegment(seg: Segment): SpeechSegment {
 
 function asTextSegment(seg: Segment): TextSegment {
   if (seg.domain !== 'text') {
-    throw new Error(
-      `ORCHESTRATION_INVALID_SEGMENT: expected text segment, received ${seg.domain}`
+    throw sdkError(
+      'ORCHESTRATION_INVALID_SEGMENT',
+      `expected text segment, received ${seg.domain}`
     );
   }
   return seg;
@@ -578,8 +582,9 @@ async function finalizeAudioAccumulator(
   } catch {
     // Transfer failed after finalize: ensure live accumulator is released.
     await releasePipelineAudioBuffer(liveId);
-    throw new Error(
-      'ORCHESTRATION_TRANSFER_FAILED: failed to transfer finalized accumulator to offline buffer'
+    throw sdkError(
+      'ORCHESTRATION_TRANSFER_FAILED',
+      'failed to transfer finalized accumulator to offline buffer'
     );
   }
 }
@@ -733,8 +738,9 @@ async function appendAudioSegmentOutputToAccumulator(args: {
 }): Promise<number> {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
-    throw new Error(
-      'ORCHESTRATION_CONSUMER_ERROR: offline audio consumer must write to an offline audio output buffer'
+    throw sdkError(
+      'ORCHESTRATION_CONSUMER_ERROR',
+      'offline audio consumer must write to an offline audio output buffer'
     );
   }
 
@@ -797,14 +803,16 @@ function normalizePreserveTiming(
   const options = value === true ? {} : value;
   const fill = options.fill ?? 'input';
   if (fill !== 'input' && fill !== 'silence') {
-    throw new Error(
-      "ORCHESTRATION_INVALID_ARGUMENT: preserveTiming.fill must be 'input' or 'silence'"
+    throw sdkError(
+      'ORCHESTRATION_INVALID_ARGUMENT',
+      "preserveTiming.fill must be 'input' or 'silence'"
     );
   }
   const crossfadeMs = options.crossfadeMs ?? 10;
   if (!Number.isFinite(crossfadeMs) || crossfadeMs < 0) {
-    throw new Error(
-      'ORCHESTRATION_INVALID_ARGUMENT: preserveTiming.crossfadeMs must be a finite number >= 0'
+    throw sdkError(
+      'ORCHESTRATION_INVALID_ARGUMENT',
+      'preserveTiming.crossfadeMs must be a finite number >= 0'
     );
   }
   return {
@@ -870,8 +878,9 @@ async function readSegmentOutputAtInputRate(args: {
 }): Promise<Float32Array> {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
-    throw new Error(
-      'ORCHESTRATION_CONSUMER_ERROR: offline audio consumer must write to an offline audio output buffer'
+    throw sdkError(
+      'ORCHESTRATION_CONSUMER_ERROR',
+      'offline audio consumer must write to an offline audio output buffer'
     );
   }
   let source: OfflineAudioBufferRef = args.tempOut;
@@ -1220,7 +1229,7 @@ async function runOfflineAudioSegmentLoop(
     }
 
     if (accumulators.length === 0) {
-      throw new Error('ORCHESTRATION_INTERNAL_ERROR: accumulators missing');
+      throw sdkError('ORCHESTRATION_INTERNAL_ERROR', 'accumulators missing');
     }
 
     if (session.state === 'failed') {
@@ -1473,8 +1482,9 @@ export async function runOfflineTextPipeline(
             await consumer(tempIn, tempOut);
             const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlineTextBuffer') {
-              throw new Error(
-                'ORCHESTRATION_CONSUMER_ERROR: offline text consumer must write to an offline text output buffer'
+              throw sdkError(
+                'ORCHESTRATION_CONSUMER_ERROR',
+                'offline text consumer must write to an offline text output buffer'
               );
             }
             const outText =
@@ -1791,8 +1801,9 @@ export async function runOfflineTextToAudioPipeline(
 
             const outInfo = await getPipelineAudioBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlinePcmBuffer') {
-              throw new Error(
-                'ORCHESTRATION_CONSUMER_ERROR: offline text-to-audio consumer must write to an offline audio output buffer'
+              throw sdkError(
+                'ORCHESTRATION_CONSUMER_ERROR',
+                'offline text-to-audio consumer must write to an offline audio output buffer'
               );
             }
 
@@ -1896,7 +1907,7 @@ export async function runOfflineTextToAudioPipeline(
     }
 
     if (!accumulator) {
-      throw new Error('ORCHESTRATION_INTERNAL_ERROR: accumulator missing');
+      throw sdkError('ORCHESTRATION_INTERNAL_ERROR', 'accumulator missing');
     }
 
     if (session.state === 'failed') {
@@ -2128,8 +2139,9 @@ export async function runOfflineAudioToTextPipeline(
 
           const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
           if (outInfo.kind !== 'offlineTextBuffer') {
-            throw new Error(
-              'ORCHESTRATION_CONSUMER_ERROR: offline audio-to-text consumer must write to an offline text output buffer'
+            throw sdkError(
+              'ORCHESTRATION_CONSUMER_ERROR',
+              'offline audio-to-text consumer must write to an offline text output buffer'
             );
           }
 

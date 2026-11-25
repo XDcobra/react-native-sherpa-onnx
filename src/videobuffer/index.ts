@@ -87,6 +87,7 @@ import type {
   VideoProbeColor,
   HdrExportSupport,
 } from './types';
+import { sdkError } from '../sdkError';
 
 let extractOpId = 0;
 let exportOpId = 0;
@@ -140,7 +141,7 @@ function asStringId(source: unknown, label: string): string {
       }
     }
   }
-  throw new Error(`VIDEO_INVALID_ARGUMENT: invalid ${label}`);
+  throw sdkError('VIDEO_INVALID_ARGUMENT', `invalid ${label}`);
 }
 
 /**
@@ -152,7 +153,10 @@ export function resolveOfflineVideoBufferId(
 ): string {
   const id = asStringId(source, 'offline video buffer');
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(`VIDEO_INVALID_ARGUMENT: malformed video buffer id: ${id}`);
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      `malformed video buffer id: ${id}`
+    );
   }
   return id;
 }
@@ -166,7 +170,7 @@ export function resolveLiveVideoBufferId(
 ): string {
   const id = asStringId(source, 'live video buffer');
   if (!LIVE_ID.test(id)) {
-    throw new Error(`VIDEO_INVALID_ARGUMENT: malformed live video id: ${id}`);
+    throw sdkError('VIDEO_INVALID_ARGUMENT', `malformed live video id: ${id}`);
   }
   return id;
 }
@@ -180,7 +184,10 @@ export function resolvePipelineVideoBufferId(
 ): string {
   const id = asStringId(source, 'pipeline video buffer');
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(`VIDEO_INVALID_ARGUMENT: malformed video buffer id: ${id}`);
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      `malformed video buffer id: ${id}`
+    );
   }
   return id;
 }
@@ -237,7 +244,7 @@ function mapInfo(raw: {
   decoder?: string;
 }): PipelineVideoBufferInfo {
   if (raw.errorCode) {
-    throw new Error(`${raw.errorCode}: ${raw.errorMessage ?? ''}`);
+    throw sdkError(raw.errorCode, raw.errorMessage ?? '');
   }
   const audio = mapAudio(raw);
   if (raw.kind === 'liveVideoBuffer') {
@@ -276,7 +283,7 @@ function assertFileSource(source: FileSource): void {
     typeof source !== 'object' ||
     typeof (source as FileSource).kind !== 'string'
   ) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: source must be a FileSource');
+    throw sdkError('VIDEO_INVALID_ARGUMENT', 'source must be a FileSource');
   }
 }
 
@@ -441,7 +448,7 @@ export async function probeVideo(source: FileSource): Promise<VideoProbe> {
   const raw = await getNative().probeVideoFileContainer(source as Object);
   const num = (v: unknown, name: string): number => {
     if (typeof v !== 'number' || !Number.isFinite(v)) {
-      throw new Error(`VIDEO_INTERNAL: probe result without ${name}`);
+      throw sdkError('VIDEO_INTERNAL', `probe result without ${name}`);
     }
     return v;
   };
@@ -462,17 +469,22 @@ function assertTimeRange(
   toUs: number | undefined
 ): void {
   if (fromUs !== undefined && (!Number.isFinite(fromUs) || fromUs < 0)) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: fromUs must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'fromUs must be a finite number >= 0'
     );
   }
   if (toUs !== undefined && (!Number.isFinite(toUs) || toUs < 0)) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: toUs must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'toUs must be a finite number >= 0'
     );
   }
   if (fromUs !== undefined && toUs !== undefined && toUs <= fromUs) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: toUs must be greater than fromUs');
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'toUs must be greater than fromUs'
+    );
   }
 }
 
@@ -480,8 +492,9 @@ function assertTimeRange(
 function assertMaxSide(maxSide: number | undefined, fallback = 0): number {
   const value = maxSide ?? fallback;
   if (!Number.isFinite(value) || value < 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'maxSide must be a finite number >= 0'
     );
   }
   return value;
@@ -501,8 +514,9 @@ export async function getExportOutputSize(
 ): Promise<ExportOutputSize> {
   const maxSide = options?.maxSide ?? 0;
   if (!Number.isFinite(maxSide) || maxSide < 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'maxSide must be a finite number >= 0'
     );
   }
   const raw = await getNative().getExportOutputSize(
@@ -565,8 +579,9 @@ function decodeStreamOptions(stream: VideoDecodeStream | undefined): {
     fps: s.fps ?? 30,
   };
   if (!['h264', 'hevc', 'vp9', 'av1'].includes(out.codec)) {
-    throw new Error(
-      "VIDEO_INVALID_ARGUMENT: codec must be 'h264', 'hevc', 'vp9' or 'av1'"
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      "codec must be 'h264', 'hevc', 'vp9' or 'av1'"
     );
   }
   for (const [k, v] of [
@@ -575,7 +590,7 @@ function decodeStreamOptions(stream: VideoDecodeStream | undefined): {
     ['fps', out.fps],
   ] as const) {
     if (!Number.isFinite(v) || v <= 0) {
-      throw new Error(`VIDEO_INVALID_ARGUMENT: ${k} must be a number > 0`);
+      throw sdkError('VIDEO_INVALID_ARGUMENT', `${k} must be a number > 0`);
     }
   }
   return out;
@@ -849,7 +864,7 @@ export async function createOfflineImageBufferFromVideo(
     }
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw new Error('VIDEO_CANCELLED: Operation cancelled');
+        throw sdkError('VIDEO_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         getNative().cancelDecode(operationId);
@@ -873,7 +888,7 @@ export async function createOfflineImageBufferFromVideo(
           raw.errorMessage
         );
       }
-      throw new Error(`${raw.errorCode}: ${raw.errorMessage ?? ''}`);
+      throw sdkError(raw.errorCode, raw.errorMessage ?? '');
     }
     return {
       imageBufferId: raw.imageBufferId ?? '',
@@ -949,8 +964,9 @@ export async function createOfflineAudioBufferFromVideo(
     !Number.isFinite(targetSampleRateHz) ||
     targetSampleRateHz < 0
   ) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: targetSampleRateHz must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'targetSampleRateHz must be a finite number >= 0'
     );
   }
   let startUs = 0;
@@ -962,8 +978,9 @@ export async function createOfflineAudioBufferFromVideo(
       !Number.isFinite(endMs) ||
       endMs <= startMs
     ) {
-      throw new Error(
-        'VIDEO_INVALID_ARGUMENT: rangeMs must have endMs > startMs'
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        'rangeMs must have endMs > startMs'
       );
     }
     startUs = Math.round(startMs * 1000);
@@ -1006,7 +1023,7 @@ export async function createOfflineAudioBufferFromVideo(
     }
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw new Error('VIDEO_CANCELLED: Operation cancelled');
+        throw sdkError('VIDEO_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         getNative().cancelDecode(operationId);
@@ -1020,7 +1037,7 @@ export async function createOfflineAudioBufferFromVideo(
       operationId,
     });
     if (raw.errorCode) {
-      throw new Error(`${raw.errorCode}: ${raw.errorMessage ?? ''}`);
+      throw sdkError(raw.errorCode, raw.errorMessage ?? '');
     }
     const info = {
       bufferId: raw.bufferId ?? '',
@@ -1121,14 +1138,16 @@ export function normalizeExportSegments(
     return undefined;
   }
   if (!Array.isArray(segments) || segments.length === 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: segments must be a non-empty array'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'segments must be a non-empty array'
     );
   }
   return segments.map((seg, i): ExportVideoSegment => {
     if (seg === null || typeof seg !== 'object') {
-      throw new Error(
-        `VIDEO_INVALID_ARGUMENT: segments[${i}] must be an object`
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        `segments[${i}] must be an object`
       );
     }
     if (seg.durationUs !== undefined) {
@@ -1138,16 +1157,18 @@ export function normalizeExportSegments(
         seg.toUs !== undefined ||
         seg.blankUs !== undefined
       ) {
-        throw new Error(
-          `VIDEO_INVALID_ARGUMENT: segments[${i}] is either { durationUs, source: { image } }, { blankUs } or { fromUs, toUs }`
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          `segments[${i}] is either { durationUs, source: { image } }, { blankUs } or { fromUs, toUs }`
         );
       }
       const durationUs = isFiniteNumber(seg.durationUs)
         ? Math.trunc(seg.durationUs)
         : 0;
       if (durationUs <= 0) {
-        throw new Error(
-          `VIDEO_INVALID_ARGUMENT: segments[${i}].durationUs must be a finite number >= 1`
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          `segments[${i}].durationUs must be a finite number >= 1`
         );
       }
       const source = normalizeCompositionSource(
@@ -1164,19 +1185,22 @@ export function normalizeExportSegments(
     }
     if (seg.blankUs !== undefined) {
       if (seg.fromUs !== undefined || seg.toUs !== undefined) {
-        throw new Error(
-          `VIDEO_INVALID_ARGUMENT: segments[${i}] is either { blankUs } or { fromUs, toUs }`
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          `segments[${i}] is either { blankUs } or { fromUs, toUs }`
         );
       }
       if (seg.fit !== undefined || seg.crop !== undefined) {
-        throw new Error(
-          `VIDEO_INVALID_ARGUMENT: segments[${i}] is a blank: it takes no fit or crop`
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          `segments[${i}] is a blank: it takes no fit or crop`
         );
       }
       const blankUs = isFiniteNumber(seg.blankUs) ? Math.trunc(seg.blankUs) : 0;
       if (blankUs <= 0) {
-        throw new Error(
-          `VIDEO_INVALID_ARGUMENT: segments[${i}].blankUs must be a finite number >= 1`
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          `segments[${i}].blankUs must be a finite number >= 1`
         );
       }
       return { blankUs };
@@ -1187,8 +1211,9 @@ export function normalizeExportSegments(
       seg.fromUs < 0 ||
       seg.toUs <= seg.fromUs
     ) {
-      throw new Error(
-        `VIDEO_INVALID_ARGUMENT: segments[${i}] needs finite 0 <= fromUs < toUs`
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        `segments[${i}] needs finite 0 <= fromUs < toUs`
       );
     }
     const clip: ExportVideoClipSegment = {
@@ -1271,8 +1296,9 @@ function resolveExportAudio(audio: ExportVideoAudio | undefined): {
     (audio.source === undefined || audio.source === 'mix')
   ) {
     if (audio.mix == null || typeof audio.mix !== 'object') {
-      throw new Error(
-        'VIDEO_INVALID_ARGUMENT: audio.mix must be a MixPlan or an AudioMixer'
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        'audio.mix must be a MixPlan or an AudioMixer'
       );
     }
     return { source: 'mix', mix: audio.mix };
@@ -1284,15 +1310,17 @@ function resolveExportAudio(audio: ExportVideoAudio | undefined): {
     case 'buffer': {
       const id = resolvePipelineAudioBufferId(audio.buffer);
       if (!id.startsWith('off_')) {
-        throw new Error(
-          'VIDEO_INVALID_ARGUMENT: audio.buffer must be an offline AudioBuffer (finalize and transfer a live buffer first)'
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
+          'audio.buffer must be an offline AudioBuffer (finalize and transfer a live buffer first)'
         );
       }
       return { source: 'buffer', bufferId: id };
     }
     default:
-      throw new Error(
-        "VIDEO_INVALID_ARGUMENT: audio.source must be 'track', 'none', 'buffer' or 'mix'"
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        "audio.source must be 'track', 'none', 'buffer' or 'mix'"
       );
   }
 }
@@ -1325,27 +1353,32 @@ function normalizeExportTextTracks(
     return undefined;
   }
   if (!Array.isArray(tracks)) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: textTracks must be an array');
+    throw sdkError('VIDEO_INVALID_ARGUMENT', 'textTracks must be an array');
   }
   const allowed = TEXT_CODECS_BY_CONTAINER[format];
   let defaults = 0;
   const out = tracks.map((t, i) => {
-    const at = `VIDEO_INVALID_ARGUMENT: textTracks[${i}]`;
+    const at = `textTracks[${i}]`;
     const codec = t?.codec ?? allowed[0]!;
     if (!allowed.includes(codec)) {
-      throw new Error(
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
         `${at}.codec ${String(
           codec
         )} cannot go into ${format} (use ${allowed.join(', ')})`
       );
     }
     if (t.language !== undefined && !/^[a-z]{3}$/.test(t.language)) {
-      throw new Error(
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
         `${at}.language must be an ISO 639-2 code (three lower-case letters)`
       );
     }
     if (!Array.isArray(t.cues) || t.cues.length === 0) {
-      throw new Error(`${at}.cues must be a non-empty array`);
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        `${at}.cues must be a non-empty array`
+      );
     }
     const times: number[] = [];
     const texts: string[] = [];
@@ -1357,7 +1390,8 @@ function normalizeExportTextTracks(
         c.toUs <= c.fromUs ||
         typeof c.text !== 'string'
       ) {
-        throw new Error(
+        throw sdkError(
+          'VIDEO_INVALID_ARGUMENT',
           `${at}.cues[${k}] needs finite 0 <= fromUs < toUs and a text`
         );
       }
@@ -1375,8 +1409,9 @@ function normalizeExportTextTracks(
     };
   });
   if (defaults > 1) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: at most one text track can be the default'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'at most one text track can be the default'
     );
   }
   return out;
@@ -1394,12 +1429,15 @@ export function normalizeExportOverlays(
     return undefined;
   }
   if (!Array.isArray(overlays)) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: overlays must be an array');
+    throw sdkError('VIDEO_INVALID_ARGUMENT', 'overlays must be an array');
   }
   return overlays.map((o, i) => {
-    const at = `VIDEO_INVALID_ARGUMENT: overlays[${i}]`;
+    const at = `overlays[${i}]`;
     if (o?.image == null || typeof o.image !== 'object') {
-      throw new Error(`${at}.image must be a FileSource`);
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        `${at}.image must be a FileSource`
+      );
     }
     assertFileSourceSupportedOnPlatform(o.image);
     if (
@@ -1408,7 +1446,10 @@ export function normalizeExportOverlays(
       o.fromUs < 0 ||
       o.toUs <= o.fromUs
     ) {
-      throw new Error(`${at} needs finite 0 <= fromUs < toUs`);
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
+        `${at} needs finite 0 <= fromUs < toUs`
+      );
     }
     if (
       !isFraction(o.x) ||
@@ -1418,13 +1459,14 @@ export function normalizeExportOverlays(
       o.w === 0 ||
       o.h === 0
     ) {
-      throw new Error(
+      throw sdkError(
+        'VIDEO_INVALID_ARGUMENT',
         `${at} x, y, w, h must be fractions of the frame (0..1, w and h > 0)`
       );
     }
     const opacity = o.opacity ?? 1;
     if (!isFraction(opacity)) {
-      throw new Error(`${at}.opacity must be 0..1`);
+      throw sdkError('VIDEO_INVALID_ARGUMENT', `${at}.opacity must be 0..1`);
     }
     return {
       image: o.image,
@@ -1450,7 +1492,7 @@ export function normalizeExportOverlays(
  * @throws {Error} `VIDEO_ENCODER_UNAVAILABLE` — no usable encoder for `codec` / `encodePolicy`.
  * @throws {Error} `VIDEO_MEMORY_BUDGET_EXCEEDED` — decoded-frame cap exceeded.
  * @throws {Error} `VIDEO_ENCODE_FAILED` — encode or mux failed.
- * @throws {Error} `AUDIO_MIX_INVALID_PLAN` / `AUDIO_MIX_UNSUPPORTED` / `AUDIO_MIX_SOURCE_FAILED` — `audio.mix` plan rejected (see `createAudioMixer`).
+ * @throws {Error} `AUDIO_MIX_INVALID_PLAN` / `AUDIO_MIX_SOURCE_FAILED` — `audio.mix` plan rejected (see `createAudioMixer`).
  * @throws {Error} `AUDIO_MIX_NOT_FOUND` — `audio.mix` is a mixer that was released.
  */
 export async function exportVideo(
@@ -1461,29 +1503,29 @@ export async function exportVideo(
 ): Promise<ExportVideoResult> {
   const id = resolveOfflineVideoBufferId(video);
   if (!(VIDEO_EXPORT_FORMATS as readonly string[]).includes(format)) {
-    throw new Error(
-      `VIDEO_INVALID_ARGUMENT: format must be one of ${VIDEO_EXPORT_FORMATS.join(
-        ', '
-      )}`
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      `format must be one of ${VIDEO_EXPORT_FORMATS.join(', ')}`
     );
   }
   const codec: VideoExportCodec = options?.codec ?? 'h264';
   if (!(VIDEO_EXPORT_CODECS as readonly string[]).includes(codec)) {
-    throw new Error(
-      `VIDEO_INVALID_ARGUMENT: codec must be one of ${VIDEO_EXPORT_CODECS.join(
-        ', '
-      )}`
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      `codec must be one of ${VIDEO_EXPORT_CODECS.join(', ')}`
     );
   }
   if (codec === 'vp9' && format !== 'webm' && format !== 'mkv') {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: codec vp9 requires format webm or mkv'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'codec vp9 requires format webm or mkv'
     );
   }
   const bitrate = options?.bitrate ?? 2_000_000;
   if (!Number.isFinite(bitrate) || bitrate <= 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: bitrate must be a finite number > 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'bitrate must be a finite number > 0'
     );
   }
   const fromUs = options?.fromUs;
@@ -1492,8 +1534,9 @@ export async function exportVideo(
   const maxSide = assertMaxSide(options?.maxSide);
   const segments = normalizeExportSegments(options?.segments);
   if (segments && (fromUs !== undefined || toUs !== undefined)) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'use either segments or fromUs/toUs, not both'
     );
   }
   const audio = resolveExportAudio(options?.audio);
@@ -1504,8 +1547,9 @@ export async function exportVideo(
   const textTracks = normalizeExportTextTracks(options?.textTracks, format);
   const color = prepareColor(options, segments, layers);
   if (options?.dynamicRange === 'keepHdr' && codec !== 'hevc') {
-    throw new Error(
-      "VIDEO_INVALID_ARGUMENT: dynamicRange 'keepHdr' needs codec 'hevc'"
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      "dynamicRange 'keepHdr' needs codec 'hevc'"
     );
   }
   assertFileDestinationSupportedOnPlatform(output);
@@ -1551,7 +1595,7 @@ export async function exportVideo(
     }
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw new Error('VIDEO_CANCELLED: Operation cancelled');
+        throw sdkError('VIDEO_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         getNative().cancelDecode(operationId);
@@ -1620,8 +1664,9 @@ export async function exportVideoFrame(
   options?: ExportVideoFrameOptions
 ): Promise<ResolvedFileRef> {
   if (!Number.isFinite(ptsUs) || ptsUs < 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: ptsUs must be a finite number >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'ptsUs must be a finite number >= 0'
     );
   }
   assertTimeRange(options?.fromUs, options?.toUs);
@@ -1631,8 +1676,9 @@ export async function exportVideoFrame(
     segments &&
     (options?.fromUs !== undefined || options?.toUs !== undefined)
   ) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'use either segments or fromUs/toUs, not both'
     );
   }
   const overlays = normalizeExportOverlays(options?.overlays);
@@ -1708,8 +1754,9 @@ export async function renderVideoThumbnails(
     timesUs.length === 0 ||
     timesUs.some((t) => !Number.isFinite(t) || t < 0)
   ) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: timesUs must be a non-empty array of finite times >= 0'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'timesUs must be a non-empty array of finite times >= 0'
     );
   }
   assertTimeRange(options?.fromUs, options?.toUs);
@@ -1719,8 +1766,9 @@ export async function renderVideoThumbnails(
     segments &&
     (options?.fromUs !== undefined || options?.toUs !== undefined)
   ) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: use either segments or fromUs/toUs, not both'
+    throw sdkError(
+      'VIDEO_INVALID_ARGUMENT',
+      'use either segments or fromUs/toUs, not both'
     );
   }
   const layers = normalizeExportLayers(options?.layers);

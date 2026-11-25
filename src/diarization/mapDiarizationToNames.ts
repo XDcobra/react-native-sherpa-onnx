@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { DiarizationErrorCode } from './types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_THRESHOLD = 0.5;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -41,13 +42,15 @@ export async function mapDiarizationToNames(
   options?: MapDiarizationToNamesOptions
 ): Promise<MapDiarizationToNamesResult> {
   if (diar == null || typeof diar.getClusterEmbeddings !== 'function') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: diar must expose getClusterEmbeddings()`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `diar must expose getClusterEmbeddings()`
     );
   }
   if (sid == null || typeof sid.search !== 'function') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: sid must expose search(embedding, options?)`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `sid must expose search(embedding, options?)`
     );
   }
   resolveOfflineSegmentBufferId(diarizationSegments);

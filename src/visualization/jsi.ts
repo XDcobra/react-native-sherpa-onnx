@@ -1,10 +1,12 @@
 import { requireJSI } from '../audiobuffer/jsi';
+import { sdkError } from '../sdkError';
 
 export function takeVisualizationFrames(transferId: string): ArrayBuffer {
   const id = transferId.trim();
   if (!id) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_TRANSFER_ID: transferId must be a non-empty string'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_TRANSFER_ID',
+      'transferId must be a non-empty string'
     );
   }
 

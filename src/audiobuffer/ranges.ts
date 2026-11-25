@@ -29,6 +29,7 @@ import type {
   OfflineFromRangesOptions,
   PipelineAudioBufferIdSource,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /** Longest piece read from the source at once, in seconds of audio. */
 const COPY_CHUNK_SECONDS = 5;
@@ -39,7 +40,7 @@ let spoolCounter = 0;
 type FrameRange = { start: number; end: number };
 
 function invalidArgument(message: string): Error {
-  return new Error(`${PipelineAudioErrorCode.INVALID_ARGUMENT}: ${message}`);
+  return sdkError(PipelineAudioErrorCode.INVALID_ARGUMENT, `${message}`);
 }
 
 function msToFrames(ms: number, sampleRate: number): number {
@@ -157,8 +158,9 @@ export async function createOfflineAudioBufferFromRanges(
 
   const info = await getPipelineAudioBufferInfo(source);
   if (info.kind !== 'offlinePcmBuffer') {
-    throw new Error(
-      `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: createOfflineAudioBufferFromRanges requires an offline buffer`
+    throw sdkError(
+      PipelineAudioErrorCode.BUFFER_KIND_MISMATCH,
+      `createOfflineAudioBufferFromRanges requires an offline buffer`
     );
   }
   if (info.channelCount !== 1) {
@@ -196,8 +198,9 @@ export async function createOfflineAudioBufferFromRanges(
   let built: OfflineAudioBufferRef;
   try {
     if (!accumulator.info.hasActiveSpool) {
-      throw new Error(
-        `${PipelineAudioErrorCode.SPOOL_NOT_AVAILABLE}: the accumulator has no spool file`
+      throw sdkError(
+        PipelineAudioErrorCode.SPOOL_NOT_AVAILABLE,
+        `the accumulator has no spool file`
       );
     }
 

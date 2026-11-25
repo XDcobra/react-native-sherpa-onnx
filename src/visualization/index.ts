@@ -20,6 +20,7 @@ import type {
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { takeVisualizationFrames } from './jsi';
 import { saveAudioVisualizationProfile } from './persist';
+import { sdkError } from '../sdkError';
 
 const FILE_SOURCE_KINDS = new Set([
   'fs',
@@ -113,8 +114,9 @@ function isFileSource(value: unknown): value is FileSource {
 function assertLiveHandle(value: string): string {
   const id = value.trim();
   if (!id.startsWith('live_')) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_INPUT: live handle must start with live_'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_INPUT',
+      'live handle must start with live_'
     );
   }
   return id;
@@ -130,8 +132,9 @@ function normalizeInput(input: AudioVisualizationInput): {
     if (input.kind === 'file') {
       const source = input.source;
       if (!isFileSource(source)) {
-        throw new Error(
-          'AUDIO_VISUALIZATION_INVALID_INPUT: file input requires a valid FileSource'
+        throw sdkError(
+          'AUDIO_VISUALIZATION_INVALID_INPUT',
+          'file input requires a valid FileSource'
         );
       }
       return {
@@ -144,8 +147,9 @@ function normalizeInput(input: AudioVisualizationInput): {
       const source = input.buffer as PipelineAudioBufferIdSource;
       const bufferId = resolvePipelineAudioBufferId(source);
       if (!bufferId.startsWith('off_')) {
-        throw new Error(
-          'AUDIO_VISUALIZATION_INVALID_INPUT: offline input requires an off_ buffer id'
+        throw sdkError(
+          'AUDIO_VISUALIZATION_INVALID_INPUT',
+          'offline input requires an off_ buffer id'
         );
       }
       return {
@@ -190,8 +194,9 @@ function normalizeInput(input: AudioVisualizationInput): {
     };
   }
 
-  throw new Error(
-    'AUDIO_VISUALIZATION_INVALID_INPUT: expected FileSource, off_ buffer, or live_ handle'
+  throw sdkError(
+    'AUDIO_VISUALIZATION_INVALID_INPUT',
+    'expected FileSource, off_ buffer, or live_ handle'
   );
 }
 
@@ -204,8 +209,9 @@ function normalizePositiveNumber(
     return fallback;
   }
   if (!Number.isFinite(value)) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS: expected finite number'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'expected finite number'
     );
   }
   return Math.max(min, value);
@@ -219,8 +225,9 @@ function normalizeFiniteNonNegative(
     return fallback;
   }
   if (!Number.isFinite(value)) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS: expected finite number'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'expected finite number'
     );
   }
   return Math.max(0, value);
@@ -261,8 +268,9 @@ function normalizeOptions(
 ): NativeVisualizationOptions {
   const kind = options?.kind ?? DEFAULT_KIND;
   if (kind !== DEFAULT_KIND) {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_OPTIONS: unsupported kind ${kind}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      `unsupported kind ${kind}`
     );
   }
 
@@ -288,8 +296,9 @@ function normalizeOptions(
 
   const timeAggregate = options?.timeAggregate ?? DEFAULT_TIME_AGGREGATE;
   if (timeAggregate !== 'max_hold' && timeAggregate !== 'mean') {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS: timeAggregate must be max_hold or mean'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'timeAggregate must be max_hold or mean'
     );
   }
 
@@ -312,13 +321,15 @@ function normalizeOptions(
     if (hasExplicitFrameCount) {
       frameCount = requestedFrameCount!;
       if (frameCount < MIN_FRAME_COUNT || frameCount > MAX_FRAME_COUNT) {
-        throw new Error(
-          'AUDIO_VISUALIZATION_INVALID_OPTIONS: frameCount must be between 8 and 512'
+        throw sdkError(
+          'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+          'frameCount must be between 8 and 512'
         );
       }
       if (frameCount * barCount > MAX_FRAME_PAYLOAD_FLOATS) {
-        throw new Error(
-          'AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072'
+        throw sdkError(
+          'AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE',
+          'frameCount * barCount exceeds 131072'
         );
       }
     } else {
@@ -331,8 +342,9 @@ function normalizeOptions(
         frameDurationMs < MIN_FRAME_DURATION_MS ||
         frameDurationMs > MAX_FRAME_DURATION_MS
       ) {
-        throw new Error(
-          'AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationMs must be between 50 and 10000'
+        throw sdkError(
+          'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+          'frameDurationMs must be between 50 and 10000'
         );
       }
     }
@@ -367,8 +379,9 @@ function normalizeOptions(
     (analysisSampleRateHz < MIN_ANALYSIS_SAMPLE_RATE_HZ ||
       analysisSampleRateHz > MAX_ANALYSIS_SAMPLE_RATE_HZ)
   ) {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_OPTIONS: analysisSampleRateHz must be 0 (source rate) or between ${MIN_ANALYSIS_SAMPLE_RATE_HZ} and ${MAX_ANALYSIS_SAMPLE_RATE_HZ}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      `analysisSampleRateHz must be 0 (source rate) or between ${MIN_ANALYSIS_SAMPLE_RATE_HZ} and ${MAX_ANALYSIS_SAMPLE_RATE_HZ}`
     );
   }
 

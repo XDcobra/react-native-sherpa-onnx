@@ -58,6 +58,7 @@ import {
   OfflineImageBufferFrameView,
   type OfflineImageBufferFrameViewProps,
 } from './OfflineImageBufferFrameView';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -89,8 +90,9 @@ function resolveImageBufferId(source: OfflineImageBufferIdSource): string {
       return id;
     }
   }
-  throw new Error(
-    `${ImageErrorCode.INVALID_ARGUMENT}: invalid ImageBuffer id source`
+  throw sdkError(
+    ImageErrorCode.INVALID_ARGUMENT,
+    `invalid ImageBuffer id source`
   );
 }
 
@@ -103,8 +105,9 @@ export function resolveOfflineImageBufferId(
 ): string {
   const id = resolveImageBufferId(source);
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
   return id;
@@ -119,8 +122,9 @@ export function resolveLiveImageBufferId(
 ): string {
   const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
   if (!LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed live image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed live image buffer id: ${id}`
     );
   }
   return id;
@@ -135,8 +139,9 @@ export function resolvePipelineImageBufferId(
 ): string {
   const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
   return id;
@@ -144,8 +149,9 @@ export function resolvePipelineImageBufferId(
 
 function assertImageBufferId(id: string): void {
   if (!IMAGE_BUFFER_ID_PATTERN.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
 }
@@ -290,7 +296,7 @@ function toRef(info: OfflineImageBufferInfo): OfflineImageBufferRef {
 }
 
 function cancelledError(): Error {
-  return Object.assign(new Error(`${ImageErrorCode.CANCELLED}: cancelled`), {
+  return Object.assign(sdkError(ImageErrorCode.CANCELLED, `cancelled`), {
     code: ImageErrorCode.CANCELLED,
   });
 }
@@ -375,8 +381,9 @@ function mapWebpDisabled(err: unknown): never {
     msg.includes('libwebp is not linked')
   ) {
     throw Object.assign(
-      new Error(
-        `${ImageErrorCode.WEBP_DISABLED}: libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`
+      sdkError(
+        ImageErrorCode.WEBP_DISABLED,
+        `libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`
       ),
       { code: ImageErrorCode.WEBP_DISABLED, cause: err }
     );
@@ -463,7 +470,7 @@ export async function createOfflineImageBufferFromFiles(
 ): Promise<OfflineImageBufferRef> {
   const list = Array.isArray(sources) ? sources : [sources];
   if (list.length === 0) {
-    throw new Error(`${ImageErrorCode.INVALID_ARGUMENT}: sources required`);
+    throw sdkError(ImageErrorCode.INVALID_ARGUMENT, `sources required`);
   }
   for (const s of list) {
     if (
@@ -471,8 +478,9 @@ export async function createOfflineImageBufferFromFiles(
       typeof s !== 'object' ||
       typeof (s as FileSource).kind !== 'string'
     ) {
-      throw new Error(
-        `${ImageErrorCode.INVALID_ARGUMENT}: each source must be a FileSource`
+      throw sdkError(
+        ImageErrorCode.INVALID_ARGUMENT,
+        `each source must be a FileSource`
       );
     }
   }
@@ -518,7 +526,7 @@ export async function createOfflineImageBufferFromBase64(
   options?: CreateOfflineImageBufferOptions
 ): Promise<OfflineImageBufferRef> {
   if (!Array.isArray(base64List) || base64List.length === 0) {
-    throw new Error(`${ImageErrorCode.INVALID_ARGUMENT}: base64List required`);
+    throw sdkError(ImageErrorCode.INVALID_ARGUMENT, `base64List required`);
   }
 
   const { nativeOptions, cleanup } = beginCreateProgressCancel(options);
@@ -548,8 +556,9 @@ export async function getOfflineImageBufferInfo(
 ): Promise<OfflineImageBufferInfo> {
   const id = resolveImageBufferId(buffer);
   if (!OFFLINE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed offline image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed offline image buffer id: ${id}`
     );
   }
   return mapInfo(await getNative().getOfflineImageBufferInfo(id));
@@ -613,8 +622,9 @@ function assertFileSource(source: FileSource): void {
     typeof source !== 'object' ||
     typeof (source as FileSource).kind !== 'string'
   ) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: source must be a FileSource`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `source must be a FileSource`
     );
   }
 }
@@ -633,8 +643,9 @@ export async function createEmptyLiveImageBuffer(
   });
   const info = mapLiveInfo(raw);
   if (!LIVE_ID.test(info.bufferId)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed live image buffer id: ${info.bufferId}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed live image buffer id: ${info.bufferId}`
     );
   }
   if (__DEV__) {
@@ -667,8 +678,9 @@ export async function appendLiveImageFrame(
 ): Promise<LiveImageBufferInfo> {
   const id = resolveLiveImageBufferId(live);
   if (typeof compressedBase64 !== 'string' || compressedBase64.length === 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: compressedBase64 required`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `compressedBase64 required`
     );
   }
   const info = mapLiveInfo(
@@ -794,8 +806,9 @@ export async function ensureOfflineImageBufferFrame(
   const id = resolveImageBufferId(buffer);
   assertImageBufferId(id);
   if (!Number.isFinite(frameIndex) || frameIndex < 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: frameIndex must be a non-negative integer`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `frameIndex must be a non-negative integer`
     );
   }
   const raw = await getNative().ensureOfflineImageBufferFrame(
@@ -858,8 +871,9 @@ export async function exportOfflineImageBufferFrame(
   const id = resolveImageBufferId(buffer);
   assertImageBufferId(id);
   if (!Number.isFinite(frameIndex) || frameIndex < 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: frameIndex must be a non-negative integer`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `frameIndex must be a non-negative integer`
     );
   }
   assertFileDestinationSupportedOnPlatform(output);
@@ -871,10 +885,9 @@ export async function exportOfflineImageBufferFrame(
     format !== 'webp' &&
     format !== 'heic'
   ) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: unsupported export format: ${String(
-        format
-      )}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `unsupported export format: ${String(format)}`
     );
   }
 

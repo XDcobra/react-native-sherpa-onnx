@@ -8,6 +8,7 @@ import type {
   ExportVideoSegment,
   ExportVideoVideoSource,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /**
  * E24 / E15 / E16: the sources and layers of a composition, checked, and the
@@ -26,7 +27,7 @@ function isFraction(v: unknown): v is number {
 }
 
 function fail(at: string, what: string): never {
-  throw new Error(`VIDEO_INVALID_ARGUMENT: ${at} ${what}`);
+  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} ${what}`);
 }
 
 function isBufferSource(v: unknown): boolean {
@@ -80,7 +81,7 @@ export function normalizeExportLayers(
 ): ExportVideoLayer[] | undefined {
   if (layers === undefined) return undefined;
   if (!Array.isArray(layers)) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: layers must be an array');
+    throw sdkError('VIDEO_INVALID_ARGUMENT', 'layers must be an array');
   }
   return layers.map((l, i) => {
     const at = `layers[${i}]`;
