@@ -1,3 +1,5 @@
+#import <UIKit/UIKit.h>
+
 #import "SherpaOnnx.h"
 #import "PaAudioSessionCoordinator.h"
 #import "videobuffer/SherpaOnnx+VideoModule.h"
@@ -59,6 +61,32 @@ void InstallPreviewSink(SherpaOnnx *mod) {
       });
 }
 
+// Like Android's onHostPause: the app went to the background, so every playing
+// preview that asked for pauseOnBackground pauses (one shared registry path).
+// The observer exists while at least one preview does.
+id gBackgroundObserver = nil;
+
+void InstallBackgroundObserver() {
+  @synchronized([UIApplication class]) {
+    if (gBackgroundObserver != nil) return;
+    gBackgroundObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:UIApplicationDidEnterBackgroundNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *) {
+                  PreviewRegistry::Instance().NotifyAppBackground();
+                }];
+  }
+}
+
+void RemoveBackgroundObserverIfIdle() {
+  @synchronized([UIApplication class]) {
+    if (gBackgroundObserver == nil || !PreviewRegistry::Instance().Ids().empty()) return;
+    [[NSNotificationCenter defaultCenter] removeObserver:gBackgroundObserver];
+    gBackgroundObserver = nil;
+  }
+}
+
 }  // namespace
 
 @implementation SherpaOnnx (VideoPreview)
@@ -102,6 +130,7 @@ void InstallPreviewSink(SherpaOnnx *mod) {
     return;
   }
   auto player = PreviewRegistry::Instance().Create(entry, popts);
+  InstallBackgroundObserver();
   if (popts.audioDecision == AudioDecision::Track) {
     auto ar = std::make_unique<SampleBufferAudioRenderer>();
     int sr = info.audio ? info.audio->sampleRate : 48000;
@@ -304,6 +333,7 @@ void InstallPreviewSink(SherpaOnnx *mod) {
     NSString *owner = [NSString stringWithFormat:@"vprev:%@", playerId];
     [[PaAudioSessionCoordinator shared] releaseIntent:owner];
     PreviewRegistry::Instance().Release([playerId UTF8String]);
+    RemoveBackgroundObserverIfIdle();
   }
   resolve(nil);
 }
