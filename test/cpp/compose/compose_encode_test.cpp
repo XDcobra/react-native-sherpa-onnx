@@ -360,6 +360,26 @@ TEST(ComposeStillReadback, AStillTheGpuRefusedFails) {
   EXPECT_EQ(stills.pending(), 0u) << "the refused still is released";
 }
 
+// A GPU that never finishes the still ends the wait with a code JS can name, not
+// the internal retry code.
+TEST(ComposeStillReadback, AStillTheGpuNeverFinishesFailsWithAGpuCode) {
+  FakeGpuDevice dev;
+  Renderer renderer(&dev);
+  StillReadback stills(&renderer);
+  Scene a = SolidScene(0, 1.0);
+  auto ta = stills.Request(a, kNoFrames, {});
+  ASSERT_TRUE(ta.ok());
+  std::vector<uint8_t> px(kW * kH * 4, 0);
+  const Status st = stills.ReadWait(ta.value, px.data(), kW * 4, 30.0, 200);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrGpuUnavailable);
+  EXPECT_NE(st.errorMessage.find("30 ms"), std::string::npos) << st.errorMessage;
+  // Done in time it reads like Read.
+  dev.CompleteUpTo(1);
+  ASSERT_TRUE(stills.ReadWait(ta.value, px.data(), kW * 4, 30.0, 200).ok);
+  EXPECT_EQ(px[0], 255);
+}
+
 // --- Encoder colour probe maths ------------------------------------------------------
 
 namespace {
