@@ -971,7 +971,7 @@ A composition with layers or segments of other videos decodes every video in a s
 2. **Software** (FFmpeg) after that, up to a count by CPU cores (a quarter of the cores at 720p, one at 1080p, none at 4K).
 3. **Memory:** everything within a budget by RAM (192 MB up to 3 GB, 384 MB up to 6 GB, 768 MB up to 12 GB, else 1.5 GB), one decoder of w × h counted as 21 × w × h bytes.
 
-Previews and exports that run at the same time share it. The composition's sources keep one codec slot of their class (they share the call's owner), so the slots above do not limit them. A composition with the clip alone is not planned (one decoder, as before). Over the budget → `VIDEO_DECODER_BUDGET_EXCEEDED`, with what it needs and what the device runs:
+Previews and exports that run at the same time share it. The composition's sources keep one codec slot of their class (they share the call's owner), so the slots above do not limit them. Planning and reserving happen under one lock, so compositions planned at the same time cannot both take the last decoders. A clip alone (a plain preview, an export, a still, thumbnails) is one decoder that never fails the plan, but it is counted while it runs, so a composition planned meanwhile sees it. A preview keeps its decoder slot for as long as it plays: a batch of thumbnails of a clip the preview decodes in software fails at once with `VIDEO_DECODER_BUSY` (the codec slot, not this budget). Over the budget → `VIDEO_DECODER_BUDGET_EXCEEDED`, with what it needs and what the device runs:
 
 ```
 VIDEO_DECODER_BUDGET_EXCEEDED: the composition decodes 9 videos at once (output frame 0, source 8 h264 1280x720@30); this device runs 8 such decoders at once (getMaxConcurrentVideoDecoders: 6 hardware, 2 software, 9 by memory)

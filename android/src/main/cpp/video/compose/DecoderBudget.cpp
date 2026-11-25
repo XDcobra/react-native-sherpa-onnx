@@ -83,6 +83,10 @@ int64_t DecoderBudget::BytesPerDecoder(int width, int height) {
 
 int DecoderBudget::SoftwareDecoders(int width, int height) const {
   std::lock_guard<std::mutex> lock(mu_);
+  return SoftwareDecodersLocked(width, height);
+}
+
+int DecoderBudget::SoftwareDecodersLocked(int width, int height) const {
   const int64_t px = static_cast<int64_t>(width) * height;
   const int cores = CoresLocked();
   if (px <= 1280LL * 736) return std::max(1, cores / 4);
@@ -101,14 +105,14 @@ HardwareDecodeCapacity DecoderBudget::CapacityLocked(const DecodeStream& s) cons
 }
 
 DecoderCount DecoderBudget::MaxConcurrent(const DecodeStream& stream) {
+  std::lock_guard<std::mutex> lock(mu_);
+  return MaxConcurrentLocked(stream);
+}
+
+DecoderCount DecoderBudget::MaxConcurrentLocked(const DecodeStream& stream) const {
   DecoderCount c;
-  HardwareDecodeCapacity cap;
-  int64_t memBudget = 0;
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    cap = CapacityLocked(stream);
-    memBudget = MemoryBudgetFor(RamLocked());
-  }
+  const HardwareDecodeCapacity cap = CapacityLocked(stream);
+  const int64_t memBudget = MemoryBudgetFor(RamLocked());
   c.capacity = cap;
   if (cap.present) {
     const int byRate = cap.fps > 0
@@ -116,7 +120,7 @@ DecoderCount DecoderBudget::MaxConcurrent(const DecodeStream& stream) {
                            : 1;
     c.hardware = std::max(0, std::min(cap.instances > 0 ? cap.instances : 1, byRate));
   }
-  c.software = SoftwareDecoders(stream.width, stream.height);
+  c.software = SoftwareDecodersLocked(stream.width, stream.height);
   c.bytesPerDecoder = BytesPerDecoder(stream.width, stream.height);
   c.memoryBudgetBytes = memBudget;
   c.byMemory = static_cast<int>(memBudget / std::max<int64_t>(1, c.bytesPerDecoder));
@@ -134,23 +138,25 @@ DecoderCount DecoderBudget::MaxConcurrent(const DecodeStream& stream) {
 
 Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan,
                           const std::string& replacing) {
+  std::lock_guard<std::mutex> lock(mu_);
+  return PlanLocked(uses, plan, replacing);
+}
+
+Status DecoderBudget::PlanLocked(const std::vector<SourceUse>& uses, DecoderPlan* plan,
+                                 const std::string& replacing) const {
   *plan = DecoderPlan();
   plan->tiers.assign(uses.size(), DecodeTier::Hardware);
   std::vector<HardwareDecodeCapacity> caps(uses.size());
   Held others;
-  int64_t memBudget = 0;
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    for (size_t i = 0; i < uses.size(); ++i) caps[i] = CapacityLocked(uses[i].stream);
-    for (const auto& kv : held_) {
-      if (!replacing.empty() && kv.first == replacing) continue;
-      others.hwLoad += kv.second.hwLoad;
-      others.hwCount += kv.second.hwCount;
-      others.sw += kv.second.sw;
-      others.bytes += kv.second.bytes;
-    }
-    memBudget = MemoryBudgetFor(RamLocked());
+  for (size_t i = 0; i < uses.size(); ++i) caps[i] = CapacityLocked(uses[i].stream);
+  for (const auto& kv : held_) {
+    if (!replacing.empty() && kv.first == replacing) continue;
+    others.hwLoad += kv.second.hwLoad;
+    others.hwCount += kv.second.hwCount;
+    others.sw += kv.second.sw;
+    others.bytes += kv.second.bytes;
   }
+  const int64_t memBudget = MemoryBudgetFor(RamLocked());
   std::vector<size_t> order(uses.size());
   for (size_t i = 0; i < order.size(); ++i) order[i] = i;
   std::stable_sort(order.begin(), order.end(),
@@ -185,12 +191,12 @@ Status DecoderBudget::Plan(const std::vector<SourceUse>& uses, DecoderPlan* plan
       plan->tiers[idx] = DecodeTier::Hardware;
       hwLoad += load;
       ++hwCount;
-    } else if (memOk && sw + 1 <= SoftwareDecoders(u.stream.width, u.stream.height)) {
+    } else if (memOk && sw + 1 <= SoftwareDecodersLocked(u.stream.width, u.stream.height)) {
       plan->tiers[idx] = DecodeTier::Software;
       ++sw;
     } else {
       const int needed = static_cast<int>(active.size()) + 1;
-      const DecoderCount max = MaxConcurrent(u.stream);
+      const DecoderCount max = MaxConcurrentLocked(u.stream);
       std::string msg = "the composition decodes " + std::to_string(needed) +
                         " videos at once (output frame " + std::to_string(u.first) + ", source " +
                         std::to_string(u.source) + " " + Describe(u.stream) +
@@ -235,6 +241,49 @@ std::string DecoderCountJson(const DecodeStream& stream) {
 
 void DecoderBudget::Reserve(const std::string& owner, const DecoderPlan& plan) {
   std::lock_guard<std::mutex> lock(mu_);
+  ReserveLocked(owner, plan);
+}
+
+Status DecoderBudget::PlanAndReserve(const std::string& owner, const std::vector<SourceUse>& uses,
+                                     DecoderPlan* plan) {
+  std::lock_guard<std::mutex> lock(mu_);
+  // The reservation replaces the owner's own, which does not count against it.
+  Status st = PlanLocked(uses, plan, owner);
+  if (!st.ok && uses.size() == 1) {
+    // One decoder always runs: a lone source is counted even where the device
+    // is over its budget (the codec arbiter decides what really opens), so
+    // that the plans of other compositions see it.
+    const SourceUse& u = uses[0];
+    const HardwareDecodeCapacity cap = CapacityLocked(u.stream);
+    *plan = DecoderPlan();
+    plan->tiers.assign(1, cap.present ? DecodeTier::Hardware : DecodeTier::Software);
+    plan->peakDecoders = 1;
+    if (cap.present) {
+      plan->peakHardwareLoad = LoadOf(u.stream, cap);
+    } else {
+      plan->peakSoftware = 1;
+    }
+    plan->peakBytes = BytesPerDecoder(u.stream.width, u.stream.height);
+    st = Status::Ok();
+  }
+  if (!st.ok) return st;
+  ReserveLocked(owner, *plan);
+  return Status::Ok();
+}
+
+DecoderBudget::HeldTotals DecoderBudget::Totals() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  HeldTotals t;
+  t.owners = static_cast<int>(held_.size());
+  for (const auto& kv : held_) {
+    t.hardware += kv.second.hwCount;
+    t.software += kv.second.sw;
+    t.bytes += kv.second.bytes;
+  }
+  return t;
+}
+
+void DecoderBudget::ReserveLocked(const std::string& owner, const DecoderPlan& plan) {
   Held h;
   h.hwLoad = plan.peakHardwareLoad;
   h.sw = plan.peakSoftware;

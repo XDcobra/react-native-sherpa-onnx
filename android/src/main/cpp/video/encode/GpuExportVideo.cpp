@@ -362,6 +362,27 @@ class SourceFrameSet {
       }
     }
     multi_ = loaded_.hasLayersOrSources();
+    // Every job counts in the decoder budget while it runs (X-7): a clip alone
+    // is one decoder that never fails the plan, but compositions planned
+    // meanwhile see it.
+    static std::atomic<uint64_t> jobs{0};
+    const std::string reservationKey = owner_ + "#" + std::to_string(++jobs);
+    if (!multi_) {
+      std::vector<compose::SourceUse> uses;
+      for (size_t k = 0; k < states_.size(); ++k) {
+        if (states_[k].firstPos < 0) continue;
+        compose::SourceUse u;
+        u.source = static_cast<int>(k);
+        u.stream = StreamOf(loaded_.videos[k]->packets()->track());
+        u.first = std::max<int64_t>(0, states_[k].firstPos - lead_);
+        u.past = states_[k].lastPos + 1;
+        uses.push_back(u);
+      }
+      if (uses.size() == 1) {
+        Status st = reservation_.PlanAndHold(reservationKey, uses, &plan_);
+        if (!st.ok) return st;
+      }
+    }
     if (multi_) {
       std::vector<compose::SourceUse> uses;
       auto plan = [&](int64_t lead) {
@@ -376,7 +397,8 @@ class SourceFrameSet {
           u.past = states_[k].lastPos + 1 + (lead > 0 ? kRetireAfter : 0);
           uses.push_back(u);
         }
-        return compose::DecoderBudget::Instance().Plan(uses, &plan_);
+        // Planned and reserved under one lock (X-7).
+        return reservation_.PlanAndHold(reservationKey, uses, &plan_);
       };
       Status st = plan(lead_);
       if (!st.ok && lead_ > 0 && st.errorCode == kErrDecoderBudget) {
@@ -394,8 +416,6 @@ class SourceFrameSet {
         states_[static_cast<size_t>(uses[j].source)].software =
             plan_.tiers[j] == compose::DecodeTier::Software;
       }
-      static std::atomic<uint64_t> jobs{0};
-      reservation_.Hold(owner_ + "#" + std::to_string(++jobs), plan_);
     }
     return Status::Ok();
   }

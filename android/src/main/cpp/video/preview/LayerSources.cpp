@@ -51,16 +51,29 @@ Status LayerSources::Check(const LoadedComposition& loaded, const compose::Compo
 
 std::string LayerSources::ReservationKey(const std::string& owner) { return owner + "#preview"; }
 
+Status LayerSources::HoldClip(const VideoTrackInfo& track, int64_t frames,
+                              const std::string& owner) {
+  compose::SourceUse u;
+  u.source = 0;
+  u.stream = StreamOf(track);
+  u.first = 0;
+  u.past = std::max<int64_t>(1, frames);
+  compose::DecoderPlan plan;
+  return reservation_.PlanAndHold(ReservationKey(owner), {u}, &plan);
+}
+
 Status LayerSources::Open(compose::GpuExportPlatform* platform, const LoadedComposition& loaded,
                           const compose::Composition& comp, const std::string& owner,
                           codec::Policy policy) {
   Close();
   const std::vector<compose::SourceUse> uses = Uses(loaded, comp);
-  if (uses.size() <= 1) return Status::Ok();
+  if (uses.empty()) return Status::Ok();
   compose::DecoderPlan plan;
-  Status st = compose::DecoderBudget::Instance().Plan(uses, &plan);
+  // Planned and reserved under one lock (X-7). The clip alone is one decoder
+  // that never fails the plan; it is counted all the same.
+  Status st = reservation_.PlanAndHold(ReservationKey(owner), uses, &plan);
   if (!st.ok) return st;
-  reservation_.Hold(ReservationKey(owner), plan);
+  if (uses.size() <= 1) return Status::Ok();
   for (size_t j = 0; j < uses.size(); ++j) {
     const int k = uses[j].source;
     if (k == 0) continue;

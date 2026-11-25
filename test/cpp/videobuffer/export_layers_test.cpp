@@ -26,6 +26,7 @@
 #include "image/decode/vendor/stb_image_write.h"
 
 #include <cmath>
+#include <functional>
 #include <cstring>
 #include <cstdio>
 #include <memory>
@@ -59,10 +60,17 @@ struct Frames {
   int h = 0;
 };
 
+/** Called with the index of every frame the encoder gets (a test looks at the export while it runs). */
+std::function<void(size_t)>& OnEncode() {
+  static std::function<void(size_t)> fn;
+  return fn;
+}
+
 class LumaEncoder : public FakeEncoder {
  public:
   explicit LumaEncoder(Frames* out) : out_(out) {}
   Status Encode(const RawFrame& frame, std::vector<EncodedPacket>* out) override {
+    if (OnEncode()) OnEncode()(out_->pts.size());
     out_->pts.push_back(frame.ptsUs);
     out_->w = frame.nv12.width;
     out_->h = frame.nv12.height;
@@ -199,6 +207,7 @@ class ExportLayersTest : public ::testing::Test {
     MemoryBudget::Instance().ResetUsedForTest();
     sherpa_onnx::codec::CodecArbiter::Instance().ResetForTest();
     compose::DecoderBudget::Instance().ResetForTest();
+    OnEncode() = nullptr;
   }
 
   std::string Open(const std::string& fixture) {
@@ -388,6 +397,90 @@ TEST_F(ExportLayersTest, AStillOfTheCompositionIsItsExportFrame) {
   EXPECT_NEAR(centre[0], 224, 8) << "the layer in the still";
   EXPECT_NEAR(Y(30, 120, 27), 208, 8) << "the layer in the export frame";
   sherpa_onnx::image::ImageRegistry::Instance().Release(img);
+}
+
+
+// X-7: a clip that is exported alone is a decoder the budget counts while it
+// runs (it reserved nothing: a composition planned meanwhile saw the whole
+// device free), and the reservation goes with the export.
+TEST_F(ExportLayersTest, AClipExportedAloneHoldsItsDecoderInTheBudgetWhileItRuns) {
+  auto& budget = compose::DecoderBudget::Instance();
+  budget.SetHardwareCapacity(nullptr);
+  budget.SetDevice(8LL << 30, 8);  // two software decoders at this size
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  int heldDuring = -1;
+  bool otherPlanFits = true;
+  OnEncode() = [&](size_t i) {
+    if (i != 5) return;
+    heldDuring = budget.Totals().decoders();
+    compose::SourceUse a;
+    a.source = 0;
+    a.stream.width = 160;
+    a.stream.height = 90;
+    a.first = 0;
+    a.past = 10;
+    compose::SourceUse b = a;
+    b.source = 1;
+    compose::DecoderPlan plan;
+    otherPlanFits = budget.Plan({a, b}, &plan).ok;
+  };
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = Export(main, opts, "layers_alone_budget.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_EQ(heldDuring, 1);
+  EXPECT_FALSE(otherPlanFits) << "two more do not fit beside the exported clip";
+  EXPECT_EQ(budget.Totals().owners, 0) << "released with the export";
+}
+
+// A clip alone never fails on the budget (one decoder always runs), also when
+// other compositions hold everything.
+TEST_F(ExportLayersTest, AClipExportedAloneRunsOverTheBudget) {
+  auto& budget = compose::DecoderBudget::Instance();
+  budget.SetHardwareCapacity(nullptr);
+  budget.SetDevice(8LL << 30, 1);  // one software decoder
+  compose::SourceUse u;
+  u.stream.width = 160;
+  u.stream.height = 90;
+  u.first = 0;
+  u.past = 10;
+  compose::DecoderPlan held;
+  ASSERT_TRUE(budget.PlanAndReserve("other-export", {u}, &held).ok);
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  auto st = Export(main, opts, "layers_alone_over.mp4");
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  EXPECT_GE(frames_.pts.size(), 30u);
+  EXPECT_EQ(budget.Totals().owners, 1) << "only the other export's hold is left";
+}
+
+// Open item 8 (P12), unchanged by the budget counting a clip alone: a preview
+// keeps its software decoder slot, a batch of thumbnails then fails at once
+// with `VIDEO_DECODER_BUSY` (not with the decoder budget's code) and holds
+// nothing in the budget afterwards.
+TEST_F(ExportLayersTest, ThumbnailsFailBusyWhileAPreviewKeepsTheSoftwareSlots) {
+  using sherpa_onnx::codec::CodecArbiter;
+  using sherpa_onnx::codec::ResourceClass;
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  std::vector<sherpa_onnx::codec::Lease> preview;
+  const int slots = CodecArbiter::Instance().Max(ResourceClass::SwVideoDecode);
+  for (int i = 0; i < slots; ++i) {
+    auto l = CodecArbiter::Instance().TryAcquire(ResourceClass::SwVideoDecode,
+                                                 "preview:" + std::to_string(i));
+    ASSERT_TRUE(l.ok());
+    preview.push_back(std::move(l.value));
+  }
+  VideoExportOptions opts;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  GpuThumbnails th;
+  auto st = RenderGpuThumbnails(main, {0, 500000}, opts, &th);
+  ASSERT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrDecoderBusy) << st.errorMessage;
+  EXPECT_EQ(compose::DecoderBudget::Instance().Totals().owners, 0);
+  preview.clear();
+  auto again = RenderGpuThumbnails(main, {0, 500000}, opts, &th);
+  EXPECT_TRUE(again.ok) << again.errorCode << " " << again.errorMessage;
 }
 
 #endif  // HAVE_FFMPEG

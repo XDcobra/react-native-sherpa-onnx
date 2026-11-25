@@ -70,6 +70,11 @@ class LayerSources {
    */
   static Status Check(const LoadedComposition& loaded, const compose::Composition& comp,
                       const std::string& owner);
+  /**
+   * A preview without other videos: its clip's decoder counts in the decoder
+   * budget until `Close` (a lone source never fails the plan).
+   */
+  Status HoldClip(const VideoTrackInfo& track, int64_t frames, const std::string& owner);
   /** The budget reservation a preview of `owner` holds. */
   static std::string ReservationKey(const std::string& owner);
   /** Closes the decoders (the pump stopped first); drops the bindings. */
