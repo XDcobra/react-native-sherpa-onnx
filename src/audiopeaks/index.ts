@@ -182,6 +182,19 @@ export async function computeAudioPeaks(
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
+  if (signal?.aborted) {
+    // The abort came while the call finished: its result is nobody's.
+    if (raw.peaksId != null) {
+      try {
+        await native.releaseAudioPeaks(String(raw.peaksId));
+      } catch {
+        // already gone
+      }
+    }
+    throw Object.assign(new Error('AUDIO_PEAKS_CANCELLED: aborted'), {
+      code: 'AUDIO_PEAKS_CANCELLED',
+    });
+  }
   const peaksId = String(raw.peaksId ?? '');
   const bucketCount = Number(raw.bucketCount ?? 0);
   const ch: 1 | 2 = Number(raw.channels ?? 1) === 2 ? 2 : 1;

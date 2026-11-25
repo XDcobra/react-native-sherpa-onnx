@@ -414,6 +414,22 @@ TEST(AudioPeaksBridge, ComputeReportsItsSizeAndTheStoreHoldsTheData) {
   EXPECT_NE(bridge::Compute(7, id, {1, 1000, 0, 0, -1, 0}, "").find("errorCode"), std::string::npos);
 }
 
+// A cancel can arrive before its call registered (the platform queued the
+// call, or was still copying its file source): the call starts cancelled
+// instead of decoding everything and resolving.
+TEST(AudioPeaksBridge, ACancelBeforeTheCallStartsCancelsIt) {
+  const std::string id = BufferOf(Noise(16000 * 3, 22), 16000, 1);
+  bridge::Cancel("early_op");
+  const std::string json = bridge::Compute(0, id, {1, 100000, 0, 0, -1, 0}, "early_op");
+  EXPECT_NE(json.find(kErrPeaksCancelled), std::string::npos) << json;
+  // Once: the same id later (never reused by JS, but the tombstone is gone).
+  const std::string again = bridge::Compute(0, id, {1, 100000, 0, 0, -1, 0}, "early_op");
+  EXPECT_EQ(again.find("errorCode"), std::string::npos) << again;
+  const auto at = again.find("pk_");
+  ASSERT_NE(at, std::string::npos);
+  bridge::Release(again.substr(at, again.find('"', at) - at));
+}
+
 // ---- Drawing (PeaksRaster) ----
 
 namespace {

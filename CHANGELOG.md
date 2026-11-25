@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **audiopeaks:** An abort that came before the native call started (queued behind other computations, or while a file source was copied) was lost, and an abort while the call finished resolved with peaks nobody released. The cancel is now kept until its call starts, and a call aborted at its end releases its result and rejects with `AUDIO_PEAKS_CANCELLED`.
 * **videopreview:** A composition the preview refuses keeps its documented code: `VIDEO_DECODER_BUDGET_EXCEEDED` and `VIDEO_GPU_UNAVAILABLE` are `VideoPreviewErrorCode`s, and a bad look, layer or mix plan rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT` (all came back as `VIDEO_PREVIEW_INVALID_STATE`). A refused composition releases the files it opened and leaves the mixer the player owns on its old plan.
 * **videobuffer:** `exportVideoFrame` and `renderVideoThumbnails` resolved with an empty (black) picture when the GPU refused the work (iOS with the app in the background). They now fail with `VIDEO_GPU_UNAVAILABLE`; render again once the app is active.
 * **videobuffer:** A cancel that arrived after the last frame of a video-only export (during the encoder flush or the mux end) was ignored and the file kept; it now fails the export with `VIDEO_CANCELLED` and removes the file, as it did for exports with sound.
