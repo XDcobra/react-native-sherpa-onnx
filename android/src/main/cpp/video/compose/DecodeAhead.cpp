@@ -1,5 +1,6 @@
 #include "compose/DecodeAhead.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <utility>
@@ -41,6 +42,9 @@ void DecodeAhead::Run() {
   };
   GpuDecodeSession::Options so;
   so.maxWaits = options_.maxWaits;
+  so.cancelled = [this] {
+    return stopping_.load() || (options_.cancel != nullptr && options_.cancel->load());
+  };
   GpuDecodeSession session(source_, timeline_, decoder_, passThrough, so);
   session.MarkConfigured();
   for (size_t i = start_; i < sequence_.size(); ++i) {
@@ -82,10 +86,21 @@ Status DecodeAhead::Take(int64_t* pres, DecodedRawFrame* out, int64_t timeoutUs)
   auto has = [&] { return stop_ || !ready_.empty() || finished_; };
   if (!has()) {
     ++starved_;
-    if (!cv_.wait_for(lock, std::chrono::microseconds(timeoutUs), has)) {
-      return Status::Fail(kErrDecodeFailed,
-                          "decode-ahead: no frame at position " +
-                              std::to_string(start_ + taken_) + " in time");
+    // Slices, so that a cancel is seen within a few milliseconds.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(timeoutUs);
+    for (;;) {
+      if (options_.cancel != nullptr && options_.cancel->load()) {
+        return Status::Fail(kErrCancelled, "decode-ahead cancelled");
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return Status::Fail(kErrDecodeFailed,
+                            "decode-ahead: no frame at position " +
+                                std::to_string(start_ + taken_) + " in time");
+      }
+      const auto slice = std::min<std::chrono::steady_clock::duration>(
+          deadline - now, std::chrono::milliseconds(5));
+      if (cv_.wait_for(lock, slice, has)) break;
     }
   }
   if (!ready_.empty()) {
@@ -117,6 +132,7 @@ int64_t DecodeAhead::seekWaits() const {
 }
 
 void DecodeAhead::Stop() {
+  stopping_ = true;
   {
     std::lock_guard<std::mutex> lock(mu_);
     stop_ = true;

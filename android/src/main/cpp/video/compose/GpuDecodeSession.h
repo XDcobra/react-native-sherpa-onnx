@@ -44,6 +44,12 @@ class GpuDecodeSession {
   struct Options {
     /** Bound on waiting for the decoder: tries x 20 ms. */
     int maxWaits = 150;
+    /**
+     * True when the caller gave up (a cancelled export, a stopped decode-ahead):
+     * `Acquire` then returns `VIDEO_CANCELLED` at its next step (every wait on
+     * the decoder is one 20 ms slice) instead of after `maxWaits`.
+     */
+    std::function<bool()> cancelled;
   };
 
   GpuDecodeSession(PacketSource* source, const Timeline* timeline,
@@ -78,6 +84,7 @@ class GpuDecodeSession {
   size_t ahead() const { return ahead_.size(); }
 
  private:
+  bool Cancelled() const { return options_.cancelled && options_.cancelled(); }
   Status Seek(int64_t pres);
   /** Collects decoder output; frames behind `target` are dropped. */
   void Collect(int64_t target);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,12 @@ class DecodeAhead {
     size_t depth = 3;
     /** Bound on one decoder wait inside the session (tries x 20 ms). */
     int maxWaits = 150;
+    /**
+     * Set by the owner of a job that can be cancelled (an export): the thread
+     * stops waiting for the decoder and `Take` returns `VIDEO_CANCELLED` within
+     * a few milliseconds, not after the decoder's wait (seconds) ran out.
+     */
+    const std::atomic<bool>* cancel = nullptr;
   };
 
   /** `decoder` is configured for the source's track; the session does not configure it again. */
@@ -61,7 +68,7 @@ class DecodeAhead {
    * The next frame of the sequence (its presentation index in `*pres`). Waits
    * up to `timeoutUs` for it. Fails with the decoder's error once the thread
    * stopped on one (`failedAt()` is that position), `VIDEO_CANCELLED` after
-   * `Stop`, `VIDEO_DECODE_FAILED` on a timeout.
+   * `Stop` or when `Options::cancel` is set, `VIDEO_DECODE_FAILED` on a timeout.
    */
   Status Take(int64_t* pres, DecodedRawFrame* out, int64_t timeoutUs);
   /**
@@ -109,6 +116,8 @@ class DecodeAhead {
   size_t taken_ = 0;     // positions handed out (from start_)
   size_t bound_ = 0;     // positions the export thread bound (from start_)
   bool stop_ = false;
+  /** `stop_` for the session, which waits on the decoder without `mu_`. */
+  std::atomic<bool> stopping_{false};
   bool finished_ = false;
   Status error_;
   int64_t failedAt_ = -1;

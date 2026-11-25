@@ -106,12 +106,13 @@ class GpuFrameSource {
  public:
   GpuFrameSource(std::shared_ptr<VideoEntry> entry, std::string owner,
                  std::optional<codec::Policy> decodePolicy, GpuExportPlatform* platform,
-                 std::vector<int64_t> sequence)
+                 std::vector<int64_t> sequence, const std::atomic<bool>* cancel = nullptr)
       : entry_(std::move(entry)),
         owner_(std::move(owner)),
         decodePolicy_(decodePolicy),
         platform_(platform),
-        sequence_(std::move(sequence)) {}
+        sequence_(std::move(sequence)),
+        cancel_(cancel) {}
   ~GpuFrameSource() { Close(); }
 
   /** `softwareOnly`: the decoder budget gave this source a software decoder (E24). */
@@ -142,6 +143,10 @@ class GpuFrameSource {
     Result<std::shared_ptr<FrameBinding>> r;
     DecodedRawFrame raw;
     int64_t got = -1;
+    if (Cancelled()) {
+      r.status = Status::Fail(kErrCancelled, "export");
+      return r;
+    }
     for (;;) {
       Status st = ahead_->Take(&got, &raw, kTakeTimeoutUs);
       if (st.ok) break;
@@ -191,6 +196,11 @@ class GpuFrameSource {
         return r;
       }
       // The binder left `raw` as it was: its previous image is still being read.
+      if (Cancelled()) {
+        ahead_->Bound();
+        r.status = Status::Fail(kErrCancelled, "export");
+        return r;
+      }
       if (pipe != nullptr) {
         Status p = pipe->Poll(out);
         if (!p.ok) {
@@ -225,6 +235,8 @@ class GpuFrameSource {
  private:
   static constexpr int64_t kTakeTimeoutUs = 10'000'000;
   static constexpr int kBindTries = 25'000;  // x 200 us
+
+  bool Cancelled() const { return cancel_ != nullptr && cancel_->load(); }
 
   bool CanFallBack(const Status& cause) {
     if (fallbackUsed_ || decision_.tier == codec::Tier::Software) {
@@ -290,8 +302,10 @@ class GpuFrameSource {
     VIDEO_LOGI("video.export decode %s path=%s range=%s from=%zu",
                decision_.provider.empty() ? "factory" : decision_.provider.c_str(),
                dec_.path.c_str(), dec_.range == ColorRange::Full ? "full" : "limited", start);
+    DecodeAhead::Options aheadOptions;
+    aheadOptions.cancel = cancel_;
     ahead_ = std::make_unique<DecodeAhead>(entry_->packets(), entry_->timeline(), dec_.decoder,
-                                           sequence_, start);
+                                           sequence_, start, aheadOptions);
     ahead_->Start();
     return Status::Ok();
   }
@@ -307,6 +321,7 @@ class GpuFrameSource {
   std::unique_ptr<DecodeAhead> ahead_;
   ColorRange firstRange_ = ColorRange::Limited;
   bool fallbackUsed_ = false;
+  const std::atomic<bool>* cancel_ = nullptr;
   double bindMs_ = 0;
   int64_t decoded_ = 0;
   int seeks_ = 0;
@@ -351,6 +366,9 @@ class SourceFrameSet {
         lead_(leadPositions),
         retireAfter_(leadPositions > 0 ? kRetireAfter : 0) {}
   ~SourceFrameSet() { Close(); }
+
+  /** The job's cancel flag: its decoders stop waiting when it is set. */
+  void SetCancel(const std::atomic<bool>* cancel) { cancel_ = cancel; }
 
   /** Which frames of which sources `frames` (in binding order) need; plans the decoders. */
   Status Prepare(const Composition& comp, const std::vector<OutputFrame>& frames) {
@@ -441,7 +459,7 @@ class SourceFrameSet {
       if (s.firstPos - lead_ > static_cast<int64_t>(position)) continue;
       // Several sources share the composition's arbiter lease (its owner).
       s.source = std::make_unique<GpuFrameSource>(loaded_.videos[k], owner_, decodePolicy_,
-                                                  platform_, s.sequence);
+                                                  platform_, s.sequence, cancel_);
       Status st = s.source->Open(s.software);
       if (!st.ok) {
         decision_ = s.source->decision();
@@ -581,6 +599,7 @@ class SourceFrameSet {
   std::string owner_;
   std::optional<codec::Policy> decodePolicy_;
   int64_t lead_;
+  const std::atomic<bool>* cancel_ = nullptr;
   /** Positions after its last use until a source closes (0: at once, the pipeline drained). */
   int64_t retireAfter_;
   std::vector<State> states_;
@@ -704,6 +723,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   // One decoder per video source, opened a second ahead of its first frame.
   SourceFrameSet source(platform.get(), loaded, "export:" + job.bufferId, opts.decodePolicy,
                         job.fps);
+  source.SetCancel(job.cancel);
   {
     auto probe = Composition::Prepare(in);
     if (!probe.ok()) return probe.status;
@@ -712,6 +732,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     st = source.Prepare(probe.value, outFrames);
     if (!st.ok) return st;
   }
+  if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
 
   // The decoders first: the output range is the range the first decoder
   // delivers (as on the CPU path), known before the encoder is configured.
@@ -723,6 +744,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     }
     opts.report.decodePath = source.path();
   }
+  if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
   const ColorRange pixelRange = source.opened() ? source.firstRange() : srcTrack.range;
   // E25: SDR (tone mapped where the clip is HDR) or keep-HDR (10-bit HLG / PQ).
   const compose::ColourSpec& colour = loaded.spec.colour;

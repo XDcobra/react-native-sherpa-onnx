@@ -104,6 +104,10 @@ bool GpuDecodeSession::NeedsSeek(int64_t pres) const {
 
 Result<FrameBinding> GpuDecodeSession::Acquire(int64_t pres) {
   Result<FrameBinding> r;
+  if (Cancelled()) {
+    r.status = Status::Fail(kErrCancelled, "decode cancelled");
+    return r;
+  }
   r.status = Open();
   if (!r.ok()) return r;
   const int64_t n = timeline_->frameCount();
@@ -117,6 +121,10 @@ Result<FrameBinding> GpuDecodeSession::Acquire(int64_t pres) {
   }
   int waits = 0;
   for (;;) {
+    if (Cancelled()) {
+      r.status = Status::Fail(kErrCancelled, "decode cancelled");
+      return r;
+    }
     Collect(pres);
     DecodedRawFrame frame;
     if (Take(pres, &frame)) {

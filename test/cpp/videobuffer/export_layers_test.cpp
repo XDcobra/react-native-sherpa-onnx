@@ -667,4 +667,62 @@ TEST_F(ExportDecodersTest, TheReportNamesTheSoftwareDecoderAfterTheFallback) {
   EXPECT_EQ(opts.decoderDecision.provider, "ffmpeg.h264");
 }
 
+// X-11: a cancel while the decoder is stuck returns at once, not after the
+// decoder's wait ran out (seconds).
+TEST_F(ExportDecodersTest, ACancelDuringABlockedDecodeReturnsAtOnce) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  Probe().stallFromPacket = 4;
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  std::atomic<bool> cancel{false};
+  Status st;
+  std::atomic<bool> done{false};
+  const auto t0 = std::chrono::steady_clock::now();
+  std::thread run([&] {
+    st = ExportAuto(main, opts, "decoders_cancel.mp4", &cancel);
+    done = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  ASSERT_FALSE(done.load()) << "the decoder is stuck: the export waits";
+  const auto tCancel = std::chrono::steady_clock::now();
+  cancel = true;
+  run.join();
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - tCancel)
+                      .count();
+  (void)t0;
+  EXPECT_EQ(st.errorCode, kErrCancelled) << st.errorMessage;
+  EXPECT_LT(ms, 100) << "from the cancel to the return";
+  EXPECT_EQ(Probe().open.load(), 0) << "the stuck decoder was closed";
+  struct stat sb;
+  EXPECT_NE(stat(path_.c_str(), &sb), 0) << "no file is left";
+}
+
+// A cancel while the first frame is awaited (the decoder is stuck from its first
+// packet): nothing between the start of the run and the first frame looked at it.
+TEST_F(ExportDecodersTest, ACancelBeforeTheFirstFrameReturnsAtOnce) {
+  const std::string main = Open("layer_dark_160x90_30.mp4");
+  Probe().stallFromPacket = 0;
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  std::atomic<bool> cancel{false};
+  Status st;
+  std::atomic<bool> done{false};
+  std::thread run([&] {
+    st = ExportAuto(main, opts, "decoders_cancel_first.mp4", &cancel);
+    done = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  ASSERT_FALSE(done.load()) << "no frame arrives: the export waits for the first one";
+  const auto tCancel = std::chrono::steady_clock::now();
+  cancel = true;
+  run.join();
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - tCancel)
+                      .count();
+  EXPECT_EQ(st.errorCode, kErrCancelled) << st.errorMessage;
+  EXPECT_LT(ms, 100) << "from the cancel to the return";
+  EXPECT_EQ(Probe().open.load(), 0);
+}
+
 #endif  // HAVE_FFMPEG
