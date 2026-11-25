@@ -1057,10 +1057,13 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
              ps.waitMs, ps.slotWaits, ps.maxInFlight, primed, flushed ? " (flush)" : "",
              source.Stats().c_str());
 
-  // The decoder and the encoder go before the rest of the mux.
+  // The decoder and the encoder go before the rest of the mux. A composition
+  // that starts with a long blank opens its first decoder only later: the path
+  // is read here, when every decoder that ran has been opened.
   sink.reset();
   encoder->Close();
   encoderCloser.enc = nullptr;
+  if (opts.report.decodePath.empty()) opts.report.decodePath = source.path();
   source.Close();
   opts.report.decodedFrames = source.decoded();
   opts.report.decodeWaits = source.starved();

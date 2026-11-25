@@ -101,6 +101,8 @@ def cases(extra):
     c.append({"name": "segments_blanks", "clip": clip, "format": "mp4", "codec": "h264",
               "maxSide": 640,
               "segments": [blank(5), seg(30, 45), blank(3), seg(0, 10), blank(1)]})
+    c.append({"name": "long_blank_first", "clip": clip, "format": "mp4", "codec": "h264",
+              "maxSide": 320, "segments": [blank(150), seg(0, 10)]})
     c.append({"name": "blank_only", "clip": clip, "format": "mp4", "codec": "h264",
               "maxSide": 320, "segments": [blank(12)]})
     c.append({"name": "overlay", "clip": clip, "format": "mp4", "codec": "h264", "maxSide": 640,
@@ -501,6 +503,12 @@ def verify(d, results_path, out_dir, manifest_path=None):
         if c.get("textTracks") and kinds.count("subtitle") != len(c["textTracks"]):
             errs.append(f"subtitle tracks {kinds.count('subtitle')} != {len(c['textTracks'])}")
         rep = r.get("report") or {}
+        # A case that shows decoded pictures names the path that decoded them,
+        # also when it starts with a long blank (the first decoder opens late).
+        segs = c.get("segments")
+        shows_video = segs is None or any("blankUs" not in sg for sg in segs)
+        if rep and shows_video and not rep.get("decodePath"):
+            errs.append("report.decodePath is empty")
         fps_meas = rep.get("frames", 0) * 1000.0 / max(1, rep.get("videoMs", 1))
         fails += 1 if errs else 0
         lines.append(f"{r['name']:<22} {'FAIL' if errs else 'PASS'} frames={len(got_pts)} "
