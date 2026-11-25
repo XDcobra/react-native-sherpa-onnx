@@ -9,7 +9,7 @@
 * **document:** FB2 and MOBI / AZW3 text keeps titles and headings, nested sections, separators and images in the text, and reads metadata (FB2 `title-info`, MOBI EXTH); FB2 whitespace collapses like EPUB. KF8 image pages decode the right resource. Extracted text and offsets differ for the same file.
 * **document:** EPUB / FB2-in-XHTML / MOBI text extraction now collapses whitespace inside blocks (runs of spaces, tabs and newlines from pretty-printed XHTML become one space), drops spaces around `<br>` line breaks, and keeps `<pre>` text unchanged. Extracted text, UTF-16 offsets and markup spans can differ from earlier builds for the same file. This is part of the reader structure rules (`docs/reader.md`).
 * **textbuffer:** LiveText segment `meta` is now a Fabric-safe **JSON tree** (`Record<string, JsonValue>`). Nested objects/arrays round-trip through Android emit, iOS passthrough, JS `sanitizeJsonMeta`, and `getLiveTextBufferSegments({ includeMeta })`. Soft limits: depth ≤ 4, array length ≤ 64, keys/level ≤ 64 (excess dropped). Apps that relied on silent dropping of nested keys will now see those keys. **KWS** and other scalar-only producers need no change.
-* **audio-tagging:** Live overload `meta.events` is a nested array of `{ name, index, prob }`. The previous JSON-string workaround is removed (no string parse).
+* **audio-tagging:** Live overload `meta.events` is a nested array of `{ name, index, prob }`.
 * **tts:** `startPcmPlayer`, `writePcmChunk`, `stopPcmPlayer` removed from `StreamingTtsEngine`. Use standalone `createPcmPlayer` from `react-native-sherpa-onnx/pcm` or `playback: true` on streaming options.
 * **turbo-module:** `startTtsPcmPlayer`, `writeTtsPcmChunk`, `stopTtsPcmPlayer` replaced by `createPcmPlayer`, `writePcmChunk`, `pausePcmPlayer`, `resumePcmPlayer`, `destroyPcmPlayer` with `playerId`.
 * **tts:** `GeneratedAudio.samples` (number[]) has been removed. PCM data is now held in a native sink and not transferred over the bridge by default.
@@ -18,7 +18,7 @@
   - Use `saveAudio()` for file export — it now uses a sink-native path (no JS round-trip).
   - `audio.generation` is a monotonic ID for stale-detection (throws if a new synthesis was run on the same engine).
 * **alignment:** `alignTextToAudio` in-memory input now requires `Float32Array` (`{ samples: Float32Array; sampleRate }`) instead of `number[]`.
-* **tts/alignment:** estimated subtitle integration no longer uses `exportChunkTimelineOnly`; alignment now runs through native-first standalone APIs.
+* **tts/alignment:** estimated subtitle integration runs through the native-first standalone alignment APIs.
 
 ### Features
 
