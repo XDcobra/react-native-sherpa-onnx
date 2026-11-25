@@ -330,7 +330,7 @@ std::vector<Provider> PhoneCodecs(Direction dir) {
     out.push_back(p);
   };
   const bool dec = dir == Direction::Decode;
-  const int sw = dec ? kRankLastResort : 0;
+  const int sw = kRankLastResort;
   if (dec) {
     // Listed the way MediaCodecList returns them, Codec2 first. The planner
     // must not depend on this order.

@@ -549,6 +549,8 @@ function getLiveAudioBufferSamplesSlice(
 const chunk = getLiveAudioBufferSamplesSlice(live, 0, 320);
 ```
 
+Live buffers are mono, so a frame is one sample: `startFrame` counts from the oldest sample the ring still holds and the result has at most `frameCount` floats.
+
 #### Convert finalized live buffer to file
 
 After `finalizeLiveAudioBuffer`, use `react-native-sherpa-onnx/audio`:

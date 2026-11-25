@@ -271,6 +271,8 @@ Status AMediaCodecEncoder::Encode(const RawFrame& frame,
   size_t cap = 0;
   uint8_t* buf = AMediaCodec_getInputBuffer(codec_, static_cast<size_t>(ix), &cap);
   if (buf == nullptr || !PackNv12Into(frame.nv12, buf, cap)) {
+    // The slot was dequeued: queue it back empty so the encoder keeps it.
+    AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(ix), 0, 0, 0, 0);
     return Status::Fail(kErrEncodeFailed, "enc size");
   }
   media_status_t q = AMediaCodec_queueInputBuffer(

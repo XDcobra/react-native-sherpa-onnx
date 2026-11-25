@@ -78,6 +78,20 @@ bool pa_copy_offline_samples(const std::string &bufferId, int startSample, float
                              int maxSamples, int *outCopied, std::string *errorCode,
                              std::string *errorMessage);
 
+/**
+ * Copy whole frames from offline into caller-owned dest: frames start at
+ * `startFrame`, a frame is `channelCount` interleaved floats, at most
+ * `destFloats / channelCount` frames fit. `outFrames` is the frames copied
+ * (fewer near the end of the buffer; 0 past it).
+ */
+bool pa_copy_offline_frames(const std::string &bufferId, int64_t startFrame, float *dest,
+                            int64_t destFloats, int64_t *outFrames, std::string *errorCode,
+                            std::string *errorMessage);
+
+/** Channel count of an offline buffer (frames are this many interleaved floats). */
+bool pa_get_offline_channel_count(const std::string &bufferId, int *channelCount,
+                                  std::string *errorCode, std::string *errorMessage);
+
 bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int frameCount,
                                std::vector<float> *out, std::string *errorCode,
                                std::string *errorMessage);

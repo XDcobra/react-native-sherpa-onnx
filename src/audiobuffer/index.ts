@@ -1262,7 +1262,12 @@ export async function releasePipelineAudioBuffer(
 // ==================== Samples Slice (debug/export) ====================
 
 /**
- * Get a slice of Float32 samples from an offline in-memory buffer.
+ * Get a slice of Float32 samples from an offline buffer (RAM or file-backed).
+ *
+ * The range counts **frames**: `startFrame` is the first frame and `frameCount` the number of
+ * frames wanted. A frame holds one sample per channel (interleaved), so the result has
+ * `frameCount * channelCount` floats; near the end of the buffer it is shorter, past the end empty.
+ * For a mono buffer, frames and samples are the same numbers.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid slice range.
  * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
@@ -1282,6 +1287,9 @@ export function getOfflineAudioBufferSamplesSlice(
 /**
  * Get a slice of Float32 samples from a live buffer's ring.
  * Useful for debug visualization or export.
+ *
+ * Live buffers are mono, so a frame is one sample: `startFrame` is counted from the oldest sample
+ * the ring still holds and the result has at most `frameCount` floats.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid slice range.
  * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
