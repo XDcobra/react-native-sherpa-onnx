@@ -147,7 +147,6 @@ class DecoderBudget {
   static int64_t BytesPerDecoder(int width, int height);
   /** Software decoders of that size at once (FFmpeg, by cores). */
   int SoftwareDecoders(int width, int height) const;
-  int64_t MemoryBudgetBytes() const;
 
  private:
   DecoderBudget() = default;

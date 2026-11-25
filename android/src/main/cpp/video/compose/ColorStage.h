@@ -50,11 +50,6 @@ struct SourceColor {
    * pixels are not Y'CbCr of any H.273 space, so no stage can show them.
    */
   bool noCompatibleBase = false;
-  /**
-   * SDR graphics (images, text, solid colours) rather than camera video. On
-   * HDR output they sit at BT.2408 graphics white (203 cd/m2).
-   */
-  bool graphics = false;
 };
 
 /**
@@ -221,9 +216,6 @@ struct ColorStageDesc {
    */
   bool liftBack = false;
   ColorOps ops;
-
-  /** Compatibility with the G1 fields: true when the main gamut step is the identity. */
-  bool gamutIdentity() const { return gamut.mode == GamutMode::Identity; }
 };
 
 /** Transfer families as the stage sees them. */
