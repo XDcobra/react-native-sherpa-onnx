@@ -318,6 +318,37 @@ TEST_F(ExportGpuPauseTest, ThumbnailsAreTheCompositionsFramesAtTheirTimes) {
   VideoRegistry::Instance().Release(e->id());
 }
 
+// X-16: the canvas colour crosses as the caller's string and reaches the
+// thumbnails' bars (the 64x48 clip fitted on a 32x64 canvas: bars top and
+// bottom); a colour with alpha is refused.
+TEST_F(ExportGpuPauseTest, ThumbnailsShowTheCanvasColourString) {
+  RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
+  auto e = MakeClip(10);
+  VideoExportOptions opts;
+  opts.maxSide = 64;
+  opts.framing.numbers = {32, 64, 2, 0, 2, 0.5, 0.5, 1, 0};
+  opts.framing.canvasColor = "#e64d1a";
+  GpuThumbnails th;
+  auto st = RenderGpuThumbnails(e->id(), {kF / 2}, opts, &th);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+  ASSERT_EQ(th.width, 32);
+  ASSERT_EQ(th.height, 64);
+  auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+  int w = 0, h = 0;
+  const uint8_t* p = reg.GetFrameRgbPtr(th.imageBufferId, 0, &w, &h);
+  ASSERT_NE(p, nullptr);
+  const int want[3] = {0xe6, 0x4d, 0x1a};
+  for (int k = 0; k < 3; ++k) EXPECT_NEAR(p[k], want[k], 3) << "corner channel " << k;
+  reg.Release(th.imageBufferId);
+  opts.framing.canvasColor = "#e64d1a80";
+  GpuThumbnails refused;
+  st = RenderGpuThumbnails(e->id(), {kF / 2}, opts, &refused);
+  EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+  EXPECT_EQ(st.errorMessage,
+            "canvas.background.color has no alpha: use '#rgb' or '#rrggbb'");
+  VideoRegistry::Instance().Release(e->id());
+}
+
 TEST_F(ExportGpuPauseTest, StillWithoutACompositionIsTheClipFrameNearestToTheTime) {
   RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
   auto e = MakeClip(30);

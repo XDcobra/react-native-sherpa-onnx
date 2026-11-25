@@ -47,11 +47,11 @@ struct PreviewPlayerOptions {
   /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
   /**
-   * E23: the canvas, fit and crop of the preview's picture, in the wire format
-   * of `compose::ParseFraming` with one piece (the clip). Empty = the clip as
+   * E23: the canvas, fit and crop of the preview's picture, a
+   * `compose::FramingWire` with one piece (the clip). Empty = the clip as
    * it is. A framed preview needs the compositor (`Auto` resolves to it).
    */
-  std::vector<double> framing;
+  compose::FramingWire framing;
   /**
    * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
    * (empty = none), timed on the clip's own timeline (0 = its first frame).
@@ -65,6 +65,19 @@ struct PreviewPlayerOptions {
    */
   bool keepHdr = false;
 };
+
+/**
+ * E23: the canvas of the preview options checked as the export checks it
+ * (`ParseFraming`'s length and colour, `ValidateCanvas`'s ranges), so a bad
+ * `canvas.background.color` fails the create instead of drawing black.
+ */
+inline Status ValidatePreviewFraming(const compose::FramingWire& framing) {
+  if (framing.empty()) return Status::Ok();
+  compose::FramingSpec spec;
+  Status st = compose::ParseFraming(framing, 1, &spec);
+  if (!st.ok) return st;
+  return compose::ValidateCanvas(spec.canvas);
+}
 
 class CompositorRenderer;
 }  // namespace preview
@@ -164,7 +177,7 @@ class PreviewPlayer {
     /** `renderer: auto`: the compositor only on a zero-copy decode path. */
     bool zeroCopyOnly = false;
     /** E23: see `PreviewPlayerOptions::framing`. */
-    std::vector<double> framing;
+    compose::FramingWire framing;
     /**
      * E5: the composition to play (read at every renderer made, so a software
      * switch after an update gets the current one); null for a clip preview.

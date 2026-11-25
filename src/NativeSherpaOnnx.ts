@@ -3805,10 +3805,15 @@ export interface Spec extends TurboModule {
   computeAudioPeaks(request: Object): Promise<Object>;
   /**
    * Draws a peaks result into an offline image buffer, one frame per tile.
-   * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain,
-   * waveR, waveG, waveB, backR, backG, backB]`.
+   * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain]`;
+   * the two colours are the caller's strings, parsed natively.
    */
-  renderAudioPeaksImage(peaksId: string, numbers: number[]): Promise<Object>;
+  renderAudioPeaksImage(
+    peaksId: string,
+    numbers: number[],
+    waveColor: string,
+    backgroundColor: string
+  ): Promise<Object>;
   cancelAudioPeaks(operationId: string): Promise<void>;
   releaseAudioPeaks(peaksId: string): Promise<void>;
   /** `{ count, bytes }` of the peaks held natively. */

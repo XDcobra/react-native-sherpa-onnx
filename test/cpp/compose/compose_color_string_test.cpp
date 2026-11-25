@@ -85,3 +85,67 @@ TEST(ColorString, LayerBordersTakeEveryForm) {
     EXPECT_NEAR(spec.layers[0].layer.borderColor.g, 1.0, 1e-9) << col;
   }
 }
+
+// X-16: the canvas background crosses as the caller's string next to the
+// framing numbers; `ParseFraming` reads it with the one parser. A solid canvas
+// has nothing to blend with: an alpha digit is refused.
+TEST(ColorString, TheCanvasColourOfTheFramingWire) {
+  const text::JsonValue t = LoadTable();
+  for (const text::JsonValue& c : t.find("valid")->array) {
+    FramingWire w;
+    w.numbers = {64, 64, 2, 0, 2, 0.5, 0.5, 1, 0};
+    w.canvasColor = c.find("s")->string;
+    FramingSpec spec;
+    Status st = ParseFraming(w, 1, &spec);
+    if (c.find("alpha")->boolean) {
+      ASSERT_FALSE(st.ok) << w.canvasColor;
+      EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+      EXPECT_EQ(st.errorMessage, "canvas.background.color has no alpha: use '#rgb' or '#rrggbb'");
+      continue;
+    }
+    ASSERT_TRUE(st.ok) << w.canvasColor << ": " << st.errorMessage;
+    const auto& want = c.find("rgba")->array;
+    EXPECT_NEAR(spec.canvas.color[0] * 255.0, want[0].number, 1e-9) << w.canvasColor;
+    EXPECT_NEAR(spec.canvas.color[1] * 255.0, want[1].number, 1e-9) << w.canvasColor;
+    EXPECT_NEAR(spec.canvas.color[2] * 255.0, want[2].number, 1e-9) << w.canvasColor;
+  }
+  for (const text::JsonValue& c : t.find("invalid")->array) {
+    FramingWire w;
+    w.numbers = {64, 64, 2, 0, 2, 0.5, 0.5, 1, 0};
+    w.canvasColor = c.string;
+    FramingSpec spec;
+    Status st = ParseFraming(w, 1, &spec);
+    ASSERT_FALSE(st.ok) << "'" << w.canvasColor << "'";
+    EXPECT_EQ(st.errorMessage,
+              "canvas.background.color must be '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa'");
+  }
+  // No background (kind 0): black; a blur (kind 1) takes no colour.
+  FramingWire none;
+  none.numbers = {64, 64, 0, 0, 2, 0.5, 0.5, 1, 0};
+  FramingSpec spec;
+  ASSERT_TRUE(ParseFraming(none, 1, &spec).ok);
+  EXPECT_EQ(spec.canvas.background, BackgroundKind::Color);
+  EXPECT_EQ(spec.canvas.color[0], 0.0);
+  FramingWire blur;
+  blur.numbers = {64, 64, 1, 4, 2, 0.5, 0.5, 1, 0};
+  ASSERT_TRUE(ParseFraming(blur, 1, &spec).ok);
+  EXPECT_EQ(spec.canvas.background, BackgroundKind::Blur);
+}
+
+// X-16: a border's colour is read natively only (no JS pre-check): one outside
+// the grammar, or a border without one, is refused with the field's name.
+TEST(ColorString, ALayerBorderNeedsAColourOfTheGrammar) {
+  const std::string head =
+      R"({"sources":[{"image":"/a.png"}],"layers":[{"source":1,"fromUs":0,"toUs":9,"cx":0.5,"cy":0.5,"w":0.5,"border":)";
+  for (const char* border :
+       {R"({"width":0.01,"color":"red"})", R"({"width":0.01,"color":"#ffffff0"})",
+        R"({"width":0.01})", R"({"width":0.01,"color":7})"}) {
+    CompositionSpec spec;
+    Status st = ParseCompositionJson(head + border + "}]}", &spec);
+    ASSERT_FALSE(st.ok) << border;
+    EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+    EXPECT_EQ(st.errorMessage, "composition: layers[0].border.color must be '#rgb', '#rgba', "
+                               "'#rrggbb' or '#rrggbbaa'")
+        << border;
+  }
+}

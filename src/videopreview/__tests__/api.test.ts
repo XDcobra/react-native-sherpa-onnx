@@ -410,7 +410,21 @@ describe('videopreview canvas and video size (E23)', () => {
     });
     expect(
       mockNative.createVideoPreviewPlayer.mock.calls[0][1].framing
-    ).toEqual([1080, 1920, 1, 0, 0, 0, 33.75, 2, 0.25, 0.5, 2, 1]);
+    ).toEqual([1080, 1920, 1, 33.75, 2, 0.25, 0.5, 2, 1]);
+  });
+
+  it('sends a color canvas as the caller wrote it, for native parsing', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      canvas: {
+        width: 1080,
+        height: 1350,
+        background: { color: '#1d4ed8' },
+      },
+      fit: 'fit',
+    });
+    const opts = mockNative.createVideoPreviewPlayer.mock.calls[0][1];
+    expect(opts.framing).toEqual([1080, 1350, 2, 0, 2, 0.5, 0.5, 1, 0]);
+    expect(opts.canvasColor).toBe('#1d4ed8');
   });
 
   it('rejects a canvas with the legacy renderer and an invalid canvas', async () => {

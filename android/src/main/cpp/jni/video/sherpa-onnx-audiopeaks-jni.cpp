@@ -47,13 +47,15 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_native
 }
 
 JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeRenderImage(
-    JNIEnv* env, jobject, jstring peaksId, jdoubleArray numbers) {
+    JNIEnv* env, jobject, jstring peaksId, jdoubleArray numbers, jstring waveColor,
+    jstring backgroundColor) {
   std::vector<double> n;
   if (numbers != nullptr) {
     n.resize(static_cast<size_t>(env->GetArrayLength(numbers)));
     env->GetDoubleArrayRegion(numbers, 0, static_cast<jsize>(n.size()), n.data());
   }
-  return ToJ(env, bridge::RenderImage(ToStd(env, peaksId), n));
+  return ToJ(env, bridge::RenderImage(ToStd(env, peaksId), n, ToStd(env, waveColor),
+                                      ToStd(env, backgroundColor)));
 }
 
 JNIEXPORT void JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeCancel(

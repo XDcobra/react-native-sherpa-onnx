@@ -207,12 +207,7 @@ describe('layers wire format', () => {
     [{ box: { cx: 0.5, cy: 0.5, w: 0 } }, /box\.w/],
     [{ shape: 'oval' as never }, /shape/],
     [{ cornerRadius: 0.7 }, /cornerRadius/],
-    [{ border: { width: 0.01, color: 'red' } }, /border\.color/],
     [{ sourceRect: { x: 0.5, y: 0, w: 0.6, h: 1 } }, /sourceRect/],
-    [
-      { border: { width: 0.01, color: '#ffffff0' } },
-      /border\.color must be '#rgb'/,
-    ],
     [{ z: 1.5 }, /layers\[0\]\.z must be an integer/],
     [{ z: Infinity }, /layers\[0\]\.z must be an integer/],
     [{ volume: 5 }, /volume/],

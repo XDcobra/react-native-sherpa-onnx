@@ -1,5 +1,7 @@
 #include "compose/SceneBuilder.h"
 
+#include "compose/ColorString.h"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -143,12 +145,13 @@ Status ValidateCanvas(const CanvasSpec& cv) {
   return Status::Ok();
 }
 
-Status ParseFraming(const std::vector<double>& wire, size_t pieces, FramingSpec* out) {
+Status ParseFraming(const FramingWire& framing, size_t pieces, FramingSpec* out) {
   *out = FramingSpec{};
+  const std::vector<double>& wire = framing.numbers;
   if (wire.empty()) {
     return Status::Ok();
   }
-  constexpr size_t kHeader = 7;
+  constexpr size_t kHeader = 4;
   constexpr size_t kPiece = 5;
   if (wire.size() != kHeader + kPiece * pieces) {
     return Invalid("framing: " + std::to_string(wire.size()) + " numbers for " +
@@ -162,9 +165,18 @@ Status ParseFraming(const std::vector<double>& wire, size_t pieces, FramingSpec*
   auto side = [](double v) { return static_cast<int>(std::lround(v)); };
   out->canvas.width = side(wire[0]);
   out->canvas.height = side(wire[1]);
-  out->canvas.background = wire[2] >= 0.5 ? BackgroundKind::Blur : BackgroundKind::Color;
-  out->canvas.color = {wire[3], wire[4], wire[5]};
-  out->canvas.blurRadius = wire[6];
+  const int background = side(wire[2]);
+  out->canvas.background = background == 1 ? BackgroundKind::Blur : BackgroundKind::Color;
+  out->canvas.blurRadius = wire[3];
+  if (background == 2) {
+    // The caller's `canvas.background.color` string, read by the one parser.
+    Rgba rgba;
+    std::string error;
+    if (!ParseOpaqueColorString(framing.canvasColor, "canvas.background.color", &rgba, &error)) {
+      return Invalid(error);
+    }
+    out->canvas.color = {rgba.r, rgba.g, rgba.b};
+  }
   out->looks.resize(pieces);
   for (size_t i = 0; i < pieces; ++i) {
     const double* p = wire.data() + kHeader + kPiece * i;

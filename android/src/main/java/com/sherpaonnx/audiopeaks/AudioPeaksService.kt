@@ -94,11 +94,17 @@ internal object AudioPeaksService {
     }
   }
 
-  fun renderImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
+  fun renderImage(
+    peaksId: String,
+    numbers: ReadableArray,
+    waveColor: String,
+    backgroundColor: String,
+    promise: Promise,
+  ) {
     val n = DoubleArray(numbers.size()) { numbers.getDouble(it) }
     executor.execute {
       try {
-        settle(AudioPeaksNative.nativeRenderImage(peaksId, n), promise)
+        settle(AudioPeaksNative.nativeRenderImage(peaksId, n, waveColor, backgroundColor), promise)
       } catch (e: Throwable) {
         fail(promise, e)
       }

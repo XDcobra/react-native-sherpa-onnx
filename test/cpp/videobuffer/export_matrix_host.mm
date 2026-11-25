@@ -195,8 +195,9 @@ int main(int argc, char** argv) {
       opts.bitrate = std::stoi(v[13]);
       // E23: the canvas and per-segment framing, as the API's `framing` array.
       if (v.size() > 14 && !v[14].empty()) {
-        for (const auto& n : Split(v[14], ',')) opts.framing.push_back(std::stod(n));
+        for (const auto& n : Split(v[14], ',')) opts.framing.numbers.push_back(std::stod(n));
       }
+      if (v.size() > 15) opts.framing.canvasColor = v[15];
 
       auto opened = VideoRegistry::Instance().CreateOfflineFromFile(clip);
       const std::string file = out + "/" + name + "." + format;
@@ -208,8 +209,10 @@ int main(int argc, char** argv) {
       if (st.ok && !opts.framing.empty()) {
         // What getExportOutputSize says for this case (the canvas part only).
         int ew = 0, eh = 0;
-        std::vector<double> canvasOnly(opts.framing.begin(), opts.framing.begin() + 7);
-        canvasOnly.insert(canvasOnly.end(), {0, 0.5, 0.5, 1, 0});
+        compose::FramingWire canvasOnly;
+        canvasOnly.numbers.assign(opts.framing.numbers.begin(), opts.framing.numbers.begin() + 4);
+        canvasOnly.numbers.insert(canvasOnly.numbers.end(), {0, 0.5, 0.5, 1, 0});
+        canvasOnly.canvasColor = opts.framing.canvasColor;
         if (ComputeExportOutputSize(opened.value->id(), opts.maxSide, canvasOnly, &ew, &eh).ok) {
           expectedSize = ",\"expectedSize\":{\"width\":" + std::to_string(ew) +
                          ",\"height\":" + std::to_string(eh) + "}";

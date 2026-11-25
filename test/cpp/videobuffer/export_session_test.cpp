@@ -50,6 +50,7 @@ extern "C" {
 
 using namespace sherpa_onnx::video;
 using sherpa_onnx::video::test::FillIpp;
+using sherpa_onnx::video::compose::FramingWire;
 
 class ExportSessionTest : public ::testing::Test {
  protected:
@@ -1083,16 +1084,29 @@ class CanvasExportTest : public RotatedExportTest {
     return "test/fixtures/videobuffer/h264_rot" + std::to_string(rot) + "_wide.mp4";
   }
 
-  /** framing = [w, h, bg, r, g, b, radius, fit, x, y, zoom, hasCrop] */
-  static std::vector<double> Framing(int w, int h, int fit, double bg = 0, double r = 0,
-                                     double g = 0, double b = 0, double radius = 0,
-                                     bool crop = false, double cx = 0.5, double cy = 0.5,
-                                     double zoom = 1) {
-    return {double(w), double(h), bg, r, g, b, radius, double(fit), cx, cy, zoom, crop ? 1.0 : 0.0};
+  /**
+   * framing = [w, h, bg, radius, fit, x, y, zoom, hasCrop] and the canvas
+   * colour string (a colour makes the background kind 2).
+   */
+  static FramingWire Framing(int w, int h, int fit, double bg = 0, const char* color = "",
+                             double radius = 0, bool crop = false, double cx = 0.5,
+                             double cy = 0.5, double zoom = 1) {
+    FramingWire f;
+    if (bg == 0 && *color != '\0') bg = 2;
+    f.numbers = {double(w), double(h), bg, radius, double(fit), cx, cy, zoom, crop ? 1.0 : 0.0};
+    f.canvasColor = color;
+    return f;
+  }
+
+  static FramingWire Numbers(std::vector<double> n, const char* color = "") {
+    FramingWire f;
+    f.numbers = std::move(n);
+    f.canvasColor = color;
+    return f;
   }
 
   /** Exports `rot`'s fixture; false when the host cannot decode H.264. */
-  bool Export(int rot, int maxSide, const std::vector<double>& framing, Shot* shot,
+  bool Export(int rot, int maxSide, const FramingWire& framing, Shot* shot,
               int* expectW, int* expectH, bool expectOk = true) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(rot));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
@@ -1117,11 +1131,12 @@ class CanvasExportTest : public RotatedExportTest {
     }
     if (st.ok && expectW != nullptr) {
       // The size function the API exposes, against the encoder and the container.
-      const std::vector<double> canvasOnly =
-          framing.empty() ? std::vector<double>()
-                          : std::vector<double>(framing.begin(), framing.begin() + 7);
-      std::vector<double> sized = canvasOnly;
-      if (!sized.empty()) sized.insert(sized.end(), {0, 0.5, 0.5, 1, 0});
+      FramingWire sized;
+      if (!framing.empty()) {
+        sized.numbers.assign(framing.numbers.begin(), framing.numbers.begin() + 4);
+        sized.numbers.insert(sized.numbers.end(), {0, 0.5, 0.5, 1, 0});
+        sized.canvasColor = framing.canvasColor;
+      }
       EXPECT_TRUE(ComputeExportOutputSize(entry->id(), maxSide, sized, expectW, expectH).ok);
       EXPECT_EQ(log_.cfgW, *expectW);
       EXPECT_EQ(log_.cfgH, *expectH);
@@ -1192,7 +1207,7 @@ TEST_F(CanvasExportTest, FillAndFitPlaceTheRotatedPictureLikeTheUprightOracle) {
         Shot shot;
         int w = 0;
         int h = 0;
-        ASSERT_TRUE(Export(rot, 0, Framing(64, 64, fit, 0, 1, 1, 1, 0, crop, 0.25, 0.75, 2),
+        ASSERT_TRUE(Export(rot, 0, Framing(64, 64, fit, 0, "#fff", 0, crop, 0.25, 0.75, 2),
                            &shot, &w, &h));
         ASSERT_EQ(shot.luma.size(), static_cast<size_t>(w) * h);
         const double uw = up.w;
@@ -1245,7 +1260,7 @@ TEST_F(CanvasExportTest, FitLeavesTheBackgroundColourAroundThePicture) {
     int w = 0;
     int h = 0;
     // White background (limited-range luma 235), picture fitted on a square.
-    if (!Export(rot, 0, Framing(64, 64, 2, 0, 1, 1, 1), &shot, &w, &h)) {
+    if (!Export(rot, 0, Framing(64, 64, 2, 0, "#ffffff"), &shot, &w, &h)) {
       GTEST_SKIP() << "no H.264 decoder";
     }
     const bool portrait = rot == 90 || rot == 270;
@@ -1273,10 +1288,10 @@ TEST_F(CanvasExportTest, FitWithABlurBackgroundFillsTheBarsWithTheBlurredPicture
     Shot blur;
     int w = 0;
     int h = 0;
-    if (!Export(rot, 0, Framing(64, 64, 2, 1, 0, 0, 0, 6), &blur, &w, &h)) {
+    if (!Export(rot, 0, Framing(64, 64, 2, 1, "", 6), &blur, &w, &h)) {
       GTEST_SKIP() << "no H.264 decoder";
     }
-    ASSERT_TRUE(Export(rot, 0, Framing(64, 64, 2, 0, 0, 0, 0, 0), &sharp, &w, &h));
+    ASSERT_TRUE(Export(rot, 0, Framing(64, 64, 2, 0), &sharp, &w, &h));
     const bool portrait = rot == 90 || rot == 270;
     double barSum = 0;
     int bars = 0;
@@ -1313,11 +1328,15 @@ TEST_F(CanvasExportTest, InvalidFramingFailsTheExport) {
   Shot shot;
   int w = 0;
   int h = 0;
-  EXPECT_FALSE(Export(90, 0, {64, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 0}, &shot, &w, &h, false))
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 0, 0, 0, 0, 0.5, 0.5, 1, 0}), &shot, &w, &h, false))
       << "one side";
-  EXPECT_FALSE(Export(90, 0, {64, 64, 0, 0, 0, 0, 0}, &shot, &w, &h, false)) << "no piece";
-  EXPECT_FALSE(Export(90, 0, {64, 64, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 1}, &shot, &w, &h, false))
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 64, 0, 0}), &shot, &w, &h, false)) << "no piece";
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 64, 0, 0, 0, 0.5, 0.5, 0.5, 1}), &shot, &w, &h, false))
       << "zoom";
+  EXPECT_FALSE(Export(90, 0, Framing(64, 64, 2, 0, "#ffffff80"), &shot, &w, &h, false))
+      << "a canvas colour with alpha";
+  EXPECT_FALSE(Export(90, 0, Framing(64, 64, 2, 0, "white"), &shot, &w, &h, false))
+      << "a canvas colour outside the grammar";
 }
 
 namespace {

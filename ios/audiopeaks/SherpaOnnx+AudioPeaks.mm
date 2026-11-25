@@ -120,13 +120,17 @@ bool ResolveFile(NSDictionary *source, std::string *path, std::string *temp,
 
 - (void)renderAudioPeaksImage:(NSString *)peaksId
                      numbers:(NSArray *)numbers
+                   waveColor:(NSString *)waveColor
+             backgroundColor:(NSString *)backgroundColor
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
   const std::string pid = peaksId ? [peaksId UTF8String] : "";
+  const std::string wave = waveColor ? [waveColor UTF8String] : "";
+  const std::string back = backgroundColor ? [backgroundColor UTF8String] : "";
   std::vector<double> n;
   for (id v in numbers) n.push_back([v doubleValue]);
   dispatch_async(PeaksQueue(), ^{
-    Settle(peaksbridge::RenderImage(pid, n), resolve, reject);
+    Settle(peaksbridge::RenderImage(pid, n, wave, back), resolve, reject);
   });
 }
 

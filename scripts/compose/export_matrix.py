@@ -197,23 +197,23 @@ def canvas_size(case, upright, max_side):
 
 
 def framing_wire(case):
-    """The `framing` array of the API (`[w, h, bg, r, g, b, radius]`, then
+    """The `framing` array of the API (`[w, h, bg (0 none, 1 blur, 2 colour), radius]`, then
     `[fit, x, y, zoom, hasCrop]` per segment) for a case with a canvas, fit or
-    crop; empty otherwise. As `buildFraming` in src/videobuffer/framing.ts."""
+    crop; empty otherwise. As `buildFraming` in src/videobuffer/framing.ts (the
+    colour crosses as a string, `canvas_color`)."""
     segs = case.get("segments") or [None]
     anyseg = any(s and "blankUs" not in s and (s.get("fit") or s.get("crop")) for s in segs)
     if not (case.get("canvas") or case.get("fit") or case.get("crop") or anyseg):
         return []
     cv = case.get("canvas") or {}
     bg = cv.get("background") or {}
-    rgb, radius, kind = [0.0, 0.0, 0.0], 0.0, 0
+    radius, kind = 0.0, 0
     if "blur" in bg:
         # The public radius is a fraction of the shorter side; the wire is pixels.
         kind, radius = 1, float(bg["blur"]["radius"]) * min(cv["width"], cv["height"])
     elif "color" in bg:
-        h = bg["color"].lstrip("#")
-        rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    out = [cv.get("width", 0), cv.get("height", 0), kind] + rgb + [radius]
+        kind = 2
+    out = [cv.get("width", 0), cv.get("height", 0), kind, radius]
     for s in segs:
         if s and "blankUs" in s:
             out += [0, 0, 0, 0, 0]
@@ -225,8 +225,14 @@ def framing_wire(case):
     return out
 
 
+def canvas_color(case):
+    """`canvas.background.color` as written (the `canvasColor` option), or ''."""
+    bg = (case.get("canvas") or {}).get("background") or {}
+    return bg.get("color", "") if "blur" not in bg else ""
+
+
 def line(case):
-    """The host runner's line: name|clip|format|codec|maxSide|from|to|segments|overlays|text|audio|still|path|bitrate|framing."""
+    """The host runner's line: name|clip|format|codec|maxSide|from|to|segments|overlays|text|audio|still|path|bitrate|framing|canvasColor."""
     segs = ",".join(f"b{s['blankUs']}" if "blankUs" in s else f"{s['fromUs']}:{s['toUs']}"
                     for s in case.get("segments", []))
     ovs = ";".join(",".join(str(o[k]) for k in ("image", "fromUs", "toUs", "x", "y", "w", "h", "opacity"))
@@ -237,7 +243,7 @@ def line(case):
         case["name"], case["clip"], case["format"], case["codec"], case.get("maxSide", 0),
         case.get("fromUs", 0), case.get("toUs", -1), segs, ovs, txt, case.get("audio", "none"),
         still, case.get("path", "gpu"), case.get("bitrate", 4_000_000),
-        ",".join(repr(float(x)) for x in framing_wire(case))))
+        ",".join(repr(float(x)) for x in framing_wire(case)), canvas_color(case)))
 
 
 def write_cases(d, extra, canvas=False):
