@@ -90,6 +90,15 @@ function Chips<T extends string | number>(props: {
   );
 }
 
+/** The SDK error code (`VIDEO_CANCELLED`, `VIDEO_EXPORT_...`) and message of a failed call. */
+function describeError(e: unknown): string {
+  const err = e as { code?: unknown; message?: unknown };
+  const message = typeof err?.message === 'string' ? err.message : String(e);
+  return typeof err?.code === 'string' && err.code
+    ? `${err.code}: ${message}`
+    : message;
+}
+
 export default function CompositionScreen({ route }: Props) {
   const [presetId, setPresetId] =
     useState<CompositionPresetId>('segmentsBlank');
@@ -263,7 +272,7 @@ export default function CompositionScreen({ route }: Props) {
       });
       setReadout(lines.join('\n'));
     } catch (e) {
-      setReadout(`Error\n${e instanceof Error ? e.message : String(e)}`);
+      setReadout(`Error\n${describeError(e)}`);
     } finally {
       abortRef.current = null;
       setBusy(false);
@@ -306,7 +315,7 @@ export default function CompositionScreen({ route }: Props) {
       });
       setReadout(`Composited still at output time ${sliderUs} µs.`);
     } catch (e) {
-      setReadout(`Error\n${e instanceof Error ? e.message : String(e)}`);
+      setReadout(`Error\n${describeError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -322,7 +331,7 @@ export default function CompositionScreen({ route }: Props) {
       await runExportMatrix(setMatrix);
       setReadout('Matrix finished; see g5-matrix/result.json.');
     } catch (e) {
-      setReadout(`Matrix error\n${e instanceof Error ? e.message : String(e)}`);
+      setReadout(`Matrix error\n${describeError(e)}`);
       console.log(`[G5-MATRIX] error ${e instanceof Error ? e.message : e}`);
     } finally {
       setBusy(false);
