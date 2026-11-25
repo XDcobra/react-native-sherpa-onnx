@@ -208,6 +208,82 @@ describe('videopreview api', () => {
     expect(mockNative.videoPreviewPlay).not.toHaveBeenCalled();
     await p.release();
   });
+
+  it('sends startAtMs, live and volume to the native create', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      startAtMs: 1500,
+      live: { startAt: 'oldest', targetLatencyMs: 500, maxLatencyMs: 1500 },
+      volume: 0.25,
+    });
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenCalledWith(
+      OFF,
+      expect.objectContaining({
+        startAtMs: 1500,
+        live: { startAt: 'oldest', targetLatencyMs: 500, maxLatencyMs: 1500 },
+        volume: 0.25,
+      })
+    );
+  });
+
+  it('rejects non-finite volume and live latencies', async () => {
+    // NaN / Infinity cannot cross as JSON: the native side would lose every option.
+    for (const options of [
+      { volume: Number.NaN },
+      { live: { targetLatencyMs: Number.NaN } },
+      { live: { maxLatencyMs: Number.POSITIVE_INFINITY } },
+    ]) {
+      await expect(
+        createVideoPreviewPlayer(OFF, options)
+      ).rejects.toMatchObject({
+        code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      });
+    }
+    expect(mockNative.createVideoPreviewPlayer).not.toHaveBeenCalled();
+  });
+
+  it('resolves the native seek results of seekBy and stepFrame', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'completed',
+      requestedMs: 2500,
+      actualMs: 2500,
+    });
+    await expect(p.seekBy(500)).resolves.toEqual({
+      status: 'completed',
+      requestedMs: 2500,
+      actualMs: 2500,
+    });
+    expect(mockNative.videoPreviewSeek).toHaveBeenCalledWith(
+      'vprev_1',
+      500,
+      'exact',
+      true,
+      expect.any(String)
+    );
+    mockNative.videoPreviewStepFrame.mockResolvedValueOnce({
+      status: 'completed',
+      requestedMs: 2533,
+      actualMs: 2533,
+    });
+    await expect(p.stepFrame(1)).resolves.toMatchObject({ actualMs: 2533 });
+    await p.release();
+  });
+
+  it('delivers liveEdgeResync with the lag and the new position', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    const seen: unknown[] = [];
+    const off = p.addListener('liveEdgeResync', (e) => seen.push(e));
+    rn.__emit({
+      playerId: 'vprev_1',
+      type: 'liveEdgeResync',
+      payload: { lagMs: 4400, newMs: 4500 },
+    });
+    expect(seen).toEqual([
+      { type: 'liveEdgeResync', lagMs: 4400, newMs: 4500 },
+    ]);
+    off();
+    await p.release();
+  });
 });
 
 describe('videopreview events', () => {
