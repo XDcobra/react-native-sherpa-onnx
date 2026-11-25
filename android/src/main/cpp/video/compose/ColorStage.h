@@ -314,7 +314,7 @@ HdrStaticInfo OutputHdrMetadata(const VideoTrackInfo& main, const OutputColor& o
  */
 void CompleteOutputTag(OutputColor* out);
 
-/** Image overlays (stb / platform decoders): sRGB, full-range RGB, graphics. */
+/** Image overlays (the platform decoders): sRGB, full-range RGB, SDR graphics. */
 SourceColor ImageSourceColor();
 
 }  // namespace compose
