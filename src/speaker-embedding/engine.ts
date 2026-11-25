@@ -78,7 +78,9 @@ export async function createSpeakerEmbeddingEngine(
       if (range == null) {
         const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
           instanceId,
-          bufferId
+          bufferId,
+          null,
+          null
         );
         return embeddingArrayToFloat32(result.embedding ?? []);
       }

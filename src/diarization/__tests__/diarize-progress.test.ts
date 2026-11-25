@@ -150,7 +150,13 @@ describe('diarize progress', () => {
 
     await engine.diarize('off_audio', 'seg_off_out');
 
-    expect(native.diarizeOffline.mock.calls[0]).toHaveLength(4);
+    expect(native.diarizeOffline.mock.calls[0]).toEqual([
+      expect.any(String),
+      'off_audio',
+      'seg_off_out',
+      false,
+      null,
+    ]);
     expect(mockListeners).toHaveLength(0);
   });
 });

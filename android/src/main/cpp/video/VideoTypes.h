@@ -71,6 +71,13 @@ struct Status {
   }
 };
 
+// VideoToolbox software decode needs iOS 17. Kept free of Apple headers so the
+// code mapping is host-testable; the .mm passes `@available(iOS 17.0, *)`.
+inline Status VtSoftwareDecodeOsGate(bool osAtLeast17) {
+  if (osAtLeast17) return Status::Ok();
+  return Status::Fail(kErrDecoderUnavailable, "os-too-old");
+}
+
 template <typename T>
 struct Result {
   Status status;

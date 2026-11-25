@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -216,13 +217,13 @@ internal object VideoBufferService : ComponentCallbacks2 {
   }
 
   override fun onTrimMemory(level: Int) {
-    VideoBufferNative.nativeOnTrimMemory(level)
+    VideoBufferNative.nativeOnTrimMemory(level, Build.VERSION.SDK_INT)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {}
 
   @Deprecated("Deprecated in Java")
   override fun onLowMemory() {
-    VideoBufferNative.nativeOnTrimMemory(80)
+    VideoBufferNative.nativeOnTrimMemory(80, Build.VERSION.SDK_INT)
   }
 }

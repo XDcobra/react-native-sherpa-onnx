@@ -1322,6 +1322,8 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/encoder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/vt_os_gate_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/memory_pressure_map_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
