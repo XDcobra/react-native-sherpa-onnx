@@ -538,11 +538,12 @@ void PreviewPlayer::PumpOnce() {
       audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
     audio_->EndOfStream();
   }
-  // No picture, so the end of the sound is the end of the clip: the controller waits
-  // for the output to play what it still holds (the feeder is done up to a few hundred
-  // ms ahead of the speaker) before it ends and pauses the output. A stuck output
-  // (never reports it played out) does not hold the end back for long.
-  if (video_ == nullptr && state_.audioEos && !state_.audioDrained &&
+  // The end of the sound ends the clip when there is no picture or the picture ended
+  // before it: the controller waits for the output to play what it still holds (the
+  // feeder is done up to a few hundred ms ahead of the speaker) before it ends and
+  // pauses the output. A stuck output (never reports it played out) does not hold the
+  // end back for long.
+  if (state_.audioEos && !state_.audioDrained &&
       state_.state == PreviewState::Playing) {
     const int64_t now = NowNs();
     if (drainWaitSinceNs_ == 0) drainWaitSinceNs_ = now;
