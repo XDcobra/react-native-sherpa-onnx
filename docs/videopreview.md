@@ -82,7 +82,19 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder.
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has the start position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `startAtMs` | `0` | Where an offline clip (or a finished live buffer) starts, clamped to the clip. The first frame shown is the one nearest to it. |
+| `live.startAt` | `'liveEdge'` | Recording live buffer: `'liveEdge'` starts at the edge minus `targetLatencyMs` and follows it; `'oldest'` starts at the oldest frame kept. |
+| `live.targetLatencyMs` | `1000` | How far behind the edge a following preview plays. |
+| `live.maxLatencyMs` | `targetLatencyMs + 2000` | Lag behind the edge at which a following preview jumps back (`liveEdgeResync`). Must be above `targetLatencyMs`. |
+| `volume` | `1` | Linear gain `0…1` of the preview's sound. |
+| `muted` / `loop` / `pauseOnBackground` | `false` / `false` / `true` | As the setters below. |
+| `progressIntervalMs` | `250` | `progress` event interval, `50…5000`. |
+
+**Live buffers.** A preview that starts at the edge, or after `seekToLiveEdge()`, follows it (`atLiveEdge: true`). If it falls more than `maxLatencyMs` behind (a slow decode, a burst of packets from the producer), it seeks to the edge minus `targetLatencyMs`, plays on and emits `liveEdgeResync`. A pause or a seek elsewhere stops following; play then goes on from there. When the buffer finishes, `durationMs` is known and the end of the buffer ends playback.
 
 ### `useVideoPreviewPlayer(source, options?)`
 
@@ -192,7 +204,7 @@ seekBy(
 await player.seekBy(-2000);
 ```
 
-Relative seek from the current position (negative is backward). Same modes and result as `seekTo`.
+Relative seek from the current position (negative is backward). Same modes as `seekTo`; the result's `requestedMs` is the target (current position plus `deltaMs`), `actualMs` where it went.
 
 ### `player.seekToLiveEdge()`
 
@@ -204,7 +216,7 @@ seekToLiveEdge(): Promise<VideoPreviewSeekResult>;
 await player.seekToLiveEdge();
 ```
 
-Jumps to the live ring edge. Offline clips clamp to the last seekable millisecond.
+Jumps to the live edge minus `live.targetLatencyMs` and follows the edge again. The result's `requestedMs` is the edge, `actualMs` the position it went to. Offline clips reject with `VIDEO_PREVIEW_INVALID_STATE`.
 
 ### `player.stepFrame(direction)`
 
@@ -216,7 +228,7 @@ stepFrame(direction: 1 | -1): Promise<VideoPreviewSeekResult>;
 await player.stepFrame(1);
 ```
 
-Steps one decoded frame forward (`1`) or back (`-1`). Pauses if playing. `direction` must be `1` or `-1`.
+Steps one decoded frame forward (`1`) or back (`-1`). Pauses if playing. `direction` must be `1` or `-1`. `requestedMs` and `actualMs` of the result are that frame's time (the current one at either end of the clip).
 
 ### `player.setVolume(volume)`
 
@@ -307,7 +319,7 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 | `seekCompleted` | seek finished | `result`, `mode` |
 | `seekClamped` | request was clamped to the seekable window | `requestedMs`, `actualMs`, `reason` |
 | `positionEvicted` | live ring dropped the current PTS | `previousMs`, `newMs` |
-| `liveEdgeResync` | live play jumped to stay near the edge | `lagMs`, `newMs` |
+| `liveEdgeResync` | a preview following a recording live buffer fell more than `live.maxLatencyMs` behind and jumped back | `lagMs` (how far behind), `newMs` (edge minus `targetLatencyMs`) |
 | `audioUnavailable` | no track / unsupported codec / decode or output failed | video continues; also `onAudioUnavailable` |
 | `audioInterrupted` | focus / session interruption | `reason` |
 | `ended` | playhead reached EOS and `loop` is off | with `loop: true` the player seeks to start instead |
@@ -358,7 +370,7 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: non-finite `startAtMs` / seek, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
+| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: non-finite `startAtMs` / seek / latency, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already released, or never created). |
 | `VIDEO_PREVIEW_RELEASED` | Any method after `release()` except another `release()` (idempotent). |
 | `VIDEO_PREVIEW_INVALID_STATE` | Command not legal in the current state (e.g. `seekToLiveEdge` on offline, `stepFrame` while the controller rejects it). Also the JS fallback when native returns an untyped code. |
