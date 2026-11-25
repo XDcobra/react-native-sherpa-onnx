@@ -65,9 +65,6 @@ export interface LiveAudioBufferRef {
   unsubscribeEvents: () => void;
 }
 
-/** Alias for a live buffer still in `recording` state (before finalize). */
-export type LiveAudioBufferRecordingRef = LiveAudioBufferRef;
-
 /**
  * Authoritative metadata after `finalizeLiveAudioBuffer` (`state === 'finished'`).
  */
@@ -304,12 +301,6 @@ export interface CreateEmptyLiveAudioBufferOptions {
   onSegment?: (event: LiveAudioBufferSegmentEvent) => void;
   /** Optional JS callback for live-buffer errors. */
   onError?: (event: LiveAudioBufferErrorEvent) => void;
-}
-
-/** Options for starting mic capture into a live buffer. */
-export interface StartMicToLiveOptions {
-  /** Compatibility switch: force-enable/disable centralized append events for this live buffer. */
-  emitToJs?: boolean;
 }
 
 /** Mode for creating an offline buffer from a live buffer. */

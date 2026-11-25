@@ -278,7 +278,7 @@ export default function STTStreamingScreen() {
           'Streaming STT is running. Offline samples appended to the live buffer.'
         );
       } else {
-        await startMicToLiveAudioBuffer(liveAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveAudio);
         setStatus(
           'Microphone active. Speak to transcribe; tap Stop when finished.'
         );

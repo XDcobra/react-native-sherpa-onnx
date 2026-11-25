@@ -236,8 +236,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
     jobject pathsMap, jint numThreads, jboolean debug, jfloat noiseScale,
     jfloat noiseScaleW, jfloat lengthScale, jstring ruleFsts, jstring ruleFars,
-    jint maxNumSentences, jfloat silenceScale, jstring provider,
-    jstring kokoroLang) {
+    jint maxNumSentences, jfloat silenceScale, jstring provider) {
   const std::string id = CopyJstring(env, instanceId);
   sherpaonnx::TtsModelPaths paths;
   sherpaonnx::FillTtsModelPathsFromStringMap(HashMapToStringMap(env, pathsMap),
@@ -253,7 +252,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
         OptFloat(noiseScale), OptFloat(noiseScaleW), OptFloat(lengthScale),
         OptJstring(env, ruleFsts), OptJstring(env, ruleFars),
         OptInt(maxNumSentences), OptFloat(silenceScale),
-        OptJstring(env, provider), OptJstring(env, kokoroLang));
+        OptJstring(env, provider));
     if (result.success) {
       g_tts[id] = std::move(inst);
       LOGI("nativeInitializeCustom ok id=%s", id.c_str());

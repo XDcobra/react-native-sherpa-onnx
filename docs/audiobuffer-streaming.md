@@ -491,21 +491,22 @@ Use this for the **advanced "two-level" event story** (shared with `textbuffer`)
 1. **Default:** Pass callbacks to `createEmptyLiveAudioBuffer` and use `live.unsubscribeEvents()`.
 2. **Advanced:** Attach additional listeners later (e.g. from a different UI component) using `subscribeLiveAudioBufferEvents`. The returned function unregisters **only** the listeners from that specific call.
 
-#### `startMicToLiveAudioBuffer(liveBuffer, options?)` / `stopMicToLiveAudioBuffer()`
+#### `startMicToLiveAudioBuffer(liveBuffer)` / `stopMicToLiveAudioBuffer()`
 
 ```ts
 function startMicToLiveAudioBuffer(
-  liveBuffer: LiveAudioBufferRecordingSource,
-  options?: StartMicToLiveOptions
+  liveBuffer: LiveAudioBufferRecordingSource
 ): Promise<void>;
 
 function stopMicToLiveAudioBuffer(): Promise<void>;
 ```
 
 ```ts
-await startMicToLiveAudioBuffer(live, { emitToJs: false });
+await startMicToLiveAudioBuffer(live);
 await stopMicToLiveAudioBuffer();
 ```
+
+Append events of the mic follow the buffer's `streamEvents.framesAppended` (or `onFramesAppended`) from `createEmptyLiveAudioBuffer`.
 
 Use `setPipelineAudioRoutePreference(...)` from `react-native-sherpa-onnx/audio` for global input/output preference.
 
@@ -626,7 +627,6 @@ See [segmentation-engine.md](segmentation-engine.md) for the shared policy model
 import type {
   LiveAudioBufferRef, // live buffer ref with info + recording handle
   LiveAudioBufferFinishedRef, // bufferId + info after finalizeLiveAudioBuffer
-  LiveAudioBufferRecordingRef, // alias for LiveAudioBufferRef (recording state)
   LiveAudioBufferInfo, // metadata for live ring/spool buffer
   LiveAudioBufferIdSource, // ref/handle/id accepted by live APIs
   LiveAudioBufferRecordingSource, // recording-only source accepted by append/finalize APIs

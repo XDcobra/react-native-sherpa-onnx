@@ -365,14 +365,6 @@ object PipelineAudioRegistry {
     }
   }
 
-  fun configureLiveAppendEvents(
-    liveBufferId: String,
-    enabled: Boolean? = null,
-    minIntervalMs: Int? = null,
-  ) {
-    requireLiveEntry(liveBufferId).configureAppendEvents(enabled, minIntervalMs)
-  }
-
   fun setLiveFramesAppendedListener(
     liveBufferId: String,
     listener: ((LiveFramesAppendedEvent) -> Unit)?,

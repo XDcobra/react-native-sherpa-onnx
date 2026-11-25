@@ -81,8 +81,6 @@ export type TtsInitBridgeOptions = {
   silenceScale?: number;
   provider?: string;
   lexiconLanguageId?: string;
-  /** Bridge-only: from public `modelOptions.kokoro.lang`. */
-  kokoroLang?: string;
 };
 
 /** `initializeVad(instanceId, options)` — streaming VAD. */
@@ -384,27 +382,6 @@ export type OcrDetectNativeResult = {
     patch_embed_data?: string;
     pos_embed?: string;
   };
-  /** Path map (string values). */
-  files?: {
-    det?: string;
-    rec?: string;
-    cls?: string;
-    recInferenceYml?: string;
-    /** `ocr_manifest.json` — doctr and doc_vlm. */
-    manifest?: string;
-    vision_encoder?: string;
-    vision_encoder_data?: string;
-    embed_tokens?: string;
-    embed_tokens_data?: string;
-    embedding?: string;
-    embedding_data?: string;
-    decoder?: string;
-    decoder_data?: string;
-    tokenizer?: string;
-    patch_embed?: string;
-    patch_embed_data?: string;
-    pos_embed?: string;
-  };
   detectionSources?: string[];
   /** Curated / heuristic language rows from native detect. */
   languages?: NativePublicLanguageRow[];
@@ -414,12 +391,6 @@ export type OcrDetectNativeResult = {
   hasRec?: boolean;
   hasCls?: boolean;
   hasRecYml?: boolean;
-  detPath?: string;
-  recPath?: string;
-  clsPath?: string;
-  recDictPath?: string;
-  /** `ocr_manifest.json` path — doctr family (top-level). */
-  manifestPath?: string;
 };
 
 /** Structured language row from native detect bridge. */
@@ -888,12 +859,9 @@ export interface Spec extends TurboModule {
   /**
    * Start microphone capture directly into a live audio buffer (no JS roundtrip).
    * The mic writes resampled Float32 samples directly into the live buffer's ring.
-   * `emitToJs` is a compatibility shortcut to force-enable/disable append events for this live buffer.
+   * Append events follow the live buffer's create-time settings.
    */
-  startMicToLiveAudioBuffer(
-    liveBufferId: string,
-    options?: { emitToJs?: boolean }
-  ): Promise<void>;
+  startMicToLiveAudioBuffer(liveBufferId: string): Promise<void>;
 
   /** List available input devices for microphone capture routing. */
   listAvailableInputDevices(): Promise<
@@ -2036,7 +2004,7 @@ export interface Spec extends TurboModule {
   /**
    * Initialize Text-to-Speech (TTS) with model directory.
    * @param instanceId - Unique ID for this engine instance (from createTTS)
-   * @param options - Flat init options (see `buildTtsInitBridgeOptions` in ttsNativeBridge.ts). `kokoroLang` is bridge-only.
+   * @param options - Flat init options (see `buildTtsInitBridgeOptions` in ttsNativeBridge.ts).
    * @returns Object with success boolean, array of detected models (each with type and modelDir), sampleRate/numSpeakers on success, and optional error when success is false.
    */
   initializeTts(

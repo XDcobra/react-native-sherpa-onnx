@@ -3735,7 +3735,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
-  override fun startMicToLiveAudioBuffer(liveBufferId: String, options: ReadableMap?, promise: Promise) {
+  override fun startMicToLiveAudioBuffer(liveBufferId: String, promise: Promise) {
     try {
       // Stop any existing mic sink
       micToLiveSink?.stop()
@@ -3750,15 +3750,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
       if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
         throw IllegalStateException("Live buffer is finalized, cannot capture into it")
-      }
-
-      // Compatibility option: emitToJs now toggles centralized append-event emission.
-      if (options?.hasKey("emitToJs") == true && !options.isNull("emitToJs")) {
-        val emitToJs = options.getBoolean("emitToJs")
-        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.configureLiveAppendEvents(
-          liveBufferId = liveBufferId,
-          enabled = emitToJs,
-        )
       }
 
       val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(

@@ -775,7 +775,6 @@ export {
   resolveTtsLanguagePolicy,
   runtimeLangDoesNotReplaceLexiconFile,
   resolveTtsLanguageMechanisms,
-  supportsKokoroInitLang,
   supportsLexiconLanguageId,
   supportsSynthesisLang,
   synthesisLangIgnoredByUpstream,

@@ -32,19 +32,6 @@ There is **no** positional overload and **no** `*WithOptions` suffix on the Turb
 
 ## Mapping examples
 
-**TTS — Kokoro init lang (bridge-only key):**
-
-```ts
-// Public
-createTTS({
-  modelType: 'kokoro',
-  modelOptions: { kokoro: { lang: 'us-en' } },
-});
-
-// Bridge map (internal)
-{ modelDir, modelType: 'kokoro', kokoroLang: 'us-en' }
-```
-
 **STT — nested model options:**
 
 ```ts
@@ -127,7 +114,6 @@ Bridge fields for TTS init:
 |--------|------------|--------|
 | `initMode: 'custom'` | `initMode`, `modelPaths`, `modelType` | No `modelDir` |
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
-| `modelOptions.kokoro.lang` | `kokoroLang` | Bridge-only |
 | `lexiconLanguageId` | `lexiconLanguageId` | Auto mode only |
 
 Bridge fields for VAD init:
@@ -192,7 +178,6 @@ Bridge fields for Punctuation init:
 | Public | Bridge key | Notes |
 |--------|------------|--------|
 | `lexiconLanguageId` | `lexiconLanguageId` | Same name |
-| `modelOptions.kokoro.lang` | `kokoroLang` | Bridge-only; do not use in app code |
 | `synthesize({ lang })` | `lang` on synthesis map | Runtime; effective for kokoro + supertonic |
 
 ## Codegen

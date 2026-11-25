@@ -94,8 +94,8 @@ export type TtsExecutionProvider =
 
 // ========== TTS language (init vs synthesize) ==========
 //
-// See `languagePolicy.ts`: lexicon file at init (`lexiconLanguageId`), Kokoro init lang
-// (`modelOptions.kokoro.lang`), runtime lang (`synthesize({ lang })` → extra["lang"]).
+// See `languagePolicy.ts`: lexicon file at init (`lexiconLanguageId`), runtime lang
+// (`synthesize({ lang })` → extra["lang"]).
 //
 // Lexikon-Wechsel ⇒ re-init. Runtime lang is effective for kokoro + supertonic only;
 // vits/matcha/kitten ignore extra["lang"]. Detect `languages` is catalog metadata only.
@@ -123,23 +123,13 @@ export interface TtsMatchaModelOptions {
 
 /**
  * Options for Kokoro models. Applied only when modelType is 'kokoro'.
- * Kotlin OfflineTtsKokoroModelConfig.
- *
- * Init `lang` is separate from {@link TTSAutoInitOptionsBase.lexiconLanguageId} (lexicon file)
- * and from {@link TtsSynthesisOptions.lang} (per-synthesis override).
+ * Kotlin OfflineTtsKokoroModelConfig. The language comes from the lexicon file
+ * ({@link TTSAutoInitOptionsBase.lexiconLanguageId}) and, per synthesis, from
+ * {@link TtsSynthesisOptions.lang}.
  */
 export interface TtsKokoroModelOptions {
   /** Length scale. If omitted, model default is used. */
   lengthScale?: number;
-  /**
-   * Kokoro init language / voice hint (`config.model.kokoro.lang`).
-   * sherpa-onnx 2.0.1 no longer treats this as an espeak substitute.
-   * Default for synthesis unless overridden by `tts.synthesize({ lang })`.
-   *
-   * No-op for non-kokoro model types. Does not load a different lexicon file — use
-   * `lexiconLanguageId` on the init options and re-initialize to switch lexicon-*.txt.
-   */
-  lang?: string;
 }
 
 /** Options for KittenTTS models. Applied only when modelType is 'kitten'. Kotlin OfflineTtsKittenModelConfig. */
@@ -494,7 +484,7 @@ export type TtsSynthesisOptions = {
   /**
    * Runtime language hint. Prefer this over `extra.lang` (same native key; this wins on conflict).
    *
-   * **Effective:** `kokoro` (overrides `modelOptions.kokoro.lang`), `supertonic` (upstream: `en`, `ko`, `es`, `pt`, `fr`).
+   * **Effective:** `kokoro`, `supertonic` (upstream: `en`, `ko`, `es`, `pt`, `fr`).
    * **Ignored (no-op):** `vits`, `matcha`, `kitten` — passing `lang` does not change output language.
    * **Not applicable:** `zipvoice`, `pocket` (voice-clone models).
    */

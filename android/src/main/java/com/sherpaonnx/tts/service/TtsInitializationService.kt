@@ -243,7 +243,6 @@ internal class TtsInitializationService(
       maxNumSentences = parsed.maxNumSentences?.toInt()?.coerceAtLeast(1) ?: 1,
       silenceScale = silenceScaleOrDefault(parsed.silenceScale),
       provider = parsed.provider?.takeIf { it.isNotBlank() } ?: "cpu",
-      kokoroLang = parsed.kokoroLang?.takeIf { it.isNotBlank() },
     ) as? HashMap<String, Any>
 
     val err = TtsNative.initError(raw)
@@ -282,7 +281,6 @@ internal class TtsInitializationService(
       parsed.silenceScale?.takeUnless { it.isNaN() },
       parsed.provider?.takeIf { it.isNotBlank() },
       parsed.quantization?.takeIf { it.isNotBlank() },
-      parsed.kokoroLang?.takeIf { it.isNotBlank() },
     )
 
     Log.i("SherpaOnnxTts", "initializeTts: instanceId=$instanceId, engine=cxx-api modelType=$modelTypeStr, sampleRate=$sampleRate, numSpeakers=$numSpeakers")
@@ -361,7 +359,6 @@ internal class TtsInitializationService(
         maxNumSentences = state.maxNumSentences ?: 1,
         silenceScale = silenceScaleOrDefault(state.silenceScale),
         provider = state.provider ?: "cpu",
-        kokoroLang = state.kokoroLang,
       ) as? HashMap<String, Any>
 
       val err = TtsNative.initError(raw)

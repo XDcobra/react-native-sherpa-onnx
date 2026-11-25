@@ -120,14 +120,6 @@ function modelOptionsBagFromInit(
   }
 }
 
-function kokoroLangFromInit(options: TTSInitializeOptions): string | undefined {
-  const bag = modelOptionsBagFromInit(options);
-  const lang = bag?.kokoro?.lang;
-  return lang !== undefined && typeof lang === 'string' && lang.length > 0
-    ? lang
-    : undefined;
-}
-
 function appendTtsScalarBridgeFields(
   options: TTSInitializeOptions,
   flat: FlattenedTtsModelNativeOptions
@@ -135,7 +127,6 @@ function appendTtsScalarBridgeFields(
   TtsInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
-  const kokoroLang = kokoroLangFromInit(options);
   return {
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
@@ -157,7 +148,6 @@ function appendTtsScalarBridgeFields(
       ? { silenceScale: options.silenceScale }
       : {}),
     ...(options.provider !== undefined ? { provider: options.provider } : {}),
-    ...(kokoroLang !== undefined ? { kokoroLang } : {}),
   };
 }
 

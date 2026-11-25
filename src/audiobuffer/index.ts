@@ -47,7 +47,6 @@ import type {
   PipelineAudioBufferIdSource,
   LiveAudioBufferRecordingSource,
   CreateEmptyLiveAudioBufferOptions,
-  StartMicToLiveOptions,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
   AudioTimeRange,
@@ -1369,22 +1368,15 @@ export function installJSI(): boolean {
 /**
  * Start microphone capture directly into a live audio buffer (no JS roundtrip).
  * Mic audio is resampled and written directly into the live buffer's ring.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid capture options.
+ * Append events follow the buffer's `streamEvents.framesAppended` (set at create).
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_CAPTURE_ERROR` — microphone start failed.
  */
 export async function startMicToLiveAudioBuffer(
-  liveBufferId: LiveAudioBufferRecordingSource,
-  options?: StartMicToLiveOptions
+  liveBufferId: LiveAudioBufferRecordingSource
 ): Promise<void> {
   const id = resolveLiveAudioBufferId(liveBufferId);
-  await getNative().startMicToLiveAudioBuffer(
-    id,
-    options
-      ? {
-          emitToJs: options.emitToJs,
-        }
-      : undefined
-  );
+  await getNative().startMicToLiveAudioBuffer(id);
 }
 
 /**
@@ -1564,7 +1556,6 @@ export type {
   OfflineAudioBufferRef,
   LiveAudioBufferInfo,
   LiveAudioBufferRef,
-  LiveAudioBufferRecordingRef,
   LiveAudioBufferFinishedRef,
   PipelineAudioBufferInfo,
   OfflineAudioBufferIdSource,
@@ -1580,7 +1571,6 @@ export type {
   OfflineBufferState,
   LiveBufferState,
   CreateEmptyLiveAudioBufferOptions,
-  StartMicToLiveOptions,
   OfflineFromLiveMode,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,

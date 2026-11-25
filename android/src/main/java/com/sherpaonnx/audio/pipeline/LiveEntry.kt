@@ -139,11 +139,6 @@ class LiveEntry(
     isTemporarySpool = temporary
   }
 
-  fun configureAppendEvents(enabled: Boolean? = null, minIntervalMs: Int? = null) {
-    if (enabled != null) appendEventsEnabled = enabled
-    if (minIntervalMs != null) appendEventsMinIntervalMs = minIntervalMs.coerceAtLeast(0)
-  }
-
   fun setOnFramesAppendedListener(listener: ((LiveFramesAppendedEvent) -> Unit)?) {
     onFramesAppendedListener.set(listener)
   }
