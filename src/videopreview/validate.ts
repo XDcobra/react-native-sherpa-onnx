@@ -14,10 +14,10 @@ export function validateCreateOptions(
   if (options == null) {
     return;
   }
-  if (options.startAtMs != null && !Number.isFinite(options.startAtMs)) {
+  if (options.startAtUs != null && !Number.isFinite(options.startAtUs)) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'startAtMs must be finite'
+      'startAtUs must be finite'
     );
   }
   if (
@@ -91,11 +91,11 @@ export function validateCreateOptions(
   }
 }
 
-export function validateSeekMs(positionMs: number): void {
-  if (!Number.isFinite(positionMs)) {
+export function validateSeekUs(positionUs: number): void {
+  if (!Number.isFinite(positionUs)) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'positionMs must be finite'
+      'positionUs must be finite'
     );
   }
 }

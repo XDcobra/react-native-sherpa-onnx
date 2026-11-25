@@ -327,14 +327,14 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
-    JNIEnv* env, jclass, jstring jId, jlong positionMs, jstring jMode,
+    JNIEnv* env, jclass, jstring jId, jlong positionUs, jstring jMode,
     jboolean relative) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
   in.mode = ParseMode(JstringToStd(env, jMode));
-  int64_t tUs = static_cast<int64_t>(positionMs) * 1000;
+  int64_t tUs = static_cast<int64_t>(positionUs);
   if (relative == JNI_TRUE) {
     tUs = p->state().positionUs + tUs;
   }
@@ -347,9 +347,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   PutString(env, map, put, "status", "completed");
-  PutString(env, map, put, "requestedMs", std::to_string(positionMs));
-  PutString(env, map, put, "actualMs",
-            std::to_string(p->state().positionUs / 1000));
+  PutString(env, map, put, "requestedUs", std::to_string(static_cast<int64_t>(positionUs)));
+  PutString(env, map, put, "actualUs", std::to_string(p->state().positionUs));
   return map;
 }
 

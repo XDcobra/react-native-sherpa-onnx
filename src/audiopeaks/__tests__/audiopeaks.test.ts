@@ -249,8 +249,8 @@ describe('copyInto', () => {
       /copyAudioPeaksInto is not available/
     );
     installJsi();
-    await peaks.release();
-    await peaks.release();
+    await peaks.destroy();
+    await peaks.destroy();
     expect(native.releaseAudioPeaks).toHaveBeenCalledTimes(1);
     expect(native.releaseAudioPeaks).toHaveBeenCalledWith('pk_1');
     expect(() => peaks.copyInto(new Float32Array(8))).toThrow(

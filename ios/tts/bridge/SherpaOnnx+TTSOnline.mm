@@ -17,7 +17,7 @@ static std::mutex g_tts_pipeline_mutex;
 - (void)so_createPcmPlayer:(NSString *)playerId
           audioBufferId:(NSString *)audioBufferId
               volume:(double)volume
-             startMs:(double)startMs
+           startAtUs:(double)startAtUs
             autoplay:(BOOL)autoplay
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject;
@@ -27,16 +27,16 @@ static std::mutex g_tts_pipeline_mutex;
 - (void)so_resumePcmPlayer:(NSString *)playerId
                     resolve:(RCTPromiseResolveBlock)resolve
                      reject:(RCTPromiseRejectBlock)reject;
-- (void)so_seekPcmPlayerToMs:(NSString *)playerId
-                  positionMs:(double)positionMs
-                     resolve:(RCTPromiseResolveBlock)resolve
-                      reject:(RCTPromiseRejectBlock)reject;
+- (void)so_seekPcmPlayer:(NSString *)playerId
+              positionUs:(double)positionUs
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject;
 - (void)so_restartPcmPlayer:(NSString *)playerId
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject;
-- (void)so_getPcmPlayerPositionMs:(NSString *)playerId
-                          resolve:(RCTPromiseResolveBlock)resolve
-                           reject:(RCTPromiseRejectBlock)reject;
+- (void)so_getPcmPlayerStatus:(NSString *)playerId
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject;
 - (void)so_destroyPcmPlayer:(NSString *)playerId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject;
@@ -282,14 +282,14 @@ static std::mutex g_tts_pipeline_mutex;
 - (void)createPcmPlayer:(NSString *)playerId
          audioBufferId:(NSString *)audioBufferId
               volume:(double)volume
-             startMs:(double)startMs
+           startAtUs:(double)startAtUs
             autoplay:(BOOL)autoplay
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
   [self so_createPcmPlayer:playerId
           audioBufferId:audioBufferId
               volume:volume
-             startMs:startMs
+           startAtUs:startAtUs
             autoplay:autoplay
                     resolve:resolve
                      reject:reject];
@@ -312,11 +312,11 @@ static std::mutex g_tts_pipeline_mutex;
   [self so_resumePcmPlayer:playerId resolve:resolve reject:reject];
 }
 
-- (void)seekPcmPlayerToMs:(NSString *)playerId
-               positionMs:(double)positionMs
-                  resolve:(RCTPromiseResolveBlock)resolve
-                   reject:(RCTPromiseRejectBlock)reject {
-  [self so_seekPcmPlayerToMs:playerId positionMs:positionMs resolve:resolve reject:reject];
+- (void)seekPcmPlayer:(NSString *)playerId
+           positionUs:(double)positionUs
+              resolve:(RCTPromiseResolveBlock)resolve
+               reject:(RCTPromiseRejectBlock)reject {
+  [self so_seekPcmPlayer:playerId positionUs:positionUs resolve:resolve reject:reject];
 }
 
 - (void)restartPcmPlayer:(NSString *)playerId
@@ -325,10 +325,10 @@ static std::mutex g_tts_pipeline_mutex;
   [self so_restartPcmPlayer:playerId resolve:resolve reject:reject];
 }
 
-- (void)getPcmPlayerPositionMs:(NSString *)playerId
-                       resolve:(RCTPromiseResolveBlock)resolve
-                        reject:(RCTPromiseRejectBlock)reject {
-  [self so_getPcmPlayerPositionMs:playerId resolve:resolve reject:reject];
+- (void)getPcmPlayerStatus:(NSString *)playerId
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject {
+  [self so_getPcmPlayerStatus:playerId resolve:resolve reject:reject];
 }
 
 - (void)destroyPcmPlayer:(NSString *)playerId

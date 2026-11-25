@@ -230,7 +230,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         )) as Record<string, unknown>
       );
     },
-    async release() {
+    async destroy() {
       if (released) return;
       released = true;
       await native.releaseAudioMixer(mixerId);

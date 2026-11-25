@@ -53,7 +53,7 @@ export function PeaksPanel(props: { fileSource: FileSource | null }) {
   const releaseAll = useCallback(async () => {
     const list = held.current;
     held.current = [];
-    await Promise.all(list.map((p) => p.release().catch(() => {})));
+    await Promise.all(list.map((p) => p.destroy().catch(() => {})));
   }, []);
 
   useEffect(

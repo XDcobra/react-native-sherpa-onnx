@@ -376,7 +376,7 @@ export function TimelineStrip(props: {
     setThumbs([]);
     setProject(null);
     if (wi) await releaseOfflineImageBuffer(wi.image).catch(() => {});
-    if (p) await p.release().catch(() => {});
+    if (p) await p.destroy().catch(() => {});
     for (const b of t)
       await releaseOfflineImageBuffer(b.result.image).catch(() => {});
     if (pr) await releaseVideoBuffer(pr.video).catch(() => {});

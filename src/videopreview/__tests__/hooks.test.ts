@@ -1,16 +1,16 @@
-import type { VideoPreviewSnapshot } from '../types';
+import type { VideoPreviewStatus } from '../types';
 import { snapshotForStatusHook } from '../statusSnapshot';
 
-function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
+function snap(over: Partial<VideoPreviewStatus> = {}): VideoPreviewStatus {
   return {
-    playerId: 'vprev_1' as VideoPreviewSnapshot['playerId'],
+    playerId: 'vprev_1' as VideoPreviewStatus['playerId'],
     bufferId: 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     bufferKind: 'offlineVideoBuffer',
     state: 'ready',
-    positionMs: 0,
-    durationMs: 5000,
-    seekableRange: { startMs: 0, endMs: 5000 },
-    liveEdgeMs: null,
+    positionUs: 0,
+    durationUs: 5000,
+    seekableRange: { startUs: 0, endUs: 5000 },
+    liveEdgeUs: null,
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
@@ -30,8 +30,8 @@ function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
 }
 
 describe('snapshotForStatusHook', () => {
-  it('returns the same object on repeated getSnapshot calls', () => {
-    const base = snap({ state: 'paused', positionMs: 1200 });
+  it('returns the same object on repeated getStatus calls', () => {
+    const base = snap({ state: 'paused', positionUs: 1200 });
     const cache = { base: null, out: null };
     const a = snapshotForStatusHook(base, 0, 10_000, true, cache);
     const b = snapshotForStatusHook(base, 0, 10_016, true, cache);
@@ -40,8 +40,8 @@ describe('snapshotForStatusHook', () => {
   });
 
   it('returns a new identity when the event-sourced snap reference changes', () => {
-    const first = snap({ state: 'playing', positionMs: 100 });
-    const second = snap({ state: 'paused', positionMs: 100 });
+    const first = snap({ state: 'playing', positionUs: 100 });
+    const second = snap({ state: 'paused', positionUs: 100 });
     const cache = { base: null, out: null };
     const a = snapshotForStatusHook(first, 1000, 1100, true, cache);
     const b = snapshotForStatusHook(second, 1000, 1500, true, cache);

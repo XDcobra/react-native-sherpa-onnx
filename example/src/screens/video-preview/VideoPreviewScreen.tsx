@@ -230,7 +230,7 @@ export default function VideoPreviewScreen({ route }: Props) {
         const currentPlayer = playerLocal;
         playerLocal = null;
         try {
-          await currentPlayer.release();
+          await currentPlayer.destroy();
         } catch {
           // ignore
         }
@@ -270,7 +270,7 @@ export default function VideoPreviewScreen({ route }: Props) {
           dynamicRange,
           canvas,
           fit: canvas ? canvasFit : undefined,
-          onVideoSize: (size) =>
+          onVideoSizeChanged: (size) =>
             setVideoSizeEvent(`${size.width}×${size.height}`),
           onError,
           onAudioUnavailable,
@@ -573,11 +573,11 @@ export default function VideoPreviewScreen({ route }: Props) {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Picture size</Text>
           <Text style={styles.mono}>
-            snapshot videoSize{' '}
+            status videoSize{' '}
             {status?.videoSize
               ? `${status.videoSize.width}×${status.videoSize.height}`
               : '—'}{' '}
-            · onVideoSize {videoSizeEvent}
+            · onVideoSizeChanged {videoSizeEvent}
           </Text>
           <Text style={styles.mono}>
             canvas{' '}

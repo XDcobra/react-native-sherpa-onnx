@@ -227,6 +227,6 @@ export interface AudioMixer {
   attachToPreview(
     player: import('../videopreview/types').VideoPreviewPlayer | null
   ): Promise<AudioMixerStatus>;
-  /** Stops playback and frees the native mixer and its sources. */
-  release(): Promise<void>;
+  /** Stops playback and frees the native mixer and its sources. Idempotent. */
+  destroy(): Promise<void>;
 }

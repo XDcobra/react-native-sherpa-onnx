@@ -284,7 +284,7 @@ export async function computeAudioPeaks(
         images: Number(res.images),
       };
     },
-    async release() {
+    async destroy() {
       if (released) return;
       released = true;
       await native.releaseAudioPeaks(peaksId);

@@ -347,7 +347,7 @@ class PreviewPlayer {
   mutable std::recursive_mutex mu_;
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;
-  int64_t lastEmittedPosMs_ = -1;
+  int64_t lastEmittedPosUs_ = -1;
   // G6: renderer choice and readouts.
   std::shared_ptr<VsyncGrid> vsync_ = std::make_shared<VsyncGrid>();
   CompositorFactory compositorFactory_;

@@ -101,7 +101,7 @@ export function PreviewParity(props: {
       opened.current = null;
       if (o) {
         void (async () => {
-          await o.player.release().catch(() => {});
+          await o.player.destroy().catch(() => {});
           await releaseVideoBuffer(o.video).catch(() => {});
         })();
       }
@@ -134,7 +134,7 @@ export function PreviewParity(props: {
     setPlayer(p);
     // The view attaches; the first frame shows.
     for (let i = 0; i < 50; i += 1) {
-      const s = await p.getSnapshot();
+      const s = await p.getStatus();
       if ((s.stats.renderer?.framesPresented ?? 0) > 0) break;
       await sleep(100);
     }
@@ -150,14 +150,14 @@ export function PreviewParity(props: {
       const start = o.video.info.seekableStartUs ?? 0;
       const end = o.video.info.seekableEndUs ?? start;
       const total = composition
-        ? ((await o.player.getSnapshot()).durationMs ?? 0) * 1000
+        ? (await o.player.getStatus()).durationUs ?? 0
         : end - start;
       const atUs = composition
         ? Math.min(timeUs, Math.max(0, total - 1))
         : Math.min(start + timeUs, Math.max(start, end - 1));
-      await o.player.seekTo(atUs / 1000, { mode: 'exact' });
+      await o.player.seekTo(atUs, { mode: 'exact' });
       for (let i = 0; i < 30; i += 1) {
-        const s = await o.player.getSnapshot();
+        const s = await o.player.getStatus();
         if (
           s.state !== 'seeking' &&
           (s.stats.renderer?.framesPresented ?? 0) > 0
@@ -214,13 +214,13 @@ export function PreviewParity(props: {
         try {
           const ef = still.frames[0]!;
           const d = cap.difference;
-          const snap = await o.player.getSnapshot();
+          const snap = await o.player.getStatus();
           const r = snap.stats.renderer;
           setLines([
             `clip time ${atUs} µs${texts ? ` · ${texts.length} text(s)` : ''}`,
-            `preview frame ${cap.sourceFrameIndex} (${cap.sourcePtsMs.toFixed(
-              1
-            )} ms) · export frame ${ef.sourceFrameIndex} (${(
+            `preview frame ${cap.sourceFrameIndex} (${(
+              cap.sourcePtsUs / 1000
+            ).toFixed(1)} ms) · export frame ${ef.sourceFrameIndex} (${(
               ef.sourcePtsUs / 1000
             ).toFixed(1)} ms) · ${
               ef.sourceFrameIndex < 0

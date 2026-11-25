@@ -761,14 +761,14 @@ export default function DocumentsScreen() {
           return;
         }
         player
-          .getPlaybackPositionMs()
-          .then((positionMs) => {
+          .getStatus()
+          .then(({ positionUs }) => {
             if (!speakText) {
               return;
             }
             const fraction = Math.min(
               1,
-              Math.max(0, positionMs / durationMsRef.current)
+              Math.max(0, positionUs / 1000 / durationMsRef.current)
             );
             const cursor = Math.floor(fraction * speakText.length);
             if (readingBlocks.length > 0) {

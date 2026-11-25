@@ -129,7 +129,7 @@ void PcmPlayerSession::startPositionReporting() {
         }
         auto cb = session->onPositionCallback;
         if (cb) {
-            cb(session->getPositionMs());
+            cb(session->getPositionUs());
         }
     });
     dispatch_resume(timer);
@@ -174,20 +174,20 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
     }
 }
 
-double PcmPlayerSession::getPositionMs() {
+double PcmPlayerSession::getPositionUs() {
     if (destroyed || playerNode == nil || sampleRate <= 0) return 0.0;
 
     AVAudioTime *nodeTime = [playerNode lastRenderTime];
     if (nodeTime == nil || !nodeTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1000.0;
+        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
     }
     AVAudioTime *playerTime = [playerNode playerTimeForNodeTime:nodeTime];
     if (playerTime == nil || !playerTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1000.0;
+        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
     }
     int64_t samplePos = (int64_t)playerTime.sampleTime;
     if (samplePos < 0) samplePos = 0;
-    return ((double)seekPositionSamples.load() + (double)samplePos) / (double)sampleRate * 1000.0;
+    return ((double)seekPositionSamples.load() + (double)samplePos) / (double)sampleRate * 1e6;
 }
 
 void PcmPlayerSession::destroy() {

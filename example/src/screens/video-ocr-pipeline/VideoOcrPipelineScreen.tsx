@@ -226,7 +226,7 @@ export default function VideoOcrPipelineScreen() {
         const currentPlayer = playerLocal;
         playerLocal = null;
         try {
-          await currentPlayer.release();
+          await currentPlayer.destroy();
         } catch {
           // ignore
         }

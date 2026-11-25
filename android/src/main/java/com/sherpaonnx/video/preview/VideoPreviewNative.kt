@@ -13,7 +13,7 @@ internal object VideoPreviewNative {
 
   external fun nativeSeek(
     playerId: String,
-    positionMs: Long,
+    positionUs: Long,
     mode: String,
     relative: Boolean,
   ): HashMap<String, Any>?

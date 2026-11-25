@@ -1586,7 +1586,7 @@ TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
   ASSERT_TRUE(player->SetComposition(spec).ok);
   EXPECT_EQ(player->compositionDurationUs(), 600'000);
   EXPECT_EQ(player->state().seekableEndUs, 600'000);
-  EXPECT_NE(player->SnapshotJson().find("\"durationMs\":600"), std::string::npos);
+  EXPECT_NE(player->SnapshotJson().find("\"durationUs\":600000"), std::string::npos);
   // Past the end: clamped to the output length.
   PreviewInput seek;
   seek.kind = PreviewInputKind::Seek;
@@ -1619,6 +1619,76 @@ TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
   const int64_t at = player->state().positionUs;
   player->Post(step, at);
   EXPECT_EQ(player->state().positionUs, at);
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
+// The snapshot and the events carry timeline values in microseconds: the
+// position, duration and seekable range of the snapshot, the position of
+// stateChanged / progress, and a clamped seek's requested and actual times.
+TEST(PreviewPlayerComposition, TheSnapshotAndTheEventsCarryMicroseconds) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  std::mutex mu;
+  std::vector<std::pair<std::string, std::string>> events;
+  PreviewRegistry::Instance().SetEventSink(
+      [&](const std::string& type, const std::string&, const std::string& json) {
+        std::lock_guard<std::mutex> l(mu);
+        events.emplace_back(type, json);
+      });
+  PreviewPlayerOptions popts;
+  popts.audioDecision = AudioDecision::Absent;
+  popts.controller.audioOff = true;
+  auto player = PreviewRegistry::Instance().Create(opened.value, popts);
+  player->Post({PreviewInputKind::Prepare}, 0);
+  player->Post({PreviewInputKind::Prepared}, 0);
+  auto spec = MakeSpec({Seg(500'000, 700'000), Gap(200'000), Seg(2'000'000, 2'200'000)});
+  spec->audio = CompositionAudio::None;
+  ASSERT_TRUE(player->SetComposition(spec).ok);
+  PreviewInput seek;
+  seek.kind = PreviewInputKind::Seek;
+  seek.tUs = 450'000;
+  ASSERT_TRUE(player->Post(seek, 0).status.ok);
+  const std::string snap = player->SnapshotJson();
+  EXPECT_NE(snap.find("\"positionUs\":450000"), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"durationUs\":600000"), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"seekableRange\":{\"startUs\":0,\"endUs\":600000}"), std::string::npos)
+      << snap;
+  EXPECT_NE(snap.find("\"liveEdgeUs\":null"), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"composition\":{\"durationUs\":600000"), std::string::npos) << snap;
+  for (const char* old : {"positionMs", "durationMs", "startMs", "endMs", "liveEdgeMs"}) {
+    EXPECT_EQ(snap.find(old), std::string::npos) << old << " in " << snap;
+  }
+  // A seek past the end is clamped to the output length.
+  seek.tUs = 9'000'000;
+  ASSERT_TRUE(player->Post(seek, 0).status.ok);
+  PreviewRegistry::Instance().SetEventSink(nullptr);
+  bool sawProgress = false;
+  bool sawState = false;
+  bool sawClamp = false;
+  {
+    std::lock_guard<std::mutex> l(mu);
+    for (const auto& [type, json] : events) {
+      for (const char* old : {"positionMs", "requestedMs", "actualMs", "startMs", "liveEdgeMs"}) {
+        EXPECT_EQ(json.find(old), std::string::npos) << type << ": " << json;
+      }
+      if (type == "progress" && json.find("\"positionUs\":450000") != std::string::npos &&
+          json.find("\"seekableRange\":{\"startUs\":0,\"endUs\":600000}") != std::string::npos) {
+        sawProgress = true;
+      }
+      if (type == "stateChanged" && json.find("\"positionUs\":") != std::string::npos) {
+        sawState = true;
+      }
+      if (type == "seekClamped" && json.find("\"requestedUs\":9000000") != std::string::npos &&
+          json.find("\"actualUs\":600000") != std::string::npos) {
+        sawClamp = true;
+      }
+    }
+  }
+  EXPECT_TRUE(sawProgress);
+  EXPECT_TRUE(sawState);
+  EXPECT_TRUE(sawClamp);
   PreviewRegistry::Instance().Release(player->id());
   VideoRegistry::Instance().Release(opened.value->id());
 }

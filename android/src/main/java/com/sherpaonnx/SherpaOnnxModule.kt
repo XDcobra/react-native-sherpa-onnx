@@ -202,14 +202,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         // JS context may be torn down
       }
     }
-    it.onPlayerPosition = { playerId, bufferId, positionMs ->
+    it.onPlayerPosition = { playerId, bufferId, positionUs ->
       try {
         val eventEmitter = reactApplicationContext
           .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
         val payload = Arguments.createMap()
         payload.putString("playerId", playerId)
         payload.putString("bufferId", bufferId)
-        payload.putDouble("positionMs", positionMs)
+        payload.putDouble("positionUs", positionUs)
         eventEmitter.emit("pcmPlayerPosition", payload)
       } catch (_: Exception) {
         // JS context may be torn down
@@ -5531,7 +5531,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun videoPreviewSeek(
     playerId: String,
-    positionMs: Double,
+    positionUs: Double,
     mode: String,
     relative: Boolean,
     requestId: String,
@@ -5539,7 +5539,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.seek(playerId, positionMs, mode, relative)
+      val map = com.sherpaonnx.video.preview.VideoPreviewService.seek(playerId, positionUs, mode, relative)
       val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
       if (!err.isNullOrEmpty()) {
         promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
@@ -7601,11 +7601,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     playerId: String,
     audioBufferId: String,
     volume: Double,
-    startMs: Double,
+    startAtUs: Double,
     autoplay: Boolean,
     promise: Promise
   ) {
-    pcmPlayerService.create(playerId, audioBufferId, volume, startMs, autoplay, promise)
+    pcmPlayerService.create(playerId, audioBufferId, volume, startAtUs, autoplay, promise)
   }
 
   override fun listAvailableOutputDevices(promise: Promise) {
@@ -7620,16 +7620,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     pcmPlayerService.resume(playerId, promise)
   }
 
-  override fun seekPcmPlayerToMs(playerId: String, positionMs: Double, promise: Promise) {
-    pcmPlayerService.seekToMs(playerId, positionMs, promise)
+  override fun seekPcmPlayer(playerId: String, positionUs: Double, promise: Promise) {
+    pcmPlayerService.seekTo(playerId, positionUs, promise)
   }
 
   override fun restartPcmPlayer(playerId: String, promise: Promise) {
     pcmPlayerService.restart(playerId, promise)
   }
 
-  override fun getPcmPlayerPositionMs(playerId: String, promise: Promise) {
-    pcmPlayerService.getPositionMs(playerId, promise)
+  override fun getPcmPlayerStatus(playerId: String, promise: Promise) {
+    pcmPlayerService.getStatus(playerId, promise)
   }
 
   override fun destroyPcmPlayer(playerId: String, promise: Promise) {

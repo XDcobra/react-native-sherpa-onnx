@@ -1644,7 +1644,7 @@ export async function exportVideo(
       options.signal.removeEventListener('abort', abortHandler);
     }
     if (ownMixer) {
-      await ownMixer.release().catch(() => undefined);
+      await ownMixer.destroy().catch(() => undefined);
     }
     await composition?.release();
   }
