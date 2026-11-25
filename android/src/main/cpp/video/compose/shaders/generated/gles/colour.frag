@@ -193,13 +193,11 @@ highp vec3 applyGamut(int mode, highp vec3 l, highp vec4 r0, highp vec4 r1, high
     }
     highp vec3 d = (vec3(y) - m) / vec3(y);
     highp float reach = max(d.x, max(d.y, d.z));
-    if (reach <= 0.800000011920928955078125)
+    if (reach <= 1.0)
     {
         return m;
     }
-    highp float over = reach - 0.800000011920928955078125;
-    highp float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
-    return max(vec3(y) - ((vec3(y) - m) * (compressed / reach)), vec3(0.0));
+    return max(vec3(y) - ((vec3(y) - m) / vec3(reach)), vec3(0.0));
 }
 
 highp vec3 lut1dAt(highp sampler2D lut, int i)
@@ -439,48 +437,48 @@ highp float bt1886InverseEotf(highp float l)
 
 highp vec3 sdrEncode(int curve, highp vec3 l)
 {
-    highp vec3 _1366;
+    highp vec3 _1353;
     if (curve == 2)
     {
         highp float param = l.x;
-        highp float _1372 = srgbInverseEotf(param);
+        highp float _1359 = srgbInverseEotf(param);
         highp float param_1 = l.y;
-        highp float _1376 = srgbInverseEotf(param_1);
+        highp float _1363 = srgbInverseEotf(param_1);
         highp float param_2 = l.z;
-        highp float _1380 = srgbInverseEotf(param_2);
-        _1366 = vec3(_1372, _1376, _1380);
+        highp float _1367 = srgbInverseEotf(param_2);
+        _1353 = vec3(_1359, _1363, _1367);
     }
     else
     {
         highp float param_3 = l.x;
         highp float param_4 = l.y;
         highp float param_5 = l.z;
-        _1366 = vec3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+        _1353 = vec3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
     }
-    return _1366;
+    return _1353;
 }
 
 highp vec3 sdrDecode(int curve, highp vec3 v)
 {
-    highp vec3 _1401;
+    highp vec3 _1388;
     if (curve == 2)
     {
         highp float param = v.x;
-        highp float _1407 = srgbEotf(param);
+        highp float _1394 = srgbEotf(param);
         highp float param_1 = v.y;
-        highp float _1411 = srgbEotf(param_1);
+        highp float _1398 = srgbEotf(param_1);
         highp float param_2 = v.z;
-        highp float _1415 = srgbEotf(param_2);
-        _1401 = vec3(_1407, _1411, _1415);
+        highp float _1402 = srgbEotf(param_2);
+        _1388 = vec3(_1394, _1398, _1402);
     }
     else
     {
         highp float param_3 = v.x;
         highp float param_4 = v.y;
         highp float param_5 = v.z;
-        _1401 = vec3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+        _1388 = vec3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
     }
-    return _1401;
+    return _1388;
 }
 
 highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
@@ -566,12 +564,12 @@ highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3,
         return clamp(rgb, vec3(0.0), vec3(1.0));
     }
     int decode = int(c.stage.y + 0.5);
-    highp vec3 _1453;
+    highp vec3 _1440;
     if (decode == 6)
     {
         highp vec3 param = rgb;
         highp float param_1 = c.nits.z;
-        _1453 = appleLogToDisplay(param, param_1);
+        _1440 = appleLogToDisplay(param, param_1);
     }
     else
     {
@@ -579,9 +577,9 @@ highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3,
         highp vec3 param_3 = rgb;
         highp float param_4 = c.nits.x;
         highp float param_5 = c.nits.z;
-        _1453 = decodeCurve(param_2, param_3, param_4, param_5);
+        _1440 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    highp vec3 l = _1453;
+    highp vec3 l = _1440;
     int flags = int(c.stage.w + 0.5);
     int mode = int(c.modes.x + 0.5);
     highp float strength = clamp(c.nits.w, 0.0, 1.0);
@@ -595,27 +593,27 @@ highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3,
         highp vec3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / vec3(0.0203000009059906005859375);
         ColourStage param_11 = c;
         highp vec3 param_12 = x;
-        highp vec3 _1523 = sampleLut(param_11, param_12, lut3, lut1);
-        x = mix(x, _1523, vec3(strength));
+        highp vec3 _1510 = sampleLut(param_11, param_12, lut3, lut1);
+        x = mix(x, _1510, vec3(strength));
         l = max(x, vec3(0.0)) * 0.0203000009059906005859375;
     }
     else
     {
         if ((mode == 1) || (mode == 3))
         {
-            highp vec3 _1542;
+            highp vec3 _1529;
             if ((flags & 2) != 0)
             {
                 highp vec3 param_13 = l;
                 highp vec4 param_14 = c.eetf709;
                 bool param_15 = false;
-                _1542 = toneMapMaxRgb(param_13, param_14, param_15);
+                _1529 = toneMapMaxRgb(param_13, param_14, param_15);
             }
             else
             {
-                _1542 = l;
+                _1529 = l;
             }
-            highp vec3 t = _1542;
+            highp vec3 t = _1529;
             int param_16 = int(c.modes.z + 0.5);
             highp vec3 param_17 = t;
             highp vec4 param_18 = c.sdr0;
@@ -626,12 +624,12 @@ highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3,
             int param_21 = curve;
             highp vec3 param_22 = s709 / vec3(0.0203000009059906005859375);
             highp vec3 base = clamp(sdrEncode(param_21, param_22), vec3(0.0), vec3(1.0));
-            bvec3 _1596 = bvec3(mode == 1);
-            highp vec3 lutIn = vec3(_1596.x ? base.x : rgb.x, _1596.y ? base.y : rgb.y, _1596.z ? base.z : rgb.z);
+            bvec3 _1583 = bvec3(mode == 1);
+            highp vec3 lutIn = vec3(_1583.x ? base.x : rgb.x, _1583.y ? base.y : rgb.y, _1583.z ? base.z : rgb.z);
             ColourStage param_23 = c;
             highp vec3 param_24 = lutIn;
-            highp vec3 _1604 = sampleLut(param_23, param_24, lut3, lut1);
-            highp vec3 o = clamp(mix(base, _1604, vec3(strength)), vec3(0.0), vec3(1.0));
+            highp vec3 _1591 = sampleLut(param_23, param_24, lut3, lut1);
+            highp vec3 o = clamp(mix(base, _1591, vec3(strength)), vec3(0.0), vec3(1.0));
             int param_25 = curve;
             highp vec3 param_26 = o;
             l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
@@ -667,26 +665,26 @@ highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3,
 void main()
 {
     highp vec4 s = texture(uSource, vUv);
-    highp float _1695;
+    highp float _1682;
     if (u.flags.x > 0.5)
     {
-        _1695 = s.w;
+        _1682 = s.w;
     }
     else
     {
-        _1695 = 1.0;
+        _1682 = 1.0;
     }
-    highp float a = _1695;
-    highp vec3 _1705;
+    highp float a = _1682;
+    highp vec3 _1692;
     if (a > 0.0)
     {
-        _1705 = s.xyz / vec3(a);
+        _1692 = s.xyz / vec3(a);
     }
     else
     {
-        _1705 = vec3(0.0);
+        _1692 = vec3(0.0);
     }
-    highp vec3 straight = _1705;
+    highp vec3 straight = _1692;
     highp vec3 param = straight;
     ColourStage param_1;
     param_1.stage = u.colour.stage;

@@ -237,13 +237,11 @@ float3 applyGamut(thread const int& mode, thread const float3& l, thread const f
     }
     float3 d = (float3(y) - m) / float3(y);
     float reach = fast::max(d.x, fast::max(d.y, d.z));
-    if (reach <= 0.800000011920928955078125)
+    if (reach <= 1.0)
     {
         return m;
     }
-    float over = reach - 0.800000011920928955078125;
-    float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
-    return fast::max(float3(y) - ((float3(y) - m) * (compressed / reach)), float3(0.0));
+    return fast::max(float3(y) - ((float3(y) - m) / float3(reach)), float3(0.0));
 }
 
 static inline __attribute__((always_inline))
@@ -495,49 +493,49 @@ float bt1886InverseEotf(thread const float& l)
 static inline __attribute__((always_inline))
 float3 sdrEncode(thread const int& curve, thread const float3& l)
 {
-    float3 _1366;
+    float3 _1353;
     if (curve == 2)
     {
         float param = l.x;
-        float _1372 = srgbInverseEotf(param);
+        float _1359 = srgbInverseEotf(param);
         float param_1 = l.y;
-        float _1376 = srgbInverseEotf(param_1);
+        float _1363 = srgbInverseEotf(param_1);
         float param_2 = l.z;
-        float _1380 = srgbInverseEotf(param_2);
-        _1366 = float3(_1372, _1376, _1380);
+        float _1367 = srgbInverseEotf(param_2);
+        _1353 = float3(_1359, _1363, _1367);
     }
     else
     {
         float param_3 = l.x;
         float param_4 = l.y;
         float param_5 = l.z;
-        _1366 = float3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+        _1353 = float3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
     }
-    return _1366;
+    return _1353;
 }
 
 static inline __attribute__((always_inline))
 float3 sdrDecode(thread const int& curve, thread const float3& v)
 {
-    float3 _1401;
+    float3 _1388;
     if (curve == 2)
     {
         float param = v.x;
-        float _1407 = srgbEotf(param);
+        float _1394 = srgbEotf(param);
         float param_1 = v.y;
-        float _1411 = srgbEotf(param_1);
+        float _1398 = srgbEotf(param_1);
         float param_2 = v.z;
-        float _1415 = srgbEotf(param_2);
-        _1401 = float3(_1407, _1411, _1415);
+        float _1402 = srgbEotf(param_2);
+        _1388 = float3(_1394, _1398, _1402);
     }
     else
     {
         float param_3 = v.x;
         float param_4 = v.y;
         float param_5 = v.z;
-        _1401 = float3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+        _1388 = float3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
     }
-    return _1401;
+    return _1388;
 }
 
 static inline __attribute__((always_inline))
@@ -627,12 +625,12 @@ float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, t
         return fast::clamp(rgb, float3(0.0), float3(1.0));
     }
     int decode = int(c.stage.y + 0.5);
-    float3 _1453;
+    float3 _1440;
     if (decode == 6)
     {
         float3 param = rgb;
         float param_1 = c.nits.z;
-        _1453 = appleLogToDisplay(param, param_1);
+        _1440 = appleLogToDisplay(param, param_1);
     }
     else
     {
@@ -640,9 +638,9 @@ float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, t
         float3 param_3 = rgb;
         float param_4 = c.nits.x;
         float param_5 = c.nits.z;
-        _1453 = decodeCurve(param_2, param_3, param_4, param_5);
+        _1440 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    float3 l = _1453;
+    float3 l = _1440;
     int flags = int(c.stage.w + 0.5);
     int mode = int(c.modes.x + 0.5);
     float strength = fast::clamp(c.nits.w, 0.0, 1.0);
@@ -656,27 +654,27 @@ float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, t
         float3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / float3(0.0203000009059906005859375);
         ColourStage param_11 = c;
         float3 param_12 = x;
-        float3 _1523 = sampleLut(param_11, param_12, lut3, lut3Smplr, lut1, lut1Smplr);
-        x = mix(x, _1523, float3(strength));
+        float3 _1510 = sampleLut(param_11, param_12, lut3, lut3Smplr, lut1, lut1Smplr);
+        x = mix(x, _1510, float3(strength));
         l = fast::max(x, float3(0.0)) * 0.0203000009059906005859375;
     }
     else
     {
         if ((mode == 1) || (mode == 3))
         {
-            float3 _1542;
+            float3 _1529;
             if ((flags & 2) != 0)
             {
                 float3 param_13 = l;
                 float4 param_14 = c.eetf709;
                 bool param_15 = false;
-                _1542 = toneMapMaxRgb(param_13, param_14, param_15);
+                _1529 = toneMapMaxRgb(param_13, param_14, param_15);
             }
             else
             {
-                _1542 = l;
+                _1529 = l;
             }
-            float3 t = _1542;
+            float3 t = _1529;
             int param_16 = int(c.modes.z + 0.5);
             float3 param_17 = t;
             float4 param_18 = c.sdr0;
@@ -690,8 +688,8 @@ float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, t
             float3 lutIn = select(rgb, base, bool3(mode == 1));
             ColourStage param_23 = c;
             float3 param_24 = lutIn;
-            float3 _1604 = sampleLut(param_23, param_24, lut3, lut3Smplr, lut1, lut1Smplr);
-            float3 o = fast::clamp(mix(base, _1604, float3(strength)), float3(0.0), float3(1.0));
+            float3 _1591 = sampleLut(param_23, param_24, lut3, lut3Smplr, lut1, lut1Smplr);
+            float3 o = fast::clamp(mix(base, _1591, float3(strength)), float3(0.0), float3(1.0));
             int param_25 = curve;
             float3 param_26 = o;
             l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
@@ -728,26 +726,26 @@ fragment colour_fs_out colour_fs(colour_fs_in in [[stage_in]], constant ColourUn
 {
     colour_fs_out out = {};
     float4 s = uSource.sample(uSourceSmplr, in.vUv);
-    float _1695;
+    float _1682;
     if (u.flags.x > 0.5)
     {
-        _1695 = s.w;
+        _1682 = s.w;
     }
     else
     {
-        _1695 = 1.0;
+        _1682 = 1.0;
     }
-    float a = _1695;
-    float3 _1705;
+    float a = _1682;
+    float3 _1692;
     if (a > 0.0)
     {
-        _1705 = s.xyz / float3(a);
+        _1692 = s.xyz / float3(a);
     }
     else
     {
-        _1705 = float3(0.0);
+        _1692 = float3(0.0);
     }
-    float3 straight = _1705;
+    float3 straight = _1692;
     float3 param = straight;
     ColourStage param_1;
     param_1.stage = u.colour.stage;

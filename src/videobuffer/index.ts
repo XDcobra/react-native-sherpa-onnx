@@ -374,9 +374,19 @@ export function parseProbeColour(
       x = {};
     }
   }
+  const transfer = Number(colour.transfer ?? 2);
+  // Without the native extras (an older bridge), the curve the H.273 code names.
+  const fromTransfer: VideoColourCurve =
+    transfer === 16
+      ? 'pq'
+      : transfer === 18
+      ? 'hlg'
+      : [1, 2, 6, 7, 13, 14, 15].includes(transfer)
+      ? 'sdr'
+      : 'unknown';
   const curve = PROBE_CURVES.includes(x.curve as VideoColourCurve)
     ? (x.curve as VideoColourCurve)
-    : 'unknown';
+    : fromTransfer;
   const out: VideoProbeColour = {
     primaries: Number(colour.primaries ?? 2),
     transfer: Number(colour.transfer ?? 2),

@@ -1408,6 +1408,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/bitstream_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/stream_hdr_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/hdr_export_support_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/memory_budget_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_slab_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/decoded_cache_test.cpp"

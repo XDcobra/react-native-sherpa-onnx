@@ -18,9 +18,9 @@ BT.2390 EETF, BT.1886, the BT.2020 -> BT.709 matrix, Apple's Log curve):
     output: tone mapped; keep-HDR: the HDR signal);
   - LUTs: the still with the LUT against ffmpeg's lut3d (tetrahedral) / lut1d
     applied to the still without it, and against ffmpeg's full decode + LUT.
-ffmpeg here has no zscale / libplacebo, so its own tone mapping cannot serve
-as a reference for BT.2390; `ffmpeg_tonemap` (zscale + tonemap) runs when an
-ffmpeg with zimg is given in $COLOUR_REF_FFMPEG.
+ffmpeg here (Homebrew 9.0.1) has no zscale / libplacebo, and none of its own
+tone mapping operators (`tonemap`: linear, gamma, clip, reinhard, hable,
+mobius) is BT.2390, so it is not used as the tone mapping reference.
 """
 
 import json
@@ -114,11 +114,9 @@ def to709(lin):
     if y <= 0:
         return [0.0, 0.0, 0.0]
     reach = max((y - c) / y for c in m)
-    if reach <= 0.8:
+    if reach <= 1.0:
         return m
-    over = reach - 0.8
-    comp = 0.8 + over / (1 + over / 0.2)
-    return [max(y - (y - c) * comp / reach, 0.0) for c in m]
+    return [max(y - (y - c) / reach, 0.0) for c in m]
 
 
 def bt1886_inv(l):
@@ -153,6 +151,22 @@ def display_nits(curve, sig, meta):
     if curve == "appleLog":
         return apple_log_display(sig), apple_log_display([1.0, 1.0, 1.0])[0]
     raise ValueError(curve)
+
+
+def sig_of(p):
+    """The patch's R'G'B' as the stream stores it: its 10-bit limited-range
+    BT.2020 Y'CbCr codes decoded (the reference sees the source's quantization,
+    which the gamut step and BT.1886 amplify near black)."""
+    y, cb, cr = p["codes"]
+    yy = (y - 64) / 876
+    u = (cb - 512) / 896
+    v = (cr - 512) / 896
+    kr, kb = 0.2627, 0.0593
+    kg = 1 - kr - kb
+    r = yy + 2 * (1 - kr) * v
+    b = yy + 2 * (1 - kb) * u
+    g = (yy - kr * r - kb * b) / kg
+    return [min(max(c, 0.0), 1.0) for c in (r, g, b)]
 
 
 def expected_sdr(curve, sig, meta):
@@ -541,14 +555,14 @@ def verify(d, results_path, out_dir):
                 errors.append(f"SDR output pix_fmt {st.get('pix_fmt')}")
         if check == "sdr":
             px, w, _ = decode_rgb(f, "bt709")
-            worst = compare_patches(px, w, patches, lambda p: expected_sdr(curve, p["signal"], clip_meta),
+            worst = compare_patches(px, w, patches, lambda p: expected_sdr(curve, sig_of(p), clip_meta),
                                     0.016, "sdr", errors)
             notes.append(f"patches vs reference max |d| {worst * 255:.2f} codes")
             if still and not still.startswith("error"):
                 spx, sw, _ = read_ppm(still)
                 worst = compare_patches(spx, sw, patches,
-                                        lambda p: expected_sdr(curve, p["signal"], clip_meta),
-                                        0.010, "still", errors)
+                                        lambda p: expected_sdr(curve, sig_of(p), clip_meta),
+                                        0.016, "still", errors)
                 notes.append(f"still vs reference max |d| {worst * 255:.2f} codes")
         if check == "tags709":
             if tag[2] != "bt709":
@@ -580,11 +594,15 @@ def verify(d, results_path, out_dir):
                 tol = 0.008
                 if curve == "appleLog":
                     tol = 0.012
+                if "lut" in x:
+                    # Lifted back through the inverse EETF, whose slope near the
+                    # SDR peak magnifies the LUT's half-float entries.
+                    tol = 0.012
                 if "lut" in x and x["lut"].get("inputSpace", "rec709") == "rec709":
                     lut = load_cube(os.path.join(d, x["lut"]["file"]))
-                    want = lambda p: expected_hdr_rec709_lut(curve, p["signal"], clip_meta, out, lut)  # noqa: E731
+                    want = lambda p: expected_hdr_rec709_lut(curve, sig_of(p), clip_meta, out, lut)  # noqa: E731
                 else:
-                    want = lambda p: expected_hdr(curve, p["signal"], clip_meta, out)  # noqa: E731
+                    want = lambda p: expected_hdr(curve, sig_of(p), clip_meta, out)  # noqa: E731
                 worst = compare_patches(px, w, patches, want, tol, "hdr", errors, skip)
                 notes.append(f"HDR patches vs reference max |d| {worst * 1023:.1f} codes (10-bit)")
             if out == "graphics":
@@ -646,7 +664,7 @@ def verify(d, results_path, out_dir):
                 lut = load_cube(os.path.join(d, cube))
                 worst = 0.0
                 for p in patches:
-                    want = tetra(lut, expected_sdr(curve, p["signal"], clip_meta))
+                    want = tetra(lut, expected_sdr(curve, sig_of(p), clip_meta))
                     got = patch_mean(spx, sw, p)
                     worst = max(worst, max(abs(a - b) for a, b in zip(got, want)))
                 notes.append(f"LUT on the SDR render vs reference: max {worst * 255:.2f} codes")

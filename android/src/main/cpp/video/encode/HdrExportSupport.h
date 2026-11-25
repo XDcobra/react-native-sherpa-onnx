@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "codec/CodecTypes.h"
+#include "encode/EncoderInputMode.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -31,6 +32,15 @@ struct HdrExportSupport {
 HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& providers,
                                        const std::function<bool(const std::string&)>& canOpenMain10,
                                        bool dolbyVision);
+
+/**
+ * The same with the platform of the query set (`EncoderInputQueryFor` reads
+ * it from the build): host tests ask for Android's decision at an API level.
+ */
+HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
+                                         const std::vector<codec::Provider>& providers,
+                                         const std::function<bool(const std::string&)>& canOpenMain10,
+                                         bool dolbyVision);
 
 /** The catalog's HEVC encoders, by rank (the order the selector tries them). */
 std::vector<codec::Provider> HevcEncodeProviders();

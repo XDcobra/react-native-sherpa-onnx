@@ -361,8 +361,9 @@ export interface VideoColourLook {
 
 /**
  * E25 output: `sdr` (default) tone maps HDR and Log clips to 8-bit BT.709
- * with our own operator (BT.2390 EETF on the largest channel, BT.2020 ->
- * BT.709 with soft gamut compression). `keepHdr` writes 10-bit HEVC Main10,
+ * with our own operator (BT.2390 EETF on the largest channel; BT.2020 ->
+ * BT.709 keeps colours inside BT.709 as they are and moves the others
+ * towards grey to its edge). `keepHdr` writes 10-bit HEVC Main10,
  * BT.2020, HLG or PQ (`hdrFormat`, default: the main clip's own), with the
  * colour tags, `colr`, and for PQ the mastering display and content light
  * level; see `getHdrExportSupport()`.

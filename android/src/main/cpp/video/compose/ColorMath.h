@@ -211,16 +211,21 @@ struct LumaCoeffs {
 };
 
 /**
- * Soft gamut compression after a conversion to a smaller gamut (E25, BT.2020
- * -> BT.709). A colour moves towards the grey of its own luminance (in the
- * target's luma weights), so luminance and hue stay. With the reach
- * `d = max_c (Y - c) / Y` (1 = a channel at 0, above 1 = outside the gamut),
- * reaches up to `kGamutKnee` pass; above it
- * `d' = k + (d - k) / (1 + (d - k) / (1 - k))` approaches 1 (the gamut edge)
- * and the colour is scaled towards grey by d' / d. Non-positive luminance gives
+ * Gamut mapping after a conversion to a smaller gamut (E25, BT.2020 ->
+ * BT.709). Colours inside the target gamut pass unchanged; a colour outside
+ * it moves towards the grey of its own luminance (in the target's luma
+ * weights) until it reaches the gamut edge, so its luminance and hue stay
+ * (no channel clipping, which shifts hue). With the reach
+ * `d = max_c (Y - c) / Y` (1 = a channel at 0, above 1 = outside), the colour
+ * is scaled towards grey by 1 / d when d > 1. Non-positive luminance gives
  * black.
+ *
+ * A soft knee below the edge (compressing in-gamut colours near it, as ACES'
+ * reference gamut compression does) was tried and dropped: in linear light it
+ * lifts the zero channels of saturated BT.709 colours, which BT.1886 then
+ * shows as 40-70 codes (a pure yellow got blue 71/255), and most HDR footage
+ * is mastered inside BT.709 / P3.
  */
-inline constexpr double kGamutKnee = 0.8;
 Vec3 CompressToGamut(const Vec3& linear, const LumaCoeffs& target);
 
 /** Luminance weights of an H.273 primaries code (row Y of `RgbToXyz`). */

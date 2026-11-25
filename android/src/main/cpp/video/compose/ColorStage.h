@@ -180,8 +180,8 @@ struct GamutStep {
  *  2. the colour operations: a LUT in its input space, tone mapping (BT.2390
  *     EETF on the largest channel, `ToneMapMaxRgb`) where the source's peak is
  *     above the output's;
- *  3. convert the gamut to the output primaries (soft compression into a
- *     smaller gamut);
+ *  3. convert the gamut to the output primaries (into a smaller gamut: colours
+ *     outside it move towards grey to its edge, `CompressToGamut`);
  *  4. encode with the output transfer.
  * `identity` short-cuts all four (SDR source on SDR output of the same gamut,
  * no operations): the shader then passes the encoded values through, which is

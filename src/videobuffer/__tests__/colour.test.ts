@@ -228,7 +228,7 @@ describe('probeVideo colour (E25)', () => {
     });
   });
 
-  it('keeps the H.273 codes and reports unknown without the extras', async () => {
+  it('keeps the H.273 codes and names the curve without the extras', async () => {
     native.probeVideoFileContainer!.mockResolvedValue({
       displayWidth: 2,
       displayHeight: 2,
@@ -243,7 +243,7 @@ describe('probeVideo colour (E25)', () => {
       transfer: 1,
       matrix: 1,
       range: 1,
-      curve: 'unknown',
+      curve: 'sdr',
       bitDepth: 8,
     });
   });

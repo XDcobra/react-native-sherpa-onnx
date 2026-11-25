@@ -30,6 +30,14 @@ std::string Escape(const std::string& s) {
 HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& providers,
                                        const std::function<bool(const std::string&)>& canOpenMain10,
                                        bool dolbyVision) {
+  const EncoderInputQuery here = EncoderInputQueryFor(codec::Provider{}, VideoCodec::Hevc, 10);
+  return QueryHdrExportSupportOn(here.host, here.androidApi, providers, canOpenMain10, dolbyVision);
+}
+
+HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
+                                         const std::vector<codec::Provider>& providers,
+                                         const std::function<bool(const std::string&)>& canOpenMain10,
+                                         bool dolbyVision) {
   HdrExportSupport s;
   std::string refusals;
   for (const codec::Provider& p : providers) {
@@ -37,7 +45,10 @@ HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& provi
         !p.available) {
       continue;
     }
-    const EncoderInputChoice c = ChooseEncoderInput(EncoderInputQueryFor(p, VideoCodec::Hevc, 10));
+    EncoderInputQuery q = EncoderInputQueryFor(p, VideoCodec::Hevc, 10);
+    q.host = host;
+    q.androidApi = androidApi;
+    const EncoderInputChoice c = ChooseEncoderInput(q);
     if (!c.status.ok) {
       refusals += (refusals.empty() ? "" : "; ") + p.name + ": " + c.why;
       continue;

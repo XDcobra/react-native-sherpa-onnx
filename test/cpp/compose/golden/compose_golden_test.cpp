@@ -450,10 +450,24 @@ TEST(ComposeGolden, ColourStagesToneMapKeepHdrLogAndLuts) {
         p, ColorMatrix::Bt2020, Renderer::IntermediateFormat(dev.caps(), canvas, 10));
     const reference::Image ref = ReferenceRender(s, {&inter}, canvas);
     const bool deep = c.output.bitDepth > 8;
-    // Float shaders against the double reference through PQ / HLG / Log
-    // curves (exponents up to 78): 2 codes at 8 bits, 3 at 10 bits.
-    Expect("colour " + c.name, Compare(gpu, ref.px, deep ? 1023 : 255, canvas == TextureFormat::Rgb10A2),
-           deep ? 3.0 : 2.0, deep ? 50.0 : 44.0);
+    const Diff diff = Compare(gpu, ref.px, deep ? 1023 : 255, canvas == TextureFormat::Rgb10A2);
+    const bool hdrToSdr = !deep && IsHdrSource(c.source);
+    if (hdrToSdr) {
+      // HDR -> SDR: colours on the BT.709 edge of a BT.2020 source come out
+      // with a channel near 0 that is the difference of much larger terms
+      // (the 2020 -> 709 matrix); a 1-ulp difference of the RGBA16F
+      // intermediate (11-bit mantissa, finer than the 10-bit source) between
+      // the GPU and the double reference is magnified there by the PQ / HLG /
+      // Log decode and then by BT.1886's slope near black (code 8 = 0.02 %
+      // of white). So a few such samples may be several codes apart; every
+      // other sample is within 1 code.
+      Expect("colour " + c.name, diff, 10.0, 55.0);
+      EXPECT_LE(diff.overOne, static_cast<int>(gpu.v.size() / 200)) << c.name;
+    } else {
+      // Float shaders against the double reference through PQ / HLG / Log
+      // curves (exponents up to 78): 2 codes at 8 bits, 3 at 10 bits.
+      Expect("colour " + c.name, diff, deep ? 3.0 : 2.0, deep ? 50.0 : 44.0);
+    }
   }
 }
 

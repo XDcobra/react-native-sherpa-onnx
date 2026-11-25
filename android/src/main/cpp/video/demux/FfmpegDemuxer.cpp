@@ -1,5 +1,6 @@
 #include "demux/FfmpegDemuxer.h"
 #include "demux/FfmpegProbe.h"
+#include "demux/BitstreamUtil.h"
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
@@ -709,6 +710,24 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   auto scanned = EnsurePacketIndex();
   if (!scanned.ok) {
     return scanned;
+  }
+  // E25: phone encoders often carry the HDR10 SEI only in the first access
+  // unit (not in the hvcC): read it from the first sample when the
+  // configuration and the container said nothing.
+  if (track_.codec == VideoCodec::Hevc && !track_.hdr.hasMastering &&
+      !track_.hdr.hasContentLight && timeline_.frameCount() > 0) {
+    SampleEntry first;
+    if (timeline_.Get(0, &first).ok && first.fileOffset >= 0 && first.size > 0 &&
+        first.size <= (4u << 20)) {
+      std::vector<uint8_t> au(first.size);
+      if (DefaultFileIo().Pread(impl_->fd, au.data(), au.size(), first.fileOffset) ==
+          static_cast<int64_t>(au.size())) {
+        const int lengthSize = BitstreamUtil::NalLengthSize(VideoCodec::Hevc, track_.codecConfig);
+        ScanHevcAccessUnitForHdr(au.data(), au.size(),
+                                 BitstreamUtil::LooksAnnexB(au.data(), au.size()) ? 0 : lengthSize,
+                                 &track_.hdr);
+      }
+    }
   }
   impl_->counting = false;
   openBytes_ = impl_->bytes;

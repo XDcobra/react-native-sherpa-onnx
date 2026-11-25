@@ -252,6 +252,25 @@ def insert_into_sample_entry(path, extra, drop=()):
     open(path, "wb").write(bytes(buf))
 
 
+def hvcc_without_sei(path):
+    """The file's hvcC box rebuilt without its SEI arrays (NAL types 39 / 40)."""
+    b = open(path, "rb").read()
+    i = b.find(b"hvcC")
+    size = struct.unpack(">I", b[i - 4:i])[0]
+    c = b[i + 4:i - 4 + size]
+    head, n, p, arrays = c[:22], c[22], 23, []
+    for _ in range(n):
+        t = c[p] & 0x3F
+        count = struct.unpack(">H", c[p + 1:p + 3])[0]
+        q = p + 3
+        for _ in range(count):
+            q += 2 + struct.unpack(">H", c[q:q + 2])[0]
+        if t not in (39, 40):
+            arrays.append(c[p:q])
+        p = q
+    return box(b"hvcC", head + bytes([len(arrays)]) + b"".join(arrays))
+
+
 def box(typ, payload):
     return struct.pack(">I4s", 8 + len(payload), typ) + payload
 
@@ -307,6 +326,13 @@ def main():
     ffmpeg_encode(raw_pq, f"{out}/pq10_4000.mp4", f"{base}:{vui_pq}:{sei4000}", tags_pq)
     meta["clips"]["pq10_4000.mp4"] = {"curve": "pq", "patches": p_pq, "masterPeak": 4000,
                                       "maxCll": 4000, "maxFall": 400}
+    # The HDR10 SEI in the access units only (the hvcC rebuilt without it), as
+    # phone encoders write it.
+    ffmpeg_encode(raw_pq, f"{out}/pq10_au.mp4", f"{base}:{vui_pq}:{sei}", tags_pq)
+    insert_into_sample_entry(f"{out}/pq10_au.mp4", hvcc_without_sei(f"{out}/pq10_au.mp4"),
+                             drop=(b"hvcC",))
+    meta["clips"]["pq10_au.mp4"] = {"curve": "pq", "patches": p_pq, "masterPeak": 1000,
+                                    "maxCll": 1000, "maxFall": 400}
     ffmpeg_encode(raw_pq, f"{out}/pq10_box.mp4", f"{base}:{vui_pq}", tags_pq)
     insert_into_sample_entry(f"{out}/pq10_box.mp4", mdcv_box() + clli_box(1000, 400))
     meta["clips"]["pq10_box.mp4"] = {"curve": "pq", "patches": p_pq, "masterPeak": 1000,

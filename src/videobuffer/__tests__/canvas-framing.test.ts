@@ -261,7 +261,15 @@ describe('getExportOutputSize and probeVideo', () => {
       displayWidth: 1080,
       displayHeight: 1920,
       rotation: 90,
-      colour: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
+      // E25 added the curve and the bit depth (here named from the H.273 code).
+      colour: {
+        primaries: 1,
+        transfer: 1,
+        matrix: 1,
+        range: 1,
+        curve: 'sdr',
+        bitDepth: 8,
+      },
       codedWidth: 1920,
       codedHeight: 1080,
     });

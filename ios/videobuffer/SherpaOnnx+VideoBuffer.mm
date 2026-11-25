@@ -32,6 +32,7 @@
 #import "VideoToolboxDecoder.h"
 #import "VideoToolboxEncoder.h"
 
+#import <AVFoundation/AVFoundation.h>
 #import <VideoToolbox/VideoToolbox.h>
 
 #include <atomic>
@@ -318,6 +319,50 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
  * resolved to a path (its handle goes to `handles`, cleaned up after the call).
  * Videos are offline VideoBuffers already. `@""` when there is none.
  */
+/**
+ * E25: the log curve AVFoundation reads from a file's video format
+ * description (`kCMFormatDescriptionExtension_LogTransferFunction`, iOS 17.2+);
+ * None below that or when the file says none.
+ */
+static sherpa_onnx::video::StreamLogCurve SherpaAppleLogCurve(NSString *path) {
+  if (@available(iOS 17.2, macOS 14.2, *)) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+    __block CMFormatDescriptionRef desc = nullptr;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [asset loadTracksWithMediaType:AVMediaTypeVideo
+                 completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *) {
+                   AVAssetTrack *t = tracks.firstObject;
+                   if (t == nil) {
+                     dispatch_semaphore_signal(done);
+                     return;
+                   }
+                   [t loadValuesAsynchronouslyForKeys:@[ @"formatDescriptions" ]
+                                    completionHandler:^{
+                                      id d = t.formatDescriptions.firstObject;
+                                      if (d != nil) desc = (CMFormatDescriptionRef)CFBridgingRetain(d);
+                                      dispatch_semaphore_signal(done);
+                                    }];
+                 }];
+    // Bounded: a probe never waits long for this cross-check.
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) != 0 ||
+        desc == nullptr) {
+      return sherpa_onnx::video::StreamLogCurve::None;
+    }
+    CFTypeRef v = CMFormatDescriptionGetExtension(desc, kCMFormatDescriptionExtension_LogTransferFunction);
+    sherpa_onnx::video::StreamLogCurve curve = sherpa_onnx::video::StreamLogCurve::None;
+    if (v != nullptr && CFGetTypeID(v) == CFStringGetTypeID()) {
+      if (CFEqual(v, kCMFormatDescriptionLogTransferFunction_AppleLog)) {
+        curve = sherpa_onnx::video::StreamLogCurve::AppleLog;
+      } else {
+        curve = sherpa_onnx::video::StreamLogCurve::AppleLog2;
+      }
+    }
+    CFRelease(desc);
+    return curve;
+  }
+  return sherpa_onnx::video::StreamLogCurve::None;
+}
+
 NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
                                      NSString **code, NSString **message) {
   if (![composition isKindOfClass:[NSDictionary class]]) return @"";
@@ -458,6 +503,12 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     dict[@"audioCodecName"] =
         [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
+  }
+  // E25: Apple's own reading of the log transfer function (iOS 17.2+), in
+  // case a file carries it where the sample entry's `logs` atom parse does not
+  // look; the C++ detection covers every other OS version and Android.
+  if (probe.log == sherpa_onnx::video::StreamLogCurve::None) {
+    probe.log = SherpaAppleLogCurve(path);
   }
   // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
   dict[@"colourJson"] =

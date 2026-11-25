@@ -1,5 +1,5 @@
 // E25 colour: Apple Log, the BT.2390 EETF and its inverse, the max-RGB tone
-// map, soft gamut compression, the `.cube` parser, the colour stage with tone
+// map, gamut mapping (BT.709 colours kept), the `.cube` parser, the colour stage with tone
 // mapping, Log and LUTs, the output of `dynamicRange`, and the detection
 // fields. Reference values come from the ITU documents (BT.2100, BT.2408), an
 // independent Python reading of BT.2390 section 5.4.1, and the colour-science
@@ -303,11 +303,13 @@ TEST(ComposeE25Stage, HlgToSdrUsesTheOotfThenTheEetf) {
   // HLG 75 % = 203 cd/m2 at 1000 cd/m2, then as PQ 203 above.
   EXPECT_NEAR(EvaluateColorStage(d, Grey(0.75))[0], SdrOf(159.04186545948025), 2e-4);
   EXPECT_NEAR(EvaluateColorStage(d, Grey(1.0))[0], 1.0, 1e-6);
-  // A BT.2020 primary comes out a valid BT.709 colour of its hue.
+  // A BT.2020 primary comes out a valid BT.709 colour of its hue: moved
+  // towards grey to the gamut edge (its green at 0), not clipped per channel.
   const Vec3 red = EvaluateColorStage(d, {0.75, 0, 0});
   EXPECT_GT(red[0], red[1]);
   EXPECT_GT(red[0], red[2]);
-  EXPECT_GT(red[1], 0.0) << "compressed towards grey, not clipped to pure red";
+  EXPECT_NEAR(red[1], 0.0, 1e-9);
+  EXPECT_GT(red[2], 0.0) << "blue lifted with the move towards grey";
 }
 
 TEST(ComposeE25Stage, AppleLogToSdrAndHdr) {
@@ -624,4 +626,25 @@ TEST(ComposeE25Spec, EachSegmentAndLayerGetsItsOwnStage) {
   in.looks[1].colour.lut.strength = 1;
   in.looks[1].colour.lut.texture3d = 0;
   EXPECT_FALSE(Composition::Prepare(in).ok());
+}
+
+TEST(ComposeE25Stage, Bt709ColoursInABt2020ContainerComeBackAsThemselves) {
+  // HDR content mastered inside BT.709 (most phone footage): its primaries and
+  // secondaries carried in BT.2020 must not be desaturated on the way to SDR.
+  Mat3 to2020;
+  ASSERT_TRUE(GamutMatrix(1, 9, &to2020));
+  const ColorStageDesc d = Stage(Video(9, 16, 203), Out(1, 1));  // no tone map below 203
+  EXPECT_FALSE(d.toneMap);
+  for (const Vec3& c : {Vec3{0.75, 0.75, 0}, Vec3{0, 0.75, 0.75}, Vec3{0, 0.75, 0},
+                        Vec3{0.75, 0, 0.75}, Vec3{0.75, 0, 0}, Vec3{0, 0, 0.75},
+                        Vec3{1, 0, 0}, Vec3{0.2, 0.9, 0.1}}) {
+    const Vec3 lin709 = {203 * Bt1886Eotf(c[0]), 203 * Bt1886Eotf(c[1]), 203 * Bt1886Eotf(c[2])};
+    const Vec3 lin2020 = Multiply(to2020, lin709);
+    const Vec3 pq = {PqInverseEotf(lin2020[0]), PqInverseEotf(lin2020[1]),
+                     PqInverseEotf(lin2020[2])};
+    const Vec3 o = EvaluateColorStage(d, pq);
+    for (int k = 0; k < 3; ++k) {
+      EXPECT_NEAR(o[k] * 255, c[k] * 255, 0.5) << c[0] << "," << c[1] << "," << c[2] << " ch " << k;
+    }
+  }
 }

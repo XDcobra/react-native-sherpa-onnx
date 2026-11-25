@@ -171,6 +171,17 @@ TEST(ColourDetection, HlgPqDolbyVisionAndAppleLog) {
   EXPECT_EQ(t.hdr.maxCll, 1000);
   EXPECT_EQ(t.hdr.maxFall, 400);
 
+  // In the first access unit only (the hvcC has no SEI), as phone encoders write it.
+  if (Have("hdr_pq10_au.mp4")) {
+    t = Demux("hdr_pq10_au.mp4");
+    ASSERT_TRUE(t.hdr.hasMastering) << "mastering display from the first access unit";
+    EXPECT_NEAR(t.hdr.maxLuminance, 1000, 1e-6);
+    EXPECT_EQ(t.hdr.maxFall, 400);
+    VideoFileProbe p;
+    ASSERT_TRUE(ProbeVideoFile(Fixture("hdr_pq10_au.mp4"), &p).ok);
+    EXPECT_EQ(p.hdr.maxCll, 1000) << "the probe reads the same access unit";
+  }
+
   // In the container only (mdcv / clli, no SEI).
   t = Demux("hdr_pq10_box.mp4");
   ASSERT_TRUE(t.hdr.hasMastering) << "mastering display from mdcv";

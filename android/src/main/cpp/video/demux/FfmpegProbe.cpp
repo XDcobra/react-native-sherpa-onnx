@@ -2,12 +2,14 @@
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
+#include "demux/BitstreamUtil.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <string>
+#include <vector>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -269,6 +271,24 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
         [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
         avioState.size, isMov, &extras);
     ApplyStreamColourExtras(extras, &out->color, &out->hdr, &out->dolbyVision, &out->log);
+    // The HDR10 SEI of the first access unit (as the demuxer reads it).
+    if (par->codec_id == AV_CODEC_ID_HEVC && !out->hdr.hasMastering && !out->hdr.hasContentLight) {
+      AVPacket* pkt = av_packet_alloc();
+      for (int i = 0; pkt != nullptr && i < 64 && av_read_frame(fmt, pkt) >= 0; ++i) {
+        const bool video = pkt->stream_index == videoStream;
+        if (video) {
+          std::vector<uint8_t> config(par->extradata, par->extradata + par->extradata_size);
+          const int lengthSize = BitstreamUtil::NalLengthSize(VideoCodec::Hevc, config);
+          ScanHevcAccessUnitForHdr(pkt->data, static_cast<size_t>(pkt->size),
+                                   BitstreamUtil::LooksAnnexB(pkt->data, pkt->size) ? 0
+                                                                                    : lengthSize,
+                                   &out->hdr);
+        }
+        av_packet_unref(pkt);
+        if (video) break;
+      }
+      av_packet_free(&pkt);
+    }
   }
   if (audioStream >= 0 && fmt->streams[audioStream]->codecpar) {
     out->audioCodecName =

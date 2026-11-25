@@ -248,7 +248,9 @@ Vec3 InverseToneMapMaxRgb(const Vec3& nits, const EetfParams& p) {
 // --- Log --------------------------------------------------------------------------
 
 namespace {
-// Apple Log Profile white paper (Apple, 2023), the published constants.
+// Apple Log Profile white paper (Apple, 2023). The PDF sits behind Apple's developer
+// download; the constants here are those of colour-science 0.4.7 (which cites the
+// white paper), pinned by its value 0.18 -> 0.48827245852686763.
 constexpr double kAppleLogR0 = -0.05641088;
 constexpr double kAppleLogRt = 0.01;
 constexpr double kAppleLogC = 47.28711236;
@@ -360,13 +362,10 @@ Vec3 CompressToGamut(const Vec3& l, const LumaCoeffs& t) {
     return {0, 0, 0};
   }
   const double reach = std::max({(y - l[0]) / y, (y - l[1]) / y, (y - l[2]) / y});
-  if (reach <= kGamutKnee) {
+  if (reach <= 1.0) {
     return l;
   }
-  const double k = kGamutKnee;
-  const double over = reach - k;
-  const double compressed = k + over / (1.0 + over / (1.0 - k));
-  const double s = compressed / reach;
+  const double s = 1.0 / reach;
   return {std::max(y - (y - l[0]) * s, 0.0), std::max(y - (y - l[1]) * s, 0.0),
           std::max(y - (y - l[2]) * s, 0.0)};
 }

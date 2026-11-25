@@ -275,7 +275,6 @@ vec3 toneMapMaxRgb(vec3 l, vec4 e, bool inverse) {
 const int GAMUT_IDENTITY = 0;
 const int GAMUT_MATRIX = 1;
 const int GAMUT_COMPRESS = 2;
-const float GAMUT_KNEE = 0.8;
 
 // Gamut step: rows r0..r2 (w: the target's luma weights), ColorMath CompressToGamut.
 vec3 applyGamut(int mode, vec3 l, vec4 r0, vec4 r1, vec4 r2) {
@@ -292,12 +291,11 @@ vec3 applyGamut(int mode, vec3 l, vec4 r0, vec4 r1, vec4 r2) {
   }
   vec3 d = (vec3(y) - m) / y;
   float reach = max(d.r, max(d.g, d.b));
-  if (reach <= GAMUT_KNEE) {
+  if (reach <= 1.0) {
     return m;
   }
-  float over = reach - GAMUT_KNEE;
-  float compressed = GAMUT_KNEE + over / (1.0 + over / (1.0 - GAMUT_KNEE));
-  return max(vec3(y) - (vec3(y) - m) * (compressed / reach), vec3(0.0));
+  // Outside the gamut: towards grey until the lowest channel is 0.
+  return max(vec3(y) - (vec3(y) - m) / reach, vec3(0.0));
 }
 
 const int LUT_NONE = 0;
