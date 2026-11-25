@@ -88,7 +88,7 @@ struct OutputColor {
 enum class LutInputSpace { Rec709, AppleLog, Linear, Source };
 
 /**
- * E25 `colourOverride`: what a source's own description says is replaced
+ * E25 `colorOverride`: what a source's own description says is replaced
  * (wrong or missing tags, a log clip tagged as Rec.709). Matrix and range stay
  * the decoder's (the input stage reads planes with them).
  */

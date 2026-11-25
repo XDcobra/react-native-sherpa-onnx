@@ -229,7 +229,7 @@ Status BuildColorStage(const SourceColor& sourceIn, const OutputColor& output,
       return Invalid("the LUT has no entries");
     }
     if (lut.inputSpace == LutInputSpace::AppleLog && !appleLog) {
-      return Invalid("lut.inputSpace 'appleLog' needs an Apple Log source (set colourOverride)");
+      return Invalid("lut.inputSpace 'appleLog' needs an Apple Log source (set colorOverride)");
     }
   }
 
