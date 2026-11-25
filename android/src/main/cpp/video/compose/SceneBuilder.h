@@ -144,7 +144,9 @@ struct LayerInput {
  * E23 canvas. `width` x `height` is the canvas in pixels before `maxSide`
  * (0 x 0: the upright clip). `maxSide` then scales it, as it scales the clip
  * (`CanvasOutputSize`). `blurRadius` is the Gaussian sigma in pixels of that
- * unscaled canvas; the scene's blur scales with the output size, so a small
+ * unscaled canvas (JS sends the public `blur.radius`, a fraction of the
+ * canvas's shorter side up to 0.25, times that side); the scene's blur scales
+ * with the output size, so a small
  * still or thumbnail of the composition looks like the export.
  */
 struct CanvasSpec {
@@ -274,7 +276,7 @@ struct FramingSpec {
   std::vector<PieceLook> looks;
 };
 
-/** The canvas' ranges (both sides or none, 1..16384, blur radius 0..256). */
+/** The canvas' ranges (both sides or none, 1..16384, blur radius up to 0.25 of the shorter side). */
 Status ValidateCanvas(const CanvasSpec& canvas);
 
 /**

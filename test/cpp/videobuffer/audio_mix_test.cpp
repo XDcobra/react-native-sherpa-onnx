@@ -99,7 +99,7 @@ TEST(AudioMixPlan, WireRoundTripKeepsEveryField) {
   Clip b = BufferClip("voice", "off_b", 3'750'000);
   b.source.kind = SourceKind::Video;
   p.clips = {a, b};
-  p.ducking = {Ducking{{0}, {1}, -9.0, 30.0, 400.0}};
+  p.ducking = {Ducking{{0}, {1}, -9.0, 30'000, 400'000}};
   p.crossfades = {Crossfade{0, 1, 200'000, FadeCurve::Linear}};
   std::vector<double> nums;
   std::vector<std::string> strs;
@@ -122,7 +122,7 @@ TEST(AudioMixPlan, WireRoundTripKeepsEveryField) {
   EXPECT_DOUBLE_EQ(q.clips[0].gain, 0.75);
   EXPECT_EQ(q.clips[1].startUs, 3'750'000);
   EXPECT_DOUBLE_EQ(q.ducking[0].amountDb, -9.0);
-  EXPECT_DOUBLE_EQ(q.ducking[0].attackMs, 30.0);
+  EXPECT_EQ(q.ducking[0].attackUs, 30'000);
   EXPECT_EQ(q.ducking[0].targets, std::vector<int>{0});
   EXPECT_EQ(q.crossfades[0].durationUs, 200'000);
   EXPECT_EQ(q.crossfades[0].from, 0);
@@ -134,7 +134,7 @@ TEST(AudioMixPlan, WireRoundTripKeepsEveryField) {
   EXPECT_EQ(q.clips[0].muteRanges[0].toUs, 2'500'000);
   ASSERT_EQ(q.ducking.size(), 1u);
   EXPECT_EQ(q.ducking[0].triggers, std::vector<int>{1});
-  EXPECT_DOUBLE_EQ(q.ducking[0].releaseMs, 400.0);
+  EXPECT_EQ(q.ducking[0].releaseUs, 400'000);
   ASSERT_EQ(q.crossfades.size(), 1u);
   EXPECT_EQ(q.crossfades[0].curve, FadeCurve::Linear);
 }
@@ -166,7 +166,7 @@ TEST(AudioMixPlan, RejectsMalformedPlans) {
   s.clips.push_back(BufferClip("a", "off_b", 0));
   EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixInvalidPlan) << "duplicate id";
   s = p;
-  s.ducking = {Ducking{{0}, {0}, -6, 10, 10}};
+  s.ducking = {Ducking{{0}, {0}, -6, 10'000, 10'000}};
   EXPECT_EQ(ValidateMixPlan(s).errorCode, kErrMixInvalidPlan) << "ducks itself";
   s = p;
   s.clips[0].gainPoints = {{10, 1.0}, {5, 1.0}};
@@ -447,7 +447,7 @@ TEST(AudioMixDucking, EnvelopeRampsInDecibelsOverAttackAndRelease) {
   Clip s2 = BufferClip("speech2", speech, 1'600'000);
   s2.sourceOutUs = 500'000;  // and [1.6, 2.1) s
   p.clips = {m, s1, s2};
-  p.ducking = {Ducking{{0}, {1, 2}, -12.0, 100.0, 200.0}};
+  p.ducking = {Ducking{{0}, {1, 2}, -12.0, 100'000, 200'000}};
   auto c = Compile(p);
   const auto out = RenderAll(*c);
   auto db = [&](double sec) {
@@ -483,7 +483,7 @@ MixPlan BusyPlan(const std::string& a, const std::string& b, double gainB = 1.0)
   cb.gain = gainB;
   cb.fadeOut = {100'000, FadeCurve::SCurve};
   p.clips = {ca, cb};
-  p.ducking = {Ducking{{0}, {1}, -8.0, 20.0, 80.0}};
+  p.ducking = {Ducking{{0}, {1}, -8.0, 20'000, 80'000}};
   return p;
 }
 

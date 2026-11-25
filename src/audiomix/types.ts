@@ -90,17 +90,17 @@ export interface MixClip {
 /**
  * Lowers the `targets` by `amountDb` while any of the `triggers` plays (its
  * range on the timeline). The gain moves linearly in dB: down over
- * `attackMs`, back up over `releaseMs`.
+ * `attackUs`, back up over `releaseUs`.
  */
 export interface MixDucking {
   targets: string[];
   triggers: string[];
   /** −120..0, default −12. */
   amountDb?: number;
-  /** Default 50. */
-  attackMs?: number;
-  /** Default 300. */
-  releaseMs?: number;
+  /** µs, 0..60 000 000. Default 50 000. */
+  attackUs?: number;
+  /** µs, 0..60 000 000. Default 300 000. */
+  releaseUs?: number;
 }
 
 /**

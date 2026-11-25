@@ -18,6 +18,8 @@ constexpr size_t kXfadeFixed = 4;
 constexpr int kMaxClips = 4096;
 constexpr int kMaxPoints = 100000;
 constexpr double kMaxUs = 9.0e15;
+/** The longest ducking ramp (60 s). */
+constexpr double kMaxRampUs = 60.0e6;
 
 Status Bad(const std::string& message) {
   return Status::Fail(kErrMixInvalidPlan, message);
@@ -153,8 +155,14 @@ Status DecodeMixPlanWire(const std::vector<double>& numbers,
     const double nTriggers = r.Next();
     Ducking dk;
     dk.amountDb = r.Next();
-    dk.attackMs = r.Next();
-    dk.releaseMs = r.Next();
+    const double attackUs = r.Next();
+    const double releaseUs = r.Next();
+    if (!IsInt(attackUs) || !IsInt(releaseUs) || attackUs < 0 || releaseUs < 0 ||
+        attackUs > kMaxRampUs || releaseUs > kMaxRampUs) {
+      return Bad("ducking " + std::to_string(d) + ": attackUs / releaseUs must be whole µs 0..60000000");
+    }
+    dk.attackUs = static_cast<int64_t>(attackUs);
+    dk.releaseUs = static_cast<int64_t>(releaseUs);
     if (!IsInt(nTargets) || !IsInt(nTriggers) || nTargets < 0 || nTriggers < 0 ||
         nTargets > kMaxClips || nTriggers > kMaxClips ||
         !r.Has(static_cast<size_t>(nTargets + nTriggers))) {
@@ -250,10 +258,9 @@ Status ValidateMixPlan(const MixPlan& plan) {
     if (!std::isfinite(dk.amountDb) || dk.amountDb > 0 || dk.amountDb < -120) {
       return Bad(name + ": amountDb must be -120..0");
     }
-    if (!std::isfinite(dk.attackMs) || !std::isfinite(dk.releaseMs) ||
-        dk.attackMs < 0 || dk.releaseMs < 0 || dk.attackMs > 60000 ||
-        dk.releaseMs > 60000) {
-      return Bad(name + ": attackMs / releaseMs must be 0..60000");
+    if (dk.attackUs < 0 || dk.releaseUs < 0 || dk.attackUs > kMaxRampUs ||
+        dk.releaseUs > kMaxRampUs) {
+      return Bad(name + ": attackUs / releaseUs must be 0..60000000");
     }
     for (int t : dk.targets) {
       for (int g : dk.triggers) {
@@ -308,8 +315,8 @@ void EncodeMixPlanWire(const MixPlan& plan, std::vector<double>* numbers,
   for (const Ducking& d : plan.ducking) {
     numbers->insert(numbers->end(),
                     {static_cast<double>(d.targets.size()),
-                     static_cast<double>(d.triggers.size()), d.amountDb, d.attackMs,
-                     d.releaseMs});
+                     static_cast<double>(d.triggers.size()), d.amountDb,
+                     static_cast<double>(d.attackUs), static_cast<double>(d.releaseUs)});
     for (int t : d.targets) numbers->push_back(t);
     for (int t : d.triggers) numbers->push_back(t);
   }

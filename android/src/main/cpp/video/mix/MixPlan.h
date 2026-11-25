@@ -95,14 +95,14 @@ struct Clip {
 
 /**
  * Lowers the `targets` by `amountDb` while any `triggers` clip plays
- * (its timeline range), ramping linearly in dB over `attackMs` / `releaseMs`.
+ * (its timeline range), ramping linearly in dB over `attackUs` / `releaseUs`.
  */
 struct Ducking {
   std::vector<int> targets;
   std::vector<int> triggers;
   double amountDb = -12.0;
-  double attackMs = 50.0;
-  double releaseMs = 300.0;
+  int64_t attackUs = 50000;
+  int64_t releaseUs = 300000;
 };
 
 /**

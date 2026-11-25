@@ -23,7 +23,8 @@ int NormalizedRotation(int degrees) {
 }
 
 constexpr int kMaxCanvasSide = 16384;
-constexpr double kMaxBlurRadius = 256.0;
+/** The largest canvas blur, as a fraction of the canvas's shorter side. */
+constexpr double kMaxBlurFraction = 0.25;
 constexpr double kMaxCropZoom = 32.0;
 
 bool ValidFraction(double v) { return std::isfinite(v) && v >= 0.0 && v <= 1.0; }
@@ -132,9 +133,12 @@ Status ValidateCanvas(const CanvasSpec& cv) {
       cv.width > kMaxCanvasSide || cv.height > kMaxCanvasSide) {
     return Invalid("composition: canvas needs both sides, 1.." + std::to_string(kMaxCanvasSide));
   }
-  if (!std::isfinite(cv.blurRadius) || cv.blurRadius < 0 || cv.blurRadius > kMaxBlurRadius) {
-    return Invalid("composition: canvas blur radius must be 0.." +
-                   std::to_string(static_cast<int>(kMaxBlurRadius)));
+  // The wire carries the public fraction already multiplied by the shorter side.
+  const double shortSide = static_cast<double>(std::min(cv.width, cv.height));
+  const double limit = kMaxBlurFraction * shortSide * (1.0 + 1e-9);
+  if (!std::isfinite(cv.blurRadius) || cv.blurRadius < 0 || cv.blurRadius > limit) {
+    return Invalid(
+        "composition: canvas.background.blur.radius must be 0..0.25 of the canvas's shorter side");
   }
   return Status::Ok();
 }
@@ -329,7 +333,7 @@ Status ValidateLayer(const LayerInput& l, size_t i, size_t sources) {
     const RectD& c = *l.crop;
     if (!ValidFraction(c.x) || !ValidFraction(c.y) || !ValidFraction(c.w) || !ValidFraction(c.h) ||
         c.w <= 0 || c.h <= 0 || c.x + c.w > 1.0 + 1e-9 || c.y + c.h > 1.0 + 1e-9) {
-      return Invalid(at + "crop x, y, w, h must be fractions of the source inside it");
+      return Invalid(at + "sourceRect x, y, w, h must be fractions of the source inside it");
     }
   }
   if (!Finite(l.cornerRadius) || l.cornerRadius < 0 || l.cornerRadius > 0.5) {

@@ -1,6 +1,6 @@
 import type {
   ExportVideoLayer,
-  ExportVideoLayerCrop,
+  ExportVideoSourceRect,
   ExportVideoOptions,
   ExportVideoSegment,
   VideoText,
@@ -206,7 +206,7 @@ export function tileCrop(
   h: number,
   tw: number,
   th: number
-): ExportVideoLayerCrop {
+): ExportVideoSourceRect {
   const r = th / tw / (h / w); // crop h / crop w
   return r <= 1
     ? { x: 0, y: (1 - r) / 2, w: 1, h: r }
@@ -240,14 +240,14 @@ function presetLayers(id: CompositionPresetId): ExportVideoLayer[] | undefined {
         fromUs: 0,
         toUs: 4 * S,
         box: { cx: 0.25, cy: 0.5, w: 0.5 },
-        crop: tileCrop(1280, 720, 640, 720),
+        sourceRect: tileCrop(1280, 720, 640, 720),
       },
       {
         source: v(portrait),
         fromUs: 0,
         toUs: 4 * S,
         box: { cx: 0.75, cy: 0.5, w: 0.5 },
-        crop: tileCrop(720, 1280, 640, 720),
+        sourceRect: tileCrop(720, 1280, 640, 720),
       },
     ];
   }
@@ -264,7 +264,7 @@ function presetLayers(id: CompositionPresetId): ExportVideoLayer[] | undefined {
       toUs: 4 * S,
       sourceInUs: inUs,
       box: { cx: i % 2 === 0 ? 0.25 : 0.75, cy: i < 2 ? 0.25 : 0.75, w: 0.5 },
-      crop: tileCrop(w, h, 640, 360),
+      sourceRect: tileCrop(w, h, 640, 360),
       volume: 0,
     }));
   }
@@ -296,7 +296,7 @@ export type CompositionBuilt = {
     | 'texts'
     | 'layers'
     | 'lut'
-    | 'colourOverride'
+    | 'colorOverride'
     | 'dynamicRange'
     | 'hdrFormat'
   >;
@@ -333,7 +333,7 @@ export function buildCompositionPreset(
     options.canvas = {
       width: 1080,
       height: 1920,
-      background: { blur: { radius: 40 } },
+      background: { blur: { radius: 0.04 } },
     };
     options.fit = 'fit';
     options.segments = [

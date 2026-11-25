@@ -403,14 +403,14 @@ describe('videopreview canvas and video size (E23)', () => {
       canvas: {
         width: 1080,
         height: 1920,
-        background: { blur: { radius: 30 } },
+        background: { blur: { radius: 0.03125 } },
       },
       fit: 'fit',
       crop: { zoom: 2, x: 0.25 },
     });
     expect(
       mockNative.createVideoPreviewPlayer.mock.calls[0][1].framing
-    ).toEqual([1080, 1920, 1, 0, 0, 0, 30, 2, 0.25, 0.5, 2, 1]);
+    ).toEqual([1080, 1920, 1, 0, 0, 0, 33.75, 2, 0.25, 0.5, 2, 1]);
   });
 
   it('rejects a canvas with the legacy renderer and an invalid canvas', async () => {

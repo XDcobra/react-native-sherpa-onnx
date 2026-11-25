@@ -1138,7 +1138,7 @@ TEST_F(ExportCompositionTest, MixPlanBecomesTheSoundTrack) {
   v.startUs = 1'000'000;
   v.pan = 1;
   plan.clips = {m, v};
-  plan.ducking = {mix::Ducking{{0}, {1}, -12.0, 50.0, 100.0}};
+  plan.ducking = {mix::Ducking{{0}, {1}, -12.0, 50'000, 100'000}};
   mix::SourceStore store(rate, 2, "/tmp");
   auto compiled = mix::PrepareMix(plan, &store, nullptr);
   ASSERT_TRUE(compiled.ok()) << compiled.status.errorMessage;
