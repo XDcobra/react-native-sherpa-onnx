@@ -148,6 +148,73 @@ TEST(ComposeDecodeAhead, StopWithFramesPendingReturns) {
   ahead.reset();
 }
 
+namespace {
+
+/** A decoder that takes no packet and gives no frame: every wait on it runs out. */
+class StuckDecoder : public FakeDecoderBackend {
+ public:
+  Status Submit(const EncodedPacket&) override {
+    return Status::Fail(kErrTryAgain, "input full");
+  }
+  bool ReceiveWait(DecodedRawFrame*, int64_t timeoutUs) override {
+    std::this_thread::sleep_for(std::chrono::microseconds(timeoutUs));
+    return false;
+  }
+};
+
+std::shared_ptr<DecoderBackend> Stuck(const MemoryPacketSource& src) {
+  auto dec = std::make_shared<StuckDecoder>();
+  EXPECT_TRUE(dec->Configure(src.track()).ok);
+  return dec;
+}
+
+int64_t MsSince(std::chrono::steady_clock::time_point t) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t)
+      .count();
+}
+
+}  // namespace
+
+// X-11: the owner's cancel flag ends a wait on a stuck decoder within a few
+// milliseconds (the wait inside the session runs for seconds, `Take`'s for
+// ten of them).
+TEST(ComposeDecodeAhead, ACancelEndsTheWaitOnAStuckDecoder) {
+  auto src = Clip(10);
+  std::atomic<bool> cancel{false};
+  DecodeAhead::Options o;
+  o.cancel = &cancel;
+  DecodeAhead ahead(src.get(), &src->timeline(), Stuck(*src), {0, 1, 2, 3}, 0, o);
+  ahead.Start();
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    cancel = true;
+  });
+  const auto t0 = std::chrono::steady_clock::now();
+  int64_t pres = 0;
+  DecodedRawFrame f;
+  EXPECT_EQ(ahead.Take(&pres, &f, 10'000'000).errorCode, kErrCancelled);
+  const int64_t ms = MsSince(t0);
+  canceller.join();
+  EXPECT_GE(ms, 55);
+  EXPECT_LT(ms, 160) << "the cancel came at 60 ms";
+  const auto t1 = std::chrono::steady_clock::now();
+  ahead.Stop();
+  EXPECT_LT(MsSince(t1), 100) << "the thread leaves its wait on the decoder";
+}
+
+// Stopping a decode-ahead whose thread waits on the decoder does not wait for
+// the decoder's own bound (3 s of 20 ms slices).
+TEST(ComposeDecodeAhead, StopDoesNotWaitForAStuckDecoder) {
+  auto src = Clip(10);
+  auto ahead = std::make_unique<DecodeAhead>(src.get(), &src->timeline(), Stuck(*src),
+                                             std::vector<int64_t>{0, 1, 2, 3});
+  ahead->Start();
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const auto t0 = std::chrono::steady_clock::now();
+  ahead.reset();
+  EXPECT_LT(MsSince(t0), 150);
+}
+
 // --- The output colour description (bug B: untagged sources had none) --------
 
 namespace {

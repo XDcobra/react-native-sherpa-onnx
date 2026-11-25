@@ -562,7 +562,7 @@ flowchart LR
   S --> E[encoder]
 ```
 
-Each video decodes in a session of its own, opened a second before its first frame and closed after its last, so videos that follow each other share the device's decoders. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
+Each video decodes in a session of its own, opened a second before its first frame and closed after its last (before the next one opens; thumbnails and stills close a video right after its last frame), so videos that follow each other share the device's decoders. A hardware decoder that gives up midstream hands over once to the software decoder; the export report names the decoder that finished the job. How many may run at once is the [decoder budget](#decoder-budget-for-compositions); a composition that needs more fails with `VIDEO_DECODER_BUDGET_EXCEEDED` before its first frame. One VideoBuffer cannot be shown twice at the same time (give the second use its own FileSource), and a layer cannot be the exported clip's own buffer.
 
 ##### Colour: HDR, Log and LUTs
 
@@ -646,7 +646,7 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 
 Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
 
-A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
+A cancel is seen within milliseconds also while the decoder is slow or stuck (the wait on the decoder checks the flag). A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
 
 **Canvas and framing (E23).** `canvas` sets the size of the file and what fills it where the picture does not; `fit` and `crop` place the clip on it, per segment.
 
@@ -971,7 +971,7 @@ A composition with layers or segments of other videos decodes every video in a s
 2. **Software** (FFmpeg) after that, up to a count by CPU cores (a quarter of the cores at 720p, one at 1080p, none at 4K).
 3. **Memory:** everything within a budget by RAM (192 MB up to 3 GB, 384 MB up to 6 GB, 768 MB up to 12 GB, else 1.5 GB), one decoder of w × h counted as 21 × w × h bytes.
 
-Previews and exports that run at the same time share it. The composition's sources keep one codec slot of their class (they share the call's owner), so the slots above do not limit them. A composition with the clip alone is not planned (one decoder, as before). Over the budget → `VIDEO_DECODER_BUDGET_EXCEEDED`, with what it needs and what the device runs:
+Previews and exports that run at the same time share it. The composition's sources keep one codec slot of their class (they share the call's owner), so the slots above do not limit them. Planning and reserving happen under one lock, so compositions planned at the same time cannot both take the last decoders. A clip alone (a plain preview, an export, a still, thumbnails) is one decoder that never fails the plan, but it is counted while it runs, so a composition planned meanwhile sees it. A preview keeps its decoder slot for as long as it plays: a batch of thumbnails of a clip the preview decodes in software fails at once with `VIDEO_DECODER_BUSY` (the codec slot, not this budget). Over the budget → `VIDEO_DECODER_BUDGET_EXCEEDED`, with what it needs and what the device runs:
 
 ```
 VIDEO_DECODER_BUDGET_EXCEEDED: the composition decodes 9 videos at once (output frame 0, source 8 h264 1280x720@30); this device runs 8 such decoders at once (getMaxConcurrentVideoDecoders: 6 hardware, 2 software, 9 by memory)

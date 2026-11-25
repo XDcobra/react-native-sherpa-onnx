@@ -122,7 +122,26 @@ class DecoderBudget {
 
   /** Holds a plan's peak for `owner` until `Release` (one per owner; again = replace). */
   void Reserve(const std::string& owner, const DecoderPlan& plan);
+  /**
+   * `Plan` and `Reserve` under one lock: two compositions planned at the same
+   * time cannot both take the last decoders. The owner's own reservation is
+   * replaced (not counted). A single use never fails (one decoder always
+   * runs): it is reserved even over the budget, so that the plans of other
+   * compositions count it.
+   */
+  Status PlanAndReserve(const std::string& owner, const std::vector<SourceUse>& uses,
+                        DecoderPlan* plan);
   void Release(const std::string& owner);
+
+  /** What every reservation holds together (readouts, tests). */
+  struct HeldTotals {
+    int owners = 0;
+    int hardware = 0;
+    int software = 0;
+    int64_t bytes = 0;
+    int decoders() const { return hardware + software; }
+  };
+  HeldTotals Totals() const;
 
   /** Bytes one decoder of a w x h stream is counted with. */
   static int64_t BytesPerDecoder(int width, int height);
@@ -133,6 +152,11 @@ class DecoderBudget {
  private:
   DecoderBudget() = default;
   HardwareDecodeCapacity CapacityLocked(const DecodeStream& s) const;
+  int SoftwareDecodersLocked(int width, int height) const;
+  DecoderCount MaxConcurrentLocked(const DecodeStream& stream) const;
+  Status PlanLocked(const std::vector<SourceUse>& uses, DecoderPlan* plan,
+                    const std::string& replacing) const;
+  void ReserveLocked(const std::string& owner, const DecoderPlan& plan);
   int64_t RamLocked() const;
   int CoresLocked() const;
 
@@ -168,6 +192,14 @@ class DecoderReservation {
     Reset();
     owner_ = owner;
     DecoderBudget::Instance().Reserve(owner, plan);
+  }
+  /** `PlanAndReserve`: nothing is held when the plan fails. */
+  Status PlanAndHold(const std::string& owner, const std::vector<SourceUse>& uses,
+                     DecoderPlan* plan) {
+    Reset();
+    Status st = DecoderBudget::Instance().PlanAndReserve(owner, uses, plan);
+    if (st.ok) owner_ = owner;
+    return st;
   }
   void Reset() {
     if (!owner_.empty()) DecoderBudget::Instance().Release(owner_);

@@ -106,12 +106,13 @@ class GpuFrameSource {
  public:
   GpuFrameSource(std::shared_ptr<VideoEntry> entry, std::string owner,
                  std::optional<codec::Policy> decodePolicy, GpuExportPlatform* platform,
-                 std::vector<int64_t> sequence)
+                 std::vector<int64_t> sequence, const std::atomic<bool>* cancel = nullptr)
       : entry_(std::move(entry)),
         owner_(std::move(owner)),
         decodePolicy_(decodePolicy),
         platform_(platform),
-        sequence_(std::move(sequence)) {}
+        sequence_(std::move(sequence)),
+        cancel_(cancel) {}
   ~GpuFrameSource() { Close(); }
 
   /** `softwareOnly`: the decoder budget gave this source a software decoder (E24). */
@@ -128,6 +129,8 @@ class GpuFrameSource {
   ColorRange firstRange() const { return firstRange_; }
   const codec::Decision& decision() const { return decision_; }
   const std::string& path() const { return dec_.path; }
+  /** The hardware decoder gave up midstream and the software decoder took over. */
+  bool fellBack() const { return fallbackUsed_; }
 
   /**
    * The frame for output position `index` (its presentation index `pres`),
@@ -140,6 +143,10 @@ class GpuFrameSource {
     Result<std::shared_ptr<FrameBinding>> r;
     DecodedRawFrame raw;
     int64_t got = -1;
+    if (Cancelled()) {
+      r.status = Status::Fail(kErrCancelled, "export");
+      return r;
+    }
     for (;;) {
       Status st = ahead_->Take(&got, &raw, kTakeTimeoutUs);
       if (st.ok) break;
@@ -148,6 +155,16 @@ class GpuFrameSource {
         VIDEO_LOGW("video.export decoder %s failed at frame %lld (%s): software decoder from there",
                    decision_.provider.c_str(), static_cast<long long>(sequence_[at]),
                    st.errorMessage.c_str());
+        // Frames already bound sample the hardware decoder's images (a
+        // SurfaceTexture, a pixel buffer): the GPU is done with them before
+        // that decoder closes.
+        if (pipe != nullptr) {
+          Status idle = pipe->WaitIdle(out);
+          if (!idle.ok) {
+            r.status = idle;
+            return r;
+          }
+        }
         st = OpenWith(codec::Policy::Software, static_cast<size_t>(at));
         if (!st.ok) {
           r.status = st;
@@ -179,6 +196,11 @@ class GpuFrameSource {
         return r;
       }
       // The binder left `raw` as it was: its previous image is still being read.
+      if (Cancelled()) {
+        ahead_->Bound();
+        r.status = Status::Fail(kErrCancelled, "export");
+        return r;
+      }
       if (pipe != nullptr) {
         Status p = pipe->Poll(out);
         if (!p.ok) {
@@ -213,6 +235,8 @@ class GpuFrameSource {
  private:
   static constexpr int64_t kTakeTimeoutUs = 10'000'000;
   static constexpr int kBindTries = 25'000;  // x 200 us
+
+  bool Cancelled() const { return cancel_ != nullptr && cancel_->load(); }
 
   bool CanFallBack(const Status& cause) {
     if (fallbackUsed_ || decision_.tier == codec::Tier::Software) {
@@ -278,8 +302,10 @@ class GpuFrameSource {
     VIDEO_LOGI("video.export decode %s path=%s range=%s from=%zu",
                decision_.provider.empty() ? "factory" : decision_.provider.c_str(),
                dec_.path.c_str(), dec_.range == ColorRange::Full ? "full" : "limited", start);
+    DecodeAhead::Options aheadOptions;
+    aheadOptions.cancel = cancel_;
     ahead_ = std::make_unique<DecodeAhead>(entry_->packets(), entry_->timeline(), dec_.decoder,
-                                           sequence_, start);
+                                           sequence_, start, aheadOptions);
     ahead_->Start();
     return Status::Ok();
   }
@@ -295,6 +321,7 @@ class GpuFrameSource {
   std::unique_ptr<DecodeAhead> ahead_;
   ColorRange firstRange_ = ColorRange::Limited;
   bool fallbackUsed_ = false;
+  const std::atomic<bool>* cancel_ = nullptr;
   double bindMs_ = 0;
   int64_t decoded_ = 0;
   int seeks_ = 0;
@@ -336,8 +363,12 @@ class SourceFrameSet {
         loaded_(loaded),
         owner_(std::move(owner)),
         decodePolicy_(decodePolicy),
-        lead_(leadPositions) {}
+        lead_(leadPositions),
+        retireAfter_(leadPositions > 0 ? kRetireAfter : 0) {}
   ~SourceFrameSet() { Close(); }
+
+  /** The job's cancel flag: its decoders stop waiting when it is set. */
+  void SetCancel(const std::atomic<bool>* cancel) { cancel_ = cancel; }
 
   /** Which frames of which sources `frames` (in binding order) need; plans the decoders. */
   Status Prepare(const Composition& comp, const std::vector<OutputFrame>& frames) {
@@ -362,6 +393,27 @@ class SourceFrameSet {
       }
     }
     multi_ = loaded_.hasLayersOrSources();
+    // Every job counts in the decoder budget while it runs (X-7): a clip alone
+    // is one decoder that never fails the plan, but compositions planned
+    // meanwhile see it.
+    static std::atomic<uint64_t> jobs{0};
+    const std::string reservationKey = owner_ + "#" + std::to_string(++jobs);
+    if (!multi_) {
+      std::vector<compose::SourceUse> uses;
+      for (size_t k = 0; k < states_.size(); ++k) {
+        if (states_[k].firstPos < 0) continue;
+        compose::SourceUse u;
+        u.source = static_cast<int>(k);
+        u.stream = StreamOf(loaded_.videos[k]->packets()->track());
+        u.first = std::max<int64_t>(0, states_[k].firstPos - lead_);
+        u.past = states_[k].lastPos + 1;
+        uses.push_back(u);
+      }
+      if (uses.size() == 1) {
+        Status st = reservation_.PlanAndHold(reservationKey, uses, &plan_);
+        if (!st.ok) return st;
+      }
+    }
     if (multi_) {
       std::vector<compose::SourceUse> uses;
       auto plan = [&](int64_t lead) {
@@ -376,7 +428,8 @@ class SourceFrameSet {
           u.past = states_[k].lastPos + 1 + (lead > 0 ? kRetireAfter : 0);
           uses.push_back(u);
         }
-        return compose::DecoderBudget::Instance().Plan(uses, &plan_);
+        // Planned and reserved under one lock (X-7).
+        return reservation_.PlanAndHold(reservationKey, uses, &plan_);
       };
       Status st = plan(lead_);
       if (!st.ok && lead_ > 0 && st.errorCode == kErrDecoderBudget) {
@@ -394,8 +447,6 @@ class SourceFrameSet {
         states_[static_cast<size_t>(uses[j].source)].software =
             plan_.tiers[j] == compose::DecodeTier::Software;
       }
-      static std::atomic<uint64_t> jobs{0};
-      reservation_.Hold(owner_ + "#" + std::to_string(++jobs), plan_);
     }
     return Status::Ok();
   }
@@ -408,7 +459,7 @@ class SourceFrameSet {
       if (s.firstPos - lead_ > static_cast<int64_t>(position)) continue;
       // Several sources share the composition's arbiter lease (its owner).
       s.source = std::make_unique<GpuFrameSource>(loaded_.videos[k], owner_, decodePolicy_,
-                                                  platform_, s.sequence);
+                                                  platform_, s.sequence, cancel_);
       Status st = s.source->Open(s.software);
       if (!st.ok) {
         decision_ = s.source->decision();
@@ -416,6 +467,7 @@ class SourceFrameSet {
       }
       if (!opened_) {
         opened_ = true;
+        firstSource_ = static_cast<int>(k);
         decision_ = s.source->decision();
         path_ = s.source->path();
         firstRange_ = s.source->firstRange();
@@ -432,20 +484,18 @@ class SourceFrameSet {
     bound->frames.clear();
     bound->frameIndex.clear();
     bound->leases.clear();
-    if (retireAfter_ == 0) {
-      // Opened at their first frame: a source that ended goes before the next
-      // opens, once the GPU finished what it gave (the pipeline drained).
-      for (State& s : states_) {
-        if (s.source && s.lastPos < static_cast<int64_t>(i) && pipe != nullptr) {
-          s.current.reset();
-          Status d = pipe->WaitIdle(out);
-          if (!d.ok) return d;
-          Retire(&s);
-        } else if (s.source && s.lastPos < static_cast<int64_t>(i)) {
-          s.current.reset();
-          Retire(&s);
-        }
+    // A source that ended goes before the next one opens (the plan freed its
+    // decoder at this position). Opened at their first frame (`retireAfter_` 0:
+    // thumbnails, stills, a tight budget) the GPU finished what it gave first
+    // (the pipeline drained); opened ahead, `kRetireAfter` positions went by.
+    for (State& s : states_) {
+      if (!s.source || s.lastPos + retireAfter_ >= static_cast<int64_t>(i)) continue;
+      s.current.reset();
+      if (retireAfter_ == 0 && pipe != nullptr) {
+        Status d = pipe->WaitIdle(out);
+        if (!d.ok) return d;
       }
+      Retire(&s);
     }
     Status st = OpenAhead(i);
     if (!st.ok) return st;
@@ -466,12 +516,7 @@ class SourceFrameSet {
       bound->frameIndex[need.first] = s.currentFrame;
       bound->leases.push_back(s.current->lease);
       bound->leases.push_back(s.current);
-    }
-    for (State& s : states_) {
-      if (s.source && s.lastPos + retireAfter_ < static_cast<int64_t>(i)) {
-        s.current.reset();
-        Retire(&s);
-      }
+      NoteFallback(static_cast<size_t>(need.first));
     }
     return Status::Ok();
   }
@@ -529,8 +574,17 @@ class SourceFrameSet {
     return v;
   }
 
+  /** The first source fell back to the software decoder: the decision and path are its now. */
+  void NoteFallback(size_t k) {
+    State& s = states_[k];
+    if (static_cast<int>(k) != firstSource_ || !s.source || !s.source->fellBack()) return;
+    decision_ = s.source->decision();
+    path_ = s.source->path();
+  }
+
   void Retire(State* s) {
     if (!s->source) return;
+    NoteFallback(static_cast<size_t>(s - states_.data()));
     s->source->Close();
     decoded_ += s->source->decoded();
     starved_ += s->source->starved();
@@ -545,14 +599,17 @@ class SourceFrameSet {
   std::string owner_;
   std::optional<codec::Policy> decodePolicy_;
   int64_t lead_;
+  const std::atomic<bool>* cancel_ = nullptr;
   /** Positions after its last use until a source closes (0: at once, the pipeline drained). */
-  int64_t retireAfter_ = kRetireAfter;
+  int64_t retireAfter_;
   std::vector<State> states_;
   std::vector<std::vector<std::pair<int, int64_t>>> needs_;
   bool multi_ = false;
   compose::DecoderPlan plan_;
   compose::DecoderReservation reservation_;
   bool opened_ = false;
+  /** The source whose decoder the report names (the first one opened). */
+  int firstSource_ = -1;
   int openedCount_ = 0;
   ColorRange firstRange_ = ColorRange::Limited;
   codec::Decision decision_;
@@ -666,6 +723,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   // One decoder per video source, opened a second ahead of its first frame.
   SourceFrameSet source(platform.get(), loaded, "export:" + job.bufferId, opts.decodePolicy,
                         job.fps);
+  source.SetCancel(job.cancel);
   {
     auto probe = Composition::Prepare(in);
     if (!probe.ok()) return probe.status;
@@ -674,6 +732,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     st = source.Prepare(probe.value, outFrames);
     if (!st.ok) return st;
   }
+  if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
 
   // The decoders first: the output range is the range the first decoder
   // delivers (as on the CPU path), known before the encoder is configured.
@@ -685,6 +744,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     }
     opts.report.decodePath = source.path();
   }
+  if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
   const ColorRange pixelRange = source.opened() ? source.firstRange() : srcTrack.range;
   // E25: SDR (tone mapped where the clip is HDR) or keep-HDR (10-bit HLG / PQ).
   const compose::ColourSpec& colour = loaded.spec.colour;

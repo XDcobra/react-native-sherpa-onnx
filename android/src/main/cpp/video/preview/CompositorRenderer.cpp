@@ -884,6 +884,10 @@ Status CompositorRenderer::OpenOnRenderThread() {
     st = layers_.Open(platform_.get(), *opts_.composition->loaded, comp_->comp, opts_.ownerKey,
                       opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
     if (!st.ok) return st;
+  } else {
+    // The clip alone: one decoder in the decoder budget (X-7).
+    st = layers_.HoldClip(track_, comp_ ? comp_->comp.frameCount() : 1, opts_.ownerKey);
+    if (!st.ok) return st;
   }
   std::lock_guard<std::mutex> jl(jobsMu_);
   readouts_.decodersInUse = 1 + layers_.decoderCount();
@@ -1079,6 +1083,9 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
   if (sourcesChanged && job.spec->loaded && comp_) {
     st = layers_.Open(platform_.get(), *job.spec->loaded, comp_->comp, opts_.ownerKey,
                       opts_.softwareOnly ? codec::Policy::Software : opts_.policy);
+    if (!st.ok) return st;
+  } else if (sourcesChanged) {
+    st = layers_.HoldClip(track_, comp_ ? comp_->comp.frameCount() : 1, opts_.ownerKey);
     if (!st.ok) return st;
   }
   std::lock_guard<std::mutex> jl(jobsMu_);

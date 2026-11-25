@@ -6,6 +6,10 @@
 // 10 instances, measured 191 fps at 1280x720 and 89 fps at 1920x1088
 // (media_codecs_performance.xml), 2.6 GB RAM, 8 cores.
 
+#include <atomic>
+#include <thread>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "compose/DecoderBudget.h"
@@ -158,4 +162,74 @@ TEST_F(Budget, UnknownDeviceStillRunsOneDecoder) {
   const DecoderCount c = DecoderBudget::Instance().MaxConcurrent(S(3840, 2160));
   EXPECT_EQ(c.max, 1);
   EXPECT_EQ(c.limitedBy, "minimum");
+}
+
+// X-7: planning and reserving are one step. Compositions planned at the same
+// time cannot all take the last decoders (each saw them free with a separate
+// `Plan` and `Reserve`).
+TEST_F(Budget, ConcurrentPlansCannotAllTakeTheLastDecoders) {
+  DecoderBudget::Instance().SetHardwareCapacity(nullptr);  // software only: 2 decoders at 720p
+  constexpr int kThreads = 8;
+  std::atomic<int> ok{0};
+  std::atomic<int> refused{0};
+  std::atomic<bool> go{false};
+  std::vector<std::thread> threads;
+  for (int i = 0; i < kThreads; ++i) {
+    threads.emplace_back([&, i] {
+      while (!go.load()) std::this_thread::yield();
+      DecoderPlan plan;
+      const Status st = DecoderBudget::Instance().PlanAndReserve(
+          "job:" + std::to_string(i), {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)},
+          &plan);
+      (st.ok ? ok : refused)++;
+      if (!st.ok) EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+    });
+  }
+  go = true;
+  for (auto& t : threads) t.join();
+  EXPECT_EQ(ok.load(), 1) << "two software decoders: one composition of two";
+  EXPECT_EQ(refused.load(), kThreads - 1);
+  EXPECT_EQ(DecoderBudget::Instance().Totals().software, 2);
+  EXPECT_EQ(DecoderBudget::Instance().Totals().owners, 1);
+}
+
+TEST_F(Budget, AFailedPlanAndReserveHoldsNothingAndTheOwnersOldHoldIsReplaced) {
+  DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+  DecoderPlan a;
+  ASSERT_TRUE(DecoderBudget::Instance()
+                  .PlanAndReserve("a", {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)}, &a)
+                  .ok);
+  DecoderPlan b;
+  const Status st = DecoderBudget::Instance().PlanAndReserve(
+      "b", {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)}, &b);
+  ASSERT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrDecoderBudget);
+  EXPECT_EQ(DecoderBudget::Instance().Totals().owners, 1) << "nothing was held for b";
+  // The owner's own reservation is replaced, not counted against its new plan.
+  EXPECT_TRUE(DecoderBudget::Instance()
+                  .PlanAndReserve("a", {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)}, &a)
+                  .ok);
+  EXPECT_EQ(DecoderBudget::Instance().Totals().software, 2);
+}
+
+TEST_F(Budget, ALoneSourceIsCountedEvenWhereTheDeviceIsOver) {
+  DecoderBudget::Instance().SetHardwareCapacity(nullptr);
+  DecoderPlan a;
+  ASSERT_TRUE(DecoderBudget::Instance()
+                  .PlanAndReserve("a", {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)}, &a)
+                  .ok);
+  // Both software decoders are held: a lone source (a plain preview, a still)
+  // still runs, and a composition planned after it counts it.
+  DecoderPlan one;
+  ASSERT_TRUE(DecoderBudget::Instance().PlanAndReserve("one", {Use(0, S(1280, 720), 0, 10)}, &one).ok);
+  EXPECT_EQ(DecoderBudget::Instance().Totals().decoders(), 3);
+  DecoderBudget::Instance().Release("a");
+  DecoderPlan c;
+  const Status st = DecoderBudget::Instance().PlanAndReserve(
+      "c", {Use(0, S(1280, 720), 0, 10), Use(1, S(1280, 720), 0, 10)}, &c);
+  ASSERT_FALSE(st.ok) << "the lone source holds one of the two";
+  EXPECT_NE(st.errorMessage.find("held by another preview or export"), std::string::npos)
+      << st.errorMessage;
+  DecoderBudget::Instance().Release("one");
+  EXPECT_EQ(DecoderBudget::Instance().Totals().owners, 0);
 }

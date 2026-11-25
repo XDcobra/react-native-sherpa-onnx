@@ -780,6 +780,23 @@ TEST(PreviewCompositor, CloseGivesTheDecoderSlotBackToThePool) {
   CodecRuntime::Instance().ResetForTest();
 }
 
+// X-7: a preview of a clip alone holds its decoder in the decoder budget (the
+// plans of other compositions counted nothing for it) until it closes.
+TEST(PreviewCompositor, AnOpenPreviewOfOneClipHoldsItsDecoderInTheBudget) {
+  auto& budget = compose::DecoderBudget::Instance();
+  budget.ResetForTest();
+  budget.SetHardwareCapacity(nullptr);
+  budget.SetDevice(8LL << 30, 8);
+  {
+    Harness h("mkv_h264_bf_3s.mkv");
+    h.Open();
+    EXPECT_EQ(budget.Totals().decoders(), 1);
+    h.r->Close();
+    EXPECT_EQ(budget.Totals().decoders(), 0);
+  }
+  budget.ResetForTest();
+}
+
 TEST(PreviewCompositor, PresentsOnTheVsyncGrid) {
   Harness h("mkv_h264_bf_3s.mkv", false, 0, /*withVsync=*/true);
   const int64_t period = 16'666'667;
