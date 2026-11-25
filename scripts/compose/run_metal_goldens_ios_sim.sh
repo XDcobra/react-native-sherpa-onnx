@@ -41,6 +41,7 @@ SRCS=(
   "$V/compose/Renderer.cpp" "$V/compose/ExternalColour.cpp" "$V/compose/GpuDecodeSession.cpp"
   "$V/compose/FrameUpload.cpp" "$V/core/Timeline.cpp" "$V/core/AlignedBuffer.cpp"
   "$V/demux/BitstreamUtil.cpp" "$V/demux/StreamHdr.cpp" "$V/encode/ExportPlan.cpp"
+  "$V/compose/text/MiniJson.cpp" "$V/compose/text/TextSpec.cpp" "$V/compose/text/TextRuns.cpp"
   "$GTEST/googletest/src/gtest-all.cc" "$GTEST/googletest/src/gtest_main.cc"
 )
 MM=("$T/golden/golden_metal_main.mm" "$T/golden/golden_vt_metal.mm"
