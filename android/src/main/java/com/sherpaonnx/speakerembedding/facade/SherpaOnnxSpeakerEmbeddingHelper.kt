@@ -59,14 +59,14 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val result =
         nativeDetectSpeakerEmbeddingModel(modelDir, assetName, modelType ?: "auto", quantization)
       if (result == null) {
-        promise.reject(DETECT_ERROR, "Speaker embedding model detection returned null")
+        promise.reject(DETECT_FAILED, "Speaker embedding model detection returned null")
         return
       }
       promise.resolve(detectResultToWritable(result))
     } catch (e: Exception) {
       Log.e(TAG, "Speaker embedding detection failed", e)
       promise.reject(
-        DETECT_ERROR,
+        DETECT_FAILED,
         "Speaker embedding model detection failed: ${e.message}",
         e,
       )
@@ -79,13 +79,13 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(INIT_ERROR, "instanceId is required")
+      promise.reject(INIT_FAILED, "instanceId is required")
       return
     }
     val parsed = SpeakerEmbeddingInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        INIT_ERROR,
+        INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -103,7 +103,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize speaker embedding extractor", e)
       promise.reject(
-        INIT_ERROR,
+        INIT_FAILED,
         "Failed to initialize speaker embedding extractor: ${e.message}",
         e,
       )
@@ -117,16 +117,16 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   ) {
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      promise.reject(INIT_ERROR, "custom init requires a concrete modelType")
+      promise.reject(INIT_FAILED, "custom init requires a concrete modelType")
       return
     }
     if (modelTypeStr !in SUPPORTED_TYPES) {
-      promise.reject(INIT_ERROR, "Unsupported speaker embedding model type: $modelTypeStr")
+      promise.reject(INIT_FAILED, "Unsupported speaker embedding model type: $modelTypeStr")
       return
     }
     val pathStrings = parsed.modelPaths.orEmpty()
     if (pathStrings["model"].isNullOrBlank()) {
-      promise.reject(INIT_ERROR, "custom init requires modelPaths.model")
+      promise.reject(INIT_FAILED, "custom init requires modelPaths.model")
       return
     }
     val result = nativeInitializeExtractorCustom(
@@ -147,7 +147,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   ) {
     val modelDir = parsed.modelDir.orEmpty()
     if (modelDir.isBlank()) {
-      promise.reject(INIT_ERROR, "modelDir is required for initMode auto")
+      promise.reject(INIT_FAILED, "modelDir is required for initMode auto")
       return
     }
     val result = nativeInitializeExtractorAuto(
@@ -167,12 +167,12 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (result == null) {
-      promise.reject(INIT_ERROR, "Speaker embedding initialize returned null")
+      promise.reject(INIT_FAILED, "Speaker embedding initialize returned null")
       return
     }
     val success = result["success"] as? Boolean == true
     if (!success) {
-      val code = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: INIT_ERROR
+      val code = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: INIT_FAILED
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize speaker embedding extractor"
       promise.reject(code, error)

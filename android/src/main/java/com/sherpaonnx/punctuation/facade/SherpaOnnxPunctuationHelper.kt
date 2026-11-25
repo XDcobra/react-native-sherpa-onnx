@@ -477,8 +477,8 @@ class SherpaOnnxPunctuationHelper(
       outEntry.populate(
         outText,
         emptyArray(),
-        floatArrayOf(),
-        floatArrayOf(),
+        longArrayOf(),
+        longArrayOf(),
         lang,
         "",
         ""
@@ -559,8 +559,8 @@ class SherpaOnnxPunctuationHelper(
       outEntry.populate(
         outText,
         emptyArray(),
-        floatArrayOf(),
-        floatArrayOf(),
+        longArrayOf(),
+        longArrayOf(),
         "",
         "",
         ""
