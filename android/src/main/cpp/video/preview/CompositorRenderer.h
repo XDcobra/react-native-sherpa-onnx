@@ -68,8 +68,6 @@ struct CompositorReadouts {
   int64_t dropped = 0;
   /** Decoded frames before an exact seek's target (never meant to be shown). */
   int64_t prerollSkipped = 0;
-  /** Frames presented per second over the last second of playback. */
-  double fps = 0;
   /** GPU time per frame: submission to fence, mean of the last frames. */
   double gpuMsPerFrame = 0;
   /** Render-thread time per frame (bind, record, present), mean of the last frames. */
@@ -81,7 +79,6 @@ struct CompositorReadouts {
   /** Decoder provider and how its frames reach the GPU ("surface-texture", "yuv-target", "pixel-buffer", "upload"). */
   std::string decoder;
   std::string decodePath;
-  int decodersInUse = 0;
   /** E24: the further sources' decoders, `k:provider/path/tier;…` (empty: the clip alone). */
   std::string sourceDecoders;
   bool fellBack = false;
@@ -416,7 +413,6 @@ class CompositorRenderer : public IVideoRenderer {
   std::deque<double> gpuMs_;
   std::deque<double> renderMs_;
   std::deque<double> bindMs_;
-  std::deque<int64_t> presentTimes_;
   /** Frames the presenter could not take (iOS in the background). */
   int64_t droppedRender_ = 0;
   int64_t lastPtsUs_ = 0;

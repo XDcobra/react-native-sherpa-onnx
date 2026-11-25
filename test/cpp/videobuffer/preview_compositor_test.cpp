@@ -2035,7 +2035,6 @@ TEST(PreviewLayers, EveryOutputFrameWithEveryLayerInOrder) {
     EXPECT_EQ(h.eos, 1);
     EXPECT_EQ(h.shown, expected);
     EXPECT_EQ(ro.dropped, 0);
-    EXPECT_EQ(ro.decodersInUse, 3) << "the clip and one per video layer";
     EXPECT_NE(ro.sourceDecoders.find("1:"), std::string::npos) << ro.sourceDecoders;
     EXPECT_NE(ro.sourceDecoders.find("2:"), std::string::npos) << ro.sourceDecoders;
   }
