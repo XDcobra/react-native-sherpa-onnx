@@ -44,7 +44,7 @@ draw(dest, n);
 // A coarser level from the same result: 8 buckets merged into 1.
 const overview = peaks.read({ mergeBuckets: 8 });
 
-await peaks.release();
+await peaks.destroy();
 ```
 
 ## API reference
@@ -74,7 +74,7 @@ Resolves an `AudioPeaks`:
 | `copyInto(dest, { fromBucket, bucketCount, mergeBuckets })` | Copies into a `Float32Array`; returns the buckets written. |
 | `read(options)` | The same into a new array (small slices). |
 | `renderImage({ fromBucket, bucketsPerImage, images, width, height, gain, waveColor, backgroundColor })` | Draws the peaks into an image buffer (frame `i` = image `i`). Release the buffer with `releaseOfflineImageBuffer`. |
-| `release()` | Frees the result. |
+| `destroy()` | Frees the result. |
 
 ### `getAudioPeaksStats()`
 

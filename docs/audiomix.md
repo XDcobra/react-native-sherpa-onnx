@@ -50,7 +50,7 @@ await mixer.updatePlan({ ...plan, clips: plan.clips.map((c) => c.id === 'music' 
 const levels = await mixer.measureLevels([{ fromUs: 2_000_000, toUs: 4_000_000 }]);
 await mixer.renderToFile({ kind: 'app', base: 'cache', path: 'mix.wav' }, 'wav');
 await exportVideo(video, { kind: 'fs', path: '/tmp/out.mp4' }, 'mp4', { audio: { mix: mixer } });
-await mixer.release();
+await mixer.destroy();
 ```
 
 ## API reference
@@ -127,7 +127,7 @@ There is no limiter: a mix above full scale is not clipped in the buffer (player
 | `play()` / `pause()` / `seekTo(us)` / `setVolume(0..1)` | The live output; the first `play` opens it. Play after the end starts over. |
 | `getStatus()` | `AudioMixerStatus`, see below. |
 | `attachToPreview(player \| null)` | The mix becomes the sound of a video preview instead of the clip's track (the preview's position is the mix position; the mixer's own output stops). `null` gives the preview its track back. The preview's clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise). The preview ends when both its video and the mix have ended, so a mix longer than the clip plays on over the last frame (the preview's `durationMs` stays the clip's). A composition preview (segments, blanks) takes its sound through `composition.audio` instead ([videopreview.md](./videopreview.md#composition)): the mix is cut or padded to the picture's length and needs no audio track in the clip. |
-| `release()` | Stops the output, detaches a preview and frees the mixer and its sources. |
+| `destroy()` | Stops the output, detaches a preview and frees the mixer and its sources. |
 
 **`AudioMixerStatus`**
 

@@ -67,7 +67,7 @@ There is no single answer—it depends on the model family, quantization, and ho
 | Peak RAM | Spike during inference, zero after release | Constant base cost while active |
 | Multiple concurrent | Rare (sequential jobs typical) | Common (STT → TTS pipeline) |
 
-**Offline engines** should be released promptly with `engine.release()` after the job completes. Keep the handle in React state only as long as the UI needs the engine; release in a `useEffect` cleanup.
+**Offline engines** should be released promptly with `engine.destroy()` after the job completes. Keep the handle in React state only as long as the UI needs the engine; release in a `useEffect` cleanup.
 
 **Streaming engines** are designed to stay open (e.g., for a microphone session). Budget their RAM as a fixed cost for the feature lifetime.
 
@@ -164,7 +164,7 @@ Before releasing your app with on-device speech:
 
 - [ ] **Measure on device** — use Xcode Instruments (iOS) or Android Studio Memory Profiler with your actual model set.
 - [ ] **Test the smallest device** you intend to ship on; OOM only shows up under real constraints.
-- [ ] **Release engines promptly** — call `engine.release()` as soon as a session or job is done.
+- [ ] **Release engines promptly** — call `engine.destroy()` as soon as a session or job is done.
 - [ ] **Release buffers promptly** — call the corresponding `release*` function after reading results.
 - [ ] **Prefer int8 quantized models** — always set `preferInt8: true` or use `modelType: 'auto'` (default).
 - [ ] **Avoid simultaneous large models** — Whisper large + Kokoro + alignment on an older device will OOM.

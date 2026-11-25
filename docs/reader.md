@@ -85,7 +85,7 @@ function Book({ source }: { source: FileSource }) {
 ```ts
 const result = await tts.synthesize(textIn, audioOut, { segmentation: { mode: 'auto' }, timeline: true });
 const timeline = await createReadAloudTimeline(doc, { text: textIn, tts: result.timeline! });
-const highlights = useReadAloudHighlights(timeline, positionMs); // positionMs from PcmPlayer onPosition
+const highlights = useReadAloudHighlights(timeline, positionMs); // positionMs: PcmPlayer onPosition positionUs / 1000
 ```
 
 Details: [Read aloud](#read-aloud).
@@ -1155,7 +1155,7 @@ async function prepare(from: ReaderLocator) {
 }
 
 const first = await prepare({ sectionId, blockId: tappedBlockId });
-const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionMs(e.positionMs), onEnded: playNextChunk });
+const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionMs(e.positionUs / 1000), onEnded: playNextChunk });
 
 // in the component
 const spoken = useReadAloudHighlights(timeline, positionMs);
