@@ -73,9 +73,14 @@ EncoderInputChoice ChooseEncoderInput(const EncoderInputQuery& q) {
       // (and report it in its output format) but writes an 8-bit stream from
       // misread RGBA1010102 pixels (G0 / G4 on a MediaTek phone, whose HEVC
       // encoder takes Main10 only as P010 buffers).
-      if (q.androidApi < kEncoderSurface10BitMinApi || !q.hdrEditing) {
-        return Refuse(q, "10-bit Surface input needs FEATURE_HdrEditing (Android 13+, "
-                         "API 33); this encoder does not have it");
+      // HLG output: FEATURE_HlgEditing (API 35) is enough.
+      const bool hlgEditing = q.hlgOutput && q.hlgEditing &&
+                              q.androidApi >= kEncoderSurfaceHlgEditingMinApi;
+      if (q.androidApi < kEncoderSurface10BitMinApi || (!q.hdrEditing && !hlgEditing)) {
+        return Refuse(q, std::string("10-bit Surface input needs FEATURE_HdrEditing (Android 13+, "
+                                     "API 33)") +
+                             (q.hlgOutput ? " or, for HLG, FEATURE_HlgEditing (API 35)" : "") +
+                             "; this encoder does not have it");
       }
       if (q.encoderMaxBitDepth < 10) {
         return Refuse(q, "10-bit output needs an encoder that lists a 10-bit profile "
@@ -120,6 +125,7 @@ EncoderInputQuery EncoderInputQueryFor(const codec::Provider& provider, VideoCod
   q.encoderMaxBitDepth =
       provider.caps.maxBitDepthGpu > 0 ? provider.caps.maxBitDepthGpu : provider.caps.maxBitDepth;
   q.hdrEditing = provider.caps.hdrEditing;
+  q.hlgEditing = provider.caps.hlgEditing;
   q.softwareEncoder = provider.tier == codec::Tier::Software;
   return q;
 }

@@ -43,6 +43,7 @@ internal object VideoBufferNative {
     fps1080: Double,
     profiles: IntArray,
     hdrEditing: Boolean,
+    hlgEditing: Boolean,
   )
 
   /**

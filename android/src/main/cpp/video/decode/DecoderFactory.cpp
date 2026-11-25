@@ -96,7 +96,8 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
                              int maxH, int alignW, int alignH,
                              int64_t maxBlocks, int blockW, int blockH,
                              int maxInstances, double fps1080Low,
-                             const std::vector<int>& profiles, bool hdrEditing) {
+                             const std::vector<int>& profiles, bool hdrEditing,
+                             bool hlgEditing) {
   using sherpa_onnx::codec::CodecCatalog;
   using sherpa_onnx::codec::Direction;
   using sherpa_onnx::codec::Media;
@@ -131,6 +132,7 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   // so today's encoder choice is unchanged.
   p.caps.maxBitDepthGpu = sherpa_onnx::codec::MaxBitDepthForProfiles(codec, profiles);
   p.caps.hdrEditing = encoder && hdrEditing;
+  p.caps.hlgEditing = encoder && hlgEditing;
   if (!encoder && !hardware && IsGoogleSoftwareCodec(name)) {
     p.rank = sherpa_onnx::codec::kRankLastResort;
   }

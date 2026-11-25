@@ -17,7 +17,8 @@ namespace video {
  *    the compositor renders both planes with its own matrix.
  *  - A platform MediaCodec encoder on API 26+: its input Surface (RGBA8888,
  *    the codec converts). 10-bit needs RGBA1010102, which only an encoder with
- *    a 10-bit profile and `FEATURE_HdrEditing` (API 33+) takes; any other one
+ *    a 10-bit profile and `FEATURE_HdrEditing` (API 33+) takes, or for HLG
+ *    output one with `FEATURE_HlgEditing` (API 35+); any other one
  *    is refused, never handed 10-bit pixels it misreads (G0: an 8-bit-only
  *    encoder given an RGBA1010102 Surface wrote a broken 8-bit stream).
  *  - API 24-25 (no `createInputSurface` / `signalEndOfInputStream`) and the
@@ -40,6 +41,10 @@ struct EncoderInputQuery {
   int encoderMaxBitDepth = 0;
   /** `FEATURE_HdrEditing` (Android encoders, API 33+). */
   bool hdrEditing = false;
+  /** `FEATURE_HlgEditing` (Android encoders, API 35+): 10-bit Surface input for HLG only. */
+  bool hlgEditing = false;
+  /** E25: the 10-bit output is HLG (an `hlgEditing` encoder may take it). */
+  bool hlgOutput = false;
   /**
    * The Surface colour probe could not measure this encoder's RGB -> Y'CbCr
    * conversion (`SurfaceOutputPlan::trusted` false: the probe failed, the
@@ -70,6 +75,7 @@ struct EncoderInputChoice {
 /** Pure: the rule above. API levels at which the NDK has the Surface calls. */
 constexpr int kEncoderSurfaceMinApi = 26;
 constexpr int kEncoderSurface10BitMinApi = 33;
+constexpr int kEncoderSurfaceHlgEditingMinApi = 35;
 EncoderInputChoice ChooseEncoderInput(const EncoderInputQuery& query);
 
 /** The query for a catalog provider on this device (host, API level filled in). */

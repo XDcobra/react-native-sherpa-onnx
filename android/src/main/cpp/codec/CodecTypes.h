@@ -137,6 +137,11 @@ struct ProviderCaps {
    * YUV; a Main10 encoder without it takes 10-bit only as P010 buffers.
    */
   bool hdrEditing = false;
+  /**
+   * Android encoders: `FEATURE_HlgEditing` (API 35+). Such an encoder takes a
+   * 10-bit RGBA input Surface for HLG output even without `hdrEditing`.
+   */
+  bool hlgEditing = false;
   int maxInstancesHint = 0;
   double measuredFps1080Low = 0;
 };

@@ -767,6 +767,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
         pick.plan.compensation.m = compose::Identity3();
         pick.plan.trusted = true;
         EncoderInputQuery q = EncoderInputQueryFor(p, opts.codec, outBits);
+        q.hlgOutput = encTrack.color.transfer == compose::h273::kTransferHlg;
         const EncoderInputChoice pre = ChooseEncoderInput(q);
         if (pre.status.ok && pre.mode == EncoderInput::Surface && outBits == 8) {
           pick.plan = platform->PlanSurfaceOutput(p.name, opts.codec, declared);

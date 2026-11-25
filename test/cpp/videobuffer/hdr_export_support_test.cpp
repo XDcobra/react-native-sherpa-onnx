@@ -71,6 +71,25 @@ TEST(HdrExportSupport, AnHdrEditingMain10EncoderOnApi33) {
                    .hlg);
 }
 
+TEST(HdrExportSupport, AnHlgEditingEncoderOnApi35WritesHlgOnly) {
+  Provider hlgOnly = Hevc("c2.vendor.hevc.encoder", Tier::Hardware, 10, false);
+  hlgOnly.caps.hlgEditing = true;
+  auto s = QueryHdrExportSupportOn(EncoderHost::Android, 35, {hlgOnly}, nullptr, false);
+  EXPECT_TRUE(s.hlg);
+  EXPECT_FALSE(s.pq);
+  EXPECT_EQ(s.encoder, "c2.vendor.hevc.encoder");
+  EXPECT_NE(s.reason.find("no PQ"), std::string::npos) << s.reason;
+  // FEATURE_HlgEditing is API 35: on 34 nothing.
+  EXPECT_FALSE(QueryHdrExportSupportOn(EncoderHost::Android, 34, {hlgOnly}, nullptr, false).hlg);
+  // With an hdr-editing encoder after it, PQ comes from that one.
+  s = QueryHdrExportSupportOn(EncoderHost::Android, 35,
+                              {hlgOnly, Hevc("c2.qti.hevc.encoder", Tier::Hardware, 10, true)},
+                              nullptr, false);
+  EXPECT_TRUE(s.hlg);
+  EXPECT_TRUE(s.pq);
+  EXPECT_EQ(s.encoder, "c2.qti.hevc.encoder");
+}
+
 TEST(HdrExportSupport, VideoToolboxNeedsAMain10Session) {
   const std::vector<Provider> ps = {Hevc("vt.hw", Tier::Hardware, 10, false)};
   auto s = QueryHdrExportSupportOn(EncoderHost::Apple, 0, ps,

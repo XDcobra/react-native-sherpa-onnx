@@ -48,22 +48,38 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
     EncoderInputQuery q = EncoderInputQueryFor(p, VideoCodec::Hevc, 10);
     q.host = host;
     q.androidApi = androidApi;
-    const EncoderInputChoice c = ChooseEncoderInput(q);
-    if (!c.status.ok) {
-      refusals += (refusals.empty() ? "" : "; ") + p.name + ": " + c.why;
+    // PQ needs FEATURE_HdrEditing; HLG also takes FEATURE_HlgEditing (API 35).
+    const EncoderInputChoice pq = ChooseEncoderInput(q);
+    q.hlgOutput = true;
+    const EncoderInputChoice hlg = ChooseEncoderInput(q);
+    if (!hlg.status.ok) {
+      refusals += (refusals.empty() ? "" : "; ") + p.name + ": " + hlg.why;
       continue;
     }
     if (canOpenMain10 && !canOpenMain10(p.name)) {
       refusals += (refusals.empty() ? "" : "; ") + p.name + ": no HEVC Main10 session";
       continue;
     }
-    s.hlg = s.pq = true;
-    s.dolbyVision = dolbyVision;
-    s.encoder = p.name;
-    s.reason = p.name + ": " + c.why;
-    return s;
+    if (!s.hlg) {
+      s.hlg = true;
+      s.encoder = p.name;
+      s.reason = p.name + ": " + hlg.why;
+    }
+    if (pq.status.ok) {
+      // `encoder`: one that writes both when there is one.
+      s.pq = true;
+      s.encoder = p.name;
+      s.reason = p.name + ": " + pq.why;
+      break;
+    }
+    refusals += (refusals.empty() ? "" : "; ") + p.name + " (PQ): " + pq.why;
   }
-  s.reason = refusals.empty() ? "no HEVC encoder" : refusals;
+  s.dolbyVision = s.hlg && dolbyVision;
+  if (!s.hlg) {
+    s.reason = refusals.empty() ? "no HEVC encoder" : refusals;
+  } else if (!s.pq) {
+    s.reason += "; no PQ: " + refusals;
+  }
   return s;
 }
 
