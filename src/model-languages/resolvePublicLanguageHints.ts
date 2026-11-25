@@ -76,21 +76,3 @@ export function publicLanguageHintsFromNative(
 ): PublicLanguageHint[] {
   return normalizePublicLanguageRows(input.rawRows ?? []);
 }
-
-/**
- * @deprecated Prefer {@link publicLanguageHintsFromNative} with structured native rows.
- */
-export function resolvePublicLanguageHints(
-  input: ResolvePublicLanguageHintsInput
-): PublicLanguageHint[] {
-  if (__DEV__) {
-    const rows = input.rawRows ?? [];
-    if (rows.length === 0) {
-      console.warn(
-        '[model-languages] resolvePublicLanguageHints: native returned no language rows; ' +
-          'curated lists are appended in C++ detect when applicable.'
-      );
-    }
-  }
-  return publicLanguageHintsFromNative(input);
-}
