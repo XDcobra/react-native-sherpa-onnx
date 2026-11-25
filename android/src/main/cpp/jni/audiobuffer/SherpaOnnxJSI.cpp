@@ -83,20 +83,31 @@ jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
   const int start_frame = requireIntArg(rt, args, 1, "startFrame");
   const int frame_count = requireIntArg(rt, args, 2, "frameCount");
 
-  auto out = std::make_shared<sherpa::OwnedBuffer>(
-      frame_count > 0 ? static_cast<size_t>(frame_count) * sizeof(float) : 0);
-  float dummy = 0.f;
-  float *dest =
-      (frame_count > 0 && out->size() > 0) ? reinterpret_cast<float *>(out->data()) : &dummy;
-  int copied = 0;
+  // Frames, not samples: a frame is `channelCount` interleaved floats, so the
+  // result holds `frameCount * channelCount` floats (fewer near the end).
+  if (start_frame < 0 || frame_count < 0) {
+    throw jsi::JSError(
+        rt, "AUDIO_INVALID_ARGUMENT startFrame/frameCount must be >= 0");
+  }
+  int channels = 1;
   std::string error_code;
   std::string error_message;
-  const bool ok = pa_copy_offline_samples(buffer_id, start_frame, dest, frame_count, &copied,
-                                          &error_code, &error_message);
+  if (!pa_get_offline_channel_count(buffer_id, &channels, &error_code, &error_message)) {
+    throw jsi::JSError(rt, joinError(error_code, error_message));
+  }
+  const size_t dest_floats = static_cast<size_t>(frame_count) * static_cast<size_t>(channels);
+  auto out = std::make_shared<sherpa::OwnedBuffer>(dest_floats * sizeof(float));
+  float dummy = 0.f;
+  float *dest = (dest_floats > 0 && out->size() > 0) ? reinterpret_cast<float *>(out->data())
+                                                     : &dummy;
+  int64_t copied = 0;
+  const bool ok = pa_copy_offline_frames(buffer_id, start_frame, dest,
+                                         static_cast<int64_t>(dest_floats), &copied,
+                                         &error_code, &error_message);
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
-  out->resize(static_cast<size_t>(copied) * sizeof(float));
+  out->resize(static_cast<size_t>(copied) * static_cast<size_t>(channels) * sizeof(float));
   return jsi::ArrayBuffer(rt, std::move(out));
 }
 
@@ -111,6 +122,7 @@ jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
   const int start_frame = requireIntArg(rt, args, 1, "startFrame");
   const int frame_count = requireIntArg(rt, args, 2, "frameCount");
 
+  // Live buffers are mono: a frame is one sample.
   auto out = std::make_shared<sherpa::OwnedBuffer>(
       frame_count > 0 ? static_cast<size_t>(frame_count) * sizeof(float) : 0);
   float dummy = 0.f;

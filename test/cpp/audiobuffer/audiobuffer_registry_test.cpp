@@ -500,6 +500,55 @@ std::string bufferIdFromCreateJson(const std::string &json) {
 
 }  // namespace
 
+// A stereo offline buffer is addressed in frames: `startFrame` / `frameCount` count
+// interleaved L/R pairs, the result is `frames * channels` floats.
+TEST_F(AudioRegistryFixture, CopyOfflineFrames_StereoCountsFrames) {
+  constexpr int kFrames = 100;
+  std::vector<float> samples(static_cast<size_t>(kFrames) * 2);
+  for (int f = 0; f < kFrames; ++f) {
+    samples[static_cast<size_t>(f) * 2] = static_cast<float>(f);          // L
+    samples[static_cast<size_t>(f) * 2 + 1] = static_cast<float>(f) + 0.5f;  // R
+  }
+  std::string json;
+  std::string errCode;
+  std::string errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 2, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  const std::string id = bufferIdFromCreateJson(json);
+  ASSERT_FALSE(id.empty());
+
+  int ch = 0;
+  ASSERT_TRUE(pa_get_offline_channel_count(id, &ch, &errCode, &errMsg));
+  EXPECT_EQ(ch, 2);
+
+  // 10 frames from frame 10: 20 floats, the first pair is frame 10.
+  std::vector<float> dest(20, -1.f);
+  int64_t frames = -1;
+  ASSERT_TRUE(pa_copy_offline_frames(id, 10, dest.data(), 20, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 10);
+  EXPECT_FLOAT_EQ(dest[0], 10.f);
+  EXPECT_FLOAT_EQ(dest[1], 10.5f);
+  EXPECT_FLOAT_EQ(dest[18], 19.f);
+  EXPECT_FLOAT_EQ(dest[19], 19.5f);
+
+  // End clamp: 95 + 20 frames asked, 5 frames left.
+  std::vector<float> big(40, -1.f);
+  ASSERT_TRUE(pa_copy_offline_frames(id, 95, big.data(), 40, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 5);
+  EXPECT_FLOAT_EQ(big[8], 99.f);
+  EXPECT_FLOAT_EQ(big[9], 99.5f);
+  EXPECT_FLOAT_EQ(big[10], -1.f);
+
+  // Past the end, and room for less than one frame.
+  ASSERT_TRUE(pa_copy_offline_frames(id, 100, big.data(), 40, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 0);
+  ASSERT_TRUE(pa_copy_offline_frames(id, 0, big.data(), 1, &frames, &errCode, &errMsg));
+  EXPECT_EQ(frames, 0);
+
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
 // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — drain-into-dest).
 TEST_F(AudioRegistryFixture, CopyOfflineSamples_ParityWithSlice) {
   std::vector<float> samples(200);
