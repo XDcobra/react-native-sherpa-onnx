@@ -67,13 +67,6 @@ void DecoderPool::SetMaxSessions(DecoderClass cls, int n) {
   cv_.notify_all();
 }
 
-void DecoderPool::SetMaxSessions(int n) {
-  std::lock_guard<std::mutex> lock(mu_);
-  maxCpu_ = ClampLimit(n);
-  maxDisplay_ = ClampLimit(n);
-  cv_.notify_all();
-}
-
 void DecoderPool::SetIdleCloseMs(int ms) {
   std::lock_guard<std::mutex> lock(mu_);
   idleCloseMs_ = ms < 0 ? 0 : ms;

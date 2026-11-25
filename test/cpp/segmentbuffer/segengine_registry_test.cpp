@@ -247,4 +247,53 @@ TEST_F(SegEngineFixture, OfflineTextCutsALongSentenceByLength) {
   EXPECT_EQ(segments[0].reason, "length_limit");
 }
 
+// The speech segmenter reads samples as one mono stream: a multi-channel offline buffer
+// would give wrong segment times, so it is refused (the caller decodes with forceMono).
+TEST_F(SegEngineFixture, OfflineSpeechRejectsMultiChannelBuffer) {
+  std::vector<float> stereo(48000 * 2, 0.0f);  // 1 s of two channels, interleaved
+  std::string json;
+  std::string err;
+  std::string errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(stereo.data(), stereo.size(), 48000, 2, &json, &err,
+                                             &errMsg))
+      << errMsg;
+  const auto idPos = json.find("off_");
+  ASSERT_NE(idPos, std::string::npos) << json;
+  const std::string bufferId = json.substr(idPos, json.find('"', idPos) - idPos);
+  SegEnginePolicy policy;
+  policy.evaluator = "speech_energy_silence";
+  std::vector<SegOfflineTextSegment> segments;
+  std::string outId;
+  int count = 0;
+  std::string code;
+  std::string error;
+  EXPECT_FALSE(seg_engine_segment_offline(bufferId, "speech", policy, &segments, &outId, &count,
+                                          &code, &error));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT") << error;
+  EXPECT_NE(error.find("mono"), std::string::npos) << error;
+}
+
+TEST_F(SegEngineFixture, OfflineSpeechAcceptsMonoBuffer) {
+  std::vector<float> mono(48000, 0.0f);
+  std::string json;
+  std::string err;
+  std::string errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(mono.data(), mono.size(), 48000, 1, &json, &err,
+                                             &errMsg))
+      << errMsg;
+  const auto idPos = json.find("off_");
+  ASSERT_NE(idPos, std::string::npos) << json;
+  const std::string bufferId = json.substr(idPos, json.find('"', idPos) - idPos);
+  SegEnginePolicy policy;
+  policy.evaluator = "speech_energy_silence";
+  std::vector<SegOfflineTextSegment> segments;
+  std::string outId;
+  int count = 0;
+  std::string code;
+  std::string error;
+  EXPECT_TRUE(seg_engine_segment_offline(bufferId, "speech", policy, &segments, &outId, &count,
+                                         &code, &error))
+      << code << " " << error;
+}
+
 }  // namespace

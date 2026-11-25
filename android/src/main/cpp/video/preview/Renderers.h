@@ -65,6 +65,13 @@ class IAudioRenderer {
   }
   virtual int64_t HeadPosition() { return 0; }
   virtual int64_t FramesWritten() { return 0; }
+  /**
+   * The output has played everything written to it (the end of the sound reached the
+   * speaker). Asked while the clip's sound ended before the picture does, or where
+   * there is no picture, to hold the end back until the sound it still buffers is out.
+   * An output without a notion of it reports true.
+   */
+  virtual bool PlayedOut() { return true; }
 
   std::function<void(Status)> onFailed;
 };

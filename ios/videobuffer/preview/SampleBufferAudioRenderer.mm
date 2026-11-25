@@ -5,6 +5,7 @@
 
 #include "VideoLog.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cstdlib>
 
@@ -60,6 +61,7 @@ Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
   renderer_ = (__bridge_retained void*)ar;
   queued_ = 0;
   written_ = 0;
+  writtenEndUs_ = 0;
   VIDEO_LOGI("video.preview.audio ios open sr=%d ch=%d", sampleRate, channels);
   return Status::Ok();
 }
@@ -106,6 +108,7 @@ void SampleBufferAudioRenderer::Flush(uint64_t) {
   auto* ar = (__bridge AVSampleBufferAudioRenderer*)renderer_;
   [ar flush];
   queued_ = 0;
+  writtenEndUs_ = 0;
 }
 
 void SampleBufferAudioRenderer::SetVolume(float v) {
@@ -146,7 +149,19 @@ int SampleBufferAudioRenderer::Write(const float* data, int frames, int64_t ptsU
   CFRelease(sample);
   written_ += frames;
   queued_ = frames;
+  writtenEndUs_ = ptsUs + static_cast<int64_t>(frames) * 1000000LL / std::max(sampleRate_, 1);
   return frames;
+}
+
+// The synchronizer's time is the media time being heard: everything written is out
+// once it passed the end of the last frame. A paused synchronizer holds, so this is
+// asked while playing.
+bool SampleBufferAudioRenderer::PlayedOut() {
+  if (written_ == 0) return true;
+  auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+  if (sync == nil) return true;
+  const double now = CMTimeGetSeconds(sync.currentTime);
+  return now * 1e6 >= static_cast<double>(writtenEndUs_);
 }
 
 void SampleBufferAudioRenderer::Close() {

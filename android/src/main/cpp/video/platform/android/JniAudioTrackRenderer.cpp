@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
 
 namespace sherpa_onnx {
@@ -41,6 +42,7 @@ void JniAudioTrackRenderer::Bind(JNIEnv* env, jobject track) {
   flush_ = env->GetMethodID(cls, "flush", "()V");
   timestamp_ = env->GetMethodID(cls, "timestamp", "([J)Z");
   head_ = env->GetMethodID(cls, "headPosition", "()J");
+  bufferFrames_ = env->GetMethodID(cls, "bufferFrames", "()J");
   setVolume_ = env->GetMethodID(cls, "setVolume", "(F)V");
   release_ = env->GetMethodID(cls, "release", "()V");
   env->DeleteLocalRef(cls);
@@ -74,6 +76,7 @@ Status JniAudioTrackRenderer::Open(int sampleRate, int channels) {
   }
   written_.store(0);
   queued_.store(0);
+  drainDeadlineNs_.store(0);
   VIDEO_LOGI("video.preview.audio track open sr=%d ch=%d", sampleRate, channels);
   return Status::Ok();
 }
@@ -88,14 +91,43 @@ void JniAudioTrackRenderer::Pause() {
   if (env && track_ && pause_) env->CallVoidMethod(track_, pause_);
 }
 
+namespace {
+int64_t SteadyNowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+}  // namespace
+
+// stop() lets the track play what it holds, but some devices report a head position (and
+// timestamp) of 0 once stopped, so the end of the sound is timed from here: what is still
+// unplayed (written minus the head read before the stop; the capacity of the track when the
+// head says nothing) over the sample rate.
 void JniAudioTrackRenderer::EndOfStream() {
   JNIEnv* env = Env();
-  if (env && track_ && stop_) env->CallVoidMethod(track_, stop_);
+  if (env == nullptr || track_ == nullptr || stop_ == nullptr) return;
+  const int64_t written = written_.load();
+  const int64_t head = HeadPosition();
+  int64_t pending = head > 0 && head <= written ? written - head : written;
+  if (!(head > 0 && head <= written) && bufferFrames_ != nullptr) {
+    const int64_t cap = static_cast<int64_t>(env->CallLongMethod(track_, bufferFrames_));
+    if (cap > 0) pending = std::min(pending, cap);
+  }
+  const int64_t rate = std::max(sampleRate_, 1);
+  drainDeadlineNs_.store(SteadyNowNs() + pending * 1'000'000'000LL / rate + 30'000'000LL);
+  env->CallVoidMethod(track_, stop_);
+}
+
+bool JniAudioTrackRenderer::PlayedOut() {
+  const int64_t deadline = drainDeadlineNs_.load();
+  if (deadline > 0) return SteadyNowNs() >= deadline;
+  return HeadPosition() >= written_.load();
 }
 
 void JniAudioTrackRenderer::Flush(uint64_t) {
   JNIEnv* env = Env();
   if (env && track_ && flush_) env->CallVoidMethod(track_, flush_);
+  drainDeadlineNs_.store(0);
   written_.store(0);
   queued_.store(0);
 }

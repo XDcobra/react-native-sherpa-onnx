@@ -39,6 +39,7 @@
     void flush();
     boolean timestamp(long[]);
     long headPosition();
+    long bufferFrames();
     void setVolume(float);
     void release();
 }

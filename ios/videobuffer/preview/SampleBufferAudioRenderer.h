@@ -23,6 +23,7 @@ class SampleBufferAudioRenderer : public IAudioRenderer {
   int64_t queuedFrames() const override { return queued_; }
   int Write(const float* data, int frames, int64_t ptsUs) override;
   int64_t FramesWritten() override { return written_; }
+  bool PlayedOut() override;
   void Close() override;
   /**
    * Drives `layer` (AVSampleBufferDisplayLayer) from this audio clock. Without
@@ -41,6 +42,7 @@ class SampleBufferAudioRenderer : public IAudioRenderer {
   int channels_ = 0;
   int64_t queued_ = 0;
   int64_t written_ = 0;
+  int64_t writtenEndUs_ = 0;  // media time at the end of the last frame written
 };
 
 class SynchronizerClock : public IPlaybackClock {

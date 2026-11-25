@@ -147,6 +147,8 @@ class PreviewPlayer {
   AudioClockEstimator audioClock_;
   /** Ends the output's stream once the end of the clip's sound is written. */
   AudioDrain audioDrain_;
+  /** When the pump began to wait for the output to play out (0: not waiting). */
+  int64_t drainWaitSinceNs_ = 0;
   // The pump thread belongs to pumpMu_: EnsurePump starts it, StopPump closes
   // it for good (a stopped player never restarts, so a feed restart racing the
   // release cannot assign over a joinable thread).

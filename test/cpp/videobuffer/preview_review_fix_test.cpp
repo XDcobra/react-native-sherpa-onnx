@@ -88,7 +88,33 @@ TEST(PreviewReviewFix, EndsWhenOnlyAudioRemainsAndNoVideoRenderer) {
   in.kind = PreviewInputKind::AudioEos;
   auto r = PlaybackController::Handle(s, in, 5'000'000);
   ASSERT_TRUE(r.status.ok);
+  // The feeder is done, the output still plays what it buffers: not ended yet, the
+  // output keeps running.
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  for (const auto& e : r.effects) EXPECT_NE(e.kind, PreviewEffectKind::AudioPause);
+  in.kind = PreviewInputKind::AudioDrained;
+  r = PlaybackController::Handle(r.state, in, 5'000'000);
+  ASSERT_TRUE(r.status.ok);
   EXPECT_EQ(r.state.state, PreviewState::Ended);
+  bool paused = false;
+  for (const auto& e : r.effects) paused |= e.kind == PreviewEffectKind::AudioPause;
+  EXPECT_TRUE(paused);
+}
+
+TEST(PreviewReviewFix, LoopWithoutVideoRendererWrapsOnlyWhenTheSoundIsPlayedOut) {
+  ControllerState s;
+  s.state = PreviewState::Playing;
+  s.audioPlayable = true;
+  s.noVideoRenderer = true;
+  s.loop = true;
+  s.seekableEndUs = 5'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioEos;
+  auto r = PlaybackController::Handle(s, in, 5'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  in.kind = PreviewInputKind::AudioDrained;
+  r = PlaybackController::Handle(r.state, in, 5'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Seeking);
 }
 
 TEST(PreviewReviewFix, WaitsForVideoEosWhenARendererIsAttached) {
