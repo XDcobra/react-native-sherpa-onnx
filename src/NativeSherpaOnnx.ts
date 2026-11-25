@@ -3668,7 +3668,6 @@ export interface Spec extends TurboModule {
     errorMessage?: string;
   }>;
 
-  configureVideoBuffer(options?: Object): Promise<void>;
   configureCodecs(options?: Object): Promise<void>;
   getCodecInfo(): Promise<string>;
 

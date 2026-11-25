@@ -4593,15 +4593,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun configureVideoBuffer(options: ReadableMap?, promise: Promise) {
-    try {
-      com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject("VIDEO_INVALID_ARGUMENT", e.message, e)
-    }
-  }
-
   override fun configureCodecs(options: ReadableMap?, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
