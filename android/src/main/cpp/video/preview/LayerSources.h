@@ -97,7 +97,6 @@ class LayerSources {
   void ResetBindings();
   /** `k:provider/path/tier;…` of the open decoders (the snapshot readout). */
   std::string Describe() const;
-  int decoderCount() const { return static_cast<int>(decoders_.size()); }
 
   // --- pump thread ---
   /** The decoders the render thread opened (taken under the renderer's lock). */

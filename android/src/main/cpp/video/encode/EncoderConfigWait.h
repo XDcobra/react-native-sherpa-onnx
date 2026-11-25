@@ -17,9 +17,6 @@ namespace video {
  * frames; 1-3-frame clips only after end of input). Packets are held back
  * until the header can be written, and the wait is bounded so that a broken
  * encoder does not buffer the whole clip in memory.
- *
- * This is the rule `VideoExportSession` applies inline today (same limits);
- * the GPU export (G5) uses this one and deletes the inline copy.
  */
 struct ConfigWaitLimits {
   int maxFrames = 60;

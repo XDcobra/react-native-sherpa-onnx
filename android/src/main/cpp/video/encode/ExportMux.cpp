@@ -218,7 +218,7 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
     return Status::Fail(kErrEncodeFailed, "av_new_packet");
   }
   std::memcpy(avpkt->data, pkt.payload.data(), pkt.payload.size());
-  // Output time already: PieceFrames numbers the frames from 0.
+  // Output time already: the frames are rendered at their output times (`OutputFrame::outPtsUs`).
   avpkt->pts = pkt.ptsUs;
   avpkt->dts = pkt.dtsUs != 0 ? pkt.dtsUs : pkt.ptsUs;
   avpkt->duration = durationUs > 0 ? durationUs : 33333;

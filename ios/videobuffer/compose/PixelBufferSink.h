@@ -39,13 +39,9 @@ class PixelBufferSink final : public OutputSink {
   Status Pump(int64_t waitUs, std::vector<EncodedPacket>* out) override;
   Status Finish(std::vector<EncodedPacket>* out) override;
 
-  /** Tests only: hand buffers over without waiting for their fence (a red run). */
-  void SetSkipFenceForTest(bool skip) { skipFence_ = skip; }
-
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  bool skipFence_ = false;
 };
 
 }  // namespace compose

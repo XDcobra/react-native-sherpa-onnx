@@ -182,8 +182,6 @@ struct DrawQuadCmd {
   /** The std140 uniform block of the program (`ShaderUniforms.h`). */
   const void* uniforms = nullptr;
   size_t uniformBytes = 0;
-  /** Empty (width 0) = the whole target. */
-  RectI viewport;
 };
 
 /** Fence values increase with every submission; 0 = none. */

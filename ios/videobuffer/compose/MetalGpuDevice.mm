@@ -435,15 +435,6 @@ class MetalGpuDevice final : public GpuDevice {
       [encoder_ setFragmentTexture:t->second.tex atIndex:b.binding];
       [encoder_ setFragmentSamplerState:filter ? linear_ : nearest_ atIndex:b.binding];
     }
-    const RectI& v = cmd.viewport;
-    MTLViewport vp;
-    vp.originX = v.width > 0 ? v.x : 0;
-    vp.originY = v.width > 0 ? v.y : 0;
-    vp.width = v.width > 0 ? v.width : passWidth_;
-    vp.height = v.width > 0 ? v.height : passHeight_;
-    vp.znear = 0;
-    vp.zfar = 1;
-    [encoder_ setViewport:vp];
     [encoder_ drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
     return Status::Ok();
   }

@@ -21,7 +21,6 @@ class VideoToolboxDecoder : public DecoderBackend {
   explicit VideoToolboxDecoder(Mode mode);
   ~VideoToolboxDecoder() override;
   Mode mode() const { return mode_; }
-  bool usedHardware() const { return usedHardware_; }
   /**
    * GPU input mode (G3), set before `Configure`: the session hands out its
    * IOSurface-backed, Metal-compatible pixel buffers without a copy
@@ -61,7 +60,6 @@ class VideoToolboxDecoder : public DecoderBackend {
   int flushCount_ = 0;
   bool configured_ = false;
   Mode mode_ = Mode::Hardware;
-  bool usedHardware_ = false;
   bool gpuOutput_ = false;
 };
 

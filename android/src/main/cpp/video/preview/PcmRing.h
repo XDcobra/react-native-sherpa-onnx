@@ -31,7 +31,6 @@ class PcmRing {
 
   int sampleRate() const { return sampleRate_; }
   int channels() const { return channels_; }
-  int capacityFrames() const { return capFrames_; }
 
   int availableWrite() const {
     const int used =
@@ -106,7 +105,6 @@ class PcmRing {
     readSinceBase_.store(0);
   }
 
-  int64_t writePtsUs() const { return ptsUs_.load(); }
 
  private:
   std::vector<float> buf_;

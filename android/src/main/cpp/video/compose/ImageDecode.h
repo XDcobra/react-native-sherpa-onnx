@@ -20,7 +20,7 @@ struct DecodedImage {
   int width = 0;
   int height = 0;
   std::vector<uint8_t> rgba;
-  /** The platform decoder ("ImageDecoder", "BitmapFactory", "ImageIO", "stb"). */
+  /** The platform decoder ("ImageDecoder", "BitmapFactory", "ImageIO"). */
   std::string decoder;
 };
 
@@ -35,10 +35,10 @@ using ImageDecodeFn =
 void RegisterImageDecoder(ImageDecodeFn fn);
 
 /**
- * Decodes `path` with the registered decoder; without one (a host test on a
- * system with neither), the bundled stb decoder (no EXIF orientation).
- * `maxSide` <= 0: the image's own size. Fails with `VIDEO_INVALID_ARGUMENT`
- * naming the file when it cannot be read or decoded.
+ * Decodes `path` with the registered decoder. `maxSide` <= 0: the image's own
+ * size. Fails with `VIDEO_BUFFER_INVALID_STATE` when no decoder is registered (a host
+ * test without one), and with `VIDEO_INVALID_ARGUMENT` naming the file when it
+ * cannot be read or decoded.
  */
 Status DecodeImageFile(const std::string& path, int maxSide, DecodedImage* out);
 

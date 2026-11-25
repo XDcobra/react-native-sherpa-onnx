@@ -204,7 +204,6 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     const PreviewState prev = state_.state;
     r.state.loop = desiredLoop_.load();
     state_ = r.state;
-    lastEffects_ = r.effects;
     ExecuteEffects(r.effects);
     if (prev != state_.state) {
       std::ostringstream j;
@@ -218,7 +217,6 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                id_.c_str(), PreviewInputKindName(input.kind),
                PreviewStateName(state_.state), r.status.errorCode.c_str(),
                r.status.errorMessage.c_str());
-    lastEffects_.clear();
   }
   return r;
 }
@@ -409,7 +407,6 @@ std::string ErrorJson(const char* code, const std::string& message) {
 void PreviewPlayer::RecordFrameShown() {
   const int64_t now = NowNs();
   std::lock_guard<std::mutex> l(shownMu_);
-  ++shownTotal_;
   shownNs_.push_back(now);
   while (!shownNs_.empty() && now - shownNs_.front() > 1'000'000'000LL) shownNs_.pop_front();
 }
@@ -956,7 +953,6 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       state_ = r.state;
       // Without a renderer nothing else reports the first frame: its effects
       // (clock rate, audio start, seekCompleted) are the only way the seek ends.
-      lastEffects_ = r.effects;
       ExecuteEffects(r.effects);
     }
   }

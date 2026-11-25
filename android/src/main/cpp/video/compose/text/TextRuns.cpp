@@ -24,11 +24,6 @@ void AppendColor(std::string* s, const Rgba& c) {
   AppendNum(s, c.a);
 }
 
-Rgba WithOpacity(Rgba c, double opacity) {
-  c.a *= opacity;
-  return c;
-}
-
 }  // namespace
 
 TextRequest BuildTextRequest(const TextSpec& spec, int canvasW, int canvasH) {

@@ -63,7 +63,7 @@ TEST(ComposeColorStage, SdrOnSdrOfOneGamutIsTheIdentity) {
 TEST(ComposeColorStage, SdrImageOnBt2020OutputConvertsTheGamut) {
   const ColorStageDesc d = Stage(ImageSourceColor(), Out(9, 1));
   ASSERT_FALSE(d.identity);
-  EXPECT_FALSE(d.gamutIdentity());
+  EXPECT_NE(d.gamut.mode, GamutMode::Identity);
   Mat3 m;
   ASSERT_TRUE(GamutMatrix(1, 9, &m));
   for (int i = 0; i < 9; ++i) {
@@ -152,7 +152,6 @@ TEST(ComposeColorStage, ImageSourceIsSrgbGraphics) {
   EXPECT_EQ(s.primaries, 1);
   EXPECT_EQ(s.transfer, 13);
   EXPECT_EQ(s.range, ColorRange::Full);
-  EXPECT_TRUE(s.graphics);
 }
 
 TEST(ComposeColorStage, ExportOutputKeepsTheSourceDescription) {

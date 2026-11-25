@@ -554,7 +554,6 @@ SourceColor ImageSourceColor() {
   s.range = ColorRange::Full;
   s.bitDepth = 8;
   s.layout = PlaneLayout::Unorm8;
-  s.graphics = true;
   return s;
 }
 

@@ -826,7 +826,6 @@ Result<uint32_t> GlesGpuDevice::CreatePipeline(const PipelineDesc& desc) {
     return r;
   }
   p.program = prog.value;
-  p.programKey = static_cast<int>(desc.program);
   p.desc = desc;
   r.value = ++next_;
   pipelines_[r.value] = p;
@@ -933,13 +932,6 @@ Status GlesGpuDevice::DrawQuad(const DrawQuadCmd& cmd) {
     glActiveTexture(GL_TEXTURE0 + b[i].binding);
     glBindTexture(target, t->second.name);
     glBindSampler(static_cast<GLuint>(b[i].binding), filter ? linear_ : nearest_);
-  }
-  const RectI& v = cmd.viewport;
-  if (v.width > 0) {
-    // Render-to-texture is flipped, so the top-left rect is GL's rect as is.
-    glViewport(v.x, v.y, v.width, v.height);
-  } else {
-    glViewport(0, 0, passWidth_, passHeight_);
   }
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   return GlCheck("draw");

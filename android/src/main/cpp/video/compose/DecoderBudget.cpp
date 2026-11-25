@@ -94,11 +94,6 @@ int DecoderBudget::SoftwareDecodersLocked(int width, int height) const {
   return 0;
 }
 
-int64_t DecoderBudget::MemoryBudgetBytes() const {
-  std::lock_guard<std::mutex> lock(mu_);
-  return MemoryBudgetFor(RamLocked());
-}
-
 HardwareDecodeCapacity DecoderBudget::CapacityLocked(const DecodeStream& s) const {
   if (hw_) return hw_(s);
   return {};

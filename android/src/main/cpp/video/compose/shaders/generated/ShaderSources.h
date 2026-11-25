@@ -4039,8 +4039,9 @@ inline constexpr const char* kExternalToRgbFragGles = R"shader(#version 300 es
 //    the stream's (identity when they agree).
 //  - `#define COMPOSE_YUV_TARGET 1`: GL_EXT_YUV_target samples raw Y'CbCr and
 //    `m0..m2` / `scale` / `bias` are the yuv_to_rgb uniforms.
-// TODO(G3): verify the SurfaceTexture transform (y origin, 1088-row crop) on
-// the phone and the YUV_target sample format of 10-bit buffers.
+// `texTransform` carries the SurfaceTexture's y origin and crop (a pure y flip
+// on the devices probed); `ExternalColour.cpp` derives `scale` / `bias` from
+// how a device's YUV_target samples are normalised (8- or 10-bit precision).
 #ifdef COMPOSE_YUV_TARGET
 #extension GL_EXT_YUV_target : require
 #else

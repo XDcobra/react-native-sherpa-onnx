@@ -617,7 +617,6 @@ TEST(ComposeText, ColourStageIsSdrGraphicsAtGraphicsWhiteOnHdrOutput) {
   ASSERT_EQ(draws.size(), 1u);
   ColorStageDesc expect;
   ASSERT_TRUE(BuildColorStage(ImageSourceColor(), in.output, {}, &expect).ok);
-  EXPECT_TRUE(draws[0]->source.color.graphics);
   // White text must land where graphics white lands, which is below the HLG peak.
   const Vec3 white = EvaluateColorStage(draws[0]->colour, Vec3{1, 1, 1});
   const Vec3 ref = EvaluateColorStage(expect, Vec3{1, 1, 1});

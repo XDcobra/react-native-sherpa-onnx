@@ -235,27 +235,5 @@ compose::DecodeStream StreamOf(const VideoTrackInfo& t) {
   return s;
 }
 
-Status PlanCompositionDecoders(const compose::Composition& comp, const LoadedComposition& loaded,
-                               int64_t leadFrames, std::vector<compose::SourceUse>* uses,
-                               compose::DecoderPlan* plan) {
-  uses->clear();
-  for (int k = 0; k < comp.sourceCount(); ++k) {
-    if (!comp.UsesVideo(k) || static_cast<size_t>(k) >= loaded.videos.size() ||
-        !loaded.videos[static_cast<size_t>(k)]) {
-      continue;
-    }
-    compose::SourceUse u;
-    u.source = k;
-    u.stream = StreamOf(loaded.videos[static_cast<size_t>(k)]->packets()->track());
-    int64_t first = 0;
-    int64_t past = 0;
-    comp.SourceSpan(k, &first, &past);
-    u.first = std::max<int64_t>(0, first - leadFrames);
-    u.past = past;
-    uses->push_back(u);
-  }
-  return compose::DecoderBudget::Instance().Plan(*uses, plan);
-}
-
 }  // namespace video
 }  // namespace sherpa_onnx

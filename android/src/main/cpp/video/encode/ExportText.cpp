@@ -116,7 +116,6 @@ ExportTextTrackWriter::ExportTextTrackWriter(ExportTextTrackWriter&& o) noexcept
       enc_(o.enc_),
       cues_(std::move(o.cues_)),
       next_(o.next_),
-      written_(o.written_),
       buf_(std::move(o.buf_)) {
   o.enc_ = nullptr;
   o.fmt_ = nullptr;
@@ -225,7 +224,6 @@ Status ExportTextTrackWriter::Open(AVFormatContext* fmt, const ExportTextTrackSp
   }
   fmt_ = fmt;
   next_ = 0;
-  written_ = 0;
   buf_.resize(64 * 1024);
   return Status::Ok();
 }
@@ -267,7 +265,6 @@ Status ExportTextTrackWriter::WriteCue(const ExportTextCue& cue, int readOrder) 
   if (wr < 0) {
     return Status::Fail(kErrEncodeFailed, "write subtitle packet");
   }
-  ++written_;
   return Status::Ok();
 }
 

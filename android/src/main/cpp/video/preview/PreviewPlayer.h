@@ -81,7 +81,6 @@ class PreviewPlayer {
 
   const std::string& id() const { return id_; }
   const ControllerState& state() const { return state_; }
-  const std::vector<PreviewEffect>& lastEffects() const { return lastEffects_; }
   std::shared_ptr<VideoEntry> entry() const { return entry_; }
   const PreviewPlayerOptions& options() const { return opts_; }
 
@@ -94,15 +93,6 @@ class PreviewPlayer {
    * new one goes on at the position and rate of the old one.
    */
   void SetClock(std::unique_ptr<IPlaybackClock> clock);
-  // Renderer swaps drop the video feeder: it holds a raw pointer to the old
-  // renderer, and the next FlushAll (e.g. from SurfaceAttached) would use it
-  // after the old renderer was destroyed. StartFeed recreates the feeder with
-  // the new renderer. Locked against the pump thread.
-  void SetVideoRenderer(IVideoRenderer* r) {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
-    vfeed_.reset();
-    video_ = r;
-  }
   /** Locked against the pump; drops the audio feeder, which writes to the old output. */
   void SetAudioRenderer(IAudioRenderer* r);
   /**
@@ -159,7 +149,6 @@ class PreviewPlayer {
   /** E25: the clip is HDR or Log (only the compositor tone maps it). */
   bool HdrOrLogClip() const;
   /** The display's vsync grid, shared with the compositor's presenter. */
-  std::shared_ptr<VsyncGrid> vsyncGrid() const { return vsync_; }
   /** The options the compositor gets (owner, policy, timeline, vsync). */
   struct CompositorBase {
     std::string ownerKey;
@@ -272,7 +261,6 @@ class PreviewPlayer {
   std::shared_ptr<VideoEntry> entry_;
   PreviewPlayerOptions opts_;
   ControllerState state_;
-  std::vector<PreviewEffect> lastEffects_;
   std::unique_ptr<IPlaybackClock> clock_;
   IVideoRenderer* video_ = nullptr;
   IAudioRenderer* audio_ = nullptr;
@@ -328,7 +316,6 @@ class PreviewPlayer {
     int bucketN = 0;
     /** (seconds since the first frame, mean offset ms) per 5 s. */
     std::vector<std::pair<double, double>> trend;
-    void Reset() { *this = SyncStats(); }
   };
   SyncStats sync_;
   DecoderSlot displaySlot_;
@@ -366,7 +353,6 @@ class PreviewPlayer {
   Status rendererFail_ = Status::Ok();
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;
-  int64_t shownTotal_ = 0;
   std::string legacyDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;

@@ -1,7 +1,7 @@
 #version 450
 // One pass of a separable Gaussian blur (E23 background), run horizontally
 // and then vertically on a downsampled copy.
-// TODO(P6, E23): radius-to-sigma mapping, downsample factor, golden tests.
+// The radius-to-sigma mapping and the downsample factor are `PlanBlur` (BlurPlan.h).
 //   dir: xy step between taps (normalised), z sigma in taps, w radius in taps
 #extension GL_GOOGLE_include_directive : require
 #include "pass_uniforms.glsl"

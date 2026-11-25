@@ -1,42 +1,16 @@
 #include "encode/VideoExportSession.h"
 
-#include "VideoFrameAccess.h"
 #include "VideoLog.h"
 #include "VideoRegistry.h"
-#include "audio/VideoAudioExtractor.h"
 #include "mix/AudioMixer.h"
 #include "mix/MixRender.h"
-#include "codec/CodecRuntime.h"
-#include "codec/CodecSelector.h"
-#include "core/ColorConvert.h"
-#include "demux/BitstreamUtil.h"
-#include "encode/EncoderBackend.h"
 #include "compose/SceneBuilder.h"
-#include "encode/ExportMux.h"
 #include "encode/CompositionSources.h"
 #include "encode/GpuExportVideo.h"
-#include "live/LiveVideoEntry.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <optional>
-#include <fcntl.h>
 #include <memory>
-#include <unistd.h>
 #include <vector>
-#include <cstdlib>
-#ifdef __ANDROID__
-#include <sys/system_properties.h>
-#endif
-
-#ifdef HAVE_FFMPEG
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/error.h>
-}
-#endif
 
 namespace sherpa_onnx {
 namespace video {

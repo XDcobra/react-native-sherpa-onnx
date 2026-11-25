@@ -98,7 +98,7 @@ Status CompositorRenderer::Configure(const VideoTrackInfo& track) {
     ready_.clear();
     displayByPts_.clear();
     firstQueued_ = firstSeen_ = false;
-    eosWanted_ = eosSignaled_ = eosFired_ = flushAfterEos_ = false;
+    eosWanted_ = eosSignaled_ = eosFired_ = false;
     failed_ = failReported_ = false;
     failure_ = Status::Ok();
     lostInARow_ = 0;
@@ -269,7 +269,6 @@ void CompositorRenderer::StopSequenceLocked() {
   seqActive_ = false;
   seqRequested_ = false;
   seqOut_.clear();
-  seqTaken_ = 0;
 }
 
 Status CompositorRenderer::StartSequence(int64_t tUs, uint64_t gen, bool soft) {
@@ -742,10 +741,6 @@ CompositorReadouts CompositorRenderer::readouts() const {
                      : opts_.outputRequest.format == compose::HdrFormat::Pq ? "pq"
                                                                              : "hlg";
     r.dynamicRangeReason = opts_.dynamicRangeReason;
-    const int64_t now = Now();
-    int64_t n = 0;
-    for (int64_t t : presentTimes_) n += now - t <= 1'000'000'000LL ? 1 : 0;
-    r.fps = static_cast<double>(n);
     r.dropped += droppedRender_;
   }
   std::lock_guard<std::mutex> lock(mu_);
@@ -948,7 +943,6 @@ Status CompositorRenderer::OpenOnRenderThread() {
     readouts_.gpu = platform_->description();
     readouts_.decoder = decision_.provider.empty() ? "factory" : decision_.provider;
     readouts_.decodePath = source_.path;
-    readouts_.decodersInUse = 1;
     readouts_.fellBack = opts_.softwareOnly;
   }
   VIDEO_LOGI("video.preview compositor %s decoder=%s path=%s range=%s",
@@ -968,7 +962,6 @@ Status CompositorRenderer::OpenOnRenderThread() {
     if (!st.ok) return st;
   }
   std::lock_guard<std::mutex> jl(jobsMu_);
-  readouts_.decodersInUse = 1 + layers_.decoderCount();
   readouts_.sourceDecoders = layers_.Describe();
   published_ = source_.decoder;
   publishedInOrder_ = source_.presentationOrder;
@@ -1180,7 +1173,6 @@ Status CompositorRenderer::RecomposeOnRenderThread(Job& job) {
     if (!st.ok) return st;
   }
   std::lock_guard<std::mutex> jl(jobsMu_);
-  readouts_.decodersInUse = 1 + layers_.decoderCount();
   readouts_.sourceDecoders = layers_.Describe();
   const bool changed = sourcesChanged || before == nullptr || !SameTiming(*before, *publishedComp_);
   job.recompose->changed = changed;
@@ -1477,11 +1469,6 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (gpuMs >= 0) PushMean(&gpuMs_, gpuMs);
   PushMean(&renderMs_, totalMs);
   PushMean(&bindMs_, bindMs);
-  const int64_t now = Now();
-  presentTimes_.push_back(now);
-  while (!presentTimes_.empty() && now - presentTimes_.front() > 1'000'000'000LL) {
-    presentTimes_.pop_front();
-  }
   ++readouts_.presented;
   readouts_.viewWidth = target.value.width;
   readouts_.viewHeight = target.value.height;
@@ -1489,7 +1476,6 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
   havePresented_ = true;
-  if (sequence) lastOut_ = job.outIndex;
   Event e;
   e.gen = job.gen;
   e.ptsUs = ptsUs;

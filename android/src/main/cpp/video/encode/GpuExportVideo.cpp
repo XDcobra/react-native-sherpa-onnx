@@ -227,12 +227,6 @@ class GpuFrameSource {
   double bindMs() const { return bindMs_; }
   int seeks() const { return seeks_ + (ahead_ ? ahead_->seeks() : 0); }
 
-  std::string Stats() const {
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "bind %.1f ms", bindMs_);
-    return buf;
-  }
-
  private:
   static constexpr int64_t kTakeTimeoutUs = 10'000'000;
   static constexpr int kBindTries = 25'000;  // x 200 us

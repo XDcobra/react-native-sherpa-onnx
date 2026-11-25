@@ -106,7 +106,6 @@ class GlesGpuDevice final : public GpuDevice {
   /** The GL name of a texture (G3: a SurfaceTexture attaches to an external one). */
   GLuint GlName(uint32_t texture) const;
   EGLDisplay eglDisplay() const { return display_; }
-  EGLContext eglContext() const { return context_; }
   /** The EGL extension string, for the capability report. */
   const std::string& eglExtensions() const { return eglExtensions_; }
   bool HasGlExtension(const char* name) const;
@@ -133,7 +132,6 @@ class GlesGpuDevice final : public GpuDevice {
   bool MakeWindowCurrent(EGLSurface surface);
   struct Pipe {
     GLuint program = 0;
-    int programKey = 0;
     PipelineDesc desc;
     /** The fragment stage's bindings (textures in slot order). */
     const void* bindings = nullptr;

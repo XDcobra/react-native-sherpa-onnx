@@ -222,7 +222,6 @@ Status VideoToolboxDecoder::Configure(const VideoTrackInfo& track) {
       CFRelease(used);
     }
     VIDEO_LOGI("codec.vt decode hw=%d", hw);
-    usedHardware_ = hw == 1;
   }
 #endif
   return Status::Ok();

@@ -83,7 +83,6 @@ class ExportTextTrackWriter {
   /** Writes the remaining cues. */
   Status Finish();
 
-  int cuesWritten() const { return written_; }
 
  private:
   Status WriteCue(const ExportTextCue& cue, int readOrder);
@@ -93,7 +92,6 @@ class ExportTextTrackWriter {
   AVCodecContext* enc_ = nullptr;
   std::vector<ExportTextCue> cues_;
   size_t next_ = 0;
-  int written_ = 0;
   std::vector<uint8_t> buf_;
 };
 

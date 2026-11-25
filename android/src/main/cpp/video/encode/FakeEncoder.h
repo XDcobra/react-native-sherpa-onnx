@@ -50,7 +50,6 @@ class FakeEncoder : public EncoderBackend {
   /** Pool input: the buffers handed over, in order. */
   const std::vector<void*>& pixelBuffersForTest() const { return pixelBuffers_; }
   /** Every input frame's pts, in the order it went in. */
-  const std::vector<int64_t>& inputPtsForTest() const { return inputPts_; }
 
  private:
   Status TakeFrame(int64_t ptsUs, std::vector<EncodedPacket>* out);
