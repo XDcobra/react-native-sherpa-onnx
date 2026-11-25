@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** A decoder whose RGB output has a singular colour map (grey only, a dropped channel) takes the upload path instead of a plan with a NaN undo matrix.
 * **videobuffer:** A layer of opacity 0 opens no decoder: its source is not counted as used (preview and export decoder budget), since no frame is bound for it.
 * **videobuffer:** `report.decodePath` of an export names the decode path also when the composition starts with a blank longer than the decoder's lead: the first decoder opens later, and the path was read before it opened.
 * **videobuffer:** The last video packet of an export ends where the export ends: a composition whose end falls inside a frame of the export's rate (a 60 fps piece last, exported at 30 fps) wrote a whole frame and was up to one frame longer than its sound.
