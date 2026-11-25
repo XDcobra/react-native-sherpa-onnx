@@ -147,6 +147,13 @@ Status PrepareTextRuns(const std::vector<TextSpec>& specs, int canvasW, int canv
     // (`Draw::opacity`), not through the bitmaps, so one bitmap set serves
     // texts that differ only in opacity.
     run.separateBox = SeparateBox(run.request);
+    if (run.request.sizePx > kMaxTextSizePx) {
+      return Status::Fail(kErrInvalidArgument,
+                          "texts[" + std::to_string(i) + "]: the font size is " +
+                              std::to_string(static_cast<long long>(run.request.sizePx)) +
+                              " px (style.size * the canvas' short side * scale), above the " +
+                              std::to_string(static_cast<int>(kMaxTextSizePx)) + " px limit");
+    }
     Status st = rasterizer->Layout(run.request, &run.layout);
     if (!st.ok) {
       return Status::Fail(st.errorCode.c_str(),
@@ -155,6 +162,16 @@ Status PrepareTextRuns(const std::vector<TextSpec>& specs, int canvasW, int canv
     if (run.layout.width <= 0 || run.layout.height <= 0) {
       return Status::Fail(kErrInvalidArgument,
                           "texts[" + std::to_string(i) + "]: the text has no size");
+    }
+    if (run.layout.width > kMaxTextBitmapSide || run.layout.height > kMaxTextBitmapSide ||
+        static_cast<long long>(run.layout.width) * run.layout.height > kMaxTextBitmapPixels) {
+      return Status::Fail(kErrInvalidArgument,
+                          "texts[" + std::to_string(i) + "]: the text is " +
+                              std::to_string(run.layout.width) + " x " +
+                              std::to_string(run.layout.height) + " px, above the " +
+                              std::to_string(kMaxTextBitmapSide) + " px side / " +
+                              std::to_string(kMaxTextBitmapPixels) +
+                              " px area limit (a smaller size or scale, or a narrower maxWidth)");
     }
     if (run.layout.wordRects.size() != run.request.words.size()) {
       return Status::Fail(kErrInvalidState, "texts[" + std::to_string(i) +

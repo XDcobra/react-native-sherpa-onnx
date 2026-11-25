@@ -35,11 +35,18 @@ struct TextRun {
 
 using TextRunList = std::vector<TextRun>;
 
+/** Largest font size, one bitmap side and bitmap area (pixels) a text may take. */
+constexpr double kMaxTextSizePx = 4096.0;
+constexpr int kMaxTextBitmapSide = 4096;
+constexpr long long kMaxTextBitmapPixels = 8LL * 1024 * 1024;
+
 /**
  * Lays out every text for a canvas: sizes by the frame's short side, the block
  * placed by position and anchor on whole pixels so the layers draw 1:1.
  * Fails with the engine's status (`VIDEO_INVALID_ARGUMENT` for a font file that
- * cannot be read).
+ * cannot be read) and with `VIDEO_INVALID_ARGUMENT` for a text whose font size
+ * (`size * short side * scale`) is above `kMaxTextSizePx` or whose bitmap passes
+ * `kMaxTextBitmapSide` / `kMaxTextBitmapPixels`, before anything is rendered.
  */
 Status PrepareTextRuns(const std::vector<TextSpec>& specs, int canvasW, int canvasH,
                        TextRasterizer* rasterizer, TextRunList* out);

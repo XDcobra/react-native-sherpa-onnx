@@ -379,6 +379,31 @@ TEST(ComposeText, LayoutFailureNamesTheText) {
   EXPECT_NE(st.errorMessage.find("font file"), std::string::npos);
 }
 
+TEST(ComposeText, ALayoutTheTextureCannotHoldIsRejectedEarly) {
+  FakeTextRasterizer eng;
+  TextRunList runs;
+  // size 1 x scale 20 on a 240 px short side: a 4800 px font, refused before layout.
+  auto big = Parse(R"([{"text":"a","fromUs":0,"toUs":9,"style":{"size":1},"scale":20}])");
+  Status st = PrepareTextRuns(big, 320, 240, &eng, &runs);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+  EXPECT_NE(st.errorMessage.find("texts[0]"), std::string::npos);
+  EXPECT_NE(st.errorMessage.find("font size"), std::string::npos);
+  EXPECT_EQ(eng.layoutCalls, 0) << "no layout for an absurd size";
+  // A 120 px font, 100 characters on one line: 6000 px wide.
+  std::string long100(100, 'a');
+  auto wide = Parse(std::string(R"([{"text":")") + long100 +
+                    R"(","fromUs":0,"toUs":9,"style":{"size":0.5},"maxWidth":1}])");
+  st = PrepareTextRuns(wide, 320, 240, &eng, &runs);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrInvalidArgument);
+  EXPECT_NE(st.errorMessage.find("limit"), std::string::npos);
+  // Within both limits the same text lays out.
+  auto fine = Parse(std::string(R"([{"text":")") + std::string(20, 'a') +
+                    R"(","fromUs":0,"toUs":9,"style":{"size":0.5},"maxWidth":1}])");
+  EXPECT_TRUE(PrepareTextRuns(fine, 320, 240, &eng, &runs).ok);
+}
+
 TEST(ComposeText, TextsNeedARasteriser) {
   Clip clip;
   CompositionInput in;
