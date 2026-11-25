@@ -72,8 +72,13 @@ def main():
         )
         s_all = slope_ms_per_min(pts)
         s_half = slope_ms_per_min(half)
-        total = (s_all or 0) * pts[-1][0] / 60.0
-        print(f"drift: {s_all:.3f} ms/min over the run, {s_half:.3f} ms/min over its second half; "
+        if s_all is None:
+            # A fit needs at least 3 samples (a short run has 1 or 2 after the first 15 s).
+            print(f"drift: not fitted ({len(pts)} samples; at least 3 are needed)")
+            return
+        half_text = f"{s_half:.3f} ms/min" if s_half is not None else f"not fitted ({len(half)} samples)"
+        total = s_all * pts[-1][0] / 60.0
+        print(f"drift: {s_all:.3f} ms/min over the run, {half_text} over its second half; "
               f"{total:.1f} ms over {pts[-1][0] / 60:.1f} min -> "
               f"{'under' if abs(total) < frame_ms else 'OVER'} one frame ({frame_ms:.1f} ms)")
 
