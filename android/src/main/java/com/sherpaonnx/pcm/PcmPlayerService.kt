@@ -185,7 +185,7 @@ internal class PcmPlayerService(
       }
       Log.e(TAG, "Failed to create PCM player due to OOM: $playerId", e)
       promise.reject(
-        OfflineOomError.CODE,
+        "PCM_PLAYER_OUT_OF_MEMORY",
         OfflineOomError.message("playback"),
         e
       )
@@ -238,7 +238,7 @@ internal class PcmPlayerService(
 
       promise.resolve(out)
     } catch (e: Exception) {
-      promise.reject("PCM_PLAYER_ERROR", "Failed to list output devices: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to list output devices: ${e.message}", e)
     }
   }
 
@@ -251,7 +251,7 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to pause PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to pause PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to pause PCM player: ${e.message}", e)
     }
   }
 
@@ -264,7 +264,7 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to resume PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to resume PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to resume PCM player: ${e.message}", e)
     }
   }
 
@@ -292,7 +292,7 @@ internal class PcmPlayerService(
       if (offline != null && sampleIndex > offline.numSamples) {
         // Clamp to end rather than reject for offline
         if (!session.seekToSample(offline.numSamples.toLong())) {
-          promise.reject("PCM_PLAYER_ERROR", "Seek failed for player: $playerId")
+          promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
           return
         }
         promise.resolve(null)
@@ -300,13 +300,13 @@ internal class PcmPlayerService(
       }
 
       if (!session.seekToSample(sampleIndex)) {
-        promise.reject("PCM_PLAYER_ERROR", "Seek failed for player: $playerId")
+        promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
         return
       }
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to seek PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to seek PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to seek PCM player: ${e.message}", e)
     }
   }
 
@@ -321,13 +321,13 @@ internal class PcmPlayerService(
         0L
       }
       if (!session.seekToSample(startPos)) {
-        promise.reject("PCM_PLAYER_ERROR", "Restart failed for player: $playerId")
+        promise.reject("PCM_PLAYER_FAILED", "Restart failed for player: $playerId")
         return
       }
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to restart PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to restart PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to restart PCM player: ${e.message}", e)
     }
   }
 
@@ -344,7 +344,7 @@ internal class PcmPlayerService(
       promise.resolve(map)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to get status for PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to get status: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to get status: ${e.message}", e)
     }
   }
 
@@ -361,7 +361,7 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to destroy PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to destroy PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to destroy PCM player: ${e.message}", e)
     }
   }
 

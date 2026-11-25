@@ -212,7 +212,7 @@ async function synthesizeLiveOverload(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'TTS_ERROR',
+      'TTS_INTERNAL_ERROR',
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
@@ -272,7 +272,7 @@ async function synthesizeLiveOverload(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  * @example
  * ```typescript
@@ -413,7 +413,7 @@ export async function detectTtsModel(
  * @throws {Error} `TTS_LEXICON_MISSING` — auto init of a `zipvoice` model found lexicons but
  *   no English one (the message names the file, e.g. `lexicon-en-us.txt`); `ensureModel()`
  *   fetches it for catalog models.
- * @throws {Error} Native init failed (`TTS initialization failed` / `TTS_INIT_ERROR`).
+ * @throws {Error} Native init failed (`TTS initialization failed` / `TTS_INIT_FAILED`).
  * @example
  * ```typescript
  * const tts = await createTts({

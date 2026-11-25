@@ -302,7 +302,7 @@ internal class SherpaOnnxOnlineSttHelper(
       val pipelineId = UUID.randomUUID().toString()
       val streamId = pipelineId
       if (!nativeCreateStream(instanceId, streamId, "")) {
-        promise.reject("STREAMING_PIPELINE_ERROR", "Failed to create online STT stream")
+        promise.reject("PIPELINE_FAILED", "Failed to create online STT stream")
         return
       }
 
@@ -332,7 +332,7 @@ internal class SherpaOnnxOnlineSttHelper(
       promise.resolve(out)
     } catch (e: Exception) {
       Log.e(logTag, "startSttPipeline failed: ${e.message}", e)
-      promise.reject("STREAMING_PIPELINE_ERROR", "Failed to start STT pipeline: ${e.message}", e)
+      promise.reject("PIPELINE_FAILED", "Failed to start STT pipeline: ${e.message}", e)
     }
   }
 

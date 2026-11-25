@@ -68,7 +68,7 @@ std::string TtsOperationIdFromOptions(NSDictionary *options) {
 
 @implementation SherpaOnnx (TTSBatch)
 
-static NSString *const kOfflineOomCode = @"OFFLINE_OOM";
+static NSString *const kOfflineOomCode = @"TTS_OUT_OF_MEMORY";
 static NSString *const kTtsCancelledCode = @"TTS_CANCELLED";
 static NSString *const kOfflineTtsOomMessage =
     @"Not enough memory for offline text-to-speech. Please use a streaming mode for large inputs. "
@@ -84,12 +84,12 @@ static void RejectTtsGenerateError(RCTPromiseRejectBlock reject,
         return;
     }
     NSString *code = audio.errorCode.empty()
-        ? @"TTS_GENERATE_ERROR"
+        ? @"TTS_GENERATE_FAILED"
         : [NSString stringWithUTF8String:audio.errorCode.c_str()];
     NSString *message = audio.errorMessage.empty()
         ? nil
         : [NSString stringWithUTF8String:audio.errorMessage.c_str()];
-    reject(code ?: @"TTS_GENERATE_ERROR", message ?: @"TTS generated empty audio", nil);
+    reject(code ?: @"TTS_GENERATE_FAILED", message ?: @"TTS generated empty audio", nil);
 }
 
 /**
@@ -162,7 +162,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
         return;
     }
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_GENERATE_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_GENERATE_FAILED", @"instanceId is required", nil);
         return;
     }
     if (textInBufferId == nil || [textInBufferId length] == 0) {
@@ -191,12 +191,12 @@ static dispatch_queue_t TtsSynthesisQueue() {
         }
     }
     if (wrapperRef == nullptr || engineMutex == nullptr) {
-        reject(@"TTS_GENERATE_ERROR", @"TTS not initialized. Call initializeTts() first.", nil);
+        reject(@"TTS_GENERATE_FAILED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
     std::lock_guard<std::mutex> engineLock(*engineMutex);
     if (!wrapperRef->isInitialized()) {
-        reject(@"TTS_GENERATE_ERROR", @"TTS not initialized. Call initializeTts() first.", nil);
+        reject(@"TTS_GENERATE_FAILED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
     sherpaonnx::TtsWrapper *wrapper = wrapperRef.get();
@@ -297,7 +297,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
         std::optional<sherpaonnx::VoiceCloneOptions> cloneOpt;
         if (NSDictionaryHasVoiceCloneBuffer(options)) {
             if (kind != Kind::kZipvoice && kind != Kind::kPocket) {
-                reject(@"TTS_GENERATE_ERROR", @"Reference audio is only supported for Zipvoice and Pocket TTS.", nil);
+                reject(@"TTS_GENERATE_FAILED", @"Reference audio is only supported for Zipvoice and Pocket TTS.", nil);
                 return;
             }
             NSString *refBufferIdNS = options[@"referenceAudioBufferId"];
@@ -326,7 +326,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                 NSString *rt = options[@"referenceText"];
                 NSString *trimmed = rt != nil ? [rt stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
                 if ([trimmed length] == 0) {
-                    reject(@"TTS_GENERATE_ERROR", @"Zipvoice voice cloning requires non-empty referenceText.", nil);
+                    reject(@"TTS_GENERATE_FAILED", @"Zipvoice voice cloning requires non-empty referenceText.", nil);
                     return;
                 }
             }
@@ -334,7 +334,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                 options, refView.data, static_cast<int32_t>(refView.count), refSampleRate,
                 kDefaultVoiceCloneNumSteps, refView.entry);
         } else if (kind == Kind::kPocket) {
-            reject(@"TTS_GENERATE_ERROR", @"Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.", nil);
+            reject(@"TTS_GENERATE_FAILED", @"Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.", nil);
             return;
         } else {
             cloneOpt = GenerationExtraFromOptions(options);
@@ -459,7 +459,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
         }
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS synthesis: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_GENERATE_ERROR", errorMsg, nil);
+        reject(@"TTS_GENERATE_FAILED", errorMsg, nil);
     }
 }
 

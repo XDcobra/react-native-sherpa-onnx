@@ -338,7 +338,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Bad options / buffer kind / missing required fields. |
 | `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
 | `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` | Offline audio has no samples. |
-| `LANGUAGE_ID_INIT_ERROR` | Model load / native construct failed. |
+| `LANGUAGE_ID_INIT_FAILED` | Model load / native construct failed. |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Identify / label path failed. |
 | `LANGUAGE_ID_DESTROYED` | Call after `destroy()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |

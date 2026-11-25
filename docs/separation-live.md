@@ -65,7 +65,7 @@ Mixed live/offline arguments throw `SEPARATION_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges.
+Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -173,9 +173,9 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 
 | Error code | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
 | `SEPARATION_INVALID_ARGUMENT` | Live/offline overload mismatch, wrong stem count, etc. |
-| `SEPARATION_*` / `DETECT_ERROR` / `OFFLINE_OOM` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
+| `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
 
 ## Use case examples
 

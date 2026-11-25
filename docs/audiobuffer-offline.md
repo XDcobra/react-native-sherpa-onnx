@@ -570,14 +570,14 @@ import {
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
-| `AUDIO_SPOOL_NOT_AVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
+| `AUDIO_SPOOL_UNAVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |
 | `DECODE_NOT_FOUND` | Source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Input could not be opened/probed by native decode |
 | `DECODE_NO_AUDIO_STREAM` | Input file/container has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Codec could not be initialized/decoded |
 | `DECODE_FAILED` | Decode loop failed while reading audio frames |
-| `DECODE_RESAMPLE_ERROR` | Resample/downmix stage failed |
+| `DECODE_RESAMPLE_FAILED` | Resample/downmix stage failed |
 | `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode failure |

@@ -400,7 +400,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
 | `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |
-| `STREAMING_PIPELINE_ERROR` | Fatal pipeline worker exception |
+| `PIPELINE_FAILED` | Fatal pipeline worker exception |
 
 Additional `FILEIO_*` / detect errors can occur during model path resolution before native init.
 

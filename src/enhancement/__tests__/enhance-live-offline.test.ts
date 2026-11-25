@@ -122,15 +122,15 @@ describe('Enhancement Engine - Live Offline Overload', () => {
     );
   });
 
-  it('LE-2: should throw LIVE_OFFLINE_SEGMENTATION_REQUIRED if no policy is provided', async () => {
+  it('LE-2: should throw PIPELINE_OFFLINE_SEGMENTATION_REQUIRED if no policy is provided', async () => {
     await expect(
       enhancer.enhance(dummyLiveIn, dummyLiveOut, {
         segmentation: { mode: 'auto' } as any,
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
-  it('LE-3: should throw LIVE_OFFLINE_SEGMENTATION_REQUIRED if evaluator is not continuous_frames', async () => {
+  it('LE-3: should throw PIPELINE_OFFLINE_SEGMENTATION_REQUIRED if evaluator is not continuous_frames', async () => {
     await expect(
       enhancer.enhance(dummyLiveIn, dummyLiveOut, {
         segmentation: {
@@ -144,19 +144,23 @@ describe('Enhancement Engine - Live Offline Overload', () => {
     ).rejects.toThrow('supports only continuous_frames policy');
   });
 
-  it('LE-4: should throw ENHANCE_INVALID_ARGUMENT if there is a mixed buffer match', async () => {
+  it('LE-4: should throw ENHANCEMENT_INVALID_ARGUMENT if there is a mixed buffer match', async () => {
     await expect(
       enhancer.enhance(
         'live_12345678-1234-1234-1234-123456789012',
         'off_87654321-4321-4321-4321-210987654321'
       )
-    ).rejects.toThrow('ENHANCE_INVALID_ARGUMENT: enhance() overload mismatch.');
+    ).rejects.toThrow(
+      'ENHANCEMENT_INVALID_ARGUMENT: enhance() overload mismatch.'
+    );
     await expect(
       enhancer.enhance(
         'off_12345678-1234-1234-1234-123456789012',
         'live_87654321-4321-4321-4321-210987654321'
       )
-    ).rejects.toThrow('ENHANCE_INVALID_ARGUMENT: enhance() overload mismatch.');
+    ).rejects.toThrow(
+      'ENHANCEMENT_INVALID_ARGUMENT: enhance() overload mismatch.'
+    );
   });
 
   it('LE-8: handle.stop() should invoke SherpaOnnx.stopStreamingPipeline', async () => {

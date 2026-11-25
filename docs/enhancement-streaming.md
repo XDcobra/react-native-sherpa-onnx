@@ -291,19 +291,17 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `ENHANCEMENT_INIT_ERROR` | Offline engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_ERROR` | Generic offline enhancement runtime failure. |
+| `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `ENHANCEMENT_INIT_FAILED` | Offline or streaming engine initialization failed (e.g. invalid model path/type, missing ids, detection or native init failure). |
+| `ENHANCEMENT_FAILED` | Offline or streaming enhancement runtime failure (e.g. missing online instance, unload conflict with an active pipeline). |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match expected offline/streaming input contract. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Offline output buffer must be empty before `enhance(...)`. |
-| `OFFLINE_OOM` | Not enough memory for offline enhancement paths. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
-| `ONLINE_ENHANCEMENT_INIT_ERROR` | Streaming engine initialization failed (missing ids, detection/init failure, invalid setup). |
-| `ONLINE_ENHANCEMENT_ERROR` | Streaming runtime failure (e.g. missing online instance, unload conflict with active pipeline). |
+| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement paths. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 | `PIPELINE_NOT_FOUND` | Pipeline id is not registered (already stopped or never started). |
-| `PIPELINE_FLUSH_ERROR` | `flush()` failed for the running pipeline. |
-| `PIPELINE_RESET_ERROR` | `reset()` failed for the running pipeline. |
+| `PIPELINE_FLUSH_FAILED` | `flush()` failed for the running pipeline. |
+| `PIPELINE_RESET_FAILED` | `reset()` failed for the running pipeline. |
 
 ---
 

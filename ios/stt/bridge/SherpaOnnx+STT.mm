@@ -40,7 +40,7 @@ static NSString *const kSttErrBufferNotFound = @"STT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrBufferKindMismatch = @"STT_BUFFER_KIND_MISMATCH";
 static NSString *const kSttErrTextBufferNotFound = @"TEXT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
-static NSString *const kSttErrOfflineOom = @"OFFLINE_OOM";
+static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
 static NSString *const kSttErrInternalError = @"STT_INTERNAL_ERROR";
 static NSString *const kSttOfflineOomMessage =
     @"Not enough memory for offline speech-to-text. Please use a streaming mode for large inputs. "
@@ -424,7 +424,7 @@ static void FillSttModelPathsFromDict(
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"STT_MODEL_DETECTION_FAILED", errorMsg, nil);
+        reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
 }
 

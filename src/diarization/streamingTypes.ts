@@ -118,7 +118,7 @@ export interface StreamingDiarizationEngine {
   /**
    * Starts a zero-JS background worker draining audio directly from `audioIn`
    * and writing detected speaker segments into `segmentOut`.
-   * @throws {Error} `DIARIZATION_ERROR` — native streaming pipeline failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native streaming pipeline failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown.
    */
   startPipeline(
@@ -132,7 +132,7 @@ export interface StreamingDiarizationEngine {
    * `options.signal` is checked before the native call; a feed that has
    * started runs to the end (it updates the engine state), so a loop over
    * chunks stops before the next chunk.
-   * @throws {Error} `DIARIZATION_ERROR` — native feed failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native feed failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
@@ -144,7 +144,7 @@ export interface StreamingDiarizationEngine {
   /**
    * Flush remaining buffered audio, returning final detected segments.
    * `options.signal` is checked before the native call.
-   * @throws {Error} `DIARIZATION_ERROR` — native flush failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native flush failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
@@ -154,13 +154,13 @@ export interface StreamingDiarizationEngine {
 
   /**
    * Reset internal streaming states (FIFO, speaker cache, silence tracking).
-   * @throws {Error} `DIARIZATION_ERROR` — native reset failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native reset failed.
    */
   reset(): Promise<void>;
 
   /**
    * Release native resources and unload model.
-   * @throws {Error} `DIARIZATION_ERROR` — native release failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native release failed.
    */
   destroy(): Promise<void>;
 }

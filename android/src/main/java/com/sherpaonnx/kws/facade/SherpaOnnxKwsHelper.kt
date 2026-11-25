@@ -230,7 +230,7 @@ internal class SherpaOnnxKwsHelper(
             "preview=${keywordsOverride.take(160)}",
         )
         promise.reject(
-          "STREAMING_PIPELINE_ERROR",
+          "PIPELINE_FAILED",
           "Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. " +
             "Omit keywords to use the engine keywords file, or pass only in-vocabulary tokens.",
         )
@@ -277,7 +277,7 @@ internal class SherpaOnnxKwsHelper(
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX startKeywordSpottingPipeline failed: ${e.message}", e)
       promise.reject(
-        "STREAMING_PIPELINE_ERROR",
+        "PIPELINE_FAILED",
         "Failed to start keyword spotting pipeline: ${e.message}",
         e,
       )

@@ -335,7 +335,7 @@ async function runPostDownloadProcessingBody(
           modelId: id,
           filePath: downloadPath,
           expected: model.sha256,
-          reason: 'CHECKSUM_FAILED',
+          reason: 'DOWNLOAD_CHECKSUM_FAILED',
         };
       } else if (actualSha !== expectedSha) {
         issue = {
@@ -344,7 +344,7 @@ async function runPostDownloadProcessingBody(
           filePath: downloadPath,
           expected: expectedSha,
           actual: actualSha,
-          reason: 'CHECKSUM_MISMATCH',
+          reason: 'DOWNLOAD_CHECKSUM_MISMATCH',
         };
       }
     } else {
@@ -356,14 +356,14 @@ async function runPostDownloadProcessingBody(
           filePath: downloadPath,
           expected: expectedSha,
           reason:
-            checksumResult.error === 'CHECKSUM_MISMATCH'
-              ? 'CHECKSUM_MISMATCH'
-              : 'CHECKSUM_FAILED',
+            checksumResult.error === 'DOWNLOAD_CHECKSUM_MISMATCH'
+              ? 'DOWNLOAD_CHECKSUM_MISMATCH'
+              : 'DOWNLOAD_CHECKSUM_FAILED',
         };
       }
     }
 
-    if (issue?.reason === 'CHECKSUM_MISMATCH') {
+    if (issue?.reason === 'DOWNLOAD_CHECKSUM_MISMATCH') {
       const fresh = await replacedUpstreamSha256(category, model);
       if (fresh != null) {
         const matchesFresh = isArchive

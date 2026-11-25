@@ -143,7 +143,7 @@ async function enhanceLiveOverload(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'ENHANCEMENT_ERROR',
+      'ENHANCEMENT_FAILED',
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
@@ -189,7 +189,7 @@ async function enhanceLiveOverload(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectEnhancementModel(
@@ -275,7 +275,7 @@ export async function detectEnhancementModel(
  * `modelType` is `'voxlock'`. Failure unloads the instance and rethrows.
  * Returns `EnhancementEngineOf<T>` when `modelType` is a concrete family.
  * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `voiceSample` is too short.
- * @throws {Error} Native init failed (`Enhancement initialization failed` / `ENHANCEMENT_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Enhancement initialization failed` / `ENHANCEMENT_INIT_FAILED`).
  */
 export async function createEnhancement<O extends EnhancementInitializeOptions>(
   options: O
@@ -333,7 +333,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
       if (inIsLive || outIsLive) {
         if (!(inIsLive && outIsLive)) {
           throw sdkError(
-            'ENHANCE_INVALID_ARGUMENT',
+            'ENHANCEMENT_INVALID_ARGUMENT',
             'enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
           );
         }

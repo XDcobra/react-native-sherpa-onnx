@@ -76,7 +76,7 @@ function createEnhancementPipelineHandle(
  * `modelType` is `'voxlock'`. Failure unloads the instance and rethrows.
  * Returns `StreamingEnhancementEngineOf<T>` when `modelType` is a concrete family.
  * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `voiceSample` is too short.
- * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ONLINE_ENHANCEMENT_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ENHANCEMENT_INIT_FAILED`).
  */
 export async function createStreamingEnhancement<
   O extends EnhancementInitializeOptions

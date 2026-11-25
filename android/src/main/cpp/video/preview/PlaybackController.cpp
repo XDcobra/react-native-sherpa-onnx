@@ -142,7 +142,7 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       input.kind != PreviewInputKind::Release) {
     HandleResult r;
     r.state = s;
-    r.status = Status::Fail(kErrPreviewReleased, "released");
+    r.status = Status::Fail(kErrPreviewDestroyed, "destroyed");
     return r;
   }
   if (from == PreviewState::Error && input.kind != PreviewInputKind::Release) {

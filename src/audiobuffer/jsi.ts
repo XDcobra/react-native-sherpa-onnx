@@ -93,6 +93,6 @@ export function requireJsi(): SherpaOnnxJSI {
   }
 
   throw new Error(
-    '[JSI_NOT_INSTALLED] SherpaOnnx JSI bindings are not available. Ensure react-native >= 0.73 and module initialization completed.'
+    '[AUDIO_JSI_NOT_INSTALLED] SherpaOnnx JSI bindings are not available. Ensure react-native >= 0.73 and module initialization completed.'
   );
 }

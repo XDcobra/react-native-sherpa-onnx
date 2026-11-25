@@ -819,7 +819,7 @@ type ChecksumMismatchInfo = {
   filePath: string;
   expected?: string;
   actual?: string;
-  reason: 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+  reason: 'DOWNLOAD_CHECKSUM_MISMATCH' | 'DOWNLOAD_CHECKSUM_FAILED';
 };
 ```
 

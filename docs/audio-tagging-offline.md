@@ -338,8 +338,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `AUDIO_TAGGING_NOT_INITIALIZED` | Native instance missing (native path). |
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry (native). |
 | `AUDIO_TAGGING_BUFFER_EMPTY` | Offline audio has no samples (native). |
-| `AUDIO_TAGGING_INIT_ERROR` | Native init error token (native). |
-| `AUDIO_TAGGING_OFFLINE_OOM` | Offline compute ran out of memory (native). |
+| `AUDIO_TAGGING_OUT_OF_MEMORY` | Offline compute ran out of memory (native). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
 

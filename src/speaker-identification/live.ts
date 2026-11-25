@@ -55,7 +55,7 @@ function assertLiveLabelOptions(
 ): void {
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
     throw sdkError(
-      'SID_INVALID_OPTIONS',
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
       'options.onLabeled must be a function'
     );
   }
@@ -203,7 +203,7 @@ export async function labelLiveSegments(
 
   if (!isLiveAudioSource(audioIn) || !isLiveSegmentSource(segmentsOut)) {
     throw sdkError(
-      'SID_INVALID_ARGUMENT',
+      'SPEAKER_IDENTIFICATION_INVALID_ARGUMENT',
       'labelLiveSegments() requires (LiveAudio, LiveSegment, options). ' +
         'For offline labeling use labelOfflineSegments(OfflineAudio, OfflineSegment, OfflineSegment, options?).'
     );
@@ -243,7 +243,7 @@ export async function labelLiveSegments(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'SID_LABEL_FAILED',
+      'SPEAKER_IDENTIFICATION_LABEL_FAILED',
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }

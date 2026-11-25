@@ -22,7 +22,7 @@ Offline decoders (OfflineRecognizer, OfflineTts, OfflinePunctuation, OfflineSpee
 
 Without segmentation, an offline decoder would have to wait for the entire stream to finish (defeating the "live" purpose) or be called on arbitrary chunks without semantic boundaries (producing garbage or degraded quality).
 
-**Consequence:** The TypeScript type system enforces `segmentation.policy` at compile time. At runtime, `validateLiveOfflinePipelineOptions()` guards dynamic/JS callers and throws `LIVE_OFFLINE_SEGMENTATION_REQUIRED` if the policy is missing, `mode` is not `'auto'`, or (for enhancement) the evaluator is not `continuous_frames`.
+**Consequence:** The TypeScript type system enforces `segmentation.policy` at compile time. At runtime, `validateLiveOfflinePipelineOptions()` guards dynamic/JS callers and throws `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if the policy is missing, `mode` is not `'auto'`, or (for enhancement) the evaluator is not `continuous_frames`.
 
 ### Commit-only output (no partials)
 
@@ -275,13 +275,13 @@ function validateLiveOfflinePipelineOptions(args: {
 ```
 
 Rejection paths:
-1. `segmentation` is `undefined` → throws `LIVE_OFFLINE_SEGMENTATION_REQUIRED`
-2. `segmentation.mode` is present and not `'auto'` → throws `LIVE_OFFLINE_SEGMENTATION_REQUIRED`
-3. `segmentation.policy` is `undefined` → throws `LIVE_OFFLINE_SEGMENTATION_REQUIRED`
-4. Policy fails domain/evaluator validation via `validateSegmentationConfig()` → throws `LIVE_OFFLINE_SEGMENTATION_REQUIRED` (wraps the inner error as `cause`)
+1. `segmentation` is `undefined` → throws `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`
+2. `segmentation.mode` is present and not `'auto'` → throws `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`
+3. `segmentation.policy` is `undefined` → throws `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`
+4. Policy fails domain/evaluator validation via `validateSegmentationConfig()` → throws `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` (wraps the inner error as `cause`)
 
 The error class is `LiveOfflinePipelineError` with:
-- `code: 'LIVE_OFFLINE_SEGMENTATION_REQUIRED'`
+- `code: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED'`
 - `feature: string` (e.g., `'live offline STT'`)
 
 ---

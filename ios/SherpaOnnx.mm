@@ -117,7 +117,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
                          reject:(RCTPromiseRejectBlock)reject
 {
     if (!relativePath || relativePath.length == 0) {
-        reject(@"PATH_REQUIRED", @"Relative path is required", nil);
+        reject(@"ASSETS_PATH_REQUIRED", @"Relative path is required", nil);
         return;
     }
 
@@ -125,7 +125,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     NSString *resolvedPath = [self resolveAssetPath:relativePath error:&error];
 
     if (error) {
-        reject(@"PATH_RESOLVE_ERROR", error.localizedDescription, error);
+        reject(@"ASSETS_PATH_RESOLVE_FAILED", error.localizedDescription, error);
         return;
     }
 
@@ -139,7 +139,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
         resolve(@"Sherpa ONNX loaded!");
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during test: %@", exception.reason];
-        reject(@"TEST_ERROR", errorMsg, nil);
+        reject(@"TEST_INIT_FAILED", errorMsg, nil);
     }
 }
 
@@ -279,7 +279,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     NSError *error = nil;
     NSString *digest = [helper computeFileSha256:filePath error:&error];
     if (error || !digest) {
-        reject(@"CHECKSUM_ERROR", error.localizedDescription ?: @"Failed to compute SHA-256", error);
+        reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
         return;
     }
     resolve(digest);
@@ -390,7 +390,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
         resolve(providers);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Failed to get providers: %@", exception.reason];
-        reject(@"PROVIDERS_ERROR", errorMsg, nil);
+        reject(@"PROVIDER_LIST_FAILED", errorMsg, nil);
     }
 }
 
@@ -404,7 +404,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
         [assetPath hasPrefix:@"/"] ||
         [assetPath hasPrefix:@"\\"] ||
         [assetPath containsString:@"\\"]) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Invalid asset path: %@", assetPath],
                nil);
         return;
@@ -441,7 +441,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     }
 
     if (!fullPath) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Failed to locate asset %@", assetPath],
                nil);
         return;
@@ -452,7 +452,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
                                                    encoding:NSUTF8StringEncoding
                                                       error:&error];
     if (error || content == nil) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Failed to read asset %@ at %@: %@",
                 assetPath,
                 fullPath,

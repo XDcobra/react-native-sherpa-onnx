@@ -35,7 +35,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
     auto result = sherpaonnx::DetectPunctuationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(sherpaonnx::punctuation::bridge::PunctuationDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"PUNCT_DETECT_ERROR",
+    reject(@"PUNCTUATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Punctuation detect failed: %@", exception.reason],
            nil);
   }

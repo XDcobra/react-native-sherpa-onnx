@@ -360,15 +360,15 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `ENHANCEMENT_INIT_ERROR` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_ERROR` | Generic runtime failure during enhancement or instance handling. |
+| `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `ENHANCEMENT_INIT_FAILED` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
+| `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement or instance handling. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `OFFLINE_OOM` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 For streaming and live-pipeline errors (`ONLINE_ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).
 

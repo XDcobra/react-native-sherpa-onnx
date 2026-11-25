@@ -433,7 +433,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id |
 | `STT_BUFFER_KIND_MISMATCH` | Wrong buffer kind passed to transcribe |
 | `STT_BUFFER_EMPTY` | Empty or unusable audio buffer |
-| `OFFLINE_OOM` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
+| `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_BUFFER_NOT_FOUND` | Invalid or released **text** buffer id |
 | `TEXT_ALREADY_POPULATED` | `textOut` already filled; use a new empty buffer |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |

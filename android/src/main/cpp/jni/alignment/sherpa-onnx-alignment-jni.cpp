@@ -93,7 +93,7 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
 }
 
 std::string WithAlignmentCodePrefix(const std::string& message, const char* fallbackCode) {
-  if (message.rfind("ALIGNMENT_", 0) == 0 || message.rfind("OFFLINE_OOM", 0) == 0) {
+  if (message.rfind("ALIGNMENT_", 0) == 0) {
     return message;
   }
 
@@ -402,7 +402,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
 
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "OFFLINE_OOM: native accurate alignment out of memory");
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(
@@ -505,7 +505,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
 
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "OFFLINE_OOM: forced CTC alignment out of memory");
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(
@@ -575,7 +575,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
         static_cast<int32_t>(jNumThreads));
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "OFFLINE_OOM: native accurate alignment out of memory");
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(
@@ -646,7 +646,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
         static_cast<int32_t>(jNumThreads));
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "OFFLINE_OOM: forced CTC alignment out of memory");
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(

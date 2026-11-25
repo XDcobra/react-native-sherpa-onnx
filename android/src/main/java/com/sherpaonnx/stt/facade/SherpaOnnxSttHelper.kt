@@ -357,7 +357,7 @@ internal class SherpaOnnxSttHelper(
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "transcribe OOM", e)
       promise.reject(
-        SttErrorCodes.OFFLINE_OOM,
+        SttErrorCodes.STT_OUT_OF_MEMORY,
         OfflineOomError.message("speech-to-text"),
         e
       )

@@ -77,7 +77,7 @@ static NSDictionary *alignmentDetectResultToDict(
   return dict;
 }
 
-static NSString *const kAlignmentErrCode = @"ALIGNMENT_ERROR";
+static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
 static NSString *const kAlignmentErrTextBufferNotFound = @"ALIGNMENT_TEXT_BUFFER_NOT_FOUND";
 static NSString *const kAlignmentErrTextBufferKindMismatch = @"ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH";
 static NSString *const kAlignmentErrTextBufferEmpty = @"ALIGNMENT_TEXT_BUFFER_EMPTY";
@@ -89,7 +89,7 @@ static NSString *const kAlignmentErrNativeAccurateFailed = @"ALIGNMENT_NATIVE_AC
 static NSString *const kAlignmentErrForcedCtcFailed = @"ALIGNMENT_FORCED_CTC_FAILED";
 static NSString *const kAlignmentErrAnchorOutOfRange = @"ALIGNMENT_ANCHOR_OUT_OF_RANGE";
 static NSString *const kAlignmentErrNativeUnknown = @"ALIGNMENT_NATIVE_UNKNOWN";
-static NSString *const kAlignmentErrOfflineOom = @"OFFLINE_OOM";
+static NSString *const kAlignmentErrOfflineOom = @"ALIGNMENT_OUT_OF_MEMORY";
 static NSString *const kAlignmentOfflineOomMessage =
     @"Not enough memory for offline alignment. Please use smaller chunks or a streaming-friendly pipeline. "
     @"See docs/segmentation-engine.md for the segmentation engine.";
@@ -103,7 +103,7 @@ static NSString *extractAlignmentCodeFromMessage(NSString *message) {
   if (r.location == NSNotFound || r.location == 0) return kAlignmentErrCode;
   NSString *prefix = [[message substringToIndex:r.location]
       stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if ([prefix hasPrefix:@"ALIGNMENT_"] || [prefix isEqualToString:@"OFFLINE_OOM"]) {
+  if ([prefix hasPrefix:@"ALIGNMENT_"]) {
     return prefix;
   }
   return kAlignmentErrCode;
@@ -231,7 +231,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     auto result = sherpaonnx::DetectAlignmentModel(modelDirStr, modelTypeStr, quantStr);
     resolve(alignmentDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"DETECT_ERROR",
+    reject(@"ALIGNMENT_DETECT_FAILED",
            [NSString stringWithFormat:@"Alignment detect failed: %@",
                                       exception.reason],
            nil);
@@ -487,7 +487,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   numThreads);
             } catch (const std::exception &e) {
               throw std::runtime_error(
-                  std::string("ALIGNMENT_CONSTRAINED_ACCURATE_ERROR: constrained accurate run failed for anchor ") +
+                  std::string("ALIGNMENT_CONSTRAINED_ACCURATE_FAILED: constrained accurate run failed for anchor ") +
                   std::to_string(i) + ": " + e.what());
             }
             const std::string timingMode = alignmentTimingModeToSegmentTimingMode(chunkResult.timing_mode, "accurate");

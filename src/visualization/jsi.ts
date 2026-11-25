@@ -16,7 +16,7 @@ export function takeVisualizationFrames(transferId: string): ArrayBuffer {
 
   if (typeof jsi.takeVisualizationFrames !== 'function') {
     throw new Error(
-      '[JSI_NOT_INSTALLED] takeVisualizationFrames is not available in SherpaOnnx JSI'
+      '[AUDIO_JSI_NOT_INSTALLED] takeVisualizationFrames is not available in SherpaOnnx JSI'
     );
   }
 

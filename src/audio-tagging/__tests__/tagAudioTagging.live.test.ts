@@ -266,15 +266,15 @@ describe('audio tagging live overload', () => {
     ).rejects.toThrow(/liveText/);
   });
 
-  it('rejects missing segmentation with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects missing segmentation with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(engine.tag(LIVE_AUDIO, LIVE_TEXT, {} as any)).rejects.toThrow(
-      'LIVE_OFFLINE_SEGMENTATION_REQUIRED'
+      'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED'
     );
     expect(mockAttachSegmentationEngine).not.toHaveBeenCalled();
   });
 
-  it('rejects segmentation.mode off with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects segmentation.mode off with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(
       engine.tag(LIVE_AUDIO, LIVE_TEXT, {
@@ -286,7 +286,7 @@ describe('audio tagging live overload', () => {
           },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('rejects unsupported live evaluator', async () => {

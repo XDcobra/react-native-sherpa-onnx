@@ -212,11 +212,11 @@ export const FileIOErrorCode = {
   /** Destination already exists and overwrite is false. */
   ALREADY_EXISTS: 'FILEIO_ALREADY_EXISTS',
   /** Error reading from source. */
-  READ_ERROR: 'FILEIO_READ_ERROR',
+  READ_FAILED: 'FILEIO_READ_FAILED',
   /** Error writing to destination. */
-  WRITE_ERROR: 'FILEIO_WRITE_ERROR',
+  WRITE_FAILED: 'FILEIO_WRITE_FAILED',
   /** Failed to resolve source or destination to a native handle. */
-  RESOLVE_ERROR: 'FILEIO_RESOLVE_ERROR',
+  RESOLVE_FAILED: 'FILEIO_RESOLVE_FAILED',
   /** Operation was cancelled via AbortSignal / cancelFileIO. */
   CANCELLED: 'FILEIO_CANCELLED',
   /** The app base dir path traversal was blocked by the security whitelist. */

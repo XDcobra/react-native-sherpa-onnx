@@ -406,7 +406,7 @@ export type TtsVoiceClone = TtsVoiceCloneZipvoice | TtsVoiceClonePocket;
 
 /**
  * Pre-phonemized generate input. Exclusive: set one of these, not both.
- * Runtime does not reject both — upstream yields empty audio / `TTS_GENERATE_ERROR`.
+ * Runtime does not reject both — upstream yields empty audio / `TTS_GENERATE_FAILED`.
  *
  * These are **not** the init-time `tokens.txt` / `customConfig.tokens` vocabulary file.
  */
@@ -621,7 +621,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `TTS_NUM_STEPS_UNSUPPORTED` — `numSteps` set on an unsupported model type.
    * @throws {Error} `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` — zipvoice/pocket `numSteps` without reference audio.
-   * @throws {Error} `TTS_GENERATE_ERROR` — native synthesis failed.
+   * @throws {Error} `TTS_GENERATE_FAILED` — native synthesis failed.
    * @throws {Error} `TTS_TEXT_BUFFER_NOT_FOUND` — input text buffer is unknown.
    * @throws {Error} `TTS_AUDIO_OUT_NOT_FOUND` — output audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -643,7 +643,7 @@ export interface TtsEngine {
    * @param options - Pipeline options including mandatory segmentation policy
    * @returns Handle to control and inspect the running pipeline
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
-   * @throws {Error} `TTS_ERROR` — live speech-domain segment buffer missing.
+   * @throws {Error} `TTS_INTERNAL_ERROR` — live speech-domain segment buffer missing.
    */
   synthesize(
     textIn: LiveTextBufferIdSource,
@@ -652,7 +652,7 @@ export interface TtsEngine {
   ): Promise<TtsPipelineHandle>;
   /**
    * Update runtime synthesis params.
-   * @throws {Error} `TTS_UPDATE_ERROR` — native rejected the new params.
+   * @throws {Error} `TTS_UPDATE_FAILED` — native rejected the new params.
    */
   updateParams(options: TtsUpdateOptions): Promise<{
     success: boolean;
@@ -661,12 +661,12 @@ export interface TtsEngine {
   getModelInfo(): Promise<TtsModelInfo>;
   /**
    * Model output sample rate.
-   * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
    */
   getSampleRate(): Promise<number>;
   /**
    * Number of speakers in the loaded model.
-   * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
    */
   getNumSpeakers(): Promise<number>;
   destroy(): Promise<void>;

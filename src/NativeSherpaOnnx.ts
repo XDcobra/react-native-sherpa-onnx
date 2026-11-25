@@ -3437,7 +3437,7 @@ export interface Spec extends TurboModule {
    * `bundledModelFileSource()` or FileSource `{ kind: 'app', base: 'apkAsset' | 'appBundle', path }`.
    *
    * Rejects with `FILEIO_*` errors (e.g. `FILEIO_UNSUPPORTED_ON_PLATFORM`,
-   * `FILEIO_UNSUPPORTED_LOCATION_KIND`, `FILEIO_WRITE_ERROR`, `FILEIO_RESOLVE_ERROR`).
+   * `FILEIO_UNSUPPORTED_LOCATION_KIND`, `FILEIO_WRITE_FAILED`, `FILEIO_RESOLVE_FAILED`).
    */
   resolveAppBaseDir(base: string): Promise<string>;
 

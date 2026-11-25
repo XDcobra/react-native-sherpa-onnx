@@ -417,7 +417,7 @@ States: `idle`, `preparing`, `ready`, `playing`, `paused`, `seeking{resumeAfter}
 | playing | `AppBackground` ∧ pauseOnBackground | paused | as Pause |
 | any | `RendererFailed` (first) | seeking{resumeAfter} | re-feed from keyframe at current position (one retry) |
 | any | `RendererFailed` (second within 5 s) / fatal | error | emit `error`, reject pending promises, release decoder |
-| any except released | `Release` | released | stop all, release decoder + session; all later commands → `VIDEO_PREVIEW_RELEASED` |
+| any except released | `Release` | released | stop all, release decoder + session; all later commands → `VIDEO_PREVIEW_DESTROYED` |
 
 Illegal combinations (e.g. `StepFrame` while playing, `SeekToLiveEdge` on offline, any command in `error` except `Release`) → `VIDEO_PREVIEW_INVALID_STATE`, state unchanged. `Play` in `ended` = `Seek(start)` + resumeAfter. The controller is a pure function `Handle(state, input, nowMediaUs) → (state', effects[])`; `PreviewPlayer` executes effects. This is what the host tests drive.
 
@@ -705,7 +705,7 @@ export interface VideoPreviewPlayer {
   setLoop(loop: boolean): Promise<void>;
   getSnapshot(): Promise<VideoPreviewSnapshot>;
   addListener<T extends VideoPreviewEventType>(type: T, listener: (e: VideoPreviewEventOf<T>) => void): () => void;
-  release(): Promise<void>;                        // idempotent; afterwards every method rejects VIDEO_PREVIEW_RELEASED
+  release(): Promise<void>;                        // idempotent; afterwards every method rejects VIDEO_PREVIEW_DESTROYED
 }
 
 export function createVideoPreviewPlayer(
@@ -760,7 +760,7 @@ Control mapping: play → `play()`; pause → `pause()`; resume → `play()` (on
 | Code | Where |
 |---|---|
 | `VIDEO_PREVIEW_NOT_FOUND` | unknown player id |
-| `VIDEO_PREVIEW_RELEASED` | any call after `release()` |
+| `VIDEO_PREVIEW_DESTROYED` | any call after `release()` |
 | `VIDEO_PREVIEW_INVALID_STATE` | command not valid in the current state |
 | `VIDEO_PREVIEW_INVALID_ARGUMENT` | TS or native validation |
 | `VIDEO_PREVIEW_DECODER_BUSY` | display budget exhausted |

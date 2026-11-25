@@ -125,12 +125,12 @@ describe('Separation Engine - Live Offline Overload', () => {
     );
   });
 
-  it('SL-2: throws LIVE_OFFLINE_SEGMENTATION_REQUIRED if no policy is provided', async () => {
+  it('SL-2: throws PIPELINE_OFFLINE_SEGMENTATION_REQUIRED if no policy is provided', async () => {
     await expect(
       separator.separate(dummyLiveIn, dummyLiveOuts, {
         segmentation: { mode: 'auto' } as any,
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('SL-3: rejects non-continuous_frames evaluator', async () => {

@@ -654,7 +654,7 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
-| `AUDIO_CAPTURE_ERROR` | Microphone capture failed to start or continue |
+| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue |
 | `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
 | `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |
@@ -662,7 +662,7 @@ import {
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
 | `DECODE_FAILED` | Ingest decode loop failed while reading frames |
-| `DECODE_RESAMPLE_ERROR` | Ingest resample/downmix stage failed |
+| `DECODE_RESAMPLE_FAILED` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode/ingest failure |

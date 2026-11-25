@@ -333,19 +333,19 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `SEPARATION_INIT_ERROR` | Engine initialization failed (invalid model path/type or native init failure). |
-| `SEPARATION_ERROR` | Generic runtime failure during separation or instance handling. |
+| `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
+| `SEPARATION_FAILED` | Generic runtime failure during separation or instance handling. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |
 | `SEPARATION_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `SEPARATION_OUTPUT_NOT_EMPTY` | An output buffer must be empty before calling `separate(...)`. |
 | `SEPARATION_STEM_COUNT_MISMATCH` | `audioOuts.length !== getNumStems()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `OFFLINE_OOM` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
+| `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
 | `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode). |
 
-Live-overload-specific codes (`LIVE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
+Live-overload-specific codes (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
 
 ---
 

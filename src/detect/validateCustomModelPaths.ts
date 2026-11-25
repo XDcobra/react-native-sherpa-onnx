@@ -85,7 +85,7 @@ function normalizeCustomModelPathRequirements(
  * Validate custom-init path keys for a category + model type.
  * Schema / missing-field failures return `{ ok: false }` and do not throw.
  *
- * @throws {Error} `VALIDATE_ERROR` — native custom-path validation failed.
+ * @throws {Error} `DETECT_VALIDATE_FAILED` — native custom-path validation failed.
  */
 export async function validateCustomModelPaths(
   category: CustomModelPathCategory | string,

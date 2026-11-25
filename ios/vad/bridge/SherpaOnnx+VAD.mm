@@ -160,7 +160,7 @@ bool FinishVadInitialize(
   const auto init = engine->initialize(runtimeCfg);
   if (!init.success) {
     reject(
-      @"VAD_MODEL_INIT_FAILED",
+      @"VAD_INIT_FAILED",
       [NSString stringWithUTF8String:(init.error.empty()
                                          ? "Failed to create iOS VAD runtime"
                                          : init.error.c_str())],
@@ -262,7 +262,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
 
     resolve(resultDict);
   } @catch (NSException *exception) {
-    reject(@"DETECT_ERROR",
+    reject(@"VAD_DETECT_FAILED",
            [NSString stringWithFormat:@"VAD detect failed: %@", exception.reason],
            nil);
   }
@@ -288,21 +288,21 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   if (isCustomInit) {
     NSString *modelType = options.modelType();
     if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"modelType is required for initMode custom", nil);
+      reject(@"VAD_INIT_FAILED", @"modelType is required for initMode custom", nil);
       return;
     }
     id pathsRaw = options.modelPaths();
     NSDictionary *pathsDict =
         [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
     if (pathsDict == nil || pathsDict.count == 0) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
+      reject(@"VAD_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
       return;
     }
 
     const std::string modelTypeStr = [modelType UTF8String];
     const sherpaonnx::VadModelKind selectedKind = ParseVadModelTypeFromString(modelTypeStr);
     if (selectedKind == sherpaonnx::VadModelKind::kUnknown) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"Unsupported custom VAD model type", nil);
+      reject(@"VAD_INIT_FAILED", @"Unsupported custom VAD model type", nil);
       return;
     }
 
@@ -310,7 +310,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     FillVadModelPathsFromDict(pathsDict, paths);
     auto validation = sherpaonnx::ValidateVadPaths(selectedKind, paths, "custom");
     if (!validation.ok) {
-      reject(@"VAD_MODEL_INIT_FAILED", [NSString stringWithUTF8String:validation.error.c_str()], nil);
+      reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:validation.error.c_str()], nil);
       return;
     }
 
@@ -324,7 +324,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
 
   NSString *modelDir = options.modelDir();
   if (modelDir == nil || [modelDir length] == 0) {
-    reject(@"VAD_MODEL_INIT_FAILED", @"modelDir is required for initMode auto", nil);
+    reject(@"VAD_INIT_FAILED", @"modelDir is required for initMode auto", nil);
     return;
   }
 
@@ -338,17 +338,17 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       sherpaonnx::DetectVadModel(OptionalUtf8String(modelDir), std::nullopt, requestedModelType);
   if (!detect.ok) {
     const std::string reason = detect.error.empty() ? "Failed to detect VAD model" : detect.error;
-    reject(@"VAD_MODEL_INIT_FAILED", [NSString stringWithUTF8String:reason.c_str()], nil);
+    reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:reason.c_str()], nil);
     return;
   }
   NSString *resolvedModelType = VadModelKindToNSString(detect.selectedKind);
   if (![resolvedModelType isEqualToString:@"silero_vad"] &&
       ![resolvedModelType isEqualToString:@"ten_vad"]) {
-    reject(@"VAD_MODEL_INIT_FAILED", @"Unsupported VAD model type", nil);
+    reject(@"VAD_INIT_FAILED", @"Unsupported VAD model type", nil);
     return;
   }
   if (detect.paths.model.empty()) {
-    reject(@"VAD_MODEL_INIT_FAILED", @"Detected VAD model path is empty", nil);
+    reject(@"VAD_INIT_FAILED", @"Detected VAD model path is empty", nil);
     return;
   }
 
@@ -389,7 +389,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
       return;
     }
     cfg = it->second;
@@ -405,7 +405,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   auto liveAudio = pa_get_live_entry(aid);
   if (!liveAudio) {
     if (pa_is_live_invalidated(aid)) {
-      reject(@"BUFFER_INVALIDATED", @"Input live audio buffer is invalidated after transfer", nil);
+      reject(@"AUDIO_BUFFER_INVALIDATED", @"Input live audio buffer is invalidated after transfer", nil);
     } else {
       reject(@"VAD_BUFFER_NOT_FOUND", @"Input live audio buffer not found", nil);
     }
@@ -420,7 +420,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
   const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
   if (!cfg.runtime) {
-    reject(@"VAD_MODEL_INIT_FAILED", @"VAD runtime is not initialized", nil);
+    reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
     return;
   }
   auto worker = std::make_shared<VadPipelineWorker>(
@@ -507,7 +507,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
       return;
     }
     cfg = it->second;
@@ -524,7 +524,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   if (pcmView.sampleRate > 0) cfg.sampleRate = pcmView.sampleRate;
   const int frameSize = MAX(1, cfg.windowSize);
   if (!cfg.runtime) {
-    reject(@"VAD_MODEL_INIT_FAILED", @"VAD runtime is not initialized", nil);
+    reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
     return;
   }
   cfg.runtime->reset();
@@ -785,7 +785,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
       return;
     }
     auto pit = g_vad_instance_to_pipeline.find(iid);
@@ -804,7 +804,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_MODEL_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
       return;
     }
     if (it->second.runtime) {

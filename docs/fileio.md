@@ -266,9 +266,9 @@ Error codes thrown by file I/O operations:
 | `FILEIO_PERMISSION_DENIED` | Missing permission for the operation |
 | `FILEIO_NOT_FOUND` | Source file/URI does not exist |
 | `FILEIO_ALREADY_EXISTS` | Destination exists and overwrite=false |
-| `FILEIO_READ_ERROR` | Error while reading source |
-| `FILEIO_WRITE_ERROR` | Error while writing destination |
-| `FILEIO_RESOLVE_ERROR` | Resolver could not map source/destination |
+| `FILEIO_READ_FAILED` | Error while reading source |
+| `FILEIO_WRITE_FAILED` | Error while writing destination |
+| `FILEIO_RESOLVE_FAILED` | Resolver could not map source/destination |
 | `FILEIO_CANCELLED` | Operation cancelled via AbortSignal |
 | `FILEIO_PATH_TRAVERSAL_BLOCKED` | App-relative path escaped base directory |
 

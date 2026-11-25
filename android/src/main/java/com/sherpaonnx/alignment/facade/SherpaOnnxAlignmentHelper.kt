@@ -579,14 +579,14 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: SegmentPipelineException) {
         promise.reject(e.code, e.message, e)
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e
         )
       } catch (e: Exception) {
-        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_ERROR: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
         AlignmentPromiseUtils.rejectWithEmbeddedCode(
           promise,
           AlignmentErrorCodes.ERR_ALIGNMENT,
@@ -609,7 +609,7 @@ internal class SherpaOnnxAlignmentHelper {
       AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
       AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
       AlignmentErrorCodes.ERR_NATIVE_UNKNOWN,
-      AlignmentErrorCodes.OFFLINE_OOM,
+      AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
       AlignmentErrorCodes.ERR_ALIGNMENT,
       AlignmentErrorCodes.ERR_CONSTRAINED_ACCURATE -> prefix
       else -> null
@@ -709,9 +709,9 @@ internal class SherpaOnnxAlignmentHelper {
 
         promise.resolve(AlignmentResultMapper.alignmentResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e,
         )
@@ -790,9 +790,9 @@ internal class SherpaOnnxAlignmentHelper {
 
         promise.resolve(AlignmentResultMapper.forcedCtcResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e,
         )
@@ -865,7 +865,7 @@ internal class SherpaOnnxAlignmentHelper {
         val (segments, timingMode) = AlignmentResultMapper.parseSttSegments(raw)
         onSuccess(segments, timingMode)
       } catch (e: Exception) {
-        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_ERROR: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
         onError(e.message ?: "Alignment failed", e)
       }
     }

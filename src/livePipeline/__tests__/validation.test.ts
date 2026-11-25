@@ -1,5 +1,5 @@
 import {
-  LIVE_OFFLINE_SEGMENTATION_REQUIRED,
+  PIPELINE_OFFLINE_SEGMENTATION_REQUIRED,
   LiveOfflinePipelineError,
   validateLiveOfflinePipelineOptions,
 } from '../validation';
@@ -123,9 +123,9 @@ describe('validateLiveOfflinePipelineOptions', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(LiveOfflinePipelineError);
       const liveErr = err as LiveOfflinePipelineError & { cause?: unknown };
-      expect(liveErr.code).toBe(LIVE_OFFLINE_SEGMENTATION_REQUIRED);
+      expect(liveErr.code).toBe(PIPELINE_OFFLINE_SEGMENTATION_REQUIRED);
       expect(
-        liveErr.message.startsWith(`${LIVE_OFFLINE_SEGMENTATION_REQUIRED}:`)
+        liveErr.message.startsWith(`${PIPELINE_OFFLINE_SEGMENTATION_REQUIRED}:`)
       ).toBe(true);
       expect(liveErr.cause).toBeInstanceOf(Error);
     }

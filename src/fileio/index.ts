@@ -82,9 +82,9 @@ function parseResolvedFileRef(result: {
  * @throws {Error} `FILEIO_NOT_FOUND` — source path or URI does not exist.
  * @throws {Error} `FILEIO_PERMISSION_DENIED` — missing SAF / security-scoped permission.
  * @throws {Error} `FILEIO_ALREADY_EXISTS` — destination exists and `overwrite` is false.
- * @throws {Error} `FILEIO_READ_ERROR` — native read from the source failed.
- * @throws {Error} `FILEIO_WRITE_ERROR` — native write to the destination failed.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source or destination could not be opened.
+ * @throws {Error} `FILEIO_READ_FAILED` — native read from the source failed.
+ * @throws {Error} `FILEIO_WRITE_FAILED` — native write to the destination failed.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source or destination could not be opened.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app` path escaped the base dir whitelist.
  */
 export async function copyFile(
@@ -170,8 +170,8 @@ export async function copyFile(
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination kind is not valid on this OS.
  * @throws {Error} `FILEIO_PERMISSION_DENIED` — missing SAF / security-scoped permission.
  * @throws {Error} `FILEIO_ALREADY_EXISTS` — destination exists and `overwrite` is false.
- * @throws {Error} `FILEIO_WRITE_ERROR` — native write failed.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — destination could not be opened.
+ * @throws {Error} `FILEIO_WRITE_FAILED` — native write failed.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — destination could not be opened.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app` path escaped the base dir whitelist.
  */
 export async function saveText(
@@ -203,8 +203,8 @@ export async function saveText(
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
  * @throws {Error} `FILEIO_NOT_FOUND` — source path or URI does not exist.
  * @throws {Error} `FILEIO_PERMISSION_DENIED` — missing SAF / security-scoped permission.
- * @throws {Error} `FILEIO_READ_ERROR` — native could not open the file for sharing.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened.
+ * @throws {Error} `FILEIO_READ_FAILED` — native could not open the file for sharing.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened.
  */
 function assertShareable(input: FileSource): void {
   if (input.kind === 'auto') {
@@ -248,7 +248,7 @@ export async function shareFile(
  * - Android: resolves once the chooser is shown (`completed: null`); the receiving
  *   app reads the files later, so keep them until the user is back in your app.
  *
- * @throws {Error} `INVALID_ARGUMENT` — no sources, an `auto` source, or an invalid anchor.
+ * @throws {Error} `FILEIO_INVALID_ARGUMENT` — no sources, an `auto` source, or an invalid anchor.
  */
 export async function shareFiles(
   inputs: ReadonlyArray<FileSource>,

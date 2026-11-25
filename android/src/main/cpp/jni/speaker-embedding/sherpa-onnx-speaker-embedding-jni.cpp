@@ -231,7 +231,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
                   ? "Speaker embedding compute failed"
                   : extractor->lastError();
       errorCode = extractor->lastErrorCode().empty()
-                      ? "SPEAKER_EMBEDDING_COMPUTE_ERROR"
+                      ? "SPEAKER_EMBEDDING_COMPUTE_FAILED"
                       : extractor->lastErrorCode();
     } else {
       ok = true;
@@ -316,7 +316,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
                   ? "Speaker embedding compute failed"
                   : extractor->lastError();
       errorCode = extractor->lastErrorCode().empty()
-                      ? "SPEAKER_EMBEDDING_COMPUTE_ERROR"
+                      ? "SPEAKER_EMBEDDING_COMPUTE_FAILED"
                       : extractor->lastErrorCode();
     } else {
       ok = true;
@@ -385,7 +385,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     sherpaonnx::PutString(env, map, mapPut, "error",
                           "Failed to create speaker embedding manager");
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "SPEAKER_EMBEDDING_MANAGER_ERROR");
+                          "SPEAKER_EMBEDDING_MANAGER_FAILED");
   }
   return map;
 }

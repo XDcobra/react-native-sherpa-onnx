@@ -111,7 +111,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   if (!result.errorCode.empty()) {
     return [NSString stringWithUTF8String:result.errorCode.c_str()];
   }
-  return @"DIARIZATION_ERROR";
+  return @"DIARIZATION_FAILED";
 }
 
 }  // namespace
@@ -124,7 +124,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                        reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -132,7 +132,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   NSString *embeddingModel = options.embeddingModel();
   if (segmentationModel == nil || [segmentationModel length] == 0 ||
       embeddingModel == nil || [embeddingModel length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR",
+    reject(@"DIARIZATION_INIT_FAILED",
            @"segmentationModel and embeddingModel are required",
            nil);
     return;
@@ -182,7 +182,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
             ? @"Failed to initialize diarization"
             : [NSString stringWithUTF8String:result.error.c_str()];
         NSString *errorCode = result.errorCode.empty()
-            ? @"DIARIZATION_INIT_ERROR"
+            ? @"DIARIZATION_INIT_FAILED"
             : [NSString stringWithUTF8String:result.errorCode.c_str()];
         RCTLogWarn(@"[SherpaOnnxDiarization] initializeDiarization failed: %@", errorMsg);
         reject(errorCode, errorMsg, nil);
@@ -204,7 +204,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       }
       resolve(out);
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_INIT_ERROR",
+      reject(@"DIARIZATION_INIT_FAILED",
              [NSString stringWithFormat:@"Diarization init failed: %@", exception.reason],
              nil);
     }
@@ -222,7 +222,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   // Optional spec parameter: codegen passes NSNumber* (nil when omitted).
   const bool includeOverlapValue = includeOverlap != nil && includeOverlap.boolValue;
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
@@ -231,7 +231,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   }
   if (segmentsOutBufferId == nil || [segmentsOutBufferId length] == 0 ||
       ![segmentsOutBufferId hasPrefix:@"seg_off_"]) {
-    reject(@"DIARIZATION_ERROR",
+    reject(@"DIARIZATION_FAILED",
            [NSString stringWithFormat:
                @"Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: %@",
                segmentsOutBufferId ?: @"(null)"],
@@ -243,7 +243,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   std::string audioInId = [audioInBufferId UTF8String];
   std::string segmentsOutId = [segmentsOutBufferId UTF8String];
   if (audioInId.find("off_") != 0) {
-    reject(@"DIARIZATION_ERROR",
+    reject(@"DIARIZATION_FAILED",
            [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@",
                                       audioInBufferId],
            nil);
@@ -261,7 +261,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     return;
   }
   if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"DIARIZATION_ERROR",
+    reject(@"DIARIZATION_FAILED",
            [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
            nil);
     return;
@@ -278,7 +278,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       return;
     }
     if (!it->second->segments.empty()) {
-      reject(@"DIARIZATION_ERROR",
+      reject(@"DIARIZATION_FAILED",
              @"segmentOut must be an empty offline segment buffer",
              nil);
       return;
@@ -292,7 +292,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       std::string pcmErrMsg;
       if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
           pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(@"DIARIZATION_ERROR",
+        reject(@"DIARIZATION_FAILED",
                [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
                nil);
         return;
@@ -389,7 +389,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
           return;
         }
         if (!it->second->segments.empty()) {
-          reject(@"DIARIZATION_ERROR",
+          reject(@"DIARIZATION_FAILED",
                  @"segmentOut must be an empty offline segment buffer",
                  nil);
           return;
@@ -399,7 +399,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
 
       resolve(ProcessResultToDictWritten(result, result.segments.size(), sampleRate));
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_ERROR",
+      reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization process failed: %@", exception.reason],
              nil);
     }
@@ -414,7 +414,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -443,7 +443,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       }
       resolve(ProcessResultToDict(result));
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_ERROR",
+      reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization recluster failed: %@", exception.reason],
              nil);
     }
@@ -455,7 +455,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                                  reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -486,7 +486,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       }
       resolve(out);
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_ERROR",
+      reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"getDiarizationClusterEmbeddings failed: %@",
                                         exception.reason],
              nil);
@@ -511,7 +511,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     }
     resolve(nil);
   } @catch (NSException *exception) {
-    reject(@"DIARIZATION_ERROR",
+    reject(@"DIARIZATION_FAILED",
            [NSString stringWithFormat:@"cancelDiarization failed: %@", exception.reason],
            nil);
   }
@@ -543,7 +543,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       // Destructor releases when last shared_ptr drops (after in-flight process).
       resolve(nil);
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_ERROR",
+      reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"destroyDiarization failed: %@", exception.reason],
              nil);
     }

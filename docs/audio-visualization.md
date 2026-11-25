@@ -383,8 +383,8 @@ import type {
 | `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE` | Timeline payload exceeds max allowed size. |
 | `AUDIO_BUFFER_NOT_FOUND` | Offline/live buffer id not found. |
 | `AUDIO_INVALID_STATE` | Live buffer is not finalized. |
-| `BUFFER_INVALIDATED` | Live buffer id invalidated after transfer/disposal. |
-| `VISUALIZATION_INTERNAL_ERROR` | Native processing failed unexpectedly. |
+| `AUDIO_BUFFER_INVALIDATED` | Live buffer id invalidated after transfer/disposal. |
+| `AUDIO_VISUALIZATION_INTERNAL_ERROR` | Native processing failed unexpectedly. |
 
 Other `AUDIO_*`, `DECODE_*`, and file-resolution errors may still surface from dependent paths.
 

@@ -28,7 +28,7 @@ function embeddingArrayToFloat32(values: number[]): Float32Array {
  * ONNX weights are shared process-wide with other SID/diarization acquires via
  * the C++ `SpeakerEmbeddingRunner` registry (same model/provider/threads/debug).
  * @throws {Error} `SPEAKER_EMBEDDING_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_FAILED`).
  */
 export async function createSpeakerEmbeddingEngine(
   options: SpeakerEmbeddingInitializeOptions

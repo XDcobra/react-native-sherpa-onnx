@@ -126,8 +126,8 @@ export interface KeywordSpottingEngine {
    * @throws {Error} `KWS_PIPELINE_BUFFER_NOT_RECORDING` — live buffer is not recording.
    * @throws {Error} `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
    * @throws {Error} `KWS_PIPELINE_ALREADY_RUNNING` — another spot pipeline is already active.
-   * @throws {Error} `BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
-   * @throws {Error} `STREAMING_PIPELINE_ERROR` — native pipeline worker failed.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
+   * @throws {Error} `PIPELINE_FAILED` — native pipeline worker failed.
    */
   spot(
     audioIn: LiveAudioBufferIdSource,

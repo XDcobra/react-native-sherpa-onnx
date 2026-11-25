@@ -129,8 +129,8 @@ The native layer validates the hotwords file on init and `setConfig()`:
 
 | Error Code | Meaning |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type doesn't support hotwords |
-| `INVALID_HOTWORDS_FILE` | File doesn't exist, isn't readable, or contains null bytes |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type doesn't support hotwords |
+| `STT_HOTWORDS_FILE_INVALID` | File doesn't exist, isn't readable, or contains null bytes |
 
 Validation checks (native side):
 1. File exists
@@ -159,10 +159,10 @@ The native STT layer validates hotword configuration during initialization and r
 
 | Code | Meaning |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
-| `INVALID_HOTWORDS_FILE` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
-| `BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
-| `INVALID_MODELING_UNIT` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
+| `STT_HOTWORDS_FILE_INVALID` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
+| `STT_BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
+| `STT_MODELING_UNIT_INVALID` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
 
 ---
 
@@ -210,7 +210,7 @@ The BPE vocabulary is usually shipped with the model as `bpe.vocab`. It is taken
 2. `customConfig.bpeVocab` (custom init; transducer / nemo_transducer),
 3. a `bpe.vocab` file in the model directory (auto init).
 
-When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `INVALID_MODELING_UNIT`. Both options work the same for `createStt` and `createStreamingStt`.
+When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `STT_BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `STT_MODELING_UNIT_INVALID`. Both options work the same for `createStt` and `createStreamingStt`.
 
 ```typescript
 const stt = await createStt({
@@ -328,8 +328,8 @@ await stt.setConfig({ hotwordsFile: hotwordsPath });
 
 | Issue | Solution |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
-| `INVALID_HOTWORDS_FILE` | Check file path, readability, and that it's a valid text file (no null bytes) |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
+| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and that it's a valid text file (no null bytes) |
 | Hotwords not boosting | Increase `hotwordsScore`; verify file format (one phrase per line) |
 | Over-boosting (hallucinations) | Lower `hotwordsScore`; a value of 1.0–2.0 is usually sufficient |
 | CJK hotwords not working | Set `modelingUnit: 'cjkchar'` or `'cjkchar+bpe'` |

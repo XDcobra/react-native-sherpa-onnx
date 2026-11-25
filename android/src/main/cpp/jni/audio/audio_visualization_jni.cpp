@@ -26,7 +26,7 @@ class VisualizationProgressBridge {
     env->DeleteLocalRef(cls);
     if (!method_) {
       throw std::runtime_error(
-          "VISUALIZATION_INTERNAL_ERROR: Progress callback missing "
+          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Progress callback missing "
           "onVisualizationProgress(String,double,long,long,long,long)");
     }
     global_ = env->NewGlobalRef(callback);
@@ -358,7 +358,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFeedVisualizationAccumulator(
   if (!handle) {
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
     return;
   }
 
@@ -377,7 +377,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFeedVisualizationAccumulator(
   if (!values) {
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Failed to access sample array");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to access sample array");
     return;
   }
 
@@ -406,7 +406,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFinishVisualizationAccumulator(
   if (!handle) {
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
     return nullptr;
   }
 
@@ -451,7 +451,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     if (!path) {
       env->ThrowNew(
           env->FindClass("java/lang/RuntimeException"),
-          "VISUALIZATION_INTERNAL_ERROR: Failed to access path");
+          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to access path");
       return nullptr;
     }
   }
@@ -462,7 +462,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     }
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INVALID_INPUT: Empty file path and invalid fd");
+        "AUDIO_VISUALIZATION_INVALID_INPUT: Empty file path and invalid fd");
     return nullptr;
   }
 
@@ -607,7 +607,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     }
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Unknown error during file visualization");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown error during file visualization");
     return nullptr;
   }
 }
@@ -684,7 +684,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
     jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
     if (!out) {
       throw std::runtime_error(
-          "VISUALIZATION_INTERNAL_ERROR: Failed to allocate sidecar bytes");
+          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to allocate sidecar bytes");
     }
     env->SetByteArrayRegion(
         out,
@@ -698,7 +698,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
   } catch (...) {
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Unknown sidecar encode error");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown sidecar encode error");
     return nullptr;
   }
 }
@@ -746,7 +746,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeVisualizationSidecar(
   } catch (...) {
     env->ThrowNew(
         env->FindClass("java/lang/RuntimeException"),
-        "VISUALIZATION_INTERNAL_ERROR: Unknown sidecar decode error");
+        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown sidecar decode error");
     return nullptr;
   }
 }

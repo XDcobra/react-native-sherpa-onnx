@@ -19,7 +19,7 @@
             reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_QUERY_FAILED", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
@@ -38,7 +38,7 @@
              reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_QUERY_FAILED", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
@@ -93,7 +93,7 @@
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS cleanup: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_CLEANUP_ERROR", errorMsg, nil);
+        reject(@"TTS_CLEANUP_FAILED", errorMsg, nil);
     }
 }
 

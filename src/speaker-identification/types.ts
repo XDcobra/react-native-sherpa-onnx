@@ -175,12 +175,12 @@ export interface SpeakerIdentificationEngine {
   /**
    * Enroll a named speaker from one or more offline audio buffers.
    * Multiple clips are averaged (L2-normalized) by the native manager.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` — buffer is not offline audio.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager add failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager add failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_OUT_OF_MEMORY` — native ran out of memory.
    */
   enroll(
     name: string,
@@ -194,9 +194,9 @@ export interface SpeakerIdentificationEngine {
    * - `string[]`: one name per speech span (`names.length` must equal the speech-span
    *   count after skipping silence/empty rows). Duplicate names in the list are
    *   grouped and averaged under that speaker (same multi-embedding `add` path).
-   * @throws {Error} `SID_INVALID_OPTIONS` — names, spans, or options are invalid.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager add failed.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — names, spans, or options are invalid.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager add failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   enrollOfflineSegments(
@@ -208,12 +208,12 @@ export interface SpeakerIdentificationEngine {
 
   /**
    * Identify the closest enrolled speaker in offline audio.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` — buffer is not offline audio.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native search failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native search failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `SPEAKER_EMBEDDING_CANCELLED` — `options.signal` aborted; `name` is `'AbortError'`.
    */
   identify(
@@ -225,7 +225,7 @@ export interface SpeakerIdentificationEngine {
    * Search the enrollment gallery with a precomputed embedding (e.g. a
    * diarization cluster centroid from `getClusterEmbeddings()`).
    * Returns the best enrolled name above threshold, or `null`.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native search failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native search failed.
    */
   search(
     embedding: Float32Array,
@@ -235,9 +235,9 @@ export interface SpeakerIdentificationEngine {
   /**
    * Identify each speech span and write a labeled copy into an empty
    * `segmentsOut` buffer (`payload.source: 'sid'`).
-   * @throws {Error} `SID_INVALID_OPTIONS` — buffers or label options are invalid.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native search failed.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — buffers or label options are invalid.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native search failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   labelOfflineSegments(
@@ -250,10 +250,10 @@ export interface SpeakerIdentificationEngine {
   /**
    * Live overload: attach speech segmentation to `audioIn`, label each committed
    * utterance into `segmentsOut`, and return a pipeline handle.
-   * @throws {Error} `SID_INVALID_OPTIONS` — live label options are invalid.
-   * @throws {Error} `SID_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
-   * @throws {Error} `SID_LABEL_FAILED` — live labeling pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — live label options are invalid.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_LABEL_FAILED` — live labeling pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   labelLiveSegments(
     audioIn: LiveAudioBufferIdSource,
@@ -263,10 +263,10 @@ export interface SpeakerIdentificationEngine {
 
   /**
    * Verify that offline audio matches an enrolled name.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native verify failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native verify failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_OUT_OF_MEMORY` — native ran out of memory.
    */
   verify(
     name: string,
@@ -282,9 +282,9 @@ export interface SpeakerIdentificationEngine {
    *   the speech-span count after skipping silence/empty rows).
    *
    * Returns per-span match flags plus aggregate counts.
-   * @throws {Error} `SID_INVALID_OPTIONS` — names, spans, or options are invalid.
-   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_ERROR` — embedding extract failed.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native verify failed.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — names, spans, or options are invalid.
+   * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native verify failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   verifyOfflineSegments(
@@ -296,39 +296,39 @@ export interface SpeakerIdentificationEngine {
 
   /**
    * Remove an enrolled speaker.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager remove failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager remove failed.
    */
   removeSpeaker(name: string): Promise<boolean>;
   /**
    * List enrolled speaker names.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager list failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager list failed.
    */
   listSpeakers(): Promise<string[]>;
   /**
    * Whether `name` is enrolled.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager lookup failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager lookup failed.
    */
   contains(name: string): Promise<boolean>;
   /**
    * Number of enrolled speakers.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager count failed.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager count failed.
    */
   numSpeakers(): Promise<number>;
 
   /**
    * Snapshot enrolled speakers from the native manager
    * (`listSpeakers` + `getEmbedding` per name). Each speaker is one averaged row.
-   * @throws {Error} `SID_ENROLL_INVALID_RESULT` — a listed speaker has no readable embedding.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT` — a listed speaker has no readable embedding.
    */
   exportEnrollments(): Promise<SpeakerEnrollmentBundle>;
 
   /**
    * Restore speakers from a {@link SpeakerEnrollmentBundle} into this manager.
    * Does not write or read files — pass a previously exported (or app-built) bundle.
-   * @throws {Error} `SID_ENROLLMENT_BUNDLE_INVALID` — bundle payload is malformed.
-   * @throws {Error} `SID_ENROLLMENT_DIM_MISMATCH` — bundle dim does not match this engine.
-   * @throws {Error} `SID_ENROLLMENT_MODEL_MISMATCH` — bundle model does not match this engine.
-   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — native manager add failed.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID` — bundle payload is malformed.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH` — bundle dim does not match this engine.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH` — bundle model does not match this engine.
+   * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager add failed.
    */
   importEnrollments(
     bundle: SpeakerEnrollmentBundle,

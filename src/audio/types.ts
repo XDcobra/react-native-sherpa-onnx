@@ -138,9 +138,9 @@ export const AudioSaveErrorCode = {
   /** Invalid quality or bitrate value. */
   INVALID_QUALITY: 'AUDIO_SAVE_INVALID_QUALITY',
   /** Native encoding/conversion error. */
-  ENCODE_ERROR: 'AUDIO_SAVE_ENCODE_ERROR',
+  ENCODE_FAILED: 'AUDIO_SAVE_ENCODE_FAILED',
   /** Output file could not be written. */
-  FILE_WRITE_ERROR: 'AUDIO_SAVE_FILE_WRITE_ERROR',
+  FILE_WRITE_FAILED: 'AUDIO_SAVE_FILE_WRITE_FAILED',
   /** Destination resolved to an invalid/empty output path. */
   DESTINATION_INVALID: 'AUDIO_SAVE_DESTINATION_INVALID',
   /** A range has NaN/inverted bounds (`endMs` must be > `startMs`). */

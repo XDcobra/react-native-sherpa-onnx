@@ -383,9 +383,9 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `PUNCT_DETECT_ERROR` | `detectPunctuationModel` failed (null result, exception, or unusable layout for detection). |
-| `PUNCTUATION_INIT_ERROR` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
-| `PUNCTUATION_ERROR` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
+| `PUNCTUATION_DETECT_FAILED` | `detectPunctuationModel` failed (null result, exception, or unusable layout for detection). |
+| `PUNCTUATION_INIT_FAILED` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
+| `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |
 | `TEXT_BUFFER_KIND_MISMATCH` | Not an **offline** buffer id (`txt_off_*` required). |

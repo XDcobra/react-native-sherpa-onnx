@@ -209,7 +209,7 @@ PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
 
 std::string ParseSegmentationBufferId(NSDictionary *options) {
   if (options == nil) {
-    throw std::runtime_error("ALIGNMENT_ERROR: options.segmentationBufferId is required for mode=vad.");
+    throw std::runtime_error("ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.");
   }
   NSString *value = [options[@"segmentationBufferId"] isKindOfClass:[NSString class]]
       ? options[@"segmentationBufferId"]
@@ -220,7 +220,7 @@ std::string ParseSegmentationBufferId(NSDictionary *options) {
   if (trimmed.length > 0) {
     return std::string([trimmed UTF8String]);
   }
-  throw std::runtime_error("ALIGNMENT_ERROR: options.segmentationBufferId is required for mode=vad.");
+  throw std::runtime_error("ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.");
 }
 
 std::string ParseSegmentationSource(NSDictionary *options) {
@@ -243,12 +243,12 @@ int32_t ParseMinAnchors(NSDictionary *options, int32_t defaultValue) {
     return defaultValue;
   }
   if (![raw isKindOfClass:[NSNumber class]]) {
-    throw std::runtime_error("ALIGNMENT_ERROR: options.minAnchors must be an integer between 1 and 10.");
+    throw std::runtime_error("ALIGNMENT_FAILED: options.minAnchors must be an integer between 1 and 10.");
   }
   double value = [(NSNumber *)raw doubleValue];
   int32_t intValue = static_cast<int32_t>(value);
   if (!std::isfinite(value) || value != static_cast<double>(intValue) || intValue < 1 || intValue > 10) {
-    throw std::runtime_error("ALIGNMENT_ERROR: options.minAnchors must be an integer between 1 and 10.");
+    throw std::runtime_error("ALIGNMENT_FAILED: options.minAnchors must be an integer between 1 and 10.");
   }
   return intValue;
 }

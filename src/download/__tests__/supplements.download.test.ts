@@ -15,7 +15,7 @@ var mockCreatedTasks: MockTask[] = [];
 var mockTaskBehaviors: Array<(task: MockTask) => void> = [];
 var mockValidateChecksum = jest.fn(async (_path: string, _sha: string) => ({
   success: true as boolean,
-  error: undefined as undefined | 'CHECKSUM_MISMATCH',
+  error: undefined as undefined | 'DOWNLOAD_CHECKSUM_MISMATCH',
 }));
 /** Files the mocked extraction writes, as `pack/relative/path` → size. */
 var mockArchiveFiles: Record<string, number> = {};
@@ -382,7 +382,7 @@ describe('runPostDownloadProcessing — supplements', () => {
   it('rejects a lexicon with a wrong checksum and leaves no ready marker', async () => {
     mockValidateChecksum.mockImplementation(async (path: string) =>
       path.endsWith('.part')
-        ? { success: false, error: 'CHECKSUM_MISMATCH' as const }
+        ? { success: false, error: 'DOWNLOAD_CHECKSUM_MISMATCH' as const }
         : { success: true, error: undefined }
     );
 

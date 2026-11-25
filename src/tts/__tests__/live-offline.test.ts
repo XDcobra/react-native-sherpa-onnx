@@ -232,7 +232,7 @@ describe('tts live offline overload', () => {
       tts.synthesize('txt_live_in_1', 'live_out_1', {
         segmentation: undefined,
       } as never)
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('maps voiceClone to native bridge fields', async () => {

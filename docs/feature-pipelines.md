@@ -383,7 +383,7 @@ flowchart LR
 
 When to use:
 - Offline-only or offline-first models on mobile devices with limited memory.
-- Long recordings or large text jobs that risk `OFFLINE_OOM` in one-shot runs.
+- Long recordings or large text jobs that risk `<MODULE>_OUT_OF_MEMORY` in one-shot runs.
 
 Read the full segmentation and memory guidance:
 - [segmentation-engine.md](segmentation-engine.md)

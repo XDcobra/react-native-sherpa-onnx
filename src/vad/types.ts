@@ -227,7 +227,7 @@ export interface VadEngine {
   ): Promise<VadPipelineHandle | VadOfflineResult>;
   /**
    * Whether the last processed window contained speech.
-   * @throws {Error} `VAD_MODEL_INIT_FAILED` — the VAD model is not loaded.
+   * @throws {Error} `VAD_INIT_FAILED` — the VAD model is not loaded.
    */
   isSpeechDetected(): Promise<boolean>;
   destroy(): Promise<void>;

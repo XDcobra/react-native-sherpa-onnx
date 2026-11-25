@@ -123,7 +123,7 @@ async function punctuateLiveOverload(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'PUNCTUATION_ERROR',
+      'PUNCTUATION_FAILED',
       'segmentation engine did not produce a segment buffer for text domain'
     );
   }
@@ -191,7 +191,7 @@ async function punctuateLiveOverload(
  * Initialization fails deterministically if the model directory is not a valid **offline** CT layout
  * (see native detect with `ct_transformer`).
  * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Offline punctuation initialization failed` / `PUNCTUATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Offline punctuation initialization failed` / `PUNCTUATION_INIT_FAILED`).
  */
 export async function createPunctuation(
   options: PunctuationInitializeOptions
@@ -241,7 +241,7 @@ export async function createPunctuation(
         const info = await getPipelineTextBufferInfo(result.outputBuffer);
         if (info.kind !== 'offlineTextBuffer') {
           throw sdkError(
-            'PUNCTUATION_ORCHESTRATION_ERROR',
+            'PUNCTUATION_INTERNAL_ERROR',
             'segmented punctuation produced a non-offline text output'
           );
         }

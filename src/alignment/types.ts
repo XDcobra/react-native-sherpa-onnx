@@ -217,8 +217,8 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `ALIGNMENT_ERROR` — native proportional align failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_FAILED` — native proportional align failed.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -240,8 +240,8 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `ALIGNMENT_ERROR` — native estimated align failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_FAILED` — native estimated align failed.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -256,7 +256,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `segmentation` is missing or malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
-   * @throws {Error} `ALIGNMENT_ERROR` — VAD helper failed or segmentation is missing.
+   * @throws {Error} `ALIGNMENT_FAILED` — VAD helper failed or segmentation is missing.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — `segmentation.mode` is `manual`.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
@@ -264,7 +264,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -293,14 +293,14 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_FORCED_CTC_FAILED` — native forced CTC failed.
    * @throws {Error} `ALIGNMENT_NATIVE_ACCURATE_FAILED` — native accurate align failed.
    * @throws {Error} `ALIGNMENT_NATIVE_UNKNOWN` — native returned an unknown alignment error.
-   * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_ERROR` — constrained accurate pass failed.
+   * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_FAILED` — constrained accurate pass failed.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -312,7 +312,7 @@ export interface AlignTextToAudioFn {
 }
 
 export type AlignmentErrorCode =
-  | 'OFFLINE_OOM'
+  | 'ALIGNMENT_OUT_OF_MEMORY'
   | 'ALIGNMENT_OPTIONS_INVALID'
   | 'ALIGNMENT_MODEL_PATH_INVALID'
   | 'ALIGNMENT_MODEL_LOAD_FAILED'

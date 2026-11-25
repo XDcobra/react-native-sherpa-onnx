@@ -50,7 +50,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                   reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_INIT_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_INIT_FAILED", @"instanceId is required", nil);
         return;
     }
 
@@ -62,16 +62,16 @@ static NSString *TtsTrimmedString(NSString *value) {
 
     NSString *modelDir = TtsTrimmedString(options.modelDir());
     if (!isCustomInit && modelDir == nil) {
-        reject(@"TTS_INIT_ERROR", @"modelDir is required for initMode auto", nil);
+        reject(@"TTS_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
     }
     NSString *modelType = TtsTrimmedString(options.modelType()) ?: @"auto";
     if (isCustomInit && (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"])) {
-        reject(@"TTS_INIT_ERROR", @"modelType is required for initMode custom", nil);
+        reject(@"TTS_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
     }
     if (isCustomInit && TtsTrimmedString(options.lexiconLanguageId()) != nil) {
-        reject(@"TTS_INIT_ERROR", @"lexiconLanguageId is only supported for initMode auto", nil);
+        reject(@"TTS_INIT_FAILED", @"lexiconLanguageId is only supported for initMode auto", nil);
         return;
     }
     auto numThreadsOpt = options.numThreads();
@@ -156,7 +156,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {
-                reject(@"TTS_INIT_ERROR", @"modelPaths is required for initMode custom", nil);
+                reject(@"TTS_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
                 return;
             }
             sherpaonnx::TtsModelPaths paths;
@@ -232,13 +232,13 @@ static NSString *TtsTrimmedString(NSString *value) {
             NSString *lexiconMissingCode = @(sherpaonnx::kTtsErrorLexiconMissing);
             NSString *errorCode = [errorMsg hasPrefix:lexiconMissingCode]
                 ? lexiconMissingCode
-                : @"TTS_INIT_ERROR";
+                : @"TTS_INIT_FAILED";
             reject(errorCode, errorMsg, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_INIT_ERROR", errorMsg, nil);
+        reject(@"TTS_INIT_FAILED", errorMsg, nil);
     }
 }
 
@@ -313,7 +313,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"DETECT_ERROR", errorMsg, nil);
+        reject(@"TTS_DETECT_FAILED", errorMsg, nil);
     }
 }
 
@@ -325,14 +325,14 @@ static NSString *TtsTrimmedString(NSString *value) {
            reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_UPDATE_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_UPDATE_FAILED", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
     std::lock_guard<std::mutex> lock(g_tts_mutex);
     auto it = g_tts_instances.find(instanceIdStr);
     if (it == g_tts_instances.end() || it->second->wrapper == nullptr || it->second->modelDir == nil || it->second->modelType == nil) {
-        reject(@"TTS_UPDATE_ERROR", @"TTS instance not found or not initialized", nil);
+        reject(@"TTS_UPDATE_FAILED", @"TTS instance not found or not initialized", nil);
         return;
     }
     TtsInstanceState *inst = it->second.get();
@@ -419,7 +419,7 @@ static NSString *TtsTrimmedString(NSString *value) {
         if (!result.success) {
             NSString *errorMsg = @"Failed to update TTS params";
             RCTLogError(@"%@", errorMsg);
-            reject(@"TTS_UPDATE_ERROR", errorMsg, nil);
+            reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
             return;
         }
 
@@ -445,7 +445,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS update: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_UPDATE_ERROR", errorMsg, nil);
+        reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     }
 }
 

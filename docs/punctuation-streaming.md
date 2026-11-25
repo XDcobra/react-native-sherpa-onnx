@@ -333,13 +333,13 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | Code | Typical reason |
 | --- | --- |
 | `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
-| `PUNCTUATION_INIT_ERROR` | Native online punctuation initialization failed |
-| `PUNCTUATION_ERROR` | Runtime inference/pipeline failure in native punctuation processing |
+| `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
+| `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
 | `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
 | `STREAMING_PIPELINE_NOT_FOUND` | Pipeline id is unknown (already stopped, reset, or invalid handle) |
-| `STREAMING_PIPELINE_ERROR` | Generic streaming pipeline runtime failure |
+| `PIPELINE_FAILED` | Generic streaming pipeline runtime failure |
 
 Additional `FILEIO_*` errors can occur during model path/source resolution before native init.
 

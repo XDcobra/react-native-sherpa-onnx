@@ -114,7 +114,7 @@ function numberArraysToEmbeddings(
     const row = arrays[i]!;
     if (!Array.isArray(row) || row.length !== dim) {
       throw sdkError(
-        'SID_ENROLLMENT_BUNDLE_INVALID',
+        'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
         `embeddings[${i}] must be a number[] of length ${dim}`
       );
     }
@@ -123,7 +123,7 @@ function numberArraysToEmbeddings(
       const value = row[j]!;
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw sdkError(
-          'SID_ENROLLMENT_BUNDLE_INVALID',
+          'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
           `embeddings[${i}][${j}] must be a finite number`
         );
       }
@@ -166,11 +166,14 @@ function assertEnrollmentBundle(
   expectedModelKey: string | undefined
 ): void {
   if (bundle == null || typeof bundle !== 'object') {
-    throw sdkError('SID_ENROLLMENT_BUNDLE_INVALID', 'bundle must be an object');
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+      'bundle must be an object'
+    );
   }
   if (bundle.version !== ENROLLMENT_BUNDLE_VERSION) {
     throw sdkError(
-      'SID_ENROLLMENT_BUNDLE_INVALID',
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
       `unsupported version ${String(
         (bundle as { version?: unknown }).version
       )} (expected ${ENROLLMENT_BUNDLE_VERSION})`
@@ -178,13 +181,13 @@ function assertEnrollmentBundle(
   }
   if (typeof bundle.dim !== 'number' || !Number.isFinite(bundle.dim)) {
     throw sdkError(
-      'SID_ENROLLMENT_BUNDLE_INVALID',
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
       'dim must be a finite number'
     );
   }
   if (bundle.dim !== expectedDim) {
     throw sdkError(
-      'SID_ENROLLMENT_DIM_MISMATCH',
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH',
       `bundle dim ${bundle.dim} does not match manager dim ${expectedDim}`
     );
   }
@@ -196,13 +199,13 @@ function assertEnrollmentBundle(
     bundleIdentity !== expectedIdentity
   ) {
     throw sdkError(
-      'SID_ENROLLMENT_MODEL_MISMATCH',
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH',
       'bundle modelKey does not match this SID instance'
     );
   }
   if (!Array.isArray(bundle.speakers)) {
     throw sdkError(
-      'SID_ENROLLMENT_BUNDLE_INVALID',
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
       'speakers must be an array'
     );
   }
@@ -213,7 +216,7 @@ function assertSegmentOptions(
 ): void {
   if (options?.onProgress != null && typeof options.onProgress !== 'function') {
     throw sdkError(
-      'SID_INVALID_OPTIONS',
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
       'options.onProgress must be a function'
     );
   }
@@ -223,7 +226,7 @@ function assertLabelOptions(options?: SpeakerIdentificationLabelOptions): void {
   assertSegmentOptions(options);
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
     throw sdkError(
-      'SID_INVALID_OPTIONS',
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
       'options.onLabeled must be a function'
     );
   }
@@ -235,7 +238,7 @@ function assertVerifyOptions(
   assertSegmentOptions(options);
   if (options?.onVerified != null && typeof options.onVerified !== 'function') {
     throw sdkError(
-      'SID_INVALID_OPTIONS',
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
       'options.onVerified must be a function'
     );
   }
@@ -308,8 +311,8 @@ function resolvePerSpanSpeakerNames(
  * named-speaker manager. Extractor ONNX weights are shared process-wide with
  * diarization via the C++ `SpeakerEmbeddingRunner` registry.
  * @throws {Error} `SPEAKER_EMBEDDING_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native extractor init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_ERROR`).
- * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_ERROR`).
+ * @throws {Error} Native extractor init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_FAILED`).
+ * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_FAILED`).
  */
 export async function createSpeakerIdentification(
   options: SpeakerEmbeddingInitializeOptions
@@ -767,7 +770,7 @@ export async function createSpeakerIdentification(
         const embedding = await manager.getEmbedding(name);
         if (embedding == null || embedding.length !== manager.dim) {
           throw sdkError(
-            'SID_ENROLL_INVALID_RESULT',
+            'SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT',
             `missing embedding for speaker '${name}'`
           );
         }
@@ -798,20 +801,20 @@ export async function createSpeakerIdentification(
         const entry = bundle.speakers[i];
         if (entry == null || typeof entry !== 'object') {
           throw sdkError(
-            'SID_ENROLLMENT_BUNDLE_INVALID',
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
             `speakers[${i}] must be an object`
           );
         }
         const trimmed = typeof entry.name === 'string' ? entry.name.trim() : '';
         if (trimmed.length === 0) {
           throw sdkError(
-            'SID_ENROLLMENT_BUNDLE_INVALID',
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
             `speakers[${i}].name must be a non-empty string`
           );
         }
         if (!Array.isArray(entry.embeddings) || entry.embeddings.length === 0) {
           throw sdkError(
-            'SID_ENROLLMENT_BUNDLE_INVALID',
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
             `speakers[${i}].embeddings must be a non-empty array`
           );
         }

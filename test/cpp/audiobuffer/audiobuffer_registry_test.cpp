@@ -1407,7 +1407,7 @@ TEST_F(AudioRegistryFixture, TransferOfflineFromLive_FullIfSpooledIsMmap) {
   errCode.clear();
   std::vector<float> one(1, 0.f);
   EXPECT_FALSE(pa_append_samples_to_live(id, one.data(), one.size(), 16000, &errCode, &errMsg));
-  EXPECT_EQ(errCode, "BUFFER_INVALIDATED");
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_INVALIDATED");
 
   EXPECT_TRUE(pa_release_buffer(offlineId));
 }

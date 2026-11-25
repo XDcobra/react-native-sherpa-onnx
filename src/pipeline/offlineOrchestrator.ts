@@ -88,7 +88,7 @@ export interface SkippedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `OFFLINE_OOM`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
   code?: string;
   retryCount: number;
 }
@@ -97,7 +97,7 @@ export interface FailedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `OFFLINE_OOM`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
   code?: string;
   retryCount: number;
 }
@@ -739,7 +739,7 @@ async function appendAudioSegmentOutputToAccumulator(args: {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
     throw sdkError(
-      'ORCHESTRATION_CONSUMER_ERROR',
+      'ORCHESTRATION_CONSUMER_FAILED',
       'offline audio consumer must write to an offline audio output buffer'
     );
   }
@@ -879,7 +879,7 @@ async function readSegmentOutputAtInputRate(args: {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
     throw sdkError(
-      'ORCHESTRATION_CONSUMER_ERROR',
+      'ORCHESTRATION_CONSUMER_FAILED',
       'offline audio consumer must write to an offline audio output buffer'
     );
   }
@@ -1483,7 +1483,7 @@ export async function runOfflineTextPipeline(
             const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlineTextBuffer') {
               throw sdkError(
-                'ORCHESTRATION_CONSUMER_ERROR',
+                'ORCHESTRATION_CONSUMER_FAILED',
                 'offline text consumer must write to an offline text output buffer'
               );
             }
@@ -1802,7 +1802,7 @@ export async function runOfflineTextToAudioPipeline(
             const outInfo = await getPipelineAudioBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlinePcmBuffer') {
               throw sdkError(
-                'ORCHESTRATION_CONSUMER_ERROR',
+                'ORCHESTRATION_CONSUMER_FAILED',
                 'offline text-to-audio consumer must write to an offline audio output buffer'
               );
             }
@@ -2140,7 +2140,7 @@ export async function runOfflineAudioToTextPipeline(
           const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
           if (outInfo.kind !== 'offlineTextBuffer') {
             throw sdkError(
-              'ORCHESTRATION_CONSUMER_ERROR',
+              'ORCHESTRATION_CONSUMER_FAILED',
               'offline audio-to-text consumer must write to an offline text output buffer'
             );
           }

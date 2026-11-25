@@ -211,9 +211,9 @@ export async function verifyDownloadedAssetChecksum(params: {
     filePath,
     expected,
     reason:
-      result.error === 'CHECKSUM_MISMATCH'
-        ? ('CHECKSUM_MISMATCH' as const)
-        : ('CHECKSUM_FAILED' as const),
+      result.error === 'DOWNLOAD_CHECKSUM_MISMATCH'
+        ? ('DOWNLOAD_CHECKSUM_MISMATCH' as const)
+        : ('DOWNLOAD_CHECKSUM_FAILED' as const),
   };
 
   const keepFile = onChecksumMismatch ? await onChecksumMismatch(issue) : false;

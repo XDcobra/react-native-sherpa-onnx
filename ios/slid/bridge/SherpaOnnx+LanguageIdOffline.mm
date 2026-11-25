@@ -34,14 +34,14 @@ dispatch_queue_t LanguageIdSerialQueue() {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"LANGUAGE_ID_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
   NSString *encoder = options.encoder();
   NSString *decoder = options.decoder();
   if (encoder == nil || [encoder length] == 0 || decoder == nil || [decoder length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_ERROR", @"encoder and decoder paths are required", nil);
+    reject(@"LANGUAGE_ID_INIT_FAILED", @"encoder and decoder paths are required", nil);
     return;
   }
 
@@ -70,7 +70,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = init.error.empty()
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"LANGUAGE_ID_INIT_ERROR", msg, nil);
+        reject(@"LANGUAGE_ID_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -87,7 +87,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
 
       resolve(@{ @"success": @YES });
     } @catch (NSException *exception) {
-      reject(@"LANGUAGE_ID_INIT_ERROR",
+      reject(@"LANGUAGE_ID_INIT_FAILED",
              [NSString stringWithFormat:@"Language ID init failed: %@", exception.reason],
              nil);
     }
@@ -253,7 +253,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
                                 reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"LANGUAGE_ID_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
   if (audioInId == nil || [audioInId length] == 0) {

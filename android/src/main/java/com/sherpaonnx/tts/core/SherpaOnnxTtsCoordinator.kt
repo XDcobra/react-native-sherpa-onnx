@@ -213,7 +213,7 @@ internal class SherpaOnnxTtsCoordinator(
           inst,
           options,
           promise,
-          "TTS_OFFLINE_LIVE_PIPELINE_ERROR"
+          "TTS_OFFLINE_LIVE_PIPELINE_FAILED"
         )
       ) {
         return
@@ -243,7 +243,7 @@ internal class SherpaOnnxTtsCoordinator(
       out.putString("pipelineId", pipelineId)
       promise.resolve(out)
     } catch (e: Exception) {
-      promise.reject("TTS_OFFLINE_LIVE_PIPELINE_ERROR", "Failed to start offline live TTS pipeline: ${e.message}", e)
+      promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
     }
   }
 

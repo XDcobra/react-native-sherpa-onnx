@@ -85,7 +85,7 @@ internal class SherpaOnnxLanguageIdHelper {
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "instanceId is required")
+      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "instanceId is required")
       return
     }
 
@@ -93,11 +93,11 @@ internal class SherpaOnnxLanguageIdHelper {
     val decoder = if (options.hasKey("decoder")) options.getString("decoder") ?: "" else ""
 
     if (encoder.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "encoder path is required")
+      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "encoder path is required")
       return
     }
     if (decoder.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "decoder path is required")
+      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "decoder path is required")
       return
     }
 
@@ -125,7 +125,7 @@ internal class SherpaOnnxLanguageIdHelper {
         val success = raw?.get("success") as? Boolean ?: false
         if (!success) {
           val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
-          promise.reject(LanguageIdErrorCodes.INIT_ERROR, err)
+          promise.reject(LanguageIdErrorCodes.INIT_FAILED, err)
           return@execute
         }
 
@@ -136,14 +136,14 @@ internal class SherpaOnnxLanguageIdHelper {
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID", e)
         promise.reject(
-          LanguageIdErrorCodes.OFFLINE_OOM,
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
           e
         )
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Failed to initialize SLID", e)
         promise.reject(
-          LanguageIdErrorCodes.INIT_ERROR,
+          LanguageIdErrorCodes.INIT_FAILED,
           "Failed to initialize SLID: ${e.message}",
           e
         )
@@ -272,7 +272,7 @@ internal class SherpaOnnxLanguageIdHelper {
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification", e)
         promise.reject(
-          LanguageIdErrorCodes.OFFLINE_OOM,
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
           e
         )
@@ -300,7 +300,7 @@ internal class SherpaOnnxLanguageIdHelper {
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "instanceId is required")
+      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "instanceId is required")
       return
     }
     if (!hasInstance(instanceId)) {
@@ -478,7 +478,7 @@ internal class SherpaOnnxLanguageIdHelper {
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification labeling", e)
         promise.reject(
-          LanguageIdErrorCodes.OFFLINE_OOM,
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
           e
         )

@@ -57,13 +57,13 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INIT_FAILED", @"instanceId is required", nil);
     return;
   }
 
   NSString *modelPath = options[@"model"];
   if (modelPath == nil || [modelPath length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR", @"model path is required", nil);
+    reject(@"DIARIZATION_INIT_FAILED", @"model path is required", nil);
     return;
   }
 
@@ -136,14 +136,14 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
   std::string instId = [instanceId UTF8String];
   auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
   if (!wrapper) {
-    reject(@"DIARIZATION_ERROR", @"Streaming diarization instance not found", nil);
+    reject(@"DIARIZATION_FAILED", @"Streaming diarization instance not found", nil);
     return;
   }
 
@@ -222,9 +222,9 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   } catch (const std::exception &e) {
-    reject(@"DIARIZATION_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+    reject(@"DIARIZATION_FAILED", [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    reject(@"DIARIZATION_ERROR", @"Failed to start streaming diarization pipeline", nil);
+    reject(@"DIARIZATION_FAILED", @"Failed to start streaming diarization pipeline", nil);
   }
 }
 
@@ -233,14 +233,14 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
   std::string instId = [instanceId UTF8String];
   auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
   if (!wrapper) {
-    reject(@"DIARIZATION_ERROR", @"Streaming diarization instance not found", nil);
+    reject(@"DIARIZATION_FAILED", @"Streaming diarization instance not found", nil);
     return;
   }
 
@@ -269,14 +269,14 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
   std::string instId = [instanceId UTF8String];
   auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
   if (!wrapper) {
-    reject(@"DIARIZATION_ERROR", @"Streaming diarization instance not found", nil);
+    reject(@"DIARIZATION_FAILED", @"Streaming diarization instance not found", nil);
     return;
   }
 
@@ -290,7 +290,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 
@@ -306,7 +306,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_FAILED", @"instanceId is required", nil);
     return;
   }
 

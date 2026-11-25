@@ -536,7 +536,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
 | `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
 | `VAD_INVALID_STATE` | Invalid lifecycle transition (for example second live run on same instance) |
-| `VAD_MODEL_INIT_FAILED` | Native model detection/init failed |
+| `VAD_INIT_FAILED` | Native model detection/init failed |
 | `VAD_PIPELINE_NOT_FOUND` | Unknown or already-stopped pipeline id |
 | `VAD_PIPELINE_ALREADY_RUNNING` | Engine already has an active live pipeline |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |

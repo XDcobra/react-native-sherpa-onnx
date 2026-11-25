@@ -30,7 +30,7 @@ export function parseNativeDiagnosticSnapshot(
 /**
  * Read the native diagnostic ring-buffer snapshot.
  *
- * @throws {Error} `DIAGNOSTIC_ERROR` — native snapshot failed.
+ * @throws {Error} `DIAGNOSTICS_SNAPSHOT_FAILED` — native snapshot failed.
  */
 export async function getNativeDiagnosticSnapshot(): Promise<NativeDiagnosticSnapshot> {
   const json = await SherpaOnnx.getNativeDiagnosticSnapshot();
@@ -40,7 +40,7 @@ export async function getNativeDiagnosticSnapshot(): Promise<NativeDiagnosticSna
 /**
  * Enable or configure the native diagnostic ring / signal handler.
  *
- * @throws {Error} `DIAGNOSTIC_ERROR` — native configure failed.
+ * @throws {Error} `DIAGNOSTICS_CONFIGURE_FAILED` — native configure failed.
  */
 export async function configureNativeDiagnostics(options?: {
   enabled?: boolean;
