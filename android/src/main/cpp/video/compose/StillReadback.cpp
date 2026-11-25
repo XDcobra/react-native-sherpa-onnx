@@ -69,8 +69,19 @@ Status StillReadback::Read(uint32_t ticket, void* dst, size_t stride) {
   if (!renderer_->device()->IsComplete(it->second.fence)) {
     return Status::Fail(kErrTryAgain, "still in flight");
   }
+  // The GPU refused the submission (iOS in the background): its target and
+  // staging buffer hold nothing, so there is no picture to return.
+  const bool refused = renderer_->device()->SubmissionFailed(it->second.fence);
   Status st = renderer_->device()->ReadPixels(it->second.readback, dst, stride);
+  if (refused) {
+    st = Status::Fail(kErrGpuUnavailable,
+                      "the GPU refused the still (app in the background); render it again "
+                      "once the app is active");
+  }
   if (!st.ok) {
+    renderer_->ReleaseTarget(&it->second.target);
+    tickets_.erase(it);
+    held_.Collect(*renderer_->device());
     return st;
   }
   renderer_->ReleaseTarget(&it->second.target);

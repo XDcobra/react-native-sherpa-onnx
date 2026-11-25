@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** `exportVideoFrame` and `renderVideoThumbnails` resolved with an empty (black) picture when the GPU refused the work (iOS with the app in the background). They now fail with `VIDEO_GPU_UNAVAILABLE`; render again once the app is active.
 * **videobuffer:** A cancel that arrived after the last frame of a video-only export (during the encoder flush or the mux end) was ignored and the file kept; it now fails the export with `VIDEO_CANCELLED` and removes the file, as it did for exports with sound.
 * **videobuffer:** An export whose audio writer failed after its encoder was created (the encoder open, its stream or the resampler) went on as video only and crashed on the first video packet. Only a build without the audio encoder exports the clip as video only now; any other audio failure fails the export with its error.
 * **videopreview:** A preview with `texts` whose composition update failed (for example a source shown twice at once) kept drawing from a text atlas that had been freed, a crash on the next frame. A failed rebuild now keeps the atlas of the composition that stays, and a rebuild without texts on screen drops it.

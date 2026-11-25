@@ -338,6 +338,28 @@ TEST(ComposeStillReadback, AsynchronousAtTheTargetSize) {
   EXPECT_EQ(dev.waits, 0);
 }
 
+// A submission the GPU refused (Metal in the background) completes without
+// running: its readback holds no picture, so the still fails instead of
+// returning an empty image as a success.
+TEST(ComposeStillReadback, AStillTheGpuRefusedFails) {
+  struct Refusing : FakeGpuDevice {
+    bool SubmissionFailed(FenceValue) override { return true; }
+  };
+  Refusing dev;
+  Renderer renderer(&dev);
+  StillReadback stills(&renderer);
+  Scene a = SolidScene(0, 1.0);
+  auto ta = stills.Request(a, kNoFrames, {});
+  ASSERT_TRUE(ta.ok());
+  dev.CompleteUpTo(1);
+  ASSERT_TRUE(stills.Ready(ta.value));
+  std::vector<uint8_t> px(kW * kH * 4, 0);
+  const Status st = stills.Read(ta.value, px.data(), kW * 4);
+  EXPECT_FALSE(st.ok) << "an empty picture came back as a still";
+  EXPECT_EQ(st.errorCode, kErrGpuUnavailable);
+  EXPECT_EQ(stills.pending(), 0u) << "the refused still is released";
+}
+
 // --- Encoder colour probe maths ------------------------------------------------------
 
 namespace {
