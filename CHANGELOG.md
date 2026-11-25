@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **memory:** A memory-pressure event listed `decodedFrames` in `dropped` even when no frame was freed; it is listed only when frame-cache bytes were freed, as documented.
 * **videobuffer:** On Android a subtitle cue (and a track title or language) with an emoji or another character outside the BMP was written into the text track as modified UTF-8 (two 3-byte surrogates), which players show as garbage; cues are standard UTF-8 now, as on iOS. Layer image paths and font names with such characters are passed to Java as UTF-16 instead of through `NewStringUTF`.
 * **videopreview:** The compositor preview froze when the view refused the first frame after a seek or a start (iOS while the app is inactive): every later frame waited for that one to be shown. A refused first frame now counts as shown, and a refused frame's GPU work is submitted at once instead of piling up in the device until the next present.
 * **videopreview:** `updateComposition` while playing kept the sound cut or padded to the old length of the picture: a longer composition played its new end silent, a shorter one ended late. The sound now follows the new length, and a sound already written to the old end starts again at the playhead.

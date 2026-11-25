@@ -143,7 +143,7 @@ export function parseMemoryPressureEvent(
   const native = parseNative(r.native);
   const dropped: MemoryPressureDropped[] = [];
   if (native != null) {
-    dropped.push('decodedFrames');
+    if (native.frameCacheBytesFreed > 0) dropped.push('decodedFrames');
     if (native.decodeSessionsDropped > 0) dropped.push('decodeSessions');
     if (native.idleDecodersClosed) dropped.push('idleDecoders');
   }
