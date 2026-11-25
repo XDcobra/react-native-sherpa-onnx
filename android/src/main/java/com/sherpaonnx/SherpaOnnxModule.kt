@@ -4468,16 +4468,28 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
+    // The open reads the whole file's packet index: off the module queue, so
+    // other calls (and previews) are not held while a long file is indexed.
+    val decodePolicy =
+      if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
+        options.getString("decodePolicy")
+      } else {
+        null
+      }
+    decodeExecutor.execute {
+      createOfflineVideoBufferFromFileOnWorker(source, decodePolicy, promise)
+    }
+  }
+
+  private fun createOfflineVideoBufferFromFileOnWorker(
+    source: ReadableMap,
+    decodePolicy: String?,
+    promise: Promise,
+  ) {
     var demux: com.sherpaonnx.fileio.DemuxableOpenedSource? = null
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       demux = fileIOHelper.resolveDemuxableSource(source)
-      val decodePolicy =
-        if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
-          options.getString("decodePolicy")
-        } else {
-          null
-        }
       val info = com.sherpaonnx.video.VideoBufferService.createOfflineFromFile(
         demux.path,
         decodePolicy,
@@ -4539,12 +4551,28 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
+    val realtime = options != null && options.hasKey("pacing") && options.getString("pacing") == "realtime"
+    val includeAudio = options == null || !options.hasKey("includeAudio") || options.getBoolean("includeAudio")
+    // A realtime ingest takes as long as the clip: it runs on its own worker
+    // and resolves when it is done (or stopped by finalize / release), so the
+    // module queue (getVideoBufferInfo, createVideoPreviewPlayer, finalize)
+    // stays free meanwhile.
+    decodeExecutor.execute {
+      ingestFileToLiveVideoBufferOnWorker(liveBufferId, source, realtime, includeAudio, promise)
+    }
+  }
+
+  private fun ingestFileToLiveVideoBufferOnWorker(
+    liveBufferId: String,
+    source: ReadableMap,
+    realtime: Boolean,
+    includeAudio: Boolean,
+    promise: Promise,
+  ) {
     var demux: com.sherpaonnx.fileio.DemuxableOpenedSource? = null
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       demux = fileIOHelper.resolveDemuxableSource(source)
-      val realtime = options != null && options.hasKey("pacing") && options.getString("pacing") == "realtime"
-      val includeAudio = options == null || !options.hasKey("includeAudio") || options.getBoolean("includeAudio")
       android.util.Log.i(
         "SherpaOnnx:video",
         "ingestFile live=$liveBufferId kind=${source.getString("kind")} path=${demux.path} realtime=$realtime includeAudio=$includeAudio",

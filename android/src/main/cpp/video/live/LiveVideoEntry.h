@@ -63,10 +63,26 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
   void WaitAppend(int timeoutMs);
   void NotifyReaders();
 
+  /** `Info().seekableRange` without the rest: what the ring and the spool still hold. */
+  TimeRange SeekableRangeUs() const;
+  /** `Info().liveEdgeUs` without the rest: the newest frame's time. */
+  int64_t LiveEdgeUs() const;
+
+  /**
+   * Waits `us` (a realtime ingest's pacing) unless the buffer stops recording
+   * or is released (its generation moves) first. True when it still records.
+   */
+  bool SleepWhileRecording(int64_t us, uint64_t generationAtStart);
+  /** One file ingest at a time: false while another one runs into this buffer. */
+  bool TryBeginIngest();
+  void EndIngest();
+
   using EventFn = std::function<void(const std::string& type)>;
   void SetEventFn(EventFn fn) { eventFn_ = std::move(fn); }
 
  private:
+  TimeRange SeekableLocked() const;
+
   LiveVideoOptions opts_;
   std::string cacheDir_;
   VideoTrackInfo track_;
@@ -81,6 +97,7 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
   bool codecSet_ = false;
   EventFn eventFn_;
   std::condition_variable cv_;
+  std::atomic<bool> ingesting_{false};
 };
 
 }  // namespace video

@@ -6,6 +6,7 @@
 #include "core/MemoryBudget.h"
 #include "core/Uuid.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace sherpa_onnx {
@@ -118,6 +119,53 @@ Status LiveVideoEntry::Finish() {
   return Status::Ok();
 }
 
+// What can still be read: the ring plus the spool. Frames the ring dropped
+// and the spool does not hold (retention 'none', or past a maxSeconds spool)
+// are not seekable; the end is the newest frame.
+TimeRange LiveVideoEntry::SeekableLocked() const {
+  TimeRange r;
+  r.endUs = timeline_.endUs();
+  r.startUs = timeline_.startUs();
+  if (timeline_.frameCount() == 0) return r;
+  const TimeRange ring = ring_.rangeUs();
+  int64_t start = ring.startUs;
+  bool any = ring_.lastIndex() >= ring_.firstIndex();
+  if (spool_.active() && spool_.presentationCount() > 0) {
+    const TimeRange sp = spool_.rangeUs();
+    start = any ? std::min(start, sp.startUs) : sp.startUs;
+    any = true;
+  }
+  if (any) r.startUs = std::max(r.startUs, start);
+  return r;
+}
+
+TimeRange LiveVideoEntry::SeekableRangeUs() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return SeekableLocked();
+}
+
+int64_t LiveVideoEntry::LiveEdgeUs() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return timeline_.endUs();
+}
+
+bool LiveVideoEntry::SleepWhileRecording(int64_t us, uint64_t generationAtStart) {
+  std::unique_lock<std::mutex> lock(mu_);
+  cv_.wait_for(lock, std::chrono::microseconds(us > 0 ? us : 0), [&] {
+    return state_ != VideoBufferState::Recording ||
+           generation() != generationAtStart;
+  });
+  return state_ == VideoBufferState::Recording &&
+         generation() == generationAtStart;
+}
+
+bool LiveVideoEntry::TryBeginIngest() {
+  bool expected = false;
+  return ingesting_.compare_exchange_strong(expected, true);
+}
+
+void LiveVideoEntry::EndIngest() { ingesting_.store(false); }
+
 VideoBufferInfo LiveVideoEntry::Info() const {
   std::lock_guard<std::mutex> lock(mu_);
   VideoBufferInfo i;
@@ -129,8 +177,7 @@ VideoBufferInfo LiveVideoEntry::Info() const {
   i.track = track_;
   i.frameCount = timeline_.frameCount();
   i.frameCountExact = true;
-  i.seekableRange.startUs = timeline_.startUs();
-  i.seekableRange.endUs = timeline_.endUs();
+  i.seekableRange = SeekableLocked();
   i.ringRange = ring_.rangeUs();
   i.spoolRange = spool_.rangeUs();
   i.liveEdgeUs = timeline_.endUs();
@@ -190,7 +237,11 @@ void LiveVideoEntry::WaitAppend(int timeoutMs) {
   });
 }
 
-void LiveVideoEntry::NotifyReaders() { cv_.notify_all(); }
+void LiveVideoEntry::NotifyReaders() {
+  // Under the lock: a waiter between its check and its wait still wakes.
+  std::lock_guard<std::mutex> lock(mu_);
+  cv_.notify_all();
+}
 
 }  // namespace video
 }  // namespace sherpa_onnx
