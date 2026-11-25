@@ -2835,3 +2835,29 @@ TEST(ExportMuxerAudio, AnAudioWriterThatFailsToOpenFailsTheExport) {
   EXPECT_FALSE(st.ok) << "the muxer kept a half-open audio writer";
   EXPECT_NE(st.errorMessage.find("audio"), std::string::npos) << st.errorMessage;
 }
+
+// A cancel that arrives after the last frame (the encoder's flush, the mux's
+// end) fails a video-only export as it fails one with sound: no trailer, no file.
+TEST(ExportMuxerAudio, ACancelAtTheEndOfAVideoOnlyExportLeavesNoFile) {
+  ExportMuxSpec spec;
+  spec.outPath = ::testing::TempDir() + "/mux_cancel_at_finish.mp4";
+  std::remove(spec.outPath.c_str());
+  spec.format = "mp4";
+  spec.codec = VideoCodec::H264;
+  spec.width = 64;
+  spec.height = 64;
+  spec.bitrate = 100000;
+  spec.totalUs = 1'000'000;
+  std::atomic<bool> cancel{false};
+  {
+    ExportMuxer mux;
+    ASSERT_TRUE(mux.Open(spec).ok);
+    cancel = true;
+    const Status st = mux.Finish(&cancel);
+    EXPECT_FALSE(st.ok) << "the cancel was ignored";
+    EXPECT_EQ(st.errorCode, kErrCancelled);
+  }
+  FILE* f = std::fopen(spec.outPath.c_str(), "rb");
+  EXPECT_EQ(f, nullptr) << "a cancelled export left its file";
+  if (f != nullptr) std::fclose(f);
+}

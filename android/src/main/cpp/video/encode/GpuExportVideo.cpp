@@ -960,6 +960,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     if (!st.ok) return st;
   }
   if (!flushed) {
+    if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
     std::vector<EncodedPacket> tail;
     auto st = pipe.Finish(&tail);
     if (!st.ok) return st;
@@ -1387,6 +1388,10 @@ Status RenderGpuExportStill(const std::string&, int64_t, VideoExportOptions&, st
 Status RenderGpuThumbnails(const std::string&, const std::vector<int64_t>&, VideoExportOptions&,
                            GpuThumbnails*) {
   return Status::Fail(kErrFfmpegDisabled, "renderVideoThumbnails");
+}
+// The bridges call it in every build (a build without FFmpeg cannot export).
+Status ComputeExportOutputSize(const std::string&, int, const std::vector<double>&, int*, int*) {
+  return Status::Fail(kErrFfmpegDisabled, "getExportOutputSize");
 }
 }  // namespace video
 }  // namespace sherpa_onnx

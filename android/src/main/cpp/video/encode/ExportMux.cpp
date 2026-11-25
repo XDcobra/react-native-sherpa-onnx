@@ -417,6 +417,10 @@ Status ExportMuxer::WriteVideo(EncodedPacket pkt, std::atomic<bool>* cancel) {
 }
 
 Status ExportMuxer::Finish(std::atomic<bool>* cancel) {
+  // A cancel during the encoder's flush or here wins over the trailer, with or
+  // without sound (the audio writer checks it too): no file is left.
+  const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+  if (cancelled()) return Status::Fail(kErrCancelled, "export");
   if (audio_.open()) {
     auto st = audio_.Finish(cancel);
     if (!st.ok) {
@@ -429,6 +433,7 @@ Status ExportMuxer::Finish(std::atomic<bool>* cancel) {
       return st;
     }
   }
+  if (cancelled()) return Status::Fail(kErrCancelled, "export");
   if (!av_.Finish()) {
     return Status::Fail(kErrEncodeFailed, "write trailer");
   }
