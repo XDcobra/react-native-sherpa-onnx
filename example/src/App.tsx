@@ -11,13 +11,15 @@ import { matrixRequestExists } from './screens/composition/compositionMatrix';
 import { syncRequestExists } from './screens/composition/syncBench';
 import { benchRequestExists } from './screens/video-preview/previewBench';
 import { timelineRequestExists } from './screens/composition/timelineBench';
+import { modelChecksRequestExists, runModelChecks } from './modelChecks';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 // An export matrix request in the documents dir opens the Composition screen,
 // as does a sync run request (`p5-sync`); a preview bench request opens the
-// Video preview screen.
+// Video preview screen; a model checks request (`model-checks`) runs one init
+// and one call per engine family on the bundled models.
 async function openMatrixIfRequested() {
   if (await matrixRequestExists()) {
     navigationRef.navigate('Composition', { autoMatrix: true });
@@ -27,6 +29,8 @@ async function openMatrixIfRequested() {
     navigationRef.navigate('VideoPreview', { autoBench: true });
   } else if (await timelineRequestExists()) {
     navigationRef.navigate('Composition', { autoTimeline: true });
+  } else if (await modelChecksRequestExists()) {
+    await runModelChecks();
   }
 }
 
