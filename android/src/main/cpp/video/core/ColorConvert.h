@@ -18,14 +18,6 @@ class ColorConvert {
                             const VideoTransform& transform, int maxSide,
                             bool packed);
 
-  /**
-   * Re-expresses NV12 pixels of range `from` in range `to` (Y 16..235 and
-   * UV 16..240 against 0..255, rounded). Equal ranges copy. `dst` must have
-   * the size of `src`; it may not overlap `src`.
-   */
-  static void ConvertNv12Range(const Nv12View& src, ColorRange from,
-                               ColorRange to, MutableNv12* dst);
-
   static Status ScaleNv12(const Nv12View& src, MutableNv12* dst);
 
   static Status RotateNv12(const Nv12View& src, MutableNv12* dst,

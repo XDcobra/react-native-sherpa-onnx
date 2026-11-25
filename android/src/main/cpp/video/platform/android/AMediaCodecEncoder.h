@@ -55,7 +55,6 @@ class AMediaCodecEncoder : public EncoderBackend {
   Status DrainAvailable(std::vector<EncodedPacket>* out) override;
 
   /** Surface input: output buffers seen so far (frames the codec consumed). */
-  int64_t outputsSeen() const;
 
  private:
   void TakeConfigFromOutputFormat();

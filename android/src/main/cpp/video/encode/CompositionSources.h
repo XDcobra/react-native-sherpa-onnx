@@ -110,14 +110,5 @@ Status DecodeLoadedImages(LoadedComposition* loaded, int canvasWidth, int canvas
 /** The stream a video source decodes (for the decoder budget). */
 compose::DecodeStream StreamOf(const VideoTrackInfo& track);
 
-/**
- * The decoders a composition runs, one per used video source, each open from
- * `leadFrames` before its first frame to its last (`Composition::SourceSpan`),
- * planned against the decoder budget.
- */
-Status PlanCompositionDecoders(const compose::Composition& comp, const LoadedComposition& loaded,
-                               int64_t leadFrames, std::vector<compose::SourceUse>* uses,
-                               compose::DecoderPlan* plan);
-
 }  // namespace video
 }  // namespace sherpa_onnx

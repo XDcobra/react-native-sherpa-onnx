@@ -232,8 +232,6 @@ std::vector<uint8_t> AMediaCodecEncoder::CodecConfig() const {
   return codecConfig_;
 }
 
-int64_t AMediaCodecEncoder::outputsSeen() const { return outputsSeen_.load(); }
-
 void AMediaCodecEncoder::DrainThread() {
   for (;;) {
     {

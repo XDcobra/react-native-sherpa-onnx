@@ -83,7 +83,6 @@ struct ExportPlan {
 
   /** True when at least one piece shows the export's own clip (false: blanks, stills, other sources only). */
   bool hasSource() const;
-  bool hasBlank() const;
   /** True when a piece shows a range of source `source` (0 = the export's clip). */
   bool usesSource(int source) const;
 };

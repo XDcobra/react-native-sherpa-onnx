@@ -14,11 +14,6 @@ bool ExportPlan::usesSource(int source) const {
   });
 }
 
-bool ExportPlan::hasBlank() const {
-  return std::any_of(pieces.begin(), pieces.end(),
-                     [](const ExportPiece& p) { return p.blank; });
-}
-
 Status BuildExportPlan(const std::vector<ExportRange>& ranges,
                        int64_t clipStartUs, int64_t clipEndUs, ExportPlan* out) {
   PlanSourceBounds clip;

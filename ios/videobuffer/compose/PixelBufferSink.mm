@@ -44,7 +44,6 @@ struct PixelBufferSink::Impl {
   std::mutex mu;
   std::condition_variable cv;
   std::deque<Frame> frames;
-  std::vector<EncodedPacket> packets;
   Status error = Status::Ok();
   bool callbacks = false;
   dispatch_queue_t queue = nullptr;
@@ -201,7 +200,6 @@ Status PixelBufferSink::Submitted(FenceValue fence, std::vector<EncodedPacket>* 
       return Status::Fail(kErrInvalidState, "submitted without a recorded frame");
     }
     m->frames.back().fence = fence;
-    if (skipFence_) return Status::Ok();  // tests: handed over from Pump, fence ignored
     ++m->pendingHandovers;
   }
   dispatch_queue_t q = m->queue;
@@ -219,8 +217,8 @@ Status PixelBufferSink::Submitted(FenceValue fence, std::vector<EncodedPacket>* 
 
 Status PixelBufferSink::Pump(int64_t waitUs, std::vector<EncodedPacket>* out) {
   Impl& m = *impl_;
-  if (!m.callbacks || skipFence_) {
-    // No completion callbacks (or a red-run test): hand over here, after the fence.
+  if (!m.callbacks) {
+    // No completion callbacks: hand over here, after the fence.
     bool waited = false;
     for (;;) {
       FenceValue fence = 0;
@@ -230,7 +228,7 @@ Status PixelBufferSink::Pump(int64_t waitUs, std::vector<EncodedPacket>* out) {
         fence = m.frames.front().fence;
       }
       if (fence == 0) break;
-      if (!skipFence_ && !m.device->IsComplete(fence)) {
+      if (!m.device->IsComplete(fence)) {
         if (waitUs <= 0 || waited) break;
         Status st = m.device->Wait(fence, waitUs);
         waited = true;
@@ -243,7 +241,7 @@ Status PixelBufferSink::Pump(int64_t waitUs, std::vector<EncodedPacket>* out) {
         m.frames.pop_front();
       }
       m.ReleaseTextures(&f);
-      if (!skipFence_ && m.device->SubmissionFailed(f.fence)) {
+      if (m.device->SubmissionFailed(f.fence)) {
         Impl::ReleaseBuffer(&f);
         return Status::Fail(kErrGpuPaused, "the GPU refused the frame (app in the background)");
       }
@@ -263,9 +261,6 @@ Status PixelBufferSink::Pump(int64_t waitUs, std::vector<EncodedPacket>* out) {
     done.push_back(m.frames.front());
     m.frames.pop_front();
   }
-  out->insert(out->end(), std::make_move_iterator(m.packets.begin()),
-              std::make_move_iterator(m.packets.end()));
-  m.packets.clear();
   const Status error = m.error;
   lock.unlock();
   for (auto& f : done) {

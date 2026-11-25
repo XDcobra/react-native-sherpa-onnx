@@ -2,9 +2,7 @@
 
 #ifdef __ANDROID__
 
-#include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 
@@ -25,15 +23,6 @@ namespace {
 bool IsBundledOrFake(const std::string& provider) {
   return provider.empty() || provider == "fake" || provider.rfind("fake.", 0) == 0 ||
          provider.rfind("ffmpeg.", 0) == 0;
-}
-
-/** Encoder colour probes, once per encoder x codec x declared output for the process. */
-std::mutex gProbeMu;
-std::map<std::string, EncoderProbeReport> gProbes;
-
-std::string ProbeKey(const std::string& encoder, VideoCodec codec, const OutputColor& d) {
-  return encoder + "|" + VideoCodecName(codec) + "|" + std::to_string(d.matrix) + "|" +
-         (d.range == ColorRange::Full ? "full" : "limited") + "|" + std::to_string(d.bitDepth);
 }
 
 class AndroidGpuExportPlatform final : public GpuExportPlatform {
@@ -89,24 +78,10 @@ class AndroidGpuExportPlatform final : public GpuExportPlatform {
 
   SurfaceOutputPlan PlanSurfaceOutput(const std::string& encoder, VideoCodec codec,
                                       const OutputColor& declared) override {
-    const std::string key = ProbeKey(encoder, codec, declared);
-    EncoderProbeReport rep;
-    bool cached = false;
-    {
-      std::lock_guard<std::mutex> lock(gProbeMu);
-      auto it = gProbes.find(key);
-      if (it != gProbes.end()) {
-        rep = it->second;
-        cached = true;
-      }
-    }
-    if (!cached) {
-      // Its own encoder instance, closed again before the candidate is configured.
-      rep = ProbeSurfaceEncoder(device_.get(), encoder, codec, declared);
-      VIDEO_LOGI("video.export %s", rep.Line().c_str());
-      std::lock_guard<std::mutex> lock(gProbeMu);
-      gProbes[key] = rep;
-    }
+    // Its own encoder instance, closed again before the candidate is configured; the
+    // probe is cached per process (a failure only for a while) by `ProbeSurfaceEncoder`.
+    const EncoderProbeReport rep = ProbeSurfaceEncoder(device_.get(), encoder, codec, declared);
+    VIDEO_LOGI("video.export %s", rep.Line().c_str());
     if (!rep.status.ok) {
       SurfaceOutputPlan plan;
       plan.output = declared;
