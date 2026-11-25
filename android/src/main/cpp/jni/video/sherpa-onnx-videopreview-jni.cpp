@@ -2,6 +2,7 @@
 #include "jni/jni_utf8.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
 
 #ifdef __ANDROID__
@@ -21,7 +22,9 @@ using sherpa_onnx::video::preview::AudioDecision;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
 using sherpa_onnx::video::preview::PreviewPlayer;
+using sherpa_onnx::video::preview::ParsePreviewCreateOptions;
 using sherpa_onnx::video::preview::PreviewPlayerOptions;
+using sherpa_onnx::video::preview::PreviewSeekOutcome;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
@@ -140,22 +143,13 @@ jobject ErrorMap(JNIEnv* env, const char* code, const char* msg) {
   return map;
 }
 
-int ParseProgressIntervalMs(const std::string& opt) {
-  const std::string key = "\"progressIntervalMs\":";
-  const auto pos = opt.find(key);
-  if (pos == std::string::npos) return 250;
-  const int v = std::atoi(opt.c_str() + pos + key.size());
-  if (v < 50) return 50;
-  if (v > 5000) return 5000;
-  return v == 0 ? 250 : v;
-}
-
-AudioDecision DecideAudio(const sherpa_onnx::video::VideoBufferInfo& info,
-                          bool off) {
-  if (off) return AudioDecision::Off;
-  if (!info.audio) return AudioDecision::Absent;
-  if (!info.audio->decodable) return AudioDecision::Unsupported;
-  return AudioDecision::Track;
+jobject SeekOutcomeMap(JNIEnv* env, const PreviewSeekOutcome& o) {
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  PutString(env, map, put, "status", o.result);
+  PutString(env, map, put, "requestedMs", std::to_string(o.requestedUs / 1000));
+  PutString(env, map, put, "actualMs", std::to_string(o.actualUs / 1000));
+  return map;
 }
 
 }  // namespace
@@ -173,39 +167,9 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     return ErrorMap(env, "VIDEO_BUFFER_NOT_FOUND", "buffer not found");
   }
   auto info = entry->Info();
-  const bool audioOff = opt.find("\"source\":\"none\"") != std::string::npos;
-  const bool required = opt.find("\"required\":true") != std::string::npos;
-  PreviewPlayerOptions popts;
-  popts.controller.isLive = info.kind == VideoKind::Live;
-  popts.audioDecision = DecideAudio(info, audioOff);
-  popts.controller.audioOff = audioOff;
-  popts.controller.audioRequired = required;
-  popts.controller.loop = opt.find("\"loop\":true") != std::string::npos;
-  popts.controller.pauseOnBackground =
-      opt.find("\"pauseOnBackground\":false") == std::string::npos;
-  popts.muted = opt.find("\"muted\":true") != std::string::npos;
-  popts.progressIntervalMs = ParseProgressIntervalMs(opt);
-  {
-    const auto pos = opt.find("\"decodePolicy\"");
-    if (pos != std::string::npos) {
-      if (opt.find("software", pos) != std::string::npos &&
-          opt.find("software", pos) < pos + 40) {
-        popts.decodePolicy = sherpa_onnx::codec::Policy::Software;
-      } else if (opt.find("preferHardware", pos) != std::string::npos &&
-                 opt.find("preferHardware", pos) < pos + 48) {
-        popts.decodePolicy = sherpa_onnx::codec::Policy::PreferHardware;
-      } else if (opt.find("hardware", pos) != std::string::npos &&
-                 opt.find("hardware", pos) < pos + 40) {
-        popts.decodePolicy = sherpa_onnx::codec::Policy::Hardware;
-      }
-    }
-  }
-  if (info.audio) {
-    popts.codecName = info.audio->codecName.empty()
-                          ? sherpa_onnx::video::AudioCodecName(info.audio->codec)
-                          : info.audio->codecName;
-  }
-  if (required && popts.audioDecision != AudioDecision::Track) {
+  PreviewPlayerOptions popts = ParsePreviewCreateOptions(opt, info);
+  if (popts.controller.audioRequired &&
+      popts.audioDecision != AudioDecision::Track) {
     return ErrorMap(env, "VIDEO_PREVIEW_AUDIO_UNSUPPORTED",
                     "audio required but not playable");
   }
@@ -241,16 +205,25 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   const std::string cmd = JstringToStd(env, jCmd);
   const std::string arg = JstringToStd(env, jArg);
+  if (cmd == "seekToLiveEdge" || cmd == "stepFrame") {
+    const PreviewSeekOutcome o = cmd == "stepFrame"
+                                     ? p->StepFrame(arg == "-1" ? -1 : 1)
+                                     : p->SeekToLiveEdge();
+    if (!o.status.ok) {
+      return ErrorMap(env, o.status.errorCode.c_str(),
+                      o.status.errorMessage.c_str());
+    }
+    jmethodID put = nullptr;
+    jobject map = NewHashMap(env, &put);
+    PutString(env, map, put, "ok", "true");
+    PutString(env, map, put, "snapshotJson", p->SnapshotJson());
+    return map;
+  }
   PreviewInput in;
   if (cmd == "play") {
     in.kind = PreviewInputKind::Play;
   } else if (cmd == "pause") {
     in.kind = PreviewInputKind::Pause;
-  } else if (cmd == "seekToLiveEdge") {
-    in.kind = PreviewInputKind::SeekLiveEdge;
-  } else if (cmd == "stepFrame") {
-    in.kind = PreviewInputKind::StepFrame;
-    in.stepDir = arg == "-1" ? -1 : 1;
   } else if (cmd == "background") {
     in.kind = PreviewInputKind::AppBackground;
   } else if (cmd == "audioInterrupted") {
@@ -280,26 +253,15 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
     jboolean relative) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
-  PreviewInput in;
-  in.kind = PreviewInputKind::Seek;
-  in.mode = ParseMode(JstringToStd(env, jMode));
-  int64_t tUs = static_cast<int64_t>(positionMs) * 1000;
-  if (relative == JNI_TRUE) {
-    tUs = p->state().positionUs + tUs;
+  const SeekMode mode = ParseMode(JstringToStd(env, jMode));
+  const int64_t tUs = static_cast<int64_t>(positionMs) * 1000;
+  const PreviewSeekOutcome o =
+      relative == JNI_TRUE ? p->SeekBy(tUs, mode) : p->SeekTo(tUs, mode);
+  if (!o.status.ok) {
+    return ErrorMap(env, o.status.errorCode.c_str(),
+                    o.status.errorMessage.c_str());
   }
-  in.tUs = tUs;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    return ErrorMap(env, r.status.errorCode.c_str(),
-                    r.status.errorMessage.c_str());
-  }
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "status", "completed");
-  PutString(env, map, put, "requestedMs", std::to_string(positionMs));
-  PutString(env, map, put, "actualMs",
-            std::to_string(p->state().positionUs / 1000));
-  return map;
+  return SeekOutcomeMap(env, o);
 }
 
 JNIEXPORT void JNICALL

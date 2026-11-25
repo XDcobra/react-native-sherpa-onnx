@@ -1296,6 +1296,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PlaybackClock.cpp"
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/PreviewOptions.cpp"
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
 )

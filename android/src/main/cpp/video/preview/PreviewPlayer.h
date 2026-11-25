@@ -41,6 +41,18 @@ struct PreviewPlayerOptions {
   int progressIntervalMs = 250;
 };
 
+/**
+ * What `seekTo`, `seekBy`, `stepFrame` and `seekToLiveEdge` resolve with
+ * (`VideoPreviewSeekResult`): the same on both platforms.
+ */
+struct PreviewSeekOutcome {
+  /** The controller's answer; not ok: the command was rejected. */
+  Status status = Status::Ok();
+  const char* result = "completed";
+  int64_t requestedUs = 0;
+  int64_t actualUs = 0;
+};
+
 class PreviewPlayer {
  public:
   PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
@@ -55,6 +67,12 @@ class PreviewPlayer {
 
   HandleResult Post(const PreviewInput& input, int64_t nowMediaUs,
                     int64_t nowNs = 0);
+
+  /** Seek commands of the bridges; each returns the seek result JS gets. */
+  PreviewSeekOutcome SeekTo(int64_t tUs, SeekMode mode);
+  PreviewSeekOutcome SeekBy(int64_t deltaUs, SeekMode mode);
+  PreviewSeekOutcome StepFrame(int direction);
+  PreviewSeekOutcome SeekToLiveEdge();
 
   void SetClock(std::unique_ptr<IPlaybackClock> clock) {
     clock_ = std::move(clock);

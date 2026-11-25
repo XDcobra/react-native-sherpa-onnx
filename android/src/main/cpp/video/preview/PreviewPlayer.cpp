@@ -185,6 +185,55 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   return r;
 }
 
+PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.mode = mode;
+  in.tUs = tUs;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = tUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::Seek;
+  in.mode = mode;
+  in.tUs = state_.positionUs + deltaUs;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = deltaUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::StepFrame;
+  in.stepDir = direction < 0 ? -1 : 1;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = state_.positionUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
+PreviewSeekOutcome PreviewPlayer::SeekToLiveEdge() {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = PreviewInputKind::SeekLiveEdge;
+  PreviewSeekOutcome out;
+  out.status = Post(in, state_.positionUs, NowNs()).status;
+  out.requestedUs = state_.liveEdgeUs;
+  out.actualUs = state_.positionUs;
+  return out;
+}
+
 void PreviewPlayer::Emit(const std::string& type, const std::string& json) {
   PreviewRegistry::Instance().Emit(type, id_, json);
 }
