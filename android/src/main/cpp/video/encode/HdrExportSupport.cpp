@@ -1,8 +1,6 @@
 #include "encode/HdrExportSupport.h"
 
 #include <algorithm>
-#include <mutex>
-#include <set>
 
 #include "codec/CodecCatalog.h"
 #include "encode/EncoderInputMode.h"
@@ -27,31 +25,7 @@ std::string Escape(const std::string& s) {
   return o;
 }
 
-std::mutex& VerdictsMu() {
-  static std::mutex mu;
-  return mu;
-}
-std::set<std::string>& EightBitWriters() {
-  static std::set<std::string> s;
-  return s;
-}
-
 }  // namespace
-
-void RecordEightBitTenBitEncoder(const std::string& encoder) {
-  std::lock_guard<std::mutex> l(VerdictsMu());
-  EightBitWriters().insert(encoder);
-}
-
-bool WroteEightBitForTenBit(const std::string& encoder) {
-  std::lock_guard<std::mutex> l(VerdictsMu());
-  return EightBitWriters().count(encoder) > 0;
-}
-
-void ClearEightBitTenBitEncodersForTests() {
-  std::lock_guard<std::mutex> l(VerdictsMu());
-  EightBitWriters().clear();
-}
 
 HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& providers,
                                        const std::function<bool(const std::string&)>& canOpenMain10,
