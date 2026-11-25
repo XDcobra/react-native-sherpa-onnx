@@ -344,7 +344,9 @@ std::string PreviewPlayer::SnapshotJson() const {
   VideoBufferInfo info;
   if (entry_) info = entry_->Info();
   const int64_t posMs = state_.positionUs / 1000;
-  const bool liveRec = state_.isLive && state_.isRecording;
+  // The buffer's own state: it can have finished since the last live check.
+  const bool liveRec =
+      state_.isLive && entry_ && info.state == VideoBufferState::Recording;
   std::ostringstream o;
   o << "{\"playerId\":\"" << id_ << "\",\"bufferId\":\""
     << (entry_ ? entry_->id() : "") << "\",\"bufferKind\":\""

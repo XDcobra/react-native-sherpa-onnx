@@ -595,6 +595,11 @@ TEST(PreviewLiveResync, AFinishedBufferEndsRecordingAndHasADuration) {
   EXPECT_NE(p->SnapshotJson().find("\"durationMs\":null"), std::string::npos)
       << p->SnapshotJson();
   ASSERT_TRUE(live->Finish().ok);
+  // The snapshot knows the duration as soon as the buffer finished (the end of
+  // its stream can end playback before the next live check).
+  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationMs"),
+            live->Info().seekableRange.endUs / 1000)
+      << p->SnapshotJson();
   p->PumpOnce();
   EXPECT_FALSE(p->state().isRecording);
   EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationMs"),
