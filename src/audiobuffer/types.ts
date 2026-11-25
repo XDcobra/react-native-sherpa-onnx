@@ -339,7 +339,8 @@ export type OfflineFromOfflineOptions = {
   /**
    * Copy only `[startMs, endMs)` of the source (clamped to its length). The
    * source is read in place; a range lying outside it rejects with
-   * `AUDIO_INVALID_ARGUMENT`.
+   * `AUDIO_INVALID_ARGUMENT`. A multi-channel source keeps its channels; a
+   * new rate needs a mono source.
    */
   rangeMs?: AudioTimeRange;
 };

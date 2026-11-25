@@ -347,7 +347,7 @@ Creates a **new** offline buffer; the source stays valid and independent (no ado
 | `0` | Keep the source sample rate |
 | `> 0` | Force that rate when different (band-limited, mono only; see [Resampling](#resampling)) |
 
-`rangeMs: { startMs, endMs }` copies only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy.
+`rangeMs: { startMs, endMs }` copies only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy. A multi-channel source keeps its channels (whole frames are copied); a range of it at a new rate is refused (`AUDIO_INVALID_ARGUMENT`, mono only).
 
 ```ts
 // Same-rate copy (new buffer id; source unchanged)

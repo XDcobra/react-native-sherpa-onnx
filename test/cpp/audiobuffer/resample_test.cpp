@@ -192,6 +192,58 @@ TEST_F(ResampleTest, RangeCopyResampled) {
   pa_release_buffer(src);
 }
 
+// A stereo source: the range is in frames and the copy keeps both channels. Frame i
+// holds (i, -i), so a copy that counted floats as frames or folded the channels
+// shows up in the values.
+TEST_F(ResampleTest, RangeCopyOfStereoKeepsWholeFramesAndChannels) {
+  constexpr int kFrames = 16000;
+  std::vector<float> lr(static_cast<size_t>(kFrames) * 2);
+  for (int i = 0; i < kFrames; ++i) {
+    lr[2 * i] = static_cast<float>(i);
+    lr[2 * i + 1] = -static_cast<float>(i);
+  }
+  std::string json, code, msg;
+  ASSERT_TRUE(pa_create_offline_from_samples(lr.data(), lr.size(), 16000, 2, &json, &code, &msg))
+      << code << " " << msg;
+  const std::string src = IdFromJson(json);
+  std::string id;
+  // An odd first frame in the second half of the buffer.
+  ASSERT_TRUE(pa_create_offline_from_offline_range(src, 12001, 15000, 0, &id, &code, &msg))
+      << code << " " << msg;
+  auto e = pa_get_offline_entry(id);
+  ASSERT_NE(e, nullptr);
+  EXPECT_EQ(e->sampleRate, 16000);
+  EXPECT_EQ(e->channelCount, 2);
+  ASSERT_EQ(e->numSamples(), 2 * (15000 - 12001));
+  EXPECT_EQ(e->floatPtr()[0], 12001.f);
+  EXPECT_EQ(e->floatPtr()[1], -12001.f);
+  EXPECT_EQ(e->floatPtr()[e->numSamples() - 2], 14999.f);
+  EXPECT_EQ(e->floatPtr()[e->numSamples() - 1], -14999.f);
+  EXPECT_NEAR(e->durationMs(), (15000 - 12001) / 16.0, 0.01);
+  pa_release_buffer(id);
+
+  // To the end of the buffer: the last frame is the source's last one.
+  ASSERT_TRUE(pa_create_offline_from_offline_range(src, 15999, -1, 0, &id, &code, &msg))
+      << code << " " << msg;
+  e = pa_get_offline_entry(id);
+  ASSERT_NE(e, nullptr);
+  ASSERT_EQ(e->numSamples(), 2);
+  EXPECT_EQ(e->floatPtr()[0], 15999.f);
+  EXPECT_EQ(e->floatPtr()[1], -15999.f);
+  pa_release_buffer(id);
+
+  // Frames past the end of the stereo buffer (but inside its float count) are outside.
+  EXPECT_FALSE(pa_create_offline_from_offline_range(src, 20000, 24000, 0, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  // A new rate needs mono, and says so.
+  code.clear();
+  msg.clear();
+  EXPECT_FALSE(pa_create_offline_from_offline_range(src, 0, 8000, 8000, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_NE(msg.find("2 channels"), std::string::npos) << msg;
+  pa_release_buffer(src);
+}
+
 TEST_F(ResampleTest, RangeErrors) {
   const std::string src = MakeBuffer(Sine(440, 16000, 1600), 16000);
   std::string id, code, msg;
