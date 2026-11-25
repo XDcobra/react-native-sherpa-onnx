@@ -2407,6 +2407,43 @@ TEST(PreviewComposition, ANewPlanAfterTheEndOfTheSoundRestartsTheOutput) {
   VideoRegistry::Instance().Release(entry->id());
 }
 
+// `updateComposition` while playing changes the length of the picture: the sound,
+// cut or padded to it, follows (it stayed cut at the old length, so a longer
+// composition played its new tail silent and a shorter one ended late).
+TEST(PreviewComposition, AnUpdateWhilePlayingCutsTheSoundAtTheNewLength) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  auto out = std::make_unique<EndCountingOutput>();
+  EndCountingOutput* o = out.get();
+  player->TakeAudioRenderer(std::move(out));
+  {
+    auto st = player->SetComposition(MakeSpec({Seg(500'000, 800'000)}));  // 300 ms
+    ASSERT_TRUE(st.ok) << st.errorMessage;
+  }
+  PreviewInput play;
+  play.kind = PreviewInputKind::Play;
+  player->Post(play, player->state().positionUs);
+  for (int i = 0; i < 3; ++i) player->PumpOnce();
+  ASSERT_EQ(o->ends.load(), 0);
+  ASSERT_TRUE(
+      player->SetComposition(MakeSpec({Seg(500'000, 800'000), Seg(1'000'000, 1'800'000)})).ok);
+  for (int i = 0; i < 800 && o->ends.load() == 0; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 1);
+  // 1.1 s of sound at 44.1 or 48 kHz (written counts since the last flush).
+  EXPECT_GT(o->written, 44100 * 9 / 10) << "the sound stopped at the old 300 ms";
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 // The parity preset of the example (clap clip: [2,4) s, 0.5 s blank, [0,2) s, [6,8) s):
 // a seek into the first piece shows the frame nearest to the target, not one of a later piece.
 TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) {

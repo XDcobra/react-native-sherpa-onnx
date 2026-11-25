@@ -59,6 +59,9 @@ class AudioFeeder {
    * so the sound ends with the picture and the audio clock runs to the end.
    */
   void SetDurationUs(int64_t durationUs) { durationUs_ = durationUs; }
+  int64_t durationUs() const { return durationUs_; }
+  /** Everything up to the length was written (the feed is done until a restart). */
+  bool fedToEnd() const { return packetsEos_; }
 
   void Start(int64_t tUs, uint64_t gen) {
     gen_ = gen;

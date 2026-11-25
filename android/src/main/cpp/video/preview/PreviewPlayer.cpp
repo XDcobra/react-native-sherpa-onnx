@@ -1198,8 +1198,15 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
   // The output's stream was ended (the sound reached its end): a new plan is swapped into
   // the mixer, but the feeder is done and the output stopped, so the feeds restart at the
   // position (flush, then start) to play what the new plan has from there.
-  const bool audioChanged =
-      first || (audioProvider_ != nullptr) != hadProvider || audioDrain_.ended();
+  // The sound is cut or padded to the picture: a new length applies to the running feed
+  // at once, and a feed already written to the old, shorter end starts over too.
+  bool longerAfterItsEnd = false;
+  if (afeed_ && timing_) {
+    longerAfterItsEnd = afeed_->fedToEnd() && timing_->durationUs() > afeed_->durationUs();
+    afeed_->SetDurationUs(timing_->durationUs());
+  }
+  const bool audioChanged = first || (audioProvider_ != nullptr) != hadProvider ||
+                            audioDrain_.ended() || longerAfterItsEnd;
   if (state_.state == PreviewState::Ready || state_.state == PreviewState::Paused ||
       state_.state == PreviewState::Preparing || audioChanged) {
     // Feeds start over at the (clamped) position: a view not yet attached, or a
