@@ -434,7 +434,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
     spec->framing.resize(static_cast<size_t>(n));
     if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.data());
   }
-  spec->compositionJson = JstringToStd(env, jCompositionJson);
+  // As the export reads it: standard UTF-8 (file names with an emoji, texts).
+  spec->compositionJson = sherpaonnx::JStringToUtf8(env, jCompositionJson);
   const std::string audio = JstringToStd(env, jAudio);
   if (audio == "none") {
     spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
