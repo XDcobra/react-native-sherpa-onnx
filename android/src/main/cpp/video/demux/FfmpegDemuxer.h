@@ -10,8 +10,20 @@
 #include "core/PacketSource.h"
 #include "core/Timeline.h"
 
+struct AVCodecParameters;
+
 namespace sherpa_onnx {
 namespace video {
+
+/**
+ * The colour a video stream describes: the container's tags (`codecpar`), and
+ * for H.264 and HEVC the SPS VUI for every field the container left
+ * unspecified. MP4 / MOV are opened without a codec probe, so a file without a
+ * `colr` box carries its colour only in the parameter sets. The container
+ * wins; the VUI fills the rest. Matrix and range are read from this one
+ * description. Defined only where FFmpeg is built in.
+ */
+ColorDescription ReadStreamColour(const AVCodecParameters* par);
 
 class FfmpegDemuxer : public PacketSource {
  public:

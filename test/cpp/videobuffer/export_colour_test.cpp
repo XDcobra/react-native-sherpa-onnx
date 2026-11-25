@@ -225,6 +225,26 @@ TEST(ColourDetection, TheProbeReadsTheSame) {
   EXPECT_STREQ(ProbeColourCurve(p), "sdr");
 }
 
+// The probe and the demuxer share one colour path: a file without a `colr` box
+// reads as its SPS VUI says in both (H.264 through avcC, HEVC at decoder open).
+TEST(ColourDetection, TheProbeReadsTheVuiLikeTheDemuxer) {
+  if (!Have("colour_vui_h264.mp4")) GTEST_SKIP();
+  VideoFileProbe p;
+  ASSERT_TRUE(ProbeVideoFile(Fixture("colour_vui_h264.mp4"), &p).ok);
+  EXPECT_EQ(p.color, (ColorDescription{1, 1, 1, 1})) << "H.264 VUI only: BT.709 limited";
+  FfmpegDemuxer d;
+  ASSERT_TRUE(d.Open(Fixture("colour_vui_h264.mp4")).ok);
+  EXPECT_EQ(d.track().color, p.color);
+  if (Have("hdr_pq10_vui.mp4")) {
+    ASSERT_TRUE(ProbeVideoFile(Fixture("hdr_pq10_vui.mp4"), &p).ok);
+    EXPECT_EQ(p.color, (ColorDescription{9, 16, 9, 1})) << "HEVC VUI only";
+  }
+  if (Have("colour_vui709_colr601_h264.mp4")) {
+    ASSERT_TRUE(ProbeVideoFile(Fixture("colour_vui709_colr601_h264.mp4"), &p).ok);
+    EXPECT_EQ(p.color, (ColorDescription{6, 6, 6, 1})) << "colr wins over the VUI";
+  }
+}
+
 TEST_F(ExportColourTest, AnHdrClipComesOutSdrWithItsGreysToneMapped) {
   if (!Have("hdr_pq10_sei.mp4") || !Have("hdr_hlg10.mp4")) GTEST_SKIP();
   // Greys of the pattern: 0, 1, 10, 26, 100, 203, 400, 1000 cd/m2 (PQ, mastered at 1000).

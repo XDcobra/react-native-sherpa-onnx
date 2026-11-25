@@ -2463,6 +2463,12 @@ INSTANTIATE_TEST_SUITE_P(
         // Untagged: the export writes what it converted to (BT.601 for the
         // 160x120 clip, SMPTE 170M primaries and curve, limited range).
         ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}, {6, 6, 6, 1}},
+        // No `colr` box, the colour is only in the SPS VUI.
+        ColorFileCase{"vui_h264", "colour_vui_h264.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
+        ColorFileCase{"vui_hevc", "colour_vui_hevc.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
+        // VUI says BT.709, `colr` says BT.601: the container wins.
+        ColorFileCase{"colr_over_vui", "colour_vui709_colr601_h264.mp4", {6, 6, 6, 1},
+                      {6, 6, 6, 1}},
         // 10-bit HLG: E25 tone maps it to 8-bit SDR BT.709 (dynamicRange's default);
         // before P9 the HLG curve stayed in 8-bit pixels and the tag said HLG.
         ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}, {1, 1, 1, 1}}),

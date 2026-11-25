@@ -72,6 +72,38 @@ TEST(FfmpegDemuxer, Rot90NonSquareDisplaySizeIsUpright) {
   EXPECT_EQ(d.track().displayHeight, 32);
 }
 
+// An mp4 has no codec probe at open, so a file without a `colr` box carries its
+// colour only in the SPS VUI. 160x120 would default to BT.601 without it.
+TEST(FfmpegDemuxer, H264VuiOnlyColourIsRead) {
+  FfmpegDemuxer d;
+  ASSERT_TRUE(d.Open(Fixture("colour_vui_h264.mp4")).ok);
+  EXPECT_EQ(d.track().color, (ColorDescription{1, 1, 1, 1}));
+  EXPECT_EQ(d.track().matrix, ColorMatrix::Bt709);
+  EXPECT_EQ(d.track().range, ColorRange::Limited);
+}
+
+TEST(FfmpegDemuxer, HevcVuiOnlyColourIsRead) {
+  FfmpegDemuxer d;
+  ASSERT_TRUE(d.Open(Fixture("colour_vui_hevc.mp4")).ok);
+  EXPECT_EQ(d.track().color, (ColorDescription{1, 1, 1, 1}));
+  EXPECT_EQ(d.track().matrix, ColorMatrix::Bt709);
+}
+
+TEST(FfmpegDemuxer, ContainerColourWinsOverVui) {
+  FfmpegDemuxer d;
+  // VUI says BT.709, the `colr` box says BT.601.
+  ASSERT_TRUE(d.Open(Fixture("colour_vui709_colr601_h264.mp4")).ok);
+  EXPECT_EQ(d.track().color, (ColorDescription{6, 6, 6, 1}));
+  EXPECT_EQ(d.track().matrix, ColorMatrix::Bt601);
+}
+
+TEST(FfmpegDemuxer, UntaggedStaysUntaggedWithoutVui) {
+  FfmpegDemuxer d;
+  ASSERT_TRUE(d.Open(Fixture("colour_untagged.mp4")).ok);
+  EXPECT_FALSE(d.track().color.any());
+  EXPECT_EQ(d.track().matrix, ColorMatrix::Bt601);  // size rule, unchanged
+}
+
 TEST(FfmpegDemuxer, HevcConfig) {
   FfmpegDemuxer d;
   auto st = d.Open(Fixture("hevc_hvc1.mov"));

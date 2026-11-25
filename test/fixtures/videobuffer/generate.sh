@@ -285,6 +285,23 @@ colour_clip "$OUT/colour_hevc10_hlg.mp4" yuv420p10le \
   "colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=tv" \
   -c:v libx265 -tag:v hvc1
 
+# VUI-only colour: the SPS VUI says BT.709 / limited but the mp4 has no `colr`
+# box (the codec's own colour options leave the container untagged). The
+# demuxer must read the colour from the parameter sets. The last file is the
+# H.264 one re-muxed with `colr` = BT.601: the container's tags win over the VUI.
+colour_vui_clip() { # out codec-args...
+  local out="$1"; shift
+  "${FFMPEG[@]}" -f lavfi -i "color=c=gray:s=160x120:r=30:d=1,format=yuv420p" \
+    -pix_fmt yuv420p -g 15 "$@" "$out"
+}
+colour_vui_clip "$OUT/colour_vui_h264.mp4" -c:v libx264 \
+  -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709:range=tv
+colour_vui_clip "$OUT/colour_vui_hevc.mp4" -c:v libx265 -tag:v hvc1 \
+  -x265-params colorprim=bt709:transfer=bt709:colormatrix=bt709:range=limited:log-level=error
+"${FFMPEG[@]}" -i "$OUT/colour_vui_h264.mp4" -c copy \
+  -color_primaries smpte170m -color_trc smpte170m -colorspace smpte170m -color_range tv \
+  "$OUT/colour_vui709_colr601_h264.mp4"
+
 # Range fixtures: flat 32x32 luma patches with neutral chroma, so the RGB a
 # frame converts to is exact. range_full.mp4 (yuvj420p, tagged full range) has
 # Y = 0 / 32 / 224 / 255 and must convert to RGB 0 / 32 / 224 / 255;
