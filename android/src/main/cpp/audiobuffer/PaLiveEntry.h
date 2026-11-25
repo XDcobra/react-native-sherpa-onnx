@@ -267,7 +267,7 @@ struct PaLiveEntry {
   std::unordered_map<int, CursorHandle> cursors;
   std::mutex cursorMutex;
 
-  // Append events (JS callback); minInterval coalesces bridge rate.
+  // Append events (JS callback), fixed at construction; minInterval coalesces bridge rate.
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — append-event coalesce).
   bool appendEventsEnabled = false;
   int appendEventMinIntervalMs = 0;
@@ -543,17 +543,6 @@ struct PaLiveEntry {
   /** Called after cursor advancement to wake blocked producers. */
   void notifyCursorAdvanced() {
     backpressureCV.notify_all();
-  }
-
-  void configureAppendEvents(bool enabled, int minIntervalMs) {
-    std::lock_guard<std::mutex> lock(appendEventMutex);
-    appendEventsEnabled = enabled;
-    appendEventMinIntervalMs = std::max(0, minIntervalMs);
-    if (!appendEventsEnabled) {
-      pendingFrames = 0;
-      pendingHasOrigin = false;
-      pendingIsMixed = false;
-    }
   }
 
   void mergePendingOrigin(const PaLiveAppendOrigin &origin) {
