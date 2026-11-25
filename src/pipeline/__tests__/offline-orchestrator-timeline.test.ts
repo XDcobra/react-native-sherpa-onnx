@@ -4,7 +4,13 @@ const mockStore: {
   input: Float32Array;
   appended: number[];
   failSegmentStart: number | null;
-} = { input: new Float32Array(0), appended: [], failSegmentStart: null };
+  inputChannels: number;
+} = {
+  input: new Float32Array(0),
+  appended: [],
+  failSegmentStart: null,
+  inputChannels: 1,
+};
 
 const MOCK_RATE = 1000;
 const mockSeg = { length: 0 };
@@ -58,9 +64,9 @@ jest.mock('../../audiobuffer', () => ({
         bufferId: 'off_input',
         kind: 'offlinePcmBuffer',
         sampleRate: MOCK_RATE,
-        channelCount: 1,
+        channelCount: mockStore.inputChannels,
         numSamples: mockStore.input.length,
-        durationMs: mockStore.input.length,
+        durationMs: mockStore.input.length / mockStore.inputChannels,
       };
     }
     return {
@@ -145,6 +151,7 @@ beforeEach(() => {
   mockStore.input = Float32Array.from({ length: 1000 }, (_, i) => i);
   mockStore.appended = [];
   mockStore.failSegmentStart = null;
+  mockStore.inputChannels = 1;
   segmentMock.getSegments.mockResolvedValue([
     speech(100, 300, 0),
     speech(500, 700, 1),
@@ -261,6 +268,24 @@ describe('preserveTiming', () => {
     expect(mockStore.appended).toHaveLength(1000);
     expect(mockStore.appended[200]).toBe(5);
     expect(mockStore.appended[400]).toBe(400);
+  });
+
+  it('refuses a stereo input before it writes anything', async () => {
+    // numSamples counts interleaved floats: a stereo input would make the
+    // writer's output twice as long as the input. It is refused up front.
+    mockStore.inputChannels = 2;
+    const audiobuffer = jest.requireMock('../../audiobuffer') as {
+      createEmptyLiveAudioBuffer: jest.Mock;
+    };
+    audiobuffer.createEmptyLiveAudioBuffer.mockClear();
+    segmentMock.getSegments.mockClear();
+    const result = await run({ preserveTiming: { crossfadeMs: 0 } });
+    expect(result.status).toBe('failed');
+    expect(result.failedSegment?.segmentId).toBe('audio_input_not_mono');
+    expect(result.failedSegment?.error).toMatch(/2 channels/);
+    expect(segmentMock.getSegments).not.toHaveBeenCalled();
+    expect(audiobuffer.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
+    expect(mockStore.appended).toHaveLength(0);
   });
 
   it('rejects an unknown fill as a failed run', async () => {
