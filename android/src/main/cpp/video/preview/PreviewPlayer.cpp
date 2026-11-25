@@ -635,8 +635,7 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   vfeed_.reset();
   video_ = nullptr;
   CloseHeld(ownedVideo_);
-  if (window_ != nullptr && window_ != window) ANativeWindow_release(window_);
-  window_ = window;
+  window_ = AdoptWindow(window_, window, ANativeWindow_release);
   std::unique_ptr<IVideoRenderer> r;
   Status failure = Status::Ok();
   if (entry_ && entry_->packets()) {

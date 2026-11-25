@@ -2,6 +2,7 @@
 #include "preview/PlaybackController.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/Renderers.h"
+#include "preview/SurfaceHandOver.h"
 #include "VideoRegistry.h"
 #include "synth.h"
 
@@ -175,4 +176,25 @@ TEST(PreviewReviewFix, PumpRestartRacingStopNeverTerminates) {
     player->StopPump();
   }
   VideoRegistry::Instance().Release(entry->id());
+}
+
+// R-7: nativeAttachSurface hands over one new reference of the window every
+// time (ANativeWindow_fromSurface). The player keeps exactly one: attaching the
+// window it already holds must give the extra reference back.
+TEST(PreviewReviewFix, ReattachingTheSameWindowReleasesTheExtraReference) {
+  int w1 = 0, w2 = 0;
+  std::vector<int*> released;
+  auto release = [&](int* w) { released.push_back(w); };
+  int* held = nullptr;
+  held = AdoptWindow(held, &w1, release);  // first attach: keep
+  EXPECT_EQ(held, &w1);
+  EXPECT_TRUE(released.empty());
+  held = AdoptWindow(held, &w1, release);  // same surface again: drop the extra ref
+  EXPECT_EQ(held, &w1);
+  ASSERT_EQ(released.size(), 1u);
+  EXPECT_EQ(released[0], &w1);
+  held = AdoptWindow(held, &w2, release);  // another surface: drop the old one
+  EXPECT_EQ(held, &w2);
+  ASSERT_EQ(released.size(), 2u);
+  EXPECT_EQ(released[1], &w1);
 }
