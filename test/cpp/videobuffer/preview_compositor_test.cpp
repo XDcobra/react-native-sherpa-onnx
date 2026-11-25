@@ -90,6 +90,10 @@ struct ViewLog {
   // Never a clip's size: the canvas is scaled into the view.
   int width = 301;
   int height = 173;
+  /** Frames the view refuses (an inactive app) once it showed `refuseAfter`, and the fence of each present. */
+  std::atomic<int> refuse{0};
+  int refuseAfter = 0;
+  std::vector<compose::FenceValue> fences;
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -98,6 +102,16 @@ class FakePresenter : public PreviewPresenter {
   ~FakePresenter() override { Close(); }
   Result<compose::TargetTexture> BeginFrame(int, int) override {
     Result<compose::TargetTexture> r;
+    int shownSoFar = 0;
+    {
+      std::lock_guard<std::mutex> l(log_->mu);
+      shownSoFar = log_->frames;
+    }
+    if (log_->refuse.load() > 0 && shownSoFar >= log_->refuseAfter) {
+      --log_->refuse;
+      r.status = Status::Fail(kErrTryAgain, "inactive");
+      return r;
+    }
     if (tex_ == 0) {
       compose::TextureDesc td;
       td.width = log_->width;
@@ -130,6 +144,7 @@ class FakePresenter : public PreviewPresenter {
     *fence = f.value;
     std::lock_guard<std::mutex> l(log_->mu);
     log_->presentAt.push_back(at);
+    log_->fences.push_back(f.value);
     ++log_->frames;
     return Status::Ok();
   }
@@ -446,6 +461,44 @@ struct Harness {
 };
 
 }  // namespace
+
+// A frame the view refuses (iOS inactive) was recorded already: it is
+// submitted at once, not left in the device until the next present (Metal kept
+// every dropped frame's passes and source images in one open command buffer).
+TEST(PreviewCompositor, ADroppedFrameIsSubmittedNotKeptForTheNextPresent) {
+  // The view refuses 5 frames after it showed 3 (the app went inactive).
+  auto fourthPresentFence = [](int refuse) {
+    Harness h("mkv_h264_bf_3s.mkv");
+    h.view->refuse = refuse;
+    h.view->refuseAfter = 3;
+    h.Open();
+    h.Seek(0, 1);
+    const int64_t t0 = SteadyNowNs();
+    h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 1500);
+    h.r->Close();
+    std::lock_guard<std::mutex> l(h.view->mu);
+    EXPECT_GE(h.view->fences.size(), 4u) << "the preview stopped after the dropped frames";
+    return h.view->fences.size() < 4 ? compose::FenceValue{0} : h.view->fences[3];
+  };
+  const compose::FenceValue plain = fourthPresentFence(0);
+  const compose::FenceValue afterDrops = fourthPresentFence(5);
+  EXPECT_GE(afterDrops, plain + 5) << "the dropped frames were never submitted";
+}
+
+// The first frame after a seek is the one the pump waits for before it sends
+// more. When the view refuses it (the app inactive at a seek or a start), the
+// preview must go on once the view takes frames again, not stay frozen.
+TEST(PreviewCompositor, ARefusedFirstFrameDoesNotFreezeThePreview) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.view->refuse = 5;  // from the very first frame
+  h.Open();
+  h.Seek(0, 1);
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 1500);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.view->mu);
+  EXPECT_GE(h.view->frames, 10) << "frozen after the refused first frame";
+}
 
 TEST(PreviewCompositor, PlaysInOrderFromTheSeekTargetAndEndsAfterTheLastFrame) {
   Harness h("mkv_h264_bf_3s.mkv");

@@ -1247,9 +1247,31 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   auto target = presenter_->BeginFrame(canvas_.width, canvas_.height);
   if (!target.ok()) {
     // A presenter that cannot take a frame now (iOS in the background): dropped.
+    // The scene was recorded already: submit it, holding its frames to that
+    // fence, so the device does not keep every dropped frame's passes and
+    // source images until the next present (Metal: one growing command buffer).
     if (target.status.errorCode == kErrTryAgain) {
+      auto dropped = device->Submit();
+      if (dropped.ok()) {
+        inflight_->Hold(dropped.value, binding->lease);
+        inflight_->Hold(dropped.value, binding);
+        layers_.HoldBindings(inflight_.get(), dropped.value);
+      }
+      inflight_->Collect(*device);
       std::lock_guard<std::mutex> jl(jobsMu_);
       ++droppedRender_;
+      if (job.first) {
+        // The pump holds every later frame until the first one after a flush
+        // was shown; a dropped first frame would hold them for good (the
+        // preview froze after a seek or a start while the app was inactive).
+        // It counts as shown: the next frames go to the view once it takes them.
+        Event e;
+        e.gen = job.gen;
+        e.ptsUs = ptsUs;
+        e.presentAtNs = job.presentAtNs;
+        e.first = true;
+        events_.push_back(e);
+      }
       return Status::Ok();
     }
     return target.status;
