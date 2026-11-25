@@ -111,6 +111,7 @@ Status CompositorRenderer::Configure(const VideoTrackInfo& track) {
   {
     std::lock_guard<std::mutex> lock(jobsMu_);
     stop_ = false;
+    running_ = true;
     opened_ = openDone_ = reopening_ = false;
     openStatus_ = Status::Ok();
     renderFailure_ = Status::Ok();
@@ -764,7 +765,7 @@ Status CompositorRenderer::CaptureLast(Capture* out, int64_t timeoutUs) {
   j.captureDone = &done;
   {
     std::unique_lock<std::mutex> jl(jobsMu_);
-    if (!thread_.joinable() || stop_) {
+    if (!running_ || stop_) {
       return Status::Fail(kErrInvalidState, "the preview has no view");
     }
     jobs_.push_back(std::move(j));
@@ -794,6 +795,7 @@ void CompositorRenderer::Close() {
   {
     std::lock_guard<std::mutex> jl(jobsMu_);
     stop_ = true;
+    running_ = false;
     jobsCv_.notify_all();
   }
   if (thread_.joinable()) thread_.join();
@@ -1215,7 +1217,7 @@ Status CompositorRenderer::UpdateComposition(std::shared_ptr<const PreviewCompos
   {
     // Refused before anything stops: only a renderer that cannot run it (X-1).
     std::lock_guard<std::mutex> jl(jobsMu_);
-    if (!thread_.joinable() || stop_) {
+    if (!running_ || stop_) {
       return Status::Fail(kErrPreviewInvalidState, "the preview has no view");
     }
     if (openDone_ && !opened_) {
@@ -1279,7 +1281,9 @@ Status CompositorRenderer::UpdateComposition(std::shared_ptr<const PreviewCompos
       st = Status::Fail(kErrPreviewInvalidState, "the preview closed");
     } else {
       st = PreviewStatus(result->status);
-      changed = result->changed;
+      // The layers' feed stopped here (also when the open had not published
+      // them yet): the caller restarts it, as for changed frames.
+      changed = result->changed || stoppedForSources;
     }
     if (!st.ok) {
       // Torn down (other videos closed, or their feed stopped): no

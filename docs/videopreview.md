@@ -145,7 +145,7 @@ const { stats } = await player.getSnapshot();
 // stats.renderer ≈ { kind: 'compositor', dynamicRange: 'hlg', dynamicRangeReason: 'HDR display', … }
 ```
 
-**Back from the background (iOS).** VideoToolbox may invalidate a decoder's session while the app is in the background. The compositor then opens the decoder again (the clip's and the composition's other videos) and the preview seeks to where it was (a `seekCompleted` event), so the picture goes on instead of freezing; when the session is lost again before a frame was shown, three times in a row, the preview reports `VIDEO_PREVIEW_RENDER_FAILED`.
+**Back from the background (iOS).** VideoToolbox may invalidate a decoder's session while the app is in the background. The compositor then opens the decoder again (the clip's and the composition's other videos) and the preview seeks to where it was (a `seekCompleted` event), so the picture goes on instead of freezing. It does so up to three times in a row; a fourth loss before a frame was shown is reported as `VIDEO_PREVIEW_RENDER_FAILED`.
 
 `snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 

@@ -205,7 +205,8 @@ class CompositorRenderer : public IVideoRenderer {
   /**
    * E5 `updateComposition`: swaps the composition on the render thread (the
    * overlays are re-uploaded, the scenes follow) while playing. `*timingChanged`
-   * is true when the output frames differ: the frames of the old ones stop, and
+   * is true when the output frames differ (or the other videos' feed had to
+   * stop for new sources): the frames of the old ones stop, and
    * the caller restarts the video feed at the same output time (the sound is
    * not touched); the same frames go on, with the new scenes.
    *
@@ -394,6 +395,8 @@ class CompositorRenderer : public IVideoRenderer {
   std::deque<Job> jobs_;
   bool busy_ = false;
   bool stop_ = false;
+  /** The render thread was started and not closed (read by callers on any thread; `thread_` is not). */
+  bool running_ = false;
   bool opened_ = false;
   bool openDone_ = false;
   bool reopening_ = false;
