@@ -637,12 +637,13 @@ flowchart LR
   B -->|Signal| E2[LUT on the stored signal] --> F
   B -->|None| G[tone map: EETF on max RGB]
   C --> G
+  F -->|source peak above the output's| G
   F --> H[gamut step]
   G --> H --> I[encode output transfer]
 ```
 
 - **Uniforms.** `ColourStageUniforms` is 16 vec4 inside the draw block (`colour_stage.glsl`): curves and flags (`kStageToneMap`, `kStageToneMap709`, `kStageLiftBack`), nits, two packed EETFs (black PQ, span, max luminance, knee start), the main gamut and the to-BT.709 gamut (3 rows each), modes, LUT size / strength and both domains. The layout is pinned by `compose_shader_contract_test`.
-- **Tone map.** `ToneMapMaxRgb`: the BT.2390 EETF applied in PQ to the largest channel, the others scaled by the same ratio (hue and saturation kept). `InverseToneMapMaxRgb` inverts it by 24-step bisection (the lift back for Rec.709 LUTs on keep-HDR). Source peak: PQ `min(MaxCLL, MDCV max)` or 1000; HLG the OOTF at 1000; Apple Log about 4000 (reflectance 12). Target 203 cd/m² for SDR, 1000 for HLG output.
+- **Tone map.** `ToneMapMaxRgb`: the BT.2390 EETF applied in PQ to the largest channel, the others scaled by the same ratio (hue and saturation kept). `InverseToneMapMaxRgb` inverts it by 24-step bisection (the lift back for Rec.709 LUTs on keep-HDR, followed by the forward map to the output peak). Source peak: PQ `min(MaxCLL, MDCV max)` or 1000; HLG the OOTF at 1000; Apple Log about 4000 (reflectance 12). Target 203 cd/m² for SDR, 1000 for HLG output.
 - **Gamut.** `GamutStep` is the identity, a matrix (same or wider target) or `Compress`: colours inside the target pass unchanged, colours outside are moved towards the grey of their own luminance by `1 / max((Y - c) / Y)` until the largest overshoot reaches the edge. A soft knee inside the gamut was rejected: it desaturated BT.709 colours carried in BT.2020 (`Bt709ColoursInABt2020ContainerComeBackAsThemselves`).
 - **Apple Log.** Apple's white-paper constants (cross-checked against colour-science 0.4.7). Reflectance 1 sits at HLG reference scene white (`HlgInverseOetf(0.75)`), then the HLG OOTF. Apple Log 2 and Samsung Log are `LogCurve::Other`: decoded as stored, only a `Source` LUT makes them viewable.
 - **LUTs.** `CubeLut.cpp` parses `.cube` (1D and / or 3D, `DOMAIN_MIN` / `MAX`, Resolve's `LUT_1D/3D_INPUT_RANGE`, locale-free numbers, BOM / CRLF, errors with the line). `LutTextures` uploads per export or preview: a 3D RGBA16F texture (binding 3, tetrahedral in the shader) and the 1D table as an RGBA16F 2D texture of `kLut1dRowWidth` (256) entries per row (binding 4, two `texelFetch` and a mix). The table is rounded to halves before upload and the CPU reference reads the rounded copy.

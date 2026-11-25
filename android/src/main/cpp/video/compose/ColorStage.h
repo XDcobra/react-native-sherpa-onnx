@@ -214,7 +214,11 @@ struct ColorStageDesc {
   EetfParams eetf709;
   GamutStep toSdr709;
   Curve sdrCurve = Curve::Bt1886;
-  /** With keep-HDR output: the LUT's SDR result back through `InverseToneMapMaxRgb`. */
+  /**
+   * With keep-HDR output: the LUT's SDR result back through
+   * `InverseToneMapMaxRgb` (to the source peak); `toneMap` then maps it to the
+   * output peak where that is lower.
+   */
   bool liftBack = false;
   ColorOps ops;
 
