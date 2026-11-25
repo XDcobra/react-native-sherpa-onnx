@@ -163,7 +163,7 @@ async function runExtraction(
   // Structural probe (bz2/zst/gz/xz) before extract when path is a known archive.
   const lowerPath = downloadPath.toLowerCase();
   if (
-    opts?.skipIntegrityProbe !== true &&
+    opts?.enableIntegrityProbe !== false &&
     (lowerPath.endsWith('.tar.bz2') ||
       lowerPath.endsWith('.tar.zst') ||
       lowerPath.endsWith('.tar.gz') ||
@@ -204,7 +204,7 @@ async function runExtraction(
       deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
       onProgress: opts?.onProgress,
       showExtractionNotifications: opts?.showExtractionNotifications,
-      skipIntegrityProbe: opts?.skipIntegrityProbe,
+      enableIntegrityProbe: opts?.enableIntegrityProbe,
       getDownloadedList: () =>
         listDownloadedModels(category, { source: sourceId }),
       extractionOperationId: activeOperation.operationId,

@@ -27,7 +27,7 @@ import type {
   LiveSegmentBufferRef,
   LiveSegmentBufferSegmentAppendedEvent,
   SegmentMeta,
-  SidSpeechSegmentPayload,
+  SpeakerIdentificationSpeechSegmentPayload,
   SpeechSegmentMeta,
 } from '../segmentbuffer/types';
 import type {
@@ -36,7 +36,7 @@ import type {
 } from '../speaker-embedding/types';
 import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
 import type {
-  SidLiveLabeledSegmentEvent,
+  SpeakerIdentificationLiveLabeledSegmentEvent,
   SpeakerIdentificationLiveLabelOptions,
 } from './types';
 import { sdkError } from '../sdkError';
@@ -96,15 +96,15 @@ export function isLiveSegmentSource(
 function mapAppendedEventToLabeled(
   event: LiveSegmentBufferSegmentAppendedEvent,
   meta: SegmentMeta | undefined
-): SidLiveLabeledSegmentEvent | null {
+): SpeakerIdentificationLiveLabeledSegmentEvent | null {
   if (event.kind !== 'speech') return null;
   if (!meta || meta.kind !== 'speech') return null;
   const payload = (meta as SpeechSegmentMeta).payload as
-    | SidSpeechSegmentPayload
+    | SpeakerIdentificationSpeechSegmentPayload
     | undefined;
   if (payload?.source !== 'sid') return null;
 
-  const labeled: SidLiveLabeledSegmentEvent = {
+  const labeled: SpeakerIdentificationLiveLabeledSegmentEvent = {
     segmentIndex: event.segmentIndex,
     startSample: event.startSample,
     endSample: event.endSample,
@@ -121,12 +121,12 @@ function mapAppendedEventToLabeled(
   return labeled;
 }
 
-function createSidPipelineHandle(
+function createSpeakerIdentificationPipelineHandle(
   instanceId: string,
   pipelineId: string,
   attachedEngineId: string,
   segmentsOutId: string,
-  onLabeled?: (event: SidLiveLabeledSegmentEvent) => void
+  onLabeled?: (event: SpeakerIdentificationLiveLabeledSegmentEvent) => void
 ): SpeakerIdentificationPipelineHandle {
   let unsubEvents: (() => void) | null = null;
   if (onLabeled) {
@@ -270,7 +270,7 @@ export async function labelLiveSegments(
     throw err;
   }
 
-  return createSidPipelineHandle(
+  return createSpeakerIdentificationPipelineHandle(
     embeddingEngine.instanceId,
     pipelineId,
     attached.engineId,

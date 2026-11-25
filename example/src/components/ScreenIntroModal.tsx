@@ -119,7 +119,7 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   },
   LanguageIdentification: {
     title: 'Spoken language identification (SLID)',
-    body: 'Developer showcase for createLanguageIdentification. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
+    body: 'Developer showcase for createLanguageId. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
   },
   Settings: {
     title: 'Runtime capability dashboard',

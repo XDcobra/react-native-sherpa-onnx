@@ -91,7 +91,7 @@ describe('extractArchive probe → native guard', () => {
     expect(mockExtractArchiveNative).not.toHaveBeenCalled();
   });
 
-  it('skips probe when skipIntegrityProbe is true', async () => {
+  it('skips probe when enableIntegrityProbe is false', async () => {
     const result = await extractArchive(
       {
         modelId: 'fixture',
@@ -103,7 +103,7 @@ describe('extractArchive probe → native guard', () => {
       {
         force: true,
         showNotificationsEnabled: false,
-        skipIntegrityProbe: true,
+        enableIntegrityProbe: false,
       }
     );
     expect(result.success).toBe(true);

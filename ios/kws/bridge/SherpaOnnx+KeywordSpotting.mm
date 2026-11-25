@@ -84,8 +84,8 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
 
 @implementation SherpaOnnx (KeywordSpotting)
 
-- (void)initializeKeywordSpotting:(NSString *)instanceId
-                          options:(JS::NativeSherpaOnnx::KeywordSpottingInitBridgeOptions &)options
+- (void)initializeKws:(NSString *)instanceId
+                          options:(JS::NativeSherpaOnnx::KwsInitBridgeOptions &)options
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
@@ -162,7 +162,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   }
 }
 
-- (void)startKeywordSpottingPipeline:(NSString *)instanceId
+- (void)startKwsPipeline:(NSString *)instanceId
                  audioInLiveBufferId:(NSString *)audioInLiveBufferId
                 textOutLiveBufferId:(NSString *)textOutLiveBufferId
                            chunkSize:(NSNumber *)chunkSize
@@ -363,7 +363,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   }
 }
 
-- (void)destroyKeywordSpotting:(NSString *)instanceId
+- (void)destroyKws:(NSString *)instanceId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {

@@ -448,7 +448,7 @@ APIs and guides: [Offline batch diarization](./docs/diarization-offline.md) · [
 <details>
 <summary>Spoken Language Identification (SLID) models</summary>
 
-SLID uses **Whisper** only (`encoder` + `decoder`). You can reuse the **same Whisper model packs as STT** — no separate SLID download — as long as the pack is **multilingual** (`is_multilingual == 1`). English-only Whisper variants and aishell fine-tunes are **not** supported. Detect via `detectLanguageIdModel`; public API is `createLanguageIdentification`. Prefer tiny/base for mobile.
+SLID uses **Whisper** only (`encoder` + `decoder`). You can reuse the **same Whisper model packs as STT** — no separate SLID download — as long as the pack is **multilingual** (`is_multilingual == 1`). English-only Whisper variants and aishell fine-tunes are **not** supported. Detect via `detectLanguageIdModel`; public API is `createLanguageId`. Prefer tiny/base for mobile.
 
 | Model Type | `modelType` Value | Description | Download Links |
 | --- | --- | --- | --- |

@@ -1,9 +1,9 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeKeywordSpotting: jest.fn(),
-    destroyKeywordSpotting: jest.fn(),
-    startKeywordSpottingPipeline: jest.fn(),
+    initializeKws: jest.fn(),
+    destroyKws: jest.fn(),
+    startKwsPipeline: jest.fn(),
     getStreamingPipelineStatus: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
@@ -45,15 +45,15 @@ jest.mock('../customConfig', () => ({
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
-import { createKeywordSpotting } from '../createKeywordSpotting';
+import { createKws } from '../createKws';
 import { resolveKwsCustomConfigPaths } from '../customConfig';
 import { detectKwsModel } from '../detectKwsModel';
 
-describe('createKeywordSpotting', () => {
+describe('createKws', () => {
   const native = SherpaOnnx as unknown as {
-    initializeKeywordSpotting: jest.Mock;
-    destroyKeywordSpotting: jest.Mock;
-    startKeywordSpottingPipeline: jest.Mock;
+    initializeKws: jest.Mock;
+    destroyKws: jest.Mock;
+    startKwsPipeline: jest.Mock;
   };
   const readFileMock = readFile as unknown as jest.Mock;
   const resolveModel = resolveFileSourceForModelInit as jest.Mock;
@@ -83,16 +83,16 @@ describe('createKeywordSpotting', () => {
       tokens: '/custom/tokens.txt',
       keywords: '/custom/keywords.txt',
     });
-    native.initializeKeywordSpotting.mockResolvedValue({ success: true });
-    native.destroyKeywordSpotting.mockResolvedValue(undefined);
-    native.startKeywordSpottingPipeline.mockResolvedValue({
+    native.initializeKws.mockResolvedValue({ success: true });
+    native.destroyKws.mockResolvedValue(undefined);
+    native.startKwsPipeline.mockResolvedValue({
       pipelineId: 'pipe_1',
     });
     readFileMock.mockResolvedValue('Y EH1 S T ER0 D EY2 @YESTERDAY\n');
   });
 
   it('detects paths, initializes defaults, and destroys idempotently', async () => {
-    const engine = await createKeywordSpotting({
+    const engine = await createKws({
       modelSource: { kind: 'fs', path: '/archives/kws' },
     });
 
@@ -105,32 +105,27 @@ describe('createKeywordSpotting', () => {
       { quantization: undefined }
     );
     expect(resolveCustom).not.toHaveBeenCalled();
-    expect(native.initializeKeywordSpotting).toHaveBeenCalledWith(
-      engine.instanceId,
-      {
-        encoder: '/models/kws/encoder.onnx',
-        decoder: '/models/kws/decoder.onnx',
-        joiner: '/models/kws/joiner.onnx',
-        tokens: '/models/kws/tokens.txt',
-        keywords: '/models/kws/keywords.txt',
-        keywordsScore: 1.5,
-        keywordsThreshold: 0.25,
-        numTrailingBlanks: 2,
-        maxActivePaths: 4,
-      }
-    );
+    expect(native.initializeKws).toHaveBeenCalledWith(engine.instanceId, {
+      encoder: '/models/kws/encoder.onnx',
+      decoder: '/models/kws/decoder.onnx',
+      joiner: '/models/kws/joiner.onnx',
+      tokens: '/models/kws/tokens.txt',
+      keywords: '/models/kws/keywords.txt',
+      keywordsScore: 1.5,
+      keywordsThreshold: 0.25,
+      numTrailingBlanks: 2,
+      maxActivePaths: 4,
+    });
 
     await engine.destroy();
     await engine.destroy();
-    expect(native.destroyKeywordSpotting).toHaveBeenCalledTimes(1);
-    expect(native.destroyKeywordSpotting).toHaveBeenCalledWith(
-      engine.instanceId
-    );
+    expect(native.destroyKws).toHaveBeenCalledTimes(1);
+    expect(native.destroyKws).toHaveBeenCalledWith(engine.instanceId);
   });
 
   it('initializes from customConfig without folder detect', async () => {
     const fsPath = (path: string) => ({ kind: 'fs' as const, path });
-    const engine = await createKeywordSpotting({
+    const engine = await createKws({
       initMode: 'custom',
       modelType: 'transducer',
       customConfig: {
@@ -150,7 +145,7 @@ describe('createKeywordSpotting', () => {
         encoder: fsPath('/custom/encoder.onnx'),
       })
     );
-    expect(native.initializeKeywordSpotting).toHaveBeenCalledWith(
+    expect(native.initializeKws).toHaveBeenCalledWith(
       engine.instanceId,
       expect.objectContaining({
         encoder: '/custom/encoder.onnx',
@@ -160,7 +155,7 @@ describe('createKeywordSpotting', () => {
   });
 
   it('keeps pack keywords on init and applies keywordsPath via createStream', async () => {
-    const engine = await createKeywordSpotting({
+    const engine = await createKws({
       modelSource: { kind: 'fs', path: '/models/kws' },
       keywordsPath: '/custom/keywords.txt',
       keywordsScore: 2.5,
@@ -175,7 +170,7 @@ describe('createKeywordSpotting', () => {
 
     expect(readFileMock).toHaveBeenCalledWith('/custom/keywords.txt', 'utf8');
     // Pack keywords.txt only — never custom path (upstream EXIT on OOV).
-    expect(native.initializeKeywordSpotting).toHaveBeenCalledWith(
+    expect(native.initializeKws).toHaveBeenCalledWith(
       engine.instanceId,
       expect.objectContaining({
         keywords: '/models/kws/keywords.txt',
@@ -195,7 +190,7 @@ describe('createKeywordSpotting', () => {
         bufferId: 'text_1',
       } as never
     );
-    expect(native.startKeywordSpottingPipeline).toHaveBeenCalledWith(
+    expect(native.startKwsPipeline).toHaveBeenCalledWith(
       engine.instanceId,
       'audio_1',
       'text_1',
@@ -213,11 +208,11 @@ describe('createKeywordSpotting', () => {
     });
 
     await expect(
-      createKeywordSpotting({
+      createKws({
         modelSource: { kind: 'fs', path: '/models/broken' },
       })
     ).rejects.toThrow('keywords.txt missing');
-    expect(native.initializeKeywordSpotting).not.toHaveBeenCalled();
+    expect(native.initializeKws).not.toHaveBeenCalled();
   });
 
   it('fails when detection omits required paths', async () => {
@@ -229,11 +224,11 @@ describe('createKeywordSpotting', () => {
     });
 
     await expect(
-      createKeywordSpotting({
+      createKws({
         modelSource: { kind: 'fs', path: '/models/kws' },
       })
     ).rejects.toThrow('missing required paths');
-    expect(native.initializeKeywordSpotting).not.toHaveBeenCalled();
+    expect(native.initializeKws).not.toHaveBeenCalled();
   });
 
   it('fails when detection is not streaming', async () => {
@@ -251,21 +246,21 @@ describe('createKeywordSpotting', () => {
     });
 
     await expect(
-      createKeywordSpotting({
+      createKws({
         modelSource: { kind: 'fs', path: '/models/kws' },
       })
     ).rejects.toThrow('streaming (online) KWS pack');
-    expect(native.initializeKeywordSpotting).not.toHaveBeenCalled();
+    expect(native.initializeKws).not.toHaveBeenCalled();
   });
 
   it('surfaces structured native initialization errors', async () => {
-    native.initializeKeywordSpotting.mockResolvedValue({
+    native.initializeKws.mockResolvedValue({
       success: false,
       error: 'invalid model metadata',
     });
 
     await expect(
-      createKeywordSpotting({
+      createKws({
         modelSource: { kind: 'fs', path: '/models/kws' },
       })
     ).rejects.toThrow(

@@ -16,7 +16,7 @@ export const KWS_MODEL_TYPES: readonly KwsModelType[] = [
 ] as const;
 
 /** Shared tuning / runtime fields for auto and custom init. */
-export type KeywordSpottingInitializeOptionsShared = {
+export type KwsInitializeOptionsShared = {
   /**
    * Optional absolute keyword-file path. Tokens must match the pack `tokens.txt`.
    * Applied on each `spot` via `createStream` (not KeywordSpotter construction —
@@ -41,30 +41,28 @@ export type KeywordSpottingInitializeOptionsShared = {
 };
 
 /** Auto mode: scan a model directory for encoder/decoder/joiner/tokens/keywords. */
-export type KeywordSpottingAutoInitializeOptions =
-  KeywordSpottingInitializeOptionsShared & {
-    initMode?: 'auto';
-    /** Directory-backed KWS model source. */
-    modelSource: FileSource;
-    /** Quantization preference used while detecting model files. */
-    quantization?: QuantizationPreference;
-  };
+export type KwsAutoInitializeOptions = KwsInitializeOptionsShared & {
+  initMode?: 'auto';
+  /** Directory-backed KWS model source. */
+  modelSource: FileSource;
+  /** Quantization preference used while detecting model files. */
+  quantization?: QuantizationPreference;
+};
 
 /** Custom mode: supply explicit FileSources for each required pack path. */
-export type KeywordSpottingCustomInitializeOptions =
-  KeywordSpottingInitializeOptionsShared & {
-    initMode: 'custom';
-    modelType: KwsConcreteModelType;
-    customConfig: KwsCustomConfig;
-  };
+export type KwsCustomInitializeOptions = KwsInitializeOptionsShared & {
+  initMode: 'custom';
+  modelType: KwsConcreteModelType;
+  customConfig: KwsCustomConfig;
+};
 
 /**
  * Configuration for KWS initialization. Discriminated by `initMode`:
  * auto mode scans a model directory; custom mode supplies explicit paths.
  */
-export type KeywordSpottingInitializeOptions =
-  | KeywordSpottingAutoInitializeOptions
-  | KeywordSpottingCustomInitializeOptions;
+export type KwsInitializeOptions =
+  | KwsAutoInitializeOptions
+  | KwsCustomInitializeOptions;
 
 /** One keyword hit emitted by `spot` / `onKeyword` (also committed to LiveTextBuffer). */
 export interface KeywordDetection {
@@ -86,7 +84,7 @@ export interface KeywordDetection {
 }
 
 /** Options for a single `spot(...)` streaming session. */
-export interface KeywordSpottingPipelineOptions {
+export interface KwsPipelineOptions {
   /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz). */
   chunkSize?: number;
   /**
@@ -106,7 +104,7 @@ export interface KeywordSpottingPipelineOptions {
 /**
  * Initialized native KWS engine with real streaming `spot(...)`.
  */
-export interface KeywordSpottingEngine {
+export interface KwsEngine {
   /** Native instance id for this engine (TurboModule / unload key). */
   readonly instanceId: string;
   /**
@@ -132,7 +130,7 @@ export interface KeywordSpottingEngine {
   spot(
     audioIn: LiveAudioBufferIdSource,
     textOut: LiveTextBufferIdSource,
-    options?: KeywordSpottingPipelineOptions
+    options?: KwsPipelineOptions
   ): Promise<StreamingPipelineHandle & { instanceId: string }>;
   /** Stop any active pipeline and unload the native KeywordSpotter. Idempotent. */
   destroy(): Promise<void>;

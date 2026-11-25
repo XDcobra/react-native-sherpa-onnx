@@ -191,8 +191,8 @@ export type AudioTaggingProcessNativeResult = {
   topK: number;
 };
 
-/** `initializeKeywordSpotting(instanceId, options)` — KWS engine lifecycle. */
-export type KeywordSpottingInitBridgeOptions = {
+/** `initializeKws(instanceId, options)` — KWS engine lifecycle. */
+export type KwsInitBridgeOptions = {
   encoder: string;
   decoder: string;
   joiner: string;
@@ -2510,16 +2510,16 @@ export interface Spec extends TurboModule {
   ): Promise<{ pipelineId: string }>;
 
   /** Initialize a native keyword spotter. */
-  initializeKeywordSpotting(
+  initializeKws(
     instanceId: string,
-    options: KeywordSpottingInitBridgeOptions
+    options: KwsInitBridgeOptions
   ): Promise<{ success: boolean; error?: string }>;
 
   /**
    * Start native streaming KWS pipeline: live audio buffer → live text buffer.
    * Optional `keywords` overrides the pack keywords file for this stream only.
    */
-  startKeywordSpottingPipeline(
+  startKwsPipeline(
     instanceId: string,
     audioInLiveBufferId: string,
     textOutLiveBufferId: string,
@@ -2528,7 +2528,7 @@ export interface Spec extends TurboModule {
   ): Promise<{ pipelineId: string }>;
 
   /** Release a native keyword spotter. Idempotent when the id is absent. */
-  destroyKeywordSpotting(instanceId: string): Promise<void>;
+  destroyKws(instanceId: string): Promise<void>;
 
   /**
    * Initialize Spoken Language Identification (SLID) engine instance.
@@ -2739,7 +2739,7 @@ export interface Spec extends TurboModule {
   /**
    * Fast-path native buffer-to-buffer speaker labeling.
    * Reads speech spans from `segmentsInId`, slices `audioInId`, computes embeddings,
-   * searches `managerId`, directly writes SidSpeechSegmentPayload into `segmentsOutId`,
+   * searches `managerId`, directly writes SpeakerIdentificationSpeechSegmentPayload into `segmentsOutId`,
    * and returns counts.
    */
   labelSpeakerIdentificationOfflineSegments(

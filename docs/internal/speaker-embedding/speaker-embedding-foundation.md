@@ -70,8 +70,8 @@ createSpeakerIdentification(options): SpeakerIdentificationEngine
 
 engine.enroll(name, audio | audio[]): Promise<void>
 engine.enrollOfflineSegments(name, audioIn, segmentsIn, options?): Promise<void>
-engine.identify(audio, threshold?): Promise<IdentifyResult>
-engine.labelOfflineSegments(audioIn, segmentsIn, segmentsOut, options?): Promise<LabelOfflineSegmentsResult>
+engine.identify(audio, threshold?): Promise<SpeakerIdentificationIdentifyResult>
+engine.labelOfflineSegments(audioIn, segmentsIn, segmentsOut, options?): Promise<SpeakerIdentificationLabelResult>
 engine.labelLiveSegments(audioIn, segmentsOut, options): Promise<SpeakerIdentificationPipelineHandle>
 engine.verify(name, audio, threshold?): Promise<boolean>
 engine.removeSpeaker / listSpeakers / contains / numSpeakers

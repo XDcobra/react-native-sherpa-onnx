@@ -6,7 +6,7 @@ On-device **open-vocabulary keyword spotting** (wake-word / customized keywords)
 
 Import path: **`react-native-sherpa-onnx/kws`**.
 
-**Naming in this doc:** **`engine`** = `KeywordSpottingEngine`; **`pipeline`** = handle from `engine.spot(...)`.
+**Naming in this doc:** **`engine`** = `KwsEngine`; **`pipeline`** = handle from `engine.spot(...)`.
 
 KWS is **streaming-only** in this SDK:
 
@@ -29,7 +29,7 @@ Mic and file paths share the **same** API: feed the live ring with `startMicToLi
 
 ```ts
 import {
-  createKeywordSpotting,
+  createKws,
   detectKwsModel,
 } from 'react-native-sherpa-onnx/kws';
 import {
@@ -57,7 +57,7 @@ if (!det.isStreaming) {
   throw new Error('Detected model is not a streaming KWS pack');
 }
 
-const engine = await createKeywordSpotting({
+const engine = await createKws({
   modelSource: source,
   // Optional: replace pack keywords.txt
   // keywordsPath: '/absolute/path/to/my-keywords.txt',
@@ -164,10 +164,10 @@ sherpa-onnx-cli text2token \
 | Goal | How | Engine lifecycle |
 | --- | --- | --- |
 | Default keywords from the pack | Omit overrides; detect uses `<modelDir>/keywords.txt` | — |
-| Different keywords file at engine create | `createKeywordSpotting({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; path must exist on disk; tokens must match pack `tokens.txt` |
+| Different keywords file at engine create | `createKws({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; path must exist on disk; tokens must match pack `tokens.txt` |
 | New phrases for **one** `spot` session | `spot(..., { keywords })` → native `createStream(keywords)` | **Same engine** — no destroy |
 | Change phrases **mid** listening | `await pipeline.stop()` then `spot(..., { keywords: next })` again | Same engine |
-| Change `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` | `await engine.destroy()` then `createKeywordSpotting` again | Re-init required (init-time config) |
+| Change `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` | `await engine.destroy()` then `createKws` again | Re-init required (init-time config) |
 
 `spot({ keywords })` accepts the **same textual format as a `keywords.txt` body** (one or more lines). Empty / omit → use the keywords file from engine init.
 
@@ -198,7 +198,7 @@ See [textbuffer-streaming.md](textbuffer-streaming.md).
 | --- | --- | --- |
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) | Continuous PCM the native worker reads |
 | **Text out** | [`LiveTextBuffer`](textbuffer-streaming.md) | One committed text segment per keyword hit |
-| **Engine** | `KeywordSpottingEngine` via `createKeywordSpotting` | `spot(audioIn, textOut)` returns pipeline handle |
+| **Engine** | `KwsEngine` via `createKws` | `spot(audioIn, textOut)` returns pipeline handle |
 | **Pipeline handle** | `StreamingPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 ## Models
@@ -236,18 +236,18 @@ const det = await detectKwsModel({
 console.log(det.success, det.isStreaming, det.paths?.keywords);
 ```
 
-### `createKeywordSpotting(options)`
+### `createKws(options)`
 
-Creates a `KeywordSpottingEngine`. Init modes: **`auto`** (default — `modelSource` + optional `quantization`) or **`custom`** (`initMode: 'custom'` + `modelType: 'transducer'` + `customConfig`). Shared tuning: `keywordsScore`, `keywordsThreshold`, `numTrailingBlanks`, `maxActivePaths`, `numThreads`, `provider`, `debug`.
+Creates a `KwsEngine`. Init modes: **`auto`** (default — `modelSource` + optional `quantization`) or **`custom`** (`initMode: 'custom'` + `modelType: 'transducer'` + `customConfig`). Shared tuning: `keywordsScore`, `keywordsThreshold`, `numTrailingBlanks`, `maxActivePaths`, `numThreads`, `provider`, `debug`.
 
 ```ts
-function createKeywordSpotting(
-  options: KeywordSpottingInitializeOptions
-): Promise<KeywordSpottingEngine>;
+function createKws(
+  options: KwsInitializeOptions
+): Promise<KwsEngine>;
 ```
 
 ```ts
-const engine = await createKeywordSpotting({
+const engine = await createKws({
   modelSource: { kind: 'fs', path: '/absolute/path/to/kws-pack' },
   keywordsPath: '/absolute/path/to/keywords.txt', // optional
   keywordsScore: 1.5,
@@ -265,7 +265,7 @@ Starts real streaming keyword spotting. Reads continuously from `audioIn`, commi
 spot(
   audioIn: LiveAudioBufferIdSource,
   textOut: LiveTextBufferIdSource,
-  options?: KeywordSpottingPipelineOptions
+  options?: KwsPipelineOptions
 ): Promise<StreamingPipelineHandle & { instanceId: string }>;
 ```
 
@@ -298,7 +298,7 @@ await engine.destroy();
 | Source / feature | Buffer or handle | Notes |
 | --- | --- | --- |
 | Mic / file ingest | `LiveAudioBuffer` (`live_*`) | Continuous audio for `spot(...)`. |
-| Keyword list | Init / `createKeywordSpotting` options | Labels become committed LiveText. |
+| Keyword list | Init / `createKws` options | Labels become committed LiveText. |
 
 ### Typical downstream
 
@@ -309,7 +309,7 @@ await engine.destroy();
 
 ```mermaid
 flowchart LR
-  A[LiveAudioBuffer] --> B["createKeywordSpotting().spot"]
+  A[LiveAudioBuffer] --> B["createKws().spot"]
   B --> C[LiveTextBuffer]
   C --> D[onKeyword / UI]
 ```
@@ -368,17 +368,17 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KwsConcreteModelType` | `'transducer'` |
 | `KwsDetectOptions` | Options for `detectKwsModel` (`assetName?`, `modelType?`, `quantization?`) |
 | `KwsDetectModelResult` | Return of `detectKwsModel()` (`success`, `error?`, `isStreaming`, `paths`, `quantization`, …) |
-| `KeywordSpottingInitializeOptions` | Discriminated union: `KeywordSpottingAutoInitializeOptions \| KeywordSpottingCustomInitializeOptions` |
-| `KeywordSpottingInitializeOptionsShared` | Shared fields: `keywordsPath?`, `keywordsScore?`, `keywordsThreshold?`, `numTrailingBlanks?`, `maxActivePaths?`, `numThreads?`, `provider?`, `debug?` |
-| `KeywordSpottingAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization` |
-| `KeywordSpottingCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType: 'transducer'`, `customConfig: KwsCustomConfig` |
-| `KeywordSpottingPipelineOptions` | `chunkSize?`, `keywords?`, `onKeyword?` |
+| `KwsInitializeOptions` | Discriminated union: `KwsAutoInitializeOptions \| KwsCustomInitializeOptions` |
+| `KwsInitializeOptionsShared` | Shared fields: `keywordsPath?`, `keywordsScore?`, `keywordsThreshold?`, `numTrailingBlanks?`, `maxActivePaths?`, `numThreads?`, `provider?`, `debug?` |
+| `KwsAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization` |
+| `KwsCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType: 'transducer'`, `customConfig: KwsCustomConfig` |
+| `KwsPipelineOptions` | `chunkSize?`, `keywords?`, `onKeyword?` |
 | `KeywordDetection` | `{ keyword: string; tokens: string[]; timestampsUs: number[]; startUs?: number }` |
-| `KeywordSpottingEngine` | `spot`, `destroy`, readonly `instanceId` |
+| `KwsEngine` | `spot`, `destroy`, readonly `instanceId` |
 | `KwsCustomConfig` | `{ encoder, decoder, joiner, tokens, keywords }` — all `FileSource` |
 | `KwsCustomPathKey` | `'encoder' \| 'decoder' \| 'joiner' \| 'tokens' \| 'keywords'` |
 | `KwsErrorCode` | `{ INVALID_ARGUMENT: 'KWS_INVALID_ARGUMENT' }` |
-| `KeywordSpottingDetectedPaths` | Paths resolved by native detection (encoder, decoder, joiner, tokens, keywords) |
+| `KwsDetectedPaths` | Paths resolved by native detection (encoder, decoder, joiner, tokens, keywords) |
 
 ### Related buffer types
 
@@ -423,7 +423,7 @@ Additional `FILEIO_*` / detect errors can occur during model path resolution bef
 `onKeyword` fires as soon as a hit is decoded — you can react in the UI without awaiting `pipeline.completed`.
 
 ```ts
-import { createKeywordSpotting } from 'react-native-sherpa-onnx/kws';
+import { createKws } from 'react-native-sherpa-onnx/kws';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -432,7 +432,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
-const engine = await createKeywordSpotting({
+const engine = await createKws({
   modelSource: { kind: 'fs', path: '/path/to/kws-models' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
@@ -465,7 +465,7 @@ await releasePipelineAudioBuffer(audioIn);
 Start spotting, then ingest a WAV. Keyword callbacks update the HUD while ingest and decode overlap; await completion only after ingest finishes.
 
 ```ts
-import { createKeywordSpotting } from 'react-native-sherpa-onnx/kws';
+import { createKws } from 'react-native-sherpa-onnx/kws';
 import {
   createEmptyLiveAudioBuffer,
   ingestFileToLiveAudioBuffer,
@@ -478,7 +478,7 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const engine = await createKeywordSpotting({
+const engine = await createKws({
   modelSource: { kind: 'fs', path: '/path/to/kws-models' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });

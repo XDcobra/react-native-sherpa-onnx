@@ -53,7 +53,7 @@ export interface TtsSpeechSegmentPayload {
   isFinalChunk?: boolean;
 }
 
-export interface SidSpeechSegmentPayload {
+export interface SpeakerIdentificationSpeechSegmentPayload {
   source: 'sid';
   /** Enrolled name, or null when below threshold / unknown. */
   speakerName: string | null;
@@ -87,7 +87,7 @@ export type SpeechSegmentPayload =
   | VadSpeechSegmentPayload
   | SttSpeechSegmentPayload
   | TtsSpeechSegmentPayload
-  | SidSpeechSegmentPayload
+  | SpeakerIdentificationSpeechSegmentPayload
   | PyannoteSpeechSegmentPayload
   | LanguageIdSpeechSegmentPayload
   | AudioTaggingSpeechSegmentPayload

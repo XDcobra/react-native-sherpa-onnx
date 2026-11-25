@@ -10,7 +10,7 @@ Import path: **`react-native-sherpa-onnx/language-identification`**.
 
 ```ts
 import {
-  createLanguageIdentification,
+  createLanguageId,
   detectLanguageIdModel,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
@@ -26,7 +26,7 @@ const modelDir = {
 const det = await detectLanguageIdModel(modelDir, { modelType: 'auto' });
 if (!det.success) throw new Error(det.error ?? 'Language ID detection failed');
 
-const slid = await createLanguageIdentification({
+const slid = await createLanguageId({
   modelSource: modelDir,
   quantization: det.quantization ?? 'auto',
   numThreads: 2,
@@ -73,8 +73,8 @@ Optional empty `targetSegmentBuffer` attaches `LanguageIdSpeechSegmentPayload` f
 | --- | --- | --- |
 | **Audio in** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Short clip (oneshot) or long-form (segmented) |
 | **Segments out (optional)** | [`OfflineSegmentBuffer`](segmentbuffer-offline.md) | `payload.source: 'languageId'`, `lang` |
-| **Return** | oneshot / `SegmentedLanguageIdentificationResult` | Oneshot: `{ lang, audioDurationUs, elapsedMs }`; segmented: dominant language, distribution, switches, segments |
-| **Engine** | `LanguageIdentificationEngine` via `createLanguageIdentification` | `identify` oneshot / segmented; `labelOfflineSegments` |
+| **Return** | oneshot / `SegmentedLanguageIdResult` | Oneshot: `{ lang, audioDurationUs, elapsedMs }`; segmented: dominant language, distribution, switches, segments |
+| **Engine** | `LanguageIdEngine` via `createLanguageId` | `identify` oneshot / segmented; `labelOfflineSegments` |
 
 ## Segmentation (Optional)
 
@@ -112,7 +112,7 @@ Validate category: **`languageId`**. Overview: [README — Spoken Language Ident
 
 ### `detectLanguageIdModel(source, options?)`
 
-File-based detection **without** initializing the engine. Prefer before `createLanguageIdentification` to confirm pack layout and quantization. Unified detection: [model-detect.md](model-detect.md).
+File-based detection **without** initializing the engine. Prefer before `createLanguageId` to confirm pack layout and quantization. Unified detection: [model-detect.md](model-detect.md).
 
 Packs require `model_type == "whisper"` and `is_multilingual == 1` metadata. Same layout as STT Whisper (encoder + decoder ONNX).
 
@@ -131,18 +131,18 @@ const det = await detectLanguageIdModel(
 if (!det.success) throw new Error(det.error ?? 'Language ID detection failed');
 ```
 
-### `createLanguageIdentification(options)`
+### `createLanguageId(options)`
 
-Creates a `LanguageIdentificationEngine`. Init via `modelSource` (auto-detect) or `customConfig` (`{ encoder, decoder }` `FileSource` paths). Shared tuning: `quantization`, `numThreads`, `provider`, `tailPaddings`, `debug`.
+Creates a `LanguageIdEngine`. Init via `modelSource` (auto-detect) or `customConfig` (`{ encoder, decoder }` `FileSource` paths). Shared tuning: `quantization`, `numThreads`, `provider`, `tailPaddings`, `debug`.
 
 ```ts
-function createLanguageIdentification(
-  options: LanguageIdentificationInitializeOptions
-): Promise<LanguageIdentificationEngine>;
+function createLanguageId(
+  options: LanguageIdInitializeOptions
+): Promise<LanguageIdEngine>;
 ```
 
 ```ts
-const slid = await createLanguageIdentification({
+const slid = await createLanguageId({
   modelSource: { kind: 'fs', path: '/path/to/whisper-multilingual' },
   quantization: 'auto',
   numThreads: 2,
@@ -156,8 +156,8 @@ Whole-clip offline Whisper SLID (≤ ~30 s; longer clips are truncated). Omit `s
 ```ts
 identify(
   audio: OfflineAudioBufferIdSource,
-  options?: LanguageIdentificationOptions & { segmentation?: { mode?: 'off' } }
-): Promise<LanguageIdentificationResult>;
+  options?: LanguageIdOptions & { segmentation?: { mode?: 'off' } }
+): Promise<LanguageIdResult>;
 ```
 
 ```ts
@@ -172,10 +172,10 @@ console.log(result.lang, result.elapsedMs);
 ```ts
 identify(
   audio: OfflineAudioBufferIdSource,
-  options: LanguageIdentificationOptions & {
+  options: LanguageIdOptions & {
     segmentation: { mode: 'auto'; policy?: SegmentationPolicy };
   }
-): Promise<SegmentedLanguageIdentificationResult>;
+): Promise<SegmentedLanguageIdResult>;
 ```
 
 ```ts
@@ -210,7 +210,7 @@ labelOfflineSegments(
   segmentsIn: OfflineSegmentBufferIdSource,
   segmentsOut: OfflineSegmentBufferIdSource,
   options?: LanguageIdLabelOptions
-): Promise<LabelOfflineSegmentsResult>;
+): Promise<LanguageIdLabelResult>;
 ```
 
 ```ts
@@ -257,14 +257,14 @@ See [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
 | Destination / feature | Buffer or handle | Notes |
 | --- | --- | --- |
-| Oneshot / segmented result | `LanguageIdentificationResult` / `SegmentedLanguageIdentificationResult` | Dominant lang, distribution, switches. |
+| Oneshot / segmented result | `LanguageIdResult` / `SegmentedLanguageIdResult` | Dominant lang, distribution, switches. |
 | Optional segment timeline | `OfflineSegmentBuffer` (`seg_off_*`) | `targetSegmentBuffer` / `labelOfflineSegments` with `payload.source: 'languageId'`. |
 | Live overload | `LiveAudioBuffer` → `LiveTextBuffer` | Same engine: [language-identification-live.md](language-identification-live.md). |
 
 ```mermaid
 flowchart LR
-  A[OfflineAudioBuffer] --> B["createLanguageIdentification().identify"]
-  B --> C[LanguageIdentificationResult]
+  A[OfflineAudioBuffer] --> B["createLanguageId().identify"]
+  B --> C[LanguageIdResult]
   B --> D[Optional OfflineSegmentBuffer]
 ```
 
@@ -301,24 +301,24 @@ Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgres
 | `LANGUAGE_ID_MODEL_TYPES` | Readonly runtime list of every `LanguageIdModelType` (`'auto'` last) |
 | `LanguageIdDetectOptions` | Options for `detectLanguageIdModel` (`modelType?`, `assetName?`, `quantization?`) |
 | `LanguageIdDetectModelResult` | Return of `detectLanguageIdModel()` |
-| `LanguageIdentificationInitializeOptions` | Init options for `createLanguageIdentification` (`modelSource`, `customConfig`, `quantization`, `numThreads`, …) |
+| `LanguageIdInitializeOptions` | Init options for `createLanguageId` (`modelSource`, `customConfig`, `quantization`, `numThreads`, …) |
 | `LanguageIdCustomConfig` | `{ encoder, decoder }` `FileSource` paths for custom init |
-| `LanguageIdentificationOptions` | Optional `segmentation`, `onProgress`, `onSegment`, `onLanguageChanged`, `targetSegmentBuffer`, `signal` |
-| `LanguageIdentificationResult` | `{ lang, audioDurationUs, elapsedMs }` |
-| `SegmentedLanguageIdentificationResult` | `{ dominantLanguage, distribution, switches, segments, totalSegments, processingTimeMs }` |
+| `LanguageIdOptions` | Optional `segmentation`, `onProgress`, `onSegment`, `onLanguageChanged`, `targetSegmentBuffer`, `signal` |
+| `LanguageIdResult` | `{ lang, audioDurationUs, elapsedMs }` |
+| `SegmentedLanguageIdResult` | `{ dominantLanguage, distribution, switches, segments, totalSegments, processingTimeMs }` |
 | `LanguageIdSegmentEntry` | Per-segment detail: `segmentIndex`, `startUs`, `endUs`, `durationUs`, `lang` |
 | `LanguageSwitchEntry` | `{ timestamp, from, to, segmentIndex }` |
 | `LanguageIdSegmentEvent` | Per-span callback event (`segmentIndex`, ranges, `lang`) |
 | `LanguageChangedEvent` | Language transition (`previousLang`, `currentLang`, `timestamp`, `segmentIndex`) |
 | `LanguageIdLabelOptions` | Options for `labelOfflineSegments` (`onProgress`, `onSegment`, `onLanguageChanged`, `signal`) |
-| `LabelOfflineSegmentsResult` | `{ labeledCount, dominantLanguage, distribution, switches }` |
-| `LanguageIdentificationEngine` | `identify` (oneshot / segmented / live), `labelOfflineSegments`, `destroy` |
+| `LanguageIdLabelResult` | `{ labeledCount, dominantLanguage, distribution, switches }` |
+| `LanguageIdEngine` | `identify` (oneshot / segmented / live), `labelOfflineSegments`, `destroy` |
 | `DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
 | `LanguageIdErrorCode` | Offline/live error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
-Live-only types (`LanguageIdentificationLivePipelineOptions`, `LanguageIdentificationPipelineHandle`, `StreamingPipelineCompletion`, `StreamingPipelineStatus`): [language-identification-live.md](language-identification-live.md#types).
+Live-only types (`LanguageIdLivePipelineOptions`, `LanguageIdPipelineHandle`, `StreamingPipelineCompletion`, `StreamingPipelineStatus`): [language-identification-live.md](language-identification-live.md#types).
 
 ### Related buffer types
 
@@ -352,13 +352,13 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 Run oneshot language ID on an offline audio buffer and read the top language + scores.
 
 ```ts
-import { createLanguageIdentification } from 'react-native-sherpa-onnx/language-identification';
+import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 
-const slid = await createLanguageIdentification({
+const slid = await createLanguageId({
   modelSource: { kind: 'fs', path: '/path/to/whisper-slid' },
 });
 const audio = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/path/to/clip.wav' });

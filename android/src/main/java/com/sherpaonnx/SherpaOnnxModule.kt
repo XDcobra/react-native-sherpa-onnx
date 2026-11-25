@@ -7946,15 +7946,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun initializeKeywordSpotting(
+  override fun initializeKws(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    kwsHelper.initializeKeywordSpotting(instanceId, options, promise)
+    kwsHelper.initializeKws(instanceId, options, promise)
   }
 
-  override fun startKeywordSpottingPipeline(
+  override fun startKwsPipeline(
     instanceId: String,
     audioInLiveBufferId: String,
     textOutLiveBufferId: String,
@@ -7962,7 +7962,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     keywords: String?,
     promise: Promise
   ) {
-    kwsHelper.startKeywordSpottingPipeline(
+    kwsHelper.startKwsPipeline(
       instanceId,
       audioInLiveBufferId,
       textOutLiveBufferId,
@@ -7972,8 +7972,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun destroyKeywordSpotting(instanceId: String, promise: Promise) {
-    kwsHelper.destroyKeywordSpotting(instanceId, promise)
+  override fun destroyKws(instanceId: String, promise: Promise) {
+    kwsHelper.destroyKws(instanceId, promise)
   }
 
   override fun initializeAudioTagging(

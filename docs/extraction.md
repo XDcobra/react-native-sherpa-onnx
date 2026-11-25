@@ -170,7 +170,7 @@ function extractArchive(
 ```ts
 await extractArchive(archive, targetDir, {
   force: true, // default; overwrite under targetDir
-  // skipIntegrityProbe: true, // only if you already verified the file
+  // enableIntegrityProbe: false, // only if you already verified the file
   onProgress: (e) => console.log(archive.modelId, e.percent),
   signal: controller.signal, // per-operation cancel
   showNotificationsEnabled: false, // Android system notification; ignored on iOS
@@ -181,7 +181,7 @@ Unpack one archive into `targetDir` before `listModelsAtPath` / engine init.
 
 | Source | Behavior |
 | --- | --- |
-| Filesystem path | Probes then extracts (unless `skipIntegrityProbe: true`) |
+| Filesystem path | Probes then extracts (unless `enableIntegrityProbe: false`) |
 | APK asset (`fromAsset`) | Stream extract; no probe |
 
 - `archive.fileSize` is **not** catalog expected size — pass `expectedBytes` to `probeArchiveIntegrity` yourself if needed.
@@ -191,7 +191,7 @@ Unpack one archive into `targetDir` before `listModelsAtPath` / engine init.
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `force` | `boolean` | `true` | Overwrite existing files in `targetPath` |
-| `skipIntegrityProbe` | `boolean` | `false` | Skip JS + native pre-extract probe (only if already verified) |
+| `enableIntegrityProbe` | `boolean` | `true` | JS + native pre-extract probe (`false` only if already verified) |
 | `onProgress` | `(event) => void` | — | `{ bytes, totalBytes, percent, entryIndex? }`; filtered by source / `operationId` |
 | `signal` | `AbortSignal` | — | Cancel this extraction (`AbortError`) |
 | `showNotificationsEnabled` | `boolean` | `true` | **Android:** system progress notification; **iOS:** ignored |
@@ -259,7 +259,7 @@ type BundledArchive = {
 
 type ExtractArchiveOptions = {
   force?: boolean;
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
   onProgress?: (event: ExtractProgressEvent) => void;
   signal?: AbortSignal;
   showNotificationsEnabled?: boolean;

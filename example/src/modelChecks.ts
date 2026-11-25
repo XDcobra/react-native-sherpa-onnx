@@ -47,7 +47,7 @@ import {
 import { createStt } from 'react-native-sherpa-onnx/stt';
 import { createTts } from 'react-native-sherpa-onnx/tts';
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
-import { createKeywordSpotting } from 'react-native-sherpa-onnx/kws';
+import { createKws } from 'react-native-sherpa-onnx/kws';
 import { createOcr } from 'react-native-sherpa-onnx/ocr';
 import { createEnhancement } from 'react-native-sherpa-onnx/enhancement';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
@@ -146,7 +146,7 @@ const checks: Record<string, (dir: string) => Promise<string>> = {
     }
   },
   kws: async () => {
-    const engine = await createKeywordSpotting({
+    const engine = await createKws({
       modelSource: getBundledModelFileSource(
         'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
       ),

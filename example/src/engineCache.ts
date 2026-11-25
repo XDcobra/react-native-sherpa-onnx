@@ -25,8 +25,8 @@ import type {
   StreamingPunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
 import type { AudioTaggingEngine } from 'react-native-sherpa-onnx/audio-tagging';
-import type { LanguageIdentificationEngine } from 'react-native-sherpa-onnx/language-identification';
-import type { KeywordSpottingEngine } from 'react-native-sherpa-onnx/kws';
+import type { LanguageIdEngine } from 'react-native-sherpa-onnx/language-identification';
+import type { KwsEngine } from 'react-native-sherpa-onnx/kws';
 import type { VadEngine } from 'react-native-sherpa-onnx/vad';
 import type {
   EnhancementConcreteModelType,
@@ -332,12 +332,12 @@ export function clearAudioTaggingCache(): void {
 
 // --- Language ID cache ---
 
-let languageIdEngine: LanguageIdentificationEngine | null = null;
+let languageIdEngine: LanguageIdEngine | null = null;
 let languageIdModelFolder: string | null = null;
 let languageIdInitMessage: string | null = null;
 
 export function getLanguageIdCache(): {
-  engine: LanguageIdentificationEngine | null;
+  engine: LanguageIdEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -349,7 +349,7 @@ export function getLanguageIdCache(): {
 }
 
 export function setLanguageIdCache(
-  engine: LanguageIdentificationEngine,
+  engine: LanguageIdEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {
@@ -366,12 +366,12 @@ export function clearLanguageIdCache(): void {
 
 // --- KWS cache ---
 
-let kwsEngine: KeywordSpottingEngine | null = null;
+let kwsEngine: KwsEngine | null = null;
 let kwsModelFolder: string | null = null;
 let kwsInitMessage: string | null = null;
 
 export function getKwsCache(): {
-  engine: KeywordSpottingEngine | null;
+  engine: KwsEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -383,7 +383,7 @@ export function getKwsCache(): {
 }
 
 export function setKwsCache(
-  engine: KeywordSpottingEngine,
+  engine: KwsEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {

@@ -90,7 +90,7 @@ Live audio tagging must cut the incoming audio stream into committed spans befor
 
 ### Live span floor (`AUDIO_TAGGING_LIVE_MIN_SPAN_MS`)
 
-Live workers skip spans shorter than **1500 ms**. JS `assertAudioTaggingLiveSpanPolicy` rejects policies that cannot meet that floor:
+Live workers skip spans shorter than **1500 ms**. The JS layer rejects policies that cannot meet that floor:
 
 | Evaluator | Constraint |
 | --- | --- |

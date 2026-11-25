@@ -1284,7 +1284,7 @@ export type {
   DiarizationSegmentInput,
   SpeechSegmentPayload,
   SpeechSegmentPayloadSource,
-  SidSpeechSegmentPayload,
+  SpeakerIdentificationSpeechSegmentPayload,
   PyannoteSpeechSegmentPayload,
   LanguageIdSpeechSegmentPayload,
   AudioTaggingSpeechSegmentPayload,

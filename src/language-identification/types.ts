@@ -13,7 +13,7 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { LanguageIdCustomConfig } from './customConfig';
-import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import type { LanguageIdPipelineHandle } from './streamingTypes';
 
 export {
   DETECTION_SOURCES,
@@ -64,7 +64,7 @@ export const LanguageIdErrorCode = {
 export type LanguageIdErrorCode =
   (typeof LanguageIdErrorCode)[keyof typeof LanguageIdErrorCode];
 
-export interface LanguageIdentificationInitializeOptions {
+export interface LanguageIdInitializeOptions {
   /** Model directory or archive FileSource (Whisper multilingual model). */
   modelSource?: FileSource;
   /** Explicit custom model paths for encoder and decoder. */
@@ -82,7 +82,7 @@ export interface LanguageIdentificationInitializeOptions {
 }
 
 /** Result for single-chunk / oneshot offline evaluation (<= 30s). */
-export interface LanguageIdentificationResult {
+export interface LanguageIdResult {
   /** Predicted ISO 639 language code, e.g. 'en', 'de', 'fr', 'zh'. */
   lang: string;
   /** Length of the evaluated audio, in µs. */
@@ -134,7 +134,7 @@ export interface LanguageIdSegmentEvent {
 }
 
 /** Detailed result for long-form offline audio with code-switching analysis. */
-export interface SegmentedLanguageIdentificationResult {
+export interface SegmentedLanguageIdResult {
   /** Dominant language across all speech (duration-weighted). */
   dominantLanguage: string;
   /** Duration-weighted distribution of languages (fractions summing to 1.0, e.g. { en: 0.65, de: 0.35 }). */
@@ -147,7 +147,7 @@ export interface SegmentedLanguageIdentificationResult {
   processingTimeMs: number;
 }
 
-export interface LanguageIdentificationOptions {
+export interface LanguageIdOptions {
   /** Segmentation policy for long-form audio. If omitted or 'off', runs oneshot (<= 30s). */
   segmentation?: {
     mode?: 'off' | 'auto';
@@ -192,7 +192,7 @@ export interface LanguageIdLabelOptions {
  * Options for Mode 3 live overload:
  * `identify(liveAudio, liveText, options)`.
  */
-export interface LanguageIdentificationLivePipelineOptions
+export interface LanguageIdLivePipelineOptions
   extends LiveOfflinePipelineBaseOptions {
   /** Fired for every evaluated speech segment. */
   onSegment?: (event: LanguageIdSegmentEvent) => void;
@@ -203,14 +203,14 @@ export interface LanguageIdentificationLivePipelineOptions
 }
 
 /** Result from `labelOfflineSegments`. */
-export interface LabelOfflineSegmentsResult {
+export interface LanguageIdLabelResult {
   labeledCount: number;
   dominantLanguage: string;
   distribution: Record<string, number>;
   switches: LanguageSwitchEntry[];
 }
 
-export interface LanguageIdentificationEngine {
+export interface LanguageIdEngine {
   readonly instanceId: string;
 
   /**
@@ -227,10 +227,10 @@ export interface LanguageIdentificationEngine {
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options?: LanguageIdentificationOptions & {
+    options?: LanguageIdOptions & {
       segmentation?: { mode?: 'off' };
     }
-  ): Promise<LanguageIdentificationResult>;
+  ): Promise<LanguageIdResult>;
 
   /**
    * Mode 2: Offline Segmented (Long-form Audio & Code-Switching)
@@ -246,10 +246,10 @@ export interface LanguageIdentificationEngine {
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options: LanguageIdentificationOptions & {
+    options: LanguageIdOptions & {
       segmentation: { mode: 'auto'; policy?: SegmentationPolicy };
     }
-  ): Promise<SegmentedLanguageIdentificationResult>;
+  ): Promise<SegmentedLanguageIdResult>;
 
   /**
    * Mode 3: Live Overload (Real-time Streaming)
@@ -263,8 +263,8 @@ export interface LanguageIdentificationEngine {
   identify(
     audioIn: LiveAudioBufferIdSource,
     textOut: LiveTextBufferIdSource,
-    options: LanguageIdentificationLivePipelineOptions
-  ): Promise<LanguageIdentificationPipelineHandle>;
+    options: LanguageIdLivePipelineOptions
+  ): Promise<LanguageIdPipelineHandle>;
 
   /**
    * General signature for identify (offline).
@@ -280,10 +280,8 @@ export interface LanguageIdentificationEngine {
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options?: LanguageIdentificationOptions
-  ): Promise<
-    LanguageIdentificationResult | SegmentedLanguageIdentificationResult
-  >;
+    options?: LanguageIdOptions
+  ): Promise<LanguageIdResult | SegmentedLanguageIdResult>;
 
   /**
    * Label existing speech segments in an OfflineSegmentBuffer with LanguageIdSpeechSegmentPayload.
@@ -300,7 +298,7 @@ export interface LanguageIdentificationEngine {
     segmentsIn: OfflineSegmentBufferIdSource,
     segmentsOut: OfflineSegmentBufferIdSource,
     options?: LanguageIdLabelOptions
-  ): Promise<LabelOfflineSegmentsResult>;
+  ): Promise<LanguageIdLabelResult>;
 
   /** Release native resources. */
   destroy(): Promise<void>;

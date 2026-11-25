@@ -12,17 +12,17 @@ import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
 
 export type { OrchestrationProgress };
 
-export type IdentifyResult = {
+export type SpeakerIdentificationIdentifyResult = {
   /** Matched enrolled speaker name, or `null` when below threshold / unknown. */
   name: string | null;
 };
 
-export type LabelOfflineSegmentsResult = {
+export type SpeakerIdentificationLabelResult = {
   labeledCount: number;
   unknownCount: number;
 };
 
-export type VerifyOfflineSegmentsResult = {
+export type SpeakerIdentificationVerifyResult = {
   matchCount: number;
   mismatchCount: number;
   /** Per speech-span match flags, in span order. */
@@ -66,7 +66,7 @@ export type SpeakerIdentificationSegmentOptions =
   };
 
 /** Fired after a speech span is searched and staged during `labelOfflineSegments`. */
-export type SidLabeledSegmentEvent = {
+export type SpeakerIdentificationLabeledSegmentEvent = {
   segmentIndex: number;
   totalSegments: number;
   startSample: number;
@@ -81,11 +81,11 @@ export type SidLabeledSegmentEvent = {
 /** Options for `labelOfflineSegments` only. */
 export type SpeakerIdentificationLabelOptions =
   SpeakerIdentificationSegmentOptions & {
-    onLabeled?: (event: SidLabeledSegmentEvent) => void;
+    onLabeled?: (event: SpeakerIdentificationLabeledSegmentEvent) => void;
   };
 
 /** Fired after a speech span is verified against an enrolled name. */
-export type SidVerifiedSegmentEvent = {
+export type SpeakerIdentificationVerifiedSegmentEvent = {
   segmentIndex: number;
   totalSegments: number;
   startSample: number;
@@ -101,14 +101,14 @@ export type SidVerifiedSegmentEvent = {
 /** Options for `verifyOfflineSegments` only. */
 export type SpeakerIdentificationVerifyOptions =
   SpeakerIdentificationSegmentOptions & {
-    onVerified?: (event: SidVerifiedSegmentEvent) => void;
+    onVerified?: (event: SpeakerIdentificationVerifiedSegmentEvent) => void;
   };
 
 /**
  * Fired after each committed utterance is labeled during `labelLiveSegments`.
  * No `totalSegments` — the live stream is unbounded.
  */
-export type SidLiveLabeledSegmentEvent = {
+export type SpeakerIdentificationLiveLabeledSegmentEvent = {
   segmentIndex: number;
   startSample: number;
   endSample: number;
@@ -127,7 +127,7 @@ export type SidLiveLabeledSegmentEvent = {
 export type SpeakerIdentificationLiveLabelOptions =
   LiveOfflinePipelineBaseOptions &
     SpeakerIdentificationThresholdOptions & {
-      onLabeled?: (event: SidLiveLabeledSegmentEvent) => void;
+      onLabeled?: (event: SpeakerIdentificationLiveLabeledSegmentEvent) => void;
     };
 
 /** One enrolled speaker in a {@link SpeakerEnrollmentBundle}. */
@@ -222,7 +222,7 @@ export interface SpeakerIdentificationEngine {
   identify(
     audio: OfflineAudioBufferIdSource,
     options?: SpeakerIdentificationIdentifyOptions
-  ): Promise<IdentifyResult>;
+  ): Promise<SpeakerIdentificationIdentifyResult>;
 
   /**
    * Search the enrollment gallery with a precomputed embedding (e.g. a
@@ -248,7 +248,7 @@ export interface SpeakerIdentificationEngine {
     segmentsIn: OfflineSegmentBufferIdSource,
     segmentsOut: OfflineSegmentBufferIdSource,
     options?: SpeakerIdentificationLabelOptions
-  ): Promise<LabelOfflineSegmentsResult>;
+  ): Promise<SpeakerIdentificationLabelResult>;
 
   /**
    * Live overload: attach speech segmentation to `audioIn`, label each committed
@@ -295,7 +295,7 @@ export interface SpeakerIdentificationEngine {
     audioIn: OfflineAudioBufferIdSource,
     segmentsIn: OfflineSegmentBufferIdSource,
     options?: SpeakerIdentificationVerifyOptions
-  ): Promise<VerifyOfflineSegmentsResult>;
+  ): Promise<SpeakerIdentificationVerifyResult>;
 
   /**
    * Remove an enrolled speaker.

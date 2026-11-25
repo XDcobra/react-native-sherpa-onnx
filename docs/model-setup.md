@@ -208,7 +208,7 @@ const source = {
 };
 ```
 
-See [Keyword spotting (streaming)](kws-streaming.md) for `detectKwsModel`, `createKeywordSpotting`, and keywords UX.
+See [Keyword spotting (streaming)](kws-streaming.md) for `detectKwsModel`, `createKws`, and keywords UX.
 
 ### Audio tagging (`audio-tagging-models`)
 

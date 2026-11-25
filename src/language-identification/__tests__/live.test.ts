@@ -80,8 +80,8 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createLanguageIdentification } from '../createLanguageIdentification';
-import type { LanguageIdentificationPipelineHandle } from '../streamingTypes';
+import { createLanguageId } from '../createLanguageId';
+import type { LanguageIdPipelineHandle } from '../streamingTypes';
 
 describe('language identification live overload', () => {
   const mockNative = SherpaOnnx as unknown as {
@@ -126,7 +126,7 @@ describe('language identification live overload', () => {
   });
 
   async function createEngine() {
-    return createLanguageIdentification({
+    return createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -149,7 +149,7 @@ describe('language identification live overload', () => {
         },
       },
       targetSegmentBuffer: TARGET_SEG,
-    })) as LanguageIdentificationPipelineHandle;
+    })) as LanguageIdPipelineHandle;
 
     expect(mockAttachSegmentationEngine).toHaveBeenCalled();
     expect(mockNative.startLanguageIdOfflineLivePipeline).toHaveBeenCalledWith(
@@ -259,7 +259,7 @@ describe('language identification live overload', () => {
         mode: 'auto',
         policy: { evaluator: 'speech_energy_silence', minSegmentMs: 1500 },
       },
-    })) as LanguageIdentificationPipelineHandle;
+    })) as LanguageIdPipelineHandle;
 
     const stopPromise = handle.stop();
     completionResolve?.({

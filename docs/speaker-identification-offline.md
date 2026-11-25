@@ -415,8 +415,8 @@ More end-to-end patterns: [feature-pipelines.md#speaker-identification-offline-p
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onProgress` | `OrchestrationProgress` | start of each offline segment step | `enrollOfflineSegments` / `labelOfflineSegments` / `verifyOfflineSegments` only; whole-buffer APIs: none |
-| `onLabeled` | `SidLabeledSegmentEvent` | after each span is identified and appended | feature callback — already includes `speakerName` / ranges (no buffer pull); `labelOfflineSegments` only |
-| `onVerified` | `SidVerifiedSegmentEvent` | after each span is verified | feature callback — already includes match fields (no buffer pull); `verifyOfflineSegments` only |
+| `onLabeled` | `SpeakerIdentificationLabeledSegmentEvent` | after each span is identified and appended | feature callback — already includes `speakerName` / ranges (no buffer pull); `labelOfflineSegments` only |
+| `onVerified` | `SpeakerIdentificationVerifiedSegmentEvent` | after each span is verified | feature callback — already includes match fields (no buffer pull); `verifyOfflineSegments` only |
 
 Shapes: [Types](#types).
 
@@ -443,15 +443,15 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 | `SpeakerEmbeddingDetectModelResult` | Return of `detectSpeakerEmbeddingModel()` |
 | `SpeakerEmbeddingInitializeOptions` | Speaker-embedding init options (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
 | `SpeakerIdentificationEngine` | `enroll`, `enrollOfflineSegments`, `identify`, `search`, `labelOfflineSegments`, `labelLiveSegments`, `verify`, `verifyOfflineSegments`, manager helpers, `exportEnrollments`, `importEnrollments`, `destroy` |
-| `IdentifyResult` | `{ name: string \| null }` |
-| `LabelOfflineSegmentsResult` | `{ labeledCount: number; unknownCount: number }` |
-| `VerifyOfflineSegmentsResult` | `{ matchCount: number; mismatchCount: number; matches: boolean[] }` |
+| `SpeakerIdentificationIdentifyResult` | `{ name: string \| null }` |
+| `SpeakerIdentificationLabelResult` | `{ labeledCount: number; unknownCount: number }` |
+| `SpeakerIdentificationVerifyResult` | `{ matchCount: number; mismatchCount: number; matches: boolean[] }` |
 | `SpeakerIdentificationThresholdOptions` | `{ threshold?: number }` (default `0.5`) |
 | `SpeakerIdentificationSegmentOptions` | Threshold + optional `onProgress`, `signal` |
 | `SpeakerIdentificationLabelOptions` | Segment options + optional `onLabeled` |
 | `SpeakerIdentificationVerifyOptions` | Segment options + optional `onVerified` |
-| `SidLabeledSegmentEvent` | Per-span offline label result (`segmentIndex`, `totalSegments`, ranges, `speakerName`) |
-| `SidVerifiedSegmentEvent` | Per-span offline verify result (`segmentIndex`, `totalSegments`, ranges, `expectedName`, `matched`) |
+| `SpeakerIdentificationLabeledSegmentEvent` | Per-span offline label result (`segmentIndex`, `totalSegments`, ranges, `speakerName`) |
+| `SpeakerIdentificationVerifiedSegmentEvent` | Per-span offline verify result (`segmentIndex`, `totalSegments`, ranges, `expectedName`, `matched`) |
 | `SpeakerEnrollmentBundle` | `{ version: 1, dim, modelKey?, speakers }` — cross-session snapshot |
 | `SpeakerEnrollmentEntry` | `{ name: string; embeddings: number[][] }` |
 | `ImportEnrollmentsOptions` | `{ replaceExisting?: boolean }` |
@@ -460,7 +460,7 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 | `SpeakerEmbeddingErrorCode` | Error code object from the native speaker-embedding layer |
 
-Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SidLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
+Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentificationLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
 
 ### Related buffer types
 

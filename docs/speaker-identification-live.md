@@ -88,7 +88,7 @@ await releasePipelineAudioBuffer(audioIn);
 | **Segments in** | — (live) | Not used on live — SID attaches its own speech policy; offline `labelOfflineSegments` requires segments in |
 | **Segments out** | [`LiveSegmentBuffer`](segmentbuffer-streaming.md) | Append while recording; offline uses `OfflineSegmentBuffer` |
 | **Return** | `SpeakerIdentificationPipelineHandle` | Offline label returns `{ labeledCount, unknownCount }` |
-| **Per-span callback** | `onLabeled` | Live: `SidLiveLabeledSegmentEvent` (no `totalSegments`); offline: `SidLabeledSegmentEvent` |
+| **Per-span callback** | `onLabeled` | Live: `SpeakerIdentificationLiveLabeledSegmentEvent` (no `totalSegments`); offline: `SpeakerIdentificationLabeledSegmentEvent` |
 | **Engine** | Same `SpeakerIdentificationEngine` as offline | Enroll offline first, then `labelLiveSegments` |
 | **Pipeline handle** | `SpeakerIdentificationPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
@@ -193,7 +193,7 @@ More patterns: [feature-pipelines.md#speaker-identification-live-patterns](featu
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onLabeled` | `SidLiveLabeledSegmentEvent` | after each committed span is identified | feature callback — already includes `speakerName` / ranges (no buffer pull) |
+| `onLabeled` | `SpeakerIdentificationLiveLabeledSegmentEvent` | after each committed span is identified | feature callback — already includes `speakerName` / ranges (no buffer pull) |
 | `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | labeled segment appended to `labeledOut` | optional; set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 
 `onLabeled` is the usual product path (already materializes the SID fields you need). Raw buffer observation is **notify + pull**. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
@@ -236,7 +236,7 @@ await sid.labelLiveSegments(audioIn, labeledOut, {
 | Type | Description |
 | --- | --- |
 | `SpeakerIdentificationLiveLabelOptions` | Mandatory `segmentation.policy`; optional `threshold`, `onLabeled` |
-| `SidLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationUs`, `speakerName`, `confidence?` (no `totalSegments`) |
+| `SpeakerIdentificationLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationUs`, `speakerName`, `confidence?` (no `totalSegments`) |
 | `SpeakerIdentificationPipelineHandle` | Extends `StreamingPipelineHandle` + `instanceId` — live run control surface |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |

@@ -16,9 +16,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
-  type LanguageIdentificationPipelineHandle,
-  type LanguageIdentificationResult,
-  type SegmentedLanguageIdentificationResult,
+  type LanguageIdPipelineHandle,
+  type LanguageIdResult,
+  type SegmentedLanguageIdResult,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
   createEmptyLiveAudioBuffer,
@@ -127,8 +127,8 @@ function sortDistribution(
 }
 
 function isSegmentedResult(
-  result: LanguageIdentificationResult | SegmentedLanguageIdentificationResult
-): result is SegmentedLanguageIdentificationResult {
+  result: LanguageIdResult | SegmentedLanguageIdResult
+): result is SegmentedLanguageIdResult {
   return (
     'dominantLanguage' in result &&
     'distribution' in result &&
@@ -181,10 +181,11 @@ export default function LanguageIdentificationScreen() {
     label: string;
     percent: number | null;
   } | null>(null);
-  const [oneshotResult, setOneshotResult] =
-    useState<LanguageIdentificationResult | null>(null);
+  const [oneshotResult, setOneshotResult] = useState<LanguageIdResult | null>(
+    null
+  );
   const [segmentedResult, setSegmentedResult] =
-    useState<SegmentedLanguageIdentificationResult | null>(null);
+    useState<SegmentedLanguageIdResult | null>(null);
 
   const [liveSourceMode, setLiveSourceMode] = useState<LiveSourceMode>('file');
   const [liveFileSourceType, setLiveFileSourceType] =
@@ -200,7 +201,7 @@ export default function LanguageIdentificationScreen() {
   const [liveCurrentLang, setLiveCurrentLang] = useState<string | null>(null);
   const [liveLog, setLiveLog] = useState<LiveLogEntry[]>([]);
 
-  const pipelineRef = useRef<LanguageIdentificationPipelineHandle | null>(null);
+  const pipelineRef = useRef<LanguageIdPipelineHandle | null>(null);
   const liveInRef = useRef<LiveAudioBufferRef | null>(null);
   const liveTextRef = useRef<LiveTextBufferRef | null>(null);
   const ingestHandleRef = useRef<FileIngestHandle | null>(null);

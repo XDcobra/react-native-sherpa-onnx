@@ -1,9 +1,9 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeKeywordSpotting: jest.fn(),
-    destroyKeywordSpotting: jest.fn(),
-    startKeywordSpottingPipeline: jest.fn(),
+    initializeKws: jest.fn(),
+    destroyKws: jest.fn(),
+    startKwsPipeline: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -49,14 +49,14 @@ import {
   readLiveTextSegment,
   subscribeLiveTextBufferEvents,
 } from '../../textbuffer';
-import { createKeywordSpotting } from '../createKeywordSpotting';
+import { createKws } from '../createKws';
 import { detectKwsModel } from '../detectKwsModel';
 
-describe('KeywordSpottingEngine.spot', () => {
+describe('KwsEngine.spot', () => {
   const native = SherpaOnnx as unknown as {
-    initializeKeywordSpotting: jest.Mock;
-    destroyKeywordSpotting: jest.Mock;
-    startKeywordSpottingPipeline: jest.Mock;
+    initializeKws: jest.Mock;
+    destroyKws: jest.Mock;
+    startKwsPipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
     getStreamingPipelineStatus: jest.Mock;
   };
@@ -81,9 +81,9 @@ describe('KeywordSpottingEngine.spot', () => {
         keywords: '/models/kws/keywords.txt',
       },
     });
-    native.initializeKeywordSpotting.mockResolvedValue({ success: true });
-    native.destroyKeywordSpotting.mockResolvedValue(undefined);
-    native.startKeywordSpottingPipeline.mockResolvedValue({
+    native.initializeKws.mockResolvedValue({ success: true });
+    native.destroyKws.mockResolvedValue(undefined);
+    native.startKwsPipeline.mockResolvedValue({
       pipelineId: 'pipe-1',
     });
     native.stopStreamingPipeline.mockResolvedValue(undefined);
@@ -99,7 +99,7 @@ describe('KeywordSpottingEngine.spot', () => {
   });
 
   async function createEngine() {
-    return createKeywordSpotting({
+    return createKws({
       modelSource: { kind: 'fs', path: '/models/kws' },
     });
   }
@@ -111,7 +111,7 @@ describe('KeywordSpottingEngine.spot', () => {
       keywords: '你好',
     });
 
-    expect(native.startKeywordSpottingPipeline).toHaveBeenCalledWith(
+    expect(native.startKwsPipeline).toHaveBeenCalledWith(
       engine.instanceId,
       'live_audio',
       'live_text',
@@ -226,8 +226,6 @@ describe('KeywordSpottingEngine.spot', () => {
     await engine.destroy();
 
     expect(native.stopStreamingPipeline).toHaveBeenCalledWith('pipe-1');
-    expect(native.destroyKeywordSpotting).toHaveBeenCalledWith(
-      engine.instanceId
-    );
+    expect(native.destroyKws).toHaveBeenCalledWith(engine.instanceId);
   });
 });

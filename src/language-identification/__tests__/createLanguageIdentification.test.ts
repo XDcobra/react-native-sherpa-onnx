@@ -44,9 +44,9 @@ jest.mock('../../detect/resolveModelInput', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createLanguageIdentification, LanguageIdErrorCode } from '../index';
+import { createLanguageId, LanguageIdErrorCode } from '../index';
 
-describe('createLanguageIdentification', () => {
+describe('createLanguageId', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -67,7 +67,7 @@ describe('createLanguageIdentification', () => {
       success: true,
     });
 
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       modelSource: { kind: 'fs', path: '/models/whisper-tiny' },
       quantization: 'int8',
       numThreads: 2,
@@ -95,7 +95,7 @@ describe('createLanguageIdentification', () => {
       success: true,
     });
 
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/custom/encoder.onnx' },
         decoder: { kind: 'fs', path: '/custom/decoder.onnx' },
@@ -115,14 +115,14 @@ describe('createLanguageIdentification', () => {
   });
 
   it('rejects if neither modelSource nor customConfig is provided', async () => {
-    await expect(createLanguageIdentification({} as any)).rejects.toThrow(
+    await expect(createLanguageId({} as any)).rejects.toThrow(
       LanguageIdErrorCode.INVALID_ARGUMENT
     );
   });
 
   it('rejects if both modelSource and customConfig are provided', async () => {
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
         customConfig: {
           encoder: { kind: 'fs', path: '/e.onnx' },
@@ -139,7 +139,7 @@ describe('createLanguageIdentification', () => {
     });
 
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/invalid' },
       })
     ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
@@ -160,7 +160,7 @@ describe('createLanguageIdentification', () => {
     });
 
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
       })
     ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
@@ -178,7 +178,7 @@ describe('createLanguageIdentification', () => {
         success: true,
       });
 
-      engine = await createLanguageIdentification({
+      engine = await createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
       });
     });

@@ -30,7 +30,7 @@ internal class SherpaOnnxKwsHelper(
   private val instances = ConcurrentHashMap<String, KwsInstance>()
   private val mainHandler = Handler(Looper.getMainLooper())
 
-  fun initializeKeywordSpotting(
+  fun initializeKws(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
@@ -130,7 +130,7 @@ internal class SherpaOnnxKwsHelper(
     }
   }
 
-  fun startKeywordSpottingPipeline(
+  fun startKwsPipeline(
     instanceId: String,
     audioInLiveBufferId: String,
     textOutLiveBufferId: String,
@@ -275,7 +275,7 @@ internal class SherpaOnnxKwsHelper(
         Arguments.createMap().apply { putString("pipelineId", pipelineId) },
       )
     } catch (e: Exception) {
-      Log.e(TAG, "$PREFIX startKeywordSpottingPipeline failed: ${e.message}", e)
+      Log.e(TAG, "$PREFIX startKwsPipeline failed: ${e.message}", e)
       promise.reject(
         "PIPELINE_FAILED",
         "Failed to start keyword spotting pipeline: ${e.message}",
@@ -284,7 +284,7 @@ internal class SherpaOnnxKwsHelper(
     }
   }
 
-  fun destroyKeywordSpotting(instanceId: String, promise: Promise) {
+  fun destroyKws(instanceId: String, promise: Promise) {
     try {
       Log.i(TAG, "$PREFIX unload begin instanceId=$instanceId")
       val inst = instances.remove(instanceId)

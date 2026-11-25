@@ -36,9 +36,9 @@ import { LanguageIdErrorCode } from './types';
 import type {
   LanguageChangedEvent,
   LanguageIdSegmentEvent,
-  LanguageIdentificationLivePipelineOptions,
+  LanguageIdLivePipelineOptions,
 } from './types';
-import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import type { LanguageIdPipelineHandle } from './streamingTypes';
 import { sdkError } from '../sdkError';
 
 export function isLiveAudioSource(
@@ -89,9 +89,7 @@ export function isLiveSegmentSource(
   return false;
 }
 
-function assertLiveOptions(
-  options: LanguageIdentificationLivePipelineOptions
-): void {
+function assertLiveOptions(options: LanguageIdLivePipelineOptions): void {
   if (options?.onSegment != null && typeof options.onSegment !== 'function') {
     throw sdkError(
       LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -163,7 +161,7 @@ function createLanguageIdPipelineHandle(
   textOut: LiveTextBufferIdSource,
   onSegment?: (event: LanguageIdSegmentEvent) => void,
   onLanguageChanged?: (event: LanguageChangedEvent) => void
-): LanguageIdentificationPipelineHandle {
+): LanguageIdPipelineHandle {
   let previousLang: string | null = null;
   let unsubEvents: (() => void) | null = null;
 
@@ -253,8 +251,8 @@ export async function identifyLiveOverload(
   instanceId: string,
   audioIn: LiveAudioBufferIdSource,
   textOut: LiveTextBufferIdSource,
-  options: LanguageIdentificationLivePipelineOptions
-): Promise<LanguageIdentificationPipelineHandle> {
+  options: LanguageIdLivePipelineOptions
+): Promise<LanguageIdPipelineHandle> {
   assertLiveOptions(options);
 
   if (!isLiveAudioSource(audioIn) || !isLiveTextSource(textOut)) {

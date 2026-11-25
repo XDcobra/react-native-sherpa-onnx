@@ -159,7 +159,7 @@ export type RunPostDownloadProcessingOptions = {
   extractionNotificationText?: string;
   extractionOperationId?: string;
   extractionSkipEntries?: number;
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
 };
 
 export async function runPostDownloadProcessing(
@@ -200,7 +200,7 @@ async function runPostDownloadProcessingBody(
     extractionNotificationText,
     extractionOperationId,
     extractionSkipEntries,
-    skipIntegrityProbe,
+    enableIntegrityProbe,
   } = options;
 
   const isAborted = (): boolean => Boolean(signal?.aborted);
@@ -301,7 +301,7 @@ async function runPostDownloadProcessingBody(
       {
         operationId: extractionOperationId,
         skipEntries: extractionSkipEntries,
-        skipIntegrityProbe: skipIntegrityProbe === true,
+        skipIntegrityProbe: enableIntegrityProbe === false,
       }
     );
 

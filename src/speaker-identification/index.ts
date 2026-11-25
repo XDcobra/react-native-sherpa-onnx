@@ -33,10 +33,10 @@ import {
 import { labelLiveSegments } from './live';
 import { createSpeakerIdentificationProgressSession } from './progress';
 import type {
-  IdentifyResult,
+  SpeakerIdentificationIdentifyResult,
   ImportEnrollmentsOptions,
   ImportEnrollmentsResult,
-  LabelOfflineSegmentsResult,
+  SpeakerIdentificationLabelResult,
   SpeakerEnrollmentBundle,
   SpeakerIdentificationEngine,
   SpeakerIdentificationLabelOptions,
@@ -45,19 +45,19 @@ import type {
   SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
-  VerifyOfflineSegmentsResult,
+  SpeakerIdentificationVerifyResult,
 } from './types';
 import { sdkError } from '../sdkError';
 
 export type {
-  IdentifyResult,
+  SpeakerIdentificationIdentifyResult,
   ImportEnrollmentsOptions,
   ImportEnrollmentsResult,
-  LabelOfflineSegmentsResult,
+  SpeakerIdentificationLabelResult,
   OrchestrationProgress,
-  SidLabeledSegmentEvent,
-  SidLiveLabeledSegmentEvent,
-  SidVerifiedSegmentEvent,
+  SpeakerIdentificationLabeledSegmentEvent,
+  SpeakerIdentificationLiveLabeledSegmentEvent,
+  SpeakerIdentificationVerifiedSegmentEvent,
   SpeakerEnrollmentBundle,
   SpeakerEnrollmentEntry,
   SpeakerIdentificationEngine,
@@ -67,7 +67,7 @@ export type {
   SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
-  VerifyOfflineSegmentsResult,
+  SpeakerIdentificationVerifyResult,
 } from './types';
 
 export type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
@@ -470,7 +470,7 @@ export async function createSpeakerIdentification(
     async identify(
       audio: OfflineAudioBufferIdSource,
       thresholdOptions?: SpeakerIdentificationIdentifyOptions
-    ): Promise<IdentifyResult> {
+    ): Promise<SpeakerIdentificationIdentifyResult> {
       guard();
       const bufferId = resolvePipelineAudioBufferId(audio);
       const threshold = resolveThreshold(thresholdOptions);
@@ -528,7 +528,7 @@ export async function createSpeakerIdentification(
       segmentsIn: OfflineSegmentBufferIdSource,
       segmentsOut: OfflineSegmentBufferIdSource,
       segmentOptions?: SpeakerIdentificationLabelOptions
-    ): Promise<LabelOfflineSegmentsResult> {
+    ): Promise<SpeakerIdentificationLabelResult> {
       guard();
       assertLabelOptions(segmentOptions);
       const audioBufferId = resolvePipelineAudioBufferId(audioIn);
@@ -680,7 +680,7 @@ export async function createSpeakerIdentification(
       audioIn: OfflineAudioBufferIdSource,
       segmentsIn: OfflineSegmentBufferIdSource,
       verifyOptions?: SpeakerIdentificationVerifyOptions
-    ): Promise<VerifyOfflineSegmentsResult> {
+    ): Promise<SpeakerIdentificationVerifyResult> {
       guard();
       assertVerifyOptions(verifyOptions);
       const signal = verifyOptions?.signal;

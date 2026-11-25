@@ -106,7 +106,7 @@ export function createLanguageIdModelPathContext(
   };
 }
 
-/** Resolve folder id to FileSource for detectLanguageIdModel / createLanguageIdentification. */
+/** Resolve folder id to FileSource for detectLanguageIdModel / createLanguageId. */
 export function getLanguageIdModelPathConfig(
   modelId: string,
   ctx: LanguageIdModelPathContext

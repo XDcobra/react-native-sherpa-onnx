@@ -74,11 +74,11 @@ import {
 } from '../../segmentbuffer';
 import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from '../index';
 
-describe('createLanguageIdentification - segmented mode & labeling', () => {
+describe('createLanguageId - segmented mode & labeling', () => {
   const audioId = 'off_11111111-1111-1111-1111-111111111111';
 
   beforeEach(() => {
@@ -89,7 +89,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs segmented offline language identification with code-switching analysis', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -223,7 +223,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('populates targetSegmentBuffer with LanguageIdSpeechSegmentPayload when provided', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -288,7 +288,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs fast-path native buffer labeling in identify segmented mode when no callbacks are passed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -334,7 +334,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('labels existing segments via labelOfflineSegments with callbacks', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -416,7 +416,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs fast-path native buffer labeling in labelOfflineSegments when no callbacks are passed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -459,7 +459,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('rejects labelOfflineSegments if engine is destroyed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -500,7 +500,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     ];
 
     async function makeEngine() {
-      return createLanguageIdentification({
+      return createLanguageId({
         customConfig: {
           encoder: { kind: 'fs', path: '/models/encoder.onnx' },
           decoder: { kind: 'fs', path: '/models/decoder.onnx' },

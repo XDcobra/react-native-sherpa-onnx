@@ -1,10 +1,10 @@
 export { detectKwsModel } from './detectKwsModel';
 export type { KwsDetectOptions } from './detectKwsModel';
 export type { KwsDetectModelResult } from '../types/modelDetect';
-export { createKeywordSpotting } from './createKeywordSpotting';
+export { createKws } from './createKws';
 export { KWS_MODEL_TYPES } from './types';
-export { buildKeywordSpottingInitBridgeOptions } from './kwsNativeBridge';
-export type { KeywordSpottingDetectedPaths } from './kwsNativeBridge';
+export { buildKwsInitBridgeOptions } from './kwsNativeBridge';
+export type { KwsDetectedPaths } from './kwsNativeBridge';
 export {
   assertKwsCustomConfig,
   resolveKwsCustomConfigPaths,
@@ -13,12 +13,12 @@ export {
 export type { KwsCustomConfig, KwsCustomPathKey } from './customConfig';
 export type {
   KeywordDetection,
-  KeywordSpottingAutoInitializeOptions,
-  KeywordSpottingCustomInitializeOptions,
-  KeywordSpottingEngine,
-  KeywordSpottingInitializeOptions,
-  KeywordSpottingInitializeOptionsShared,
-  KeywordSpottingPipelineOptions,
+  KwsAutoInitializeOptions,
+  KwsCustomInitializeOptions,
+  KwsEngine,
+  KwsInitializeOptions,
+  KwsInitializeOptionsShared,
+  KwsPipelineOptions,
   KwsConcreteModelType,
   KwsModelType,
 } from './types';

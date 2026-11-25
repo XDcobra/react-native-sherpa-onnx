@@ -55,7 +55,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [kws-streaming.md](./kws-streaming.md) | Streaming keyword spotting / wake-word — `createKeywordSpotting`, `keywords.txt`, live buffers |
+| [kws-streaming.md](./kws-streaming.md) | Streaming keyword spotting / wake-word — `createKws`, `keywords.txt`, live buffers |
 
 > Offline/batch KWS is not available. `kws-streaming.md` is the sole KWS surface.
 

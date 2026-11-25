@@ -30,7 +30,7 @@ import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 
-// Assume `slid` from createLanguageIdentification (see offline doc).
+// Assume `slid` from createLanguageId (see offline doc).
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 const textOut = await createEmptyLiveTextBuffer();
@@ -61,9 +61,9 @@ await releasePipelineAudioBuffer(audioIn);
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) | Mic / file ingest (offline path uses `OfflineAudioBuffer`) |
 | **Text out** | [`LiveTextBuffer`](textbuffer-streaming.md) | Required on live — committed language tags |
 | **Segments out (optional)** | [`LiveSegmentBuffer`](segmentbuffer-streaming.md) | Live `targetSegmentBuffer`; offline uses offline segment buffer |
-| **Return** | `LanguageIdentificationPipelineHandle` | Offline returns result objects instead |
-| **Engine** | Same `LanguageIdentificationEngine` as offline | `identify(liveAudio, liveText, options)` |
-| **Pipeline handle** | `LanguageIdentificationPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
+| **Return** | `LanguageIdPipelineHandle` | Offline returns result objects instead |
+| **Engine** | Same `LanguageIdEngine` as offline | `identify(liveAudio, liveText, options)` |
+| **Pipeline handle** | `LanguageIdPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 Mixed live/offline arguments throw `LANGUAGE_ID_INVALID_ARGUMENT`.
 
@@ -119,8 +119,8 @@ Starts a live overload pipeline: identifies each committed audio span with offli
 identify(
   audioIn: LiveAudioBufferIdSource,
   textOut: LiveTextBufferIdSource,
-  options: LanguageIdentificationLivePipelineOptions
-): Promise<LanguageIdentificationPipelineHandle>;
+  options: LanguageIdLivePipelineOptions
+): Promise<LanguageIdPipelineHandle>;
 ```
 
 **Constraints:** both buffers must be live; `segmentation.policy` required (`speech_energy_silence` or `speech_vad_model`).
@@ -208,8 +208,8 @@ await slid.identify(audioIn, textOut, {
 
 | Type | Description |
 | --- | --- |
-| `LanguageIdentificationLivePipelineOptions` | Mandatory `segmentation.policy`; optional `onSegment`, `onLanguageChanged`, `targetSegmentBuffer` |
-| `LanguageIdentificationPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
+| `LanguageIdLivePipelineOptions` | Mandatory `segmentation.policy`; optional `onSegment`, `onLanguageChanged`, `targetSegmentBuffer` |
+| `LanguageIdPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
@@ -234,7 +234,7 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 
 ```ts
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
@@ -245,7 +245,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
-const slid = await createLanguageIdentification({
+const slid = await createLanguageId({
   modelSource: { kind: 'fs', path: '/path/to/whisper-slid' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
@@ -278,7 +278,7 @@ Start identify, ingest the file, and only then finalize + await — language lab
 
 ```ts
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
@@ -289,7 +289,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
-const slid = await createLanguageIdentification({ modelSource: { kind: 'fs', path: '/path/to/slid' } });
+const slid = await createLanguageId({ modelSource: { kind: 'fs', path: '/path/to/slid' } });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256 });
 

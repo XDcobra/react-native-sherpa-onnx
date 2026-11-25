@@ -23,10 +23,10 @@ import {
   LanguageIdErrorCode,
   type LanguageIdLabelOptions,
   type LanguageIdSegmentEntry,
-  type LanguageIdentificationOptions,
+  type LanguageIdOptions,
   type LanguageSwitchEntry,
-  type LabelOfflineSegmentsResult,
-  type SegmentedLanguageIdentificationResult,
+  type LanguageIdLabelResult,
+  type SegmentedLanguageIdResult,
 } from './types';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
@@ -128,7 +128,7 @@ export function computeLanguageTimelineAndDistribution(
 
 /** True when the call has callbacks or a signal and must run span by span. */
 function needsSpanLoop(
-  options: LanguageIdentificationOptions | LanguageIdLabelOptions | undefined
+  options: LanguageIdOptions | LanguageIdLabelOptions | undefined
 ): boolean {
   return (
     typeof options?.onProgress === 'function' ||
@@ -141,8 +141,8 @@ function needsSpanLoop(
 export async function runOfflineLanguageIdSegmentation(
   instanceId: string,
   audioIn: OfflineAudioBufferIdSource,
-  options?: LanguageIdentificationOptions
-): Promise<SegmentedLanguageIdentificationResult> {
+  options?: LanguageIdOptions
+): Promise<SegmentedLanguageIdResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
     throw new Error(
@@ -343,7 +343,7 @@ export async function runOfflineLanguageIdLabeling(
   segmentsIn: OfflineSegmentBufferIdSource,
   segmentsOut: OfflineSegmentBufferIdSource,
   options?: LanguageIdLabelOptions
-): Promise<LabelOfflineSegmentsResult> {
+): Promise<LanguageIdLabelResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
     throw new Error(
