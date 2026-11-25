@@ -236,11 +236,9 @@ const det = await detectKwsModel({
 console.log(det.success, det.isStreaming, det.paths?.keywords);
 ```
 
-### `createKeywordSpotting(options)` / `createStreamingKWS(options)`
+### `createKeywordSpotting(options)`
 
 Creates a `KeywordSpottingEngine`. Init modes: **`auto`** (default — `modelSource` + optional `quantization`) or **`custom`** (`initMode: 'custom'` + `modelType: 'transducer'` + `customConfig`). Shared tuning: `keywordsScore`, `keywordsThreshold`, `numTrailingBlanks`, `maxActivePaths`, `numThreads`, `provider`, `debug`.
-
-`createStreamingKWS` is an alias for `createKeywordSpotting`.
 
 ```ts
 function createKeywordSpotting(

@@ -24,8 +24,6 @@ export const DIARIZATION_MODEL_KINDS: readonly DiarizationModelKind[] = [
   'sortformer',
 ] as const;
 
-export type DiarizationConcreteModelType = DiarizationModelKind;
-
 export type DiarizationDetectResult = DiarizationDetectModelResult;
 
 export const DiarizationErrorCode = {

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   VAD_MODEL_TYPES,
-  type VADConcreteModelType,
+  type VADModelType,
   type VadCustomPathKey,
 } from 'react-native-sherpa-onnx/vad';
 import {
@@ -21,7 +21,7 @@ import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForVadCustomPathKey } from '../../utils/vadCustomInitLabels';
 
 export type VadCustomInitFormState = {
-  modelType: VADConcreteModelType;
+  modelType: VADModelType;
   fileSources: Partial<Record<VadCustomPathKey, FileSource>>;
 };
 
@@ -79,7 +79,7 @@ export function VadCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: VADConcreteModelType) => {
+  const setModelType = (modelType: VADModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 

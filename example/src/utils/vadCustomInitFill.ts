@@ -6,13 +6,13 @@ import {
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectVadModel,
-  type VADConcreteModelType,
+  type VADModelType,
   type VadCustomPathKey,
 } from 'react-native-sherpa-onnx/vad';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
 export type FillVadCustomConfigResult = {
-  modelType: VADConcreteModelType;
+  modelType: VADModelType;
   customConfig: Partial<Record<VadCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -52,10 +52,7 @@ function findOnnxByTokens(files: string[], tokens: string[]): string {
   return matches[0] ?? '';
 }
 
-function scanVadModelPath(
-  files: string[],
-  modelType: VADConcreteModelType
-): string {
+function scanVadModelPath(files: string[], modelType: VADModelType): string {
   const tokens =
     modelType === 'ten_vad'
       ? ['ten', 'ten-vad', 'ten_vad']
@@ -75,13 +72,13 @@ function toFsSource(path: string): FileSource | undefined {
   return { kind: 'fs', path: trimmed };
 }
 
-function isConcreteVadModelType(value: string): value is VADConcreteModelType {
+function isConcreteVadModelType(value: string): value is VADModelType {
   return value === 'silero_vad' || value === 'ten_vad';
 }
 
 export async function fillVadCustomConfigFromModelFolder(
   modelSource: FileSource,
-  options?: { modelTypeOverride?: VADConcreteModelType }
+  options?: { modelTypeOverride?: VADModelType }
 ): Promise<FillVadCustomConfigResult> {
   const detectResult = await detectVadModel(modelSource, {
     modelType: options?.modelTypeOverride ?? 'auto',

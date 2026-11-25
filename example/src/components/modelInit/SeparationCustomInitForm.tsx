@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   SEPARATION_MODEL_TYPES,
-  type SeparationConcreteModelType,
+  type SeparationModelType,
 } from 'react-native-sherpa-onnx/separation';
 import {
   getCustomModelPathRequirements,
@@ -23,7 +23,7 @@ import {
 } from '../../utils/separationCustomInitLabels';
 
 export type SeparationCustomInitFormState = {
-  modelType: SeparationConcreteModelType;
+  modelType: SeparationModelType;
   fileSources: Partial<Record<SeparationCustomPathKey, FileSource>>;
 };
 
@@ -81,7 +81,7 @@ export function SeparationCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: SeparationConcreteModelType) => {
+  const setModelType = (modelType: SeparationModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 

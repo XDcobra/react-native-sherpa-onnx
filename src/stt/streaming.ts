@@ -237,10 +237,3 @@ export async function createStreamingSTT(
 
   return engine;
 }
-
-/**
- * Alias of {@link createStreamingSTT}.
- * @throws {Error} `STT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Streaming STT initialization failed` / `STT_INIT_FAILED`).
- */
-export const createLiveSTT = createStreamingSTT;

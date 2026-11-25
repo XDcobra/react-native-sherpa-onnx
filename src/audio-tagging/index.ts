@@ -39,7 +39,7 @@ export {
 } from './types';
 export type {
   AudioTaggingAutoInitializeOptions,
-  AudioTaggingConcreteModelType,
+  AudioTaggingModelType,
   AudioTaggingCustomInitializeOptions,
   AudioTaggingEngine,
   AudioTaggingEvent,
@@ -47,7 +47,6 @@ export type {
   AudioTaggingInitializeOptions,
   AudioTaggingLivePipelineOptions,
   AudioTaggingLiveSegmentEvent,
-  AudioTaggingModelType,
   AudioTaggingResult,
   AudioTaggingSegmentEvent,
   AudioTaggingTagOptions,

@@ -28,8 +28,6 @@ export const SEPARATION_MODEL_TYPES: readonly SeparationModelType[] = [
 
 export type SeparationDetectResult = SeparationDetectModelResult;
 
-export type SeparationConcreteModelType = SeparationModelType;
-
 export type SeparationInitOptionsShared = {
   numThreads?: number;
   provider?: string;
@@ -105,7 +103,7 @@ export const SEPARATION_STEM_LABELS: readonly ['vocals', 'accompaniment'] = [
 
 export type SeparationEngineInfo = {
   instanceId: string;
-  modelType: SeparationConcreteModelType;
+  modelType: SeparationModelType;
   sampleRate: number;
   numStems: number;
 };

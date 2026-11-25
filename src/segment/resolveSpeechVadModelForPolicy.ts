@@ -1,6 +1,6 @@
 import { detectVadModel } from '../vad/engine';
 import { resolveVadCustomConfigPaths } from '../vad/customConfig';
-import type { VADConcreteModelType } from '../vad/types';
+import type { VADModelType } from '../vad/types';
 import type {
   SpeechVadModelConfig,
   SpeechVadSegmentationPolicy,
@@ -74,4 +74,4 @@ export function isSpeechVadSegmentationPolicy(policy: {
   return policy.evaluator === 'speech_vad_model';
 }
 
-export type { VADConcreteModelType };
+export type { VADModelType };

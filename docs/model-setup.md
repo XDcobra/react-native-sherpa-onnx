@@ -374,7 +374,7 @@ const packPath = await getAssetPackPath('core_models');
 // null until pack is fetched / ready
 ```
 
-Returns the `models` directory inside an installed pack. Alias: `getPlayAssetDeliveryModelsPath`.
+Returns the `models` directory inside an installed pack.
 
 Fetch workflow: [model-delivery-pad-odr.md](model-delivery-pad-odr.md).
 

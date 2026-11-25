@@ -430,7 +430,6 @@ export type {
   StreamingEnhancementEngine,
   StreamingEnhancementEngineOf,
   StreamingEnhancementEngineForInit,
-  StreamingEnhancementInitializeOptions,
   StreamingEnhancementEnhanceOptions,
   EnhancementPipelineHandle,
 } from './streamingTypes';

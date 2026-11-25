@@ -334,5 +334,3 @@ export async function createKeywordSpotting(
 
   return engine;
 }
-
-export const createStreamingKWS = createKeywordSpotting;

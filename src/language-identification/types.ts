@@ -33,8 +33,6 @@ export const LANGUAGE_ID_MODEL_TYPES: readonly LanguageIdModelType[] = [
   'whisper',
 ] as const;
 
-export type LanguageIdConcreteModelType = LanguageIdModelType;
-
 export type LanguageIdDetectResult = LanguageIdDetectModelResult;
 
 export type LanguageIdDetectOptions = {

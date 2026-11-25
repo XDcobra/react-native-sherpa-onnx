@@ -6,9 +6,6 @@ import type {
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 
-export type StreamingEnhancementInitializeOptions =
-  EnhancementInitializeOptions;
-
 export interface StreamingEnhancementEnhanceOptions {
   segmentation?: EnhanceSegmentationConfig;
 }
@@ -55,7 +52,7 @@ export type StreamingEnhancementEngine = {
 }[EnhancementConcreteModelType];
 
 export type StreamingEnhancementEngineForInit<
-  O extends StreamingEnhancementInitializeOptions
+  O extends EnhancementInitializeOptions
 > = O extends { modelType: infer T }
   ? T extends EnhancementConcreteModelType
     ? StreamingEnhancementEngineOf<T>

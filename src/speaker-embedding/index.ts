@@ -18,14 +18,13 @@ import type {
 export type {
   DetectedModelEntry,
   DetectionSource,
-  SpeakerEmbeddingConcreteModelType,
+  SpeakerEmbeddingModelType,
   SpeakerEmbeddingDetectResult,
   SpeakerEmbeddingEngine,
   SpeakerEmbeddingExtractOptions,
   SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
   SpeakerEmbeddingManager,
-  SpeakerEmbeddingModelType,
 } from './types';
 export {
   DETECTION_SOURCES,

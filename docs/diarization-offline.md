@@ -257,7 +257,6 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | --- | --- |
 | `DiarizationModelKind` | `'pyannote' \| 'reverb' \| 'sortformer'` |
 | `DIARIZATION_MODEL_KINDS` | Readonly runtime list of model kinds |
-| `DiarizationConcreteModelType` | Alias of `DiarizationModelKind` |
 | `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
 | `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOn?, minDurationOff?, numThreads?, provider?, debug? }` |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |

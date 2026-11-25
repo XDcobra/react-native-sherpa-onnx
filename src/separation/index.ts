@@ -480,7 +480,6 @@ export async function createSeparation(
 
 export type {
   SeparationModelType,
-  SeparationConcreteModelType,
   SeparationInitOptionsShared,
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,

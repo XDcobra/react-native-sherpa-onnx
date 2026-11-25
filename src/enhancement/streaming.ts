@@ -16,8 +16,8 @@ import type {
   EnhancementPipelineHandle,
   StreamingEnhancementEngineForInit,
   StreamingEnhancementEnhanceOptions,
-  StreamingEnhancementInitializeOptions,
 } from './streamingTypes';
+import type { EnhancementInitializeOptions } from './types';
 import { sdkError } from '../sdkError';
 
 let streamingEnhancementInstanceCounter = 0;
@@ -79,7 +79,7 @@ function createEnhancementPipelineHandle(
  * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ONLINE_ENHANCEMENT_INIT_ERROR`).
  */
 export async function createStreamingEnhancement<
-  O extends StreamingEnhancementInitializeOptions
+  O extends EnhancementInitializeOptions
 >(options: O): Promise<StreamingEnhancementEngineForInit<O>> {
   const instanceId = `streaming_enhancement_${++streamingEnhancementInstanceCounter}`;
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);

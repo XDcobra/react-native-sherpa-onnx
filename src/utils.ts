@@ -97,11 +97,6 @@ export async function getAssetPackPath(
   return SherpaOnnx.getAssetPackPath(packName);
 }
 
-/**
- * Alias for {@link getAssetPackPath}. Use for PAD (Play Asset Delivery) model discovery.
- */
-export const getPlayAssetDeliveryModelsPath = getAssetPackPath;
-
 export {
   fetchAssetPack,
   getAssetPackState,

@@ -745,7 +745,7 @@ export async function createSTT(
 }
 
 // Streaming (online) STT
-export { createStreamingSTT, createLiveSTT } from './streaming';
+export { createStreamingSTT } from './streaming';
 export type {
   OnlineSTTModelType,
   LiveSttEngine,

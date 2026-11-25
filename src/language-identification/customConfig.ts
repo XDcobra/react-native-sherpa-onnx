@@ -5,7 +5,7 @@ import {
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
 import { LanguageIdErrorCode } from './types';
-import type { LanguageIdConcreteModelType } from './types';
+import type { LanguageIdModelType } from './types';
 
 export type LanguageIdCustomPathKey = 'encoder' | 'decoder';
 
@@ -25,7 +25,7 @@ export function assertLanguageIdCustomConfig(
 }
 
 export async function resolveLanguageIdCustomConfigPaths(
-  modelType: LanguageIdConcreteModelType,
+  modelType: LanguageIdModelType,
   customConfig: LanguageIdCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

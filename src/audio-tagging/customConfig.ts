@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { AudioTaggingConcreteModelType } from './types';
+import type { AudioTaggingModelType } from './types';
 import { AudioTaggingErrorCode } from './types';
 
 export type AudioTaggingCustomPathKey = 'model' | 'labels';
@@ -25,7 +25,7 @@ export function assertAudioTaggingCustomConfig(
 }
 
 export async function resolveAudioTaggingCustomConfigPaths(
-  modelType: AudioTaggingConcreteModelType,
+  modelType: AudioTaggingModelType,
   customConfig: AudioTaggingCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

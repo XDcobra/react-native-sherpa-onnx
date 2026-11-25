@@ -206,14 +206,6 @@ const engine = await createStreamingSTT({
 });
 ```
 
-### `createLiveSTT(options)`
-
-Alias of `createStreamingSTT`.
-
-```ts
-function createLiveSTT(options: StreamingSttInitOptions): Promise<LiveSttEngine>;
-```
-
 ### `engine.transcribe(audioIn, textOut, options?)`
 
 Starts one native STT pipeline for this engine instance.
