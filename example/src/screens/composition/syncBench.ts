@@ -11,10 +11,13 @@ import {
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import {
+  createOfflineAudioBufferFromVideo,
   createOfflineVideoBufferFromFile,
   exportVideoFrame,
   releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
+import { releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
+import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   createOfflineImageBufferFromFiles,
   exportOfflineImageBufferFrame,
@@ -84,6 +87,12 @@ export type SyncRequest = {
    * the end (see `runTailChecks`).
    */
   tailChecks?: boolean;
+  /**
+   * The PCM player on the clip's sound: a paused start at `startAtUs`, play,
+   * the position events, `seekTo(positionUs)`, `getStatus()` and the destroyed
+   * state (`[P5-SYNC] pcm ...`), before the preview run.
+   */
+  pcmChecks?: boolean;
 };
 
 /** `computeAudioPeaks` of a pushed clip: bucket count, start and frames per request, logged for the checker. */
@@ -330,6 +339,72 @@ async function runParityChecks(
 }
 
 type FunctionLine = { step: string; ok: boolean; detail: string };
+
+/** The PCM player's times are microseconds: start, play, position events, seek, status, destroy. */
+async function runPcmChecks(
+  video: Awaited<ReturnType<typeof createOfflineVideoBufferFromFile>>,
+  log: (l: FunctionLine) => void
+): Promise<void> {
+  const { audio } = await createOfflineAudioBufferFromVideo(video);
+  const positions: number[] = [];
+  const player = await createPcmPlayer(audio, {
+    startAtUs: 500_000,
+    autoplay: false,
+    onPosition: (e) => positions.push(e.positionUs),
+  });
+  const check = (step: string, ok: boolean, detail: string) =>
+    log({ step, ok, detail });
+  try {
+    let s = await player.getStatus();
+    check(
+      'created paused at startAtUs 500000',
+      s.state === 'paused' && Math.abs(s.positionUs - 500_000) < 50_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    await player.resume();
+    await sleep(1000);
+    s = await player.getStatus();
+    check(
+      'plays on from the start (about 1500000 after 1 s)',
+      s.state === 'playing' &&
+        s.positionUs > 1_100_000 &&
+        s.positionUs < 2_200_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    check(
+      'position events in microseconds',
+      positions.length > 0 &&
+        positions.every((u) => u >= 400_000 && u < 2_500_000),
+      `${positions.length} events, first ${positions[0]} last ${
+        positions[positions.length - 1]
+      } us`
+    );
+    await player.pause();
+    await player.seekTo(3_000_000);
+    await sleep(200);
+    s = await player.getStatus();
+    check(
+      'seekTo(3000000) while paused',
+      s.state === 'paused' && Math.abs(s.positionUs - 3_000_000) < 50_000,
+      `${s.state} at ${s.positionUs} us`
+    );
+    await player.destroy();
+    try {
+      await player.getStatus();
+      check('a destroyed player rejects', false, 'getStatus resolved');
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      check(
+        'a destroyed player rejects',
+        code === 'PCM_PLAYER_DESTROYED',
+        `${code}`
+      );
+    }
+  } finally {
+    await player.destroy().catch(() => {});
+    await releasePipelineAudioBuffer(audio).catch(() => {});
+  }
+}
 
 /** The function check: what the controls do on the composition's output timeline. */
 async function runFunctionChecks(
@@ -658,6 +733,14 @@ export async function runSyncRequest(
         ? { kind: 'fs', path: `${dir}/${req.clipFile}` }
         : fileSourceFromBundledPath(CLAP_CLIP)
     );
+    if (req.pcmChecks) {
+      await runPcmChecks(video, (l) => {
+        functionLines.push(l);
+        console.log(
+          `[P5-SYNC] pcm ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+        );
+      });
+    }
     const clipUs = Math.max(
       1,
       (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
