@@ -16,7 +16,7 @@ import {
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { detectSttModel } from 'react-native-sherpa-onnx/stt';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
   toDetectSource,
@@ -107,9 +107,9 @@ export function getSttModelPathConfig(
     return getFileModelPath(modelId, ModelCategory.Stt);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export function createSttModelPathContext(

@@ -62,7 +62,7 @@ import {
 } from '../../components/SegmentationPolicyControls';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   toDetectSource,
 } from '../../modelConfig';
@@ -254,7 +254,7 @@ export default function StreamingTTSScreen() {
       if (downloadedModelIds.includes(modelFolder)) {
         return getFileModelPath(modelFolder, ModelCategory.Tts);
       }
-      return getAssetModelPath(modelFolder);
+      return getBundledModelFileSource(modelFolder);
     },
     [downloadedModelIds, padModelIds, padModelsPath]
   );
@@ -306,7 +306,7 @@ export default function StreamingTTSScreen() {
                   resolvedPadPath ?? padPath
                 )
               : ttsFolders.includes(folder)
-              ? getAssetModelPath(folder)
+              ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
             const detected = await detectTtsModel(
               await toDetectSource(source),

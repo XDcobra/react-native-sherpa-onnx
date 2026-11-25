@@ -62,7 +62,7 @@ import {
   toFileSource,
 } from '../../utils/fileSourceFromUri';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   toDetectSource,
 } from '../../modelConfig';
@@ -258,7 +258,7 @@ export default function LivePipelineShowcaseScreen() {
             const source = sttPadSet.has(folder)
               ? getFileModelPath(folder, ModelCategory.Stt, padPath)
               : sttAssetSet.has(folder)
-              ? getAssetModelPath(folder)
+              ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
             const detected = await detectSttModel(
               await toDetectSource(source),
@@ -286,7 +286,7 @@ export default function LivePipelineShowcaseScreen() {
             const source = ttsPadSet.has(folder)
               ? getFileModelPath(folder, ModelCategory.Tts, padPath)
               : ttsAssetSet.has(folder)
-              ? getAssetModelPath(folder)
+              ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
             const detected = await detectTtsModel(
               await toDetectSource(source),
@@ -429,7 +429,7 @@ export default function LivePipelineShowcaseScreen() {
           : getFileModelPath(folder, ModelCategory.Stt)
         : sttDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Stt)
-        : getAssetModelPath(folder);
+        : getBundledModelFileSource(folder);
       return toDetectSource(source);
     },
     [sttPadIds, sttPadPath, sttDownloadedIds]
@@ -443,7 +443,7 @@ export default function LivePipelineShowcaseScreen() {
           : getFileModelPath(folder, ModelCategory.Tts)
         : ttsDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Tts)
-        : getAssetModelPath(folder);
+        : getBundledModelFileSource(folder);
       return toDetectSource(source);
     },
     [ttsPadIds, ttsPadPath, ttsDownloadedIds]

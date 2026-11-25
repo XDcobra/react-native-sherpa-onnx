@@ -48,20 +48,6 @@ export function getBundledModelFileSource(modelName: string): FileSource {
 }
 
 /**
- * @deprecated Use {@link getBundledModelFileSource}; kept for call-site stability.
- */
-export function getModelPath(modelName: string): FileSource {
-  return getBundledModelFileSource(modelName);
-}
-
-/**
- * @deprecated Use {@link getBundledModelFileSource}; kept for call-site stability.
- */
-export function getAssetModelPath(modelName: string): FileSource {
-  return getBundledModelFileSource(modelName);
-}
-
-/**
  * Get file system model path for a model folder name.
  *
  * @param modelName - Model folder name (e.g., 'sherpa-onnx-whisper-tiny-en')

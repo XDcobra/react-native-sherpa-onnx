@@ -15,7 +15,7 @@ import {
 } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
 } from '../modelConfig';
@@ -93,9 +93,9 @@ export function getAlignmentModelPathConfig(
     return getFileModelPath(modelId, ModelCategory.Alignment);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export async function loadAlignmentModelCatalog(): Promise<AlignmentCatalogSnapshot> {
