@@ -2739,6 +2739,184 @@ TEST(PreviewComposition, WithoutAViewTheCompositionEndsWithItsSound) {
   VideoRegistry::Instance().Release(entry->id());
 }
 
+namespace {
+/**
+ * An output that plays in real time behind what it was given (up to 250 ms ahead,
+ * like a platform track): it reports `PlayedOut` only once that is heard, and notes
+ * what was still unplayed when it was paused.
+ */
+class LaggingOutput : public IAudioRenderer {
+ public:
+  Status Open(int rate, int) override {
+    std::lock_guard<std::mutex> l(mu_);
+    rate_ = rate;
+    return Status::Ok();
+  }
+  void Start() override {
+    std::lock_guard<std::mutex> l(mu_);
+    Advance();
+    playing_ = true;
+  }
+  void Pause() override {
+    std::lock_guard<std::mutex> l(mu_);
+    Advance();
+    if (playing_) unplayedAtPause = written_ - head_;
+    playing_ = false;
+  }
+  void Flush(uint64_t) override {
+    std::lock_guard<std::mutex> l(mu_);
+    written_ = head_ = 0;
+  }
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float*, int frames, int64_t) override {
+    std::lock_guard<std::mutex> l(mu_);
+    Advance();
+    if (written_ - head_ + frames > rate_ / 4) return 0;
+    written_ += frames;
+    return frames;
+  }
+  void Close() override {}
+  int64_t FramesWritten() override {
+    std::lock_guard<std::mutex> l(mu_);
+    return written_;
+  }
+  int64_t HeadPosition() override {
+    std::lock_guard<std::mutex> l(mu_);
+    Advance();
+    return head_;
+  }
+  bool PlayedOut() override {
+    std::lock_guard<std::mutex> l(mu_);
+    Advance();
+    return head_ >= written_;
+  }
+  std::atomic<int64_t> unplayedAtPause{-1};
+
+ private:
+  void Advance() {
+    const int64_t now = SteadyNowNs();
+    if (playing_ && lastNs_ != 0) {
+      carry_ += (now - lastNs_) * rate_;
+      head_ = std::min(written_, head_ + carry_ / 1'000'000'000LL);
+      carry_ %= 1'000'000'000LL;
+    }
+    lastNs_ = now;
+  }
+  std::mutex mu_;
+  bool playing_ = false;
+  int rate_ = 48000;
+  int64_t written_ = 0;
+  int64_t head_ = 0;
+  int64_t lastNs_ = 0;
+  int64_t carry_ = 0;
+};
+
+/** A composition view whose picture is over once its first frame is shown. */
+class ShortPicture : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override { return Status::Ok(); }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t, int64_t, int64_t) override {
+    if (!pending_) return;
+    pending_ = false;
+    if (onFirstFrameShown) onFirstFrameShown(gen_, tUs_);
+    if (onEos) onEos(gen_);
+  }
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+  bool IsSequenceRenderer() const override { return true; }
+  Status StartSequence(int64_t tUs, uint64_t gen, bool soft) override {
+    if (!soft) {
+      pending_ = true;
+      gen_ = gen;
+      tUs_ = tUs;
+    }
+    return Status::Ok();
+  }
+
+ private:
+  bool pending_ = false;
+  uint64_t gen_ = 0;
+  int64_t tUs_ = 0;
+};
+
+struct CompositionEnd {
+  bool ended = false;
+  int64_t tookMs = 0;
+  int64_t written = 0;
+  int64_t unplayedAtPause = -1;
+};
+
+/** Plays a 300 ms composition into a lagging output until it ends. */
+CompositionEnd PlayCompositionToTheEnd(bool withView) {
+  CompositionEnd r;
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  if (!opened.ok()) return r;
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  auto out = std::make_unique<LaggingOutput>();
+  LaggingOutput* o = out.get();
+  player->TakeAudioRenderer(std::move(out));
+  if (withView) player->TakeVideoRenderer(std::make_unique<ShortPicture>());
+  if (player->SetComposition(MakeSpec({Seg(500'000, 800'000)})).ok) {
+    PreviewInput play;
+    play.kind = PreviewInputKind::Play;
+    const int64_t t0 = SteadyNowNs();
+    player->Post(play, player->state().positionUs);
+    const int64_t deadline = t0 + 5'000'000'000LL;
+    while (player->state().state != PreviewState::Ended && SteadyNowNs() < deadline) {
+      player->PumpOnce();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    r.tookMs = (SteadyNowNs() - t0) / 1'000'000;
+    r.ended = player->state().state == PreviewState::Ended;
+    // Ended pauses the output (on the pump).
+    for (int i = 0; i < 50 && o->unplayedAtPause.load() < 0; ++i) {
+      player->PumpOnce();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    r.written = o->FramesWritten();
+    r.unplayedAtPause = o->unplayedAtPause.load();
+  }
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+  return r;
+}
+}  // namespace
+
+// A composition whose picture ended before its sound (the frame is shown, then the
+// view reports the end) ends once the output played the sound it still buffers, not
+// when the feeder wrote the last of it.
+TEST(PreviewComposition, APictureThatEndsFirstWaitsForTheBufferedSound) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  const CompositionEnd r = PlayCompositionToTheEnd(true);
+  ASSERT_TRUE(r.ended) << "took " << r.tookMs << " ms";
+  EXPECT_GT(r.written, 0);
+  EXPECT_EQ(r.unplayedAtPause, 0) << "frames still buffered when the output was paused";
+  EXPECT_GE(r.tookMs, 250) << "300 ms of sound cannot be heard sooner";
+}
+
+// Without a view the end of a composition's sound is its end: also after the output
+// played what it holds.
+TEST(PreviewComposition, WithoutAViewTheEndWaitsForTheBufferedSound) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  const CompositionEnd r = PlayCompositionToTheEnd(false);
+  ASSERT_TRUE(r.ended) << "took " << r.tookMs << " ms";
+  EXPECT_GT(r.written, 0);
+  EXPECT_EQ(r.unplayedAtPause, 0) << "frames still buffered when the output was paused";
+  EXPECT_GE(r.tookMs, 250) << "300 ms of sound cannot be heard sooner";
+}
+
 // The parity preset of the example (clap clip: [2,4) s, 0.5 s blank, [0,2) s, [6,8) s):
 // a seek into the first piece shows the frame nearest to the target, not one of a later piece.
 TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) {
