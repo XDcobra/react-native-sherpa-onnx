@@ -79,7 +79,7 @@ class FakeOutput : public preview::IAudioRenderer {
   int Write(const float* data, int frames, int64_t) override {
     std::lock_guard<std::mutex> l(mu_);
     if (Now() < stallUntilMs.load()) return 0;
-    const int64_t room = rate_ / 20 - (written_ - HeadLocked());
+    const int64_t room = rate_ * holdMs / 1000 - (written_ - HeadLocked());
     const int n = static_cast<int>(std::min<int64_t>(frames, std::max<int64_t>(room, 0)));
     captured.insert(captured.end(), data, data + static_cast<size_t>(n) * channels_);
     written_ += n;
@@ -99,6 +99,8 @@ class FakeOutput : public preview::IAudioRenderer {
   std::vector<float> captured;
   std::atomic<double> stallUntilMs{0};
   int flushes = 0;
+  /** What the device holds ahead of its head. */
+  int holdMs = 50;
 
   static double Now() {
     using namespace std::chrono;
@@ -246,6 +248,66 @@ TEST(AudioMixPlayer, SeekAndLivePlanChangeWithoutRestart) {
   for (size_t i = 1; i < mixed; ++i) {
     ASSERT_LT(std::fabs(out->captured[i] - out->captured[i - 1]), 0.25f / 480 + 1e-6f) << i;
   }
+  EXPECT_EQ(player.Stats().planSwaps, 2u);
+  player.Stop();
+  pa_release_buffer(id);
+}
+
+// After the end only `play` starts again: a volume change or a seek leaves the
+// player stopped (a seek moves its position).
+TEST(AudioMixPlayer, OnlyPlayStartsAgainAfterTheEnd) {
+  const std::string id = Buffer(RampSamples(kRate * 3 / 10));  // 300 ms
+  auto mixer = Mixer(id, kRate * 3 / 10);
+  auto* out = new FakeOutput();
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000));
+  const size_t atEnd = out->CapturedSize();
+  player.SetVolume(0.5f);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_EQ(player.Stats().state, "ended") << "a volume change restarted the play";
+  EXPECT_EQ(player.Stats().positionUs, 300000);
+  EXPECT_EQ(out->CapturedSize(), atEnd);
+  player.Seek(100'000);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_EQ(player.Stats().state, "paused") << "a seek after the end started the play";
+  EXPECT_EQ(player.Stats().positionUs, 100000);
+  EXPECT_EQ(out->CapturedSize(), atEnd);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000));
+  EXPECT_GE(out->CapturedSize(), atEnd + static_cast<size_t>(kRate / 5))
+      << "play from the seek point to the end";
+  player.Stop();
+  pa_release_buffer(id);
+}
+
+// A longer plan published while the output already holds the end's silence:
+// the player plays on to the new end instead of stopping at the old one.
+TEST(AudioMixPlayer, ALongerPlanNearTheEndPlaysOnToTheNewEnd) {
+  const std::string id = Buffer(std::vector<float>(kRate, 0.5f));  // 1 s
+  auto mixer = Mixer(id, kRate * 3 / 10);                            // plays 300 ms of it
+  auto* out = new FakeOutput();
+  out->holdMs = 500;  // the player's 200 ms look-ahead decides what is written
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  // Within the last 200 ms everything up to the end is written.
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().positionUs > 150'000; }, 2000));
+  ASSERT_NE(player.Stats().state, "ended");
+  MixPlan p;
+  p.channels = 1;
+  Clip c;
+  c.id = "a";
+  c.source.ref = id;
+  c.sourceOutUs = 600'000;
+  p.clips = {c};
+  ASSERT_TRUE(mixer->Update(p, nullptr).ok);
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 4000));
+  const auto st = player.Stats();
+  EXPECT_EQ(st.durationUs, 600000);
+  EXPECT_EQ(st.positionUs, 600000) << "stopped at the old end";
+  EXPECT_EQ(st.underruns, 0);
   EXPECT_EQ(player.Stats().planSwaps, 2u);
   player.Stop();
   pa_release_buffer(id);

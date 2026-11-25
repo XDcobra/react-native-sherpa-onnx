@@ -66,6 +66,8 @@ class MixPlayer {
   void ApplyCommands();
   int64_t PositionFrames();
   void Fill();
+  /** Render thread: drop what the output holds and continue from `frame`. */
+  void RestartAt(int64_t frame);
 
   std::weak_ptr<AudioMixer> mixer_;
   std::unique_ptr<preview::IAudioRenderer> out_;
@@ -77,6 +79,8 @@ class MixPlayer {
   std::mutex cmdMu_;
   std::condition_variable cv_;
   bool wantPlay_ = false;
+  /** A `Play` since the last command was applied (play after the end starts over). */
+  bool playRequested_ = false;
   int64_t wantSeekFrame_ = -1;
   float wantVolume_ = -1;
   bool cmdPending_ = false;

@@ -279,8 +279,13 @@ std::string AttachPreview(const std::string& id, const std::string& playerId) {
   }
   auto pv = preview::PreviewRegistry::Instance().Get(playerId);
   if (!pv) return ErrorJson(kErrPreviewNotFound, "preview " + playerId + " not found");
-  // One playhead per mixer: its own output stops while a preview plays it.
+  // One playhead per mixer: its own output stops while a preview plays it, and
+  // a preview that played it before gives it up (the engine renders on one
+  // thread only).
   m->SetPlayer(nullptr);
+  const std::string current = PreviewOf(id);
+  if (current == playerId) return StatusJson(id);
+  if (!current.empty()) DetachFromPreviews(id);
   auto st = pv->SetAudioProvider(std::make_shared<MixPreviewProvider>(m));
   if (!st.ok) return Fail(st);
   return StatusJson(id);

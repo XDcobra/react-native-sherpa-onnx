@@ -53,6 +53,7 @@ Status MixPlayer::Open() {
 void MixPlayer::Play() {
   std::lock_guard<std::mutex> lock(cmdMu_);
   wantPlay_ = true;
+  playRequested_ = true;
   cmdPending_ = true;
   cv_.notify_all();
 }
@@ -109,6 +110,7 @@ int64_t MixPlayer::PositionFrames() {
 
 void MixPlayer::ApplyCommands() {
   bool play;
+  bool playRequested;
   int64_t seek;
   float volume;
   {
@@ -116,6 +118,8 @@ void MixPlayer::ApplyCommands() {
     if (!cmdPending_) return;
     cmdPending_ = false;
     play = wantPlay_;
+    playRequested = playRequested_;
+    playRequested_ = false;
     seek = wantSeekFrame_;
     wantSeekFrame_ = -1;
     volume = wantVolume_;
@@ -124,24 +128,10 @@ void MixPlayer::ApplyCommands() {
   auto mixer = mixer_.lock();
   if (!mixer) return;
   if (volume >= 0) out_->SetVolume(volume);
-  if (play && ended_ && seek < 0) seek = 0;  // Play after the end starts over.
-  if (seek >= 0) {
-    out_->Pause();
-    out_->Flush(0);
-    mixer->engine().RequestSeek(seek);
-    // The engine moves its playhead at its next block; until then its cursor
-    // still says where it was (e.g. the end, for a play after the end).
-    seekPending_ = seek;
-    baseFrame_ = seek;
-    written_ = 0;
-    pendingFrames_ = 0;
-    pendingOffset_ = 0;
-    endFrame_ = -1;
-    started_ = false;
-    ended_ = false;
-    starved_ = false;
-    if (clock_) clock_->SetRate(0, seek * 1000000LL / rate_);
-  }
+  // Play after the end starts over; any other command after the end (volume,
+  // seek) leaves the player where the end left it.
+  if (playRequested && ended_ && seek < 0) seek = 0;
+  if (seek >= 0) RestartAt(seek);
   if (play && !playing_) {
     playing_ = true;
     if (started_) {
@@ -163,10 +153,40 @@ void MixPlayer::ApplyCommands() {
   }
 }
 
+void MixPlayer::RestartAt(int64_t frame) {
+  auto mixer = mixer_.lock();
+  if (!mixer) return;
+  out_->Pause();
+  out_->Flush(0);
+  mixer->engine().RequestSeek(frame);
+  // The engine moves its playhead at its next block; until then its cursor
+  // still says where it was (e.g. the end, for a play after the end).
+  seekPending_ = frame;
+  baseFrame_ = frame;
+  written_ = 0;
+  pendingFrames_ = 0;
+  pendingOffset_ = 0;
+  endFrame_ = -1;
+  started_ = false;
+  ended_ = false;
+  starved_ = false;
+  if (clock_) clock_->SetRate(0, frame * 1000000LL / rate_);
+}
+
 void MixPlayer::Fill() {
   auto mixer = mixer_.lock();
   if (!mixer) return;
   MixEngine& engine = mixer->engine();
+  if (endFrame_ >= 0 && seekPending_ < 0 && engine.hasPendingPlan()) {
+    // The output holds the end's silence and renders nothing more, so the
+    // engine would never take a plan published now: take it (an empty block),
+    // and when it is longer, drop the queued silence and play on from here.
+    engine.Render(pending_.data(), 0);
+    if (engine.cursor() < engine.frames()) {
+      RestartAt(std::min(PositionFrames(), endFrame_));
+      return;
+    }
+  }
   const int64_t aheadMax = static_cast<int64_t>(rate_) * kAheadMs / 1000;
   bool atEnd = false;
   bool refused = false;
@@ -245,6 +265,12 @@ void MixPlayer::Fill() {
   if (atEnd && started_ && pos >= endFrame_) {
     ended_ = true;
     playing_ = false;
+    {
+      // The end stops the play: a later command other than `Play` must not
+      // start it again.
+      std::lock_guard<std::mutex> lock(cmdMu_);
+      if (!playRequested_) wantPlay_ = false;
+    }
     if (clock_) {
       clock_->SetRate(0, endFrame_ * 1000000LL / rate_);
     } else {

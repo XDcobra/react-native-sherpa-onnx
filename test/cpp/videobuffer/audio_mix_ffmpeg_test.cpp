@@ -11,6 +11,8 @@
 #include "core/Uuid.h"
 #include "encode/ExportPlan.h"
 #include "mix/AudioMixer.h"
+#include "mix/MixBridge.h"
+#include "mix/MixPlan.h"
 #include "mix/MixFileDecode.h"
 #include "mix/MixRender.h"
 #include "mix/MixSource.h"
@@ -631,4 +633,66 @@ TEST(AudioMixPreview, DetachingTheMixStopsItsRenderingAtOnce) {
   player->Post({preview::PreviewInputKind::Release}, 0);
   player.reset();
   VideoRegistry::Instance().Release(entry->id());
+}
+
+// One playhead per mixer: attaching a mixer to a second preview takes it from
+// the first (two previews would render one MixEngine from two feeder threads).
+TEST(AudioMixPreview, AttachingAMixerToASecondPreviewDetachesItFromTheFirst) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  pa_configure_cache_dir(::testing::TempDir());
+  std::vector<float> samples(48000, 0.25f);
+  std::string json, code, msg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 48000, 1, &json,
+                                             &code, &msg))
+      << msg;
+  const auto at = json.find("off_");
+  const std::string buf = json.substr(at, json.find('"', at) - at);
+  MixPlan plan;
+  Clip c;
+  c.id = "a";
+  c.source.ref = buf;
+  c.sourceOutUs = 1'000'000;
+  plan.clips = {c};
+  std::vector<double> nums;
+  std::vector<std::string> strs;
+  EncodeMixPlanWire(plan, &nums, &strs);
+  const std::string created = bridge::Create(nums, strs, "");
+  ASSERT_EQ(created.find("errorCode"), std::string::npos) << created;
+  const auto mat = created.find("mix_");
+  const std::string mid = created.substr(mat, created.find('"', mat) - mat);
+
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  auto& previews = preview::PreviewRegistry::Instance();
+  preview::PreviewPlayerOptions opts;
+  opts.audioDecision = preview::AudioDecision::Track;
+  auto a = previews.Create(entry, opts);
+  auto b = previews.Create(entry, opts);
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  for (auto* p : {a.get(), b.get()}) {
+    ASSERT_TRUE(p->Post({preview::PreviewInputKind::Prepare}, 0).status.ok);
+    ASSERT_TRUE(p->Post({preview::PreviewInputKind::Prepared}, 0).status.ok);
+    p->TakeAudioRenderer(std::make_unique<SinkAudio>());
+  }
+
+  const std::string first = bridge::AttachPreview(mid, a->id());
+  ASSERT_EQ(first.find("errorCode"), std::string::npos) << first;
+  ASSERT_NE(bridge::MixerOfProvider(a->audioProvider()), nullptr);
+  const std::string second = bridge::AttachPreview(mid, b->id());
+  ASSERT_EQ(second.find("errorCode"), std::string::npos) << second;
+  EXPECT_NE(bridge::MixerOfProvider(b->audioProvider()), nullptr);
+  EXPECT_EQ(bridge::MixerOfProvider(a->audioProvider()), nullptr)
+      << "the first preview still renders the mixer";
+  // Attaching again to the preview that plays it keeps it there.
+  ASSERT_EQ(bridge::AttachPreview(mid, b->id()).find("errorCode"), std::string::npos);
+  EXPECT_NE(bridge::MixerOfProvider(b->audioProvider()), nullptr);
+
+  bridge::Release(mid);
+  EXPECT_EQ(bridge::MixerOfProvider(b->audioProvider()), nullptr);
+  previews.Release(a->id());
+  previews.Release(b->id());
+  VideoRegistry::Instance().Release(entry->id());
+  pa_release_buffer(buf);
 }
