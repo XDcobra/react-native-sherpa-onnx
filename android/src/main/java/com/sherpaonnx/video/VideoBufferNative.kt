@@ -166,6 +166,9 @@ internal object VideoBufferNative {
     compositionJson: String?,
   ): HashMap<String, Any>?
 
+  /** getHdrExportSupport (E25): `{ hlg, pq, dolbyVision, encoder, reason }`, JSON. */
+  external fun nativeGetHdrExportSupport(): String
+
   /** getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream, JSON. */
   external fun nativeGetMaxConcurrentVideoDecoders(
     codec: String,

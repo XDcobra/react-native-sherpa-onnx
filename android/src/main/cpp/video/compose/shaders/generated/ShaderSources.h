@@ -133,6 +133,7 @@ inline constexpr ShaderBinding kColourFragBindings[] = {
     {"ColourUniforms", BindingKind::UniformBlock, 1},
     {"uSource", BindingKind::Sampler2D, 2},
     {"uLut", BindingKind::Sampler3D, 3},
+    {"uLut1d", BindingKind::Sampler2D, 4},
 };
 
 inline constexpr ShaderSource kColourFrag = {
@@ -141,14 +142,29 @@ inline constexpr ShaderSource kColourFrag = {
 precision highp float;
 precision highp int;
 
-layout(std140) uniform ColourUniforms
+struct ColourStage
 {
     highp vec4 stage;
     highp vec4 nits;
+    highp vec4 eetf;
+    highp vec4 eetf709;
     highp vec4 gamut0;
     highp vec4 gamut1;
     highp vec4 gamut2;
+    highp vec4 sdr0;
+    highp vec4 sdr1;
+    highp vec4 sdr2;
+    highp vec4 modes;
     highp vec4 lut;
+    highp vec4 lutMin3;
+    highp vec4 lutMax3;
+    highp vec4 lutMin1;
+    highp vec4 lutMax1;
+};
+
+layout(std140) uniform ColourUniforms
+{
+    ColourStage colour;
     highp vec4 flags;
 } u;
 
@@ -159,49 +175,38 @@ layout(std140) uniform PassUniforms
 
 uniform highp sampler2D uSource;
 uniform highp sampler3D uLut;
+uniform highp sampler2D uLut1d;
 
 in highp vec2 vUv;
 layout(location = 0) out highp vec4 oColor;
 
-highp float bt1886Eotf(highp float v)
+highp float appleLogDecode(highp float p)
 {
-    return pow(max(v, 0.0), 2.400000095367431640625);
-}
-
-highp float srgbEotf(inout highp float v)
-{
-    v = max(v, 0.0);
-    highp float _103;
-    if (v <= 0.040449999272823333740234375)
+    highp float pt = 0.2085553109645843505859375;
+    if (p >= pt)
     {
-        _103 = v / 12.9200000762939453125;
+        return exp2((p - 0.693369448184967041015625) / 0.085504792630672454833984375) - 0.00964052043855190277099609375;
     }
-    else
+    if (p >= 0.0)
     {
-        _103 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        return sqrt(p / 47.287113189697265625) + (-0.0564108788967132568359375);
     }
-    return _103;
-}
-
-highp float pqEotf(highp float e)
-{
-    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
-    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
+    return -0.0564108788967132568359375;
 }
 
 highp float hlgInverseOetf(inout highp float v)
 {
     v = max(v, 0.0);
-    highp float _204;
+    highp float _269;
     if (v <= 0.5)
     {
-        _204 = (v * v) / 3.0;
+        _269 = (v * v) / 3.0;
     }
     else
     {
-        _204 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _269 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _204;
+    return _269;
 }
 
 highp float hlgSystemGamma(highp float peakNits)
@@ -212,18 +217,57 @@ highp float hlgSystemGamma(highp float peakNits)
 highp vec3 hlgOotf(highp vec3 e, highp float peakNits)
 {
     highp float ys = dot(vec3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    highp float _243;
+    highp float _308;
     if (ys > 0.0)
     {
         highp float param = peakNits;
-        _243 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
+        _308 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _243 = 0.0;
+        _308 = 0.0;
     }
-    highp float k = _243;
+    highp float k = _308;
     return e * (k / 10000.0);
+}
+
+highp vec3 appleLogToDisplay(highp vec3 v, highp float hlgPeak)
+{
+    highp float param = v.x;
+    highp float param_1 = v.y;
+    highp float param_2 = v.z;
+    highp float param_3 = 0.75;
+    highp float _969 = hlgInverseOetf(param_3);
+    highp vec3 scene = max(vec3(appleLogDecode(param), appleLogDecode(param_1), appleLogDecode(param_2)), vec3(0.0)) * _969;
+    highp vec3 param_4 = scene;
+    highp float param_5 = hlgPeak;
+    return hlgOotf(param_4, param_5);
+}
+
+highp float bt1886Eotf(highp float v)
+{
+    return pow(max(v, 0.0), 2.400000095367431640625);
+}
+
+highp float srgbEotf(inout highp float v)
+{
+    v = max(v, 0.0);
+    highp float _168;
+    if (v <= 0.040449999272823333740234375)
+    {
+        _168 = v / 12.9200000762939453125;
+    }
+    else
+    {
+        _168 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+    }
+    return _168;
+}
+
+highp float pqEotf(highp float e)
+{
+    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
+    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
 }
 
 highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float hlgPeak)
@@ -238,12 +282,12 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 2)
     {
         highp float param_3 = v.x;
-        highp float _326 = srgbEotf(param_3);
+        highp float _391 = srgbEotf(param_3);
         highp float param_4 = v.y;
-        highp float _330 = srgbEotf(param_4);
+        highp float _395 = srgbEotf(param_4);
         highp float param_5 = v.z;
-        highp float _334 = srgbEotf(param_5);
-        return vec3(_326, _330, _334) * white;
+        highp float _399 = srgbEotf(param_5);
+        return vec3(_391, _395, _399) * white;
     }
     if (curve == 5)
     {
@@ -259,16 +303,66 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 4)
     {
         highp float param_9 = v.x;
-        highp float _375 = hlgInverseOetf(param_9);
+        highp float _440 = hlgInverseOetf(param_9);
         highp float param_10 = v.y;
-        highp float _379 = hlgInverseOetf(param_10);
+        highp float _444 = hlgInverseOetf(param_10);
         highp float param_11 = v.z;
-        highp float _383 = hlgInverseOetf(param_11);
-        highp vec3 param_12 = vec3(_375, _379, _383);
+        highp float _448 = hlgInverseOetf(param_11);
+        highp vec3 param_12 = vec3(_440, _444, _448);
         highp float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
     return v;
+}
+
+highp vec3 applyGamut(int mode, highp vec3 l, highp vec4 r0, highp vec4 r1, highp vec4 r2)
+{
+    if (mode == 0)
+    {
+        return l;
+    }
+    highp vec3 m = vec3(dot(r0.xyz, l), dot(r1.xyz, l), dot(r2.xyz, l));
+    if (mode == 1)
+    {
+        return max(m, vec3(0.0));
+    }
+    highp float y = dot(vec3(r0.w, r1.w, r2.w), m);
+    if (y <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    highp vec3 d = (vec3(y) - m) / vec3(y);
+    highp float reach = max(d.x, max(d.y, d.z));
+    if (reach <= 0.800000011920928955078125)
+    {
+        return m;
+    }
+    highp float over = reach - 0.800000011920928955078125;
+    highp float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
+    return max(vec3(y) - ((vec3(y) - m) * (compressed / reach)), vec3(0.0));
+}
+
+highp vec3 lut1dAt(highp sampler2D lut, int i)
+{
+    return texelFetch(lut, ivec2(i % 256, i / 256), 0).xyz;
+}
+
+highp vec3 sampleLut1d(highp sampler2D lut, highp vec3 rgb, highp float size)
+{
+    highp vec3 p = clamp(rgb, vec3(0.0), vec3(1.0)) * (size - 1.0);
+    highp vec3 i0 = min(floor(p), vec3(size - 2.0));
+    highp vec3 f = p - i0;
+    ivec3 i = ivec3(i0);
+    int param = i.x;
+    int param_1 = i.x + 1;
+    highp float r = mix(lut1dAt(lut, param).x, lut1dAt(lut, param_1).x, f.x);
+    int param_2 = i.y;
+    int param_3 = i.y + 1;
+    highp float g = mix(lut1dAt(lut, param_2).y, lut1dAt(lut, param_3).y, f.y);
+    int param_4 = i.z;
+    int param_5 = i.z + 1;
+    highp float b = mix(lut1dAt(lut, param_4).z, lut1dAt(lut, param_5).z, f.z);
+    return vec3(r, g, b);
 }
 
 highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float size)
@@ -333,30 +427,200 @@ highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float
     return (((c000 * w.x) + (ca * w.y)) + (cb * w.z)) + (c111 * w.w);
 }
 
-highp float bt1886InverseEotf(highp float l)
+highp vec3 sampleLut(ColourStage c, inout highp vec3 v, highp sampler3D lut3, highp sampler2D lut1)
 {
-    return pow(max(l, 0.0), 0.4166666567325592041015625);
-}
-
-highp float srgbInverseEotf(inout highp float l)
-{
-    l = max(l, 0.0);
-    highp float _124;
-    if (l <= 0.003130800090730190277099609375)
+    if (c.lut.y > 1.5)
     {
-        _124 = 12.9200000762939453125 * l;
+        highp vec3 param = (v - c.lutMin1.xyz) / (c.lutMax1.xyz - c.lutMin1.xyz);
+        highp float param_1 = c.lut.y;
+        v = sampleLut1d(lut1, param, param_1);
     }
-    else
+    if (c.lut.x > 1.5)
     {
-        _124 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        highp vec3 param_2 = (v - c.lutMin3.xyz) / (c.lutMax3.xyz - c.lutMin3.xyz);
+        highp float param_3 = c.lut.x;
+        v = sampleLutTetrahedral(lut3, param_2, param_3);
     }
-    return _124;
+    return v;
 }
 
 highp float pqInverseEotf(highp float y)
 {
     highp float p = pow(clamp(y, 0.0, 1.0), 0.1593017578125);
     return pow((0.8359375 + (18.8515625 * p)) / (1.0 + (18.6875 * p)), 78.84375);
+}
+
+highp float hermite(highp float t, highp float ks, highp float maxLum)
+{
+    highp float t2 = t * t;
+    highp float t3 = t2 * t;
+    return (((((2.0 * t3) - (3.0 * t2)) + 1.0) * ks) + (((t3 - (2.0 * t2)) + t) * (1.0 - ks))) + ((((-2.0) * t3) + (3.0 * t2)) * maxLum);
+}
+
+highp float eetfInverse(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e2 = max((pq - e.x) / e.y, 0.0);
+    bool _1089 = e2 < e.w;
+    bool _1096;
+    if (!_1089)
+    {
+        _1096 = e.w >= 1.0;
+    }
+    else
+    {
+        _1096 = _1089;
+    }
+    if (_1096)
+    {
+        return (e2 * e.y) + e.x;
+    }
+    if (e2 >= e.z)
+    {
+        return e.y + e.x;
+    }
+    highp float lo = 0.0;
+    highp float hi = 1.0;
+    for (int i = 0; i < 24; i++)
+    {
+        highp float t = 0.5 * (lo + hi);
+        highp float param = t;
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        if (hermite(param, param_1, param_2) < e2)
+        {
+            lo = t;
+        }
+        else
+        {
+            hi = t;
+        }
+    }
+    return ((e.w + ((0.5 * (lo + hi)) * (1.0 - e.w))) * e.y) + e.x;
+}
+
+highp float eetfForward(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e1 = clamp((pq - e.x) / e.y, 0.0, 1.0);
+    highp float e2 = e1;
+    bool _1036 = e1 >= e.w;
+    bool _1042;
+    if (_1036)
+    {
+        _1042 = e.w < 1.0;
+    }
+    else
+    {
+        _1042 = _1036;
+    }
+    if (_1042)
+    {
+        highp float param = (e1 - e.w) / (1.0 - e.w);
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        e2 = hermite(param, param_1, param_2);
+    }
+    return (e2 * e.y) + e.x;
+}
+
+highp vec3 toneMapMaxRgb(highp vec3 l, highp vec4 e, bool _inverse)
+{
+    highp float m = max(l.x, max(l.y, l.z));
+    if (m <= 0.0)
+    {
+        return max(l, vec3(0.0));
+    }
+    highp float param = m;
+    highp float p = pqInverseEotf(param);
+    highp float _1194;
+    if (_inverse)
+    {
+        highp float param_1 = p;
+        highp vec4 param_2 = e;
+        _1194 = eetfInverse(param_1, param_2);
+    }
+    else
+    {
+        highp float param_3 = p;
+        highp vec4 param_4 = e;
+        _1194 = eetfForward(param_3, param_4);
+    }
+    highp float q = _1194;
+    highp float param_5 = q;
+    return l * (pqEotf(param_5) / m);
+}
+
+highp float srgbInverseEotf(inout highp float l)
+{
+    l = max(l, 0.0);
+    highp float _189;
+    if (l <= 0.003130800090730190277099609375)
+    {
+        _189 = 12.9200000762939453125 * l;
+    }
+    else
+    {
+        _189 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+    }
+    return _189;
+}
+
+highp float bt1886InverseEotf(highp float l)
+{
+    return pow(max(l, 0.0), 0.4166666567325592041015625);
+}
+
+highp vec3 sdrEncode(int curve, highp vec3 l)
+{
+    highp vec3 _1366;
+    if (curve == 2)
+    {
+        highp float param = l.x;
+        highp float _1372 = srgbInverseEotf(param);
+        highp float param_1 = l.y;
+        highp float _1376 = srgbInverseEotf(param_1);
+        highp float param_2 = l.z;
+        highp float _1380 = srgbInverseEotf(param_2);
+        _1366 = vec3(_1372, _1376, _1380);
+    }
+    else
+    {
+        highp float param_3 = l.x;
+        highp float param_4 = l.y;
+        highp float param_5 = l.z;
+        _1366 = vec3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+    }
+    return _1366;
+}
+
+highp vec3 sdrDecode(int curve, highp vec3 v)
+{
+    highp vec3 _1401;
+    if (curve == 2)
+    {
+        highp float param = v.x;
+        highp float _1407 = srgbEotf(param);
+        highp float param_1 = v.y;
+        highp float _1411 = srgbEotf(param_1);
+        highp float param_2 = v.z;
+        highp float _1415 = srgbEotf(param_2);
+        _1401 = vec3(_1407, _1411, _1415);
+    }
+    else
+    {
+        highp float param_3 = v.x;
+        highp float param_4 = v.y;
+        highp float param_5 = v.z;
+        _1401 = vec3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+    }
+    return _1401;
 }
 
 highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
@@ -375,16 +639,16 @@ highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
 highp float hlgOetf(inout highp float e)
 {
     e = max(e, 0.0);
-    highp float _178;
+    highp float _243;
     if (e <= 0.083333335816860198974609375)
     {
-        _178 = sqrt(3.0 * e);
+        _243 = sqrt(3.0 * e);
     }
     else
     {
-        _178 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _243 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _178;
+    return _243;
 }
 
 highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float hlgPeak)
@@ -401,12 +665,12 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
     {
         highp vec3 s_1 = l / vec3(white);
         highp float param_3 = s_1.x;
-        highp float _428 = srgbInverseEotf(param_3);
+        highp float _493 = srgbInverseEotf(param_3);
         highp float param_4 = s_1.y;
-        highp float _432 = srgbInverseEotf(param_4);
+        highp float _497 = srgbInverseEotf(param_4);
         highp float param_5 = s_1.z;
-        highp float _436 = srgbInverseEotf(param_5);
-        return vec3(_428, _432, _436);
+        highp float _501 = srgbInverseEotf(param_5);
+        return vec3(_493, _497, _501);
     }
     if (curve == 5)
     {
@@ -425,75 +689,163 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
         highp float param_10 = hlgPeak;
         highp vec3 e = hlgInverseOotf(param_9, param_10);
         highp float param_11 = e.x;
-        highp float _479 = hlgOetf(param_11);
+        highp float _544 = hlgOetf(param_11);
         highp float param_12 = e.y;
-        highp float _483 = hlgOetf(param_12);
+        highp float _548 = hlgOetf(param_12);
         highp float param_13 = e.z;
-        highp float _487 = hlgOetf(param_13);
-        return vec3(_479, _483, _487);
+        highp float _552 = hlgOetf(param_13);
+        return vec3(_544, _548, _552);
     }
     return l;
 }
 
-highp vec3 applyColourStage(highp vec3 rgb, highp vec4 stage, highp vec4 nits, highp vec4 g0, highp vec4 g1, highp vec4 g2, highp vec4 lut, highp sampler3D lutTex)
+highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3, highp sampler2D lut1)
 {
-    if (stage.x > 0.5)
+    if (c.stage.x > 0.5)
     {
         return clamp(rgb, vec3(0.0), vec3(1.0));
     }
-    int param = int(stage.y + 0.5);
-    highp vec3 param_1 = rgb;
-    highp float param_2 = nits.x;
-    highp float param_3 = nits.z;
-    highp vec3 l = decodeCurve(param, param_1, param_2, param_3);
-    if (lut.x > 1.5)
+    int decode = int(c.stage.y + 0.5);
+    highp vec3 _1453;
+    if (decode == 6)
     {
-        highp vec3 param_4 = l;
-        highp float param_5 = lut.x;
-        l = mix(l, sampleLutTetrahedral(lutTex, param_4, param_5), vec3(nits.w));
+        highp vec3 param = rgb;
+        highp float param_1 = c.nits.z;
+        _1453 = appleLogToDisplay(param, param_1);
     }
-    if (stage.w < 0.5)
+    else
     {
-        l = max(vec3(dot(g0.xyz, l), dot(g1.xyz, l), dot(g2.xyz, l)), vec3(0.0));
+        int param_2 = decode;
+        highp vec3 param_3 = rgb;
+        highp float param_4 = c.nits.x;
+        highp float param_5 = c.nits.z;
+        _1453 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    int param_6 = int(stage.z + 0.5);
-    highp vec3 param_7 = l;
-    highp float param_8 = nits.y;
-    highp float param_9 = nits.z;
-    return clamp(encodeCurve(param_6, param_7, param_8, param_9), vec3(0.0), vec3(1.0));
+    highp vec3 l = _1453;
+    int flags = int(c.stage.w + 0.5);
+    int mode = int(c.modes.x + 0.5);
+    highp float strength = clamp(c.nits.w, 0.0, 1.0);
+    if (mode == 2)
+    {
+        int param_6 = int(c.modes.z + 0.5);
+        highp vec3 param_7 = l;
+        highp vec4 param_8 = c.sdr0;
+        highp vec4 param_9 = c.sdr1;
+        highp vec4 param_10 = c.sdr2;
+        highp vec3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / vec3(0.0203000009059906005859375);
+        ColourStage param_11 = c;
+        highp vec3 param_12 = x;
+        highp vec3 _1523 = sampleLut(param_11, param_12, lut3, lut1);
+        x = mix(x, _1523, vec3(strength));
+        l = max(x, vec3(0.0)) * 0.0203000009059906005859375;
+    }
+    else
+    {
+        if ((mode == 1) || (mode == 3))
+        {
+            highp vec3 _1542;
+            if ((flags & 2) != 0)
+            {
+                highp vec3 param_13 = l;
+                highp vec4 param_14 = c.eetf709;
+                bool param_15 = false;
+                _1542 = toneMapMaxRgb(param_13, param_14, param_15);
+            }
+            else
+            {
+                _1542 = l;
+            }
+            highp vec3 t = _1542;
+            int param_16 = int(c.modes.z + 0.5);
+            highp vec3 param_17 = t;
+            highp vec4 param_18 = c.sdr0;
+            highp vec4 param_19 = c.sdr1;
+            highp vec4 param_20 = c.sdr2;
+            highp vec3 s709 = applyGamut(param_16, param_17, param_18, param_19, param_20);
+            int curve = int(c.modes.w + 0.5);
+            int param_21 = curve;
+            highp vec3 param_22 = s709 / vec3(0.0203000009059906005859375);
+            highp vec3 base = clamp(sdrEncode(param_21, param_22), vec3(0.0), vec3(1.0));
+            bvec3 _1596 = bvec3(mode == 1);
+            highp vec3 lutIn = vec3(_1596.x ? base.x : rgb.x, _1596.y ? base.y : rgb.y, _1596.z ? base.z : rgb.z);
+            ColourStage param_23 = c;
+            highp vec3 param_24 = lutIn;
+            highp vec3 _1604 = sampleLut(param_23, param_24, lut3, lut1);
+            highp vec3 o = clamp(mix(base, _1604, vec3(strength)), vec3(0.0), vec3(1.0));
+            int param_25 = curve;
+            highp vec3 param_26 = o;
+            l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
+            if ((flags & 4) != 0)
+            {
+                highp vec3 param_27 = l;
+                highp vec4 param_28 = c.eetf709;
+                bool param_29 = true;
+                l = toneMapMaxRgb(param_27, param_28, param_29);
+            }
+        }
+    }
+    if ((flags & 1) != 0)
+    {
+        highp vec3 param_30 = l;
+        highp vec4 param_31 = c.eetf;
+        bool param_32 = false;
+        l = toneMapMaxRgb(param_30, param_31, param_32);
+    }
+    int param_33 = int(c.modes.y + 0.5);
+    highp vec3 param_34 = l;
+    highp vec4 param_35 = c.gamut0;
+    highp vec4 param_36 = c.gamut1;
+    highp vec4 param_37 = c.gamut2;
+    l = applyGamut(param_33, param_34, param_35, param_36, param_37);
+    int param_38 = int(c.stage.z + 0.5);
+    highp vec3 param_39 = l;
+    highp float param_40 = c.nits.y;
+    highp float param_41 = c.nits.z;
+    return clamp(encodeCurve(param_38, param_39, param_40, param_41), vec3(0.0), vec3(1.0));
 }
 
 void main()
 {
     highp vec4 s = texture(uSource, vUv);
-    highp float _872;
+    highp float _1695;
     if (u.flags.x > 0.5)
     {
-        _872 = s.w;
+        _1695 = s.w;
     }
     else
     {
-        _872 = 1.0;
+        _1695 = 1.0;
     }
-    highp float a = _872;
-    highp vec3 _882;
+    highp float a = _1695;
+    highp vec3 _1705;
     if (a > 0.0)
     {
-        _882 = s.xyz / vec3(a);
+        _1705 = s.xyz / vec3(a);
     }
     else
     {
-        _882 = vec3(0.0);
+        _1705 = vec3(0.0);
     }
-    highp vec3 straight = _882;
+    highp vec3 straight = _1705;
     highp vec3 param = straight;
-    highp vec4 param_1 = u.stage;
-    highp vec4 param_2 = u.nits;
-    highp vec4 param_3 = u.gamut0;
-    highp vec4 param_4 = u.gamut1;
-    highp vec4 param_5 = u.gamut2;
-    highp vec4 param_6 = u.lut;
-    highp vec3 rgb = applyColourStage(param, param_1, param_2, param_3, param_4, param_5, param_6, uLut);
+    ColourStage param_1;
+    param_1.stage = u.colour.stage;
+    param_1.nits = u.colour.nits;
+    param_1.eetf = u.colour.eetf;
+    param_1.eetf709 = u.colour.eetf709;
+    param_1.gamut0 = u.colour.gamut0;
+    param_1.gamut1 = u.colour.gamut1;
+    param_1.gamut2 = u.colour.gamut2;
+    param_1.sdr0 = u.colour.sdr0;
+    param_1.sdr1 = u.colour.sdr1;
+    param_1.sdr2 = u.colour.sdr2;
+    param_1.modes = u.colour.modes;
+    param_1.lut = u.colour.lut;
+    param_1.lutMin3 = u.colour.lutMin3;
+    param_1.lutMax3 = u.colour.lutMax3;
+    param_1.lutMin1 = u.colour.lutMin1;
+    param_1.lutMax1 = u.colour.lutMax1;
+    highp vec3 rgb = applyColourStage(param, param_1, uLut, uLut1d);
     oColor = vec4(rgb * a, a);
 }
 
@@ -505,14 +857,57 @@ void main()
 
 using namespace metal;
 
-struct ColourUniforms
+// Implementation of signed integer mod accurate to SPIR-V specification
+template<typename Tx, typename Ty>
+inline Tx spvSMod(Tx x, Ty y)
+{
+    Tx remainder = x - y * (x / y);
+    return select(Tx(remainder + y), remainder, remainder == 0 || (x >= 0) == (y >= 0));
+}
+
+struct ColourStage
 {
     float4 stage;
     float4 nits;
+    float4 eetf;
+    float4 eetf709;
     float4 gamut0;
     float4 gamut1;
     float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
     float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
+struct ColourStage_1
+{
+    float4 stage;
+    float4 nits;
+    float4 eetf;
+    float4 eetf709;
+    float4 gamut0;
+    float4 gamut1;
+    float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
+    float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
+struct ColourUniforms
+{
+    ColourStage_1 colour;
     float4 flags;
 };
 
@@ -532,48 +927,34 @@ struct colour_fs_in
 };
 
 static inline __attribute__((always_inline))
-float bt1886Eotf(thread const float& v)
+float appleLogDecode(thread const float& p)
 {
-    return powr(fast::max(v, 0.0), 2.400000095367431640625);
-}
-
-static inline __attribute__((always_inline))
-float srgbEotf(thread float& v)
-{
-    v = fast::max(v, 0.0);
-    float _103;
-    if (v <= 0.040449999272823333740234375)
+    float pt = 0.2085553109645843505859375;
+    if (p >= pt)
     {
-        _103 = v / 12.9200000762939453125;
+        return exp2((p - 0.693369448184967041015625) / 0.085504792630672454833984375) - 0.00964052043855190277099609375;
     }
-    else
+    if (p >= 0.0)
     {
-        _103 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        return sqrt(p / 47.287113189697265625) + (-0.0564108788967132568359375);
     }
-    return _103;
-}
-
-static inline __attribute__((always_inline))
-float pqEotf(thread const float& e)
-{
-    float p = powr(fast::clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
-    return powr(fast::max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
+    return -0.0564108788967132568359375;
 }
 
 static inline __attribute__((always_inline))
 float hlgInverseOetf(thread float& v)
 {
     v = fast::max(v, 0.0);
-    float _204;
+    float _269;
     if (v <= 0.5)
     {
-        _204 = (v * v) / 3.0;
+        _269 = (v * v) / 3.0;
     }
     else
     {
-        _204 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _269 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _204;
+    return _269;
 }
 
 static inline __attribute__((always_inline))
@@ -586,18 +967,61 @@ static inline __attribute__((always_inline))
 float3 hlgOotf(thread const float3& e, thread const float& peakNits)
 {
     float ys = dot(float3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    float _243;
+    float _308;
     if (ys > 0.0)
     {
         float param = peakNits;
-        _243 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
+        _308 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _243 = 0.0;
+        _308 = 0.0;
     }
-    float k = _243;
+    float k = _308;
     return e * (k / 10000.0);
+}
+
+static inline __attribute__((always_inline))
+float3 appleLogToDisplay(thread const float3& v, thread const float& hlgPeak)
+{
+    float param = v.x;
+    float param_1 = v.y;
+    float param_2 = v.z;
+    float param_3 = 0.75;
+    float _969 = hlgInverseOetf(param_3);
+    float3 scene = fast::max(float3(appleLogDecode(param), appleLogDecode(param_1), appleLogDecode(param_2)), float3(0.0)) * _969;
+    float3 param_4 = scene;
+    float param_5 = hlgPeak;
+    return hlgOotf(param_4, param_5);
+}
+
+static inline __attribute__((always_inline))
+float bt1886Eotf(thread const float& v)
+{
+    return powr(fast::max(v, 0.0), 2.400000095367431640625);
+}
+
+static inline __attribute__((always_inline))
+float srgbEotf(thread float& v)
+{
+    v = fast::max(v, 0.0);
+    float _168;
+    if (v <= 0.040449999272823333740234375)
+    {
+        _168 = v / 12.9200000762939453125;
+    }
+    else
+    {
+        _168 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+    }
+    return _168;
+}
+
+static inline __attribute__((always_inline))
+float pqEotf(thread const float& e)
+{
+    float p = powr(fast::clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
+    return powr(fast::max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
 }
 
 static inline __attribute__((always_inline))
@@ -613,12 +1037,12 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 2)
     {
         float param_3 = v.x;
-        float _326 = srgbEotf(param_3);
+        float _391 = srgbEotf(param_3);
         float param_4 = v.y;
-        float _330 = srgbEotf(param_4);
+        float _395 = srgbEotf(param_4);
         float param_5 = v.z;
-        float _334 = srgbEotf(param_5);
-        return float3(_326, _330, _334) * white;
+        float _399 = srgbEotf(param_5);
+        return float3(_391, _395, _399) * white;
     }
     if (curve == 5)
     {
@@ -634,16 +1058,69 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 4)
     {
         float param_9 = v.x;
-        float _375 = hlgInverseOetf(param_9);
+        float _440 = hlgInverseOetf(param_9);
         float param_10 = v.y;
-        float _379 = hlgInverseOetf(param_10);
+        float _444 = hlgInverseOetf(param_10);
         float param_11 = v.z;
-        float _383 = hlgInverseOetf(param_11);
-        float3 param_12 = float3(_375, _379, _383);
+        float _448 = hlgInverseOetf(param_11);
+        float3 param_12 = float3(_440, _444, _448);
         float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
     return v;
+}
+
+static inline __attribute__((always_inline))
+float3 applyGamut(thread const int& mode, thread const float3& l, thread const float4& r0, thread const float4& r1, thread const float4& r2)
+{
+    if (mode == 0)
+    {
+        return l;
+    }
+    float3 m = float3(dot(r0.xyz, l), dot(r1.xyz, l), dot(r2.xyz, l));
+    if (mode == 1)
+    {
+        return fast::max(m, float3(0.0));
+    }
+    float y = dot(float3(r0.w, r1.w, r2.w), m);
+    if (y <= 0.0)
+    {
+        return float3(0.0);
+    }
+    float3 d = (float3(y) - m) / float3(y);
+    float reach = fast::max(d.x, fast::max(d.y, d.z));
+    if (reach <= 0.800000011920928955078125)
+    {
+        return m;
+    }
+    float over = reach - 0.800000011920928955078125;
+    float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
+    return fast::max(float3(y) - ((float3(y) - m) * (compressed / reach)), float3(0.0));
+}
+
+static inline __attribute__((always_inline))
+float3 lut1dAt(texture2d<float> lut, sampler lutSmplr, thread const int& i)
+{
+    return lut.read(uint2(int2(spvSMod(i, 256), i / 256)), 0).xyz;
+}
+
+static inline __attribute__((always_inline))
+float3 sampleLut1d(texture2d<float> lut, sampler lutSmplr, thread const float3& rgb, thread const float& size)
+{
+    float3 p = fast::clamp(rgb, float3(0.0), float3(1.0)) * (size - 1.0);
+    float3 i0 = fast::min(floor(p), float3(size - 2.0));
+    float3 f = p - i0;
+    int3 i = int3(i0);
+    int param = i.x;
+    int param_1 = i.x + 1;
+    float r = mix(lut1dAt(lut, lutSmplr, param).x, lut1dAt(lut, lutSmplr, param_1).x, f.x);
+    int param_2 = i.y;
+    int param_3 = i.y + 1;
+    float g = mix(lut1dAt(lut, lutSmplr, param_2).y, lut1dAt(lut, lutSmplr, param_3).y, f.y);
+    int param_4 = i.z;
+    int param_5 = i.z + 1;
+    float b = mix(lut1dAt(lut, lutSmplr, param_4).z, lut1dAt(lut, lutSmplr, param_5).z, f.z);
+    return float3(r, g, b);
 }
 
 static inline __attribute__((always_inline))
@@ -710,25 +1187,21 @@ float3 sampleLutTetrahedral(texture3d<float> lut, sampler lutSmplr, thread const
 }
 
 static inline __attribute__((always_inline))
-float bt1886InverseEotf(thread const float& l)
+float3 sampleLut(thread const ColourStage& c, thread float3& v, texture3d<float> lut3, sampler lut3Smplr, texture2d<float> lut1, sampler lut1Smplr)
 {
-    return powr(fast::max(l, 0.0), 0.4166666567325592041015625);
-}
-
-static inline __attribute__((always_inline))
-float srgbInverseEotf(thread float& l)
-{
-    l = fast::max(l, 0.0);
-    float _124;
-    if (l <= 0.003130800090730190277099609375)
+    if (c.lut.y > 1.5)
     {
-        _124 = 12.9200000762939453125 * l;
+        float3 param = (v - c.lutMin1.xyz) / (c.lutMax1.xyz - c.lutMin1.xyz);
+        float param_1 = c.lut.y;
+        v = sampleLut1d(lut1, lut1Smplr, param, param_1);
     }
-    else
+    if (c.lut.x > 1.5)
     {
-        _124 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        float3 param_2 = (v - c.lutMin3.xyz) / (c.lutMax3.xyz - c.lutMin3.xyz);
+        float param_3 = c.lut.x;
+        v = sampleLutTetrahedral(lut3, lut3Smplr, param_2, param_3);
     }
-    return _124;
+    return v;
 }
 
 static inline __attribute__((always_inline))
@@ -736,6 +1209,187 @@ float pqInverseEotf(thread const float& y)
 {
     float p = powr(fast::clamp(y, 0.0, 1.0), 0.1593017578125);
     return powr((0.8359375 + (18.8515625 * p)) / (1.0 + (18.6875 * p)), 78.84375);
+}
+
+static inline __attribute__((always_inline))
+float hermite(thread const float& t, thread const float& ks, thread const float& maxLum)
+{
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return (((((2.0 * t3) - (3.0 * t2)) + 1.0) * ks) + (((t3 - (2.0 * t2)) + t) * (1.0 - ks))) + ((((-2.0) * t3) + (3.0 * t2)) * maxLum);
+}
+
+static inline __attribute__((always_inline))
+float eetfInverse(thread const float& pq, thread const float4& e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    float e2 = fast::max((pq - e.x) / e.y, 0.0);
+    bool _1089 = e2 < e.w;
+    bool _1096;
+    if (!_1089)
+    {
+        _1096 = e.w >= 1.0;
+    }
+    else
+    {
+        _1096 = _1089;
+    }
+    if (_1096)
+    {
+        return (e2 * e.y) + e.x;
+    }
+    if (e2 >= e.z)
+    {
+        return e.y + e.x;
+    }
+    float lo = 0.0;
+    float hi = 1.0;
+    for (int i = 0; i < 24; i++)
+    {
+        float t = 0.5 * (lo + hi);
+        float param = t;
+        float param_1 = e.w;
+        float param_2 = e.z;
+        if (hermite(param, param_1, param_2) < e2)
+        {
+            lo = t;
+        }
+        else
+        {
+            hi = t;
+        }
+    }
+    return ((e.w + ((0.5 * (lo + hi)) * (1.0 - e.w))) * e.y) + e.x;
+}
+
+static inline __attribute__((always_inline))
+float eetfForward(thread const float& pq, thread const float4& e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    float e1 = fast::clamp((pq - e.x) / e.y, 0.0, 1.0);
+    float e2 = e1;
+    bool _1036 = e1 >= e.w;
+    bool _1042;
+    if (_1036)
+    {
+        _1042 = e.w < 1.0;
+    }
+    else
+    {
+        _1042 = _1036;
+    }
+    if (_1042)
+    {
+        float param = (e1 - e.w) / (1.0 - e.w);
+        float param_1 = e.w;
+        float param_2 = e.z;
+        e2 = hermite(param, param_1, param_2);
+    }
+    return (e2 * e.y) + e.x;
+}
+
+static inline __attribute__((always_inline))
+float3 toneMapMaxRgb(thread const float3& l, thread const float4& e, thread const bool& _inverse)
+{
+    float m = fast::max(l.x, fast::max(l.y, l.z));
+    if (m <= 0.0)
+    {
+        return fast::max(l, float3(0.0));
+    }
+    float param = m;
+    float p = pqInverseEotf(param);
+    float _1194;
+    if (_inverse)
+    {
+        float param_1 = p;
+        float4 param_2 = e;
+        _1194 = eetfInverse(param_1, param_2);
+    }
+    else
+    {
+        float param_3 = p;
+        float4 param_4 = e;
+        _1194 = eetfForward(param_3, param_4);
+    }
+    float q = _1194;
+    float param_5 = q;
+    return l * (pqEotf(param_5) / m);
+}
+
+static inline __attribute__((always_inline))
+float srgbInverseEotf(thread float& l)
+{
+    l = fast::max(l, 0.0);
+    float _189;
+    if (l <= 0.003130800090730190277099609375)
+    {
+        _189 = 12.9200000762939453125 * l;
+    }
+    else
+    {
+        _189 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+    }
+    return _189;
+}
+
+static inline __attribute__((always_inline))
+float bt1886InverseEotf(thread const float& l)
+{
+    return powr(fast::max(l, 0.0), 0.4166666567325592041015625);
+}
+
+static inline __attribute__((always_inline))
+float3 sdrEncode(thread const int& curve, thread const float3& l)
+{
+    float3 _1366;
+    if (curve == 2)
+    {
+        float param = l.x;
+        float _1372 = srgbInverseEotf(param);
+        float param_1 = l.y;
+        float _1376 = srgbInverseEotf(param_1);
+        float param_2 = l.z;
+        float _1380 = srgbInverseEotf(param_2);
+        _1366 = float3(_1372, _1376, _1380);
+    }
+    else
+    {
+        float param_3 = l.x;
+        float param_4 = l.y;
+        float param_5 = l.z;
+        _1366 = float3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+    }
+    return _1366;
+}
+
+static inline __attribute__((always_inline))
+float3 sdrDecode(thread const int& curve, thread const float3& v)
+{
+    float3 _1401;
+    if (curve == 2)
+    {
+        float param = v.x;
+        float _1407 = srgbEotf(param);
+        float param_1 = v.y;
+        float _1411 = srgbEotf(param_1);
+        float param_2 = v.z;
+        float _1415 = srgbEotf(param_2);
+        _1401 = float3(_1407, _1411, _1415);
+    }
+    else
+    {
+        float param_3 = v.x;
+        float param_4 = v.y;
+        float param_5 = v.z;
+        _1401 = float3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+    }
+    return _1401;
 }
 
 static inline __attribute__((always_inline))
@@ -756,16 +1410,16 @@ static inline __attribute__((always_inline))
 float hlgOetf(thread float& e)
 {
     e = fast::max(e, 0.0);
-    float _178;
+    float _243;
     if (e <= 0.083333335816860198974609375)
     {
-        _178 = sqrt(3.0 * e);
+        _243 = sqrt(3.0 * e);
     }
     else
     {
-        _178 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _243 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _178;
+    return _243;
 }
 
 static inline __attribute__((always_inline))
@@ -783,12 +1437,12 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
     {
         float3 s_1 = l / float3(white);
         float param_3 = s_1.x;
-        float _428 = srgbInverseEotf(param_3);
+        float _493 = srgbInverseEotf(param_3);
         float param_4 = s_1.y;
-        float _432 = srgbInverseEotf(param_4);
+        float _497 = srgbInverseEotf(param_4);
         float param_5 = s_1.z;
-        float _436 = srgbInverseEotf(param_5);
-        return float3(_428, _432, _436);
+        float _501 = srgbInverseEotf(param_5);
+        return float3(_493, _497, _501);
     }
     if (curve == 5)
     {
@@ -807,88 +1461,176 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
         float param_10 = hlgPeak;
         float3 e = hlgInverseOotf(param_9, param_10);
         float param_11 = e.x;
-        float _479 = hlgOetf(param_11);
+        float _544 = hlgOetf(param_11);
         float param_12 = e.y;
-        float _483 = hlgOetf(param_12);
+        float _548 = hlgOetf(param_12);
         float param_13 = e.z;
-        float _487 = hlgOetf(param_13);
-        return float3(_479, _483, _487);
+        float _552 = hlgOetf(param_13);
+        return float3(_544, _548, _552);
     }
     return l;
 }
 
 static inline __attribute__((always_inline))
-float3 applyColourStage(thread const float3& rgb, thread const float4& stage, thread const float4& nits, thread const float4& g0, thread const float4& g1, thread const float4& g2, thread const float4& lut, texture3d<float> lutTex, sampler lutTexSmplr)
+float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, texture3d<float> lut3, sampler lut3Smplr, texture2d<float> lut1, sampler lut1Smplr)
 {
-    if (stage.x > 0.5)
+    if (c.stage.x > 0.5)
     {
         return fast::clamp(rgb, float3(0.0), float3(1.0));
     }
-    int param = int(stage.y + 0.5);
-    float3 param_1 = rgb;
-    float param_2 = nits.x;
-    float param_3 = nits.z;
-    float3 l = decodeCurve(param, param_1, param_2, param_3);
-    if (lut.x > 1.5)
+    int decode = int(c.stage.y + 0.5);
+    float3 _1453;
+    if (decode == 6)
     {
-        float3 param_4 = l;
-        float param_5 = lut.x;
-        l = mix(l, sampleLutTetrahedral(lutTex, lutTexSmplr, param_4, param_5), float3(nits.w));
+        float3 param = rgb;
+        float param_1 = c.nits.z;
+        _1453 = appleLogToDisplay(param, param_1);
     }
-    if (stage.w < 0.5)
+    else
     {
-        l = fast::max(float3(dot(g0.xyz, l), dot(g1.xyz, l), dot(g2.xyz, l)), float3(0.0));
+        int param_2 = decode;
+        float3 param_3 = rgb;
+        float param_4 = c.nits.x;
+        float param_5 = c.nits.z;
+        _1453 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    int param_6 = int(stage.z + 0.5);
-    float3 param_7 = l;
-    float param_8 = nits.y;
-    float param_9 = nits.z;
-    return fast::clamp(encodeCurve(param_6, param_7, param_8, param_9), float3(0.0), float3(1.0));
+    float3 l = _1453;
+    int flags = int(c.stage.w + 0.5);
+    int mode = int(c.modes.x + 0.5);
+    float strength = fast::clamp(c.nits.w, 0.0, 1.0);
+    if (mode == 2)
+    {
+        int param_6 = int(c.modes.z + 0.5);
+        float3 param_7 = l;
+        float4 param_8 = c.sdr0;
+        float4 param_9 = c.sdr1;
+        float4 param_10 = c.sdr2;
+        float3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / float3(0.0203000009059906005859375);
+        ColourStage param_11 = c;
+        float3 param_12 = x;
+        float3 _1523 = sampleLut(param_11, param_12, lut3, lut3Smplr, lut1, lut1Smplr);
+        x = mix(x, _1523, float3(strength));
+        l = fast::max(x, float3(0.0)) * 0.0203000009059906005859375;
+    }
+    else
+    {
+        if ((mode == 1) || (mode == 3))
+        {
+            float3 _1542;
+            if ((flags & 2) != 0)
+            {
+                float3 param_13 = l;
+                float4 param_14 = c.eetf709;
+                bool param_15 = false;
+                _1542 = toneMapMaxRgb(param_13, param_14, param_15);
+            }
+            else
+            {
+                _1542 = l;
+            }
+            float3 t = _1542;
+            int param_16 = int(c.modes.z + 0.5);
+            float3 param_17 = t;
+            float4 param_18 = c.sdr0;
+            float4 param_19 = c.sdr1;
+            float4 param_20 = c.sdr2;
+            float3 s709 = applyGamut(param_16, param_17, param_18, param_19, param_20);
+            int curve = int(c.modes.w + 0.5);
+            int param_21 = curve;
+            float3 param_22 = s709 / float3(0.0203000009059906005859375);
+            float3 base = fast::clamp(sdrEncode(param_21, param_22), float3(0.0), float3(1.0));
+            float3 lutIn = select(rgb, base, bool3(mode == 1));
+            ColourStage param_23 = c;
+            float3 param_24 = lutIn;
+            float3 _1604 = sampleLut(param_23, param_24, lut3, lut3Smplr, lut1, lut1Smplr);
+            float3 o = fast::clamp(mix(base, _1604, float3(strength)), float3(0.0), float3(1.0));
+            int param_25 = curve;
+            float3 param_26 = o;
+            l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
+            if ((flags & 4) != 0)
+            {
+                float3 param_27 = l;
+                float4 param_28 = c.eetf709;
+                bool param_29 = true;
+                l = toneMapMaxRgb(param_27, param_28, param_29);
+            }
+        }
+    }
+    if ((flags & 1) != 0)
+    {
+        float3 param_30 = l;
+        float4 param_31 = c.eetf;
+        bool param_32 = false;
+        l = toneMapMaxRgb(param_30, param_31, param_32);
+    }
+    int param_33 = int(c.modes.y + 0.5);
+    float3 param_34 = l;
+    float4 param_35 = c.gamut0;
+    float4 param_36 = c.gamut1;
+    float4 param_37 = c.gamut2;
+    l = applyGamut(param_33, param_34, param_35, param_36, param_37);
+    int param_38 = int(c.stage.z + 0.5);
+    float3 param_39 = l;
+    float param_40 = c.nits.y;
+    float param_41 = c.nits.z;
+    return fast::clamp(encodeCurve(param_38, param_39, param_40, param_41), float3(0.0), float3(1.0));
 }
 
-fragment colour_fs_out colour_fs(colour_fs_in in [[stage_in]], constant ColourUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]])
+fragment colour_fs_out colour_fs(colour_fs_in in [[stage_in]], constant ColourUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], texture2d<float> uLut1d [[texture(4)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]], sampler uLut1dSmplr [[sampler(4)]])
 {
     colour_fs_out out = {};
     float4 s = uSource.sample(uSourceSmplr, in.vUv);
-    float _872;
+    float _1695;
     if (u.flags.x > 0.5)
     {
-        _872 = s.w;
+        _1695 = s.w;
     }
     else
     {
-        _872 = 1.0;
+        _1695 = 1.0;
     }
-    float a = _872;
-    float3 _882;
+    float a = _1695;
+    float3 _1705;
     if (a > 0.0)
     {
-        _882 = s.xyz / float3(a);
+        _1705 = s.xyz / float3(a);
     }
     else
     {
-        _882 = float3(0.0);
+        _1705 = float3(0.0);
     }
-    float3 straight = _882;
+    float3 straight = _1705;
     float3 param = straight;
-    float4 param_1 = u.stage;
-    float4 param_2 = u.nits;
-    float4 param_3 = u.gamut0;
-    float4 param_4 = u.gamut1;
-    float4 param_5 = u.gamut2;
-    float4 param_6 = u.lut;
-    float3 rgb = applyColourStage(param, param_1, param_2, param_3, param_4, param_5, param_6, uLut, uLutSmplr);
+    ColourStage param_1;
+    param_1.stage = u.colour.stage;
+    param_1.nits = u.colour.nits;
+    param_1.eetf = u.colour.eetf;
+    param_1.eetf709 = u.colour.eetf709;
+    param_1.gamut0 = u.colour.gamut0;
+    param_1.gamut1 = u.colour.gamut1;
+    param_1.gamut2 = u.colour.gamut2;
+    param_1.sdr0 = u.colour.sdr0;
+    param_1.sdr1 = u.colour.sdr1;
+    param_1.sdr2 = u.colour.sdr2;
+    param_1.modes = u.colour.modes;
+    param_1.lut = u.colour.lut;
+    param_1.lutMin3 = u.colour.lutMin3;
+    param_1.lutMax3 = u.colour.lutMax3;
+    param_1.lutMin1 = u.colour.lutMin1;
+    param_1.lutMax1 = u.colour.lutMax1;
+    float3 rgb = applyColourStage(param, param_1, uLut, uLutSmplr, uLut1d, uLut1dSmplr);
     out.oColor = float4(rgb * a, a);
     return out;
 }
 
 )shader",
-    "colour_fs", kColourFragBindings, 4};
+    "colour_fs", kColourFragBindings, 5};
 
 inline constexpr ShaderBinding kDrawFragBindings[] = {
     {"DrawUniforms", BindingKind::UniformBlock, 1},
     {"uSource", BindingKind::Sampler2D, 2},
     {"uLut", BindingKind::Sampler3D, 3},
+    {"uLut1d", BindingKind::Sampler2D, 4},
 };
 
 inline constexpr ShaderSource kDrawFrag = {
@@ -896,6 +1638,26 @@ inline constexpr ShaderSource kDrawFrag = {
     R"shader(#version 300 es
 precision highp float;
 precision highp int;
+
+struct ColourStage
+{
+    highp vec4 stage;
+    highp vec4 nits;
+    highp vec4 eetf;
+    highp vec4 eetf709;
+    highp vec4 gamut0;
+    highp vec4 gamut1;
+    highp vec4 gamut2;
+    highp vec4 sdr0;
+    highp vec4 sdr1;
+    highp vec4 sdr2;
+    highp vec4 modes;
+    highp vec4 lut;
+    highp vec4 lutMin3;
+    highp vec4 lutMax3;
+    highp vec4 lutMin1;
+    highp vec4 lutMax1;
+};
 
 layout(std140) uniform DrawUniforms
 {
@@ -906,31 +1668,27 @@ layout(std140) uniform DrawUniforms
     highp vec4 mask;
     highp vec4 borderColor;
     highp vec4 border;
-    highp vec4 stage;
-    highp vec4 nits;
-    highp vec4 gamut0;
-    highp vec4 gamut1;
-    highp vec4 gamut2;
-    highp vec4 lut;
+    ColourStage colour;
 } u;
 
 uniform highp sampler2D uSource;
 uniform highp sampler3D uLut;
+uniform highp sampler2D uLut1d;
 
 layout(location = 0) out highp vec4 oColor;
 
 highp vec2 boxLocal()
 {
-    highp float _1010;
+    highp float _1833;
     if (u.target.w > 0.5)
     {
-        _1010 = u.target.y - gl_FragCoord.y;
+        _1833 = u.target.y - gl_FragCoord.y;
     }
     else
     {
-        _1010 = gl_FragCoord.y;
+        _1833 = gl_FragCoord.y;
     }
-    highp vec2 c = vec2(gl_FragCoord.x, _1010);
+    highp vec2 c = vec2(gl_FragCoord.x, _1833);
     highp vec2 d = c - u.box.xy;
     highp vec2 m = vec2((d.x * u.rot.x) + (d.y * u.rot.y), ((-d.x) * u.rot.y) + (d.y * u.rot.x));
     return vec2(m.x * u.rot.z, m.y);
@@ -961,45 +1719,33 @@ highp vec4 sampleBilinear(highp sampler2D t, highp vec2 uv)
     return top + ((bot - top) * w.y);
 }
 
-highp float bt1886Eotf(highp float v)
+highp float appleLogDecode(highp float p)
 {
-    return pow(max(v, 0.0), 2.400000095367431640625);
-}
-
-highp float srgbEotf(inout highp float v)
-{
-    v = max(v, 0.0);
-    highp float _122;
-    if (v <= 0.040449999272823333740234375)
+    highp float pt = 0.2085553109645843505859375;
+    if (p >= pt)
     {
-        _122 = v / 12.9200000762939453125;
+        return exp2((p - 0.693369448184967041015625) / 0.085504792630672454833984375) - 0.00964052043855190277099609375;
     }
-    else
+    if (p >= 0.0)
     {
-        _122 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        return sqrt(p / 47.287113189697265625) + (-0.0564108788967132568359375);
     }
-    return _122;
-}
-
-highp float pqEotf(highp float e)
-{
-    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
-    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
+    return -0.0564108788967132568359375;
 }
 
 highp float hlgInverseOetf(inout highp float v)
 {
     v = max(v, 0.0);
-    highp float _223;
+    highp float _285;
     if (v <= 0.5)
     {
-        _223 = (v * v) / 3.0;
+        _285 = (v * v) / 3.0;
     }
     else
     {
-        _223 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _285 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _223;
+    return _285;
 }
 
 highp float hlgSystemGamma(highp float peakNits)
@@ -1010,18 +1756,57 @@ highp float hlgSystemGamma(highp float peakNits)
 highp vec3 hlgOotf(highp vec3 e, highp float peakNits)
 {
     highp float ys = dot(vec3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    highp float _262;
+    highp float _324;
     if (ys > 0.0)
     {
         highp float param = peakNits;
-        _262 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
+        _324 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _262 = 0.0;
+        _324 = 0.0;
     }
-    highp float k = _262;
+    highp float k = _324;
     return e * (k / 10000.0);
+}
+
+highp vec3 appleLogToDisplay(highp vec3 v, highp float hlgPeak)
+{
+    highp float param = v.x;
+    highp float param_1 = v.y;
+    highp float param_2 = v.z;
+    highp float param_3 = 0.75;
+    highp float _985 = hlgInverseOetf(param_3);
+    highp vec3 scene = max(vec3(appleLogDecode(param), appleLogDecode(param_1), appleLogDecode(param_2)), vec3(0.0)) * _985;
+    highp vec3 param_4 = scene;
+    highp float param_5 = hlgPeak;
+    return hlgOotf(param_4, param_5);
+}
+
+highp float bt1886Eotf(highp float v)
+{
+    return pow(max(v, 0.0), 2.400000095367431640625);
+}
+
+highp float srgbEotf(inout highp float v)
+{
+    v = max(v, 0.0);
+    highp float _184;
+    if (v <= 0.040449999272823333740234375)
+    {
+        _184 = v / 12.9200000762939453125;
+    }
+    else
+    {
+        _184 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+    }
+    return _184;
+}
+
+highp float pqEotf(highp float e)
+{
+    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
+    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
 }
 
 highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float hlgPeak)
@@ -1036,12 +1821,12 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 2)
     {
         highp float param_3 = v.x;
-        highp float _345 = srgbEotf(param_3);
+        highp float _407 = srgbEotf(param_3);
         highp float param_4 = v.y;
-        highp float _349 = srgbEotf(param_4);
+        highp float _411 = srgbEotf(param_4);
         highp float param_5 = v.z;
-        highp float _353 = srgbEotf(param_5);
-        return vec3(_345, _349, _353) * white;
+        highp float _415 = srgbEotf(param_5);
+        return vec3(_407, _411, _415) * white;
     }
     if (curve == 5)
     {
@@ -1057,16 +1842,66 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 4)
     {
         highp float param_9 = v.x;
-        highp float _394 = hlgInverseOetf(param_9);
+        highp float _456 = hlgInverseOetf(param_9);
         highp float param_10 = v.y;
-        highp float _398 = hlgInverseOetf(param_10);
+        highp float _460 = hlgInverseOetf(param_10);
         highp float param_11 = v.z;
-        highp float _402 = hlgInverseOetf(param_11);
-        highp vec3 param_12 = vec3(_394, _398, _402);
+        highp float _464 = hlgInverseOetf(param_11);
+        highp vec3 param_12 = vec3(_456, _460, _464);
         highp float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
     return v;
+}
+
+highp vec3 applyGamut(int mode, highp vec3 l, highp vec4 r0, highp vec4 r1, highp vec4 r2)
+{
+    if (mode == 0)
+    {
+        return l;
+    }
+    highp vec3 m = vec3(dot(r0.xyz, l), dot(r1.xyz, l), dot(r2.xyz, l));
+    if (mode == 1)
+    {
+        return max(m, vec3(0.0));
+    }
+    highp float y = dot(vec3(r0.w, r1.w, r2.w), m);
+    if (y <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    highp vec3 d = (vec3(y) - m) / vec3(y);
+    highp float reach = max(d.x, max(d.y, d.z));
+    if (reach <= 0.800000011920928955078125)
+    {
+        return m;
+    }
+    highp float over = reach - 0.800000011920928955078125;
+    highp float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
+    return max(vec3(y) - ((vec3(y) - m) * (compressed / reach)), vec3(0.0));
+}
+
+highp vec3 lut1dAt(highp sampler2D lut, int i)
+{
+    return texelFetch(lut, ivec2(i % 256, i / 256), 0).xyz;
+}
+
+highp vec3 sampleLut1d(highp sampler2D lut, highp vec3 rgb, highp float size)
+{
+    highp vec3 p = clamp(rgb, vec3(0.0), vec3(1.0)) * (size - 1.0);
+    highp vec3 i0 = min(floor(p), vec3(size - 2.0));
+    highp vec3 f = p - i0;
+    ivec3 i = ivec3(i0);
+    int param = i.x;
+    int param_1 = i.x + 1;
+    highp float r = mix(lut1dAt(lut, param).x, lut1dAt(lut, param_1).x, f.x);
+    int param_2 = i.y;
+    int param_3 = i.y + 1;
+    highp float g = mix(lut1dAt(lut, param_2).y, lut1dAt(lut, param_3).y, f.y);
+    int param_4 = i.z;
+    int param_5 = i.z + 1;
+    highp float b = mix(lut1dAt(lut, param_4).z, lut1dAt(lut, param_5).z, f.z);
+    return vec3(r, g, b);
 }
 
 highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float size)
@@ -1131,30 +1966,200 @@ highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float
     return (((c000 * w.x) + (ca * w.y)) + (cb * w.z)) + (c111 * w.w);
 }
 
-highp float bt1886InverseEotf(highp float l)
+highp vec3 sampleLut(ColourStage c, inout highp vec3 v, highp sampler3D lut3, highp sampler2D lut1)
 {
-    return pow(max(l, 0.0), 0.4166666567325592041015625);
-}
-
-highp float srgbInverseEotf(inout highp float l)
-{
-    l = max(l, 0.0);
-    highp float _143;
-    if (l <= 0.003130800090730190277099609375)
+    if (c.lut.y > 1.5)
     {
-        _143 = 12.9200000762939453125 * l;
+        highp vec3 param = (v - c.lutMin1.xyz) / (c.lutMax1.xyz - c.lutMin1.xyz);
+        highp float param_1 = c.lut.y;
+        v = sampleLut1d(lut1, param, param_1);
     }
-    else
+    if (c.lut.x > 1.5)
     {
-        _143 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        highp vec3 param_2 = (v - c.lutMin3.xyz) / (c.lutMax3.xyz - c.lutMin3.xyz);
+        highp float param_3 = c.lut.x;
+        v = sampleLutTetrahedral(lut3, param_2, param_3);
     }
-    return _143;
+    return v;
 }
 
 highp float pqInverseEotf(highp float y)
 {
     highp float p = pow(clamp(y, 0.0, 1.0), 0.1593017578125);
     return pow((0.8359375 + (18.8515625 * p)) / (1.0 + (18.6875 * p)), 78.84375);
+}
+
+highp float hermite(highp float t, highp float ks, highp float maxLum)
+{
+    highp float t2 = t * t;
+    highp float t3 = t2 * t;
+    return (((((2.0 * t3) - (3.0 * t2)) + 1.0) * ks) + (((t3 - (2.0 * t2)) + t) * (1.0 - ks))) + ((((-2.0) * t3) + (3.0 * t2)) * maxLum);
+}
+
+highp float eetfInverse(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e2 = max((pq - e.x) / e.y, 0.0);
+    bool _1105 = e2 < e.w;
+    bool _1112;
+    if (!_1105)
+    {
+        _1112 = e.w >= 1.0;
+    }
+    else
+    {
+        _1112 = _1105;
+    }
+    if (_1112)
+    {
+        return (e2 * e.y) + e.x;
+    }
+    if (e2 >= e.z)
+    {
+        return e.y + e.x;
+    }
+    highp float lo = 0.0;
+    highp float hi = 1.0;
+    for (int i = 0; i < 24; i++)
+    {
+        highp float t = 0.5 * (lo + hi);
+        highp float param = t;
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        if (hermite(param, param_1, param_2) < e2)
+        {
+            lo = t;
+        }
+        else
+        {
+            hi = t;
+        }
+    }
+    return ((e.w + ((0.5 * (lo + hi)) * (1.0 - e.w))) * e.y) + e.x;
+}
+
+highp float eetfForward(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e1 = clamp((pq - e.x) / e.y, 0.0, 1.0);
+    highp float e2 = e1;
+    bool _1052 = e1 >= e.w;
+    bool _1058;
+    if (_1052)
+    {
+        _1058 = e.w < 1.0;
+    }
+    else
+    {
+        _1058 = _1052;
+    }
+    if (_1058)
+    {
+        highp float param = (e1 - e.w) / (1.0 - e.w);
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        e2 = hermite(param, param_1, param_2);
+    }
+    return (e2 * e.y) + e.x;
+}
+
+highp vec3 toneMapMaxRgb(highp vec3 l, highp vec4 e, bool _inverse)
+{
+    highp float m = max(l.x, max(l.y, l.z));
+    if (m <= 0.0)
+    {
+        return max(l, vec3(0.0));
+    }
+    highp float param = m;
+    highp float p = pqInverseEotf(param);
+    highp float _1210;
+    if (_inverse)
+    {
+        highp float param_1 = p;
+        highp vec4 param_2 = e;
+        _1210 = eetfInverse(param_1, param_2);
+    }
+    else
+    {
+        highp float param_3 = p;
+        highp vec4 param_4 = e;
+        _1210 = eetfForward(param_3, param_4);
+    }
+    highp float q = _1210;
+    highp float param_5 = q;
+    return l * (pqEotf(param_5) / m);
+}
+
+highp float srgbInverseEotf(inout highp float l)
+{
+    l = max(l, 0.0);
+    highp float _205;
+    if (l <= 0.003130800090730190277099609375)
+    {
+        _205 = 12.9200000762939453125 * l;
+    }
+    else
+    {
+        _205 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+    }
+    return _205;
+}
+
+highp float bt1886InverseEotf(highp float l)
+{
+    return pow(max(l, 0.0), 0.4166666567325592041015625);
+}
+
+highp vec3 sdrEncode(int curve, highp vec3 l)
+{
+    highp vec3 _1382;
+    if (curve == 2)
+    {
+        highp float param = l.x;
+        highp float _1388 = srgbInverseEotf(param);
+        highp float param_1 = l.y;
+        highp float _1392 = srgbInverseEotf(param_1);
+        highp float param_2 = l.z;
+        highp float _1396 = srgbInverseEotf(param_2);
+        _1382 = vec3(_1388, _1392, _1396);
+    }
+    else
+    {
+        highp float param_3 = l.x;
+        highp float param_4 = l.y;
+        highp float param_5 = l.z;
+        _1382 = vec3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+    }
+    return _1382;
+}
+
+highp vec3 sdrDecode(int curve, highp vec3 v)
+{
+    highp vec3 _1417;
+    if (curve == 2)
+    {
+        highp float param = v.x;
+        highp float _1423 = srgbEotf(param);
+        highp float param_1 = v.y;
+        highp float _1427 = srgbEotf(param_1);
+        highp float param_2 = v.z;
+        highp float _1431 = srgbEotf(param_2);
+        _1417 = vec3(_1423, _1427, _1431);
+    }
+    else
+    {
+        highp float param_3 = v.x;
+        highp float param_4 = v.y;
+        highp float param_5 = v.z;
+        _1417 = vec3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+    }
+    return _1417;
 }
 
 highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
@@ -1173,16 +2178,16 @@ highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
 highp float hlgOetf(inout highp float e)
 {
     e = max(e, 0.0);
-    highp float _197;
+    highp float _259;
     if (e <= 0.083333335816860198974609375)
     {
-        _197 = sqrt(3.0 * e);
+        _259 = sqrt(3.0 * e);
     }
     else
     {
-        _197 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _259 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _197;
+    return _259;
 }
 
 highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float hlgPeak)
@@ -1199,12 +2204,12 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
     {
         highp vec3 s_1 = l / vec3(white);
         highp float param_3 = s_1.x;
-        highp float _447 = srgbInverseEotf(param_3);
+        highp float _509 = srgbInverseEotf(param_3);
         highp float param_4 = s_1.y;
-        highp float _451 = srgbInverseEotf(param_4);
+        highp float _513 = srgbInverseEotf(param_4);
         highp float param_5 = s_1.z;
-        highp float _455 = srgbInverseEotf(param_5);
-        return vec3(_447, _451, _455);
+        highp float _517 = srgbInverseEotf(param_5);
+        return vec3(_509, _513, _517);
     }
     if (curve == 5)
     {
@@ -1223,42 +2228,119 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
         highp float param_10 = hlgPeak;
         highp vec3 e = hlgInverseOotf(param_9, param_10);
         highp float param_11 = e.x;
-        highp float _498 = hlgOetf(param_11);
+        highp float _560 = hlgOetf(param_11);
         highp float param_12 = e.y;
-        highp float _502 = hlgOetf(param_12);
+        highp float _564 = hlgOetf(param_12);
         highp float param_13 = e.z;
-        highp float _506 = hlgOetf(param_13);
-        return vec3(_498, _502, _506);
+        highp float _568 = hlgOetf(param_13);
+        return vec3(_560, _564, _568);
     }
     return l;
 }
 
-highp vec3 applyColourStage(highp vec3 rgb, highp vec4 stage, highp vec4 nits, highp vec4 g0, highp vec4 g1, highp vec4 g2, highp vec4 lut, highp sampler3D lutTex)
+highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3, highp sampler2D lut1)
 {
-    if (stage.x > 0.5)
+    if (c.stage.x > 0.5)
     {
         return clamp(rgb, vec3(0.0), vec3(1.0));
     }
-    int param = int(stage.y + 0.5);
-    highp vec3 param_1 = rgb;
-    highp float param_2 = nits.x;
-    highp float param_3 = nits.z;
-    highp vec3 l = decodeCurve(param, param_1, param_2, param_3);
-    if (lut.x > 1.5)
+    int decode = int(c.stage.y + 0.5);
+    highp vec3 _1469;
+    if (decode == 6)
     {
-        highp vec3 param_4 = l;
-        highp float param_5 = lut.x;
-        l = mix(l, sampleLutTetrahedral(lutTex, param_4, param_5), vec3(nits.w));
+        highp vec3 param = rgb;
+        highp float param_1 = c.nits.z;
+        _1469 = appleLogToDisplay(param, param_1);
     }
-    if (stage.w < 0.5)
+    else
     {
-        l = max(vec3(dot(g0.xyz, l), dot(g1.xyz, l), dot(g2.xyz, l)), vec3(0.0));
+        int param_2 = decode;
+        highp vec3 param_3 = rgb;
+        highp float param_4 = c.nits.x;
+        highp float param_5 = c.nits.z;
+        _1469 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    int param_6 = int(stage.z + 0.5);
-    highp vec3 param_7 = l;
-    highp float param_8 = nits.y;
-    highp float param_9 = nits.z;
-    return clamp(encodeCurve(param_6, param_7, param_8, param_9), vec3(0.0), vec3(1.0));
+    highp vec3 l = _1469;
+    int flags = int(c.stage.w + 0.5);
+    int mode = int(c.modes.x + 0.5);
+    highp float strength = clamp(c.nits.w, 0.0, 1.0);
+    if (mode == 2)
+    {
+        int param_6 = int(c.modes.z + 0.5);
+        highp vec3 param_7 = l;
+        highp vec4 param_8 = c.sdr0;
+        highp vec4 param_9 = c.sdr1;
+        highp vec4 param_10 = c.sdr2;
+        highp vec3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / vec3(0.0203000009059906005859375);
+        ColourStage param_11 = c;
+        highp vec3 param_12 = x;
+        highp vec3 _1539 = sampleLut(param_11, param_12, lut3, lut1);
+        x = mix(x, _1539, vec3(strength));
+        l = max(x, vec3(0.0)) * 0.0203000009059906005859375;
+    }
+    else
+    {
+        if ((mode == 1) || (mode == 3))
+        {
+            highp vec3 _1558;
+            if ((flags & 2) != 0)
+            {
+                highp vec3 param_13 = l;
+                highp vec4 param_14 = c.eetf709;
+                bool param_15 = false;
+                _1558 = toneMapMaxRgb(param_13, param_14, param_15);
+            }
+            else
+            {
+                _1558 = l;
+            }
+            highp vec3 t = _1558;
+            int param_16 = int(c.modes.z + 0.5);
+            highp vec3 param_17 = t;
+            highp vec4 param_18 = c.sdr0;
+            highp vec4 param_19 = c.sdr1;
+            highp vec4 param_20 = c.sdr2;
+            highp vec3 s709 = applyGamut(param_16, param_17, param_18, param_19, param_20);
+            int curve = int(c.modes.w + 0.5);
+            int param_21 = curve;
+            highp vec3 param_22 = s709 / vec3(0.0203000009059906005859375);
+            highp vec3 base = clamp(sdrEncode(param_21, param_22), vec3(0.0), vec3(1.0));
+            bvec3 _1612 = bvec3(mode == 1);
+            highp vec3 lutIn = vec3(_1612.x ? base.x : rgb.x, _1612.y ? base.y : rgb.y, _1612.z ? base.z : rgb.z);
+            ColourStage param_23 = c;
+            highp vec3 param_24 = lutIn;
+            highp vec3 _1620 = sampleLut(param_23, param_24, lut3, lut1);
+            highp vec3 o = clamp(mix(base, _1620, vec3(strength)), vec3(0.0), vec3(1.0));
+            int param_25 = curve;
+            highp vec3 param_26 = o;
+            l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
+            if ((flags & 4) != 0)
+            {
+                highp vec3 param_27 = l;
+                highp vec4 param_28 = c.eetf709;
+                bool param_29 = true;
+                l = toneMapMaxRgb(param_27, param_28, param_29);
+            }
+        }
+    }
+    if ((flags & 1) != 0)
+    {
+        highp vec3 param_30 = l;
+        highp vec4 param_31 = c.eetf;
+        bool param_32 = false;
+        l = toneMapMaxRgb(param_30, param_31, param_32);
+    }
+    int param_33 = int(c.modes.y + 0.5);
+    highp vec3 param_34 = l;
+    highp vec4 param_35 = c.gamut0;
+    highp vec4 param_36 = c.gamut1;
+    highp vec4 param_37 = c.gamut2;
+    l = applyGamut(param_33, param_34, param_35, param_36, param_37);
+    int param_38 = int(c.stage.z + 0.5);
+    highp vec3 param_39 = l;
+    highp float param_40 = c.nits.y;
+    highp float param_41 = c.nits.z;
+    return clamp(encodeCurve(param_38, param_39, param_40, param_41), vec3(0.0), vec3(1.0));
 }
 
 void main()
@@ -1267,62 +2349,73 @@ void main()
     highp vec2 halfSize = u.box.zw;
     int shape = int(u.mask.x + 0.5);
     highp float shortest = min(halfSize.x, halfSize.y);
-    highp float _1085;
+    highp float _1908;
     if (shape == 2)
     {
-        _1085 = clamp(u.mask.y, 0.0, shortest);
+        _1908 = clamp(u.mask.y, 0.0, shortest);
     }
     else
     {
-        _1085 = (shape == 3) ? shortest : 0.0;
+        _1908 = (shape == 3) ? shortest : 0.0;
     }
-    highp float r = _1085;
+    highp float r = _1908;
     highp float feather = max(u.mask.z, 9.9999999747524270787835121154785e-07);
     highp vec2 param = vLocal;
     highp vec2 param_1 = halfSize;
     highp float param_2 = r;
     highp float d = roundedBoxDistance(param, param_1, param_2);
-    highp float _1114;
+    highp float _1937;
     if (shape == 0)
     {
-        _1114 = 1.0;
+        _1937 = 1.0;
     }
     else
     {
-        _1114 = clamp(0.5 - (d / feather), 0.0, 1.0);
+        _1937 = clamp(0.5 - (d / feather), 0.0, 1.0);
     }
-    highp float coverage = _1114;
+    highp float coverage = _1937;
     highp vec2 uv = u.src.xy + (((vLocal / (halfSize * 2.0)) + vec2(0.5)) * u.src.zw);
     highp vec2 param_3 = uv;
     highp vec4 s = sampleBilinear(uSource, param_3);
-    highp float _1149;
+    highp float _1971;
     if (u.border.y > 0.5)
     {
-        _1149 = s.w;
+        _1971 = s.w;
     }
     else
     {
-        _1149 = 1.0;
+        _1971 = 1.0;
     }
-    highp float a = _1149;
-    highp vec3 _1159;
+    highp float a = _1971;
+    highp vec3 _1981;
     if (a > 0.0)
     {
-        _1159 = s.xyz / vec3(a);
+        _1981 = s.xyz / vec3(a);
     }
     else
     {
-        _1159 = vec3(0.0);
+        _1981 = vec3(0.0);
     }
-    highp vec3 straight = _1159;
+    highp vec3 straight = _1981;
     highp vec3 param_4 = straight;
-    highp vec4 param_5 = u.stage;
-    highp vec4 param_6 = u.nits;
-    highp vec4 param_7 = u.gamut0;
-    highp vec4 param_8 = u.gamut1;
-    highp vec4 param_9 = u.gamut2;
-    highp vec4 param_10 = u.lut;
-    highp vec3 rgb = applyColourStage(param_4, param_5, param_6, param_7, param_8, param_9, param_10, uLut);
+    ColourStage param_5;
+    param_5.stage = u.colour.stage;
+    param_5.nits = u.colour.nits;
+    param_5.eetf = u.colour.eetf;
+    param_5.eetf709 = u.colour.eetf709;
+    param_5.gamut0 = u.colour.gamut0;
+    param_5.gamut1 = u.colour.gamut1;
+    param_5.gamut2 = u.colour.gamut2;
+    param_5.sdr0 = u.colour.sdr0;
+    param_5.sdr1 = u.colour.sdr1;
+    param_5.sdr2 = u.colour.sdr2;
+    param_5.modes = u.colour.modes;
+    param_5.lut = u.colour.lut;
+    param_5.lutMin3 = u.colour.lutMin3;
+    param_5.lutMax3 = u.colour.lutMax3;
+    param_5.lutMin1 = u.colour.lutMin1;
+    param_5.lutMax1 = u.colour.lutMax1;
+    highp vec3 rgb = applyColourStage(param_4, param_5, uLut, uLut1d);
     highp vec4 layer = vec4(rgb * a, a);
     if (u.border.x > 0.0)
     {
@@ -1340,6 +2433,54 @@ void main()
 
 using namespace metal;
 
+// Implementation of signed integer mod accurate to SPIR-V specification
+template<typename Tx, typename Ty>
+inline Tx spvSMod(Tx x, Ty y)
+{
+    Tx remainder = x - y * (x / y);
+    return select(Tx(remainder + y), remainder, remainder == 0 || (x >= 0) == (y >= 0));
+}
+
+struct ColourStage
+{
+    float4 stage;
+    float4 nits;
+    float4 eetf;
+    float4 eetf709;
+    float4 gamut0;
+    float4 gamut1;
+    float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
+    float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
+struct ColourStage_1
+{
+    float4 stage;
+    float4 nits;
+    float4 eetf;
+    float4 eetf709;
+    float4 gamut0;
+    float4 gamut1;
+    float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
+    float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
 struct DrawUniforms
 {
     float4 target;
@@ -1349,12 +2490,7 @@ struct DrawUniforms
     float4 mask;
     float4 borderColor;
     float4 border;
-    float4 stage;
-    float4 nits;
-    float4 gamut0;
-    float4 gamut1;
-    float4 gamut2;
-    float4 lut;
+    ColourStage_1 colour;
 };
 
 struct draw_fs_out
@@ -1365,16 +2501,16 @@ struct draw_fs_out
 static inline __attribute__((always_inline))
 float2 boxLocal(thread float4& gl_FragCoord, constant DrawUniforms& u)
 {
-    float _1010;
+    float _1833;
     if (u.target.w > 0.5)
     {
-        _1010 = u.target.y - gl_FragCoord.y;
+        _1833 = u.target.y - gl_FragCoord.y;
     }
     else
     {
-        _1010 = gl_FragCoord.y;
+        _1833 = gl_FragCoord.y;
     }
-    float2 c = float2(gl_FragCoord.x, _1010);
+    float2 c = float2(gl_FragCoord.x, _1833);
     float2 d = c - u.box.xy;
     float2 m = float2((d.x * u.rot.x) + (d.y * u.rot.y), ((-d.x) * u.rot.y) + (d.y * u.rot.x));
     return float2(m.x * u.rot.z, m.y);
@@ -1408,48 +2544,34 @@ float4 sampleBilinear(texture2d<float> t, sampler tSmplr, thread const float2& u
 }
 
 static inline __attribute__((always_inline))
-float bt1886Eotf(thread const float& v)
+float appleLogDecode(thread const float& p)
 {
-    return powr(fast::max(v, 0.0), 2.400000095367431640625);
-}
-
-static inline __attribute__((always_inline))
-float srgbEotf(thread float& v)
-{
-    v = fast::max(v, 0.0);
-    float _122;
-    if (v <= 0.040449999272823333740234375)
+    float pt = 0.2085553109645843505859375;
+    if (p >= pt)
     {
-        _122 = v / 12.9200000762939453125;
+        return exp2((p - 0.693369448184967041015625) / 0.085504792630672454833984375) - 0.00964052043855190277099609375;
     }
-    else
+    if (p >= 0.0)
     {
-        _122 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        return sqrt(p / 47.287113189697265625) + (-0.0564108788967132568359375);
     }
-    return _122;
-}
-
-static inline __attribute__((always_inline))
-float pqEotf(thread const float& e)
-{
-    float p = powr(fast::clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
-    return powr(fast::max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
+    return -0.0564108788967132568359375;
 }
 
 static inline __attribute__((always_inline))
 float hlgInverseOetf(thread float& v)
 {
     v = fast::max(v, 0.0);
-    float _223;
+    float _285;
     if (v <= 0.5)
     {
-        _223 = (v * v) / 3.0;
+        _285 = (v * v) / 3.0;
     }
     else
     {
-        _223 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _285 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _223;
+    return _285;
 }
 
 static inline __attribute__((always_inline))
@@ -1462,18 +2584,61 @@ static inline __attribute__((always_inline))
 float3 hlgOotf(thread const float3& e, thread const float& peakNits)
 {
     float ys = dot(float3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    float _262;
+    float _324;
     if (ys > 0.0)
     {
         float param = peakNits;
-        _262 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
+        _324 = peakNits * powr(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _262 = 0.0;
+        _324 = 0.0;
     }
-    float k = _262;
+    float k = _324;
     return e * (k / 10000.0);
+}
+
+static inline __attribute__((always_inline))
+float3 appleLogToDisplay(thread const float3& v, thread const float& hlgPeak)
+{
+    float param = v.x;
+    float param_1 = v.y;
+    float param_2 = v.z;
+    float param_3 = 0.75;
+    float _985 = hlgInverseOetf(param_3);
+    float3 scene = fast::max(float3(appleLogDecode(param), appleLogDecode(param_1), appleLogDecode(param_2)), float3(0.0)) * _985;
+    float3 param_4 = scene;
+    float param_5 = hlgPeak;
+    return hlgOotf(param_4, param_5);
+}
+
+static inline __attribute__((always_inline))
+float bt1886Eotf(thread const float& v)
+{
+    return powr(fast::max(v, 0.0), 2.400000095367431640625);
+}
+
+static inline __attribute__((always_inline))
+float srgbEotf(thread float& v)
+{
+    v = fast::max(v, 0.0);
+    float _184;
+    if (v <= 0.040449999272823333740234375)
+    {
+        _184 = v / 12.9200000762939453125;
+    }
+    else
+    {
+        _184 = powr((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+    }
+    return _184;
+}
+
+static inline __attribute__((always_inline))
+float pqEotf(thread const float& e)
+{
+    float p = powr(fast::clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
+    return powr(fast::max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
 }
 
 static inline __attribute__((always_inline))
@@ -1489,12 +2654,12 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 2)
     {
         float param_3 = v.x;
-        float _345 = srgbEotf(param_3);
+        float _407 = srgbEotf(param_3);
         float param_4 = v.y;
-        float _349 = srgbEotf(param_4);
+        float _411 = srgbEotf(param_4);
         float param_5 = v.z;
-        float _353 = srgbEotf(param_5);
-        return float3(_345, _349, _353) * white;
+        float _415 = srgbEotf(param_5);
+        return float3(_407, _411, _415) * white;
     }
     if (curve == 5)
     {
@@ -1510,16 +2675,69 @@ float3 decodeCurve(thread const int& curve, thread const float3& v, thread const
     if (curve == 4)
     {
         float param_9 = v.x;
-        float _394 = hlgInverseOetf(param_9);
+        float _456 = hlgInverseOetf(param_9);
         float param_10 = v.y;
-        float _398 = hlgInverseOetf(param_10);
+        float _460 = hlgInverseOetf(param_10);
         float param_11 = v.z;
-        float _402 = hlgInverseOetf(param_11);
-        float3 param_12 = float3(_394, _398, _402);
+        float _464 = hlgInverseOetf(param_11);
+        float3 param_12 = float3(_456, _460, _464);
         float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
     return v;
+}
+
+static inline __attribute__((always_inline))
+float3 applyGamut(thread const int& mode, thread const float3& l, thread const float4& r0, thread const float4& r1, thread const float4& r2)
+{
+    if (mode == 0)
+    {
+        return l;
+    }
+    float3 m = float3(dot(r0.xyz, l), dot(r1.xyz, l), dot(r2.xyz, l));
+    if (mode == 1)
+    {
+        return fast::max(m, float3(0.0));
+    }
+    float y = dot(float3(r0.w, r1.w, r2.w), m);
+    if (y <= 0.0)
+    {
+        return float3(0.0);
+    }
+    float3 d = (float3(y) - m) / float3(y);
+    float reach = fast::max(d.x, fast::max(d.y, d.z));
+    if (reach <= 0.800000011920928955078125)
+    {
+        return m;
+    }
+    float over = reach - 0.800000011920928955078125;
+    float compressed = 0.800000011920928955078125 + (over / (1.0 + (over / 0.20000000298023223876953125)));
+    return fast::max(float3(y) - ((float3(y) - m) * (compressed / reach)), float3(0.0));
+}
+
+static inline __attribute__((always_inline))
+float3 lut1dAt(texture2d<float> lut, sampler lutSmplr, thread const int& i)
+{
+    return lut.read(uint2(int2(spvSMod(i, 256), i / 256)), 0).xyz;
+}
+
+static inline __attribute__((always_inline))
+float3 sampleLut1d(texture2d<float> lut, sampler lutSmplr, thread const float3& rgb, thread const float& size)
+{
+    float3 p = fast::clamp(rgb, float3(0.0), float3(1.0)) * (size - 1.0);
+    float3 i0 = fast::min(floor(p), float3(size - 2.0));
+    float3 f = p - i0;
+    int3 i = int3(i0);
+    int param = i.x;
+    int param_1 = i.x + 1;
+    float r = mix(lut1dAt(lut, lutSmplr, param).x, lut1dAt(lut, lutSmplr, param_1).x, f.x);
+    int param_2 = i.y;
+    int param_3 = i.y + 1;
+    float g = mix(lut1dAt(lut, lutSmplr, param_2).y, lut1dAt(lut, lutSmplr, param_3).y, f.y);
+    int param_4 = i.z;
+    int param_5 = i.z + 1;
+    float b = mix(lut1dAt(lut, lutSmplr, param_4).z, lut1dAt(lut, lutSmplr, param_5).z, f.z);
+    return float3(r, g, b);
 }
 
 static inline __attribute__((always_inline))
@@ -1586,25 +2804,21 @@ float3 sampleLutTetrahedral(texture3d<float> lut, sampler lutSmplr, thread const
 }
 
 static inline __attribute__((always_inline))
-float bt1886InverseEotf(thread const float& l)
+float3 sampleLut(thread const ColourStage& c, thread float3& v, texture3d<float> lut3, sampler lut3Smplr, texture2d<float> lut1, sampler lut1Smplr)
 {
-    return powr(fast::max(l, 0.0), 0.4166666567325592041015625);
-}
-
-static inline __attribute__((always_inline))
-float srgbInverseEotf(thread float& l)
-{
-    l = fast::max(l, 0.0);
-    float _143;
-    if (l <= 0.003130800090730190277099609375)
+    if (c.lut.y > 1.5)
     {
-        _143 = 12.9200000762939453125 * l;
+        float3 param = (v - c.lutMin1.xyz) / (c.lutMax1.xyz - c.lutMin1.xyz);
+        float param_1 = c.lut.y;
+        v = sampleLut1d(lut1, lut1Smplr, param, param_1);
     }
-    else
+    if (c.lut.x > 1.5)
     {
-        _143 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        float3 param_2 = (v - c.lutMin3.xyz) / (c.lutMax3.xyz - c.lutMin3.xyz);
+        float param_3 = c.lut.x;
+        v = sampleLutTetrahedral(lut3, lut3Smplr, param_2, param_3);
     }
-    return _143;
+    return v;
 }
 
 static inline __attribute__((always_inline))
@@ -1612,6 +2826,187 @@ float pqInverseEotf(thread const float& y)
 {
     float p = powr(fast::clamp(y, 0.0, 1.0), 0.1593017578125);
     return powr((0.8359375 + (18.8515625 * p)) / (1.0 + (18.6875 * p)), 78.84375);
+}
+
+static inline __attribute__((always_inline))
+float hermite(thread const float& t, thread const float& ks, thread const float& maxLum)
+{
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return (((((2.0 * t3) - (3.0 * t2)) + 1.0) * ks) + (((t3 - (2.0 * t2)) + t) * (1.0 - ks))) + ((((-2.0) * t3) + (3.0 * t2)) * maxLum);
+}
+
+static inline __attribute__((always_inline))
+float eetfInverse(thread const float& pq, thread const float4& e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    float e2 = fast::max((pq - e.x) / e.y, 0.0);
+    bool _1105 = e2 < e.w;
+    bool _1112;
+    if (!_1105)
+    {
+        _1112 = e.w >= 1.0;
+    }
+    else
+    {
+        _1112 = _1105;
+    }
+    if (_1112)
+    {
+        return (e2 * e.y) + e.x;
+    }
+    if (e2 >= e.z)
+    {
+        return e.y + e.x;
+    }
+    float lo = 0.0;
+    float hi = 1.0;
+    for (int i = 0; i < 24; i++)
+    {
+        float t = 0.5 * (lo + hi);
+        float param = t;
+        float param_1 = e.w;
+        float param_2 = e.z;
+        if (hermite(param, param_1, param_2) < e2)
+        {
+            lo = t;
+        }
+        else
+        {
+            hi = t;
+        }
+    }
+    return ((e.w + ((0.5 * (lo + hi)) * (1.0 - e.w))) * e.y) + e.x;
+}
+
+static inline __attribute__((always_inline))
+float eetfForward(thread const float& pq, thread const float4& e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    float e1 = fast::clamp((pq - e.x) / e.y, 0.0, 1.0);
+    float e2 = e1;
+    bool _1052 = e1 >= e.w;
+    bool _1058;
+    if (_1052)
+    {
+        _1058 = e.w < 1.0;
+    }
+    else
+    {
+        _1058 = _1052;
+    }
+    if (_1058)
+    {
+        float param = (e1 - e.w) / (1.0 - e.w);
+        float param_1 = e.w;
+        float param_2 = e.z;
+        e2 = hermite(param, param_1, param_2);
+    }
+    return (e2 * e.y) + e.x;
+}
+
+static inline __attribute__((always_inline))
+float3 toneMapMaxRgb(thread const float3& l, thread const float4& e, thread const bool& _inverse)
+{
+    float m = fast::max(l.x, fast::max(l.y, l.z));
+    if (m <= 0.0)
+    {
+        return fast::max(l, float3(0.0));
+    }
+    float param = m;
+    float p = pqInverseEotf(param);
+    float _1210;
+    if (_inverse)
+    {
+        float param_1 = p;
+        float4 param_2 = e;
+        _1210 = eetfInverse(param_1, param_2);
+    }
+    else
+    {
+        float param_3 = p;
+        float4 param_4 = e;
+        _1210 = eetfForward(param_3, param_4);
+    }
+    float q = _1210;
+    float param_5 = q;
+    return l * (pqEotf(param_5) / m);
+}
+
+static inline __attribute__((always_inline))
+float srgbInverseEotf(thread float& l)
+{
+    l = fast::max(l, 0.0);
+    float _205;
+    if (l <= 0.003130800090730190277099609375)
+    {
+        _205 = 12.9200000762939453125 * l;
+    }
+    else
+    {
+        _205 = (1.05499994754791259765625 * powr(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+    }
+    return _205;
+}
+
+static inline __attribute__((always_inline))
+float bt1886InverseEotf(thread const float& l)
+{
+    return powr(fast::max(l, 0.0), 0.4166666567325592041015625);
+}
+
+static inline __attribute__((always_inline))
+float3 sdrEncode(thread const int& curve, thread const float3& l)
+{
+    float3 _1382;
+    if (curve == 2)
+    {
+        float param = l.x;
+        float _1388 = srgbInverseEotf(param);
+        float param_1 = l.y;
+        float _1392 = srgbInverseEotf(param_1);
+        float param_2 = l.z;
+        float _1396 = srgbInverseEotf(param_2);
+        _1382 = float3(_1388, _1392, _1396);
+    }
+    else
+    {
+        float param_3 = l.x;
+        float param_4 = l.y;
+        float param_5 = l.z;
+        _1382 = float3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+    }
+    return _1382;
+}
+
+static inline __attribute__((always_inline))
+float3 sdrDecode(thread const int& curve, thread const float3& v)
+{
+    float3 _1417;
+    if (curve == 2)
+    {
+        float param = v.x;
+        float _1423 = srgbEotf(param);
+        float param_1 = v.y;
+        float _1427 = srgbEotf(param_1);
+        float param_2 = v.z;
+        float _1431 = srgbEotf(param_2);
+        _1417 = float3(_1423, _1427, _1431);
+    }
+    else
+    {
+        float param_3 = v.x;
+        float param_4 = v.y;
+        float param_5 = v.z;
+        _1417 = float3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+    }
+    return _1417;
 }
 
 static inline __attribute__((always_inline))
@@ -1632,16 +3027,16 @@ static inline __attribute__((always_inline))
 float hlgOetf(thread float& e)
 {
     e = fast::max(e, 0.0);
-    float _197;
+    float _259;
     if (e <= 0.083333335816860198974609375)
     {
-        _197 = sqrt(3.0 * e);
+        _259 = sqrt(3.0 * e);
     }
     else
     {
-        _197 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _259 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _197;
+    return _259;
 }
 
 static inline __attribute__((always_inline))
@@ -1659,12 +3054,12 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
     {
         float3 s_1 = l / float3(white);
         float param_3 = s_1.x;
-        float _447 = srgbInverseEotf(param_3);
+        float _509 = srgbInverseEotf(param_3);
         float param_4 = s_1.y;
-        float _451 = srgbInverseEotf(param_4);
+        float _513 = srgbInverseEotf(param_4);
         float param_5 = s_1.z;
-        float _455 = srgbInverseEotf(param_5);
-        return float3(_447, _451, _455);
+        float _517 = srgbInverseEotf(param_5);
+        return float3(_509, _513, _517);
     }
     if (curve == 5)
     {
@@ -1683,108 +3078,195 @@ float3 encodeCurve(thread const int& curve, thread const float3& l, thread const
         float param_10 = hlgPeak;
         float3 e = hlgInverseOotf(param_9, param_10);
         float param_11 = e.x;
-        float _498 = hlgOetf(param_11);
+        float _560 = hlgOetf(param_11);
         float param_12 = e.y;
-        float _502 = hlgOetf(param_12);
+        float _564 = hlgOetf(param_12);
         float param_13 = e.z;
-        float _506 = hlgOetf(param_13);
-        return float3(_498, _502, _506);
+        float _568 = hlgOetf(param_13);
+        return float3(_560, _564, _568);
     }
     return l;
 }
 
 static inline __attribute__((always_inline))
-float3 applyColourStage(thread const float3& rgb, thread const float4& stage, thread const float4& nits, thread const float4& g0, thread const float4& g1, thread const float4& g2, thread const float4& lut, texture3d<float> lutTex, sampler lutTexSmplr)
+float3 applyColourStage(thread const float3& rgb, thread const ColourStage& c, texture3d<float> lut3, sampler lut3Smplr, texture2d<float> lut1, sampler lut1Smplr)
 {
-    if (stage.x > 0.5)
+    if (c.stage.x > 0.5)
     {
         return fast::clamp(rgb, float3(0.0), float3(1.0));
     }
-    int param = int(stage.y + 0.5);
-    float3 param_1 = rgb;
-    float param_2 = nits.x;
-    float param_3 = nits.z;
-    float3 l = decodeCurve(param, param_1, param_2, param_3);
-    if (lut.x > 1.5)
+    int decode = int(c.stage.y + 0.5);
+    float3 _1469;
+    if (decode == 6)
     {
-        float3 param_4 = l;
-        float param_5 = lut.x;
-        l = mix(l, sampleLutTetrahedral(lutTex, lutTexSmplr, param_4, param_5), float3(nits.w));
+        float3 param = rgb;
+        float param_1 = c.nits.z;
+        _1469 = appleLogToDisplay(param, param_1);
     }
-    if (stage.w < 0.5)
+    else
     {
-        l = fast::max(float3(dot(g0.xyz, l), dot(g1.xyz, l), dot(g2.xyz, l)), float3(0.0));
+        int param_2 = decode;
+        float3 param_3 = rgb;
+        float param_4 = c.nits.x;
+        float param_5 = c.nits.z;
+        _1469 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    int param_6 = int(stage.z + 0.5);
-    float3 param_7 = l;
-    float param_8 = nits.y;
-    float param_9 = nits.z;
-    return fast::clamp(encodeCurve(param_6, param_7, param_8, param_9), float3(0.0), float3(1.0));
+    float3 l = _1469;
+    int flags = int(c.stage.w + 0.5);
+    int mode = int(c.modes.x + 0.5);
+    float strength = fast::clamp(c.nits.w, 0.0, 1.0);
+    if (mode == 2)
+    {
+        int param_6 = int(c.modes.z + 0.5);
+        float3 param_7 = l;
+        float4 param_8 = c.sdr0;
+        float4 param_9 = c.sdr1;
+        float4 param_10 = c.sdr2;
+        float3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / float3(0.0203000009059906005859375);
+        ColourStage param_11 = c;
+        float3 param_12 = x;
+        float3 _1539 = sampleLut(param_11, param_12, lut3, lut3Smplr, lut1, lut1Smplr);
+        x = mix(x, _1539, float3(strength));
+        l = fast::max(x, float3(0.0)) * 0.0203000009059906005859375;
+    }
+    else
+    {
+        if ((mode == 1) || (mode == 3))
+        {
+            float3 _1558;
+            if ((flags & 2) != 0)
+            {
+                float3 param_13 = l;
+                float4 param_14 = c.eetf709;
+                bool param_15 = false;
+                _1558 = toneMapMaxRgb(param_13, param_14, param_15);
+            }
+            else
+            {
+                _1558 = l;
+            }
+            float3 t = _1558;
+            int param_16 = int(c.modes.z + 0.5);
+            float3 param_17 = t;
+            float4 param_18 = c.sdr0;
+            float4 param_19 = c.sdr1;
+            float4 param_20 = c.sdr2;
+            float3 s709 = applyGamut(param_16, param_17, param_18, param_19, param_20);
+            int curve = int(c.modes.w + 0.5);
+            int param_21 = curve;
+            float3 param_22 = s709 / float3(0.0203000009059906005859375);
+            float3 base = fast::clamp(sdrEncode(param_21, param_22), float3(0.0), float3(1.0));
+            float3 lutIn = select(rgb, base, bool3(mode == 1));
+            ColourStage param_23 = c;
+            float3 param_24 = lutIn;
+            float3 _1620 = sampleLut(param_23, param_24, lut3, lut3Smplr, lut1, lut1Smplr);
+            float3 o = fast::clamp(mix(base, _1620, float3(strength)), float3(0.0), float3(1.0));
+            int param_25 = curve;
+            float3 param_26 = o;
+            l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
+            if ((flags & 4) != 0)
+            {
+                float3 param_27 = l;
+                float4 param_28 = c.eetf709;
+                bool param_29 = true;
+                l = toneMapMaxRgb(param_27, param_28, param_29);
+            }
+        }
+    }
+    if ((flags & 1) != 0)
+    {
+        float3 param_30 = l;
+        float4 param_31 = c.eetf;
+        bool param_32 = false;
+        l = toneMapMaxRgb(param_30, param_31, param_32);
+    }
+    int param_33 = int(c.modes.y + 0.5);
+    float3 param_34 = l;
+    float4 param_35 = c.gamut0;
+    float4 param_36 = c.gamut1;
+    float4 param_37 = c.gamut2;
+    l = applyGamut(param_33, param_34, param_35, param_36, param_37);
+    int param_38 = int(c.stage.z + 0.5);
+    float3 param_39 = l;
+    float param_40 = c.nits.y;
+    float param_41 = c.nits.z;
+    return fast::clamp(encodeCurve(param_38, param_39, param_40, param_41), float3(0.0), float3(1.0));
 }
 
-fragment draw_fs_out draw_fs(constant DrawUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]], float4 gl_FragCoord [[position]])
+fragment draw_fs_out draw_fs(constant DrawUniforms& u [[buffer(1)]], texture2d<float> uSource [[texture(2)]], texture3d<float> uLut [[texture(3)]], texture2d<float> uLut1d [[texture(4)]], sampler uSourceSmplr [[sampler(2)]], sampler uLutSmplr [[sampler(3)]], sampler uLut1dSmplr [[sampler(4)]], float4 gl_FragCoord [[position]])
 {
     draw_fs_out out = {};
     float2 vLocal = boxLocal(gl_FragCoord, u);
     float2 halfSize = u.box.zw;
     int shape = int(u.mask.x + 0.5);
     float shortest = fast::min(halfSize.x, halfSize.y);
-    float _1085;
+    float _1908;
     if (shape == 2)
     {
-        _1085 = fast::clamp(u.mask.y, 0.0, shortest);
+        _1908 = fast::clamp(u.mask.y, 0.0, shortest);
     }
     else
     {
-        _1085 = (shape == 3) ? shortest : 0.0;
+        _1908 = (shape == 3) ? shortest : 0.0;
     }
-    float r = _1085;
+    float r = _1908;
     float feather = fast::max(u.mask.z, 9.9999999747524270787835121154785e-07);
     float2 param = vLocal;
     float2 param_1 = halfSize;
     float param_2 = r;
     float d = roundedBoxDistance(param, param_1, param_2);
-    float _1114;
+    float _1937;
     if (shape == 0)
     {
-        _1114 = 1.0;
+        _1937 = 1.0;
     }
     else
     {
-        _1114 = fast::clamp(0.5 - (d / feather), 0.0, 1.0);
+        _1937 = fast::clamp(0.5 - (d / feather), 0.0, 1.0);
     }
-    float coverage = _1114;
+    float coverage = _1937;
     float2 uv = u.src.xy + (((vLocal / (halfSize * 2.0)) + float2(0.5)) * u.src.zw);
     float2 param_3 = uv;
     float4 s = sampleBilinear(uSource, uSourceSmplr, param_3);
-    float _1149;
+    float _1971;
     if (u.border.y > 0.5)
     {
-        _1149 = s.w;
+        _1971 = s.w;
     }
     else
     {
-        _1149 = 1.0;
+        _1971 = 1.0;
     }
-    float a = _1149;
-    float3 _1159;
+    float a = _1971;
+    float3 _1981;
     if (a > 0.0)
     {
-        _1159 = s.xyz / float3(a);
+        _1981 = s.xyz / float3(a);
     }
     else
     {
-        _1159 = float3(0.0);
+        _1981 = float3(0.0);
     }
-    float3 straight = _1159;
+    float3 straight = _1981;
     float3 param_4 = straight;
-    float4 param_5 = u.stage;
-    float4 param_6 = u.nits;
-    float4 param_7 = u.gamut0;
-    float4 param_8 = u.gamut1;
-    float4 param_9 = u.gamut2;
-    float4 param_10 = u.lut;
-    float3 rgb = applyColourStage(param_4, param_5, param_6, param_7, param_8, param_9, param_10, uLut, uLutSmplr);
+    ColourStage param_5;
+    param_5.stage = u.colour.stage;
+    param_5.nits = u.colour.nits;
+    param_5.eetf = u.colour.eetf;
+    param_5.eetf709 = u.colour.eetf709;
+    param_5.gamut0 = u.colour.gamut0;
+    param_5.gamut1 = u.colour.gamut1;
+    param_5.gamut2 = u.colour.gamut2;
+    param_5.sdr0 = u.colour.sdr0;
+    param_5.sdr1 = u.colour.sdr1;
+    param_5.sdr2 = u.colour.sdr2;
+    param_5.modes = u.colour.modes;
+    param_5.lut = u.colour.lut;
+    param_5.lutMin3 = u.colour.lutMin3;
+    param_5.lutMax3 = u.colour.lutMax3;
+    param_5.lutMin1 = u.colour.lutMin1;
+    param_5.lutMax1 = u.colour.lutMax1;
+    float3 rgb = applyColourStage(param_4, param_5, uLut, uLutSmplr, uLut1d, uLut1dSmplr);
     float4 layer = float4(rgb * a, a);
     if (u.border.x > 0.0)
     {
@@ -1796,7 +3278,7 @@ fragment draw_fs_out draw_fs(constant DrawUniforms& u [[buffer(1)]], texture2d<f
 }
 
 )shader",
-    "draw_fs", kDrawFragBindings, 3};
+    "draw_fs", kDrawFragBindings, 4};
 
 inline constexpr ShaderBinding kDrawVertBindings[] = {
     {"DrawUniforms", BindingKind::UniformBlock, 1},
@@ -1805,6 +3287,26 @@ inline constexpr ShaderBinding kDrawVertBindings[] = {
 inline constexpr ShaderSource kDrawVert = {
     "draw", "vert",
     R"shader(#version 300 es
+
+struct ColourStage
+{
+    vec4 stage;
+    vec4 nits;
+    vec4 eetf;
+    vec4 eetf709;
+    vec4 gamut0;
+    vec4 gamut1;
+    vec4 gamut2;
+    vec4 sdr0;
+    vec4 sdr1;
+    vec4 sdr2;
+    vec4 modes;
+    vec4 lut;
+    vec4 lutMin3;
+    vec4 lutMax3;
+    vec4 lutMin1;
+    vec4 lutMax1;
+};
 
 layout(std140) uniform DrawUniforms
 {
@@ -1815,12 +3317,7 @@ layout(std140) uniform DrawUniforms
     vec4 mask;
     vec4 borderColor;
     vec4 border;
-    vec4 stage;
-    vec4 nits;
-    vec4 gamut0;
-    vec4 gamut1;
-    vec4 gamut2;
-    vec4 lut;
+    ColourStage colour;
 } u;
 
 void main()
@@ -1838,6 +3335,26 @@ void main()
 
 using namespace metal;
 
+struct ColourStage
+{
+    float4 stage;
+    float4 nits;
+    float4 eetf;
+    float4 eetf709;
+    float4 gamut0;
+    float4 gamut1;
+    float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
+    float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
 struct DrawUniforms
 {
     float4 target;
@@ -1847,12 +3364,7 @@ struct DrawUniforms
     float4 mask;
     float4 borderColor;
     float4 border;
-    float4 stage;
-    float4 nits;
-    float4 gamut0;
-    float4 gamut1;
-    float4 gamut2;
-    float4 lut;
+    ColourStage colour;
 };
 
 struct draw_vs_out

@@ -4471,6 +4471,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               putInt("range", (raw["colourRange"] as? Number)?.toInt() ?: 0)
             },
           )
+          // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
+          (raw["colourJson"] as? String)?.let { map.putString("colourJson", it) }
         }
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
@@ -4866,6 +4868,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json))
       } catch (e: Exception) {
         promise.reject("VIDEO_INTERNAL", e.message ?: "decoder budget", e)
+      }
+    }
+  }
+
+  /** getHdrExportSupport (E25): keep-HDR export on this device (the export's own encoder decision). */
+  override fun getHdrExportSupport(promise: Promise) {
+    decodeExecutor.execute {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        val json = com.sherpaonnx.video.VideoBufferNative.nativeGetHdrExportSupport()
+        promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json))
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL", e.message ?: "hdr export support", e)
       }
     }
   }

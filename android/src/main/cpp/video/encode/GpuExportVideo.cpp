@@ -14,6 +14,7 @@
 #include "codec/CodecCatalog.h"
 #include "codec/CodecRuntime.h"
 #include "codec/CodecSelector.h"
+#include "compose/CanvasFormat.h"
 #include "compose/CompositionDescription.h"
 #include "compose/DecodeAhead.h"
 #include "compose/EncodePipeline.h"
@@ -568,6 +569,46 @@ struct EncoderPick {
   VideoTrackInfo track;
 };
 
+/**
+ * E25: an RPU (HEVC NAL unit type 62) in the first packets: the encoder wrote
+ * Dolby Vision. Packets are length-prefixed (4) or Annex-B.
+ */
+bool HevcPacketsHaveDolbyVisionRpu(const std::vector<EncodedPacket>& packets) {
+  for (const EncodedPacket& p : packets) {
+    const std::vector<uint8_t>& d = p.payload;
+    if (d.size() >= 4 && d[0] == 0 && d[1] == 0 && (d[2] == 1 || (d[2] == 0 && d[3] == 1))) {
+      for (size_t i = 0; i + 3 < d.size(); ++i) {
+        if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 && ((d[i + 3] >> 1) & 0x3f) == 62) {
+          return true;
+        }
+      }
+      continue;
+    }
+    size_t i = 0;
+    while (i + 4 < d.size()) {
+      const uint32_t len = (uint32_t(d[i]) << 24) | (uint32_t(d[i + 1]) << 16) |
+                           (uint32_t(d[i + 2]) << 8) | d[i + 3];
+      i += 4;
+      if (len == 0 || len > d.size() - i) break;
+      if (((d[i] >> 1) & 0x3f) == 62) return true;
+      i += len;
+    }
+  }
+  return false;
+}
+
+/** Dolby Vision level of a picture size and rate (Dolby's level table, by pixel rate). */
+int DolbyVisionLevel(int w, int h, int fps) {
+  const double rate = static_cast<double>(w) * h * std::max(fps, 1);
+  const double levels[] = {1280.0 * 720 * 24,  1280.0 * 720 * 30,  1920.0 * 1080 * 24,
+                           1920.0 * 1080 * 30, 1920.0 * 1080 * 60, 3840.0 * 2160 * 24,
+                           3840.0 * 2160 * 30, 3840.0 * 2160 * 48, 3840.0 * 2160 * 60};
+  for (int i = 0; i < 9; ++i) {
+    if (rate <= levels[i] * 1.001) return i + 1;
+  }
+  return 10;
+}
+
 /** Every output frame of `comp`, in output order. */
 Status AllFrames(const Composition& comp, std::vector<OutputFrame>* frames) {
   frames->clear();
@@ -644,7 +685,27 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     opts.report.decodePath = source.path();
   }
   const ColorRange pixelRange = source.opened() ? source.firstRange() : srcTrack.range;
-  const OutputColor declared = SetOutputColour(srcTrack, pixelRange, &in);
+  // E25: SDR (tone mapped where the clip is HDR) or keep-HDR (10-bit HLG / PQ).
+  const compose::ColourSpec& colour = loaded.spec.colour;
+  bool keptHdr = false;
+  const OutputColor declared = SetOutputColour(srcTrack, pixelRange, colour.request, &in, &keptHdr);
+  const int outBits = declared.bitDepth;
+  if (keptHdr && opts.codec != VideoCodec::Hevc) {
+    return Status::Fail(kErrInvalidArgument,
+                        "dynamicRange 'keepHdr' needs codec 'hevc' (HEVC Main10)");
+  }
+  const bool dvRegenerate = colour.dolbyVision == compose::DolbyVisionMode::Regenerate;
+  if (dvRegenerate && (!keptHdr || declared.transfer != compose::h273::kTransferHlg)) {
+    return Status::Fail(kErrInvalidArgument,
+                        "dolbyVision 'regenerate' needs dynamicRange 'keepHdr' with HLG output");
+  }
+  compose::LutTextures luts(device);
+  {
+    auto st = ApplyLoadedColour(loaded, &luts, &in);
+    if (!st.ok) return st;
+  }
+  opts.report.dynamicRange = keptHdr ? (declared.transfer == compose::h273::kTransferPq ? "pq" : "hlg")
+                                     : "sdr";
 
   // E3 overlays: decoded, premultiplied, uploaded once.
   OverlayTextures overlayTextures;
@@ -674,7 +735,16 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   encTrack.displayHeight = outH;
   encTrack.nominalFps = {comp.fps(), 1};
   encTrack.transform = {};
-  encTrack.bitDepth = 8;
+  encTrack.bitDepth = outBits;
+  encTrack.hdr = keptHdr ? compose::OutputHdrMetadata(srcTrack, declared) : HdrStaticInfo{};
+  encTrack.dolbyVision = {};
+  if (dvRegenerate) {
+    // Asks the encoder for Dolby Vision 8.4 (VideoToolbox: per-frame metadata
+    // from the picture, RPU NAL units); checked on its first packets below.
+    encTrack.dolbyVision.profile = 8;
+    encTrack.dolbyVision.compatibility = 4;
+  }
+  encTrack.log = StreamLogCurve::None;
   encTrack.color = declared.tag;
   codec::Request creq;
   creq.media = codec::Media::Video;
@@ -696,9 +766,9 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
         pick.plan.output = declared;
         pick.plan.compensation.m = compose::Identity3();
         pick.plan.trusted = true;
-        EncoderInputQuery q = EncoderInputQueryFor(p, opts.codec, 8);
+        EncoderInputQuery q = EncoderInputQueryFor(p, opts.codec, outBits);
         const EncoderInputChoice pre = ChooseEncoderInput(q);
-        if (pre.status.ok && pre.mode == EncoderInput::Surface) {
+        if (pre.status.ok && pre.mode == EncoderInput::Surface && outBits == 8) {
           pick.plan = platform->PlanSurfaceOutput(p.name, opts.codec, declared);
           if (!pick.plan.trusted) {
             // The codec's own conversion could not be measured: our matrix
@@ -721,6 +791,15 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
       });
   opts.encoderDecision = selected.decision;
   if (!selected.ok()) {
+    if (keptHdr) {
+      // No encoder here writes 10-bit HEVC from the compositor (getHdrExportSupport says so).
+      Status fail = Status::Fail(kErrHdrExportUnsupported,
+                                 "keep-HDR export: no 10-bit HEVC encoder input on this device (" +
+                                     selected.status.errorMessage + ")");
+      fail.codecReason = codec::ReasonName(selected.decision.fallbackReason);
+      fail.codecTier = codec::TierName(selected.decision.tier);
+      return fail;
+    }
     Status fail = Status::Fail(selected.status.errorCode.c_str(), selected.status.errorMessage);
     fail.codecReason = codec::ReasonName(selected.decision.fallbackReason);
     fail.codecTier = codec::TierName(selected.decision.tier);
@@ -739,6 +818,8 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   opts.report.encoderInputWhy = pick.choice.why;
   opts.report.colourPlan = pick.plan.why;
   opts.report.color = encTrack.color;
+  opts.report.bitDepth = outBits;
+  opts.report.hdr = encTrack.hdr;
 
   auto sinkR = platform->MakeSink(encoder.get(), pick.choice.mode, pick.plan.output,
                                   pick.plan.compensation, outW, outH);
@@ -748,7 +829,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
   std::unique_ptr<OutputSink> sink = std::move(sinkR.value);
   EncodePipeline pipe(&renderer, sink.get());
   {
-    auto st = pipe.Begin(outW, outH, compose::TextureFormat::Rgba8);
+    auto st = pipe.Begin(outW, outH, compose::SelectCanvasFormat(device->caps(), outBits));
     if (!st.ok) return st;
   }
   VIDEO_LOGI("video.export gpu %s %dx%d frames=%lld decode=%s encoder=%s input=%s colour=%s",
@@ -811,6 +892,21 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     if (!st.ok) return st;
   }
 
+  DolbyVisionConfig dvOut;
+  if (dvRegenerate) {
+    if (!HevcPacketsHaveDolbyVisionRpu(pending)) {
+      return Status::Fail(kErrHdrExportUnsupported,
+                          "dolbyVision 'regenerate': " + selected.decision.provider +
+                              " wrote no Dolby Vision RPU here (needs VideoToolbox on iOS 18 / "
+                              "macOS 15); export with dolbyVision 'drop'");
+    }
+    dvOut.profile = 8;
+    dvOut.level = DolbyVisionLevel(outW, outH, comp.fps());
+    dvOut.compatibility = 4;
+    dvOut.rpu = true;
+    dvOut.baseLayer = true;
+    opts.report.dolbyVision = "8.4";
+  }
   ExportMuxer mux;
   {
     ExportMuxSpec ms;
@@ -823,6 +919,9 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     ms.frameDurUs = std::max(1, 1000000 / comp.fps());
     ms.totalUs = comp.durationUs();
     ms.color = encTrack.color;
+    ms.bitDepth = outBits;
+    ms.hdr = encTrack.hdr;
+    ms.dolbyVision = dvOut;
     ms.codecConfig = encoder->CodecConfig();
     ms.pcm = job.pcm;
     ms.pcmRequired = opts.audioSource == ExportAudioSource::Pcm;
@@ -1066,6 +1165,12 @@ Status RenderGpuExportStill(const std::string& bufferId, int64_t ptsUs, VideoExp
     if (!st.ok) return st;
   }
   SetOutputColour(srcTrack, source.opened() ? source.firstRange() : srcTrack.range, &in);
+  // E25: a still is SDR, with the looks of the export (overrides, LUTs).
+  compose::LutTextures luts(device);
+  {
+    auto st = ApplyLoadedColour(loaded, &luts, &in);
+    if (!st.ok) return st;
+  }
   OverlayTextures overlayTextures;
   overlayTextures.device = device;
   {
@@ -1193,6 +1298,11 @@ Status RenderGpuThumbnails(const std::string& bufferId, const std::vector<int64_
     if (!st.ok) return st;
   }
   SetOutputColour(srcTrack, source.opened() ? source.firstRange() : srcTrack.range, &in);
+  compose::LutTextures luts(platform->device());
+  {
+    auto st = ApplyLoadedColour(loaded, &luts, &in);
+    if (!st.ok) return st;
+  }
   auto prepared = Composition::Prepare(in);
   if (!prepared.ok()) return prepared.status;
   const Composition comp = std::move(prepared.value);

@@ -257,6 +257,19 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
   out->displayWidth = quarter ? par->height : par->width;
   out->displayHeight = quarter ? par->width : par->height;
   out->color = StreamColorDescription(par);
+  out->bitDepth = StreamCodedBitDepth(par);
+  {
+    StreamColourExtras extras;
+    const int fd = avioState.fd;
+    const std::string fmtName = out->inputFormatName;
+    const bool isMov = fmtName.find("mov") != std::string::npos ||
+                       fmtName.find("mp4") != std::string::npos;
+    ReadStreamColourExtras(
+        vst,
+        [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
+        avioState.size, isMov, &extras);
+    ApplyStreamColourExtras(extras, &out->color, &out->hdr, &out->dolbyVision, &out->log);
+  }
   if (audioStream >= 0 && fmt->streams[audioStream]->codecpar) {
     out->audioCodecName =
         CodecShortName(fmt->streams[audioStream]->codecpar->codec_id);
@@ -277,6 +290,47 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
 }
 
 #endif
+
+const char* ProbeColourCurve(const VideoFileProbe& p) {
+  if (p.log == StreamLogCurve::AppleLog) return "appleLog";
+  if (p.log == StreamLogCurve::AppleLog2) return "log";
+  if (p.dolbyVision.profile == 5) return "unknown";
+  switch (p.color.transfer) {
+    case 16:
+      return "pq";
+    case 18:
+      return "hlg";
+    case 1:
+    case 2:
+    case 6:
+    case 7:
+    case 13:
+    case 14:
+    case 15:
+      return "sdr";
+    default:
+      return "unknown";
+  }
+}
+
+std::string ProbeColourJson(const VideoFileProbe& p) {
+  std::string j = "{\"curve\":\"" + std::string(ProbeColourCurve(p)) + "\"";
+  j += ",\"bitDepth\":" + std::to_string(p.bitDepth);
+  if (p.dolbyVision.profile >= 0) {
+    j += ",\"dolbyVision\":{\"profile\":" + std::to_string(p.dolbyVision.profile) +
+         ",\"level\":" + std::to_string(p.dolbyVision.level) +
+         ",\"compatibility\":" + std::to_string(p.dolbyVision.compatibility) + "}";
+  }
+  if (p.hdr.hasMastering) {
+    j += ",\"masteringDisplay\":{\"maxLuminance\":" + std::to_string(p.hdr.maxLuminance) +
+         ",\"minLuminance\":" + std::to_string(p.hdr.minLuminance) + "}";
+  }
+  if (p.hdr.hasContentLight) {
+    j += ",\"contentLight\":{\"maxCll\":" + std::to_string(p.hdr.maxCll) +
+         ",\"maxFall\":" + std::to_string(p.hdr.maxFall) + "}";
+  }
+  return j + "}";
+}
 
 }  // namespace video
 }  // namespace sherpa_onnx

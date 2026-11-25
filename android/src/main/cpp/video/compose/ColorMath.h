@@ -130,6 +130,51 @@ struct EetfParams {
  */
 double Bt2390Eetf(double pqSignal, const EetfParams& p);
 
+/**
+ * Inverse of `Bt2390Eetf` on its range (lifting an SDR-mapped picture back to
+ * HDR, E25): the PQ signal `e` with `Bt2390Eetf(e) == out`. The EETF is
+ * strictly increasing up to the source peak, so the inverse is unique; below
+ * the knee it is the identity, above it the spline is inverted by bisection
+ * (`kEetfInverseSteps`, the shader runs the same). An `out` at or above the
+ * target peak maps to the source peak. Black lift is not inverted (the
+ * compositor maps with black 0).
+ */
+inline constexpr int kEetfInverseSteps = 24;
+double Bt2390EetfInverse(double pqOut, const EetfParams& p);
+
+/**
+ * E25 tone mapping of one linear RGB value (display light, cd/m2): the BT.2390
+ * EETF applied in the PQ domain to the largest channel, the colour scaled by
+ * the ratio. Hue and saturation stay (per-channel curves shift both); a value
+ * whose largest channel is below the knee passes unchanged.
+ */
+Vec3 ToneMapMaxRgb(const Vec3& nits, const EetfParams& p);
+/** Inverse of `ToneMapMaxRgb` (`Bt2390EetfInverse` on the largest channel). */
+Vec3 InverseToneMapMaxRgb(const Vec3& nits, const EetfParams& p);
+
+// --- Log ----------------------------------------------------------------------
+
+/**
+ * Apple Log (Apple Log Profile white paper): scene-linear reflectance `R`
+ * (0.18 = mid grey, 1 = diffuse white) <-> signal 0..1, BT.2020 primaries.
+ * Three pieces: 0 below R0, `c (R - R0)^2` up to Rt, `gamma log2(R + beta) +
+ * delta` above.
+ */
+double AppleLogEncode(double reflectance);
+double AppleLogDecode(double signal);
+
+/**
+ * Scene light of HLG reference white (signal 0.75), `HlgInverseOetf(0.75)` =
+ * 0.2647. E25 renders scene-referred Log footage for display by putting
+ * diffuse white (reflectance 1) there and running the BT.2100 HLG OOTF: 18 %
+ * grey lands at HLG 38 % (26 cd/m2), where BT.2408 places it, and highlights
+ * above diffuse white keep their headroom (Apple Log codes up to reflectance 12).
+ */
+double HlgReferenceSceneWhite();
+
+/** Display light (cd/m2, BT.2020 RGB) of an Apple Log signal, by that rendering. */
+Vec3 AppleLogToDisplayNits(const Vec3& signal, double hlgPeakNits);
+
 // --- Primaries ----------------------------------------------------------------
 
 struct Chromaticities {
@@ -164,6 +209,22 @@ struct LumaCoeffs {
   double kb = 0.0722;
   double kg() const { return 1.0 - kr - kb; }
 };
+
+/**
+ * Soft gamut compression after a conversion to a smaller gamut (E25, BT.2020
+ * -> BT.709). A colour moves towards the grey of its own luminance (in the
+ * target's luma weights), so luminance and hue stay. With the reach
+ * `d = max_c (Y - c) / Y` (1 = a channel at 0, above 1 = outside the gamut),
+ * reaches up to `kGamutKnee` pass; above it
+ * `d' = k + (d - k) / (1 + (d - k) / (1 - k))` approaches 1 (the gamut edge)
+ * and the colour is scaled towards grey by d' / d. Non-positive luminance gives
+ * black.
+ */
+inline constexpr double kGamutKnee = 0.8;
+Vec3 CompressToGamut(const Vec3& linear, const LumaCoeffs& target);
+
+/** Luminance weights of an H.273 primaries code (row Y of `RgbToXyz`). */
+LumaCoeffs LumaOfPrimaries(int primaries);
 
 /** Kr / Kb of an H.273 matrix code; false for RGB and unknown codes. */
 bool CoeffsForMatrix(int matrix, LumaCoeffs* out);
@@ -270,6 +331,15 @@ struct Lut3D {
  * `colour` shader. Reproduces any affine function of RGB exactly.
  */
 Vec3 SampleLutTetrahedral(const Lut3D& lut, const Vec3& rgb);
+
+/** A 1D LUT of `size` RGB entries (each channel its own curve), as in `.cube`. */
+struct Lut1D {
+  int size = 0;
+  const float* data = nullptr;
+};
+
+/** Linear interpolation per channel of `rgb` (0..1, clamped), as the shader. */
+Vec3 SampleLut1D(const Lut1D& lut, const Vec3& rgb);
 
 }  // namespace compose
 }  // namespace video

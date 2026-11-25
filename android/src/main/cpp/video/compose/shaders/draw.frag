@@ -9,6 +9,7 @@
 
 layout(binding = 2) uniform sampler2D uSource;
 layout(binding = 3) uniform sampler3D uLut;
+layout(binding = 4) uniform sampler2D uLut1d;
 
 layout(location = 0) out vec4 oColor;
 
@@ -66,8 +67,7 @@ void main() {
   vec4 s = sampleBilinear(uSource, uv);
   float a = u.border.y > 0.5 ? s.a : 1.0;
   vec3 straight = a > 0.0 ? s.rgb / a : vec3(0.0);
-  vec3 rgb = applyColourStage(straight, u.stage, u.nits, u.gamut0, u.gamut1, u.gamut2,
-                              u.lut, uLut);
+  vec3 rgb = applyColourStage(straight, u.colour, uLut, uLut1d);
   vec4 layer = vec4(rgb * a, a);
   if (u.border.x > 0.0) {
     float ba = clamp(0.5 - (-d - u.border.x) / feather, 0.0, 1.0) * u.borderColor.a;

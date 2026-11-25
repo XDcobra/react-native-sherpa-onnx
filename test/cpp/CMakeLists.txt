@@ -1314,7 +1314,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/audio/VideoAudioExtractor.cpp"
   "${VIDEO_CPP_ROOT}/audio/LiveAudioTap.cpp"
   "${VIDEO_CPP_ROOT}/live/AudioPacketRing.cpp"
-  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
   "${VIDEO_CPP_ROOT}/demux/FfmpegDemuxer.cpp"
   "${VIDEO_CPP_ROOT}/demux/FfmpegProbe.cpp"
   "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
@@ -1326,6 +1326,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/encode/EncoderFactory.cpp"
   "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
+  "${VIDEO_CPP_ROOT}/encode/HdrExportSupport.cpp"
   "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/VideoExportSession.cpp"
   "${VIDEO_CPP_ROOT}/encode/CompositionSources.cpp"
@@ -1373,6 +1374,8 @@ set(VIDEOBUFFER_CORE_SOURCES
 set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CubeLut.cpp"
+  "${VIDEO_CPP_ROOT}/compose/LutTextures.cpp"
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
@@ -1404,6 +1407,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/colorconvert_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/bitstream_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/stream_hdr_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/memory_budget_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_slab_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/decoded_cache_test.cpp"
@@ -1509,6 +1513,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_layers_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_colour_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_text_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_audio_offset_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/mkv_bframe_test.cpp"
@@ -1680,6 +1685,17 @@ if(TARGET PkgConfig::LIBAV)
     set_tests_properties(export_matrix_canvas_host_test PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
     )
+    # E25: HDR -> SDR tone mapping, keep-HDR (VideoToolbox HEVC Main10, tags,
+    # mdcv / clli), Log and LUTs, checked against a plain-Python reference of
+    # the ITU formulas and ffmpeg's lut3d / lut1d.
+    add_test(NAME export_matrix_colour_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix-colour"
+              --colour
+    )
+    set_tests_properties(export_matrix_colour_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
   endif()
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
@@ -1691,6 +1707,7 @@ set(COMPOSE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/compose")
 add_executable(compose_host_test
   "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_colour_e25_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_canvas_test.cpp"
   "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
@@ -1748,7 +1765,7 @@ if(APPLE)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
     "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
     "${VIDEO_CPP_ROOT}/core/FileIo.cpp"
-    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
     "${VIDEO_CPP_ROOT}/decode/DecoderFactory.cpp"
     "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
     ${CODEC_SOURCES}
@@ -1777,7 +1794,7 @@ if(APPLE)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
-    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
     "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
   )
   set_source_files_properties(
@@ -1866,7 +1883,7 @@ if(APPLE)
     ${COMPOSE_SOURCES}
     "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
     "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
-    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
     "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
   )
   set_source_files_properties(
@@ -1908,7 +1925,7 @@ if(APPLE)
       ${COMPOSE_SOURCES}
       "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
       "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
-      "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+      "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
       "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
     )
     set_source_files_properties(

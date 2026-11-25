@@ -1,5 +1,6 @@
 import { assertFileSourceSupportedOnPlatform } from '../fileio/platformValidation';
 import type { FileSource } from '../fileio/types';
+import type { ColourWire, PreparedColour } from './colour';
 import type {
   ExportVideoImageSource,
   ExportVideoLayer,
@@ -186,6 +187,9 @@ export function normalizeExportLayers(
     };
     if (crop) out.crop = crop;
     if (border) out.border = border;
+    // E25: checked by `prepareColour`.
+    if (l.colourOverride !== undefined) out.colourOverride = l.colourOverride;
+    if (l.lut !== undefined) out.lut = l.lut;
     return out;
   });
 }
@@ -195,6 +199,8 @@ export type CompositionWire = {
   sources: Array<{ video: string } | { image: FileSource }>;
   pieces?: number[];
   layers?: Array<Record<string, unknown>>;
+  /** E25 (`colour.ts`). */
+  colour?: ColourWire;
 };
 
 /** A composition's wire object and the VideoBuffers opened for it. */
@@ -229,7 +235,8 @@ export async function prepareComposition(
   mainId: string,
   segments: ExportVideoSegment[] | undefined,
   layers: ExportVideoLayer[] | undefined,
-  openers: CompositionOpeners
+  openers: CompositionOpeners,
+  colour?: PreparedColour
 ): Promise<PreparedComposition> {
   const anySource = (segments ?? []).some((s) => s.source !== undefined);
   const anyLayer = (layers ?? []).length > 0;
@@ -241,7 +248,11 @@ export async function prepareComposition(
     }
   };
   if (!anySource && !anyLayer) {
-    return { wire: undefined, opened, release };
+    return {
+      wire: colour ? { sources: [], colour: colour.wire } : undefined,
+      opened,
+      release,
+    };
   }
   const sources: CompositionWire['sources'] = [];
   const imageIndex = new Map<string, number>();
@@ -324,11 +335,14 @@ export async function prepareComposition(
       };
       if (l.crop) w.crop = [l.crop.x, l.crop.y, l.crop.w, l.crop.h];
       if (l.border) w.border = { width: l.border.width, color: l.border.color };
+      const look = colour?.layers[i];
+      if (look) w.colour = look;
       wireLayers.push(w);
     }
     const wire: CompositionWire = { sources };
     if (anySource) wire.pieces = pieces;
     if (wireLayers.length > 0) wire.layers = wireLayers;
+    if (colour) wire.colour = colour.wire;
     return { wire, opened, release };
   } catch (e) {
     await release();

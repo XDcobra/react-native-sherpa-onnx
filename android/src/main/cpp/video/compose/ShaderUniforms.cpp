@@ -1,5 +1,6 @@
 #include "compose/ShaderUniforms.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sherpa_onnx {
@@ -39,16 +40,48 @@ PassUniforms PackPass(int width, int height, bool flipY) {
   return u;
 }
 
+void PackEetf(const EetfParams& p, float* out) {
+  const double black = PqInverseEotf(p.sourceBlackNits);
+  const double span = PqInverseEotf(p.sourcePeakNits) - black;
+  if (span <= 0) {
+    Set(out, 0, 0, 0, 1);
+    return;
+  }
+  const double maxLum = std::min((PqInverseEotf(p.targetPeakNits) - black) / span, 1.0);
+  Set(out, black, span, maxLum, 1.5 * maxLum - 0.5);
+}
+
+namespace {
+
+void GamutRows(const GamutStep& g, float* r0, float* r1, float* r2) {
+  const Mat3& m = g.m;
+  Set(r0, m[0], m[1], m[2], g.luma.kr);
+  Set(r1, m[3], m[4], m[5], g.luma.kg());
+  Set(r2, m[6], m[7], m[8], g.luma.kb);
+}
+
+}  // namespace
+
 ColourStageUniforms PackColourStage(const ColorStageDesc& s) {
   ColourStageUniforms u{};
-  Set(u.stage, s.identity ? 1 : 0, static_cast<int>(s.decode), static_cast<int>(s.encode),
-      s.gamutIdentity ? 1 : 0);
+  const int flags = (s.toneMap ? kStageToneMap : 0) | (s.toneMap709 ? kStageToneMap709 : 0) |
+                    (s.liftBack ? kStageLiftBack : 0);
+  Set(u.stage, s.identity ? 1 : 0, static_cast<int>(s.decode), static_cast<int>(s.encode), flags);
+  const bool lut = s.lutMode != LutMode::None;
   Set(u.nits, s.decodeWhiteNits / 10000.0, s.encodeWhiteNits / 10000.0, s.hlgPeakNits,
-      s.ops.lut.enabled ? s.ops.lut.strength : 0.0);
-  Row(u.gamut0, s.gamut, 0);
-  Row(u.gamut1, s.gamut, 1);
-  Row(u.gamut2, s.gamut, 2);
-  Set(u.lut, s.ops.lut.enabled ? s.ops.lut.size : 0, 0, 0, 0);
+      lut ? s.ops.lut.strength : 0.0);
+  PackEetf(s.eetf, u.eetf);
+  PackEetf(s.eetf709, u.eetf709);
+  GamutRows(s.gamut, u.gamut0, u.gamut1, u.gamut2);
+  GamutRows(s.toSdr709, u.sdr0, u.sdr1, u.sdr2);
+  Set(u.modes, static_cast<int>(s.lutMode), static_cast<int>(s.gamut.mode),
+      static_cast<int>(s.toSdr709.mode), static_cast<int>(s.sdrCurve));
+  const auto& l = s.ops.lut;
+  Set(u.lut, lut ? l.size3d : 0, lut ? l.size1d : 0, 0, 0);
+  Set(u.lutMin3, l.domain3dMin[0], l.domain3dMin[1], l.domain3dMin[2], 0);
+  Set(u.lutMax3, l.domain3dMax[0], l.domain3dMax[1], l.domain3dMax[2], 0);
+  Set(u.lutMin1, l.domain1dMin[0], l.domain1dMin[1], l.domain1dMin[2], 0);
+  Set(u.lutMax1, l.domain1dMax[0], l.domain1dMax[1], l.domain1dMax[2], 0);
   return u;
 }
 

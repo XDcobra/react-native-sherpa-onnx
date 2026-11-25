@@ -32,8 +32,16 @@ Status Invalid(const std::string& message) {
   return Status::Fail(kErrInvalidArgument, message);
 }
 
-Status NotYet(const std::string& what, const char* phase) {
-  return Invalid("composition: " + what + " is not supported yet (" + phase + ")");
+/** E25 colour operations of a segment or layer: a LUT has entries and a strength 0..1. */
+Status ValidateColourOps(const ColorOps& ops, const std::string& at) {
+  if (!ops.lut.enabled) return Status::Ok();
+  if (!ValidFraction(ops.lut.strength)) return Invalid(at + "lut strength must be 0..1");
+  if (ops.lut.size3d < 2 && ops.lut.size1d < 2) return Invalid(at + "the LUT has no entries");
+  if ((ops.lut.size3d >= 2 && ops.lut.texture3d == 0) ||
+      (ops.lut.size1d >= 2 && ops.lut.texture1d == 0)) {
+    return Invalid(at + "the LUT is not uploaded");
+  }
+  return Status::Ok();
 }
 
 /** Frames of a snapped blank: those whose grid time lies before its end. */
@@ -334,7 +342,7 @@ Status ValidateLayer(const LayerInput& l, size_t i, size_t sources) {
     if (!ValidFraction(v)) return Invalid(at + "border color channels must be 0..1");
   }
   if (!ValidFraction(l.opacity)) return Invalid(at + "opacity must be 0..1");
-  if (l.colour.any()) return NotYet("per-layer colour operations", "E25");
+  if (auto cs = ValidateColourOps(l.colour, at); !cs.ok) return cs;
   return Status::Ok();
 }
 
@@ -382,8 +390,8 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
                             std::to_string(static_cast<int>(kMaxCropZoom))));
       }
     }
-    if (look.colour.any()) {
-      return fail(NotYet("per-piece colour operations", "E25"));
+    if (auto cs = ValidateColourOps(look.colour, "composition: segments: "); !cs.ok) {
+      return fail(cs);
     }
   }
   const VideoSourceInfo& main = input.main;
@@ -517,17 +525,19 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
     g.codedWindow = UprightToCoded(g.framing.window, uw, uh, rot, mirror, src.width, src.height);
   }
 
-  // Colour: one stage per source (the first piece's look keeps its E25 slot).
-  c.sourceStages_.resize(static_cast<size_t>(sourceCount));
-  for (int k = 0; k < sourceCount; ++k) {
-    const VideoSourceInfo& src = c.source(k);
-    if (k == 0 && !in.plan.hasSource()) continue;
+  // Colour (E25): one stage per piece, from its source's description and the
+  // piece's look (override, LUT).
+  c.pieceStages_.resize(in.plan.pieces.size());
+  for (size_t i = 0; i < in.plan.pieces.size(); ++i) {
+    const ExportPiece& p = in.plan.pieces[i];
+    if (p.blank && !p.still()) continue;
+    const VideoSourceInfo& src = c.source(p.source);
     const SourceColor color = src.image ? src.image->color : src.color;
-    auto st = BuildColorStage(color, in.output,
-                              k == 0 && !in.looks.empty() ? in.looks[0].colour : ColorOps{},
-                              &c.sourceStages_[static_cast<size_t>(k)]);
+    auto st = BuildColorStage(color, in.output, in.looks.empty() ? ColorOps{} : in.looks[i].colour,
+                              &c.pieceStages_[i]);
     if (!st.ok) {
-      return fail(st);
+      return fail(Status::Fail(st.errorCode.c_str(),
+                               "segments[" + std::to_string(i) + "]: " + st.errorMessage));
     }
   }
 
@@ -593,7 +603,14 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
       g.border.width = l.borderWidth * shortSide;
       g.border.color = {enc[0], enc[1], enc[2], l.borderColor.a};
     }
-    c.layerStages_[i] = c.sourceStages_[static_cast<size_t>(l.sourceIndex)];
+    {
+      const SourceColor color = src.image ? src.image->color : src.color;
+      auto st = BuildColorStage(color, in.output, l.colour, &c.layerStages_[i]);
+      if (!st.ok) {
+        return fail(Status::Fail(st.errorCode.c_str(),
+                                 "layers[" + std::to_string(i) + "]: " + st.errorMessage));
+      }
+    }
   }
 
   // Where every source is shown; one video source never twice in one frame.
@@ -844,7 +861,7 @@ Draw Composition::MainDraw(const OutputFrame& frame) const {
   d.dst.rotationDeg = d.dst.mirror ? (360 - rot) % 360 : rot;
   d.mask.shape = MaskShape::None;
   d.opacity = 1.0;
-  d.colour = sourceStages_[static_cast<size_t>(k)];
+  d.colour = pieceStages_[static_cast<size_t>(frame.piece)];
   d.tier = 0;
   d.z = 0;
   d.layer = -1;
@@ -871,7 +888,7 @@ BlurBackground Composition::BlurFor(const OutputFrame& frame) const {
   b.dst.cy = height_ / 2.0;
   b.dst.width = quarter ? height_ : width_;
   b.dst.height = quarter ? width_ : height_;
-  b.colour = sourceStages_[static_cast<size_t>(k)];
+  b.colour = pieceStages_[static_cast<size_t>(frame.piece)];
   return b;
 }
 

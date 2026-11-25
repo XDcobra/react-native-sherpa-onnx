@@ -56,6 +56,24 @@ internal object VideoExportComposition {
       }
       out.put("layers", layers)
     }
+    // E25: the colour, with the LUT FileSources of `luts` resolved to paths.
+    if (c.hasKey("colour") && !c.isNull("colour")) {
+      val col = c.getMap("colour")!!
+      val colour = JSONObject(col.toHashMap())
+      val paths = JSONArray()
+      val luts = if (col.hasKey("luts") && !col.isNull("luts")) col.getArray("luts") else null
+      if (luts != null) {
+        for (i in 0 until luts.size()) {
+          val file = luts.getMap(i)
+            ?: throw IllegalArgumentException("colour.luts[$i] must be a FileSource")
+          val src = resolve(file)
+          opened.add(src)
+          paths.put(src.path)
+        }
+      }
+      colour.put("luts", paths)
+      out.put("colour", colour)
+    }
     return out.toString()
   }
 }

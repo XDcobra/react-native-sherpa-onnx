@@ -15,6 +15,13 @@ namespace {
 
 Status Invalid(const std::string& what) { return Status::Fail(kErrInvalidArgument, what); }
 
+/** Bindings 3 (3D LUT) and 4 (1D LUT) of the draw program; 0 = the backend's dummy. */
+void BindLutTextures(const ColorStageDesc& c, DrawQuadCmd* cmd) {
+  const bool on = c.lutMode != LutMode::None && c.ops.lut.enabled;
+  cmd->textures[1] = on && c.ops.lut.size3d >= 2 ? c.ops.lut.texture3d : 0;
+  cmd->textures[2] = on && c.ops.lut.size1d >= 2 ? c.ops.lut.texture1d : 0;
+}
+
 }  // namespace
 
 Renderer::Renderer(GpuDevice* device) : device_(device) {}
@@ -210,8 +217,8 @@ Status Renderer::DrawInto(const TargetTexture& dst, const Draw& d, uint32_t text
   DrawQuadCmd cmd;
   cmd.pipeline = pipe.value;
   cmd.textures[0] = texture;
-  cmd.textures[1] = d.colour.ops.lut.enabled ? d.colour.ops.lut.texture : 0;
-  cmd.textureCount = 2;
+  BindLutTextures(d.colour, &cmd);
+  cmd.textureCount = 3;
   cmd.uniforms = &u;
   cmd.uniformBytes = sizeof(u);
   st = device_->DrawQuad(cmd);
@@ -422,8 +429,8 @@ Status Renderer::Render(const Scene& scene, const FrameLookup& frames,
     DrawQuadCmd cmd;
     cmd.pipeline = pipe.value;
     cmd.textures[0] = sourceTex[i];
-    cmd.textures[1] = d.colour.ops.lut.enabled ? d.colour.ops.lut.texture : 0;
-    cmd.textureCount = 2;
+    BindLutTextures(d.colour, &cmd);
+    cmd.textureCount = 3;
     cmd.uniforms = &u;
     cmd.uniformBytes = sizeof(u);
     st = device_->DrawQuad(cmd);

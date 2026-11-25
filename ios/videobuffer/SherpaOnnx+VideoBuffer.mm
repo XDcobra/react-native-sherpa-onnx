@@ -7,6 +7,7 @@
 #include "demux/FfmpegProbe.h"
 #include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
+#include "encode/HdrExportSupport.h"
 #include "encode/VideoExportSession.h"
 #include "compose/AppleGpuExport.h"
 #include "compose/ImageIOImageDecoder.h"
@@ -349,6 +350,35 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     [resolved addObject:@{@"image" : path}];
   }
   out[@"sources"] = resolved;
+  // E25: the LUT FileSources of `colour.luts` become paths, like the images.
+  NSDictionary *colour = [c[@"colour"] isKindOfClass:[NSDictionary class]] ? c[@"colour"] : nil;
+  if (colour != nil) {
+    NSMutableDictionary *col = [colour mutableCopy];
+    NSArray *luts = [colour[@"luts"] isKindOfClass:[NSArray class]] ? colour[@"luts"] : @[];
+    NSMutableArray *paths = [NSMutableArray arrayWithCapacity:luts.count];
+    for (NSUInteger i = 0; i < luts.count; ++i) {
+      NSDictionary *lut = [luts[i] isKindOfClass:[NSDictionary class]] ? luts[i] : nil;
+      NSString *ec = nil;
+      NSString *em = nil;
+      FileIOReadHandle *rh = lut ? [FileIOResolver resolveSource:lut error:&ec message:&em] : nil;
+      NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                                 source:lut
+                                                                  error:&ec
+                                                                message:&em]
+                          : nil;
+      if (path.length == 0) {
+        [rh cleanup];
+        *code = ec ?: @"VIDEO_INVALID_ARGUMENT";
+        *message = em ?: [NSString stringWithFormat:@"colour.luts[%lu]: not a readable file",
+                                                    (unsigned long)i];
+        return nil;
+      }
+      [handles addObject:rh];
+      [paths addObject:path];
+    }
+    col[@"luts"] = paths;
+    out[@"colour"] = col;
+  }
   NSError *err = nil;
   NSData *data = [NSJSONSerialization dataWithJSONObject:out options:0 error:&err];
   if (data == nil) {
@@ -429,6 +459,9 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     dict[@"audioCodecName"] =
         [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
   }
+  // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
+  dict[@"colourJson"] =
+      [NSString stringWithUTF8String:sherpa_onnx::video::ProbeColourJson(probe).c_str()] ?: @"{}";
   resolve(dict);
 }
 
@@ -1246,6 +1279,29 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     return;
   }
   resolve(parsed);
+}
+
+/**
+ * getHdrExportSupport (E25): the export's encoder input decision for 10-bit
+ * HEVC over the catalog, confirmed by a VideoToolbox Main10 session; Dolby
+ * Vision regeneration where VideoToolbox writes an RPU (iOS 18+).
+ */
+- (void)getHdrExportSupport:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
+  EnsureVideoInit();
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const auto s = sherpa_onnx::video::QueryHdrExportSupport(
+        sherpa_onnx::video::HevcEncodeProviders(),
+        [](const std::string&) { return sherpa_onnx::video::VideoToolboxHevcMain10Available(); },
+        sherpa_onnx::video::VideoToolboxDolbyVisionAvailable());
+    const std::string json = sherpa_onnx::video::HdrExportSupportToJson(s);
+    NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
+    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![parsed isKindOfClass:[NSDictionary class]]) {
+      reject(@"VIDEO_INTERNAL", @"hdr export support", nil);
+      return;
+    }
+    resolve(parsed);
+  });
 }
 
 /**

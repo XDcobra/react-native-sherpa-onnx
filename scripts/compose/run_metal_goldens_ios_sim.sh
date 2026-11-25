@@ -36,11 +36,11 @@ FLAGS=(-target "$TARGET" -isysroot "$SDK" -O2 -std=c++17
   -I"$GTEST/googletest/include" -I"$GTEST/googletest")
 SRCS=(
   "$T/golden/compose_golden_test.cpp" "$T/reference_renderer.cpp"
-  "$V/compose/ColorMath.cpp" "$V/compose/ColorStage.cpp" "$V/compose/Scene.cpp"
+  "$V/compose/ColorMath.cpp" "$V/compose/ColorStage.cpp" "$V/compose/CubeLut.cpp" "$V/compose/LutTextures.cpp" "$V/compose/Scene.cpp"
   "$V/compose/SceneBuilder.cpp" "$V/compose/CanvasFormat.cpp" "$V/compose/ShaderUniforms.cpp"
   "$V/compose/Renderer.cpp" "$V/compose/ExternalColour.cpp" "$V/compose/GpuDecodeSession.cpp"
   "$V/compose/FrameUpload.cpp" "$V/core/Timeline.cpp" "$V/core/AlignedBuffer.cpp"
-  "$V/demux/BitstreamUtil.cpp" "$V/encode/ExportPlan.cpp"
+  "$V/demux/BitstreamUtil.cpp" "$V/demux/StreamHdr.cpp" "$V/encode/ExportPlan.cpp"
   "$GTEST/googletest/src/gtest-all.cc" "$GTEST/googletest/src/gtest_main.cc"
 )
 MM=("$T/golden/golden_metal_main.mm" "$T/golden/golden_vt_metal.mm"

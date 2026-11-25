@@ -11,6 +11,7 @@ import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
 import { prepareExportComposition } from '../videobuffer';
+import { prepareColour } from '../videobuffer/colour';
 import type { PreparedComposition } from '../videobuffer/layers';
 import { videoTextsToJson } from '../videobuffer/texts';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
@@ -464,7 +465,12 @@ async function applyComposition(
   const sources = await prepareExportComposition(
     mixState.bufferId,
     wire.normalizedSegments,
-    wire.layers
+    wire.layers,
+    prepareColour(
+      { colourOverride: composition.colourOverride, lut: composition.lut },
+      wire.normalizedSegments,
+      wire.layers
+    )
   );
   const mix = wire.resolved.mix;
   let toAttach: AudioMixer | null = null;

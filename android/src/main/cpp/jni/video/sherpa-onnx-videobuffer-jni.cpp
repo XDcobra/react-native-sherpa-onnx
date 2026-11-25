@@ -18,6 +18,7 @@
 #include "live/LiveVideoEntry.h"
 #include "demux/FfmpegProbe.h"
 #include "encode/EncoderBackend.h"
+#include "encode/HdrExportSupport.h"
 #include "mix/AudioMixer.h"
 #include "encode/VideoExportSession.h"
 #include "platform/android/AMediaCodecDecoder.h"
@@ -1008,6 +1009,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   PutLong(env, map, put, "colourTransfer", probe.color.transfer);
   PutLong(env, map, put, "colourMatrix", probe.color.matrix);
   PutLong(env, map, put, "colourRange", probe.color.range);
+  PutString(env, map, put, "colourJson", sherpa_onnx::video::ProbeColourJson(probe));
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
   }
@@ -1108,6 +1110,17 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetMaxConcurrentVideoDecoders(
   stream.height = height > 0 ? height : 720;
   stream.fps = fps > 0 ? fps : 30;
   return env->NewStringUTF(sherpa_onnx::video::compose::DecoderCountJson(stream).c_str());
+}
+
+/**
+ * getHdrExportSupport (E25): the export's encoder input decision for 10-bit
+ * HEVC over the catalog's HEVC encoders (`FEATURE_HdrEditing` + Main10), JSON.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetHdrExportSupport(JNIEnv* env, jclass) {
+  const auto s = sherpa_onnx::video::QueryHdrExportSupport(
+      sherpa_onnx::video::HevcEncodeProviders(), nullptr, false);
+  return env->NewStringUTF(sherpa_onnx::video::HdrExportSupportToJson(s).c_str());
 }
 
 /**

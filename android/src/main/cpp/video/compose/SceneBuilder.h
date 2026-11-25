@@ -420,7 +420,7 @@ class Composition {
   int64_t frameCount_ = 0;
   std::vector<PieceFrames> pieces_;
   /** One per source (0 = the clip): the stage from its colour to the output. */
-  std::vector<ColorStageDesc> sourceStages_;
+  std::vector<ColorStageDesc> pieceStages_;
   /** One per source: its upright size. */
   std::vector<std::array<int, 2>> upright_;
   /** One per source: output frames [first, past) where it is shown, per use. */

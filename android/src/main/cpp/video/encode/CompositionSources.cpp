@@ -137,6 +137,52 @@ Status AddLoadedSources(const LoadedComposition& loaded, int canvasWidth, int ca
   return Status::Ok();
 }
 
+namespace {
+
+Status LookOps(const compose::LookSpec& look, const std::vector<const compose::UploadedLut*>& luts,
+               compose::ColorOps* out) {
+  *out = compose::ColorOps{};
+  out->override = look.override;
+  if (look.lut >= 0) {
+    if (static_cast<size_t>(look.lut) >= luts.size()) {
+      return Status::Fail(kErrInvalidArgument, "colour: lut index out of range");
+    }
+    out->lut = luts[static_cast<size_t>(look.lut)]->LookOf(look.strength, look.inputSpace);
+  }
+  return Status::Ok();
+}
+
+}  // namespace
+
+Status ApplyLoadedColour(const LoadedComposition& loaded, compose::LutTextures* luts,
+                         compose::CompositionInput* in) {
+  const compose::ColourSpec& c = loaded.spec.colour;
+  std::vector<const compose::UploadedLut*> uploaded;
+  for (const std::string& path : c.luts) {
+    auto u = luts->Load(path);
+    if (!u.ok()) return u.status;
+    uploaded.push_back(u.value);
+  }
+  if (!c.pieces.empty()) {
+    if (c.pieces.size() != in->plan.pieces.size()) {
+      return Status::Fail(kErrInvalidArgument,
+                          "colour: one look per segment (" + std::to_string(c.pieces.size()) +
+                              " for " + std::to_string(in->plan.pieces.size()) + ")");
+    }
+    if (in->looks.empty()) in->looks.resize(in->plan.pieces.size());
+    for (size_t i = 0; i < c.pieces.size(); ++i) {
+      Status st = LookOps(c.pieces[i], uploaded, &in->looks[i].colour);
+      if (!st.ok) return st;
+    }
+  }
+  const size_t n = std::min(in->layers.size(), loaded.spec.layers.size());
+  for (size_t i = 0; i < n; ++i) {
+    Status st = LookOps(loaded.spec.layers[i].look, uploaded, &in->layers[i].colour);
+    if (!st.ok) return st;
+  }
+  return Status::Ok();
+}
+
 bool SourceHasAudio(const std::shared_ptr<VideoEntry>& e) {
   return e && e->audioTrack() != nullptr && e->audioTrack()->decodable &&
          e->audioTimeline() != nullptr && !e->audioTimeline()->empty();

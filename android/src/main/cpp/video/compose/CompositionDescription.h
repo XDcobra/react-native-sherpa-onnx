@@ -76,13 +76,21 @@ inline Status MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPl
  * (bug B: untagged sources had no description).
  */
 inline OutputColor SetOutputColour(const VideoTrackInfo& t, ColorRange pixelRange,
-                                   CompositionInput* in) {
-  OutputColor declared = OutputColorForExport(t, pixelRange, true);
+                                   const OutputRequest& request, CompositionInput* in,
+                                   bool* keptHdr = nullptr) {
+  // E25: SDR by default (an HDR clip is tone mapped), keep-HDR on request.
+  OutputColor declared = OutputColorForRequest(t, pixelRange, request, keptHdr);
   CompleteOutputTag(&declared);
   in->output = declared;
   in->main.color = SourceColorForTrack(t, pixelRange);
   in->main.color.bitDepth = t.bitDepth > 8 ? t.bitDepth : 8;
   return declared;
+}
+
+/** Stills, thumbnails and the SDR preview: always SDR. */
+inline OutputColor SetOutputColour(const VideoTrackInfo& t, ColorRange pixelRange,
+                                   CompositionInput* in) {
+  return SetOutputColour(t, pixelRange, OutputRequest{}, in);
 }
 
 /** Overlay textures of one composition, released through the device. */

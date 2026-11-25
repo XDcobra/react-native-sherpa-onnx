@@ -10,7 +10,9 @@
 #include "demux/BitstreamUtil.h"
 
 extern "C" {
+#include <libavutil/dovi_meta.h>
 #include <libavutil/error.h>
+#include <libavutil/mastering_display_metadata.h>
 }
 
 namespace sherpa_onnx {
@@ -260,8 +262,58 @@ Status ExportMuxer::Open(const ExportMuxSpec& spec) {
   vs_->codecpar->codec_id = AvCodecIdFor(spec.codec);
   vs_->codecpar->width = spec.width;
   vs_->codecpar->height = spec.height;
-  vs_->codecpar->format = AV_PIX_FMT_YUV420P;
+  vs_->codecpar->format = spec.bitDepth > 8 ? AV_PIX_FMT_YUV420P10LE : AV_PIX_FMT_YUV420P;
+  vs_->codecpar->bits_per_raw_sample = spec.bitDepth > 8 ? spec.bitDepth : 8;
   vs_->codecpar->bit_rate = spec.bitrate > 0 ? spec.bitrate : 2'000'000;
+  // E25: static HDR metadata and Dolby Vision as stream side data; the mp4 /
+  // mov muxer writes `mdcv` / `clli` / `dvvC` from it, Matroska its
+  // MasteringMetadata / BlockAdditionMapping.
+  if (spec.hdr.hasMastering) {
+    AVPacketSideData* sd = av_packet_side_data_new(
+        &vs_->codecpar->coded_side_data, &vs_->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_MASTERING_DISPLAY_METADATA, sizeof(AVMasteringDisplayMetadata), 0);
+    if (sd != nullptr) {
+      auto* md = reinterpret_cast<AVMasteringDisplayMetadata*>(sd->data);
+      std::memset(md, 0, sizeof(*md));
+      for (int c = 0; c < 3; ++c) {
+        md->display_primaries[c][0] = av_make_q(static_cast<int>(spec.hdr.primaries[c * 2] * 50000 + 0.5), 50000);
+        md->display_primaries[c][1] = av_make_q(static_cast<int>(spec.hdr.primaries[c * 2 + 1] * 50000 + 0.5), 50000);
+      }
+      md->white_point[0] = av_make_q(static_cast<int>(spec.hdr.primaries[6] * 50000 + 0.5), 50000);
+      md->white_point[1] = av_make_q(static_cast<int>(spec.hdr.primaries[7] * 50000 + 0.5), 50000);
+      md->max_luminance = av_make_q(static_cast<int>(spec.hdr.maxLuminance * 10000 + 0.5), 10000);
+      md->min_luminance = av_make_q(static_cast<int>(spec.hdr.minLuminance * 10000 + 0.5), 10000);
+      md->has_primaries = 1;
+      md->has_luminance = 1;
+    }
+  }
+  if (spec.hdr.hasContentLight) {
+    AVPacketSideData* sd = av_packet_side_data_new(
+        &vs_->codecpar->coded_side_data, &vs_->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_CONTENT_LIGHT_LEVEL, sizeof(AVContentLightMetadata), 0);
+    if (sd != nullptr) {
+      auto* cl = reinterpret_cast<AVContentLightMetadata*>(sd->data);
+      cl->MaxCLL = static_cast<unsigned>(spec.hdr.maxCll);
+      cl->MaxFALL = static_cast<unsigned>(spec.hdr.maxFall);
+    }
+  }
+  if (spec.dolbyVision.profile >= 0) {
+    AVPacketSideData* sd = av_packet_side_data_new(
+        &vs_->codecpar->coded_side_data, &vs_->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DOVI_CONF, sizeof(AVDOVIDecoderConfigurationRecord), 0);
+    if (sd != nullptr) {
+      auto* dv = reinterpret_cast<AVDOVIDecoderConfigurationRecord*>(sd->data);
+      std::memset(dv, 0, sizeof(*dv));
+      dv->dv_version_major = 1;
+      dv->dv_version_minor = 0;
+      dv->dv_profile = static_cast<uint8_t>(spec.dolbyVision.profile);
+      dv->dv_level = static_cast<uint8_t>(spec.dolbyVision.level);
+      dv->rpu_present_flag = spec.dolbyVision.rpu ? 1 : 0;
+      dv->el_present_flag = spec.dolbyVision.enhancementLayer ? 1 : 0;
+      dv->bl_present_flag = spec.dolbyVision.baseLayer ? 1 : 0;
+      dv->dv_bl_signal_compatibility_id = static_cast<uint8_t>(spec.dolbyVision.compatibility);
+    }
+  }
   // Container level (mp4 / mov colr, Matroska / WebM Colour): the same
   // description the encoder was given.
   vs_->codecpar->color_primaries = static_cast<AVColorPrimaries>(spec.color.primaries);
@@ -328,6 +380,11 @@ Status ExportMuxer::Open(const ExportMuxSpec& spec) {
   AVDictionary* muxOpts = nullptr;
   if ((spec.format == "mp4" || spec.format == "mov") && spec.color.any()) {
     av_dict_set(&muxOpts, "movflags", "+write_colr", 0);
+  }
+  if (spec.dolbyVision.profile >= 0) {
+    // FFmpeg's mp4 / mov muxer writes dvcC / dvvC only at "unofficial"
+    // compliance (the box is Dolby's, not ISO's); players read it either way.
+    av_.fmt->strict_std_compliance = FF_COMPLIANCE_UNOFFICIAL;
   }
   const int headerRc = avformat_write_header(av_.fmt, &muxOpts);
   av_dict_free(&muxOpts);

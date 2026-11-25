@@ -3562,6 +3562,8 @@ export interface Spec extends TurboModule {
       matrix: number;
       range: number;
     };
+    /** E25: `{ curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }` as JSON. */
+    colourJson?: string;
   }>;
 
   /**
@@ -3583,6 +3585,13 @@ export interface Spec extends TurboModule {
    * `react-native-sherpa-onnx/videobuffer`.
    */
   getMaxConcurrentVideoDecoders(options: Object): Promise<Object>;
+
+  /**
+   * E25: what `exportVideo({ dynamicRange: 'keepHdr' })` can write on this
+   * device: `{ hlg, pq, dolbyVision, encoder, reason }`. JS wrapper:
+   * `getHdrExportSupport` from `react-native-sherpa-onnx/videobuffer`.
+   */
+  getHdrExportSupport(): Promise<Object>;
 
   createOfflineVideoBufferFromFile(
     source: Object,

@@ -186,6 +186,108 @@ double Bt2390Eetf(double pqSignal, const EetfParams& p) {
   return e3 * span + srcBlack;
 }
 
+double Bt2390EetfInverse(double pqOut, const EetfParams& p) {
+  const double srcBlack = PqInverseEotf(p.sourceBlackNits);
+  const double srcWhite = PqInverseEotf(p.sourcePeakNits);
+  const double span = srcWhite - srcBlack;
+  if (span <= 0) {
+    return pqOut;
+  }
+  const double e2 = std::max((pqOut - srcBlack) / span, 0.0);
+  const double maxLum =
+      std::min((PqInverseEotf(p.targetPeakNits) - srcBlack) / span, 1.0);
+  const double ks = 1.5 * maxLum - 0.5;
+  if (e2 < ks || ks >= 1.0) {
+    return e2 * span + srcBlack;
+  }
+  if (e2 >= maxLum) {
+    return srcWhite;
+  }
+  // The spline over t in [0, 1] rises from KS to maxLum: bisection on t.
+  double lo = 0.0;
+  double hi = 1.0;
+  for (int i = 0; i < kEetfInverseSteps; ++i) {
+    const double t = 0.5 * (lo + hi);
+    const double t2 = t * t;
+    const double t3 = t2 * t;
+    const double v = (2 * t3 - 3 * t2 + 1) * ks + (t3 - 2 * t2 + t) * (1.0 - ks) +
+                     (-2 * t3 + 3 * t2) * maxLum;
+    if (v < e2) {
+      lo = t;
+    } else {
+      hi = t;
+    }
+  }
+  const double e1 = ks + 0.5 * (lo + hi) * (1.0 - ks);
+  return e1 * span + srcBlack;
+}
+
+namespace {
+
+Vec3 ScaleByMax(const Vec3& nits, double (*curve)(double, const EetfParams&),
+                const EetfParams& p) {
+  const double m = std::max({nits[0], nits[1], nits[2]});
+  if (m <= 0) {
+    return {std::max(nits[0], 0.0), std::max(nits[1], 0.0), std::max(nits[2], 0.0)};
+  }
+  const double mapped = PqEotf(curve(PqInverseEotf(m), p));
+  const double k = mapped / m;
+  return {nits[0] * k, nits[1] * k, nits[2] * k};
+}
+
+}  // namespace
+
+Vec3 ToneMapMaxRgb(const Vec3& nits, const EetfParams& p) {
+  return ScaleByMax(nits, Bt2390Eetf, p);
+}
+
+Vec3 InverseToneMapMaxRgb(const Vec3& nits, const EetfParams& p) {
+  return ScaleByMax(nits, Bt2390EetfInverse, p);
+}
+
+// --- Log --------------------------------------------------------------------------
+
+namespace {
+// Apple Log Profile white paper (Apple, 2023), the published constants.
+constexpr double kAppleLogR0 = -0.05641088;
+constexpr double kAppleLogRt = 0.01;
+constexpr double kAppleLogC = 47.28711236;
+constexpr double kAppleLogBeta = 0.00964052;
+constexpr double kAppleLogGamma = 0.08550479;
+constexpr double kAppleLogDelta = 0.69336945;
+}  // namespace
+
+double AppleLogEncode(double r) {
+  if (r >= kAppleLogRt) {
+    return kAppleLogGamma * std::log2(r + kAppleLogBeta) + kAppleLogDelta;
+  }
+  if (r >= kAppleLogR0) {
+    return kAppleLogC * (r - kAppleLogR0) * (r - kAppleLogR0);
+  }
+  return 0.0;
+}
+
+double AppleLogDecode(double p) {
+  const double pt = kAppleLogC * (kAppleLogRt - kAppleLogR0) * (kAppleLogRt - kAppleLogR0);
+  if (p >= pt) {
+    return std::exp2((p - kAppleLogDelta) / kAppleLogGamma) - kAppleLogBeta;
+  }
+  if (p >= 0.0) {
+    return std::sqrt(p / kAppleLogC) + kAppleLogR0;
+  }
+  return kAppleLogR0;
+}
+
+double HlgReferenceSceneWhite() { return HlgInverseOetf(0.75); }
+
+Vec3 AppleLogToDisplayNits(const Vec3& signal, double hlgPeakNits) {
+  const double k = HlgReferenceSceneWhite();
+  const Vec3 scene = {std::max(AppleLogDecode(signal[0]), 0.0) * k,
+                      std::max(AppleLogDecode(signal[1]), 0.0) * k,
+                      std::max(AppleLogDecode(signal[2]), 0.0) * k};
+  return HlgOotf(scene, hlgPeakNits);
+}
+
 // --- Primaries ------------------------------------------------------------------
 
 bool PrimariesChromaticities(int primaries, Chromaticities* out) {
@@ -250,6 +352,32 @@ bool SameGamutClass(int a, int b) {
            p == h273::kPrimariesBt601_525 || p == h273::kUnspecified;
   };
   return a == b || (bt709Class(a) && bt709Class(b));
+}
+
+Vec3 CompressToGamut(const Vec3& l, const LumaCoeffs& t) {
+  const double y = t.kr * l[0] + t.kg() * l[1] + t.kb * l[2];
+  if (y <= 0) {
+    return {0, 0, 0};
+  }
+  const double reach = std::max({(y - l[0]) / y, (y - l[1]) / y, (y - l[2]) / y});
+  if (reach <= kGamutKnee) {
+    return l;
+  }
+  const double k = kGamutKnee;
+  const double over = reach - k;
+  const double compressed = k + over / (1.0 + over / (1.0 - k));
+  const double s = compressed / reach;
+  return {std::max(y - (y - l[0]) * s, 0.0), std::max(y - (y - l[1]) * s, 0.0),
+          std::max(y - (y - l[2]) * s, 0.0)};
+}
+
+LumaCoeffs LumaOfPrimaries(int primaries) {
+  Chromaticities c;
+  if (!PrimariesChromaticities(primaries, &c)) {
+    PrimariesChromaticities(h273::kPrimariesBt709, &c);
+  }
+  const Mat3 m = RgbToXyz(c);
+  return {m[3], m[5]};
 }
 
 // --- YUV <-> RGB -------------------------------------------------------------------
@@ -429,6 +557,23 @@ Vec3 SampleLutTetrahedral(const Lut3D& lut, const Vec3& rgb) {
     } else {  // g > r >= b: 000, 010, 110, 111
       mix(at(r0, g0 + 1, b0), at(r0 + 1, g0 + 1, b0), fg - fr, fr - fb, 1 - fg, fb);
     }
+  }
+  return out;
+}
+
+Vec3 SampleLut1D(const Lut1D& lut, const Vec3& rgb) {
+  const int n = lut.size;
+  if (n < 2 || lut.data == nullptr) {
+    return rgb;
+  }
+  Vec3 out{};
+  for (int c = 0; c < 3; ++c) {
+    const double p = Clamp01(rgb[c]) * (n - 1);
+    const int i0 = std::min(static_cast<int>(p), n - 2);
+    const double f = p - i0;
+    const double a = lut.data[static_cast<size_t>(i0) * 3 + c];
+    const double b = lut.data[static_cast<size_t>(i0 + 1) * 3 + c];
+    out[c] = a + (b - a) * f;
   }
   return out;
 }

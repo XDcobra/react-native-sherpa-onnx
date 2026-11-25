@@ -22,15 +22,33 @@ struct PassUniforms {
   float target[4];
 };
 
-/** The colour stage part of DrawUniforms / ColourUniforms (colour.glsl). */
+/** The colour stage part of DrawUniforms / ColourUniforms (colour.glsl `ColourStage`). */
 struct ColourStageUniforms {
   float stage[4];
   float nits[4];
+  float eetf[4];
+  float eetf709[4];
   float gamut0[4];
   float gamut1[4];
   float gamut2[4];
+  float sdr0[4];
+  float sdr1[4];
+  float sdr2[4];
+  float modes[4];
   float lut[4];
+  float lutMin3[4];
+  float lutMax3[4];
+  float lutMin1[4];
+  float lutMax1[4];
 };
+
+/** `stage.w` flag bits of the colour stage (colour.glsl). */
+inline constexpr int kStageToneMap = 1;
+inline constexpr int kStageToneMap709 = 2;
+inline constexpr int kStageLiftBack = 4;
+
+/** The EETF as the shader takes it: (source black PQ, span, maxLum, KS). */
+void PackEetf(const EetfParams& p, float* out);
 
 struct DrawUniforms {
   float target[4];

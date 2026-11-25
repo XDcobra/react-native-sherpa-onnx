@@ -1,5 +1,25 @@
 #version 300 es
 
+struct ColourStage
+{
+    vec4 stage;
+    vec4 nits;
+    vec4 eetf;
+    vec4 eetf709;
+    vec4 gamut0;
+    vec4 gamut1;
+    vec4 gamut2;
+    vec4 sdr0;
+    vec4 sdr1;
+    vec4 sdr2;
+    vec4 modes;
+    vec4 lut;
+    vec4 lutMin3;
+    vec4 lutMax3;
+    vec4 lutMin1;
+    vec4 lutMax1;
+};
+
 layout(std140) uniform DrawUniforms
 {
     vec4 target;
@@ -9,12 +29,7 @@ layout(std140) uniform DrawUniforms
     vec4 mask;
     vec4 borderColor;
     vec4 border;
-    vec4 stage;
-    vec4 nits;
-    vec4 gamut0;
-    vec4 gamut1;
-    vec4 gamut2;
-    vec4 lut;
+    ColourStage colour;
 } u;
 
 void main()

@@ -68,6 +68,8 @@ struct CompositorRenderer::CompositionHolder {
   std::unique_ptr<compose::OverlayTextures> overlays;
   /** E24: the images of the composition's sources. */
   std::unique_ptr<SourceTextures> sources;
+  /** E25: the composition's LUTs. */
+  std::unique_ptr<compose::LutTextures> luts;
 };
 
 CompositorRenderer::CompositorRenderer(CompositorOptions options)
@@ -974,6 +976,10 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
     holder->sources = std::make_unique<SourceTextures>();
     holder->sources->device = platform_->device();
     st = AddLoadedSources(*spec.loaded, w, h, holder->sources.get(), &in);
+    if (!st.ok) return st;
+    // E25: the looks (overrides, LUTs) as the export applies them; the preview is SDR.
+    holder->luts = std::make_unique<compose::LutTextures>(platform_->device());
+    st = ApplyLoadedColour(*spec.loaded, holder->luts.get(), &in);
     if (!st.ok) return st;
   }
   if (spec.overlayImages.size() == spec.overlays.size()) {

@@ -17,7 +17,9 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/dovi_meta.h>
 #include <libavutil/error.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/pixfmt.h>
 }
@@ -425,6 +427,111 @@ ColorDescription StreamColorDescription(const AVCodecParameters* par) {
                                                    : 0;
   return c;
 }
+
+int StreamCodedBitDepth(const AVCodecParameters* par) { return StreamBitDepth(par); }
+
+namespace {
+
+double Q(AVRational r) { return r.den != 0 ? static_cast<double>(r.num) / r.den : 0.0; }
+
+/**
+ * The colour the HEVC parameter sets declare (VUI): MP4 / MOV are opened
+ * without a codec probe, so a file without a `colr` box would read as
+ * untagged. The FFmpeg HEVC decoder exports the SPS fields at open.
+ */
+ColorDescription HevcVuiColour(const AVCodecParameters* par) {
+  ColorDescription c;
+  const AVCodec* dec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
+  if (dec == nullptr || par->extradata == nullptr || par->extradata_size <= 0) return c;
+  AVCodecContext* ctx = avcodec_alloc_context3(dec);
+  if (ctx == nullptr) return c;
+  if (avcodec_parameters_to_context(ctx, par) >= 0) {
+    ctx->thread_count = 1;
+    if (avcodec_open2(ctx, dec, nullptr) >= 0) {
+      c.primaries = static_cast<int>(ctx->color_primaries);
+      c.transfer = static_cast<int>(ctx->color_trc);
+      c.matrix = static_cast<int>(ctx->colorspace);
+      c.range = ctx->color_range == AVCOL_RANGE_MPEG   ? 1
+                : ctx->color_range == AVCOL_RANGE_JPEG ? 2
+                                                       : 0;
+    }
+  }
+  avcodec_free_context(&ctx);
+  return c;
+}
+
+}  // namespace
+
+void ReadStreamColourExtras(AVStream* st, const PreadFn& pread, int64_t fileSize, bool isMov,
+                            StreamColourExtras* out) {
+  *out = StreamColourExtras{};
+  const AVCodecParameters* par = st->codecpar;
+  const AVPacketSideData* sd = par->coded_side_data;
+  const int nsd = par->nb_coded_side_data;
+  if (const AVPacketSideData* m =
+          av_packet_side_data_get(sd, nsd, AV_PKT_DATA_MASTERING_DISPLAY_METADATA)) {
+    const auto* md = reinterpret_cast<const AVMasteringDisplayMetadata*>(m->data);
+    if (m->size >= sizeof(AVMasteringDisplayMetadata) && md->has_luminance) {
+      out->hdr.hasMastering = true;
+      out->hdr.maxLuminance = Q(md->max_luminance);
+      out->hdr.minLuminance = Q(md->min_luminance);
+      if (md->has_primaries) {
+        for (int c = 0; c < 3; ++c) {
+          out->hdr.primaries[c * 2] = Q(md->display_primaries[c][0]);
+          out->hdr.primaries[c * 2 + 1] = Q(md->display_primaries[c][1]);
+        }
+        out->hdr.primaries[6] = Q(md->white_point[0]);
+        out->hdr.primaries[7] = Q(md->white_point[1]);
+      }
+    }
+  }
+  if (const AVPacketSideData* l = av_packet_side_data_get(sd, nsd, AV_PKT_DATA_CONTENT_LIGHT_LEVEL)) {
+    const auto* cl = reinterpret_cast<const AVContentLightMetadata*>(l->data);
+    if (l->size >= sizeof(AVContentLightMetadata)) {
+      out->hdr.hasContentLight = true;
+      out->hdr.maxCll = static_cast<int>(cl->MaxCLL);
+      out->hdr.maxFall = static_cast<int>(cl->MaxFALL);
+    }
+  }
+  if (const AVPacketSideData* d = av_packet_side_data_get(sd, nsd, AV_PKT_DATA_DOVI_CONF)) {
+    const auto* dv = reinterpret_cast<const AVDOVIDecoderConfigurationRecord*>(d->data);
+    if (d->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
+      out->dolbyVision.profile = dv->dv_profile;
+      out->dolbyVision.level = dv->dv_level;
+      out->dolbyVision.rpu = dv->rpu_present_flag != 0;
+      out->dolbyVision.enhancementLayer = dv->el_present_flag != 0;
+      out->dolbyVision.baseLayer = dv->bl_present_flag != 0;
+      out->dolbyVision.compatibility = dv->dv_bl_signal_compatibility_id;
+    }
+  }
+  if (par->codec_id == AV_CODEC_ID_HEVC) {
+    if (par->extradata != nullptr && par->extradata_size > 0) {
+      ScanHevcConfigForHdr(par->extradata, static_cast<size_t>(par->extradata_size), &out->hdr);
+    }
+    const ColorDescription declared = StreamColorDescription(par);
+    if (declared.primaries == 2 || declared.transfer == 2 || declared.matrix == 2) {
+      out->vui = HevcVuiColour(par);
+    }
+  }
+  if (isMov && pread) {
+    std::vector<uint8_t> moov;
+    if (ReadMoovPayload(pread, fileSize, &moov)) {
+      out->log = FindMovLogCurve(moov.data(), moov.size());
+    }
+  }
+}
+
+void ApplyStreamColourExtras(const StreamColourExtras& x, ColorDescription* color,
+                             HdrStaticInfo* hdr, DolbyVisionConfig* dv, StreamLogCurve* log) {
+  // The container's tags win; the VUI fills what it leaves unspecified.
+  if (color->primaries == 2) color->primaries = x.vui.primaries;
+  if (color->transfer == 2) color->transfer = x.vui.transfer;
+  if (color->matrix == 2) color->matrix = x.vui.matrix;
+  if (color->range == 0) color->range = x.vui.range;
+  *hdr = x.hdr;
+  *dv = x.dolbyVision;
+  *log = x.log;
+}
 #endif  // HAVE_FFMPEG
 
 FfmpegDemuxer::FfmpegDemuxer() : impl_(std::make_unique<Impl>()) {}
@@ -565,13 +672,21 @@ Status FfmpegDemuxer::Open(const std::string& path) {
       track_.transform.rotationDegrees == 270) {
     std::swap(track_.displayWidth, track_.displayHeight);
   }
-  const bool specSet = par->color_space != AVCOL_SPC_UNSPECIFIED;
-  track_.matrix =
-      MapColorSpace(par->color_space, par->height);
-  (void)specSet;
   track_.color = StreamColorDescription(par);
-  track_.range = par->color_range == AVCOL_RANGE_JPEG ? ColorRange::Full
-                                                      : ColorRange::Limited;
+  {
+    // E25: HDR metadata, Dolby Vision, Apple's log curve, and the VUI's colour
+    // where the container says none (MP4 / MOV skip the codec probe).
+    StreamColourExtras extras;
+    const int fd = impl_->fd;
+    ReadStreamColourExtras(
+        st,
+        [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
+        impl_->size, impl_->isMov, &extras);
+    ApplyStreamColourExtras(extras, &track_.color, &track_.hdr, &track_.dolbyVision, &track_.log);
+  }
+  track_.matrix =
+      MapColorSpace(static_cast<AVColorSpace>(track_.color.matrix), par->height);
+  track_.range = track_.color.range == 2 ? ColorRange::Full : ColorRange::Limited;
   if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) {
     track_.nominalFps = {st->avg_frame_rate.num, st->avg_frame_rate.den};
   }

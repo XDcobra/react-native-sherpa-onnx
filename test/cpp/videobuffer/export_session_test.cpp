@@ -2333,7 +2333,8 @@ INSTANTIATE_TEST_SUITE_P(
         ::testing::Values(
             ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
             ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {9, 18, 9, 2}},
+            // E25: an HLG source is tone mapped to SDR BT.709 (limited range) by default.
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {1, 1, 1, 1}},
             ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
             ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
             ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
@@ -2392,7 +2393,7 @@ INSTANTIATE_TEST_SUITE_P(
         ::testing::Values(
             ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
             ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {9, 18, 9, 2}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {1, 1, 1, 1}},
             ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
             ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
             ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
@@ -2462,9 +2463,9 @@ INSTANTIATE_TEST_SUITE_P(
         // Untagged: the export writes what it converted to (BT.601 for the
         // 160x120 clip, SMPTE 170M primaries and curve, limited range).
         ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}, {6, 6, 6, 1}},
-        // 10-bit HLG: rendered to 8 bit without tone mapping, so the pixels
-        // still carry the HLG curve and the output still says so.
-        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}, {9, 18, 9, 1}}),
+        // 10-bit HLG: E25 tone maps it to 8-bit SDR BT.709 (dynamicRange's default);
+        // before P9 the HLG curve stayed in 8-bit pixels and the tag said HLG.
+        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}, {1, 1, 1, 1}}),
     [](const ::testing::TestParamInfo<ColorFileCase>& info) {
       return std::string(info.param.name);
     });

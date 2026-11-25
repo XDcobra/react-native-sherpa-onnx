@@ -70,6 +70,11 @@ struct ExportMuxSpec {
   int64_t totalUs = 0;
   /** The output colour description: the stream (VUI) and the container (`colr`, `Colour`). */
   ColorDescription color;
+  /** E25: bits per sample of the stream; static HDR metadata (`mdcv` / `clli`, Matroska `MasteringMetadata`). */
+  int bitDepth = 8;
+  HdrStaticInfo hdr;
+  /** E25: a Dolby Vision configuration record (`dvvC`) to write; profile -1 = none. */
+  DolbyVisionConfig dolbyVision;
   /** The encoder's parameter sets (empty for VP9). */
   std::vector<uint8_t> codecConfig;
   /** The export's sound, or null. */
