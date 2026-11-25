@@ -1271,9 +1271,11 @@ export function getOfflineAudioBufferSamplesSlice(
 
 /**
  * Copy samples of an offline buffer into an existing `Float32Array`, without
- * allocating: fills `dest` from index 0 with up to `dest.length` frames starting
- * at `startFrame`, and returns how many frames were copied (fewer near the end
- * of the buffer; the rest of `dest` is left as it was).
+ * allocating: fills `dest` from index 0 with whole frames starting at
+ * `startFrame` (a frame is `channelCount` interleaved floats, so `dest` takes up
+ * to `dest.length / channelCount` frames), and returns how many frames were
+ * copied (fewer near the end of the buffer; the rest of `dest` is left as it
+ * was).
  *
  * Prefer this over {@link getOfflineAudioBufferSamplesSlice} in loops (e.g.
  * rendering windows): reusing one array keeps memory flat, while every slice is

@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **audiobuffer:** `copyOfflineAudioBufferSamplesInto` copies whole frames: for a stereo buffer `dest` takes `dest.length / 2` frames and the return value is the frames copied (it counted interleaved samples, against its documentation).
 * **audiomix:** A buffer at another sample rate and a `keepPitch: false` clip are resampled into the spool file as the resampler produces them (new `pa_resample_stream`), no longer built whole in RAM first: a long source needed its full resampled size in RAM once while the plan was prepared.
 * **audiomix:** A video source whose audio fails to decode fails the mixer with the decoder's code (`VIDEO_AUDIO_DECODE_FAILED`) instead of playing silence; only a range without audio samples (the track ends early or starts late) is silence.
 * **speaker-embedding:** Operation ids carry a per-session part (time and a random suffix), so a cancel that native code kept for an operation that never started (a JS reload resets the counter) can no longer cancel a later operation that reuses the id.

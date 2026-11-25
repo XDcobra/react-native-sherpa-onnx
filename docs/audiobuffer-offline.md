@@ -249,7 +249,7 @@ function copyOfflineAudioBufferSamplesInto(
 ): number; // frames copied
 ```
 
-Copies up to `dest.length` frames from `startFrame` into `dest` (from index 0), without allocating, and returns how many frames were copied: fewer near the end of the buffer, and the rest of `dest` keeps its old values. Pass `dest.subarray(a, b)` to fill part of a larger array. A non-`Float32Array` `dest` or a negative / non-integer `startFrame` → `AUDIO_INVALID_ARGUMENT`.
+Copies whole frames from `startFrame` into `dest` (from index 0), without allocating, and returns how many frames were copied. A frame is `channelCount` interleaved floats, so `dest` takes up to `dest.length / channelCount` frames (a mono buffer: `dest.length`); fewer near the end of the buffer, and the rest of `dest` keeps its old values. Pass `dest.subarray(a, b)` to fill part of a larger array. A non-`Float32Array` `dest` or a negative / non-integer `startFrame` → `AUDIO_INVALID_ARGUMENT`.
 
 ```ts
 const window = new Float32Array(48_000); // one array for every window
