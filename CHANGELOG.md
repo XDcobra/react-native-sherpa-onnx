@@ -19,7 +19,6 @@
   - `audio.generation` is a monotonic ID for stale-detection (throws if a new synthesis was run on the same engine).
 * **alignment:** `alignTextToAudio` in-memory input now requires `Float32Array` (`{ samples: Float32Array; sampleRate }`) instead of `number[]`.
 * **tts/alignment:** estimated subtitle integration no longer uses `exportChunkTimelineOnly`; alignment now runs through native-first standalone APIs.
-* **alignment/turbo-module:** removed legacy low-level methods `alignAccurateFromPath`, `alignAccurateFromFloat32`, and compatibility alias `getAlignmentAudioMetrics`.
 
 ### Features
 
