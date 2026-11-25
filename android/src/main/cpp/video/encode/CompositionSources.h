@@ -10,6 +10,7 @@
 #include "compose/DecoderBudget.h"
 #include "compose/GpuDevice.h"
 #include "compose/ImageDecode.h"
+#include "compose/LutTextures.h"
 #include "compose/SceneBuilder.h"
 #include "encode/ExportPlan.h"
 #include "mix/AudioMixer.h"
@@ -81,6 +82,16 @@ struct SourceTextures {
  */
 Status AddLoadedSources(const LoadedComposition& loaded, int canvasWidth, int canvasHeight,
                         SourceTextures* textures, compose::CompositionInput* in);
+
+/**
+ * E25: the composition's colour on `in` (after `AddLoadedSources` and
+ * `MainInput`): the LUT files parsed and uploaded into `luts` (which must
+ * outlive the composition), each segment's and layer's look as its
+ * `ColorOps`. `VIDEO_INVALID_ARGUMENT` for a bad LUT file or a look count
+ * that is not one per segment.
+ */
+Status ApplyLoadedColour(const LoadedComposition& loaded, compose::LutTextures* luts,
+                         compose::CompositionInput* in);
 
 /** True when `entry` has a decodable audio track with samples. */
 bool SourceHasAudio(const std::shared_ptr<VideoEntry>& entry);

@@ -2,6 +2,26 @@
 precision highp float;
 precision highp int;
 
+struct ColourStage
+{
+    highp vec4 stage;
+    highp vec4 nits;
+    highp vec4 eetf;
+    highp vec4 eetf709;
+    highp vec4 gamut0;
+    highp vec4 gamut1;
+    highp vec4 gamut2;
+    highp vec4 sdr0;
+    highp vec4 sdr1;
+    highp vec4 sdr2;
+    highp vec4 modes;
+    highp vec4 lut;
+    highp vec4 lutMin3;
+    highp vec4 lutMax3;
+    highp vec4 lutMin1;
+    highp vec4 lutMax1;
+};
+
 layout(std140) uniform DrawUniforms
 {
     highp vec4 target;
@@ -11,31 +31,27 @@ layout(std140) uniform DrawUniforms
     highp vec4 mask;
     highp vec4 borderColor;
     highp vec4 border;
-    highp vec4 stage;
-    highp vec4 nits;
-    highp vec4 gamut0;
-    highp vec4 gamut1;
-    highp vec4 gamut2;
-    highp vec4 lut;
+    ColourStage colour;
 } u;
 
 uniform highp sampler2D uSource;
 uniform highp sampler3D uLut;
+uniform highp sampler2D uLut1d;
 
 layout(location = 0) out highp vec4 oColor;
 
 highp vec2 boxLocal()
 {
-    highp float _1010;
+    highp float _1820;
     if (u.target.w > 0.5)
     {
-        _1010 = u.target.y - gl_FragCoord.y;
+        _1820 = u.target.y - gl_FragCoord.y;
     }
     else
     {
-        _1010 = gl_FragCoord.y;
+        _1820 = gl_FragCoord.y;
     }
-    highp vec2 c = vec2(gl_FragCoord.x, _1010);
+    highp vec2 c = vec2(gl_FragCoord.x, _1820);
     highp vec2 d = c - u.box.xy;
     highp vec2 m = vec2((d.x * u.rot.x) + (d.y * u.rot.y), ((-d.x) * u.rot.y) + (d.y * u.rot.x));
     return vec2(m.x * u.rot.z, m.y);
@@ -66,45 +82,33 @@ highp vec4 sampleBilinear(highp sampler2D t, highp vec2 uv)
     return top + ((bot - top) * w.y);
 }
 
-highp float bt1886Eotf(highp float v)
+highp float appleLogDecode(highp float p)
 {
-    return pow(max(v, 0.0), 2.400000095367431640625);
-}
-
-highp float srgbEotf(inout highp float v)
-{
-    v = max(v, 0.0);
-    highp float _122;
-    if (v <= 0.040449999272823333740234375)
+    highp float pt = 0.2085553109645843505859375;
+    if (p >= pt)
     {
-        _122 = v / 12.9200000762939453125;
+        return exp2((p - 0.693369448184967041015625) / 0.085504792630672454833984375) - 0.00964052043855190277099609375;
     }
-    else
+    if (p >= 0.0)
     {
-        _122 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+        return sqrt(p / 47.287113189697265625) + (-0.0564108788967132568359375);
     }
-    return _122;
-}
-
-highp float pqEotf(highp float e)
-{
-    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
-    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
+    return -0.0564108788967132568359375;
 }
 
 highp float hlgInverseOetf(inout highp float v)
 {
     v = max(v, 0.0);
-    highp float _223;
+    highp float _285;
     if (v <= 0.5)
     {
-        _223 = (v * v) / 3.0;
+        _285 = (v * v) / 3.0;
     }
     else
     {
-        _223 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
+        _285 = (exp((v - 0.559910714626312255859375) / 0.1788327693939208984375) + 0.28466892242431640625) / 12.0;
     }
-    return _223;
+    return _285;
 }
 
 highp float hlgSystemGamma(highp float peakNits)
@@ -115,18 +119,57 @@ highp float hlgSystemGamma(highp float peakNits)
 highp vec3 hlgOotf(highp vec3 e, highp float peakNits)
 {
     highp float ys = dot(vec3(0.2626999914646148681640625, 0.677999973297119140625, 0.0593000017106533050537109375), e);
-    highp float _262;
+    highp float _324;
     if (ys > 0.0)
     {
         highp float param = peakNits;
-        _262 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
+        _324 = peakNits * pow(ys, hlgSystemGamma(param) - 1.0);
     }
     else
     {
-        _262 = 0.0;
+        _324 = 0.0;
     }
-    highp float k = _262;
+    highp float k = _324;
     return e * (k / 10000.0);
+}
+
+highp vec3 appleLogToDisplay(highp vec3 v, highp float hlgPeak)
+{
+    highp float param = v.x;
+    highp float param_1 = v.y;
+    highp float param_2 = v.z;
+    highp float param_3 = 0.75;
+    highp float _985 = hlgInverseOetf(param_3);
+    highp vec3 scene = max(vec3(appleLogDecode(param), appleLogDecode(param_1), appleLogDecode(param_2)), vec3(0.0)) * _985;
+    highp vec3 param_4 = scene;
+    highp float param_5 = hlgPeak;
+    return hlgOotf(param_4, param_5);
+}
+
+highp float bt1886Eotf(highp float v)
+{
+    return pow(max(v, 0.0), 2.400000095367431640625);
+}
+
+highp float srgbEotf(inout highp float v)
+{
+    v = max(v, 0.0);
+    highp float _184;
+    if (v <= 0.040449999272823333740234375)
+    {
+        _184 = v / 12.9200000762939453125;
+    }
+    else
+    {
+        _184 = pow((v + 0.054999999701976776123046875) / 1.05499994754791259765625, 2.400000095367431640625);
+    }
+    return _184;
+}
+
+highp float pqEotf(highp float e)
+{
+    highp float p = pow(clamp(e, 0.0, 1.0), 0.0126833133399486541748046875);
+    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - (18.6875 * p)), 6.277394771575927734375);
 }
 
 highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float hlgPeak)
@@ -141,12 +184,12 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 2)
     {
         highp float param_3 = v.x;
-        highp float _345 = srgbEotf(param_3);
+        highp float _407 = srgbEotf(param_3);
         highp float param_4 = v.y;
-        highp float _349 = srgbEotf(param_4);
+        highp float _411 = srgbEotf(param_4);
         highp float param_5 = v.z;
-        highp float _353 = srgbEotf(param_5);
-        return vec3(_345, _349, _353) * white;
+        highp float _415 = srgbEotf(param_5);
+        return vec3(_407, _411, _415) * white;
     }
     if (curve == 5)
     {
@@ -162,16 +205,64 @@ highp vec3 decodeCurve(int curve, highp vec3 v, highp float white, highp float h
     if (curve == 4)
     {
         highp float param_9 = v.x;
-        highp float _394 = hlgInverseOetf(param_9);
+        highp float _456 = hlgInverseOetf(param_9);
         highp float param_10 = v.y;
-        highp float _398 = hlgInverseOetf(param_10);
+        highp float _460 = hlgInverseOetf(param_10);
         highp float param_11 = v.z;
-        highp float _402 = hlgInverseOetf(param_11);
-        highp vec3 param_12 = vec3(_394, _398, _402);
+        highp float _464 = hlgInverseOetf(param_11);
+        highp vec3 param_12 = vec3(_456, _460, _464);
         highp float param_13 = hlgPeak;
         return hlgOotf(param_12, param_13);
     }
     return v;
+}
+
+highp vec3 applyGamut(int mode, highp vec3 l, highp vec4 r0, highp vec4 r1, highp vec4 r2)
+{
+    if (mode == 0)
+    {
+        return l;
+    }
+    highp vec3 m = vec3(dot(r0.xyz, l), dot(r1.xyz, l), dot(r2.xyz, l));
+    if (mode == 1)
+    {
+        return max(m, vec3(0.0));
+    }
+    highp float y = dot(vec3(r0.w, r1.w, r2.w), m);
+    if (y <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    highp vec3 d = (vec3(y) - m) / vec3(y);
+    highp float reach = max(d.x, max(d.y, d.z));
+    if (reach <= 1.0)
+    {
+        return m;
+    }
+    return max(vec3(y) - ((vec3(y) - m) / vec3(reach)), vec3(0.0));
+}
+
+highp vec3 lut1dAt(highp sampler2D lut, int i)
+{
+    return texelFetch(lut, ivec2(i % 256, i / 256), 0).xyz;
+}
+
+highp vec3 sampleLut1d(highp sampler2D lut, highp vec3 rgb, highp float size)
+{
+    highp vec3 p = clamp(rgb, vec3(0.0), vec3(1.0)) * (size - 1.0);
+    highp vec3 i0 = min(floor(p), vec3(size - 2.0));
+    highp vec3 f = p - i0;
+    ivec3 i = ivec3(i0);
+    int param = i.x;
+    int param_1 = i.x + 1;
+    highp float r = mix(lut1dAt(lut, param).x, lut1dAt(lut, param_1).x, f.x);
+    int param_2 = i.y;
+    int param_3 = i.y + 1;
+    highp float g = mix(lut1dAt(lut, param_2).y, lut1dAt(lut, param_3).y, f.y);
+    int param_4 = i.z;
+    int param_5 = i.z + 1;
+    highp float b = mix(lut1dAt(lut, param_4).z, lut1dAt(lut, param_5).z, f.z);
+    return vec3(r, g, b);
 }
 
 highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float size)
@@ -236,30 +327,200 @@ highp vec3 sampleLutTetrahedral(highp sampler3D lut, highp vec3 rgb, highp float
     return (((c000 * w.x) + (ca * w.y)) + (cb * w.z)) + (c111 * w.w);
 }
 
-highp float bt1886InverseEotf(highp float l)
+highp vec3 sampleLut(ColourStage c, inout highp vec3 v, highp sampler3D lut3, highp sampler2D lut1)
 {
-    return pow(max(l, 0.0), 0.4166666567325592041015625);
-}
-
-highp float srgbInverseEotf(inout highp float l)
-{
-    l = max(l, 0.0);
-    highp float _143;
-    if (l <= 0.003130800090730190277099609375)
+    if (c.lut.y > 1.5)
     {
-        _143 = 12.9200000762939453125 * l;
+        highp vec3 param = (v - c.lutMin1.xyz) / (c.lutMax1.xyz - c.lutMin1.xyz);
+        highp float param_1 = c.lut.y;
+        v = sampleLut1d(lut1, param, param_1);
     }
-    else
+    if (c.lut.x > 1.5)
     {
-        _143 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+        highp vec3 param_2 = (v - c.lutMin3.xyz) / (c.lutMax3.xyz - c.lutMin3.xyz);
+        highp float param_3 = c.lut.x;
+        v = sampleLutTetrahedral(lut3, param_2, param_3);
     }
-    return _143;
+    return v;
 }
 
 highp float pqInverseEotf(highp float y)
 {
     highp float p = pow(clamp(y, 0.0, 1.0), 0.1593017578125);
     return pow((0.8359375 + (18.8515625 * p)) / (1.0 + (18.6875 * p)), 78.84375);
+}
+
+highp float hermite(highp float t, highp float ks, highp float maxLum)
+{
+    highp float t2 = t * t;
+    highp float t3 = t2 * t;
+    return (((((2.0 * t3) - (3.0 * t2)) + 1.0) * ks) + (((t3 - (2.0 * t2)) + t) * (1.0 - ks))) + ((((-2.0) * t3) + (3.0 * t2)) * maxLum);
+}
+
+highp float eetfInverse(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e2 = max((pq - e.x) / e.y, 0.0);
+    bool _1105 = e2 < e.w;
+    bool _1112;
+    if (!_1105)
+    {
+        _1112 = e.w >= 1.0;
+    }
+    else
+    {
+        _1112 = _1105;
+    }
+    if (_1112)
+    {
+        return (e2 * e.y) + e.x;
+    }
+    if (e2 >= e.z)
+    {
+        return e.y + e.x;
+    }
+    highp float lo = 0.0;
+    highp float hi = 1.0;
+    for (int i = 0; i < 24; i++)
+    {
+        highp float t = 0.5 * (lo + hi);
+        highp float param = t;
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        if (hermite(param, param_1, param_2) < e2)
+        {
+            lo = t;
+        }
+        else
+        {
+            hi = t;
+        }
+    }
+    return ((e.w + ((0.5 * (lo + hi)) * (1.0 - e.w))) * e.y) + e.x;
+}
+
+highp float eetfForward(highp float pq, highp vec4 e)
+{
+    if (e.y <= 0.0)
+    {
+        return pq;
+    }
+    highp float e1 = clamp((pq - e.x) / e.y, 0.0, 1.0);
+    highp float e2 = e1;
+    bool _1052 = e1 >= e.w;
+    bool _1058;
+    if (_1052)
+    {
+        _1058 = e.w < 1.0;
+    }
+    else
+    {
+        _1058 = _1052;
+    }
+    if (_1058)
+    {
+        highp float param = (e1 - e.w) / (1.0 - e.w);
+        highp float param_1 = e.w;
+        highp float param_2 = e.z;
+        e2 = hermite(param, param_1, param_2);
+    }
+    return (e2 * e.y) + e.x;
+}
+
+highp vec3 toneMapMaxRgb(highp vec3 l, highp vec4 e, bool _inverse)
+{
+    highp float m = max(l.x, max(l.y, l.z));
+    if (m <= 0.0)
+    {
+        return max(l, vec3(0.0));
+    }
+    highp float param = m;
+    highp float p = pqInverseEotf(param);
+    highp float _1210;
+    if (_inverse)
+    {
+        highp float param_1 = p;
+        highp vec4 param_2 = e;
+        _1210 = eetfInverse(param_1, param_2);
+    }
+    else
+    {
+        highp float param_3 = p;
+        highp vec4 param_4 = e;
+        _1210 = eetfForward(param_3, param_4);
+    }
+    highp float q = _1210;
+    highp float param_5 = q;
+    return l * (pqEotf(param_5) / m);
+}
+
+highp float srgbInverseEotf(inout highp float l)
+{
+    l = max(l, 0.0);
+    highp float _205;
+    if (l <= 0.003130800090730190277099609375)
+    {
+        _205 = 12.9200000762939453125 * l;
+    }
+    else
+    {
+        _205 = (1.05499994754791259765625 * pow(l, 0.4166666567325592041015625)) - 0.054999999701976776123046875;
+    }
+    return _205;
+}
+
+highp float bt1886InverseEotf(highp float l)
+{
+    return pow(max(l, 0.0), 0.4166666567325592041015625);
+}
+
+highp vec3 sdrEncode(int curve, highp vec3 l)
+{
+    highp vec3 _1369;
+    if (curve == 2)
+    {
+        highp float param = l.x;
+        highp float _1375 = srgbInverseEotf(param);
+        highp float param_1 = l.y;
+        highp float _1379 = srgbInverseEotf(param_1);
+        highp float param_2 = l.z;
+        highp float _1383 = srgbInverseEotf(param_2);
+        _1369 = vec3(_1375, _1379, _1383);
+    }
+    else
+    {
+        highp float param_3 = l.x;
+        highp float param_4 = l.y;
+        highp float param_5 = l.z;
+        _1369 = vec3(bt1886InverseEotf(param_3), bt1886InverseEotf(param_4), bt1886InverseEotf(param_5));
+    }
+    return _1369;
+}
+
+highp vec3 sdrDecode(int curve, highp vec3 v)
+{
+    highp vec3 _1404;
+    if (curve == 2)
+    {
+        highp float param = v.x;
+        highp float _1410 = srgbEotf(param);
+        highp float param_1 = v.y;
+        highp float _1414 = srgbEotf(param_1);
+        highp float param_2 = v.z;
+        highp float _1418 = srgbEotf(param_2);
+        _1404 = vec3(_1410, _1414, _1418);
+    }
+    else
+    {
+        highp float param_3 = v.x;
+        highp float param_4 = v.y;
+        highp float param_5 = v.z;
+        _1404 = vec3(bt1886Eotf(param_3), bt1886Eotf(param_4), bt1886Eotf(param_5));
+    }
+    return _1404;
 }
 
 highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
@@ -278,16 +539,16 @@ highp vec3 hlgInverseOotf(highp vec3 fd, highp float peakNits)
 highp float hlgOetf(inout highp float e)
 {
     e = max(e, 0.0);
-    highp float _197;
+    highp float _259;
     if (e <= 0.083333335816860198974609375)
     {
-        _197 = sqrt(3.0 * e);
+        _259 = sqrt(3.0 * e);
     }
     else
     {
-        _197 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
+        _259 = (0.1788327693939208984375 * log((12.0 * e) - 0.28466892242431640625)) + 0.559910714626312255859375;
     }
-    return _197;
+    return _259;
 }
 
 highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float hlgPeak)
@@ -304,12 +565,12 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
     {
         highp vec3 s_1 = l / vec3(white);
         highp float param_3 = s_1.x;
-        highp float _447 = srgbInverseEotf(param_3);
+        highp float _509 = srgbInverseEotf(param_3);
         highp float param_4 = s_1.y;
-        highp float _451 = srgbInverseEotf(param_4);
+        highp float _513 = srgbInverseEotf(param_4);
         highp float param_5 = s_1.z;
-        highp float _455 = srgbInverseEotf(param_5);
-        return vec3(_447, _451, _455);
+        highp float _517 = srgbInverseEotf(param_5);
+        return vec3(_509, _513, _517);
     }
     if (curve == 5)
     {
@@ -328,42 +589,119 @@ highp vec3 encodeCurve(int curve, highp vec3 l, highp float white, highp float h
         highp float param_10 = hlgPeak;
         highp vec3 e = hlgInverseOotf(param_9, param_10);
         highp float param_11 = e.x;
-        highp float _498 = hlgOetf(param_11);
+        highp float _560 = hlgOetf(param_11);
         highp float param_12 = e.y;
-        highp float _502 = hlgOetf(param_12);
+        highp float _564 = hlgOetf(param_12);
         highp float param_13 = e.z;
-        highp float _506 = hlgOetf(param_13);
-        return vec3(_498, _502, _506);
+        highp float _568 = hlgOetf(param_13);
+        return vec3(_560, _564, _568);
     }
     return l;
 }
 
-highp vec3 applyColourStage(highp vec3 rgb, highp vec4 stage, highp vec4 nits, highp vec4 g0, highp vec4 g1, highp vec4 g2, highp vec4 lut, highp sampler3D lutTex)
+highp vec3 applyColourStage(highp vec3 rgb, ColourStage c, highp sampler3D lut3, highp sampler2D lut1)
 {
-    if (stage.x > 0.5)
+    if (c.stage.x > 0.5)
     {
         return clamp(rgb, vec3(0.0), vec3(1.0));
     }
-    int param = int(stage.y + 0.5);
-    highp vec3 param_1 = rgb;
-    highp float param_2 = nits.x;
-    highp float param_3 = nits.z;
-    highp vec3 l = decodeCurve(param, param_1, param_2, param_3);
-    if (lut.x > 1.5)
+    int decode = int(c.stage.y + 0.5);
+    highp vec3 _1456;
+    if (decode == 6)
     {
-        highp vec3 param_4 = l;
-        highp float param_5 = lut.x;
-        l = mix(l, sampleLutTetrahedral(lutTex, param_4, param_5), vec3(nits.w));
+        highp vec3 param = rgb;
+        highp float param_1 = c.nits.z;
+        _1456 = appleLogToDisplay(param, param_1);
     }
-    if (stage.w < 0.5)
+    else
     {
-        l = max(vec3(dot(g0.xyz, l), dot(g1.xyz, l), dot(g2.xyz, l)), vec3(0.0));
+        int param_2 = decode;
+        highp vec3 param_3 = rgb;
+        highp float param_4 = c.nits.x;
+        highp float param_5 = c.nits.z;
+        _1456 = decodeCurve(param_2, param_3, param_4, param_5);
     }
-    int param_6 = int(stage.z + 0.5);
-    highp vec3 param_7 = l;
-    highp float param_8 = nits.y;
-    highp float param_9 = nits.z;
-    return clamp(encodeCurve(param_6, param_7, param_8, param_9), vec3(0.0), vec3(1.0));
+    highp vec3 l = _1456;
+    int flags = int(c.stage.w + 0.5);
+    int mode = int(c.modes.x + 0.5);
+    highp float strength = clamp(c.nits.w, 0.0, 1.0);
+    if (mode == 2)
+    {
+        int param_6 = int(c.modes.z + 0.5);
+        highp vec3 param_7 = l;
+        highp vec4 param_8 = c.sdr0;
+        highp vec4 param_9 = c.sdr1;
+        highp vec4 param_10 = c.sdr2;
+        highp vec3 x = applyGamut(param_6, param_7, param_8, param_9, param_10) / vec3(0.0203000009059906005859375);
+        ColourStage param_11 = c;
+        highp vec3 param_12 = x;
+        highp vec3 _1526 = sampleLut(param_11, param_12, lut3, lut1);
+        x = mix(x, _1526, vec3(strength));
+        l = max(x, vec3(0.0)) * 0.0203000009059906005859375;
+    }
+    else
+    {
+        if ((mode == 1) || (mode == 3))
+        {
+            highp vec3 _1545;
+            if ((flags & 2) != 0)
+            {
+                highp vec3 param_13 = l;
+                highp vec4 param_14 = c.eetf709;
+                bool param_15 = false;
+                _1545 = toneMapMaxRgb(param_13, param_14, param_15);
+            }
+            else
+            {
+                _1545 = l;
+            }
+            highp vec3 t = _1545;
+            int param_16 = int(c.modes.z + 0.5);
+            highp vec3 param_17 = t;
+            highp vec4 param_18 = c.sdr0;
+            highp vec4 param_19 = c.sdr1;
+            highp vec4 param_20 = c.sdr2;
+            highp vec3 s709 = applyGamut(param_16, param_17, param_18, param_19, param_20);
+            int curve = int(c.modes.w + 0.5);
+            int param_21 = curve;
+            highp vec3 param_22 = s709 / vec3(0.0203000009059906005859375);
+            highp vec3 base = clamp(sdrEncode(param_21, param_22), vec3(0.0), vec3(1.0));
+            bvec3 _1599 = bvec3(mode == 1);
+            highp vec3 lutIn = vec3(_1599.x ? base.x : rgb.x, _1599.y ? base.y : rgb.y, _1599.z ? base.z : rgb.z);
+            ColourStage param_23 = c;
+            highp vec3 param_24 = lutIn;
+            highp vec3 _1607 = sampleLut(param_23, param_24, lut3, lut1);
+            highp vec3 o = clamp(mix(base, _1607, vec3(strength)), vec3(0.0), vec3(1.0));
+            int param_25 = curve;
+            highp vec3 param_26 = o;
+            l = sdrDecode(param_25, param_26) * 0.0203000009059906005859375;
+            if ((flags & 4) != 0)
+            {
+                highp vec3 param_27 = l;
+                highp vec4 param_28 = c.eetf709;
+                bool param_29 = true;
+                l = toneMapMaxRgb(param_27, param_28, param_29);
+            }
+        }
+    }
+    if ((flags & 1) != 0)
+    {
+        highp vec3 param_30 = l;
+        highp vec4 param_31 = c.eetf;
+        bool param_32 = false;
+        l = toneMapMaxRgb(param_30, param_31, param_32);
+    }
+    int param_33 = int(c.modes.y + 0.5);
+    highp vec3 param_34 = l;
+    highp vec4 param_35 = c.gamut0;
+    highp vec4 param_36 = c.gamut1;
+    highp vec4 param_37 = c.gamut2;
+    l = applyGamut(param_33, param_34, param_35, param_36, param_37);
+    int param_38 = int(c.stage.z + 0.5);
+    highp vec3 param_39 = l;
+    highp float param_40 = c.nits.y;
+    highp float param_41 = c.nits.z;
+    return clamp(encodeCurve(param_38, param_39, param_40, param_41), vec3(0.0), vec3(1.0));
 }
 
 void main()
@@ -372,62 +710,73 @@ void main()
     highp vec2 halfSize = u.box.zw;
     int shape = int(u.mask.x + 0.5);
     highp float shortest = min(halfSize.x, halfSize.y);
-    highp float _1085;
+    highp float _1895;
     if (shape == 2)
     {
-        _1085 = clamp(u.mask.y, 0.0, shortest);
+        _1895 = clamp(u.mask.y, 0.0, shortest);
     }
     else
     {
-        _1085 = (shape == 3) ? shortest : 0.0;
+        _1895 = (shape == 3) ? shortest : 0.0;
     }
-    highp float r = _1085;
+    highp float r = _1895;
     highp float feather = max(u.mask.z, 9.9999999747524270787835121154785e-07);
     highp vec2 param = vLocal;
     highp vec2 param_1 = halfSize;
     highp float param_2 = r;
     highp float d = roundedBoxDistance(param, param_1, param_2);
-    highp float _1114;
+    highp float _1924;
     if (shape == 0)
     {
-        _1114 = 1.0;
+        _1924 = 1.0;
     }
     else
     {
-        _1114 = clamp(0.5 - (d / feather), 0.0, 1.0);
+        _1924 = clamp(0.5 - (d / feather), 0.0, 1.0);
     }
-    highp float coverage = _1114;
+    highp float coverage = _1924;
     highp vec2 uv = u.src.xy + (((vLocal / (halfSize * 2.0)) + vec2(0.5)) * u.src.zw);
     highp vec2 param_3 = uv;
     highp vec4 s = sampleBilinear(uSource, param_3);
-    highp float _1149;
+    highp float _1958;
     if (u.border.y > 0.5)
     {
-        _1149 = s.w;
+        _1958 = s.w;
     }
     else
     {
-        _1149 = 1.0;
+        _1958 = 1.0;
     }
-    highp float a = _1149;
-    highp vec3 _1159;
+    highp float a = _1958;
+    highp vec3 _1968;
     if (a > 0.0)
     {
-        _1159 = s.xyz / vec3(a);
+        _1968 = s.xyz / vec3(a);
     }
     else
     {
-        _1159 = vec3(0.0);
+        _1968 = vec3(0.0);
     }
-    highp vec3 straight = _1159;
+    highp vec3 straight = _1968;
     highp vec3 param_4 = straight;
-    highp vec4 param_5 = u.stage;
-    highp vec4 param_6 = u.nits;
-    highp vec4 param_7 = u.gamut0;
-    highp vec4 param_8 = u.gamut1;
-    highp vec4 param_9 = u.gamut2;
-    highp vec4 param_10 = u.lut;
-    highp vec3 rgb = applyColourStage(param_4, param_5, param_6, param_7, param_8, param_9, param_10, uLut);
+    ColourStage param_5;
+    param_5.stage = u.colour.stage;
+    param_5.nits = u.colour.nits;
+    param_5.eetf = u.colour.eetf;
+    param_5.eetf709 = u.colour.eetf709;
+    param_5.gamut0 = u.colour.gamut0;
+    param_5.gamut1 = u.colour.gamut1;
+    param_5.gamut2 = u.colour.gamut2;
+    param_5.sdr0 = u.colour.sdr0;
+    param_5.sdr1 = u.colour.sdr1;
+    param_5.sdr2 = u.colour.sdr2;
+    param_5.modes = u.colour.modes;
+    param_5.lut = u.colour.lut;
+    param_5.lutMin3 = u.colour.lutMin3;
+    param_5.lutMax3 = u.colour.lutMax3;
+    param_5.lutMin1 = u.colour.lutMin1;
+    param_5.lutMax1 = u.colour.lutMax1;
+    highp vec3 rgb = applyColourStage(param_4, param_5, uLut, uLut1d);
     highp vec4 layer = vec4(rgb * a, a);
     if (u.border.x > 0.0)
     {

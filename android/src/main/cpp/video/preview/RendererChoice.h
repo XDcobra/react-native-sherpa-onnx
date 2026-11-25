@@ -40,6 +40,16 @@ inline const char* RendererModeName(RendererMode m) {
 /** Where the preview runs, for the `Auto` rule. */
 enum class PreviewHost : uint8_t { Android, Apple, Other };
 
+/**
+ * What only the compositor draws, so `Auto` keeps it (and never hands the
+ * view to a legacy renderer, not even on the upload path): a framed picture
+ * (E23), texts (E26), and an HDR / Log clip (E25: only the compositor tone
+ * maps; a legacy renderer would show the HDR signal as SDR).
+ */
+inline bool AutoKeepsCompositor(bool framed, bool texts, bool hdrOrLog) {
+  return framed || texts || hdrOrLog;
+}
+
 /** 1080p at 30 fps, with room for 30.x fps streams. */
 inline constexpr double kAutoMaxPixelsPerSecond = 1920.0 * 1080.0 * 30.0 * 1.02;
 

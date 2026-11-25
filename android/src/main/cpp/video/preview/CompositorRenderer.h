@@ -91,6 +91,9 @@ struct CompositorReadouts {
   int viewHeight = 0;
   /** Not empty: the renderer failed to start (the error that went to `onFailed`). */
   std::string openError;
+  /** E25: what this renderer composes ("sdr", "hlg", "pq") and why (set at creation). */
+  std::string dynamicRange = "sdr";
+  std::string dynamicRangeReason;
 };
 
 struct CompositorOptions {
@@ -114,6 +117,10 @@ struct CompositorOptions {
    * frame); drawn by the platform's text engine through the text atlas.
    */
   std::string textsJson;
+  /** E25: the composition's output colour request (SDR by default; HDR for an HDR preview). */
+  compose::OutputRequest outputRequest;
+  /** E25: why (`ResolvePreviewDynamicRange`), reported in the readouts. */
+  std::string dynamicRangeReason;
   /** After a decoder failure: software decoders only (one switch per preview). */
   bool softwareOnly = false;
   /** The clip's samples (frame indices for the scene); owned by the player's entry. */

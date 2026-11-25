@@ -3,6 +3,26 @@
 
 using namespace metal;
 
+struct ColourStage
+{
+    float4 stage;
+    float4 nits;
+    float4 eetf;
+    float4 eetf709;
+    float4 gamut0;
+    float4 gamut1;
+    float4 gamut2;
+    float4 sdr0;
+    float4 sdr1;
+    float4 sdr2;
+    float4 modes;
+    float4 lut;
+    float4 lutMin3;
+    float4 lutMax3;
+    float4 lutMin1;
+    float4 lutMax1;
+};
+
 struct DrawUniforms
 {
     float4 target;
@@ -12,12 +32,7 @@ struct DrawUniforms
     float4 mask;
     float4 borderColor;
     float4 border;
-    float4 stage;
-    float4 nits;
-    float4 gamut0;
-    float4 gamut1;
-    float4 gamut2;
-    float4 lut;
+    ColourStage colour;
 };
 
 struct draw_vs_out

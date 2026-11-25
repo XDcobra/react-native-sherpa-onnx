@@ -58,6 +58,12 @@ struct ExportReport {
   std::string colourPlan;
   /** The description written into the stream and the container. */
   ColorDescription color;
+  /** E25: "sdr", "hlg" or "pq"; the output's bits per sample. */
+  std::string dynamicRange = "sdr";
+  int bitDepth = 8;
+  /** E25: the static HDR metadata written (keep-HDR PQ), Dolby Vision written ("none" / "8.4"). */
+  HdrStaticInfo hdr;
+  std::string dolbyVision = "none";
   int64_t frames = 0;
   /** Frames the decoder(s) produced, and their seeks (segments, fallback). */
   int64_t decodedFrames = 0;

@@ -69,6 +69,44 @@ CFStringRef CvMatrix(int v) {
   }
 }
 
+void PutBe16(std::vector<uint8_t>* b, uint32_t v) {
+  b->push_back(static_cast<uint8_t>(v >> 8));
+  b->push_back(static_cast<uint8_t>(v));
+}
+
+void PutBe32(std::vector<uint8_t>* b, uint32_t v) {
+  PutBe16(b, v >> 16);
+  PutBe16(b, v & 0xffff);
+}
+
+uint32_t Units(double v, double unit) {
+  const double u = v / unit + 0.5;
+  return u <= 0 ? 0u : u >= 4294967295.0 ? 4294967295u : static_cast<uint32_t>(u);
+}
+
+/** kCMFormatDescriptionExtension_MasteringDisplayColorVolume: 24 bytes, big-endian, G B R order. */
+CFDataRef MasteringDisplayData(const HdrStaticInfo& h) {
+  std::vector<uint8_t> b;
+  const int order[3] = {1, 2, 0};  // G, B, R of R, G, B
+  for (int i : order) {
+    PutBe16(&b, Units(h.primaries[i * 2], 0.00002));
+    PutBe16(&b, Units(h.primaries[i * 2 + 1], 0.00002));
+  }
+  PutBe16(&b, Units(h.primaries[6], 0.00002));
+  PutBe16(&b, Units(h.primaries[7], 0.00002));
+  PutBe32(&b, Units(h.maxLuminance, 0.0001));
+  PutBe32(&b, Units(h.minLuminance, 0.0001));
+  return CFDataCreate(kCFAllocatorDefault, b.data(), static_cast<CFIndex>(b.size()));
+}
+
+/** kCMFormatDescriptionExtension_ContentLightLevelInfo: MaxCLL, MaxFALL, big-endian. */
+CFDataRef ContentLightData(const HdrStaticInfo& h) {
+  std::vector<uint8_t> b;
+  PutBe16(&b, static_cast<uint32_t>(std::max(0, std::min(h.maxCll, 65535))));
+  PutBe16(&b, static_cast<uint32_t>(std::max(0, std::min(h.maxFall, 65535))));
+  return CFDataCreate(kCFAllocatorDefault, b.data(), static_cast<CFIndex>(b.size()));
+}
+
 std::vector<uint8_t> CopyBlockBuffer(CMSampleBufferRef sample) {
   std::vector<uint8_t> out;
   CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sample);
@@ -164,10 +202,17 @@ struct VideoToolboxEncoder::Impl {
   bool recreated = false;
   std::vector<uint8_t> configBefore;
   bool restart = false;
+  /**
+   * E25 `dolbyVision: 'regenerate'` (iOS 18 / macOS 15): Dolby Vision
+   * per-frame metadata analysed from each rendered pool buffer and attached to
+   * it; VideoToolbox writes it as RPU NAL units (8.4 on an HLG stream).
+   */
+  CFTypeRef dvGen = nullptr;
 
   ~Impl() {
     if (spec) CFRelease(spec);
     if (source) CFRelease(source);
+    if (dvGen) CFRelease(dvGen);
   }
 
   static void Callback(void* outputCallbackRefCon, void* /*sourceFrameRefCon*/,
@@ -346,9 +391,41 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
     if (CFStringRef v = CvMatrix(track.color.matrix)) {
       VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, v);
     }
+    // E25 keep-HDR: SMPTE ST 2086 mastering display and CTA-861.3 content
+    // light level (SEI in the bitstream, mdcv / clli in the format description).
+    if (tenBit && track.hdr.hasMastering) {
+      CFDataRef mdcv = MasteringDisplayData(track.hdr);
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_MasteringDisplayColorVolume, mdcv);
+      CFRelease(mdcv);
+    }
+    if (tenBit && track.hdr.hasContentLight) {
+      CFDataRef clli = ContentLightData(track.hdr);
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_ContentLightLevelInfo, clli);
+      CFRelease(clli);
+    }
+    if (tenBit && impl->dvGen != nullptr) {
+      VTSessionSetProperty(session, kVTCompressionPropertyKey_HDRMetadataInsertionMode,
+                           kVTHDRMetadataInsertionMode_Auto);
+    }
     VTCompressionSessionPrepareToEncodeFrames(session);
     return noErr;
   };
+  if (tenBit && track.dolbyVision.profile == 8 && track.color.transfer == 18) {
+    if (@available(iOS 18.0, macOS 15.0, *)) {
+      VTHDRPerFrameMetadataGenerationSessionRef gen = nullptr;
+      NSDictionary* opts = @{
+        (id)kVTHDRPerFrameMetadataGenerationOptionsKey_HDRFormats :
+            @[ (id)kVTHDRPerFrameMetadataGenerationHDRFormatType_DolbyVision ]
+      };
+      const float fps = static_cast<float>(impl_->fps);
+      if (VTHDRPerFrameMetadataGenerationSessionCreate(kCFAllocatorDefault, fps,
+                                                       (__bridge CFDictionaryRef)opts,
+                                                       &gen) == noErr &&
+          gen != nullptr) {
+        impl_->dvGen = gen;
+      }
+    }
+  }
   const OSStatus created = impl_->createSession();
   if (created != noErr) {
     impl_.reset();
@@ -415,6 +492,12 @@ Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
   }
   if (CFStringRef v = CvMatrix(impl_->color.matrix)) {
     CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, v, kCVAttachmentMode_ShouldPropagate);
+  }
+  if (impl_->dvGen != nullptr) {
+    if (@available(iOS 18.0, macOS 15.0, *)) {
+      VTHDRPerFrameMetadataGenerationSessionAttachMetadata(
+          (VTHDRPerFrameMetadataGenerationSessionRef)impl_->dvGen, pb, false);
+    }
   }
   {
     // Bounded in flight: VideoToolbox keeps every frame it was given.
@@ -618,6 +701,131 @@ std::vector<uint8_t> VideoToolboxEncoder::CodecConfig() const {
   }
   std::lock_guard<std::mutex> lock(impl_->mu);
   return impl_->codecConfig.empty() ? impl_->configBefore : impl_->codecConfig;
+}
+
+namespace {
+
+/** A 64x64 HEVC Main10 session with x420 sources; `hlg` tags it HLG BT.2020. */
+VTCompressionSessionRef CreateMain10Probe(bool hlg, VTCompressionOutputCallback cb, void* ctx) {
+  NSDictionary* source = @{
+    (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange),
+    (id)kCVPixelBufferWidthKey : @64,
+    (id)kCVPixelBufferHeightKey : @64,
+    (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
+  };
+  VTCompressionSessionRef s = nullptr;
+  if (VTCompressionSessionCreate(kCFAllocatorDefault, 64, 64, kCMVideoCodecType_HEVC, nullptr,
+                                 (__bridge CFDictionaryRef)source, nullptr, cb, ctx, &s) != noErr ||
+      s == nullptr) {
+    return nullptr;
+  }
+  if (VTSessionSetProperty(s, kVTCompressionPropertyKey_ProfileLevel,
+                           kVTProfileLevel_HEVC_Main10_AutoLevel) != noErr) {
+    VTCompressionSessionInvalidate(s);
+    CFRelease(s);
+    return nullptr;
+  }
+  if (hlg) {
+    VTSessionSetProperty(s, kVTCompressionPropertyKey_ColorPrimaries,
+                         kCVImageBufferColorPrimaries_ITU_R_2020);
+    VTSessionSetProperty(s, kVTCompressionPropertyKey_TransferFunction,
+                         kCVImageBufferTransferFunction_ITU_R_2100_HLG);
+    VTSessionSetProperty(s, kVTCompressionPropertyKey_YCbCrMatrix,
+                         kCVImageBufferYCbCrMatrix_ITU_R_2020);
+  }
+  return s;
+}
+
+struct DvProbe {
+  bool rpu = false;
+  int frames = 0;
+};
+
+void DvProbeCallback(void* ctx, void*, OSStatus st, VTEncodeInfoFlags, CMSampleBufferRef sb) {
+  auto* p = static_cast<DvProbe*>(ctx);
+  if (st != noErr || sb == nullptr) return;
+  ++p->frames;
+  const std::vector<uint8_t> data = CopyBlockBuffer(sb);
+  // Length-prefixed (4) NAL units; HEVC NAL type 62 is the Dolby Vision RPU.
+  size_t i = 0;
+  while (i + 4 < data.size()) {
+    const uint32_t len = (uint32_t(data[i]) << 24) | (uint32_t(data[i + 1]) << 16) |
+                         (uint32_t(data[i + 2]) << 8) | data[i + 3];
+    i += 4;
+    if (len == 0 || len > data.size() - i) break;
+    if (((data[i] >> 1) & 0x3f) == 62) p->rpu = true;
+    i += len;
+  }
+}
+
+}  // namespace
+
+bool VideoToolboxHevcMain10Available() {
+  static const bool available = [] {
+    VTCompressionSessionRef s = CreateMain10Probe(false, nullptr, nullptr);
+    if (s == nullptr) return false;
+    VTCompressionSessionInvalidate(s);
+    CFRelease(s);
+    return true;
+  }();
+  return available;
+}
+
+bool VideoToolboxDolbyVisionAvailable() {
+  static const bool available = [] {
+    if (@available(iOS 18.0, macOS 15.0, *)) {
+      VTHDRPerFrameMetadataGenerationSessionRef gen = nullptr;
+      NSDictionary* opts = @{
+        (id)kVTHDRPerFrameMetadataGenerationOptionsKey_HDRFormats :
+            @[ (id)kVTHDRPerFrameMetadataGenerationHDRFormatType_DolbyVision ]
+      };
+      if (VTHDRPerFrameMetadataGenerationSessionCreate(kCFAllocatorDefault, 30.0f,
+                                                       (__bridge CFDictionaryRef)opts,
+                                                       &gen) != noErr ||
+          gen == nullptr) {
+        return false;
+      }
+      DvProbe probe;
+      VTCompressionSessionRef s = CreateMain10Probe(true, &DvProbeCallback, &probe);
+      if (s == nullptr) {
+        CFRelease(gen);
+        return false;
+      }
+      VTSessionSetProperty(s, kVTCompressionPropertyKey_HDRMetadataInsertionMode,
+                           kVTHDRMetadataInsertionMode_Auto);
+      for (int f = 0; f < 2; ++f) {
+        CVPixelBufferRef pb = nullptr;
+        CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(s);
+        if (pool == nullptr || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &pb) != kCVReturnSuccess) {
+          break;
+        }
+        CVPixelBufferLockBaseAddress(pb, 0);
+        for (size_t p = 0; p < CVPixelBufferGetPlaneCount(pb); ++p) {
+          std::memset(CVPixelBufferGetBaseAddressOfPlane(pb, p), p == 0 ? 0x60 : 0x80,
+                      CVPixelBufferGetBytesPerRowOfPlane(pb, p) * CVPixelBufferGetHeightOfPlane(pb, p));
+        }
+        CVPixelBufferUnlockBaseAddress(pb, 0);
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020,
+                              kCVAttachmentMode_ShouldPropagate);
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_ITU_R_2100_HLG,
+                              kCVAttachmentMode_ShouldPropagate);
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020,
+                              kCVAttachmentMode_ShouldPropagate);
+        VTHDRPerFrameMetadataGenerationSessionAttachMetadata(gen, pb, f == 0);
+        VTCompressionSessionEncodeFrame(s, pb, CMTimeMake(f, 30), CMTimeMake(1, 30), nullptr,
+                                        nullptr, nullptr);
+        CVPixelBufferRelease(pb);
+      }
+      VTCompressionSessionCompleteFrames(s, kCMTimeInvalid);
+      VTCompressionSessionInvalidate(s);
+      CFRelease(s);
+      CFRelease(gen);
+      return probe.rpu;
+    }
+    return false;
+  }();
+  return available;
 }
 
 }  // namespace video

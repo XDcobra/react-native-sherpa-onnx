@@ -216,6 +216,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     // E26 texts: one JSON string inside the options (`textsJson`).
     auto parsed = sherpa_onnx::video::compose::text::ParseJson(opt);
     if (parsed.ok()) {
+      // E25: `dynamicRange: 'keepHdr'` (HDR on an HDR display; SDR by default).
+      if (const auto* dr = parsed.value.find("dynamicRange"); dr != nullptr && dr->isString()) {
+        popts.keepHdr = dr->string == "keepHdr";
+      }
       const auto* t = parsed.value.find("textsJson");
       if (t != nullptr && t->isString() && !t->string.empty()) {
         auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);

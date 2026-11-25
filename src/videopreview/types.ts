@@ -56,6 +56,13 @@ export interface VideoPreviewComposition {
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
   /**
+   * E25: the default colour look of the clip segments (a segment's own
+   * `colourOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
+   * SDR picture of the export (HDR and Log tone mapped).
+   */
+  colourOverride?: import('../videobuffer/types').VideoColourOverride;
+  lut?: import('../videobuffer/types').VideoLut;
+  /**
    * The sound. `{ source: 'track' }` (default): the clip's track cut like the
    * picture. `{ source: 'none' }`: a silent picture. `{ mix }`: a `MixPlan`
    * (the preview makes and owns a mixer for it) or an `AudioMixer` you made,
@@ -275,6 +282,15 @@ export interface VideoPreviewPlayerOptions {
    */
   renderer?: VideoPreviewRendererMode;
   /**
+   * E25: `'sdr'` (default) shows an HDR / Log clip as the export's SDR
+   * picture (tone mapped on the compositor). `'keepHdr'` shows it as HDR where
+   * the display and the surface can (iOS 16+ on an EDR screen: an EDR
+   * `CAMetalLayer` in BT.2100 HLG or PQ); everywhere else, and on Android for
+   * now, it stays SDR. `stats().renderer.dynamicRange` reports the result and
+   * `dynamicRangeReason` why.
+   */
+  dynamicRange?: 'sdr' | 'keepHdr';
+  /**
    * The picture's frame, as for `exportVideo` (E23): the preview shows the
    * clip on this canvas with `fit` and `crop`, exactly what an export of the
    * same options shows. A framed preview needs the compositor: `'auto'`
@@ -343,6 +359,10 @@ export interface VideoPreviewRendererStats {
   view: { width: number; height: number } | null;
   /** The decoder was switched once to software after the first one failed. */
   fellBack: boolean;
+  /** E25: what the preview shows (`'sdr'`, or `'hlg'` / `'pq'` on an HDR display). */
+  dynamicRange: 'sdr' | 'hlg' | 'pq';
+  /** E25: why (`'the clip is SDR'`, `'HDR display'`, `'legacy renderer'`, ...). */
+  dynamicRangeReason: string;
 }
 
 /** What the preview shows now, read back (`player.captureFrame`). */

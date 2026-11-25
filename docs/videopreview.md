@@ -137,6 +137,14 @@ The picture goes through one of two renderers, chosen with `renderer` at create:
 
 **Texts (E26).** `texts: VideoText[]` draws the same text and captions as `exportVideo({ texts })` over the picture, by the same native text engine and the same compositor path, so the preview shows what the export burns in (see [videobuffer-offline.md](./videobuffer-offline.md#export)). Times are on the clip's own timeline (0 = its first frame). Only the compositor draws texts: `renderer: 'auto'` then means the compositor (also on streams `auto` would give to the legacy renderer), `'legacy'` is rejected with `VIDEO_PREVIEW_INVALID_ARGUMENT`. A `fontFile` must be `{ kind: 'fs', path }`. The texts are fixed at create.
 
+**HDR and Log clips (E25).** Only the compositor tone maps, so `'auto'` keeps HDR (HLG, PQ, Dolby Vision 8.4) and Apple Log clips on it. By default (`dynamicRange: 'sdr'`) the preview shows the export's SDR picture of them. `dynamicRange: 'keepHdr'` shows them as HDR where the display and the surface can: on iOS 16+ with an EDR screen the `CAMetalLayer` takes BT.2100 HLG or PQ (the clip's own format) and the picture composes on a 10-bit canvas. Everywhere else it stays SDR; Android has no HDR preview surface yet. `stats.renderer.dynamicRange` (`'sdr'`, `'hlg'`, `'pq'`) and `dynamicRangeReason` say what the preview shows and why. LUTs and `colourOverride` of a composition's segments and layers show as in the export.
+
+```ts
+const player = await createVideoPreviewPlayer(hdrClip, { dynamicRange: 'keepHdr' });
+const { stats } = await player.getSnapshot();
+// stats.renderer ≈ { kind: 'compositor', dynamicRange: 'hlg', dynamicRangeReason: 'HDR display', … }
+```
+
 `snapshot.stats.renderer` reports what runs: `kind`, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, and for the compositor the GPU time and render time per frame and the picture and view sizes.
 
 ```ts
@@ -184,7 +192,7 @@ export function createVideoPreviewPlayer(
 const player = await createVideoPreviewPlayer(video, { audio: { source: 'track' } });
 ```
 
-Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size ([Renderer](#renderer)).
+Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `canvas` / `fit` / `crop` to frame the picture like an export and `onVideoSize` to follow its size, `dynamicRange: 'keepHdr'` to show an HDR clip as HDR on an HDR display ([Renderer](#renderer)).
 Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPreviewPlayer`; `initialSnapshot` already has position, seekable range, and audio status. Default audio is the clip track (video continues if audio is missing). `required: true` rejects create instead. Pass `decodePolicy` to override the display decoder, `renderer` to pick the renderer ([Renderer](#renderer)), `composition` to play segments, blanks, overlays and a mix ([Composition](#composition)).
 
 ### `useVideoPreviewPlayer(source, options?)`
@@ -389,7 +397,7 @@ const cap = await player.captureFrame({ compareTo: exportFrame });
 await releaseOfflineImageBuffer(cap.image);
 ```
 
-The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the source frame it shows. With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer or before the first frame; `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
+The compositor's last presented picture (its canvas: the export's picture of that frame, at the export's size, before the scale into the view) as a new one-frame offline image buffer, with the source frame it shows. With `compareTo` (an image of the same size) the per-channel difference is measured natively. `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR (`dynamicRange` resolved to `'hlg'` / `'pq'`); `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
 
 ### `player.addListener(type, listener)`
 

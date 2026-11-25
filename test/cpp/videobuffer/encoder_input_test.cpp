@@ -112,6 +112,21 @@ TEST(EncoderInputChoice, AndroidTenBitNeedsMain10AndHdrEditing) {
   // No Surface at all below 26, so no 10-bit there.
   q.androidApi = 25;
   EXPECT_FALSE(ChooseEncoderInput(q).status.ok);
+
+  // E25: FEATURE_HlgEditing (API 35) without FEATURE_HdrEditing takes HLG only.
+  q.hdrEditing = false;
+  q.hlgEditing = true;
+  q.androidApi = 35;
+  c = ChooseEncoderInput(q);
+  EXPECT_FALSE(c.status.ok) << "PQ needs FEATURE_HdrEditing";
+  q.hlgOutput = true;
+  c = ChooseEncoderInput(q);
+  ASSERT_TRUE(c.status.ok) << c.status.errorMessage;
+  EXPECT_EQ(c.mode, EncoderInput::Surface);
+  q.androidApi = 34;
+  c = ChooseEncoderInput(q);
+  EXPECT_FALSE(c.status.ok) << "FEATURE_HlgEditing is API 35";
+  EXPECT_NE(c.status.errorMessage.find("FEATURE_HlgEditing"), std::string::npos);
 }
 
 TEST(EncoderInputChoice, ApplePoolAndTenBitHevcOnly) {

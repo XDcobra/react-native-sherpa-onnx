@@ -9,7 +9,8 @@
 //   mask:   x shape (MASK_*), y corner radius, z feather, w opacity
 //   borderColor: straight RGBA, encoded for the output
 //   border: x width, y alpha mode (0 opaque, 1 premultiplied)
-//   stage / nits / gamut0..2 / lut: the colour stage (colour.glsl)
+//   colour: the colour stage (colour_stage.glsl ColourStage)
+#include "colour_stage.glsl"
 layout(std140, binding = 1) uniform DrawUniforms {
   vec4 target;
   vec4 box;
@@ -18,12 +19,7 @@ layout(std140, binding = 1) uniform DrawUniforms {
   vec4 mask;
   vec4 borderColor;
   vec4 border;
-  vec4 stage;
-  vec4 nits;
-  vec4 gamut0;
-  vec4 gamut1;
-  vec4 gamut2;
-  vec4 lut;
+  ColourStage colour;
 } u;
 
 const int MASK_NONE = 0;

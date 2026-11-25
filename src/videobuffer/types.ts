@@ -179,6 +179,9 @@ export interface ExportVideoFrameOptions {
   texts?: import('./texts').VideoText[];
   /** Layers (E24), as for `exportVideo`. */
   layers?: ExportVideoLayer[];
+  /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
+  colourOverride?: VideoColourOverride;
+  lut?: VideoLut;
 }
 
 export interface RenderVideoThumbnailsOptions {
@@ -199,6 +202,9 @@ export interface RenderVideoThumbnailsOptions {
   crop?: ExportVideoCrop;
   /** Layers (E24), as for `exportVideo` (a strip of a composition shows them). */
   layers?: ExportVideoLayer[];
+  /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
+  colourOverride?: VideoColourOverride;
+  lut?: VideoLut;
 }
 
 /** One thumbnail of `renderVideoThumbnails`. */
@@ -277,6 +283,104 @@ export interface ExportOutputSize {
   height: number;
 }
 
+/**
+ * E25: how the compositor reads a picture's signal.
+ * - `sdr`: BT.709 / BT.601 / sRGB-style SDR video.
+ * - `hlg`, `pq`: BT.2100 HDR (Dolby Vision 8.4 reads as its HLG base, 8.1 as HDR10).
+ * - `appleLog`: Apple Log (Apple's white paper curve, BT.2020 primaries).
+ * - `log`: a camera log whose curve the SDK does not implement (Apple Log 2;
+ *   Samsung Log, whose white paper has no licence the SDK can use). Shown as
+ *   stored; give it the maker's LUT with `inputSpace: 'source'`.
+ * - `unknown`: a transfer the compositor cannot show (probe only).
+ */
+export type VideoColourCurve =
+  | 'sdr'
+  | 'hlg'
+  | 'pq'
+  | 'appleLog'
+  | 'log'
+  | 'unknown';
+
+/** E25: the colour of a video file (`probeVideo(...).colour`). */
+export interface VideoProbeColour {
+  /** ITU-T H.273 codes as declared (container, else the HEVC VUI); 2 = unspecified. */
+  primaries: number;
+  transfer: number;
+  matrix: number;
+  /** 0 unspecified, 1 limited, 2 full. */
+  range: number;
+  /** What the compositor reads it as (see `VideoColourCurve`). */
+  curve: VideoColourCurve;
+  /** Bits per luma sample of the stream (8 or 10). */
+  bitDepth: number;
+  /** A Dolby Vision configuration record: the RPU is dropped, the base layer is shown. */
+  dolbyVision?: { profile: number; level: number; compatibility: number };
+  /** SMPTE ST 2086 mastering display (cd/m2). */
+  masteringDisplay?: { maxLuminance: number; minLuminance: number };
+  /** CTA-861.3 content light level (cd/m2). */
+  contentLight?: { maxCll: number; maxFall: number };
+}
+
+/**
+ * E25 `colourOverride`: what the file says about its colour is replaced, for
+ * wrongly tagged clips and log footage tagged as Rec.709 (for example Samsung
+ * Log: `{ curve: 'log' }` with the maker's LUT).
+ */
+export interface VideoColourOverride {
+  curve?: Exclude<VideoColourCurve, 'unknown'>;
+  /** ITU-T H.273 primaries: 1 BT.709, 5 / 6 BT.601, 9 BT.2020, 11 DCI-P3, 12 Display P3. */
+  primaries?: number;
+}
+
+/**
+ * E25: a `.cube` LUT (1D, 3D or both; up to 65^3; DOMAIN_MIN / MAX and
+ * Resolve's input ranges). The SDK bundles no looks.
+ * `inputSpace` is what the LUT reads:
+ * - `rec709` (default): the picture rendered to SDR Rec.709 (HDR tone mapped
+ *   first). With `dynamicRange: 'keepHdr'` the result is lifted back to HDR by
+ *   the inverse tone map.
+ * - `appleLog`: the Apple Log signal (Apple's LUTs; the source must be Apple Log).
+ * - `linear`: linear light in BT.709 primaries, 1.0 = 203 cd/m2 (BT.2408
+ *   reference white); the file's domain sets the range above 1.
+ * - `source`: the signal as stored (a camera maker's log LUT).
+ * The output of `rec709` / `appleLog` / `source` LUTs is SDR Rec.709; of
+ * `linear` LUTs the same linear space. `strength` 0..1 blends with the picture
+ * without the LUT (default 1).
+ */
+export interface VideoLut {
+  source: import('../fileio/types').FileSource;
+  strength?: number;
+  inputSpace?: 'rec709' | 'appleLog' | 'linear' | 'source';
+}
+
+/** E25: the colour look of a segment or a layer. */
+export interface VideoColourLook {
+  colourOverride?: VideoColourOverride;
+  lut?: VideoLut;
+}
+
+/**
+ * E25 output: `sdr` (default) tone maps HDR and Log clips to 8-bit BT.709
+ * with our own operator (BT.2390 EETF on the largest channel; BT.2020 ->
+ * BT.709 keeps colours inside BT.709 as they are and moves the others
+ * towards grey to its edge). `keepHdr` writes 10-bit HEVC Main10,
+ * BT.2020, HLG or PQ (`hdrFormat`, default: the main clip's own), with the
+ * colour tags, `colr`, and for PQ the mastering display and content light
+ * level; see `getHdrExportSupport()`.
+ */
+export type VideoDynamicRange = 'sdr' | 'keepHdr';
+
+/** E25: what this device can export with `dynamicRange: 'keepHdr'`. */
+export interface HdrExportSupport {
+  hlg: boolean;
+  pq: boolean;
+  /** Dolby Vision 8.4 regenerated from the picture (`dolbyVision: 'regenerate'`; Apple only). */
+  dolbyVision: boolean;
+  /** The encoder the export would use, or why there is none. */
+  encoder: string;
+  reason: string;
+}
+
 /** What `probeVideo` reads from a file without opening a buffer. */
 export interface VideoProbe {
   /** Upright size: what the picture looks like after the rotation. */
@@ -284,13 +388,8 @@ export interface VideoProbe {
   displayHeight: number;
   /** Clockwise rotation the player applies: 0, 90, 180 or 270. */
   rotation: number;
-  /** The colour description the file declares (ITU-T H.273 codes; `range` 0 unspecified, 1 limited, 2 full). */
-  colour: {
-    primaries: number;
-    transfer: number;
-    matrix: number;
-    range: number;
-  };
+  /** The colour description the file declares and how the compositor reads it (E25). */
+  colour: VideoProbeColour;
   /** Size of the coded frames, before the rotation. */
   codedWidth: number;
   codedHeight: number;
@@ -325,6 +424,10 @@ export interface ExportVideoClipSegment {
   crop?: ExportVideoCrop;
   /** How the picture meets the canvas, see `ExportVideoFit`. Overrides `ExportVideoOptions.fit`. */
   fit?: ExportVideoFit;
+  /** E25: overrides `ExportVideoOptions.colourOverride` for this segment. */
+  colourOverride?: VideoColourOverride;
+  /** E25: overrides `ExportVideoOptions.lut` for this segment (`null`: none). */
+  lut?: VideoLut | null;
 }
 
 /**
@@ -447,6 +550,9 @@ export interface ExportVideoLayer {
    * (0..4, default 1; 0 = silent). Ignored for images and other `audio` sources.
    */
   volume?: number;
+  /** E25: the layer's own colour (not inherited from the options). */
+  colourOverride?: VideoColourOverride;
+  lut?: VideoLut;
 }
 
 /**
@@ -549,6 +655,14 @@ export interface ExportVideoReport {
     matrix: number;
     range: number;
   };
+  /** E25: what the file is: `sdr`, `hlg` or `pq`, at `bitDepth` bits. */
+  dynamicRange: 'sdr' | 'hlg' | 'pq';
+  bitDepth: number;
+  /** E25: Dolby Vision written: `none` or `8.4`. */
+  dolbyVision: string;
+  /** E25: static HDR metadata written (PQ). */
+  masteringDisplay?: { maxLuminance: number; minLuminance: number };
+  contentLight?: { maxCll: number; maxFall: number };
   width: number;
   height: number;
   durationUs: number;
@@ -626,6 +740,26 @@ export interface ExportVideoOptions {
   overlays?: ExportVideoOverlay[];
   /** E24: videos and images over the segments (picture in picture, side by side, grids). */
   layers?: ExportVideoLayer[];
+  /**
+   * E25: the default colour look of every clip segment (a segment's own
+   * `colourOverride` / `lut` wins). Layers carry their own.
+   */
+  colourOverride?: VideoColourOverride;
+  lut?: VideoLut;
+  /**
+   * E25: `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC,
+   * see `VideoDynamicRange`). Without an encoder that writes it the export
+   * fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` (see `getHdrExportSupport()`).
+   */
+  dynamicRange?: VideoDynamicRange;
+  /** E25, `keepHdr`: `hlg` or `pq` (default: the main clip's own; HLG for Apple Log and Dolby Vision 8.4). */
+  hdrFormat?: 'hlg' | 'pq';
+  /**
+   * E25: Dolby Vision of the source is always dropped (its base layer is
+   * shown). `regenerate` (keep-HDR HLG, Apple, `getHdrExportSupport().dolbyVision`)
+   * writes Dolby Vision 8.4 metadata VideoToolbox derives from the picture.
+   */
+  dolbyVision?: 'drop' | 'regenerate';
   /**
    * Texts and captions burned into the picture (E26): laid out and drawn
    * natively on the GPU compositor, so the preview (`createVideoPreview`

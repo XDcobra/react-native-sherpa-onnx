@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "compose/ColorStage.h"
+#include "compose/CubeLut.h"
+#include "compose/LutTextures.h"
 #include "compose/SceneBuilder.h"
 #include "core/Timeline.h"
 #include "encode/ExportPlan.h"
@@ -321,6 +323,153 @@ TEST(ComposeGolden, ColourStageSdrGraphicsAndVideoOnPq) {
   const reference::Image ref = ReferenceRender(s, {&inter, &im.ref, &im.ref, &im.ref}, canvas);
   Expect("colour stage sdr on pq bt2020", Compare(gpu, ref.px, 1023, canvas == TextureFormat::Rgb10A2),
          kMaxCodes10Resampled, kMinPsnr10);
+}
+
+// --- E25 colour stages: tone mapping, keep-HDR, Log, LUTs ----------------------------------
+
+namespace {
+
+/** A 10-bit BT.2020 source read as `transfer` (and `log`), peak `peak`. */
+SourceColor HdrSource(int transfer, LogCurve log = LogCurve::None, double peak = 0) {
+  SourceColor s;
+  s.primaries = h273::kPrimariesBt2020;
+  s.transfer = transfer;
+  s.matrix = h273::kMatrixBt2020Ncl;
+  s.bitDepth = 10;
+  s.layout = PlaneLayout::Msb16;
+  s.log = log;
+  s.peakNits = peak;
+  return s;
+}
+
+OutputColor OutputOf(int primaries, int transfer, int bits) {
+  OutputColor o;
+  o.primaries = primaries;
+  o.transfer = transfer;
+  o.matrix = primaries == h273::kPrimariesBt2020 ? h273::kMatrixBt2020Ncl : h273::kMatrixBt709;
+  o.bitDepth = bits;
+  return o;
+}
+
+CubeLut MakeCube(int n, bool oneD) {
+  CubeLut c;
+  if (oneD) {
+    c.size1d = n;
+    for (int i = 0; i < n; ++i) {
+      const double x = i / (n - 1.0);
+      c.data1d.push_back(static_cast<float>(std::pow(x, 0.8)));
+      c.data1d.push_back(static_cast<float>(std::pow(x, 0.95)));
+      c.data1d.push_back(static_cast<float>(std::pow(x, 1.3)));
+    }
+    return c;
+  }
+  c.size3d = n;
+  for (int b = 0; b < n; ++b)
+    for (int g = 0; g < n; ++g)
+      for (int r = 0; r < n; ++r) {
+        const double R = r / (n - 1.0), G = g / (n - 1.0), B = b / (n - 1.0);
+        const auto s = [](double x) { return x * x * (3 - 2 * x); };
+        c.data3d.push_back(static_cast<float>(0.85 * s(R) + 0.15 * G));
+        c.data3d.push_back(static_cast<float>(0.9 * s(G) + 0.1 * B));
+        c.data3d.push_back(static_cast<float>(0.7 * s(B) + 0.2 * R));
+      }
+  return c;
+}
+
+struct StageCase {
+  std::string name;
+  SourceColor source;
+  OutputColor output;
+  int lut = 0;  // 0 none, 1 3D 33^3, 2 1D 1024, 3 3D 17^3 in a domain 0..4 (linear)
+  LutInputSpace space = LutInputSpace::Rec709;
+  double strength = 1.0;
+};
+
+}  // namespace
+
+TEST(ComposeGolden, ColourStagesToneMapKeepHdrLogAndLuts) {
+  GOLDEN_DEVICE_OR_SKIP();
+  TextureFormat yf, cf;
+  ASSERT_TRUE(SelectPlaneFormats(dev.caps(), 10, &yf, &cf).ok);
+  const TestPlanes p = MakePlanes(kW, kH, 10, ColorRange::Limited);
+  std::string err;
+  auto up = UploadPlanes(dev, p, ColorMatrix::Bt2020, yf == TextureFormat::R16Uint, &err);
+  ASSERT_NE(up, nullptr) << err;
+  LutTextures luts(&dev);
+  auto l3 = luts.Upload(MakeCube(33, false));
+  ASSERT_TRUE(l3.ok()) << l3.status.errorMessage;
+  auto l1 = luts.Upload(MakeCube(1024, true));
+  ASSERT_TRUE(l1.ok()) << l1.status.errorMessage;
+  CubeLut lin = MakeCube(17, false);
+  lin.domain3dMax = {4, 4, 4};
+  auto ll = luts.Upload(lin);
+  ASSERT_TRUE(ll.ok()) << ll.status.errorMessage;
+  const OutputColor sdr = OutputOf(1, 1, 8);
+  const OutputColor hlg = OutputOf(9, 18, 10);
+  const OutputColor pq = OutputOf(9, 16, 10);
+  SourceColor sdrSrc;
+  sdrSrc.bitDepth = 10;
+  sdrSrc.layout = PlaneLayout::Msb16;
+  sdrSrc.matrix = h273::kMatrixBt2020Ncl;
+  sdrSrc.primaries = h273::kPrimariesBt709;
+  const std::vector<StageCase> cases = {
+      {"pq1000 -> sdr", HdrSource(16), sdr},
+      {"pq4000 -> sdr", HdrSource(16, LogCurve::None, 4000), sdr},
+      {"hlg -> sdr", HdrSource(18), sdr},
+      {"apple log -> sdr", HdrSource(1, LogCurve::AppleLog), sdr},
+      {"pq4000 -> hlg", HdrSource(16, LogCurve::None, 4000), hlg},
+      {"hlg -> pq", HdrSource(18), pq},
+      {"apple log -> hlg", HdrSource(1, LogCurve::AppleLog), hlg},
+      {"sdr + lut3d 33", sdrSrc, sdr, 1},
+      {"sdr + lut1d 1024", sdrSrc, sdr, 2},
+      {"sdr + lut3d half", sdrSrc, sdr, 1, LutInputSpace::Rec709, 0.5},
+      {"hlg + lut3d -> sdr", HdrSource(18), sdr, 1},
+      {"pq + lut3d -> pq (lift back)", HdrSource(16), pq, 1},
+      {"hlg + linear lut -> hlg", HdrSource(18), hlg, 3, LutInputSpace::Linear},
+      {"log signal lut -> sdr", HdrSource(18), sdr, 1, LutInputSpace::Source},
+      {"apple log lut -> sdr", HdrSource(1, LogCurve::AppleLog), sdr, 1, LutInputSpace::AppleLog},
+  };
+  for (const StageCase& c : cases) {
+    Scene s = VideoScene(kW, kH, p, ColorMatrix::Bt2020);
+    s.output = c.output;
+    s.draws[0].source.color = c.source;
+    ColorOps ops;
+    if (c.lut != 0) {
+      const UploadedLut* u = c.lut == 1 ? l3.value : c.lut == 2 ? l1.value : ll.value;
+      ops.lut = u->LookOf(c.strength, c.space);
+    }
+    const Status bs = BuildColorStage(c.source, c.output, ops, &s.draws[0].colour);
+    ASSERT_TRUE(bs.ok) << c.name << ": " << bs.errorMessage;
+    ASSERT_FALSE(s.draws[0].colour.identity) << c.name;
+    const TextureFormat canvas =
+        c.output.bitDepth > 8 ? SelectCanvasFormat(dev.caps(), 10) : TextureFormat::Rgba8;
+    Readout gpu;
+    const Status st = RenderAndRead(dev, renderer, s, &up->binding, canvas, &gpu);
+    ASSERT_TRUE(st.ok) << c.name << ": " << st.errorMessage;
+    const reference::Image inter = ReferenceIntermediate(
+        p, ColorMatrix::Bt2020, Renderer::IntermediateFormat(dev.caps(), canvas, 10));
+    const reference::Image ref = ReferenceRender(s, {&inter}, canvas);
+    const bool deep = c.output.bitDepth > 8;
+    const Diff diff = Compare(gpu, ref.px, deep ? 1023 : 255, canvas == TextureFormat::Rgb10A2);
+    const bool hdrToSdr = !deep && IsHdrSource(c.source);
+    if (hdrToSdr) {
+      // HDR -> SDR: colours on the BT.709 edge of a BT.2020 source come out
+      // with a channel near 0 that is the difference of much larger terms
+      // (the 2020 -> 709 matrix); a tiny difference of the RGBA16F
+      // intermediate between the GPU and the double reference is magnified
+      // there by the PQ / HLG / Log decode and then by BT.1886's slope near
+      // black (code 8 = 0.02 % of white). So a few such samples may be
+      // several codes apart; every other sample is within 1 code. Measured:
+      // Metal (filtered R16Unorm planes) up to 8 codes on 4 samples; GLES
+      // without norm16 (R16UI planes, integer fetches: the A03) within 1.
+      Expect("colour " + c.name, diff, 10.0, 55.0);
+      EXPECT_LE(diff.overOne, static_cast<int>(gpu.v.size() / 200)) << c.name;
+    } else {
+      // Float shaders against the double reference through PQ / HLG / Log
+      // curves (exponents up to 78): 2 codes at 8 bits, 3 at 10 bits.
+      Expect("colour " + c.name, diff, deep ? 3.0 : 2.0, deep ? 50.0 : 44.0);
+    }
+  }
 }
 
 // --- Through the real SceneBuilder -------------------------------------------------------

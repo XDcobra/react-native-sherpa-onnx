@@ -416,6 +416,9 @@ std::string PreviewPlayer::RendererJson() const {
     o << "],\"canvas\":{\"width\":" << r.canvasWidth << ",\"height\":" << r.canvasHeight
       << "},\"view\":{\"width\":" << r.viewWidth << ",\"height\":" << r.viewHeight
       << "},\"fellBack\":" << (r.fellBack ? "true" : "false");
+    // E25: what this renderer was built to show (SDR, or HDR on an HDR display), and why.
+    o << ",\"dynamicRange\":\"" << r.dynamicRange << "\",\"dynamicRangeReason\":\""
+      << JsonEscape(r.dynamicRangeReason) << "\"";
     if (!r.openError.empty()) o << ",\"error\":\"" << JsonEscape(r.openError) << "\"";
     o << "}";
     return o.str();
@@ -437,8 +440,24 @@ std::string PreviewPlayer::RendererJson() const {
   if (!provider.empty()) {
     o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
   }
-  o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false") << "}";
+  o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false")
+    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"legacy renderer\"}";
   return o.str();
+}
+
+PreviewRangeDecision PreviewPlayer::DynamicRange() const {
+  compose::SourceColor clip;
+  if (entry_ && entry_->packets()) {
+    const VideoTrackInfo& t = entry_->packets()->track();
+    clip = compose::SourceColorForTrack(t, t.range);
+  }
+  return ResolvePreviewDynamicRange(opts_.keepHdr, clip, CurrentPreviewHdrCaps());
+}
+
+bool PreviewPlayer::HdrOrLogClip() const {
+  if (!entry_ || !entry_->packets()) return false;
+  const VideoTrackInfo& t = entry_->packets()->track();
+  return compose::IsHdrSource(compose::SourceColorForTrack(t, t.range));
 }
 
 RendererMode PreviewPlayer::ResolvedRenderer() const {
@@ -478,10 +497,11 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
       break;
     }
   }
-  // Framed pictures (E23) and texts (E26) are the compositor's: Auto must not
-  // hand the view to a legacy renderer.
+  // Framed pictures (E23), texts (E26) and HDR / Log clips (E25) are the
+  // compositor's: Auto must not hand the view to a legacy renderer.
   const RendererMode requested =
-      opts_.renderer == RendererMode::Auto && (!opts_.framing.empty() || !opts_.textsJson.empty())
+      opts_.renderer == RendererMode::Auto &&
+              AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip())
           ? RendererMode::Compositor
           : opts_.renderer;
   return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
@@ -494,10 +514,18 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
   // A composition cannot go to the legacy renderer: never hand over on the upload path.
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto && opts_.framing.empty() &&
-                   opts_.textsJson.empty() && composition_ == nullptr;
+  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto &&
+                   !AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(),
+                                        HdrOrLogClip()) &&
+                   composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
+  {
+    const PreviewRangeDecision range = DynamicRange();
+    b.outputRequest = range.request;
+    b.surfaceTransfer = range.transfer;
+    b.dynamicRangeReason = range.reason;
+  }
   if (composition_) {
     b.composition = [this] { return composition(); };
     b.entry = entry_;
@@ -1374,6 +1402,8 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
         o.entry = base.entry;
       }
       o.textsJson = base.textsJson;
+      o.outputRequest = base.outputRequest;
+      o.dynamicRangeReason = base.dynamicRangeReason;
       auto vs = base.vsync;
       o.makePresenter = [w, vs](compose::GpuDevice* d) {
         return EglPreviewPresenter::Create(d, w, vs);

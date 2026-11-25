@@ -34,12 +34,12 @@ FLAGS=(-target "$TARGET" -isysroot "$SDK" -O2 -std=c++17
   -I"$V" -I"$T" -I"$T/golden" -I"$I/compose" -I"$I" -I"$ROOT/android/src/main/cpp"
   -I"$GTEST/googletest/include" -I"$GTEST/googletest")
 SRCS=(
-  "$V/compose/ColorMath.cpp" "$V/compose/ColorStage.cpp" "$V/compose/Scene.cpp"
+  "$V/compose/ColorMath.cpp" "$V/compose/ColorStage.cpp" "$V/compose/CubeLut.cpp" "$V/compose/LutTextures.cpp" "$V/compose/Scene.cpp"
   "$V/compose/CanvasFormat.cpp" "$V/compose/ShaderUniforms.cpp" "$V/compose/Renderer.cpp"
   "$V/compose/ExternalColour.cpp" "$V/compose/GpuDecodeSession.cpp" "$V/compose/FrameUpload.cpp"
   "$V/compose/EncodePipeline.cpp" "$V/compose/ReadbackSink.cpp" "$V/compose/EncoderColour.cpp"
   "$V/encode/EncoderInputMode.cpp" "$V/core/Timeline.cpp" "$V/core/AlignedBuffer.cpp"
-  "$V/demux/BitstreamUtil.cpp"
+  "$V/demux/BitstreamUtil.cpp" "$V/demux/StreamHdr.cpp"
   "$GTEST/googletest/src/gtest-all.cc" "$GTEST/googletest/src/gtest_main.cc"
 )
 ARC=("$T/golden/encode_vt_metal_test.mm" "$I/compose/MetalGpuDevice.mm"

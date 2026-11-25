@@ -180,6 +180,15 @@ int main(int argc, char** argv) {
           opts.textsJson = ts.str();
         }
       }
+      // E25: the case's composition (colour), `compositions/<name>.json` (colour_matrix.py).
+      {
+        std::ifstream cf(dir + "/compositions/" + name + ".json");
+        if (cf) {
+          std::ostringstream cs;
+          cs << cf.rdbuf();
+          opts.compositionJson = cs.str();
+        }
+      }
       opts.audioSource = v[10] == "track" ? ExportAudioSource::Track : ExportAudioSource::None;
       const std::string still = v[11];
       setenv("SHERPA_ONNX_EXPORT_PATH", v[12].c_str(), 1);

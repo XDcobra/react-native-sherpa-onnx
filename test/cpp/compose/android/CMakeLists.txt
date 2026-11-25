@@ -36,6 +36,8 @@ add_executable(compose_gles_golden_test
   "${VIDEO_CPP_ROOT}/platform/android/EglWindowGl.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CubeLut.cpp"
+  "${VIDEO_CPP_ROOT}/compose/LutTextures.cpp"
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
@@ -71,6 +73,8 @@ add_library(compose_st_golden SHARED
   "${VIDEO_CPP_ROOT}/platform/android/AMediaCodecDecoder.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CubeLut.cpp"
+  "${VIDEO_CPP_ROOT}/compose/LutTextures.cpp"
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
   "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
@@ -82,7 +86,7 @@ add_library(compose_st_golden SHARED
   "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
   "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
-  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
   "${CPP_ROOT}/codec/CodecProfiles.cpp"
 )
 target_include_directories(compose_st_golden PRIVATE
@@ -108,6 +112,8 @@ add_library(compose_enc_golden SHARED
   "${VIDEO_CPP_ROOT}/platform/android/EncoderColourProbe.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
   "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CubeLut.cpp"
+  "${VIDEO_CPP_ROOT}/compose/LutTextures.cpp"
   "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
   "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
   "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
@@ -123,7 +129,7 @@ add_library(compose_enc_golden SHARED
   "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
   "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
-  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
   "${CPP_ROOT}/codec/CodecProfiles.cpp"
 )
 target_include_directories(compose_enc_golden PRIVATE

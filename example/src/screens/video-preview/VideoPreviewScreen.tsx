@@ -36,7 +36,10 @@ import {
   type CanvasBackgroundId,
   type CanvasPresetId,
 } from '../fileio/canvasPresets';
-import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
+import {
+  probeVideo,
+  type ExportVideoFit,
+} from 'react-native-sherpa-onnx/videobuffer';
 import { benchRequestExists, runPreviewBench } from './previewBench';
 import { styles } from './VideoPreviewScreen.styles';
 
@@ -67,6 +70,14 @@ const CLIPS = [
     id: 'rot270',
     label: 'Rot 270',
     path: TEST_VIDEO_CODEC_FILES.h264_rot270_wide,
+  },
+  // E25: HDR / Log test patterns; the preview shows the export's SDR picture.
+  { id: 'hdrPq', label: 'HDR PQ', path: TEST_VIDEO_CODEC_FILES.hdr_pq10 },
+  { id: 'hdrHlg', label: 'HDR HLG', path: TEST_VIDEO_CODEC_FILES.hdr_hlg10 },
+  {
+    id: 'appleLog',
+    label: 'Apple Log',
+    path: TEST_VIDEO_CODEC_FILES.hdr_applelog,
   },
 ] as const;
 type ClipId = (typeof CLIPS)[number]['id'];
@@ -106,6 +117,9 @@ function describeRenderer(
     `${r.kind} (asked: ${r.requested})${
       r.fellBack ? ', switched to software' : ''
     }`,
+    `dynamic range ${r.dynamicRange}${
+      r.dynamicRangeReason ? ` (${r.dynamicRangeReason})` : ''
+    }`,
     `fps ${r.fps.toFixed(0)} · presented ${r.framesPresented} · dropped ${
       r.framesDropped
     }` + (r.kind === 'compositor' ? ` · preroll ${r.prerollSkipped}` : ''),
@@ -136,6 +150,8 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [loading, setLoading] = useState(true);
   const [player, setPlayer] = useState<VideoPreviewPlayer | null>(null);
   const [renderer, setRenderer] = useState<VideoPreviewRendererMode>('auto');
+  // E25: SDR (the export's picture) or HDR on an HDR display.
+  const [dynamicRange, setDynamicRange] = useState<'sdr' | 'keepHdr'>('sdr');
   const [clipId, setClipId] = useState<ClipId>('landscape');
   const [canvasPreset, setCanvasPreset] = useState<CanvasPresetId>('off');
   const [canvasFit, setCanvasFit] = useState<ExportVideoFit>('fit');
@@ -144,6 +160,35 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [videoSizeEvent, setVideoSizeEvent] = useState<string>('—');
   const bundledVideo =
     CLIPS.find((c) => c.id === clipId)?.path ?? CLIPS[0].path;
+  // E25: the clip's colour as the compositor reads it.
+  const [colourReadout, setColourReadout] = useState<string>('—');
+  useEffect(() => {
+    let alive = true;
+    probeVideo(fileSourceFromBundledPath(bundledVideo))
+      .then((p) => {
+        if (!alive) return;
+        const c = p.colour;
+        setColourReadout(
+          `${c.curve}, ${c.bitDepth}-bit, H.273 ${c.primaries}/${c.transfer}/${
+            c.matrix
+          }/${c.range}${
+            c.masteringDisplay
+              ? `, mastered ${c.masteringDisplay.maxLuminance} cd/m2`
+              : ''
+          }${c.contentLight ? `, MaxCLL ${c.contentLight.maxCll}` : ''}${
+            c.dolbyVision ? `, Dolby Vision ${c.dolbyVision.profile}` : ''
+          }${
+            c.curve === 'sdr' ? '' : ' (tone mapped on the compositor for SDR)'
+          }`
+        );
+      })
+      .catch((e: unknown) => {
+        if (alive) setColourReadout(`probe failed: ${String(e)}`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bundledVideo]);
   const canvas = buildCanvas(canvasPreset, canvasBackground);
   const [thumbs, setThumbs] = useState<RenderVideoThumbnailsResult | null>(
     null
@@ -222,6 +267,7 @@ export default function VideoPreviewScreen({ route }: Props) {
           audio: { source: 'track', required: false },
           progressIntervalMs: 250,
           renderer,
+          dynamicRange,
           canvas,
           fit: canvas ? canvasFit : undefined,
           onVideoSize: (size) =>
@@ -256,6 +302,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     onAudioUnavailable,
     onError,
     renderer,
+    dynamicRange,
     bundledVideo,
     canvasPreset,
     canvasFit,
@@ -342,6 +389,7 @@ export default function VideoPreviewScreen({ route }: Props) {
             createOfflineVideoBufferFromFile and createVideoPreviewPlayer.
           </Text>
           <Text style={styles.mono}>{bundledVideo}</Text>
+          <Text style={styles.mono}>colour: {colourReadout}</Text>
           {buffer ? (
             <Text style={styles.mono}>buffer {buffer.bufferId}</Text>
           ) : null}
@@ -440,6 +488,25 @@ export default function VideoPreviewScreen({ route }: Props) {
                 style={[styles.statusChip, r === renderer && styles.chipActive]}
               >
                 <Text style={styles.statusValue}>{r}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.sectionHint}>
+            Dynamic range (E25): sdr shows an HDR / Log clip as the export's SDR
+            picture; keepHdr shows it as HDR on an HDR display (iOS EDR), else
+            SDR. The renderer readout says which and why.
+          </Text>
+          <View style={styles.statusRow}>
+            {(['sdr', 'keepHdr'] as const).map((d) => (
+              <Pressable
+                key={d}
+                onPress={() => setDynamicRange(d)}
+                style={[
+                  styles.statusChip,
+                  d === dynamicRange && styles.chipActive,
+                ]}
+              >
+                <Text style={styles.statusValue}>{d}</Text>
               </Pressable>
             ))}
           </View>

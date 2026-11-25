@@ -241,6 +241,15 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
 - (void)didMoveToWindow {
   [super didMoveToWindow];
+  // E25: what an HDR preview can show here (read by the preview's caps provider).
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    sherpa_onnx::video::preview::RegisterApplePreviewHdrCaps();
+  });
+  if (@available(iOS 16.0, *)) {
+    UIScreen *screen = self.window.screen ?: UIScreen.mainScreen;
+    sherpa_onnx::video::preview::RecordPreviewEdrHeadroom(screen.potentialEDRHeadroom);
+  }
   if (self.window == nil) {
     // Unmounted, recycled or off screen; reattached when it comes back.
     [self detachFromPlayer];
@@ -287,9 +296,12 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
         o.entry = base.entry;
       }
       o.textsJson = base.textsJson;
+      o.outputRequest = base.outputRequest;
+      o.dynamicRangeReason = base.dynamicRangeReason;
       auto vs = base.vsync;
-      o.makePresenter = [metalLayer, vs](sherpa_onnx::video::compose::GpuDevice *d) {
-        return sherpa_onnx::video::preview::CreateMetalLayerPresenter(d, metalLayer, vs);
+      const int transfer = base.surfaceTransfer;
+      o.makePresenter = [metalLayer, vs, transfer](sherpa_onnx::video::compose::GpuDevice *d) {
+        return sherpa_onnx::video::preview::CreateMetalLayerPresenter(d, metalLayer, vs, transfer);
       };
       return std::make_unique<CompositorRenderer>(std::move(o));
     };

@@ -29,6 +29,8 @@ inline const char* kErrDecoderUnavailable = "VIDEO_DECODER_UNAVAILABLE";
 inline const char* kErrDecoderBusy = "VIDEO_DECODER_BUSY";
 /** E24: a composition needs more video decoders at once than the device runs (`DecoderBudget`). */
 inline const char* kErrDecoderBudget = "VIDEO_DECODER_BUDGET_EXCEEDED";
+/** E25: `dynamicRange: 'keepHdr'` on a device without a 10-bit HEVC encoder path (`getHdrExportSupport`). */
+inline const char* kErrHdrExportUnsupported = "VIDEO_HDR_EXPORT_UNSUPPORTED";
 inline const char* kErrDecodeFailed = "VIDEO_DECODE_FAILED";
 inline const char* kErrFrameOutOfRange = "VIDEO_FRAME_OUT_OF_RANGE";
 inline const char* kErrFrameEvicted = "VIDEO_FRAME_EVICTED";
@@ -210,6 +212,37 @@ struct AudioPacketEntry {
   int64_t fileOffset = -1;
 };
 
+/**
+ * E25: HDR static metadata of a stream (SMPTE ST 2086 mastering display,
+ * CTA-861.3 content light level), from the container (mp4 `mdcv` / `clli`,
+ * Matroska `MasteringMetadata`) or the bitstream's SEI.
+ */
+struct HdrStaticInfo {
+  bool hasMastering = false;
+  /** CIE 1931 x, y of the display's red, green, blue and white point. */
+  double primaries[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  double maxLuminance = 0;  // cd/m2
+  double minLuminance = 0;  // cd/m2
+  bool hasContentLight = false;
+  int maxCll = 0;   // cd/m2
+  int maxFall = 0;  // cd/m2
+};
+
+/** E25: a Dolby Vision configuration record (`dvcC` / `dvvC` / Matroska block addition). */
+struct DolbyVisionConfig {
+  /** -1 = no Dolby Vision. */
+  int profile = -1;
+  int level = 0;
+  /** `dv_bl_signal_compatibility_id`: 1 HDR10, 2 SDR, 4 HLG, 0 none (profile 5). */
+  int compatibility = 0;
+  bool rpu = false;
+  bool enhancementLayer = false;
+  bool baseLayer = false;
+};
+
+/** E25: a log curve the stream declares outside H.273 (Apple's log transfer function key). */
+enum class StreamLogCurve { None, AppleLog, AppleLog2 };
+
 struct VideoTrackInfo {
   VideoCodec codec = VideoCodec::H264;
   int codedWidth = 0;
@@ -223,6 +256,10 @@ struct VideoTrackInfo {
   ColorDescription color;
   /** Bits per luma sample of the coded stream (8 or 10). */
   int bitDepth = 8;
+  /** E25: HDR metadata, Dolby Vision, log curve (detection; none by default). */
+  HdrStaticInfo hdr;
+  DolbyVisionConfig dolbyVision;
+  StreamLogCurve log = StreamLogCurve::None;
   Rational nominalFps;
   bool variableFrameRate = false;
   std::vector<uint8_t> codecConfig;

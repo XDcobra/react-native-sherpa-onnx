@@ -87,6 +87,17 @@ std::string ExportReportToJson(const ExportReport& r) {
        ",\"transfer\":" + std::to_string(r.color.transfer) +
        ",\"matrix\":" + std::to_string(r.color.matrix) +
        ",\"range\":" + std::to_string(r.color.range) + "}";
+  j += ",\"dynamicRange\":" + JsonString(r.dynamicRange);
+  j += ",\"bitDepth\":" + std::to_string(r.bitDepth);
+  j += ",\"dolbyVision\":" + JsonString(r.dolbyVision);
+  if (r.hdr.hasMastering) {
+    j += ",\"masteringDisplay\":{\"maxLuminance\":" + std::to_string(r.hdr.maxLuminance) +
+         ",\"minLuminance\":" + std::to_string(r.hdr.minLuminance) + "}";
+  }
+  if (r.hdr.hasContentLight) {
+    j += ",\"contentLight\":{\"maxCll\":" + std::to_string(r.hdr.maxCll) +
+         ",\"maxFall\":" + std::to_string(r.hdr.maxFall) + "}";
+  }
   j += ",\"width\":" + std::to_string(r.width);
   j += ",\"height\":" + std::to_string(r.height);
   j += ",\"durationUs\":" + std::to_string(r.durationUs);

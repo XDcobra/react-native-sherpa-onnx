@@ -11,6 +11,7 @@ import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
 import { prepareExportComposition } from '../videobuffer';
+import { prepareColour } from '../videobuffer/colour';
 import type { PreparedComposition } from '../videobuffer/layers';
 import { videoTextsToJson } from '../videobuffer/texts';
 import { addTypedListener, emitLocalPreviewEvent } from './events';
@@ -184,6 +185,11 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
     canvas: sizeOrNull(r.canvas),
     view: sizeOrNull(r.view),
     fellBack: Boolean(r.fellBack),
+    dynamicRange:
+      r.dynamicRange === 'hlg' || r.dynamicRange === 'pq'
+        ? r.dynamicRange
+        : 'sdr',
+    dynamicRangeReason: String(r.dynamicRangeReason ?? ''),
   };
 }
 
@@ -464,7 +470,12 @@ async function applyComposition(
   const sources = await prepareExportComposition(
     mixState.bufferId,
     wire.normalizedSegments,
-    wire.layers
+    wire.layers,
+    prepareColour(
+      { colourOverride: composition.colourOverride, lut: composition.lut },
+      wire.normalizedSegments,
+      wire.layers
+    )
   );
   const mix = wire.resolved.mix;
   let toAttach: AudioMixer | null = null;
@@ -573,6 +584,7 @@ export async function createVideoPreviewPlayer(
       progressIntervalMs: options?.progressIntervalMs ?? 250,
       decodePolicy: options?.decodePolicy,
       renderer: options?.renderer ?? 'auto',
+      dynamicRange: options?.dynamicRange ?? 'sdr',
       framing,
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;

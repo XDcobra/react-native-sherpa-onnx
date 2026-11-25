@@ -43,6 +43,7 @@ internal object VideoBufferNative {
     fps1080: Double,
     profiles: IntArray,
     hdrEditing: Boolean,
+    hlgEditing: Boolean,
   )
 
   /**
@@ -165,6 +166,9 @@ internal object VideoBufferNative {
     framing: DoubleArray?,
     compositionJson: String?,
   ): HashMap<String, Any>?
+
+  /** getHdrExportSupport (E25): `{ hlg, pq, dolbyVision, encoder, reason }`, JSON. */
+  external fun nativeGetHdrExportSupport(): String
 
   /** getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream, JSON. */
   external fun nativeGetMaxConcurrentVideoDecoders(

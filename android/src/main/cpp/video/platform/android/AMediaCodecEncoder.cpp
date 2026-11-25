@@ -12,6 +12,7 @@
 #include <android/api-level.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <string>
 
@@ -62,6 +63,26 @@ int64_t NowNs() {
 constexpr int32_t kColorFormatSurface = 0x7F000789;
 /** `MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10`. */
 constexpr int32_t kHevcProfileMain10 = 2;
+/** `MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10`. */
+constexpr int32_t kHevcProfileMain10Hdr10 = 0x1000;
+
+/** `MediaFormat.KEY_HDR_STATIC_INFO`: CTA-861.3 Static Metadata Descriptor Type 1, little-endian. */
+std::array<uint8_t, 25> HdrStaticInfoType1(const HdrStaticInfo& h) {
+  std::array<uint8_t, 25> b{};
+  size_t i = 1;  // b[0] = descriptor id 0
+  auto put = [&](double v) {
+    const uint32_t u = v <= 0 ? 0u : v >= 65535 ? 65535u : static_cast<uint32_t>(v + 0.5);
+    b[i++] = static_cast<uint8_t>(u & 0xff);
+    b[i++] = static_cast<uint8_t>(u >> 8);
+  };
+  for (int k = 0; k < 8; ++k) put(h.hasMastering ? h.primaries[k] / 0.00002 : 0);  // R, G, B, W
+  put(h.hasMastering ? h.maxLuminance : 0);                                          // cd/m2
+  put(h.hasMastering ? h.minLuminance / 0.0001 : 0);                                 // 0.0001 cd/m2
+  put(h.hasContentLight ? h.maxCll : 0);
+  put(h.hasContentLight ? h.maxFall : 0);
+  return b;
+}
+
 /** `MediaFormat.COLOR_STANDARD_BT709`, `COLOR_TRANSFER_SDR_VIDEO`, `COLOR_RANGE_LIMITED`. */
 constexpr int32_t kStandardBt709 = 1;
 constexpr int32_t kTransferSdrVideo = 3;
@@ -177,7 +198,13 @@ Status AMediaCodecEncoder::ConfigureSurface(AMediaFormat* fmt, const VideoTrackI
   }
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, kColorFormatSurface);
   if (tenBit_) {
-    AMediaFormat_setInt32(fmt, "profile", kHevcProfileMain10);
+    // E25: PQ is Main10HDR10 with its static metadata, HLG plain Main10.
+    const bool pq = track.color.transfer == 16;
+    AMediaFormat_setInt32(fmt, "profile", pq ? kHevcProfileMain10Hdr10 : kHevcProfileMain10);
+    if (pq && (track.hdr.hasMastering || track.hdr.hasContentLight)) {
+      const std::array<uint8_t, 25> info = HdrStaticInfoType1(track.hdr);
+      AMediaFormat_setBuffer(fmt, "hdr-static-info", info.data(), info.size());
+    }
   }
   // The colour aspects, always: what the converter is told and what the VUI
   // says. String keys: the AMEDIAFORMAT_KEY_COLOR_* constants are API 28.

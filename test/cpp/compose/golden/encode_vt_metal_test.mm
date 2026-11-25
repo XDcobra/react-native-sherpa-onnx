@@ -315,3 +315,16 @@ TEST(ComposeEncodeVt, DecodeComposeEncode) {
   EXPECT_EQ(std::system(cmd.c_str()), 0) << "the independent check failed (see above)";
 #endif
 }
+
+// E25 getHdrExportSupport on Apple: a VideoToolbox HEVC Main10 session opens,
+// and Dolby Vision regeneration (iOS 18 / macOS 15) writes RPU NAL units.
+TEST(ComposeEncodeVt, HdrExportProbes) {
+  const bool main10 = sherpa_onnx::video::VideoToolboxHevcMain10Available();
+  const bool dv = sherpa_onnx::video::VideoToolboxDolbyVisionAvailable();
+  std::printf("VT HEVC Main10 %s, Dolby Vision regeneration %s\n", main10 ? "yes" : "no",
+              dv ? "yes" : "no");
+#if TARGET_OS_OSX
+  EXPECT_TRUE(main10) << "every Apple silicon Mac encodes HEVC Main10";
+#endif
+  if (dv) EXPECT_TRUE(main10);
+}

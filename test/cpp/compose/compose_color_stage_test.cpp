@@ -63,11 +63,11 @@ TEST(ComposeColorStage, SdrOnSdrOfOneGamutIsTheIdentity) {
 TEST(ComposeColorStage, SdrImageOnBt2020OutputConvertsTheGamut) {
   const ColorStageDesc d = Stage(ImageSourceColor(), Out(9, 1));
   ASSERT_FALSE(d.identity);
-  EXPECT_FALSE(d.gamutIdentity);
+  EXPECT_FALSE(d.gamutIdentity());
   Mat3 m;
   ASSERT_TRUE(GamutMatrix(1, 9, &m));
   for (int i = 0; i < 9; ++i) {
-    EXPECT_NEAR(d.gamut[i], m[i], 1e-12);
+    EXPECT_NEAR(d.gamut.m[i], m[i], 1e-12);
   }
   // White and black are kept; the SDR curve is the same on both sides, so
   // only the gamut changes: red = sRGB(0.6274 linear) in the first channel.
@@ -111,27 +111,28 @@ TEST(ComposeColorStage, HdrToHdr) {
   EXPECT_NEAR(v[0], 0.75, 0.002);
 }
 
-TEST(ComposeColorStage, WhatE25AddsIsUnsupportedNotIdentity) {
+TEST(ComposeColorStage, UnsupportedInputsFailInsteadOfAnIdentity) {
   ColorStageDesc d;
-  // HDR to SDR needs tone mapping (P9).
-  EXPECT_FALSE(BuildColorStage(Video(9, 16), Out(1, 1), {}, &d).ok);
-  EXPECT_FALSE(BuildColorStage(Video(9, 18), Out(1, 1), {}, &d).ok);
-  ColorOps tone;
-  tone.toneMap = ToneMap::Bt2390;
-  EXPECT_FALSE(BuildColorStage(Video(9, 16), Out(1, 1), tone, &d).ok);
-  ColorOps log;
-  log.logDecode = LogCurve::AppleLog;
-  EXPECT_FALSE(BuildColorStage(Video(1, 1), Out(1, 1), log, &d).ok);
-  SourceColor appleLog = Video(9, 1);
-  appleLog.log = LogCurve::AppleLog;
-  EXPECT_FALSE(BuildColorStage(appleLog, Out(1, 1), {}, &d).ok);
-  ColorOps lut;
-  lut.lut.enabled = true;
-  EXPECT_FALSE(BuildColorStage(Video(1, 1), Out(1, 1), lut, &d).ok);
-  // Transfers outside SDR / PQ / HLG / linear, unknown primaries.
+  // Transfers outside SDR / PQ / HLG / linear, unknown primaries, a linear or
+  // unknown output, an Apple Log LUT on a source that is not Apple Log.
   EXPECT_FALSE(BuildColorStage(Video(1, 4), Out(1, 1), {}, &d).ok);
   EXPECT_FALSE(BuildColorStage(Video(22, 1), Out(1, 1), {}, &d).ok);
   EXPECT_FALSE(BuildColorStage(Video(1, 1), Out(1, 17), {}, &d).ok);
+  EXPECT_FALSE(BuildColorStage(Video(1, 1), Out(1, 8), {}, &d).ok);
+  ColorOps lut;
+  lut.lut.enabled = true;
+  EXPECT_FALSE(BuildColorStage(Video(1, 1), Out(1, 1), lut, &d).ok) << "a LUT without entries";
+  lut.lut.size3d = 2;
+  lut.lut.inputSpace = LutInputSpace::AppleLog;
+  EXPECT_FALSE(BuildColorStage(Video(9, 18), Out(1, 1), lut, &d).ok);
+  // E25 (P9): HDR to SDR, Log and LUTs build their stages now.
+  EXPECT_TRUE(BuildColorStage(Video(9, 16), Out(1, 1), {}, &d).ok);
+  EXPECT_TRUE(d.toneMap);
+  EXPECT_TRUE(BuildColorStage(Video(9, 18), Out(1, 1), {}, &d).ok);
+  SourceColor appleLog = Video(9, 1);
+  appleLog.log = LogCurve::AppleLog;
+  EXPECT_TRUE(BuildColorStage(appleLog, Out(1, 1), {}, &d).ok);
+  EXPECT_EQ(d.decode, Curve::AppleLog);
 }
 
 TEST(ComposeColorStage, GraphicsColoursEncodeForTheOutput) {

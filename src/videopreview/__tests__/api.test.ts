@@ -189,6 +189,8 @@ describe('videopreview api', () => {
             canvas: { width: 1920, height: 1080 },
             view: { width: 1080, height: 608 },
             fellBack: false,
+            dynamicRange: 'hlg',
+            dynamicRangeReason: 'HDR display',
           },
         },
       })
@@ -210,6 +212,8 @@ describe('videopreview api', () => {
       canvas: { width: 1920, height: 1080 },
       view: { width: 1080, height: 608 },
       fellBack: false,
+      dynamicRange: 'hlg',
+      dynamicRangeReason: 'HDR display',
     });
     expect(p.initialSnapshot.stats.renderer).toBeNull();
   });

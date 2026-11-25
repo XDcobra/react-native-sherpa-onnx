@@ -1,5 +1,7 @@
 #include "preview/CompositorRenderer.h"
 
+#include "compose/CanvasFormat.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -68,6 +70,8 @@ struct CompositorRenderer::CompositionHolder {
   std::unique_ptr<compose::OverlayTextures> overlays;
   /** E24: the images of the composition's sources. */
   std::unique_ptr<SourceTextures> sources;
+  /** E25: the composition's LUTs. */
+  std::unique_ptr<compose::LutTextures> luts;
 };
 
 CompositorRenderer::CompositorRenderer(CompositorOptions options)
@@ -665,6 +669,10 @@ CompositorReadouts CompositorRenderer::readouts() const {
     r.gpuMsPerFrame = Mean(gpuMs_);
     r.renderMsPerFrame = Mean(renderMs_);
     r.bindMsPerFrame = Mean(bindMs_);
+    r.dynamicRange = opts_.outputRequest.range != compose::DynamicRange::KeepHdr ? "sdr"
+                     : opts_.outputRequest.format == compose::HdrFormat::Pq ? "pq"
+                                                                             : "hlg";
+    r.dynamicRangeReason = opts_.dynamicRangeReason;
     const int64_t now = Now();
     int64_t n = 0;
     for (int64_t t : presentTimes_) n += now - t <= 1'000'000'000LL ? 1 : 0;
@@ -926,7 +934,7 @@ Status CompositorRenderer::BuildComposition() {
   }
   // As the export: the source's colour in the range the decoder delivers, so
   // the colour stage is the identity and the canvas is the export's picture.
-  compose::SetOutputColour(t, source_.range, &in);
+  compose::SetOutputColour(t, source_.range, opts_.outputRequest, &in);
   if (!opts_.textsJson.empty()) {
     if (!texts_) texts_ = std::make_unique<compose::text::TextStage>();
     Status ts = texts_->Prepare(opts_.textsJson, platform_.get(), &in);
@@ -965,7 +973,7 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
   // E23: the composition's canvas and looks, as the export takes them.
   st = compose::MainInput(t, tl, plan, fps, 0, spec.framing, &in, &w, &h);
   if (!st.ok) return st;
-  compose::SetOutputColour(t, source_.range, &in);
+  compose::SetOutputColour(t, source_.range, opts_.outputRequest, &in);
   auto holder = std::make_unique<CompositionHolder>();
   holder->overlays = std::make_unique<compose::OverlayTextures>();
   holder->overlays->device = platform_->device();
@@ -974,6 +982,10 @@ Status CompositorRenderer::BuildSequenceComposition(const PreviewCompositionSpec
     holder->sources = std::make_unique<SourceTextures>();
     holder->sources->device = platform_->device();
     st = AddLoadedSources(*spec.loaded, w, h, holder->sources.get(), &in);
+    if (!st.ok) return st;
+    // E25: the looks (overrides, LUTs) as the export applies them; the preview is SDR.
+    holder->luts = std::make_unique<compose::LutTextures>(platform_->device());
+    st = ApplyLoadedColour(*spec.loaded, holder->luts.get(), &in);
     if (!st.ok) return st;
   }
   if (spec.overlayImages.size() == spec.overlays.size()) {
@@ -1214,8 +1226,12 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (canvas_.texture == 0 || canvas_.width != scene.canvas.width ||
       canvas_.height != scene.canvas.height) {
     if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
-    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height,
-                                     compose::TextureFormat::Rgba8);
+    // E25: a 10-bit canvas for an HDR preview, as the export's.
+    const compose::TextureFormat fmt =
+        opts_.outputRequest.range == compose::DynamicRange::KeepHdr
+            ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
+            : compose::TextureFormat::Rgba8;
+    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
     if (!c.ok()) return c.status;
     canvas_ = c.value;
   }
@@ -1281,6 +1297,12 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   Status& st = *job.captureStatus;
   if (!opened_ || !havePresented_ || canvas_.texture == 0) {
     st = Status::Fail(kErrInvalidState, "no frame presented yet");
+    return;
+  }
+  if (canvas_.format != compose::TextureFormat::Rgba8) {
+    // E25: an HDR preview's canvas is RGBA16F; captures compare SDR frames.
+    st = Status::Fail(kErrInvalidState,
+                      "captureFrame needs dynamicRange 'sdr' (this preview shows HDR)");
     return;
   }
   compose::GpuDevice* device = platform_->device();

@@ -53,5 +53,20 @@ class VideoToolboxEncoder : public EncoderBackend {
   EncoderInput input_ = EncoderInput::Buffers;
 };
 
+/**
+ * E25 `getHdrExportSupport`: a VideoToolbox HEVC Main10 session with x420
+ * source buffers opens here (hardware or software encoder, as the export's
+ * own selector would use it).
+ */
+bool VideoToolboxHevcMain10Available();
+
+/**
+ * E25 `dolbyVision: 'regenerate'`: VideoToolbox can generate Dolby Vision
+ * per-frame metadata (VTHDRPerFrameMetadataGenerationSession, iOS 18 /
+ * macOS 15) and its encoder writes it as an RPU into an HLG Main10 stream.
+ * Checked once by encoding two 64x64 frames.
+ */
+bool VideoToolboxDolbyVisionAvailable();
+
 }  // namespace video
 }  // namespace sherpa_onnx

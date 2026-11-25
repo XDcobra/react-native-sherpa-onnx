@@ -39,6 +39,8 @@ internal object VideoCodecCatalog {
      * 10-bit output Surface is refused (native: `encode/EncoderInputMode.h`).
      */
     val hdrEditing: Boolean = false,
+    /** Encoders: `FEATURE_HlgEditing` (API 35+), a 10-bit RGBA input Surface for HLG output. */
+    val hlgEditing: Boolean = false,
   )
 
   fun listVideoCodecs(): List<Entry> {
@@ -64,7 +66,7 @@ internal object VideoCodecCatalog {
           "align=${e.alignW}x${e.alignH} blocks=${e.maxBlocks} block=${e.blockW}x${e.blockH} " +
           "inst=${e.maxInstances} fps1080=${e.fps1080.toInt()} " +
           "profiles=${e.profiles.joinToString(",") { "0x" + Integer.toHexString(it) }} " +
-          "hdrEditing=${if (e.hdrEditing) 1 else 0}",
+          "hdrEditing=${if (e.hdrEditing) 1 else 0} hlgEditing=${if (e.hlgEditing) 1 else 0}",
       )
     }
   }
@@ -84,6 +86,7 @@ internal object VideoCodecCatalog {
     var fps1080 = 0.0
     var profiles = IntArray(0)
     var hdrEditing = false
+    var hlgEditing = false
     try {
       val caps = info.getCapabilitiesForType(mime)
       val vc = caps.videoCapabilities
@@ -113,6 +116,9 @@ internal object VideoCodecCatalog {
       if (info.isEncoder && Build.VERSION.SDK_INT >= 33) {
         hdrEditing = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_HdrEditing)
       }
+      if (info.isEncoder && Build.VERSION.SDK_INT >= 35) {
+        hlgEditing = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_HlgEditing)
+      }
     } catch (e: Exception) {
       Log.w(TAG, "codec.catalog entry name=${info.name} mime=$mime failed: ${e.message}")
     }
@@ -134,6 +140,7 @@ internal object VideoCodecCatalog {
       fps1080 = fps1080,
       profiles = profiles,
       hdrEditing = hdrEditing,
+      hlgEditing = hlgEditing,
     )
   }
 

@@ -379,12 +379,14 @@ set(SOURCES
     video/audio/LiveAudioTap.cpp
     video/live/AudioPacketRing.cpp
     video/demux/BitstreamUtil.cpp
+    video/demux/StreamHdr.cpp
     video/decode/FakeDecoder.cpp
     video/decode/FfmpegVideoDecoder.cpp
     video/decode/DecoderFactory.cpp
     video/encode/EncoderFactory.cpp
     video/encode/FakeEncoder.cpp
     video/encode/EncoderInputMode.cpp
+    video/encode/HdrExportSupport.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
     video/encode/CompositionSources.cpp
@@ -426,6 +428,7 @@ set(SOURCES
     video/preview/PlaybackClock.cpp
     video/preview/FrameScheduler.cpp
     video/preview/PreviewPlayer.cpp
+    video/preview/PreviewDynamicRange.cpp
     video/preview/DisplayDecoderChoice.cpp
     video/preview/SurfaceCodecRenderer.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
@@ -434,6 +437,8 @@ set(SOURCES
     video/platform/android/GlesGpuDevice.cpp
     video/compose/ColorMath.cpp
     video/compose/ColorStage.cpp
+    video/compose/CubeLut.cpp
+    video/compose/LutTextures.cpp
     video/compose/Scene.cpp
     video/compose/SceneBuilder.cpp
     video/compose/CanvasFormat.cpp

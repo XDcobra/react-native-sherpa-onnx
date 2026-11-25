@@ -14,6 +14,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -73,7 +74,20 @@ Layout ReadLayout() {
   return l;
 }
 
-#define STAGE_OFFSET(T, m) (offsetof(T, colour) + offsetof(ColourStageUniforms, m))
+/** "vec4 name;" members of a GLSL struct, in order. */
+std::vector<std::string> GlslStructMembers(const std::string& file, const std::string& name) {
+  const std::string text = ReadFile(std::string(kShaderDir) + file);
+  const size_t at = text.find("struct " + name + " {");
+  std::vector<std::string> out;
+  if (at == std::string::npos) return out;
+  const std::string body = text.substr(at, text.find("};", at) - at);
+  const std::regex re("vec4 ([A-Za-z0-9_]+);");
+  for (auto it = std::sregex_iterator(body.begin(), body.end(), re);
+       it != std::sregex_iterator(); ++it) {
+    out.push_back((*it)[1]);
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -90,19 +104,9 @@ TEST(ComposeShaderContract, UniformBlocksMatchTheReflection) {
         {"mask", offsetof(DrawUniforms, mask)},
         {"borderColor", offsetof(DrawUniforms, borderColor)},
         {"border", offsetof(DrawUniforms, border)},
-        {"stage", STAGE_OFFSET(DrawUniforms, stage)},
-        {"nits", STAGE_OFFSET(DrawUniforms, nits)},
-        {"gamut0", STAGE_OFFSET(DrawUniforms, gamut0)},
-        {"gamut1", STAGE_OFFSET(DrawUniforms, gamut1)},
-        {"gamut2", STAGE_OFFSET(DrawUniforms, gamut2)},
-        {"lut", STAGE_OFFSET(DrawUniforms, lut)}}},
+        {"colour", offsetof(DrawUniforms, colour)}}},
       {"ColourUniforms",
-       {{"stage", STAGE_OFFSET(ColourUniforms, stage)},
-        {"nits", STAGE_OFFSET(ColourUniforms, nits)},
-        {"gamut0", STAGE_OFFSET(ColourUniforms, gamut0)},
-        {"gamut1", STAGE_OFFSET(ColourUniforms, gamut1)},
-        {"gamut2", STAGE_OFFSET(ColourUniforms, gamut2)},
-        {"lut", STAGE_OFFSET(ColourUniforms, lut)},
+       {{"colour", offsetof(ColourUniforms, colour)},
         {"flags", offsetof(ColourUniforms, flags)}}},
       {"YuvUniforms",
        {{"m0", offsetof(YuvUniforms, m0)},
@@ -143,11 +147,42 @@ TEST(ComposeShaderContract, UniformBlocksMatchTheReflection) {
   EXPECT_EQ(l.bindings.at("YuvUniforms"), 1);
 }
 
+TEST(ComposeShaderContract, ColourStageStructMatchesTheCppStruct) {
+  // The reflection lists the struct member only; its vec4s must follow the
+  // C++ order (every member a vec4, so std140 offsets are 16 * index).
+  const std::vector<std::pair<std::string, size_t>> cpp = {
+      {"stage", offsetof(ColourStageUniforms, stage)},
+      {"nits", offsetof(ColourStageUniforms, nits)},
+      {"eetf", offsetof(ColourStageUniforms, eetf)},
+      {"eetf709", offsetof(ColourStageUniforms, eetf709)},
+      {"gamut0", offsetof(ColourStageUniforms, gamut0)},
+      {"gamut1", offsetof(ColourStageUniforms, gamut1)},
+      {"gamut2", offsetof(ColourStageUniforms, gamut2)},
+      {"sdr0", offsetof(ColourStageUniforms, sdr0)},
+      {"sdr1", offsetof(ColourStageUniforms, sdr1)},
+      {"sdr2", offsetof(ColourStageUniforms, sdr2)},
+      {"modes", offsetof(ColourStageUniforms, modes)},
+      {"lut", offsetof(ColourStageUniforms, lut)},
+      {"lutMin3", offsetof(ColourStageUniforms, lutMin3)},
+      {"lutMax3", offsetof(ColourStageUniforms, lutMax3)},
+      {"lutMin1", offsetof(ColourStageUniforms, lutMin1)},
+      {"lutMax1", offsetof(ColourStageUniforms, lutMax1)},
+  };
+  const std::vector<std::string> glsl = GlslStructMembers("colour_stage.glsl", "ColourStage");
+  ASSERT_EQ(glsl.size(), cpp.size());
+  for (size_t i = 0; i < cpp.size(); ++i) {
+    EXPECT_EQ(glsl[i], cpp[i].first) << i;
+    EXPECT_EQ(cpp[i].second, 16 * i) << cpp[i].first;
+  }
+  EXPECT_EQ(sizeof(ColourStageUniforms), 16 * cpp.size());
+}
+
 TEST(ComposeShaderContract, SharedConstantsMatchTheCppEnums) {
   const auto curves = GlslConstants("colour.glsl", "CURVE");
   const std::map<std::string, Curve> want = {
       {"IDENTITY", Curve::Identity}, {"BT1886", Curve::Bt1886}, {"SRGB", Curve::Srgb},
-      {"PQ", Curve::Pq},             {"HLG", Curve::Hlg},       {"LINEAR", Curve::Linear}};
+      {"PQ", Curve::Pq},             {"HLG", Curve::Hlg},       {"LINEAR", Curve::Linear},
+      {"APPLE_LOG", Curve::AppleLog}};
   ASSERT_EQ(curves.size(), want.size());
   for (const auto& w : want) {
     ASSERT_TRUE(curves.count(w.first)) << w.first;
@@ -159,6 +194,19 @@ TEST(ComposeShaderContract, SharedConstantsMatchTheCppEnums) {
   EXPECT_EQ(masks.at("RECT"), MaskCode(MaskShape::Rect));
   EXPECT_EQ(masks.at("ROUNDED"), MaskCode(MaskShape::Rounded));
   EXPECT_EQ(masks.at("CIRCLE"), MaskCode(MaskShape::Circle));
+  const auto luts = GlslConstants("colour.glsl", "LUT");
+  ASSERT_EQ(luts.size(), 4u);
+  EXPECT_EQ(luts.at("NONE"), static_cast<int>(LutMode::None));
+  EXPECT_EQ(luts.at("REC709"), static_cast<int>(LutMode::Rec709));
+  EXPECT_EQ(luts.at("LINEAR"), static_cast<int>(LutMode::Linear));
+  EXPECT_EQ(luts.at("SIGNAL"), static_cast<int>(LutMode::Signal));
+  const auto gamut = GlslConstants("colour.glsl", "GAMUT");
+  ASSERT_EQ(gamut.size(), 3u);
+  EXPECT_EQ(gamut.at("IDENTITY"), static_cast<int>(GamutMode::Identity));
+  EXPECT_EQ(gamut.at("MATRIX"), static_cast<int>(GamutMode::Matrix));
+  EXPECT_EQ(gamut.at("COMPRESS"), static_cast<int>(GamutMode::Compress));
+  EXPECT_EQ(GlslConstants("colour.glsl", "LUT1D").at("ROW_WIDTH"), kLut1dRowWidth);
+  EXPECT_EQ(GlslConstants("colour.glsl", "EETF").at("INVERSE_STEPS"), kEetfInverseSteps);
 }
 
 TEST(ComposeShaderContract, GeneratedSourceTable) {
@@ -267,13 +315,29 @@ TEST(ComposeShaderContract, PackColourStage) {
   EXPECT_FLOAT_EQ(u.stage[0], 0);
   EXPECT_FLOAT_EQ(u.stage[1], static_cast<float>(Curve::Srgb));
   EXPECT_FLOAT_EQ(u.stage[2], static_cast<float>(Curve::Pq));
-  EXPECT_FLOAT_EQ(u.stage[3], 0) << "709 -> 2020";
+  EXPECT_FLOAT_EQ(u.stage[3], 0) << "no tone map";
+  EXPECT_FLOAT_EQ(u.modes[1], static_cast<float>(GamutMode::Matrix)) << "709 -> 2020";
   EXPECT_FLOAT_EQ(u.nits[0], 203.0f / 10000.0f);
   EXPECT_FLOAT_EQ(u.nits[2], 1000.0f);
-  EXPECT_FLOAT_EQ(u.gamut0[0], static_cast<float>(s.gamut[0]));
-  EXPECT_FLOAT_EQ(u.gamut1[2], static_cast<float>(s.gamut[5]));
-  EXPECT_FLOAT_EQ(u.gamut2[1], static_cast<float>(s.gamut[7]));
+  EXPECT_FLOAT_EQ(u.gamut0[0], static_cast<float>(s.gamut.m[0]));
+  EXPECT_FLOAT_EQ(u.gamut1[2], static_cast<float>(s.gamut.m[5]));
+  EXPECT_FLOAT_EQ(u.gamut2[1], static_cast<float>(s.gamut.m[7]));
   EXPECT_FLOAT_EQ(u.lut[0], 0) << "no LUT";
+  EXPECT_FLOAT_EQ(u.modes[0], static_cast<float>(LutMode::None));
+  // A tone-mapping stage packs its flag and the EETF the shader evaluates.
+  SourceColor hdr;
+  hdr.primaries = 9;
+  hdr.transfer = 16;
+  hdr.peakNits = 4000;
+  OutputColor sdr;
+  ASSERT_TRUE(BuildColorStage(hdr, sdr, {}, &s).ok);
+  const ColourStageUniforms t = PackColourStage(s);
+  EXPECT_EQ(static_cast<int>(t.stage[3]) & kStageToneMap, kStageToneMap);
+  EXPECT_FLOAT_EQ(t.eetf[0], static_cast<float>(PqInverseEotf(0)));
+  EXPECT_NEAR(t.eetf[1], PqInverseEotf(4000) - PqInverseEotf(0), 1e-6);
+  EXPECT_NEAR(t.eetf[3], 1.5 * t.eetf[2] - 0.5, 1e-6);
+  EXPECT_FLOAT_EQ(t.modes[1], static_cast<float>(GamutMode::Compress)) << "2020 -> 709";
+  EXPECT_NEAR(t.gamut0[3] + t.gamut1[3] + t.gamut2[3], 1.0, 1e-6) << "BT.709 luma weights";
 }
 
 TEST(ComposeShaderContract, PackInputAndOutputStages) {

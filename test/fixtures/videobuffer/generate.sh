@@ -343,6 +343,23 @@ gpu_clip "$OUT/gpu_vp9_bt709.webm" 160x120 10 yuv420p \
 gpu_clip "$OUT/gpu_1080p.mp4" 1920x1080 3 yuv420p \
   "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264 -crf 30 -bf 0
 
+# E25 HDR / Log detection fixtures (test pattern of known display light):
+# HLG, PQ with the HDR metadata in the SEI only / in mdcv + clli boxes only /
+# tagged in the VUI only, a Dolby Vision 8.4-style HLG base with a dvvC box.
+HDR_TMP="$(mktemp -d)"
+python3 -I "$(dirname "$0")/../../../scripts/compose/make_hdr_clips.py" "$HDR_TMP" >/dev/null
+cp "$HDR_TMP/hlg10.mp4" "$OUT/hdr_hlg10.mp4"
+cp "$HDR_TMP/pq10.mp4" "$OUT/hdr_pq10_sei.mp4"
+cp "$HDR_TMP/pq10_box.mp4" "$OUT/hdr_pq10_box.mp4"
+cp "$HDR_TMP/pq10_vui.mp4" "$OUT/hdr_pq10_vui.mp4"
+cp "$HDR_TMP/dv84.mp4" "$OUT/hdr_dv84.mp4"
+# hdr_applelog.mov: the same pattern as Apple Log signal, written on macOS 27
+# with VideoToolbox's LogTransferFunction (scripts/compose/applelog_writer.mm):
+#   clang++ -std=c++17 -fobjc-arc scripts/compose/applelog_writer.mm -framework AVFoundation \
+#     -framework CoreMedia -framework CoreVideo -framework VideoToolbox -o applelog_writer
+#   ./applelog_writer "$HDR_TMP/applelog_signal.yuv" 640 360 "$OUT/hdr_applelog.mov" 2020
+rm -rf "$HDR_TMP"
+
 rm -f "$OUT/identity.y4m"
 echo "fixtures written under $OUT"
 du -h "$OUT"/* | head
