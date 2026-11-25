@@ -427,7 +427,7 @@ Do **not** piggyback ASR licenses — these tarballs never appear in `asr-models
   - Init from detected/custom paths; instance map; `unload` joins any workers.
 - Offline path: read `OfflineAudioBuffer` PCM → `createStream` → accept → `compute` → map `AudioEvent[]`.
 - Segmented / live: reuse **offlineLive / SLID-style** workers (per-span compute), **not** `KwsStreamingPipelineWorker` OnlineStream loop.
-- Bridge: `initializeAudioTagging` / `unloadAudioTagging` / `tagAudioOffline` / **`startAudioTaggingOfflineLivePipeline`** (Phase 4).
+- Bridge: `initializeAudioTagging` / `destroyAudioTagging` / `tagAudioOffline` / **`startAudioTaggingOfflineLivePipeline`** (Phase 4).
 
 ### 8.2 iOS
 

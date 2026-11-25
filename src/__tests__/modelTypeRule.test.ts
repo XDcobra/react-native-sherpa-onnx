@@ -38,7 +38,7 @@ import type {
   StreamingSttConcreteModelType,
   StreamingSttModelType,
 } from '../stt/streamingTypes';
-import type { VADConcreteModelType, VADModelType } from '../vad/types';
+import type { VadConcreteModelType, VadModelType } from '../vad/types';
 import type { KwsConcreteModelType, KwsModelType } from '../kws/types';
 import type {
   AlignmentConcreteModelType,
@@ -61,7 +61,7 @@ const typeRule: Array<true> = [
     SpeakerEmbeddingConcreteModelType | 'auto'
   >,
   true as Equal<StreamingSttModelType, StreamingSttConcreteModelType | 'auto'>,
-  true as Equal<VADModelType, VADConcreteModelType | 'auto'>,
+  true as Equal<VadModelType, VadConcreteModelType | 'auto'>,
   true as Equal<KwsModelType, KwsConcreteModelType | 'auto'>,
   true as Equal<AlignmentModelType, AlignmentConcreteModelType | 'auto'>,
   true as Equal<

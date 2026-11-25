@@ -12,9 +12,14 @@ import type { DiarizationCustomConfig } from './customConfig';
 import type { QuantizationPreference } from '../download/types';
 
 export type StreamingDiarizationConcreteModelType = 'sortformer';
-export type StreamingDiarizationModelType = 'sortformer' | 'auto';
+export type StreamingDiarizationModelType =
+  | StreamingDiarizationConcreteModelType
+  | 'auto';
 
-export interface StreamingDiarizationInitOptionsShared {
+export const STREAMING_DIARIZATION_MODEL_TYPES: readonly StreamingDiarizationModelType[] =
+  ['sortformer', 'auto'] as const;
+
+export interface StreamingDiarizationInitializeOptionsShared {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -61,7 +66,7 @@ export interface StreamingDiarizationInitOptionsShared {
 }
 
 export type StreamingDiarizationAutoInitializeOptions =
-  StreamingDiarizationInitOptionsShared & {
+  StreamingDiarizationInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -69,7 +74,7 @@ export type StreamingDiarizationAutoInitializeOptions =
   };
 
 export type StreamingDiarizationCustomInitializeOptions =
-  StreamingDiarizationInitOptionsShared & {
+  StreamingDiarizationInitializeOptionsShared & {
     initMode: 'custom';
     modelType: StreamingDiarizationConcreteModelType;
     customConfig: DiarizationCustomConfig;

@@ -209,7 +209,7 @@ export async function createStreamingDiarization(
     async destroy(): Promise<void> {
       if (released) return;
       released = true;
-      await SherpaOnnx.releaseStreamingDiarization(instanceId);
+      await SherpaOnnx.destroyStreamingDiarization(instanceId);
     },
   };
 }

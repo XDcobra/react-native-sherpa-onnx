@@ -382,7 +382,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
 
 @implementation SherpaOnnx (OnlinePunctuation)
 
-- (void)initializeOnlinePunctuation:(NSString *)instanceId
+- (void)initializeStreamingPunctuation:(NSString *)instanceId
                             options:(JS::NativeSherpaOnnx::PunctuationInitBridgeOptions &)options
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
@@ -521,7 +521,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   }
 }
 
-- (void)processOnlinePunctuationChunk:(NSString *)instanceId
+- (void)processStreamingPunctuationChunk:(NSString *)instanceId
                                  text:(NSString *)text
                textInputNormalization:(NSString *)textInputNormalization
                               resolve:(RCTPromiseResolveBlock)resolve
@@ -552,7 +552,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   });
 }
 
-- (void)unloadOnlinePunctuation:(NSString *)instanceId
+- (void)destroyStreamingPunctuation:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {

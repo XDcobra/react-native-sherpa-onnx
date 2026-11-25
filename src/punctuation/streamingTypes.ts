@@ -14,14 +14,17 @@ export type StreamingPunctuationModelType =
   | StreamingPunctuationConcreteModelType
   | 'auto';
 
-export type StreamingPunctuationInitOptionsShared = {
+export const STREAMING_PUNCTUATION_MODEL_TYPES: readonly StreamingPunctuationModelType[] =
+  ['cnn_bilstm', 'auto'] as const;
+
+export type StreamingPunctuationInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
 export type StreamingPunctuationAutoInitializeOptions =
-  StreamingPunctuationInitOptionsShared & {
+  StreamingPunctuationInitializeOptionsShared & {
     initMode?: 'auto';
     /** OnlinePunctuation layout (CNN-BiLSTM + bpe.vocab). */
     modelSource: FileSource;
@@ -30,7 +33,7 @@ export type StreamingPunctuationAutoInitializeOptions =
   };
 
 export type StreamingPunctuationCustomInitializeOptions =
-  StreamingPunctuationInitOptionsShared & {
+  StreamingPunctuationInitializeOptionsShared & {
     initMode: 'custom';
     modelType: StreamingPunctuationConcreteModelType;
     customConfig: import('./customConfig').StreamingPunctuationCustomConfig;

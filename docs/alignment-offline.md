@@ -58,7 +58,7 @@ All modes share the same offline buffer setup:
 
 ```ts
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import { segmentOfflineBuffer } from 'react-native-sherpa-onnx/segment';
 import {
   createOfflineAudioBufferFromFile,
@@ -74,7 +74,7 @@ import {
   createOfflineTextBufferFromText,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
 // 0) App-level model configuration: alignment + STT use FileSource;
@@ -159,7 +159,7 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 ### `accurate + auto` asrMediated (`asr_mediated`)
 
 ```ts
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: STT_MODEL,
   modelType: 'auto',
 });
@@ -557,7 +557,7 @@ Use alignment `mode: 'accurate'` with segmentation `mode: 'auto'` and anchor seg
 
 ```ts
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -576,7 +576,7 @@ const transcript = await createOfflineTextBufferFromText('long transcript text .
 const vadAnchors = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
 const alignedOut = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'fs', path: '/path/to/vad-model' },
   modelType: 'auto',
   sampleRate: 16000,
@@ -642,12 +642,12 @@ await releasePipelineAudioBuffer(audio);
 Transcribe first, then align the resulting text buffer to audio in `accurate` mode so timings follow the ASR hypothesis.
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import { createEmptyOfflineTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 import { createEmptyOfflineSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const stt = await createSTT({ modelSource: { kind: 'fs', path: '/path/to/whisper' }, modelType: 'whisper' });
+const stt = await createStt({ modelSource: { kind: 'fs', path: '/path/to/whisper' }, modelType: 'whisper' });
 const hypothesis = await createEmptyOfflineTextBuffer();
 await stt.transcribe(audio, hypothesis);
 

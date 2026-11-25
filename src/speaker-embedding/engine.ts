@@ -51,7 +51,7 @@ export async function createSpeakerEmbeddingEngine(
 
   const dim = typeof init.dim === 'number' && init.dim > 0 ? init.dim : 0;
   if (dim <= 0) {
-    await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+    await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     throw new Error(
       `Speaker embedding initialization failed for ${instanceId}: invalid dim`
     );
@@ -121,7 +121,7 @@ export async function createSpeakerEmbeddingEngine(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+      await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     },
   };
 }

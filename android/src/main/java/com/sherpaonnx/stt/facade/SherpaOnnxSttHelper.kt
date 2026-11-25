@@ -507,7 +507,7 @@ internal class SherpaOnnxSttHelper(
     }
   }
 
-  fun unloadStt(instanceId: String, promise: Promise) {
+  fun destroyStt(instanceId: String, promise: Promise) {
     try {
       val inst = instances.remove(instanceId)
       if (inst != null) {

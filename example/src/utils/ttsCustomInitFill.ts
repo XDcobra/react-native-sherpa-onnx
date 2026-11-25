@@ -6,13 +6,13 @@ import {
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectTtsModel,
-  type TTSConcreteModelType,
+  type TtsConcreteModelType,
   type TtsCustomPathKey,
 } from 'react-native-sherpa-onnx/tts';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
 export type FillTtsCustomConfigResult = {
-  modelType: TTSConcreteModelType;
+  modelType: TtsConcreteModelType;
   customConfig: Partial<Record<TtsCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -65,7 +65,7 @@ function findLexicon(files: string[]): string {
 
 function scanTtsPaths(
   files: string[],
-  modelType: TTSConcreteModelType
+  modelType: TtsConcreteModelType
 ): Partial<Record<TtsCustomPathKey, string>> {
   const tokens = findFileEndingWith(files, 'tokens.txt');
   switch (modelType) {
@@ -145,13 +145,13 @@ function toFsSource(path: string): FileSource | undefined {
   return { kind: 'fs', path: trimmed };
 }
 
-function isConcreteTtsModelType(value: string): value is TTSConcreteModelType {
+function isConcreteTtsModelType(value: string): value is TtsConcreteModelType {
   return value !== 'auto';
 }
 
 export async function fillTtsCustomConfigFromModelFolder(
   modelSource: FileSource,
-  options?: { modelTypeOverride?: TTSConcreteModelType }
+  options?: { modelTypeOverride?: TtsConcreteModelType }
 ): Promise<FillTtsCustomConfigResult> {
   const detectResult = await detectTtsModel(modelSource, {
     modelType: options?.modelTypeOverride,

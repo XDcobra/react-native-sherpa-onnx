@@ -1,6 +1,6 @@
-import { createSTT } from '../../stt';
-import { createOfflinePunctuation } from '../../punctuation';
-import { createTTS } from '../../tts';
+import { createStt } from '../../stt';
+import { createPunctuation } from '../../punctuation';
+import { createTts } from '../../tts';
 import { createEnhancement } from '../../enhancement';
 import { createSeparation } from '../../separation';
 import SherpaOnnx from '../../NativeSherpaOnnx';
@@ -34,7 +34,7 @@ jest.mock('react-native', () => {
     initializeStt: jest.fn(),
     startSttOfflineLivePipeline: jest.fn(),
     detectPunctuationModel: jest.fn(),
-    initializeOfflinePunctuation: jest.fn(),
+    initializePunctuation: jest.fn(),
     startPunctuationOfflineLivePipeline: jest.fn(),
     detectTtsModel: jest.fn(),
     initializeTts: jest.fn(),
@@ -46,7 +46,7 @@ jest.mock('react-native', () => {
     initializeSeparation: jest.fn(),
     getSeparationNumStems: jest.fn().mockResolvedValue(2),
     startSeparationOfflineLivePipeline: jest.fn(),
-    unloadSeparation: jest.fn(),
+    destroySeparation: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -64,10 +64,10 @@ jest.mock('react-native', () => {
       totalSegmentsCommitted: 0,
       segmentBufferId: 's1',
     }),
-    unloadOfflinePunctuation: jest.fn(),
-    unloadTts: jest.fn(),
-    unloadStt: jest.fn(),
-    unloadEnhancement: jest.fn(),
+    destroyPunctuation: jest.fn(),
+    destroyTts: jest.fn(),
+    destroyStt: jest.fn(),
+    destroyEnhancement: jest.fn(),
     resolveAppBaseDir: jest.fn().mockResolvedValue('/app'),
     getAssetPackPath: jest.fn().mockResolvedValue('/pad'),
   };
@@ -120,7 +120,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       success: true,
       detectedModels: [{ type: 'auto', modelDir: 'm' }],
     });
-    native.initializeOfflinePunctuation.mockResolvedValue({
+    native.initializePunctuation.mockResolvedValue({
       success: true,
       detectedModels: [{ type: 'auto', modelDir: 'm' }],
       modelType: 'ct_transformer',
@@ -183,16 +183,16 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
   const factories = [
     {
       name: 'STT',
-      create: () => createSTT({ modelSource: { kind: 'fs', path: 'm' } }),
+      create: () => createStt({ modelSource: { kind: 'fs', path: 'm' } }),
     },
     {
       name: 'Punctuation',
       create: () =>
-        createOfflinePunctuation({ modelSource: { kind: 'fs', path: 'm' } }),
+        createPunctuation({ modelSource: { kind: 'fs', path: 'm' } }),
     },
     {
       name: 'TTS',
-      create: () => createTTS({ modelSource: { kind: 'fs', path: 'm' } }),
+      create: () => createTts({ modelSource: { kind: 'fs', path: 'm' } }),
     },
     {
       name: 'Enhancement',

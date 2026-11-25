@@ -1,8 +1,8 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeOnlineEnhancement: jest.fn(),
-    unloadOnlineEnhancement: jest.fn(),
+    initializeStreamingEnhancement: jest.fn(),
+    destroyStreamingEnhancement: jest.fn(),
     getEnhancementSampleRate: jest.fn(),
     startEnhancementPipeline: jest.fn(),
     stopStreamingPipeline: jest.fn(),
@@ -40,19 +40,19 @@ import { createStreamingEnhancement } from '../streaming';
 
 describe('streaming enhancement continuous_frames attach', () => {
   const native = SherpaOnnx as unknown as {
-    initializeOnlineEnhancement: jest.Mock;
-    unloadOnlineEnhancement: jest.Mock;
+    initializeStreamingEnhancement: jest.Mock;
+    destroyStreamingEnhancement: jest.Mock;
     startEnhancementPipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
-    native.initializeOnlineEnhancement.mockResolvedValue({
+    native.initializeStreamingEnhancement.mockResolvedValue({
       success: true,
       frameShiftInSamples: 256,
     });
-    native.unloadOnlineEnhancement.mockResolvedValue(null);
+    native.destroyStreamingEnhancement.mockResolvedValue(null);
     native.startEnhancementPipeline.mockResolvedValue({
       pipelineId: 'enh_pipe_1',
     });

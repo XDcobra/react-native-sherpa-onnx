@@ -39,7 +39,7 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 - `createOfflineAudioBufferFromRanges` (copy time ranges into a new buffer, with a time mapping)
 - `createOfflineAudioBufferFromDifference` (`mix − part`, sample by sample, into a new buffer)
 - `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`
-- `installJSI`, `isJSIAvailable`
+- `installJsi`, `isJsiAvailable`
 
 Types: see [`src/audiobuffer/types.ts`](../src/audiobuffer/types.ts). Offline create helpers return **`OfflineAudioBufferRef`** (`info` + `OfflineBufferHandle`). Buffer parameters use **`OfflineAudioBufferIdSource`** or **`PipelineAudioBufferIdSource`**: pass the ref, last **`PipelineAudioBufferInfo`**, a branded handle, or a raw string id.
 
@@ -554,7 +554,7 @@ import type {
 
 import {
   PipelineAudioErrorCode, // runtime constants for error-code checks
-  isJSIAvailable, // check whether JSI path is available
+  isJsiAvailable, // check whether JSI path is available
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
 

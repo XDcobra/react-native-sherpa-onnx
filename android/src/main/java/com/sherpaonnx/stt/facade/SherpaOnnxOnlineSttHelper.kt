@@ -100,7 +100,7 @@ internal class SherpaOnnxOnlineSttHelper(
     return ResolvedOptionalPaths(resolvedHotwordsFile, resolvedRuleFsts, resolvedRuleFars, resolvedBpeVocab)
   }
 
-  fun initializeOnlineStt(
+  fun initializeStreamingStt(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
@@ -212,7 +212,7 @@ internal class SherpaOnnxOnlineSttHelper(
     }
   }
 
-  fun unloadOnlineStt(instanceId: String, promise: Promise) {
+  fun destroyStreamingStt(instanceId: String, promise: Promise) {
     try {
       val inst = instances.remove(instanceId) ?: run {
         nativeUnload(instanceId)
@@ -231,8 +231,8 @@ internal class SherpaOnnxOnlineSttHelper(
       nativeUnload(instanceId)
       promise.resolve(null)
     } catch (e: Exception) {
-      Log.e(logTag, "unloadOnlineStt failed: ${e.message}", e)
-      promise.reject(SttErrorCodes.INTERNAL_ERROR, "unloadOnlineStt failed: ${e.message}", e)
+      Log.e(logTag, "destroyStreamingStt failed: ${e.message}", e)
+      promise.reject(SttErrorCodes.INTERNAL_ERROR, "destroyStreamingStt failed: ${e.message}", e)
     }
   }
 

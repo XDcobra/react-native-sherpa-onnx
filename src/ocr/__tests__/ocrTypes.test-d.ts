@@ -1,7 +1,7 @@
 /**
  * Compile-time contract for family-typed engines (plan §8). Checked by `tsc`.
  */
-import { createOCR } from '../index';
+import { createOcr } from '../index';
 import type {
   OcrEngine,
   OcrEngineOf,
@@ -73,7 +73,7 @@ export async function ocrInstructionTypeChecks(): Promise<void> {
     output: { text: 'none', layout: 'none', textInPictures: false },
   });
 
-  if (engine.family === 'paddleocr_vl') {
+  if (engine.modelType === 'paddleocr_vl') {
     await engine.recognize(img, txt, { instruction: { task: 'spotting' } });
     const task: OcrTaskOf<'paddleocr_vl'> | undefined =
       engine.capabilities.tasks[0];
@@ -104,11 +104,11 @@ export async function ocrInstructionTypeChecks(): Promise<void> {
     graniteResult.content.language;
   }
 
-  const typed = await createOCR({
+  const typed = await createOcr({
     modelType: 'paddleocr_vl',
     modelSource: { kind: 'fs', path: '/m' },
   });
-  const _family: 'paddleocr_vl' = typed.family;
+  const _family: 'paddleocr_vl' = typed.modelType;
   void _family;
   await typed.recognize(img, txt, { instruction: { task: 'ocr' } });
 }

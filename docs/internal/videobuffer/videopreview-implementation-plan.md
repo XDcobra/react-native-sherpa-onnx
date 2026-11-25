@@ -388,7 +388,7 @@ Platform renderers own their threads (Android) or dispatch queues (iOS); feeders
 Rules:
 - Only `ctl` mutates controller state. Media threads report via `PostInput(input)` (lock-free MPSC queue → `ctl`).
 - Cancellation is by **generation** (`std::atomic<uint64_t>`): `FlushAll` bumps it; feeders/renderers compare before every submit/render and drop stale work. No mutex is held across a codec call or a JNI call.
-- `PreviewPlayer` holds `shared_ptr<VideoEntry>`; `releaseVideoBuffer` while a player exists is safe: the entry outlives its registry slot and playback continues until the player is released (documented; same rule as frame leases). New players on that id fail with `VIDEO_BUFFER_NOT_FOUND`.
+- `PreviewPlayer` holds `shared_ptr<VideoEntry>`; `releasePipelineVideoBuffer` while a player exists is safe: the entry outlives its registry slot and playback continues until the player is released (documented; same rule as frame leases). New players on that id fail with `VIDEO_BUFFER_NOT_FOUND`.
 - Surface detach (Android `surfaceDestroyed`) is a **synchronous** call into the video thread: it flushes, stops the codec, releases the `ANativeWindow`, then returns.
 - JS commands never block the JS thread: TurboModule → enqueue on `ctl` → promise resolved by the effect that completes the command (§6.4).
 

@@ -2,6 +2,7 @@ export { detectKwsModel } from './detectKwsModel';
 export type { KwsDetectOptions } from './detectKwsModel';
 export type { KwsDetectModelResult } from '../types/modelDetect';
 export { createKeywordSpotting } from './createKeywordSpotting';
+export { KWS_MODEL_TYPES } from './types';
 export { buildKeywordSpottingInitBridgeOptions } from './kwsNativeBridge';
 export type { KeywordSpottingDetectedPaths } from './kwsNativeBridge';
 export {
@@ -16,7 +17,7 @@ export type {
   KeywordSpottingCustomInitializeOptions,
   KeywordSpottingEngine,
   KeywordSpottingInitializeOptions,
-  KeywordSpottingInitOptionsShared,
+  KeywordSpottingInitializeOptionsShared,
   KeywordSpottingPipelineOptions,
   KwsConcreteModelType,
   KwsModelType,

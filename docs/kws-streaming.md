@@ -369,7 +369,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KwsDetectOptions` | Options for `detectKwsModel` (`assetName?`, `modelType?`, `quantization?`) |
 | `KwsDetectModelResult` | Return of `detectKwsModel()` (`success`, `error?`, `isStreaming`, `paths`, `quantization`, …) |
 | `KeywordSpottingInitializeOptions` | Discriminated union: `KeywordSpottingAutoInitializeOptions \| KeywordSpottingCustomInitializeOptions` |
-| `KeywordSpottingInitOptionsShared` | Shared fields: `keywordsPath?`, `keywordsScore?`, `keywordsThreshold?`, `numTrailingBlanks?`, `maxActivePaths?`, `numThreads?`, `provider?`, `debug?` |
+| `KeywordSpottingInitializeOptionsShared` | Shared fields: `keywordsPath?`, `keywordsScore?`, `keywordsThreshold?`, `numTrailingBlanks?`, `maxActivePaths?`, `numThreads?`, `provider?`, `debug?` |
 | `KeywordSpottingAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization` |
 | `KeywordSpottingCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType: 'transducer'`, `customConfig: KwsCustomConfig` |
 | `KeywordSpottingPipelineOptions` | `chunkSize?`, `keywords?`, `onKeyword?` |

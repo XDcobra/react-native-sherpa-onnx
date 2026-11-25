@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
     startAudioTaggingOfflineLivePipeline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -87,7 +87,7 @@ describe('audio tagging live overload', () => {
     initializeAudioTagging: jest.Mock;
     startAudioTaggingOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
-    unloadAudioTagging: jest.Mock;
+    destroyAudioTagging: jest.Mock;
   };
 
   const LIVE_AUDIO = 'live_11111111-1111-1111-1111-111111111111';
@@ -109,7 +109,7 @@ describe('audio tagging live overload', () => {
       pipelineId: 'at_live_test',
     });
     mockNative.stopStreamingPipeline.mockResolvedValue(null);
-    mockNative.unloadAudioTagging.mockResolvedValue(null);
+    mockNative.destroyAudioTagging.mockResolvedValue(null);
 
     mockAttachSegmentationEngine.mockResolvedValue({ engineId: 'seg_eng_1' });
     mockGetSegmentationEngineInfo.mockResolvedValue({

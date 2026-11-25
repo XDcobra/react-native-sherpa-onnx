@@ -1,9 +1,9 @@
 import type {
-  OfflinePunctuationCustomPathKey,
+  PunctuationCustomPathKey,
   StreamingPunctuationCustomPathKey,
 } from 'react-native-sherpa-onnx/punctuation';
 
-const OFFLINE_LABELS: Record<OfflinePunctuationCustomPathKey, string> = {
+const OFFLINE_LABELS: Record<PunctuationCustomPathKey, string> = {
   ct_transformer: 'CT-Transformer ONNX',
 };
 
@@ -12,8 +12,8 @@ const STREAMING_LABELS: Record<StreamingPunctuationCustomPathKey, string> = {
   bpe_vocab: 'BPE vocabulary',
 };
 
-export function labelForOfflinePunctuationCustomPathKey(
-  key: OfflinePunctuationCustomPathKey
+export function labelForPunctuationCustomPathKey(
+  key: PunctuationCustomPathKey
 ): string {
   return OFFLINE_LABELS[key] ?? key;
 }

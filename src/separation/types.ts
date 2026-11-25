@@ -28,28 +28,30 @@ export const SEPARATION_MODEL_TYPES: readonly SeparationModelType[] = [
   'auto',
 ] as const;
 
-export type SeparationInitOptionsShared = {
+export type SeparationInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
-export type SeparationAutoInitializeOptions = SeparationInitOptionsShared & {
-  initMode?: 'auto';
-  modelSource: FileSource;
-  quantization?: QuantizationPreference;
-  modelType?: SeparationModelType;
-};
+export type SeparationAutoInitializeOptions =
+  SeparationInitializeOptionsShared & {
+    initMode?: 'auto';
+    modelSource: FileSource;
+    quantization?: QuantizationPreference;
+    modelType?: SeparationModelType;
+  };
 
-export type SeparationCustomInitializeOptions = SeparationInitOptionsShared &
-  (
-    | {
-        initMode: 'custom';
-        modelType: 'spleeter';
-        customConfig: SpleeterCustomConfig;
-      }
-    | { initMode: 'custom'; modelType: 'uvr'; customConfig: UvrCustomConfig }
-  );
+export type SeparationCustomInitializeOptions =
+  SeparationInitializeOptionsShared &
+    (
+      | {
+          initMode: 'custom';
+          modelType: 'spleeter';
+          customConfig: SpleeterCustomConfig;
+        }
+      | { initMode: 'custom'; modelType: 'uvr'; customConfig: UvrCustomConfig }
+    );
 
 export type SeparationInitializeOptions =
   | SeparationAutoInitializeOptions

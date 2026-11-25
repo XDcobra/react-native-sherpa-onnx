@@ -303,10 +303,10 @@ const textOut = await createEmptyLiveTextBuffer({
 
 | Type | Description |
 | --- | --- |
-| `PunctuationModelType` | `'ct_transformer' \| 'cnn_bilstm' \| 'auto'` (detection) |
-| `StreamingPunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
+| `StreamingPunctuationModelType` | `'cnn_bilstm' \| 'auto'` |
 | `StreamingPunctuationConcreteModelType` | `'cnn_bilstm'` |
-| `StreamingPunctuationInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
+| `STREAMING_PUNCTUATION_MODEL_TYPES` | every `StreamingPunctuationModelType` value |
+| `StreamingPunctuationInitializeOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `StreamingPunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |
 | `StreamingPunctuationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType: 'cnn_bilstm'`, `customConfig` + shared |
 | `StreamingPunctuationInitializeOptions` | Union of auto and custom init options |
@@ -324,7 +324,7 @@ const textOut = await createEmptyLiveTextBuffer({
 | `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
 | `StreamingPipelineCompletion` | Settles when the worker fully stops |
 
-Offline types (`OfflinePunctuationEngine`, `OfflinePunctuationInitializeOptions`, `OfflinePunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
+Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
 
 ---
 

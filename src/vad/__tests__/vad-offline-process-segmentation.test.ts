@@ -12,7 +12,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeVad: (...args: unknown[]) => mockInitializeVad(...args),
     detectVadModel: (...args: unknown[]) => mockDetectVadModel(...args),
     runVadOffline: (...args: unknown[]) => mockRunVadOffline(...args),
-    unloadVad: (...args: unknown[]) => mockUnloadVad(...args),
+    destroyVad: (...args: unknown[]) => mockUnloadVad(...args),
   },
 }));
 
@@ -86,7 +86,7 @@ jest.mock('../../segmentbuffer', () => ({
 import type { OrchestrationProgress } from '../types';
 import type { SpeechSegment } from '../../segment/segment';
 
-const { createStreamingVAD } = jest.requireActual(
+const { createStreamingVad } = jest.requireActual(
   '../engine'
 ) as typeof import('../engine');
 
@@ -283,7 +283,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
   });
 
   async function createEngine() {
-    return createStreamingVAD({
+    return createStreamingVad({
       modelSource: { kind: 'fs', path: '/tmp/vad-model' },
       modelType: 'silero_vad',
       sampleRate: 16000,

@@ -17,6 +17,7 @@ import {
 import { ModelCategory } from '../download/types';
 
 export { createAlignment } from './engine';
+export { ALIGNMENT_MODEL_TYPES } from './types';
 export type { AlignmentEngine, AlignmentEngineOptions } from './engine';
 export {
   assertAlignmentCustomConfig,

@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeTts: jest.fn(),
-    unloadTts: jest.fn(),
+    destroyTts: jest.fn(),
     getTtsSampleRate: jest.fn(),
     getTtsNumSpeakers: jest.fn(),
     populateOfflineAudioBufferIfEmpty: jest.fn(),
@@ -49,7 +49,7 @@ jest.mock('../orchestrate', () => ({
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { addSegmentLink, createSegmentLinkMap } from '../../segment';
-import { createTTS } from '../index';
+import { createTts } from '../index';
 import { runOfflineTtsPipeline } from '../orchestrate';
 import type { OfflineAudioBufferRef } from '../../audiobuffer/types';
 import type { OfflineTextBufferRef } from '../../textbuffer/types';
@@ -64,7 +64,7 @@ describe('tts mode 2 link map integration', () => {
 
   const native = SherpaOnnx as unknown as {
     initializeTts: jest.Mock;
-    unloadTts: jest.Mock;
+    destroyTts: jest.Mock;
     getTtsSampleRate: jest.Mock;
     getTtsNumSpeakers: jest.Mock;
     populateOfflineAudioBufferIfEmpty: jest.Mock;
@@ -76,7 +76,7 @@ describe('tts mode 2 link map integration', () => {
       success: true,
       detectedModels: [{ type: 'vits', modelDir: '/models/tts' }],
     });
-    native.unloadTts.mockResolvedValue(undefined);
+    native.destroyTts.mockResolvedValue(undefined);
     native.getTtsSampleRate.mockResolvedValue(22050);
     native.getTtsNumSpeakers.mockResolvedValue(1);
     native.populateOfflineAudioBufferIfEmpty.mockResolvedValue(undefined);
@@ -115,7 +115,7 @@ describe('tts mode 2 link map integration', () => {
   });
 
   it('creates and populates link map when caller does not supply one', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -150,7 +150,7 @@ describe('tts mode 2 link map integration', () => {
   });
 
   it('reuses caller-supplied link map', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 

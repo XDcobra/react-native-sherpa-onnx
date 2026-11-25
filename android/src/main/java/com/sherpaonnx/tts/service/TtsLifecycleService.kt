@@ -76,7 +76,7 @@ internal class TtsLifecycleService(
     }
   }
 
-  fun unloadTts(instanceId: String, promise: Promise) {
+  fun destroyTts(instanceId: String, promise: Promise) {
     try {
       val inst = repository.remove(instanceId)
       if (inst != null) {

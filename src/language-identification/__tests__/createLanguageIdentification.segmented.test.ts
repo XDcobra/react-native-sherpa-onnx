@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeLanguageId: jest.fn(),
     identifyLanguageOffline: jest.fn(),
     labelLanguageIdOfflineSegments: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     detectLanguageIdModel: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'languageId',

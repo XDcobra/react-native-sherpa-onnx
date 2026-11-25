@@ -324,7 +324,7 @@ export async function createKeywordSpotting(
         activePipelineId = null;
       }
 
-      await SherpaOnnx.unloadKeywordSpotting(instanceId);
+      await SherpaOnnx.destroyKeywordSpotting(instanceId);
 
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy done', { instanceId });

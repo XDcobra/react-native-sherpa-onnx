@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     computeAudioVisualizationProfile: jest.fn(),
-    installJSI: jest.fn(() => true),
+    installJsi: jest.fn(() => true),
   },
 }));
 

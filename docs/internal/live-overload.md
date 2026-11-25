@@ -8,7 +8,7 @@
 
 ## 1. The Overload Principle (Mandatory Segmentation)
 
-Every offline batch engine (`createSTT`, `createTTS`, `createOfflinePunctuation`, `createEnhancement`) exposes a **second method overload** on its primary verb (`transcribe`, `synthesize`, `punctuate`, `enhance`) that accepts **live buffers** and **requires a segmentation policy**.
+Every offline batch engine (`createStt`, `createTts`, `createPunctuation`, `createEnhancement`) exposes a **second method overload** on its primary verb (`transcribe`, `synthesize`, `punctuate`, `enhance`) that accepts **live buffers** and **requires a segmentation policy**.
 
 The mental model:
 
@@ -26,7 +26,7 @@ Without segmentation, an offline decoder would have to wait for the entire strea
 
 ### Commit-only output (no partials)
 
-The live overload is **commit-only**. Between two segmentation commits there is no partial hypothesis from the offline decoder. `onPartial` is not exposed on any `*LivePipelineOptions` type. Apps that need in-utterance partial results must use the true streaming engine (`createStreamingSTT`, etc.).
+The live overload is **commit-only**. Between two segmentation commits there is no partial hypothesis from the offline decoder. `onPartial` is not exposed on any `*LivePipelineOptions` type. Apps that need in-utterance partial results must use the true streaming engine (`createStreamingStt`, etc.).
 
 Each feature's options type provides an **`onSegment`** mirror callback that fires once per committed output segment.
 
@@ -209,7 +209,7 @@ The subscription is automatically cleaned up when `handle.completed` settles (re
 
 ## 5. Per-Feature Implementation Summary
 
-### STT (`createSTT().transcribe(LiveAudio, LiveText, options)`)
+### STT (`createStt().transcribe(LiveAudio, LiveText, options)`)
 
 | Aspect | Value |
 |---|---|
@@ -221,7 +221,7 @@ The subscription is automatically cleaned up when `handle.completed` settles (re
 | Options type | `SttLivePipelineOptions` — extends `LiveOfflinePipelineBaseOptions` + `onSegment?` |
 | Pipeline handle | `SttPipelineHandle` extends `StreamingPipelineHandle` |
 
-### TTS (`createTTS().synthesize(LiveText, LiveAudio, options)`)
+### TTS (`createTts().synthesize(LiveText, LiveAudio, options)`)
 
 | Aspect | Value |
 |---|---|
@@ -234,7 +234,7 @@ The subscription is automatically cleaned up when `handle.completed` settles (re
 | Pipeline handle | `TtsPipelineHandle` extends `StreamingPipelineHandle` |
 | Special | Voice cloning options (`referenceAudioBufferId`, `referenceText`) are passed to native. Text-domain engines omit `segmentLiveBufferId`. |
 
-### Punctuation (`createOfflinePunctuation().punctuate(LiveText, LiveText, options)`)
+### Punctuation (`createPunctuation().punctuate(LiveText, LiveText, options)`)
 
 | Aspect | Value |
 |---|---|
@@ -320,7 +320,7 @@ Both buffers must be live **or** both offline. Mixed calls throw `*_INVALID_ARGU
 | **Speaker identification** | ✅ `labelLiveSegments(LiveAudio, LiveSegment, { segmentation })` | Implemented — native `startSpeakerIdentificationOfflineLivePipeline` (see §11) |
 | **Spoken language identification** | ✅ `identify(LiveAudio, LiveText, { segmentation })` | Implemented — native `startLanguageIdOfflineLivePipeline` |
 | **Audio tagging** | ✅ `tag(LiveAudio, LiveText, { segmentation })` | Implemented — native `startAudioTaggingOfflineLivePipeline` |
-| VAD | ❌ | N/A — VAD **is** the segmentation primitive; `createStreamingVAD.process()` already accepts both buffer families |
+| VAD | ❌ | N/A — VAD **is** the segmentation primitive; `createStreamingVad.process()` already accepts both buffer families |
 | Alignment | ❌ | Structurally incompatible (closed, bounded problem) |
 | Diarization | ❌ | Placeholder — revisit at implementation time |
 

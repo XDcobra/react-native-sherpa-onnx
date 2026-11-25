@@ -52,7 +52,7 @@
     resolve(@(numSpeakers));
 }
 
-- (void)so_unloadTts:(NSString *)instanceId
+- (void)so_destroyTts:(NSString *)instanceId
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {

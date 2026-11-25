@@ -498,7 +498,7 @@ internal class SherpaOnnxLanguageIdHelper {
     }
   }
 
-  fun unloadLanguageId(
+  fun destroyLanguageId(
     instanceId: String,
     promise: Promise
   ) {

@@ -17,7 +17,7 @@ Shared handle lifecycle: [streaming-pipelines-overview.md](streaming-pipelines-o
 ## Quick start
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
@@ -29,7 +29,7 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/absolute/path/to/vits-piper-en' },
   modelType: 'vits',
 });
@@ -69,7 +69,7 @@ await tts.destroy();
 | **Text in** | [`LiveTextBuffer`](textbuffer-streaming.md) (`txt_live_*`) | Offline uses `OfflineTextBuffer` (`txt_off_*`) |
 | **Audio out** | [`LiveAudioBuffer`](audiobuffer-streaming.md) (`live_*`) | Sample rate must match model; offline uses empty `OfflineAudioBuffer` (`off_*`) |
 | **Return** | `TtsPipelineHandle` | Offline: `TtsSynthesisResult` / void path |
-| **Engine** | Same `TtsEngine` as offline (`createTTS`) | `synthesize(LiveText, LiveAudio, options)` |
+| **Engine** | Same `TtsEngine` as offline (`createTts`) | `synthesize(LiveText, LiveAudio, options)` |
 | **Pipeline handle** | `TtsPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 Mixed live/offline arguments throw `TTS_INVALID_ARGUMENT`.
@@ -148,7 +148,7 @@ const handle = await tts.synthesize(textIn, audioOut, {
 
 ```mermaid
 flowchart LR
-  A[LiveTextBuffer] --> B["createTTS().synthesize live overload"]
+  A[LiveTextBuffer] --> B["createTts().synthesize live overload"]
   B --> C[LiveAudioBuffer]
   C --> D[PCM Player or downstream]
 ```
@@ -220,7 +220,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 Start live TTS and a player on the output ring first, then keep appending text segments — audio starts playing before you finalize the text buffer or await `completed`.
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
@@ -234,7 +234,7 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/path/to/tts-model' },
   modelType: 'auto',
 });

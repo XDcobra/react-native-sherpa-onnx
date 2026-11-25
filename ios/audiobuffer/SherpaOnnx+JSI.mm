@@ -75,7 +75,7 @@ static BOOL SherpaInstallJSIWithRuntime(facebook::jsi::Runtime *runtime)
   return [self tryInstallJSIViaBridge];
 }
 
-- (NSNumber *)installJSI
+- (NSNumber *)installJsi
 {
   return @([self autoInstallJSI]);
 }

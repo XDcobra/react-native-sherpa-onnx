@@ -31,7 +31,7 @@ When you need full-history guarantees beyond the active window, enable spooling 
 ### Streaming STT -> LiveTextBuffer
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -92,7 +92,7 @@ const liveText = await createEmptyLiveTextBuffer({
   },
 });
 
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });

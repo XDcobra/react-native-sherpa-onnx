@@ -33,7 +33,7 @@ import {
   bundledModelFileSource,
   listAssetModels,
 } from 'react-native-sherpa-onnx/utils';
-import { detectSttModel, createSTT } from 'react-native-sherpa-onnx/stt';
+import { detectSttModel, createStt } from 'react-native-sherpa-onnx/stt';
 
 // 1) Discover bundled models
 const models = await listAssetModels();
@@ -47,7 +47,7 @@ const detection = await detectSttModel(modelSource);
 if (!detection.success) throw new Error(detection.error ?? 'Invalid pack');
 
 // 4) Create engine (auto mode — SDK detects type from folder)
-const stt = await createSTT({ modelSource, modelType: 'auto' });
+const stt = await createStt({ modelSource, modelType: 'auto' });
 ```
 
 ---
@@ -318,7 +318,7 @@ function autoModelFileSource(
 
 ```typescript
 const source = autoModelFileSource('models/my-pack', ['apkAsset', 'files', 'fs']);
-const stt = await createSTT({ modelSource: source, modelType: 'auto' });
+const stt = await createStt({ modelSource: source, modelType: 'auto' });
 ```
 
 Builds `{ kind: 'auto', path, tryOrder }`. First existing directory wins. Detect/init only.

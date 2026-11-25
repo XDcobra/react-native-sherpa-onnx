@@ -193,7 +193,7 @@ export async function createAudioTagging(
     async destroy(): Promise<void> {
       if (isDestroyed) return;
       isDestroyed = true;
-      await SherpaOnnx.unloadAudioTagging(instanceId);
+      await SherpaOnnx.destroyAudioTagging(instanceId);
     },
   };
 }

@@ -186,7 +186,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
   }
 }
 
-- (void)initializeOnlineEnhancement:(NSString *)instanceId
+- (void)initializeStreamingEnhancement:(NSString *)instanceId
                             options:(JS::NativeSherpaOnnx::EnhancementInitBridgeOptions &)options
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject

@@ -27,9 +27,9 @@ import {
 } from '../segment/runtime-state';
 import type { SpeechSegment } from '../segment/segment';
 import {
-  installJSI as installJSIBindings,
-  isJSIAvailable,
-  requireJSI,
+  installJsi as installJSIBindings,
+  isJsiAvailable,
+  requireJsi,
 } from './jsi';
 import { PipelineAudioErrorCode } from './types';
 import type {
@@ -817,7 +817,7 @@ export function createOfflineAudioBufferFromSamples(
   }
 
   // Resampling happens natively (band-limited with FFmpeg linked).
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const json = jsi.createOfflineFromSamples(
     getFloat32ArrayBuffer(samples),
     inputSampleRateHz,
@@ -1135,7 +1135,7 @@ export function appendSamplesToLiveAudioBuffer(
   samples: Float32Array,
   sampleRate: number
 ): void {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveLiveAudioBufferId(liveBufferId);
   jsi.appendSamplesToLive(id, getFloat32ArrayBuffer(samples), sampleRate);
 }
@@ -1278,7 +1278,7 @@ export function getOfflineAudioBufferSamplesSlice(
   startFrame: number,
   frameCount: number
 ): Float32Array {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveOfflineAudioBufferId(offlineBufferId);
   const buffer = jsi.getOfflineBufferSamples(id, startFrame, frameCount);
   return new Float32Array(buffer);
@@ -1322,7 +1322,7 @@ export function copyOfflineAudioBufferSamplesInto(
   if (dest.length === 0) {
     return 0;
   }
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   return jsi.copyOfflineBufferSamplesInto(
     id,
     startFrame,
@@ -1348,7 +1348,7 @@ export function getLiveAudioBufferSamplesSlice(
   startFrame: number,
   frameCount: number
 ): Float32Array {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveLiveAudioBufferId(liveBufferId);
   const buffer = jsi.getLiveBufferSamples(id, startFrame, frameCount);
   return new Float32Array(buffer);
@@ -1358,8 +1358,8 @@ export function getLiveAudioBufferSamplesSlice(
  * Install JSI bindings manually as fallback.
  * Usually not needed because native auto-installs during module setup.
  */
-export function installJSI(): boolean {
-  if (isJSIAvailable()) {
+export function installJsi(): boolean {
+  if (isJsiAvailable()) {
     return true;
   }
   return installJSIBindings();
@@ -1605,7 +1605,7 @@ export type {
 export { PipelineAudioErrorCode, DecodeErrorCode } from './types';
 export { createOfflineAudioBufferFromRanges } from './ranges';
 export type { StreamEventSpec } from '../pipeline/streamEvents';
-export { isJSIAvailable } from './jsi';
+export { isJsiAvailable } from './jsi';
 
 export type {
   StreamingPipelineCompletion,

@@ -433,7 +433,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise.resolve(sampleRate)
   }
 
-  fun unloadEnhancement(instanceId: String, promise: Promise) {
+  fun destroyEnhancement(instanceId: String, promise: Promise) {
     stopActiveLivePipeline(instanceId)
     val inst = instances.remove(instanceId)
     if (inst != null) {
@@ -447,7 +447,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise.resolve(null)
   }
 
-  fun initializeOnlineEnhancement(
+  fun initializeStreamingEnhancement(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,

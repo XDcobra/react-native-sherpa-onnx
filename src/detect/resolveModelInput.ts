@@ -3,7 +3,7 @@
  *
  * This is not part of `fileio`: `fileio` handles copy/save/share and defines source *types*.
  * Model engines need a filesystem directory and/or a release-asset name for heuristics —
- * that mapping lives here and is shared by `detectModel`, `detectSttModel`, `createTTS`, etc.
+ * that mapping lives here and is shared by `detectModel`, `detectSttModel`, `createTts`, etc.
  *
  * Concrete kinds/bases map to exactly one strategy. `kind: 'auto'` tries an explicit
  * {@link FileSourceAutoTryTarget} list in order and uses the first resolvable directory.

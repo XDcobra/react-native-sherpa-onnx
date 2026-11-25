@@ -325,7 +325,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `EnhancementModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock' \| 'auto'` |
 | `ENHANCEMENT_MODEL_TYPES` | Readonly runtime list including `'auto'` |
 | `EnhancementConcreteModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock'` |
-| `EnhancementInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
+| `EnhancementInitializeOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `EnhancementAutoInitializeOptions` | Auto-init union (`modelSource` + `modelType`) |
 | `EnhancementCustomInitializeOptions` | Custom-init union (`initMode: 'custom'`, `customConfig`) |
 | `EnhancementInitializeOptions` | Auto or custom init |

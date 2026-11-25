@@ -10,7 +10,7 @@ jest.mock('react-native', () => {
     renderVideoFrame: jest.fn(),
     renderVideoThumbnails: jest.fn(),
     createOfflineVideoBufferFromFile: jest.fn(),
-    releaseVideoBuffer: jest.fn(),
+    releasePipelineVideoBuffer: jest.fn(),
     probeVideoFileContainer: jest.fn(),
     getHdrExportSupport: jest.fn(),
     cancelDecode: jest.fn(),
@@ -61,7 +61,7 @@ beforeEach(() => {
   native.createOfflineVideoBufferFromFile!.mockImplementation(async () => ({
     bufferId: `vid_off_00000000-0000-0000-0000-00000000000${++n}`,
   }));
-  native.releaseVideoBuffer!.mockResolvedValue(undefined);
+  native.releasePipelineVideoBuffer!.mockResolvedValue(undefined);
 });
 
 describe('color wire (E25)', () => {

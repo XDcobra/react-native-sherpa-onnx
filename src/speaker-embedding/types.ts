@@ -24,14 +24,14 @@ export type SpeakerEmbeddingModelType =
 export const SPEAKER_EMBEDDING_MODEL_TYPES: readonly SpeakerEmbeddingModelType[] =
   ['wespeaker', '3d-speaker', 'nemo', 'auto'] as const;
 
-export type SpeakerEmbeddingInitOptionsShared = {
+export type SpeakerEmbeddingInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
 export type SpeakerEmbeddingAutoInitializeOptions =
-  SpeakerEmbeddingInitOptionsShared & {
+  SpeakerEmbeddingInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -39,7 +39,7 @@ export type SpeakerEmbeddingAutoInitializeOptions =
   };
 
 export type SpeakerEmbeddingCustomInitializeOptions =
-  SpeakerEmbeddingInitOptionsShared & {
+  SpeakerEmbeddingInitializeOptionsShared & {
     initMode: 'custom';
     modelType: SpeakerEmbeddingConcreteModelType;
     customConfig: SpeakerEmbeddingCustomConfig;

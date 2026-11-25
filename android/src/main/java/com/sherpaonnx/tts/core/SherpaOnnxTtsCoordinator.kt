@@ -88,8 +88,8 @@ internal class SherpaOnnxTtsCoordinator(
   fun getTtsNumSpeakers(instanceId: String, promise: Promise) =
     lifecycleService.getTtsNumSpeakers(instanceId, promise)
 
-  fun unloadTts(instanceId: String, promise: Promise) =
-    lifecycleService.unloadTts(instanceId, promise)
+  fun destroyTts(instanceId: String, promise: Promise) =
+    lifecycleService.destroyTts(instanceId, promise)
 
   fun detectTtsModel(modelDir: String, assetName: String?, modelType: String?, quantization: String?, promise: Promise) =
     lifecycleService.detectTtsModel(modelDir, assetName, modelType, quantization, promise)

@@ -199,7 +199,7 @@ class SherpaOnnxPunctuationHelper(
     }
   }
 
-  fun initializeOfflinePunctuation(
+  fun initializePunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
@@ -228,7 +228,7 @@ class SherpaOnnxPunctuationHelper(
         initializeOfflinePunctuationAuto(instanceId, parsed, promise)
       }
     } catch (e: Exception) {
-      Log.e("SherpaOnnxPunct", "initializeOfflinePunctuation", e)
+      Log.e("SherpaOnnxPunct", "initializePunctuation", e)
       promise.reject(
         PunctuationErrorCodes.INIT_ERROR,
         "Failed to initialize offline punctuation: ${e.message}",
@@ -574,7 +574,7 @@ class SherpaOnnxPunctuationHelper(
     promise.resolve(m)
   }
 
-  fun unloadOfflinePunctuation(
+  fun destroyPunctuation(
     instanceId: String,
     promise: Promise
   ) {

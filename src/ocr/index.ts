@@ -47,10 +47,10 @@ import type {
   OcrElement,
   OcrElementKind,
   OcrEngine,
-  OcrFamily,
+  OcrConcreteModelType,
   OcrEngineForInit,
   OcrInitializeOptions,
-  OcrInstructionFamily,
+  OcrInstructionModelType,
   OcrInstructionOf,
   OcrModelType,
   OcrProgressNativeEvent,
@@ -72,7 +72,7 @@ const getNative = (): Spec =>
 let ocrInstanceCounter = 0;
 let opIdCounter = 0;
 
-function asOcrFamily(raw: string | undefined): OcrFamily {
+function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   if (
     raw === 'ppocr' ||
     raw === 'doctr' ||
@@ -88,7 +88,7 @@ function asOcrFamily(raw: string | undefined): OcrFamily {
 }
 
 function assertNativeCapabilities(
-  family: OcrFamily,
+  family: OcrConcreteModelType,
   reported: {
     tasks?: string[];
     granularities?: string[];
@@ -397,7 +397,7 @@ function missingExtras(): never {
 
 function readVlmBase(
   raw: OcrRecognizeNativeResult,
-  family: OcrInstructionFamily
+  family: OcrInstructionModelType
 ): {
   rawText: string;
   complete: boolean;
@@ -420,7 +420,7 @@ function readVlmBase(
   };
 }
 
-function readInstruction<F extends OcrInstructionFamily>(
+function readInstruction<F extends OcrInstructionModelType>(
   raw: OcrRecognizeNativeResult,
   family: F
 ): OcrInstructionOf<F> {
@@ -429,10 +429,10 @@ function readInstruction<F extends OcrInstructionFamily>(
       ? raw.instructionSpec
       : encodeOcrRecognizeSpec(family);
   const decoded = decodeOcrRecognizeSpec(spec);
-  if (decoded.family !== family) {
+  if (decoded.modelType !== family) {
     throw Object.assign(
       new Error(
-        `instructionSpec family ${decoded.family} does not match ${family}`
+        `instructionSpec model type ${decoded.modelType} does not match ${family}`
       ),
       { code: OcrErrorCode.INSTRUCTION_FAMILY_MISMATCH }
     );
@@ -525,7 +525,7 @@ function readRecognizeResult(
   ) {
     const vlm = readVlmBase(raw, family);
     return {
-      family,
+      modelType: family,
       instruction: readInstruction(raw, family),
       spanCount: raw.spanCount,
       raw: vlm.rawText,
@@ -535,7 +535,7 @@ function readRecognizeResult(
       stopReason: vlm.stopReason,
     } as OcrRecognizeResult;
   }
-  return { family, spanCount: raw.spanCount };
+  return { modelType: family, spanCount: raw.spanCount };
 }
 
 /**
@@ -544,14 +544,14 @@ function readRecognizeResult(
  * @throws {Error} `OCR_INTERNAL_ERROR` — family could not be resolved.
  * @throws {Error} `OCR_CAPABILITIES_MISMATCH` — native tasks/granularities do not match the family.
  */
-export async function createOCR<O extends OcrInitializeOptions>(
+export async function createOcr<O extends OcrInitializeOptions>(
   options: O
 ): Promise<OcrEngineForInit<O>> {
   const instanceId = `ocr_${++ocrInstanceCounter}`;
   const bridge = await buildOcrInitBridgeOptions(options);
   if (__DEV__) {
     console.log(
-      `[SherpaOnnx:ocr] createOCR instance=${instanceId} mode=${
+      `[SherpaOnnx:ocr] createOcr instance=${instanceId} mode=${
         bridge.initMode ?? 'auto'
       } type=${bridge.modelType} dir=${bridge.modelDir ?? '(custom paths)'}`
     );
@@ -574,7 +574,7 @@ export async function createOCR<O extends OcrInitializeOptions>(
 
   const engine = {
     instanceId,
-    family: resolvedFamily,
+    modelType: resolvedFamily,
     capabilities: OCR_CAPABILITIES[resolvedFamily],
     async recognize(
       imageBuffer: Parameters<OcrEngine['recognize']>[0],
@@ -650,7 +650,7 @@ export async function createOCR<O extends OcrInitializeOptions>(
     async destroy() {
       if (destroyed) return;
       destroyed = true;
-      await getNative().unloadOcr(instanceId);
+      await getNative().destroyOcr(instanceId);
       if (__DEV__) {
         console.log(`[SherpaOnnx:ocr] destroy instance=${instanceId}`);
       }
@@ -663,9 +663,8 @@ export async function createOCR<O extends OcrInitializeOptions>(
 export type {
   OcrModelType,
   OcrConcreteModelType,
-  OcrFamily,
   OcrPixelRect,
-  OcrInstructionFamily,
+  OcrInstructionModelType,
   OcrInstructionOf,
   OcrTaskOf,
   OcrDocVlmElement,

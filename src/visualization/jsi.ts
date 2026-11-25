@@ -1,4 +1,4 @@
-import { requireJSI } from '../audiobuffer/jsi';
+import { requireJsi } from '../audiobuffer/jsi';
 import { sdkError } from '../sdkError';
 
 export function takeVisualizationFrames(transferId: string): ArrayBuffer {
@@ -10,7 +10,7 @@ export function takeVisualizationFrames(transferId: string): ArrayBuffer {
     );
   }
 
-  const jsi = requireJSI() as {
+  const jsi = requireJsi() as {
     takeVisualizationFrames?: (value: string) => ArrayBuffer;
   };
 

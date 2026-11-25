@@ -58,12 +58,12 @@ Delete `abortSignal?` from:
 - `TtsSynthesisOptions` — `src/tts/types.ts`
 - `SeparateOptions` — `src/separation/types.ts`
 - `EnhanceOptions` — `src/enhancement/types.ts`
-- `VADOfflineRunOptions` — `src/vad/types.ts`
-- `OfflinePunctuateOptions` — `src/punctuation/types.ts`
+- `VadOfflineRunOptions` — `src/vad/types.ts`
+- `PunctuateOptions` — `src/punctuation/types.ts`
 
 ### Result types
 
-Drop `'cancelled'` from the `status` union of `SttTranscribeResult`, `TtsSynthesisResult`, `SeparationResult`, `EnhancementResult`, and `OfflinePunctuateResult` (same files).
+Drop `'cancelled'` from the `status` union of `SttTranscribeResult`, `TtsSynthesisResult`, `SeparationResult`, `EnhancementResult`, and `PunctuateResult` (same files).
 
 ### Shared orchestrator (`src/pipeline/offlineOrchestrator.ts`)
 

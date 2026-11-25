@@ -708,7 +708,7 @@ class SherpaOnnxVadHelper(
     promise.resolve(false)
   }
 
-  fun unloadVad(instanceId: String, promise: Promise) {
+  fun destroyVad(instanceId: String, promise: Promise) {
     stopAndRemovePipelineForInstance(instanceId)
     val instance = instances.remove(instanceId)
     if (instance != null) {

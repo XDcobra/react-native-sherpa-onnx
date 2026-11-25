@@ -51,7 +51,7 @@ export const AudioTaggingErrorCode = {
   NOT_IMPLEMENTED: 'AUDIO_TAGGING_NOT_IMPLEMENTED',
 } as const;
 
-export type AudioTaggingInitOptionsShared = {
+export type AudioTaggingInitializeOptionsShared = {
   /** Default top-K applied when `tag()` omits `topK`. */
   topK?: number;
   numThreads?: number;
@@ -60,7 +60,7 @@ export type AudioTaggingInitOptionsShared = {
 };
 
 export type AudioTaggingAutoInitializeOptions =
-  AudioTaggingInitOptionsShared & {
+  AudioTaggingInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -68,7 +68,7 @@ export type AudioTaggingAutoInitializeOptions =
   };
 
 export type AudioTaggingCustomInitializeOptions =
-  AudioTaggingInitOptionsShared & {
+  AudioTaggingInitializeOptionsShared & {
     initMode: 'custom';
     modelType: AudioTaggingConcreteModelType;
     customConfig: AudioTaggingCustomConfig;

@@ -120,7 +120,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     nativeShutdownAllOnline()
   }
 
-  fun initializeOnlinePunctuation(
+  fun initializeStreamingPunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
@@ -149,7 +149,7 @@ class SherpaOnnxOnlinePunctuationHelper(
         initializeOnlinePunctuationAuto(instanceId, parsed, promise)
       }
     } catch (e: Exception) {
-      Log.e("SherpaOnnxPunct", "initializeOnlinePunctuation", e)
+      Log.e("SherpaOnnxPunct", "initializeStreamingPunctuation", e)
       promise.reject(PunctuationErrorCodes.INIT_ERROR, "Failed to initialize online punctuation: ${e.message}", e)
     }
   }
@@ -303,7 +303,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     promise.resolve(out)
   }
 
-  fun processOnlinePunctuationChunk(
+  fun processStreamingPunctuationChunk(
     instanceId: String,
     text: String,
     textInputNormalization: String?,
@@ -383,7 +383,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
   }
 
-  fun unloadOnlinePunctuation(instanceId: String, promise: Promise) {
+  fun destroyStreamingPunctuation(instanceId: String, promise: Promise) {
     onlineInstanceIds.remove(instanceId)
     releaseOnlineSafely(instanceId)
     promise.resolve(null)

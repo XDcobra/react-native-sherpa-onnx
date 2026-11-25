@@ -61,34 +61,34 @@ const getNative = (): Spec =>
 
 let attemptedInstall = false;
 
-export function isJSIAvailable(): boolean {
+export function isJsiAvailable(): boolean {
   return globalThis.__SherpaOnnxJSI != null;
 }
 
-export function installJSI(): boolean {
-  if (isJSIAvailable()) {
+export function installJsi(): boolean {
+  if (isJsiAvailable()) {
     return true;
   }
 
   if (attemptedInstall) {
-    return isJSIAvailable();
+    return isJsiAvailable();
   }
 
   attemptedInstall = true;
   try {
-    return getNative().installJSI() === true && isJSIAvailable();
+    return getNative().installJsi() === true && isJsiAvailable();
   } catch {
     return false;
   }
 }
 
-export function requireJSI(): SherpaOnnxJSI {
+export function requireJsi(): SherpaOnnxJSI {
   const jsi = globalThis.__SherpaOnnxJSI;
   if (jsi) {
     return jsi;
   }
 
-  if (installJSI() && globalThis.__SherpaOnnxJSI) {
+  if (installJsi() && globalThis.__SherpaOnnxJSI) {
     return globalThis.__SherpaOnnxJSI;
   }
 

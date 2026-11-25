@@ -609,7 +609,7 @@ static void FillSttModelPathsFromDict(
     }
 }
 
-- (void)unloadStt:(NSString *)instanceId
+- (void)destroyStt:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {

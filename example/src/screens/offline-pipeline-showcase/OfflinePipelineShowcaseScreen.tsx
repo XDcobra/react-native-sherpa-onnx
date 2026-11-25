@@ -20,12 +20,12 @@ import {
   onModelsListUpdated,
 } from 'react-native-sherpa-onnx/download';
 import {
-  createSTT,
+  createStt,
   detectSttModel,
   type SttEngine,
 } from 'react-native-sherpa-onnx/stt';
 import {
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsEngine,
 } from 'react-native-sherpa-onnx/tts';
@@ -384,7 +384,7 @@ export default function OfflinePipelineShowcaseScreen() {
       // ─── init engines ───────────────────────────────────────────────────────
       setStatusText('Initializing STT…');
       const sttSource = await resolveSttSource(selectedSttModel);
-      const sttEngine = await createSTT({
+      const sttEngine = await createStt({
         modelSource: sttSource,
         modelType: 'auto',
         numThreads: NUM_THREADS,
@@ -394,7 +394,7 @@ export default function OfflinePipelineShowcaseScreen() {
       setStatusText('Initializing TTS…');
       const ttsSource = await resolveTtsSource(selectedTtsModel);
       await ensureEnUsTtsLexiconForFileSource(ttsSource, selectedTtsModel);
-      const ttsEngine = await createTTS({
+      const ttsEngine = await createTts({
         modelSource: ttsSource,
         modelType: 'auto',
         numThreads: NUM_THREADS,

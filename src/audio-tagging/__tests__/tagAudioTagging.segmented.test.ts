@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'audiotagging',
       modelType: 'ced',

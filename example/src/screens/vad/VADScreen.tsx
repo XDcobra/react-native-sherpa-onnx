@@ -43,10 +43,10 @@ import {
   type SegmentMeta,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  type VADOfflineRunOptions,
-  type VADPipelineHandle,
-  type VADPipelineStatus,
-  type VADSummary,
+  type VadOfflineRunOptions,
+  type VadPipelineHandle,
+  type VadPipelineStatus,
+  type VadSummary,
 } from 'react-native-sherpa-onnx/vad';
 import {
   buildSegmentationOption,
@@ -132,14 +132,14 @@ export default function VADScreen() {
   const [pipelineId, setPipelineId] = useState<string | null>(null);
   const [isSpeechDetected, setIsSpeechDetected] = useState(false);
   const [pipelineStatus, setPipelineStatus] =
-    useState<VADPipelineStatus | null>(null);
-  const [summary, setSummary] = useState<VADSummary | null>(null);
+    useState<VadPipelineStatus | null>(null);
+  const [summary, setSummary] = useState<VadSummary | null>(null);
   const [segments, setSegments] = useState<SegmentMeta[]>([]);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [timelineExpanded, setTimelineExpanded] = useState(true);
   const [segmentsExpanded, setSegmentsExpanded] = useState(true);
 
-  const livePipelineRef = useRef<VADPipelineHandle | null>(null);
+  const livePipelineRef = useRef<VadPipelineHandle | null>(null);
   const liveAudioRef = useRef<LiveAudioBufferRef | null>(null);
   const liveSegmentRef = useRef<LiveSegmentBufferRef | null>(null);
   const offlineWidgetRef = useRef<OfflineAudioBufferWidgetHandle | null>(null);
@@ -795,7 +795,7 @@ export default function VADScreen() {
       );
 
       const builtSeg = buildSegmentationOption(offlineSegConfig);
-      let processOptions: VADOfflineRunOptions | undefined;
+      let processOptions: VadOfflineRunOptions | undefined;
       if (builtSeg?.mode === 'auto' && builtSeg.policy) {
         processOptions = {
           segmentation: { mode: 'auto', policy: builtSeg.policy },

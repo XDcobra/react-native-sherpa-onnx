@@ -586,7 +586,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   resolve(nil);
 }
 
-- (void)unloadOcr:(NSString *)instanceId
+- (void)destroyOcr:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
   OcrEngineRegistry::Instance().Destroy(instanceId ? [instanceId UTF8String] : "");

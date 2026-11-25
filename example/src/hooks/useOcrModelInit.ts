@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   assertOcrCustomConfig,
-  createOCR,
+  createOcr,
   detectOcrModel,
   type OcrConcreteModelType,
   type OcrCustomConfig,
   type OcrEngine,
-  type OcrFamily,
   type OcrDbDetectorOptions,
   type OcrInitializeOptions,
   type OcrPaddleocrVlOptions,
@@ -24,8 +23,8 @@ import {
   fillOcrCustomConfigFromModelFolder,
 } from '../utils/ocrCustomInitFill';
 import {
-  inferOcrFamilyFromFolder,
-  isVlmOcrFamily,
+  inferOcrModelTypeFromFolder,
+  isVlmOcrModelType,
 } from '../utils/ocrModelCatalog';
 import { useOcrModelCatalog } from './useOcrModelCatalog';
 import { useDeviceProviders } from '../providers/DeviceProvidersContext';
@@ -49,7 +48,7 @@ function ocrDbDetectorOptions(
 }
 
 function familyInitExtras(
-  family: OcrFamily | null,
+  family: OcrConcreteModelType | null,
   args: {
     detUnclipRatio: number;
     detBoxThresh: number;
@@ -88,7 +87,7 @@ function familyInitExtras(
       paddleocrVl: { maxPixels: args.maxPixels },
     };
   }
-  if (isVlmOcrFamily(family)) {
+  if (isVlmOcrModelType(family)) {
     return { maxNewTokens: args.maxNewTokens };
   }
   return {};
@@ -176,11 +175,11 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
   const [enableOrientationClassifier, setEnableOrientationClassifier] =
     useState(true);
 
-  const selectedFamily = useMemo<OcrFamily | null>(() => {
+  const selectedFamily = useMemo<OcrConcreteModelType | null>(() => {
     if (initMode === 'custom') {
       return customInitForm.modelType;
     }
-    return selectedFolder ? inferOcrFamilyFromFolder(selectedFolder) : null;
+    return selectedFolder ? inferOcrModelTypeFromFolder(selectedFolder) : null;
   }, [customInitForm.modelType, initMode, selectedFolder]);
   const [initBusy, setInitBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -325,7 +324,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
           ? `detect: modelType=${det.modelType ?? '?'}`
           : `detect failed: ${det.error ?? 'unknown'}`;
         const familyForInit =
-          inferOcrFamilyFromFolder(folderId) ??
+          inferOcrModelTypeFromFolder(folderId) ??
           asOcrFamily(det.success ? det.modelType : null);
         const maxLabel =
           customInitForm.maxNewTokens === 0
@@ -346,14 +345,14 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
             enableOrientationClassifier,
           }),
         } as OcrInitializeOptions;
-        const ocr = await createOCR(initOptions);
+        const ocr = await createOcr(initOptions);
         engineRef.current = ocr;
         const family =
           asOcrFamily(det.success ? det.modelType : null) ?? familyForInit;
         const message = `Ready · instance=${ocr.instanceId} · modelType=${
           familyForInit ?? 'auto'
         } · ${getModelDisplayName(folderId)}${
-          isVlmOcrFamily(familyForInit) ? ` · maxNewTokens=${maxLabel}` : ''
+          isVlmOcrModelType(familyForInit) ? ` · maxNewTokens=${maxLabel}` : ''
         }`;
         setEngineFamily(family);
         setInitializedFolder(folderId);
@@ -411,7 +410,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
         maxSideLen,
         enableOrientationClassifier,
       });
-      const ocr = await createOCR({
+      const ocr = await createOcr({
         initMode: 'custom',
         customConfig,
         provider: providerValue,
@@ -428,7 +427,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
           ? 'default'
           : String(customInitForm.maxNewTokens);
       const message = `Ready · instance=${ocr.instanceId} · custom:${family}${
-        isVlmOcrFamily(family) ? ` · maxNewTokens=${maxLabel}` : ''
+        isVlmOcrModelType(family) ? ` · maxNewTokens=${maxLabel}` : ''
       }`;
       setEngineFamily(family);
       setInitializedFolder(folder);

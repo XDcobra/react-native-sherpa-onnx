@@ -177,7 +177,7 @@ static TtsDetectResult DetectTtsModelFromFiles(
             result.detectedModels.push_back({TtsModelKindTag(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
-            "TTS: Name-only detection cannot validate files; run a full directory scan before createTTS.";
+            "TTS: Name-only detection cannot validate files; run a full directory scan before createTts.";
         if (modelType != "auto") {
             TtsModelKind sel = ParseTtsModelType(modelType);
             if (sel == TtsModelKind::kUnknown) {

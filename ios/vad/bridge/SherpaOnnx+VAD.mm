@@ -815,7 +815,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
 }
 
-- (void)unloadVad:(NSString *)instanceId
+- (void)destroyVad:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {

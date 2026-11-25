@@ -215,7 +215,7 @@ Unpack one archive into `targetDir` before `listModelsAtPath` / engine init.
 | Destination | Notes |
 | --- | --- |
 | Model discovery | `listModelsAtPath(targetDir)` |
-| Engine init | `createSTT` / `createTTS` / … with `{ kind: 'fs', path }` — [model-setup.md](./model-setup.md) |
+| Engine init | `createStt` / `createTts` / … with `{ kind: 'fs', path }` — [model-setup.md](./model-setup.md) |
 
 ```mermaid
 flowchart LR
@@ -391,7 +391,7 @@ for (const archive of archives) {
 import { listBundledArchives, extractArchive } from 'react-native-sherpa-onnx/extraction';
 import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import { fileModelPath, listModelsAtPath } from 'react-native-sherpa-onnx/utils';
-import { createSTT, detectSttModel } from 'react-native-sherpa-onnx/stt';
+import { createStt, detectSttModel } from 'react-native-sherpa-onnx/stt';
 
 const downloadsDir = `${DocumentDirectoryPath}/downloads`;
 const modelsDir = `${DocumentDirectoryPath}/models`;
@@ -410,7 +410,7 @@ if (sttModel) {
   const mp = fileModelPath(`${modelsDir}/${sttModel.folder}`);
   const detection = await detectSttModel(mp);
   if (detection.success) {
-    const stt = await createSTT({ modelSource: mp, modelType: 'auto' });
+    const stt = await createStt({ modelSource: mp, modelType: 'auto' });
   }
 }
 ```

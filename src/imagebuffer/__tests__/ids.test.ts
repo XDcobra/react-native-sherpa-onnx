@@ -6,7 +6,7 @@ jest.mock('react-native', () => {
     ingestFileToLiveImageBuffer: jest.fn(),
     finalizeLiveImageBuffer: jest.fn(),
     getOfflineImageBufferInfo: jest.fn(),
-    releaseOfflineImageBuffer: jest.fn(),
+    releasePipelineImageBuffer: jest.fn(),
   };
   return {
     NativeModules: { SherpaOnnx: {} },

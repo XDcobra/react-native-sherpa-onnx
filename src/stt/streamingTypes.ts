@@ -60,7 +60,7 @@ export interface EndpointConfig {
 /**
  * Options shared by auto and custom streaming STT initialization.
  */
-export interface StreamingSttInitOptionsBase {
+export interface StreamingSttInitializeOptionsBase {
   /** Enable endpoint detection. Default: true. */
   enableEndpoint?: boolean;
   /** Endpoint rules. Defaults match Kotlin (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). */
@@ -108,7 +108,7 @@ export interface StreamingSttInitOptionsBase {
 
 /** Auto-detect model files from a directory-backed {@link FileSource}. */
 export interface StreamingSttAutoInitializeOptions
-  extends StreamingSttInitOptionsBase {
+  extends StreamingSttInitializeOptionsBase {
   initMode?: 'auto';
   /** Model source configuration. */
   modelSource: FileSource;
@@ -120,7 +120,7 @@ export interface StreamingSttAutoInitializeOptions
 
 /** Explicit per-file paths; skips directory scan / detect. */
 export interface StreamingSttCustomInitializeOptions
-  extends StreamingSttInitOptionsBase {
+  extends StreamingSttInitializeOptionsBase {
   initMode: 'custom';
   /** Concrete online model type (not `'auto'`). */
   modelType: StreamingSttConcreteModelType;

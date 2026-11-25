@@ -589,7 +589,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
   }
 
-  fun unloadSpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
+  fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
     activeExtractorIds.remove(instanceId)
     NativeInstanceGate.releaseWhenIdle(extractorGateKey(instanceId)) {
       nativeUnloadExtractor(instanceId)

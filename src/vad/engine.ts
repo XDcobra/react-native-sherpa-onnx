@@ -36,14 +36,14 @@ import type {
   DetectionSource,
   OrchestrationProgress,
   VadDetectModelResult,
-  VADEngine,
-  VADInitializeOptions,
-  VADLiveProcessInput,
-  VADOfflineProcessInput,
-  VADOfflineResult,
-  VADPipelineHandle,
-  VADPipelineStatus,
-  VADSummary,
+  VadEngine,
+  VadInitializeOptions,
+  VadLiveProcessInput,
+  VadOfflineProcessInput,
+  VadOfflineResult,
+  VadPipelineHandle,
+  VadPipelineStatus,
+  VadSummary,
 } from './types';
 import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
@@ -136,7 +136,7 @@ async function collectSpeechSegmentsForOfflineAudio(
 }
 
 function accumulateVadSummary(
-  aggregate: VADSummary,
+  aggregate: VadSummary,
   chunk: OfflineVadNativeSummary
 ): void {
   aggregate.chunksProcessed += chunk.chunksProcessed;
@@ -146,7 +146,7 @@ function accumulateVadSummary(
   aggregate.speechDurationMs += chunk.speechDurationMs;
 }
 
-function toStatus(raw: any): VADPipelineStatus {
+function toStatus(raw: any): VadPipelineStatus {
   return {
     pipelineId: String(raw?.pipelineId ?? ''),
     isRunning: raw?.isRunning === true,
@@ -165,7 +165,7 @@ function toStatus(raw: any): VADPipelineStatus {
   };
 }
 
-function toSummary(raw: any): VADSummary {
+function toSummary(raw: any): VadSummary {
   return {
     chunksProcessed:
       typeof raw?.chunksProcessed === 'number'
@@ -195,7 +195,7 @@ function toSummary(raw: any): VADSummary {
 export async function detectVadModel(
   source: FileSource,
   options?: {
-    modelType?: VADInitializeOptions['modelType'];
+    modelType?: VadInitializeOptions['modelType'];
     assetName?: string;
     quantization?: QuantizationPreference;
   }
@@ -261,9 +261,9 @@ export async function detectVadModel(
  * @throws {Error} `VAD_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
  * @throws {Error} `VAD_MODEL_INIT_FAILED` — native VAD model could not be loaded.
  */
-export async function createStreamingVAD(
-  options: VADInitializeOptions
-): Promise<VADEngine> {
+export async function createStreamingVad(
+  options: VadInitializeOptions
+): Promise<VadEngine> {
   const instanceId = `vad_${++vadInstanceCounter}`;
   const bridgeOptions = await buildVadInitBridgeOptions(options);
   await SherpaOnnx.initializeVad(instanceId, bridgeOptions);
@@ -277,13 +277,13 @@ export async function createStreamingVAD(
     }
   };
 
-  const engine: VADEngine = {
+  const engine: VadEngine = {
     get instanceId() {
       return instanceId;
     },
     async process(
-      input: VADLiveProcessInput | VADOfflineProcessInput
-    ): Promise<VADPipelineHandle | VADOfflineResult> {
+      input: VadLiveProcessInput | VadOfflineProcessInput
+    ): Promise<VadPipelineHandle | VadOfflineResult> {
       ensureUsable();
       const audioInBufferId = resolvePipelineAudioBufferId(input.audioIn);
       const segmentOutBufferId = resolvePipelineSegmentBufferId(
@@ -303,7 +303,7 @@ export async function createStreamingVAD(
           }
           activePipelineId = null;
         }
-        const liveOptions = (input as VADLiveProcessInput).options ?? {};
+        const liveOptions = (input as VadLiveProcessInput).options ?? {};
         const started = await SherpaOnnx.startVadPipeline(
           instanceId,
           audioInBufferId,
@@ -324,10 +324,10 @@ export async function createStreamingVAD(
         let removeVadEvent: (() => void) | null = null;
 
         let onSpeechStateChanged:
-          | VADPipelineHandle['onSpeechStateChanged']
+          | VadPipelineHandle['onSpeechStateChanged']
           | undefined;
 
-        const completed = new Promise<VADSummary>((resolve, reject) => {
+        const completed = new Promise<VadSummary>((resolve, reject) => {
           const sub = emitter.addListener(
             'vadEvent',
             (raw: {
@@ -397,14 +397,14 @@ export async function createStreamingVAD(
           };
         });
 
-        const handle: VADPipelineHandle = {
+        const handle: VadPipelineHandle = {
           instanceId,
           pipelineId,
           get onSpeechStateChanged() {
             return onSpeechStateChanged;
           },
           set onSpeechStateChanged(
-            h: VADPipelineHandle['onSpeechStateChanged'] | undefined
+            h: VadPipelineHandle['onSpeechStateChanged'] | undefined
           ) {
             onSpeechStateChanged = h;
           },
@@ -430,7 +430,7 @@ export async function createStreamingVAD(
         return handle;
       }
 
-      const offlineOptions = (input as VADOfflineProcessInput).options ?? {};
+      const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
       if (
         offlineOptions.onProgress != null &&
         typeof offlineOptions.onProgress !== 'function'
@@ -514,7 +514,7 @@ export async function createStreamingVAD(
         const onSegment = offlineOptions.onSegment;
         let segmentsWritten = 0;
 
-        const aggregated: VADSummary = {
+        const aggregated: VadSummary = {
           chunksProcessed: 0,
           unitsRead: 0,
           unitsWritten: 0,
@@ -732,7 +732,7 @@ export async function createStreamingVAD(
           // Ignore teardown races.
         }
       }
-      await SherpaOnnx.unloadVad(instanceId);
+      await SherpaOnnx.destroyVad(instanceId);
     },
   };
   return engine;

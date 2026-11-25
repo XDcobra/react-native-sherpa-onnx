@@ -1,9 +1,9 @@
-import type { OcrFamily } from './types';
+import type { OcrConcreteModelType } from './types';
 import {
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmInstruction,
-  type OcrInstructionFamily,
+  type OcrInstructionModelType,
   type OcrInstructionOf,
   type OcrNemotronParseInstruction,
   type OcrPaddleocrVlInstruction,
@@ -14,7 +14,7 @@ import {
 } from './types';
 
 export type OcrRecognizeSpecRequest = {
-  family: OcrFamily;
+  modelType: OcrConcreteModelType;
   instruction:
     | OcrInstructionOf<'doc_vlm'>
     | OcrInstructionOf<'nemotron_parse'>
@@ -111,13 +111,15 @@ function encodePaddle(
   kv(parts, 'task', instruction.task);
 }
 
-export function encodeOcrRecognizeSpec<F extends OcrFamily>(
+export function encodeOcrRecognizeSpec<F extends OcrConcreteModelType>(
   family: F,
   options?: OcrRecognizeOptionsOf<F>
 ): string {
   const parts = ['v1', `family=${family}`];
   const crop = options?.crop;
-  const instructionFamily = family as OcrInstructionFamily | OcrFamily;
+  const instructionFamily = family as
+    | OcrInstructionModelType
+    | OcrConcreteModelType;
   if (
     instructionFamily === 'doc_vlm' ||
     instructionFamily === 'nemotron_parse' ||
@@ -312,7 +314,7 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
         code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
       });
     }
-    return { family, instruction: undefined, crop };
+    return { modelType: family, instruction: undefined, crop };
   }
 
   if (family === 'doc_vlm') {
@@ -360,7 +362,7 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
         code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
       });
     }
-    return { family, instruction, crop, raw };
+    return { modelType: family, instruction, crop, raw };
   }
 
   if (family === 'nemotron_parse') {
@@ -386,7 +388,7 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
       task: 'page',
       output: { text: 'markdown', layout: 'none', textInPictures: true },
     };
-    return { family, instruction, crop, raw };
+    return { modelType: family, instruction, crop, raw };
   }
 
   const task = kvMap.get('task') ?? 'ocr';
@@ -403,5 +405,5 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
     });
   }
   const instruction: OcrPaddleocrVlInstruction = { task };
-  return { family: 'paddleocr_vl', instruction, crop, raw };
+  return { modelType: 'paddleocr_vl', instruction, crop, raw };
 }

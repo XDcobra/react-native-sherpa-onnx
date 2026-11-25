@@ -28,7 +28,7 @@ An offline buffer filled by `extractDocumentText` from an **EPUB** also carries 
 ### STT -> OfflineTextBuffer
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -41,7 +41,7 @@ import {
   type OfflineTextBufferInfo,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-whisper-tiny-en' },
   modelType: 'auto',
 });

@@ -5,7 +5,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     identifyLanguageOffline: jest.fn(),
     labelLanguageIdOfflineSegments: jest.fn(),
     startLanguageIdOfflineLivePipeline: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -88,7 +88,7 @@ describe('language identification live overload', () => {
     initializeLanguageId: jest.Mock;
     startLanguageIdOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
-    unloadLanguageId: jest.Mock;
+    destroyLanguageId: jest.Mock;
   };
 
   const LIVE_AUDIO = 'live_11111111-1111-1111-1111-111111111111';
@@ -107,7 +107,7 @@ describe('language identification live overload', () => {
       pipelineId: 'slid_live_test',
     });
     mockNative.stopStreamingPipeline.mockResolvedValue(null);
-    mockNative.unloadLanguageId.mockResolvedValue(null);
+    mockNative.destroyLanguageId.mockResolvedValue(null);
 
     mockAttachSegmentationEngine.mockResolvedValue({ engineId: 'seg_eng_1' });
     mockGetSegmentationEngineInfo.mockResolvedValue({

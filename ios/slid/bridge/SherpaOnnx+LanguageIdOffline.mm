@@ -230,7 +230,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
   });
 }
 
-- (void)unloadLanguageId:(NSString *)instanceId
+- (void)destroyLanguageId:(NSString *)instanceId
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {

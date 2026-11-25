@@ -802,7 +802,7 @@ export async function releasePipelineVideoBuffer(
   source: PipelineVideoBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineVideoBufferId(source);
-  await getNative().releaseVideoBuffer(id);
+  await getNative().releasePipelineVideoBuffer(id);
 }
 
 /**

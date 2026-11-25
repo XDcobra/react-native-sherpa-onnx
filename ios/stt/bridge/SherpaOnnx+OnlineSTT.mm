@@ -2,9 +2,9 @@
  * SherpaOnnx+OnlineSTT.mm
  *
  * Pipeline-only online STT bridge:
- * - initializeOnlineStt
+ * - initializeStreamingStt
  * - startSttPipeline (live audio -> live text)
- * - unloadOnlineStt
+ * - destroyStreamingStt
  */
 
 #import "../../SherpaOnnx.h"
@@ -56,8 +56,8 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
 @implementation SherpaOnnx (OnlineSTT)
 
-- (void)initializeOnlineStt:(NSString *)instanceId
-                               options:(JS::NativeSherpaOnnx::OnlineSttInitBridgeOptions &)options
+- (void)initializeStreamingStt:(NSString *)instanceId
+                               options:(JS::NativeSherpaOnnx::StreamingSttInitBridgeOptions &)options
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
@@ -349,7 +349,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     }
 }
 
-- (void)unloadOnlineStt:(NSString *)instanceId
+- (void)destroyStreamingStt:(NSString *)instanceId
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
@@ -394,7 +394,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
         resolve(nil);
     } @catch (NSException *exception) {
-        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"unloadOnlineStt failed: %@", exception.reason], nil);
+        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
     }
 }
 

@@ -722,7 +722,7 @@ Hidden blocks still count for reading progress, so `onFurthestPositionChange` an
 A page without a text layer (a scanned PDF page, a comic page, an image-only section of an EPUB) gets its text from an OCR engine (`react-native-sherpa-onnx/ocr`). Text grows page by page while the user reads, or a full run does the whole book:
 
 ```ts
-const ocr = await createOCR({ modelSource });         // an OCR pack folder
+const ocr = await createOcr({ modelSource });         // an OCR pack folder
 const doc = await loadReaderDocument(scanPdf);       // pages show as images
 const next = await recognizeReaderPages(doc, ocr, {
   scope: 'around',                                    // or 'all'

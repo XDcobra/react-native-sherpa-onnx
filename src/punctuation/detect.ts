@@ -14,9 +14,11 @@ import {
   type PunctuationDetectModelResult,
 } from '../types/modelDetect';
 import { sdkError } from '../sdkError';
-import type { StreamingPunctuationModelType } from './streamingTypes';
-
-export type PunctuationModelType = 'ct_transformer' | 'cnn_bilstm' | 'auto';
+import type {
+  StreamingPunctuationConcreteModelType,
+  StreamingPunctuationModelType,
+} from './streamingTypes';
+import type { PunctuationModelType } from './types';
 
 /**
  * Detect punctuation model layout (offline CT-Transformer vs online CNN-BiLSTM) without running inference.
@@ -34,7 +36,7 @@ export type PunctuationModelType = 'ct_transformer' | 'cnn_bilstm' | 'auto';
 export async function detectPunctuationModel(
   source: FileSource,
   options?: {
-    modelType?: PunctuationModelType;
+    modelType?: PunctuationModelType | StreamingPunctuationConcreteModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
@@ -107,7 +109,7 @@ export async function detectPunctuationModel(
   };
 }
 
-export async function createOnlinePunctuationConfig(
+export async function createStreamingPunctuationConfig(
   modelDir: string,
   options?: { modelType?: StreamingPunctuationModelType }
 ): Promise<PunctuationDetectModelResult> {
@@ -124,16 +126,19 @@ export async function createOnlinePunctuationConfig(
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
       // Stable filter: [SherpaOnnx:punct]
 
-      console.warn('[SherpaOnnx:punct] createOnlinePunctuationConfig.reject', {
-        modelDir,
-        requested,
-        success: detect.success,
-        isStreaming: detect.isStreaming,
-        modelType: detect.modelType,
-        cnn_bilstm: detect.paths?.cnn_bilstm,
-        bpe_vocab: detect.paths?.bpe_vocab,
-        error: detect.error ?? null,
-      });
+      console.warn(
+        '[SherpaOnnx:punct] createStreamingPunctuationConfig.reject',
+        {
+          modelDir,
+          requested,
+          success: detect.success,
+          isStreaming: detect.isStreaming,
+          modelType: detect.modelType,
+          cnn_bilstm: detect.paths?.cnn_bilstm,
+          bpe_vocab: detect.paths?.bpe_vocab,
+          error: detect.error ?? null,
+        }
+      );
     }
     const suffix = detect.error ? `: ${detect.error}` : '';
     throw sdkError(

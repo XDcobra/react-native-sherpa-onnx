@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import type { OcrFamily } from 'react-native-sherpa-onnx/ocr';
+import type { OcrConcreteModelType } from 'react-native-sherpa-onnx/ocr';
 
 import type { useOcrModelInit } from '../../hooks/useOcrModelInit';
 import type { useTtsModelInit } from '../../hooks/useTtsModelInit';
-import { inferOcrFamilyFromFolder } from '../../utils/ocrModelCatalog';
+import { inferOcrModelTypeFromFolder } from '../../utils/ocrModelCatalog';
 import { panelStyles as s } from './ReaderPanels.styles';
 
 type OcrInit = ReturnType<typeof useOcrModelInit>;
@@ -23,7 +23,10 @@ const SCOPE_HINT: Record<OcrScope, string> = {
 };
 
 /** What the reader gets from each OCR model family. */
-const FAMILY_RESULT: Record<OcrFamily, { name: string; result: string }> = {
+const FAMILY_RESULT: Record<
+  OcrConcreteModelType,
+  { name: string; result: string }
+> = {
   ppocr: {
     name: 'PP-OCR',
     result:
@@ -260,7 +263,7 @@ export function ReaderOcrPanel({
   onLoad: () => void;
 }) {
   const family = ocr.selectedFolder
-    ? inferOcrFamilyFromFolder(ocr.selectedFolder)
+    ? inferOcrModelTypeFromFolder(ocr.selectedFolder)
     : null;
   const info = family ? FAMILY_RESULT[family] : null;
   const loaded = ocr.initializedFolder;

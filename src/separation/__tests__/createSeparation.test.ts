@@ -16,7 +16,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSeparation: jest.fn(),
-    unloadSeparation: jest.fn(),
+    destroySeparation: jest.fn(),
     separateOfflineAudioBuffers: jest.fn(),
     populateOfflineAudioBufferIfEmpty: jest.fn(),
     getSeparationSampleRate: jest.fn(),
@@ -68,7 +68,7 @@ import { SeparationErrorCode } from '../customConfig';
 describe('createSeparation', () => {
   const native = SherpaOnnx as unknown as {
     initializeSeparation: jest.Mock;
-    unloadSeparation: jest.Mock;
+    destroySeparation: jest.Mock;
     separateOfflineAudioBuffers: jest.Mock;
     populateOfflineAudioBufferIfEmpty: jest.Mock;
     getSeparationSampleRate: jest.Mock;
@@ -85,7 +85,7 @@ describe('createSeparation', () => {
       sampleRate: 44100,
       numStems: 2,
     });
-    native.unloadSeparation.mockResolvedValue(null);
+    native.destroySeparation.mockResolvedValue(null);
     native.separateOfflineAudioBuffers.mockResolvedValue(null);
     native.populateOfflineAudioBufferIfEmpty.mockResolvedValue(null);
     native.getSeparationSampleRate.mockResolvedValue(44100);
@@ -118,7 +118,7 @@ describe('createSeparation', () => {
       })
     );
     await sep.destroy();
-    expect(native.unloadSeparation).toHaveBeenCalledWith(sep.instanceId);
+    expect(native.destroySeparation).toHaveBeenCalledWith(sep.instanceId);
   });
 
   it('throws when native init fails', async () => {

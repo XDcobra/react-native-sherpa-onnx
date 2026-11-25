@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeLanguageId: jest.fn(),
     identifyLanguageOffline: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     detectLanguageIdModel: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'languageId',
@@ -246,11 +246,11 @@ describe('createLanguageIdentification', () => {
     });
 
     it('unloads native resources on destroy and prevents subsequent identify calls', async () => {
-      (SherpaOnnx.unloadLanguageId as jest.Mock).mockResolvedValue(undefined);
+      (SherpaOnnx.destroyLanguageId as jest.Mock).mockResolvedValue(undefined);
 
       await engine.destroy();
 
-      expect(SherpaOnnx.unloadLanguageId).toHaveBeenCalledWith(
+      expect(SherpaOnnx.destroyLanguageId).toHaveBeenCalledWith(
         engine.instanceId
       );
 
@@ -260,12 +260,12 @@ describe('createLanguageIdentification', () => {
     });
 
     it('destroy is idempotent', async () => {
-      (SherpaOnnx.unloadLanguageId as jest.Mock).mockResolvedValue(undefined);
+      (SherpaOnnx.destroyLanguageId as jest.Mock).mockResolvedValue(undefined);
 
       await engine.destroy();
       await engine.destroy();
 
-      expect(SherpaOnnx.unloadLanguageId).toHaveBeenCalledTimes(1);
+      expect(SherpaOnnx.destroyLanguageId).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -440,7 +440,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | --- | --- |
 | `StreamingDiarizationConcreteModelType` | `'sortformer'` |
 | `StreamingDiarizationModelType` | `'sortformer' \| 'auto'` |
-| `StreamingDiarizationInitOptionsShared` | Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
+| `StreamingDiarizationInitializeOptionsShared` | Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
 | `StreamingDiarizationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared tuning |
 | `StreamingDiarizationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType`, `customConfig: { model, metadata? }` + shared tuning |
 | `StreamingDiarizationInitializeOptions` | Union of auto and custom init options |

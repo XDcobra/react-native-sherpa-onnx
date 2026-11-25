@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     computeSpeakerEmbeddingOffline: jest.fn(),
     identifySpeakerOffline: jest.fn(),
     labelSpeakerIdentificationOfflineSegments: jest.fn(),
@@ -60,7 +60,7 @@ import { createSpeakerIdentification } from '../index';
 describe('createSpeakerIdentification', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     computeSpeakerEmbeddingOffline: jest.Mock;
     identifySpeakerOffline: jest.Mock;
     labelSpeakerIdentificationOfflineSegments: jest.Mock;
@@ -101,7 +101,7 @@ describe('createSpeakerIdentification', () => {
       dim: 4,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.computeSpeakerEmbeddingOffline.mockResolvedValue({ embedding: emb });
     native.identifySpeakerOffline.mockResolvedValue({ name: 'alice' });
     native.labelSpeakerIdentificationOfflineSegments.mockResolvedValue({
@@ -220,7 +220,7 @@ describe('createSpeakerIdentification', () => {
     expect(native.destroySpeakerEmbeddingManager).toHaveBeenCalledWith(
       sid.managerId
     );
-    expect(native.unloadSpeakerEmbeddingExtractor).toHaveBeenCalledWith(
+    expect(native.destroySpeakerEmbeddingExtractor).toHaveBeenCalledWith(
       sid.instanceId
     );
   });

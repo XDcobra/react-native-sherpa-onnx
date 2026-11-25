@@ -1365,7 +1365,7 @@ export {
   resolveSpeechVadModelForPolicy,
   speechVadPolicyToModelConfig,
 } from './resolveSpeechVadModelForPolicy';
-export type { VADConcreteModelType } from './resolveSpeechVadModelForPolicy';
+export type { VadConcreteModelType } from './resolveSpeechVadModelForPolicy';
 export {
   isSpeechPyannoteSegmentationPolicy,
   resolveSpeechPyannoteModelForPolicy,

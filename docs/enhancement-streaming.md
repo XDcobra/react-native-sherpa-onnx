@@ -349,7 +349,7 @@ Start enhancement and STT on the clean live ring first, then feed noisy audio. S
 
 ```ts
 import { createStreamingEnhancement } from 'react-native-sherpa-onnx/enhancement';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -366,7 +366,7 @@ const denoiser = await createStreamingEnhancement({
   modelSource: { kind: 'fs', path: '/path/to/gtcrn' },
   modelType: 'auto',
 });
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-stt' },
   modelType: 'auto',
 });

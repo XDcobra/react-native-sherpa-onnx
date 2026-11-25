@@ -429,7 +429,7 @@ internal class SherpaOnnxSeparationHelper(
     promise.resolve(numStems)
   }
 
-  fun unloadSeparation(instanceId: String, promise: Promise) {
+  fun destroySeparation(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
       promise.reject(SeparationErrorCodes.SEPARATION_ERROR, "instanceId is required")
       return

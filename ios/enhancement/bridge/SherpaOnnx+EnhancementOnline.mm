@@ -14,7 +14,7 @@
 
 @implementation SherpaOnnx (Enhancement)
 
-- (void)unloadOnlineEnhancement:(NSString *)instanceId
+- (void)destroyStreamingEnhancement:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {

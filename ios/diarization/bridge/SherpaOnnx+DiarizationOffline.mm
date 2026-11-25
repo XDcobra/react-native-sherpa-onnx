@@ -517,7 +517,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   }
 }
 
-- (void)unloadDiarization:(NSString *)instanceId
+- (void)destroyDiarization:(NSString *)instanceId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
@@ -544,7 +544,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       resolve(nil);
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_ERROR",
-             [NSString stringWithFormat:@"unloadDiarization failed: %@", exception.reason],
+             [NSString stringWithFormat:@"destroyDiarization failed: %@", exception.reason],
              nil);
     }
   });

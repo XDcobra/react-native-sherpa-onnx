@@ -299,7 +299,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
   await applyVoiceSampleAfterCreate({
     instanceId,
     voiceSample: voiceSampleFromInitOptions(options),
-    unload: () => SherpaOnnx.unloadEnhancement(instanceId),
+    unload: () => SherpaOnnx.destroyEnhancement(instanceId),
   });
 
   const modelType = resolveEnhancementEngineModelType(options, init.modelType);
@@ -420,7 +420,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadEnhancement(instanceId);
+      await SherpaOnnx.destroyEnhancement(instanceId);
     },
   } as EnhancementEngineForInit<O>;
 }
@@ -437,7 +437,7 @@ export type {
 export type {
   EnhancementModelType,
   EnhancementConcreteModelType,
-  EnhancementInitOptionsShared,
+  EnhancementInitializeOptionsShared,
   EnhancementAutoInitializeOptions,
   EnhancementAutoInitializeOptionsAuto,
   EnhancementAutoInitializeOptionsGtcrn,

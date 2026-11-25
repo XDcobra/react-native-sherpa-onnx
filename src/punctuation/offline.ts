@@ -25,17 +25,17 @@ import type {
   PipelineTextBufferIdSource,
 } from '../textbuffer/types';
 import type {
-  OfflinePunctuateResult,
-  OfflinePunctuateOptions,
-  OfflinePunctuationEngine,
-  OfflinePunctuationInitializeOptions,
+  PunctuateResult,
+  PunctuateOptions,
+  PunctuationEngine,
+  PunctuationInitializeOptions,
   PunctuationLivePipelineOptions,
 } from './types';
-import { runOfflinePunctuationPipeline } from './orchestrate';
+import { runPunctuationPipeline } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import type { PunctuationPipelineHandle } from './streamingTypes';
-import { buildOfflinePunctuationInitBridgeOptions } from './punctuationNativeBridge';
+import { buildPunctuationInitBridgeOptions } from './punctuationNativeBridge';
 import { sdkError } from '../sdkError';
 
 let offlinePunctInstanceCounter = 0;
@@ -193,13 +193,13 @@ async function punctuateLiveOverload(
  * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
  * @throws {Error} Native init failed (`Offline punctuation initialization failed` / `PUNCTUATION_INIT_ERROR`).
  */
-export async function createOfflinePunctuation(
-  options: OfflinePunctuationInitializeOptions
-): Promise<OfflinePunctuationEngine> {
+export async function createPunctuation(
+  options: PunctuationInitializeOptions
+): Promise<PunctuationEngine> {
   const instanceId = `punc_off_${++offlinePunctInstanceCounter}`;
-  const bridgeOptions = await buildOfflinePunctuationInitBridgeOptions(options);
+  const bridgeOptions = await buildPunctuationInitBridgeOptions(options);
 
-  const init = await SherpaOnnx.initializeOfflinePunctuation(
+  const init = await SherpaOnnx.initializePunctuation(
     instanceId,
     bridgeOptions
   );
@@ -225,14 +225,14 @@ export async function createOfflinePunctuation(
   const punctuateOffline = async (
     textIn: OfflineTextBufferIdSource,
     textOut: OfflineTextBufferIdSource,
-    punctuateOptions?: OfflinePunctuateOptions
-  ): Promise<OfflinePunctuateResult> => {
+    punctuateOptions?: PunctuateOptions
+  ): Promise<PunctuateResult> => {
     guard();
     const inId = resolveOfflineTextBufferId(textIn);
     const outId = resolveOfflineTextBufferId(textOut);
     const mode = punctuateOptions?.segmentation?.mode ?? 'off';
     if (mode !== 'off') {
-      const result = await runOfflinePunctuationPipeline(
+      const result = await runPunctuationPipeline(
         inId,
         instanceId,
         punctuateOptions
@@ -289,10 +289,8 @@ export async function createOfflinePunctuation(
     punctuate: (async (
       textIn: OfflineTextBufferIdSource | LiveTextBufferIdSource,
       textOut: OfflineTextBufferIdSource | LiveTextBufferIdSource,
-      punctuateOptions?:
-        | OfflinePunctuateOptions
-        | PunctuationLivePipelineOptions
-    ): Promise<OfflinePunctuateResult | PunctuationPipelineHandle> => {
+      punctuateOptions?: PunctuateOptions | PunctuationLivePipelineOptions
+    ): Promise<PunctuateResult | PunctuationPipelineHandle> => {
       guard();
 
       const inIsLive = isLiveTextSource(textIn);
@@ -316,14 +314,14 @@ export async function createOfflinePunctuation(
       return punctuateOffline(
         textIn as OfflineTextBufferIdSource,
         textOut as OfflineTextBufferIdSource,
-        punctuateOptions as OfflinePunctuateOptions | undefined
+        punctuateOptions as PunctuateOptions | undefined
       );
-    }) as OfflinePunctuationEngine['punctuate'],
+    }) as PunctuationEngine['punctuate'],
     async punctuateString(
       plain: string,
       textOut: OfflineTextBufferRef,
-      punctuateOptions?: OfflinePunctuateOptions
-    ): Promise<OfflinePunctuateResult> {
+      punctuateOptions?: PunctuateOptions
+    ): Promise<PunctuateResult> {
       guard();
       const outId = resolveOfflineTextBufferId(textOut);
       const mode = punctuateOptions?.segmentation?.mode ?? 'off';
@@ -354,7 +352,7 @@ export async function createOfflinePunctuation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadOfflinePunctuation(instanceId);
+      await SherpaOnnx.destroyPunctuation(instanceId);
     },
   };
 }

@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeTts: jest.fn(),
-    unloadTts: jest.fn(),
+    destroyTts: jest.fn(),
     startTtsOfflineLivePipeline: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
@@ -52,12 +52,12 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createTTS, type TtsPipelineHandle } from '../index';
+import { createTts, type TtsPipelineHandle } from '../index';
 
 describe('tts live offline overload', () => {
   const mockNative = SherpaOnnx as unknown as {
     initializeTts: jest.Mock;
-    unloadTts: jest.Mock;
+    destroyTts: jest.Mock;
     startTtsOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
     flushStreamingPipeline: jest.Mock;
@@ -81,7 +81,7 @@ describe('tts live offline overload', () => {
       success: true,
       detectedModels: [],
     });
-    mockNative.unloadTts.mockResolvedValue(undefined);
+    mockNative.destroyTts.mockResolvedValue(undefined);
     mockNative.startTtsOfflineLivePipeline.mockResolvedValue({
       pipelineId: 'tts_pipe_1',
     });
@@ -108,7 +108,7 @@ describe('tts live offline overload', () => {
   });
 
   it('starts live offline pipeline and forwards options', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -142,7 +142,7 @@ describe('tts live offline overload', () => {
       segmentBufferId: undefined,
     });
 
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -162,7 +162,7 @@ describe('tts live offline overload', () => {
   });
 
   it('forwards numSteps and silenceScale on live options', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/supertonic' },
       modelType: 'supertonic',
     });
@@ -187,7 +187,7 @@ describe('tts live offline overload', () => {
   });
 
   it('forwards phonemeCodepoints and tokens on live options', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/vits' },
       modelType: 'vits',
     });
@@ -207,7 +207,7 @@ describe('tts live offline overload', () => {
   });
 
   it('rejects numSteps on unsupported live model types', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/vits' },
       modelType: 'vits',
     });
@@ -225,7 +225,7 @@ describe('tts live offline overload', () => {
   });
 
   it('rejects missing segmentation policy', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
     await expect(
@@ -236,7 +236,7 @@ describe('tts live offline overload', () => {
   });
 
   it('maps voiceClone to native bridge fields', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -264,7 +264,7 @@ describe('tts live offline overload', () => {
   });
 
   it('delegates lifecycle methods through handle', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
     const handle = (await tts.synthesize('txt_live_in_1', 'live_out_1', {

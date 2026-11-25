@@ -54,8 +54,8 @@ jest.mock('react-native', () => {
   const mockNative = {
     createVideoPreviewPlayer: jest.fn(),
     videoPreviewSetComposition: jest.fn(),
-    videoPreviewSnapshot: jest.fn(),
-    releaseVideoPreviewPlayer: jest.fn(async () => undefined),
+    getVideoPreviewPlayerStatus: jest.fn(),
+    destroyVideoPreviewPlayer: jest.fn(async () => undefined),
   };
   return {
     NativeModules: { SherpaOnnx: {} },
@@ -80,8 +80,8 @@ const rn = jest.requireMock('react-native') as {
   __mockNative: {
     createVideoPreviewPlayer: jest.Mock;
     videoPreviewSetComposition: jest.Mock;
-    videoPreviewSnapshot: jest.Mock;
-    releaseVideoPreviewPlayer: jest.Mock;
+    getVideoPreviewPlayerStatus: jest.Mock;
+    destroyVideoPreviewPlayer: jest.Mock;
   };
 };
 const native = rn.__mockNative;
@@ -194,7 +194,7 @@ describe('createVideoPreviewPlayer with a composition', () => {
     await expect(
       createVideoPreviewPlayer('vid_off_x', { composition: {} })
     ).rejects.toMatchObject({ code: 'VIDEO_PREVIEW_INVALID_ARGUMENT' });
-    expect(native.releaseVideoPreviewPlayer).toHaveBeenCalledWith('vprev_1');
+    expect(native.destroyVideoPreviewPlayer).toHaveBeenCalledWith('vprev_1');
   });
 
   it('makes one mixer for a mix plan, updates it in place and releases it with the player', async () => {

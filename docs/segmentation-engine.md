@@ -47,7 +47,7 @@ Offline speech segmentation (and the offline audio pipelines and offline VAD tha
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |
 | `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
 | `speech_energy_silence` | ✅ Speech | ✅ Speech | Spans from energy + silence (`silenceThresholdMs`, `energyThresholdDb`, `minSegmentMs`, `maxSegmentMs`, `hangoverMs`). No VAD ONNX. |
-| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVAD`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
+| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVad`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
 | `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOn`, `minDurationOff` (seconds). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
 | `continuous_frames` | ❌ Offline → `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
 
@@ -66,7 +66,7 @@ Optional **`sentenceBoundaryChars`** (`string[]`, non-empty after validation) re
 
 The segmentation engine is the core runtime for the **Live Overload** feature. When an offline-only model (like Whisper or CT-Transformer) is used for live transcription or synthesis, the SDK automatically attaches a segmentation engine to the input live buffer. This engine is responsible for splitting the continuous live stream into discrete segments that the monolithic offline model can process.
 
-For this reason, `segmentation.policy` is **mandatory** when using `createSTT`, `createTTS`, `createOfflinePunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
+For this reason, `segmentation.policy` is **mandatory** when using `createStt`, `createTts`, `createPunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
 
 ## Quick start
 

@@ -459,16 +459,17 @@ export async function createDiarization(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadDiarization(instanceId);
+      await SherpaOnnx.destroyDiarization(instanceId);
     },
   };
 }
 
 export { createStreamingDiarization } from './streaming';
+export { STREAMING_DIARIZATION_MODEL_TYPES } from './streamingTypes';
 export type {
   StreamingDiarizationConcreteModelType,
   StreamingDiarizationModelType,
-  StreamingDiarizationInitOptionsShared,
+  StreamingDiarizationInitializeOptionsShared,
   StreamingDiarizationAutoInitializeOptions,
   StreamingDiarizationCustomInitializeOptions,
   StreamingDiarizationInitializeOptions,

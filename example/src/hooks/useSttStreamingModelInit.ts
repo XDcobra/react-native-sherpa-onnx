@@ -3,8 +3,8 @@ import { Alert } from 'react-native';
 import {
   assertStreamingSttCustomConfig,
   assertSttCustomConfig,
-  createSTT,
-  createStreamingSTT,
+  createStt,
+  createStreamingStt,
   detectSttModel,
   type StreamingSttEngine,
   type StreamingSttConcreteModelType,
@@ -223,7 +223,7 @@ export function useSttStreamingModelInit(
           return;
         }
 
-        const engine = await createStreamingSTT({
+        const engine = await createStreamingStt({
           modelSource: modelPath,
           modelType: 'auto',
           numThreads: STT_NUM_THREADS,
@@ -273,7 +273,7 @@ export function useSttStreamingModelInit(
         customConfig as unknown as Record<string, unknown>
       );
 
-      const engine = await createStreamingSTT({
+      const engine = await createStreamingStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,
         customConfig,
@@ -333,7 +333,7 @@ export function useSttStreamingModelInit(
           return;
         }
 
-        const engine = await createSTT({
+        const engine = await createStt({
           modelSource: modelPath,
           modelType: 'auto',
           numThreads: STT_NUM_THREADS,
@@ -376,7 +376,7 @@ export function useSttStreamingModelInit(
       } as SttCustomConfig;
       assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
 
-      const engine = await createSTT({
+      const engine = await createStt({
         initMode: 'custom',
         modelType: offlineCustomInitForm.modelType,
         customConfig,

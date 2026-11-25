@@ -1063,7 +1063,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   });
 }
 
-- (void)unloadSpeakerEmbeddingExtractor:(NSString *)instanceId
+- (void)destroySpeakerEmbeddingExtractor:(NSString *)instanceId
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {

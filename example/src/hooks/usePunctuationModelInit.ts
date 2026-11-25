@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  assertOfflinePunctuationCustomConfig,
-  createOfflinePunctuation,
-  type OfflinePunctuationEngine,
+  assertPunctuationCustomConfig,
+  createPunctuation,
+  type PunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
 import { getModelDisplayName } from '../modelConfig';
 import {
@@ -16,7 +16,7 @@ import type {
   ModelInitMode,
   PunctuationOfflineCustomInitFormState,
 } from '../components/modelInit';
-import { fillOfflinePunctuationCustomConfigFromModelFolder } from '../utils/punctuationCustomInitFill';
+import { fillPunctuationCustomConfigFromModelFolder } from '../utils/punctuationCustomInitFill';
 import { usePunctuationModelCatalog } from './usePunctuationModelCatalog';
 
 export const DEFAULT_OFFLINE_PUNCTUATION_CUSTOM_INIT: PunctuationOfflineCustomInitFormState =
@@ -91,7 +91,7 @@ export function usePunctuationModelInit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const engineRef = useRef<OfflinePunctuationEngine | null>(null);
+  const engineRef = useRef<PunctuationEngine | null>(null);
 
   const isEngineInitialized = initializedSummary != null;
 
@@ -151,7 +151,7 @@ export function usePunctuationModelInit(
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
         const nt = Math.max(1, parseInt(numThreads, 10) || 1);
-        const eng = await createOfflinePunctuation({
+        const eng = await createPunctuation({
           modelSource: modelPath,
           modelType: modelTypeInit,
           numThreads: nt,
@@ -194,11 +194,11 @@ export function usePunctuationModelInit(
     try {
       await releaseCurrentEngine();
       const customConfig = { ...customInitForm.fileSources };
-      assertOfflinePunctuationCustomConfig(
+      assertPunctuationCustomConfig(
         customConfig as unknown as Record<string, unknown>
       );
       const nt = Math.max(1, parseInt(numThreads, 10) || 1);
-      const eng = await createOfflinePunctuation({
+      const eng = await createPunctuation({
         initMode: 'custom',
         modelType: 'ct_transformer',
         customConfig: customConfig as { ct_transformer: FileSource },
@@ -233,8 +233,9 @@ export function usePunctuationModelInit(
     setError(null);
     try {
       const modelPath = resolveModelPath(modelFolder);
-      const fillResult =
-        await fillOfflinePunctuationCustomConfigFromModelFolder(modelPath);
+      const fillResult = await fillPunctuationCustomConfigFromModelFolder(
+        modelPath
+      );
       setCustomInitForm({ fileSources: fillResult.customConfig });
       const missing =
         fillResult.missingKeys.length > 0

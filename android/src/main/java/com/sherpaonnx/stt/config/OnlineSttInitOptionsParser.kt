@@ -3,7 +3,7 @@ package com.sherpaonnx.stt.config
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.bridge.InitModeModelPathsParser
 
-/** Parse `initializeOnlineStt(instanceId, options)` TurboModule map. */
+/** Parse `initializeStreamingStt(instanceId, options)` TurboModule map. */
 internal object OnlineSttInitOptionsParser {
   data class Parsed(
     val initMode: String,

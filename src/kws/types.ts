@@ -10,8 +10,13 @@ export type KwsConcreteModelType = 'transducer';
 
 export type KwsModelType = KwsConcreteModelType | 'auto';
 
+export const KWS_MODEL_TYPES: readonly KwsModelType[] = [
+  'transducer',
+  'auto',
+] as const;
+
 /** Shared tuning / runtime fields for auto and custom init. */
-export type KeywordSpottingInitOptionsShared = {
+export type KeywordSpottingInitializeOptionsShared = {
   /**
    * Optional absolute keyword-file path. Tokens must match the pack `tokens.txt`.
    * Applied on each `spot` via `createStream` (not KeywordSpotter construction —
@@ -37,7 +42,7 @@ export type KeywordSpottingInitOptionsShared = {
 
 /** Auto mode: scan a model directory for encoder/decoder/joiner/tokens/keywords. */
 export type KeywordSpottingAutoInitializeOptions =
-  KeywordSpottingInitOptionsShared & {
+  KeywordSpottingInitializeOptionsShared & {
     initMode?: 'auto';
     /** Directory-backed KWS model source. */
     modelSource: FileSource;
@@ -47,7 +52,7 @@ export type KeywordSpottingAutoInitializeOptions =
 
 /** Custom mode: supply explicit FileSources for each required pack path. */
 export type KeywordSpottingCustomInitializeOptions =
-  KeywordSpottingInitOptionsShared & {
+  KeywordSpottingInitializeOptionsShared & {
     initMode: 'custom';
     modelType: KwsConcreteModelType;
     customConfig: KwsCustomConfig;

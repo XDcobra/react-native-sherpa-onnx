@@ -341,7 +341,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   return;
 }
 
-- (void)unloadEnhancement:(NSString *)instanceId
+- (void)destroyEnhancement:(NSString *)instanceId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {

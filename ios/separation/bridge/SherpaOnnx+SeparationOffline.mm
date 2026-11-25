@@ -558,7 +558,7 @@ static NSString *const kOfflineSeparationOomMessage =
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
 }
 
-- (void)unloadSeparation:(NSString *)instanceId
+- (void)destroySeparation:(NSString *)instanceId
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {

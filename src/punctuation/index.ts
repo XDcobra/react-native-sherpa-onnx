@@ -1,30 +1,31 @@
 export { detectPunctuationModel } from './detect';
-export { createOfflinePunctuation } from './offline';
+export { createPunctuation } from './offline';
 export { createStreamingPunctuation } from './streaming';
-export type { PunctuationModelType } from './detect';
+export { PUNCTUATION_MODEL_TYPES } from './types';
+export { STREAMING_PUNCTUATION_MODEL_TYPES } from './streamingTypes';
 export type { PunctuationDetectModelResult } from '../types/modelDetect';
 export {
-  assertOfflinePunctuationCustomConfig,
+  assertPunctuationCustomConfig,
   assertStreamingPunctuationCustomConfig,
-  resolveOfflinePunctuationCustomConfigPaths,
+  resolvePunctuationCustomConfigPaths,
   resolveStreamingPunctuationCustomConfigPaths,
   PunctuationErrorCode,
 } from './customConfig';
 export type {
-  OfflinePunctuationCustomConfig,
-  OfflinePunctuationCustomPathKey,
+  PunctuationCustomConfig,
+  PunctuationCustomPathKey,
   StreamingPunctuationCustomConfig,
   StreamingPunctuationCustomPathKey,
 } from './customConfig';
 export type {
-  OfflinePunctuationEngine,
-  OfflinePunctuationInitializeOptions,
-  OfflinePunctuationAutoInitializeOptions,
-  OfflinePunctuationCustomInitializeOptions,
-  OfflinePunctuationConcreteModelType,
-  OfflinePunctuateResult,
-  OfflinePunctuateOptions,
-  OfflinePunctuationModelType,
+  PunctuationEngine,
+  PunctuationInitializeOptions,
+  PunctuationAutoInitializeOptions,
+  PunctuationCustomInitializeOptions,
+  PunctuationConcreteModelType,
+  PunctuateResult,
+  PunctuateOptions,
+  PunctuationModelType,
   PunctuationLivePipelineOptions,
 } from './types';
 export type {

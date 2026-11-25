@@ -3,7 +3,7 @@ jest.mock('react-native', () => {
     detectOcrModel: jest.fn(),
     initializeOcr: jest.fn(),
     ocrRecognize: jest.fn(),
-    unloadOcr: jest.fn(),
+    destroyOcr: jest.fn(),
     cancelOcrRecognize: jest.fn(),
     getOfflineImageBufferInfo: jest.fn(),
   };
@@ -48,7 +48,7 @@ jest.mock('../../textbuffer', () => ({
 
 import { TurboModuleRegistry } from 'react-native';
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
   isOcrModelType,
   OCR_MODEL_TYPES,
@@ -60,7 +60,7 @@ const mockNative = (
     detectOcrModel: jest.Mock;
     initializeOcr: jest.Mock;
     ocrRecognize: jest.Mock;
-    unloadOcr: jest.Mock;
+    destroyOcr: jest.Mock;
     cancelOcrRecognize: jest.Mock;
   }
 )();
@@ -76,7 +76,7 @@ describe('ocr offline API', () => {
       family: 'ppocr',
       spanCount: 1,
     });
-    mockNative.unloadOcr.mockResolvedValue(undefined);
+    mockNative.destroyOcr.mockResolvedValue(undefined);
     mockNative.cancelOcrRecognize.mockResolvedValue(undefined);
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
@@ -99,8 +99,8 @@ describe('ocr offline API', () => {
     });
   });
 
-  it('createOCR initializes and recognize passes operationId', async () => {
-    const ocr = await createOCR({
+  it('createOcr initializes and recognize passes operationId', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
     });
@@ -142,7 +142,7 @@ describe('ocr offline API', () => {
       }),
     }));
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
     });
     const onProgress = jest.fn();
@@ -181,7 +181,7 @@ describe('ocr offline API', () => {
   });
 
   it('recognize passes default progressMinIntervalMs and allows 0', async () => {
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
     });
     await ocr.recognize(
@@ -209,7 +209,7 @@ describe('ocr offline API', () => {
   });
 
   it('AbortSignal calls native cancelOcrRecognize', async () => {
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
     });
     const controller = new AbortController();
@@ -269,8 +269,8 @@ describe('ocr offline API', () => {
     );
   });
 
-  it('createOCR auto forwards quantization to native', async () => {
-    await createOCR({
+  it('createOcr auto forwards quantization to native', async () => {
+    await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp16' },
       modelType: 'doc_vlm',
       quantization: 'fp16',
@@ -304,8 +304,8 @@ describe('ocr offline API', () => {
 
   // ──── Phase 3: doctr tests ────────────────────────────────────────────
 
-  it('createOCR with doctr modelType passes doctr options to native', async () => {
-    const ocr = await createOCR({
+  it('createOcr with doctr modelType passes doctr options to native', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/onnxtr-default' },
       modelType: 'doctr',
       doctr: { detBoxThresh: 0.2, detBoxScoreThresh: 0.2 },
@@ -396,13 +396,13 @@ describe('ocr offline API', () => {
 
   // ──── Phase 5: doctr round-trip tests ─────────────────────────────────
 
-  it('createOCR ppocr forwards shared DB detector options', async () => {
+  it('createOcr ppocr forwards shared DB detector options', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_ppocr_db',
       modelType: 'ppocr',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
       ppocr: {
@@ -425,13 +425,13 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR ppocr forwards detUnclipRatio from ppocr options', async () => {
+  it('createOcr ppocr forwards detUnclipRatio from ppocr options', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_ppocr_unclip',
       modelType: 'ppocr',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
       ppocr: { detUnclipRatio: 1.2 },
@@ -451,13 +451,13 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR doctr omits detector thresh keys so native family defaults apply', async () => {
+  it('createOcr doctr omits detector thresh keys so native family defaults apply', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doctr_omit',
       modelType: 'doctr',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/doctr-mobile' },
       modelType: 'doctr',
     });
@@ -475,13 +475,13 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR doctr + recognize round-trip passes doctr bridge options', async () => {
+  it('createOcr doctr + recognize round-trip passes doctr bridge options', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doctr_1',
       modelType: 'doctr',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/doctr-mobile' },
       modelType: 'doctr',
       doctr: {
@@ -519,7 +519,7 @@ describe('ocr offline API', () => {
     );
 
     await ocr.destroy();
-    expect(mockNative.unloadOcr).toHaveBeenCalledWith(
+    expect(mockNative.destroyOcr).toHaveBeenCalledWith(
       expect.stringMatching(/^ocr_/)
     );
   });
@@ -530,7 +530,7 @@ describe('ocr offline API', () => {
       modelType: 'doctr',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/doctr-mobile' },
       modelType: 'doctr',
     });
@@ -545,7 +545,7 @@ describe('ocr offline API', () => {
     expect(mockNative.ocrRecognize).not.toHaveBeenCalled();
   });
 
-  it('createOCR doc_vlm + recognize round-trip returns extras then destroy', async () => {
+  it('createOcr doc_vlm + recognize round-trip returns extras then destroy', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doc_vlm_rt',
       modelType: 'doc_vlm',
@@ -560,7 +560,7 @@ describe('ocr offline API', () => {
       stopReason: 'doctag_end',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
       maxNewTokens: 512,
@@ -591,7 +591,7 @@ describe('ocr offline API', () => {
       })
     );
     expect(page).toEqual({
-      family: 'doc_vlm',
+      modelType: 'doc_vlm',
       instruction: { task: 'page' },
       spanCount: 3,
       raw: '<doctag><text>Hi</text></doctag>',
@@ -602,7 +602,7 @@ describe('ocr offline API', () => {
     });
 
     await ocr.destroy();
-    expect(mockNative.unloadOcr).toHaveBeenCalledWith(
+    expect(mockNative.destroyOcr).toHaveBeenCalledWith(
       expect.stringMatching(/^ocr_/)
     );
   });
@@ -613,7 +613,7 @@ describe('ocr offline API', () => {
       modelType: 'doc_vlm',
     });
 
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -639,8 +639,8 @@ describe('ocr offline API', () => {
     manifest: '/models/docvlm/ocr_manifest.json',
   };
 
-  it('createOCR doc_vlm forwards maxNewTokens', async () => {
-    const ocr = await createOCR({
+  it('createOcr doc_vlm forwards maxNewTokens', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
       maxNewTokens: 512,
@@ -655,8 +655,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR doc_vlm omits maxNewTokens when maxNewTokens is absent', async () => {
-    const ocr = await createOCR({
+  it('createOcr doc_vlm omits maxNewTokens when maxNewTokens is absent', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -667,8 +667,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR doc_vlm forwards maxNewTokens 0', async () => {
-    const ocr = await createOCR({
+  it('createOcr doc_vlm forwards maxNewTokens 0', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
       maxNewTokens: 0,
@@ -680,10 +680,10 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rewrites doc_vlm aliases before native init', async () => {
+  it('createOcr rewrites doc_vlm aliases before native init', async () => {
     for (const alias of ['docling', 'docvlm'] as const) {
       mockNative.initializeOcr.mockClear();
-      const ocr = await createOCR({
+      const ocr = await createOcr({
         modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
         modelType: alias,
       } as unknown as OcrInitializeOptions);
@@ -695,11 +695,11 @@ describe('ocr offline API', () => {
     }
   });
 
-  it('createOCR rejects a non-integer or negative maxNewTokens', async () => {
+  it('createOcr rejects a non-integer or negative maxNewTokens', async () => {
     for (const maxNewTokens of [-1, 1.5, Number.NaN]) {
       mockNative.initializeOcr.mockClear();
       await expect(
-        createOCR({
+        createOcr({
           modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
           modelType: 'doc_vlm',
           maxNewTokens,
@@ -710,7 +710,7 @@ describe('ocr offline API', () => {
   });
 
   it('ppocr recognize omits doctags and markdown', async () => {
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
     });
@@ -720,7 +720,7 @@ describe('ocr offline API', () => {
     );
     expect(mockNative.ocrRecognize).toHaveBeenCalled();
     expect(page).toEqual({
-      family: 'ppocr',
+      modelType: 'ppocr',
       spanCount: 1,
     });
     expect(page).not.toHaveProperty('doctags');
@@ -733,7 +733,7 @@ describe('ocr offline API', () => {
       family: 'doctr',
       spanCount: 2,
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/onnxtr-default' },
       modelType: 'doctr',
     });
@@ -742,7 +742,7 @@ describe('ocr offline API', () => {
       'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     );
     expect(page).toEqual({
-      family: 'doctr',
+      modelType: 'doctr',
       spanCount: 2,
     });
     expect(page).not.toHaveProperty('doctags');
@@ -768,7 +768,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'doctag_end',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -777,7 +777,7 @@ describe('ocr offline API', () => {
       'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     );
     expect(page).toEqual({
-      family: 'doc_vlm',
+      modelType: 'doc_vlm',
       instruction: { task: 'page' },
       spanCount: 3,
       raw: '<doctag><text>Hi</text></doctag>',
@@ -820,7 +820,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -853,7 +853,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -886,7 +886,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -912,8 +912,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rewrites nemotron-parse alias before native init', async () => {
-    const ocr = await createOCR({
+  it('createOcr rewrites nemotron-parse alias before native init', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/nemotron-3.5-parse-int8' },
       modelType: 'nemotron-parse',
     } as unknown as OcrInitializeOptions);
@@ -924,7 +924,7 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR nemotron_parse + recognize returns raw extras', async () => {
+  it('createOcr nemotron_parse + recognize returns raw extras', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_nemotron_rt',
       modelType: 'nemotron_parse',
@@ -938,7 +938,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/nemotron-3.5-parse-int8' },
       modelType: 'nemotron_parse',
       maxNewTokens: 64,
@@ -955,7 +955,7 @@ describe('ocr offline API', () => {
       'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     );
     expect(page).toEqual({
-      family: 'nemotron_parse',
+      modelType: 'nemotron_parse',
       instruction: {
         task: 'page',
         output: { text: 'markdown', layout: 'none', textInPictures: true },
@@ -978,7 +978,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/nemotron-3.5-parse-int8' },
       modelType: 'nemotron_parse',
     });
@@ -996,7 +996,7 @@ describe('ocr offline API', () => {
       family: 'doc_vlm',
       spanCount: 0,
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -1016,7 +1016,7 @@ describe('ocr offline API', () => {
       raw: '<doctag><text>Hi</text></doctag>',
       content: { format: 'markdown', value: 'Hi' },
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
       modelType: 'doc_vlm',
     });
@@ -1043,8 +1043,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rewrites paddleocr-vl alias before native init', async () => {
-    const ocr = await createOCR({
+  it('createOcr rewrites paddleocr-vl alias before native init', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr-vl',
     } as unknown as OcrInitializeOptions);
@@ -1055,7 +1055,7 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR paddleocr_vl + recognize returns raw extras', async () => {
+  it('createOcr paddleocr_vl + recognize returns raw extras', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_paddleocr_vl_rt',
       modelType: 'paddleocr_vl',
@@ -1069,7 +1069,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
       maxNewTokens: 64,
@@ -1088,7 +1088,7 @@ describe('ocr offline API', () => {
       'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     );
     expect(page).toEqual({
-      family: 'paddleocr_vl',
+      modelType: 'paddleocr_vl',
       instruction: { task: 'ocr' },
       spanCount: 0,
       raw: 'Hello **World**',
@@ -1101,8 +1101,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR paddleocr_vl omits maxPixels when paddleocrVl is absent', async () => {
-    const ocr = await createOCR({
+  it('createOcr paddleocr_vl omits maxPixels when paddleocrVl is absent', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1113,8 +1113,8 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR paddleocr_vl forwards maxPixels 0', async () => {
-    const ocr = await createOCR({
+  it('createOcr paddleocr_vl forwards maxPixels 0', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
       paddleocrVl: { maxPixels: 0 },
@@ -1126,11 +1126,11 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rejects a non-integer or negative paddleocrVl.maxPixels', async () => {
+  it('createOcr rejects a non-integer or negative paddleocrVl.maxPixels', async () => {
     for (const maxPixels of [-1, 1.5, Number.NaN]) {
       mockNative.initializeOcr.mockClear();
       await expect(
-        createOCR({
+        createOcr({
           modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
           modelType: 'paddleocr_vl',
           paddleocrVl: { maxPixels },
@@ -1140,8 +1140,8 @@ describe('ocr offline API', () => {
     }
   });
 
-  it('createOCR paddleocr_vl omits paddleocrVlTask (task is recognize-time)', async () => {
-    const ocr = await createOCR({
+  it('createOcr paddleocr_vl omits paddleocrVlTask (task is recognize-time)', async () => {
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1149,7 +1149,7 @@ describe('ocr offline API', () => {
       paddleocrVlTask?: string;
     };
     expect(bridge).not.toHaveProperty('paddleocrVlTask');
-    expect(ocr.family).toBe('paddleocr_vl');
+    expect(ocr.modelType).toBe('paddleocr_vl');
     await ocr.destroy();
   });
 
@@ -1167,7 +1167,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1192,7 +1192,7 @@ describe('ocr offline API', () => {
       instanceId: 'ocr_paddleocr_vl_omit',
       modelType: 'paddleocr_vl',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1225,7 +1225,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1242,14 +1242,14 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rejects a native task missing from the TS table', async () => {
+  it('createOcr rejects a native task missing from the TS table', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_caps_mismatch',
       modelType: 'paddleocr_vl',
       tasks: ['ocr', 'made_up_task'],
     });
     await expect(
-      createOCR({
+      createOcr({
         modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
         modelType: 'paddleocr_vl',
       })
@@ -1257,7 +1257,7 @@ describe('ocr offline API', () => {
   });
 
   it('recognize rejects granularity the family does not emit', async () => {
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/doctr-mobile' },
       modelType: 'doctr',
     });
@@ -1277,7 +1277,7 @@ describe('ocr offline API', () => {
       instanceId: 'ocr_paddleocr_vl_bad_task',
       modelType: 'paddleocr_vl',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1293,7 +1293,7 @@ describe('ocr offline API', () => {
   });
 
   it('recognize rejects instruction on ppocr', async () => {
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
     });
@@ -1308,10 +1308,10 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOCR rejects paddleocrVl.maxPixels on a non-paddleocr_vl family', async () => {
+  it('createOcr rejects paddleocrVl.maxPixels on a non-paddleocr_vl family', async () => {
     mockNative.initializeOcr.mockClear();
     await expect(
-      createOCR({
+      createOcr({
         modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
         modelType: 'ppocr',
         paddleocrVl: { maxPixels: 401408 },
@@ -1320,10 +1320,10 @@ describe('ocr offline API', () => {
     expect(mockNative.initializeOcr).not.toHaveBeenCalled();
   });
 
-  it('createOCR rejects maxNewTokens on ppocr', async () => {
+  it('createOcr rejects maxNewTokens on ppocr', async () => {
     mockNative.initializeOcr.mockClear();
     await expect(
-      createOCR({
+      createOcr({
         modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
         modelType: 'ppocr',
         maxNewTokens: 512,
@@ -1339,7 +1339,7 @@ describe('ocr offline API', () => {
       complete: true,
       stopReason: 'eos',
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',
     });
@@ -1356,7 +1356,7 @@ describe('ocr offline API', () => {
     mockNative.ocrRecognize.mockResolvedValue({
       spanCount: 0,
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
     });
@@ -1374,7 +1374,7 @@ describe('ocr offline API', () => {
       family: 'ppocr',
       spanCount: Number.NaN,
     });
-    const ocr = await createOCR({
+    const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
       modelType: 'ppocr',
     });

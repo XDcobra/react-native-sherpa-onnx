@@ -1,5 +1,5 @@
 import {
-  buildOfflinePunctuationInitBridgeOptions,
+  buildPunctuationInitBridgeOptions,
   buildStreamingPunctuationInitBridgeOptions,
 } from '../punctuationNativeBridge';
 
@@ -8,7 +8,7 @@ jest.mock('../../detect/resolveModelInput', () => ({
 }));
 
 jest.mock('../customConfig', () => ({
-  resolveOfflinePunctuationCustomConfigPaths: jest.fn(async () => ({
+  resolvePunctuationCustomConfigPaths: jest.fn(async () => ({
     ct_transformer: '/models/ct.onnx',
   })),
   resolveStreamingPunctuationCustomConfigPaths: jest.fn(async () => ({
@@ -18,8 +18,8 @@ jest.mock('../customConfig', () => ({
 }));
 
 describe('punctuationNativeBridge', () => {
-  it('buildOfflinePunctuationInitBridgeOptions maps auto options to bridge map', async () => {
-    const bridge = await buildOfflinePunctuationInitBridgeOptions({
+  it('buildPunctuationInitBridgeOptions maps auto options to bridge map', async () => {
+    const bridge = await buildPunctuationInitBridgeOptions({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
       modelType: 'ct_transformer',
       numThreads: 2,
@@ -36,8 +36,8 @@ describe('punctuationNativeBridge', () => {
     });
   });
 
-  it('buildOfflinePunctuationInitBridgeOptions maps custom options to modelPaths', async () => {
-    const bridge = await buildOfflinePunctuationInitBridgeOptions({
+  it('buildPunctuationInitBridgeOptions maps custom options to modelPaths', async () => {
+    const bridge = await buildPunctuationInitBridgeOptions({
       initMode: 'custom',
       modelType: 'ct_transformer',
       customConfig: {

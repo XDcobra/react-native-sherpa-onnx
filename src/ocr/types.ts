@@ -15,15 +15,8 @@ export type OcrModelType =
   | 'doc_vlm'
   | 'nemotron_parse'
   | 'paddleocr_vl';
+/** A loaded OCR engine's model type (`OcrBackend::Family()` natively). */
 export type OcrConcreteModelType = Exclude<OcrModelType, 'auto'>;
-
-/** OCR backend family. Matches `OcrBackend::Family()` after a successful load. */
-export type OcrFamily =
-  | 'ppocr'
-  | 'doctr'
-  | 'doc_vlm'
-  | 'nemotron_parse'
-  | 'paddleocr_vl';
 
 /** Runtime model-type array + guard (parallel TTS pattern). */
 export const OCR_MODEL_TYPES: readonly OcrModelType[] = [
@@ -47,7 +40,7 @@ export interface OcrPixelRect {
   height: number;
 }
 
-export type OcrInstructionFamily =
+export type OcrInstructionModelType =
   | 'doc_vlm'
   | 'nemotron_parse'
   | 'paddleocr_vl';
@@ -74,17 +67,17 @@ export type OcrNemotronParseInstruction = {
 
 export type OcrPaddleocrVlInstruction = { task: OcrPaddleocrVlTask };
 
-export type OcrInstructionOf<F extends OcrInstructionFamily> = {
+export type OcrInstructionOf<F extends OcrInstructionModelType> = {
   doc_vlm: OcrDocVlmInstruction;
   nemotron_parse: OcrNemotronParseInstruction;
   paddleocr_vl: OcrPaddleocrVlInstruction;
 }[F];
 
-export type OcrTaskOf<F extends OcrInstructionFamily> =
+export type OcrTaskOf<F extends OcrInstructionModelType> =
   OcrInstructionOf<F>['task'];
 
 export const OCR_DEFAULT_INSTRUCTIONS: {
-  [F in OcrInstructionFamily]: OcrInstructionOf<F>;
+  [F in OcrInstructionModelType]: OcrInstructionOf<F>;
 } = {
   doc_vlm: { task: 'page' },
   nemotron_parse: {
@@ -94,52 +87,54 @@ export const OCR_DEFAULT_INSTRUCTIONS: {
   paddleocr_vl: { task: 'ocr' },
 };
 
-export interface OcrCapabilitiesOf<F extends OcrFamily> {
-  family: F;
-  tasks: F extends OcrInstructionFamily ? readonly OcrTaskOf<F>[] : readonly [];
+export interface OcrCapabilitiesOf<F extends OcrConcreteModelType> {
+  modelType: F;
+  tasks: F extends OcrInstructionModelType
+    ? readonly OcrTaskOf<F>[]
+    : readonly [];
   granularities: readonly TextSpatialSpanLevel[];
   supportsCrop: true;
   producesElements: boolean;
 }
 
-/** Phase 1 native table. createOCR checks native reports a subset of these. */
+/** Phase 1 native table. createOcr checks native reports a subset of these. */
 export const OCR_CAPABILITIES = {
   ppocr: {
-    family: 'ppocr',
+    modelType: 'ppocr',
     tasks: [] as const,
     granularities: ['line'] as const,
     supportsCrop: true,
     producesElements: false,
   },
   doctr: {
-    family: 'doctr',
+    modelType: 'doctr',
     tasks: [] as const,
     granularities: ['line'] as const,
     supportsCrop: true,
     producesElements: false,
   },
   doc_vlm: {
-    family: 'doc_vlm',
+    modelType: 'doc_vlm',
     tasks: ['page', 'element', 'regionText', 'identifyElement'] as const,
     granularities: ['line', 'block'] as const,
     supportsCrop: true,
     producesElements: true,
   },
   nemotron_parse: {
-    family: 'nemotron_parse',
+    modelType: 'nemotron_parse',
     tasks: ['page'] as const,
     granularities: ['line'] as const,
     supportsCrop: true,
     producesElements: true,
   },
   paddleocr_vl: {
-    family: 'paddleocr_vl',
+    modelType: 'paddleocr_vl',
     tasks: ['ocr', 'table', 'formula', 'chart', 'seal', 'spotting'] as const,
     granularities: ['line'] as const,
     supportsCrop: true,
     producesElements: false,
   },
-} as const satisfies { [F in OcrFamily]: OcrCapabilitiesOf<F> };
+} as const satisfies { [F in OcrConcreteModelType]: OcrCapabilitiesOf<F> };
 
 /** Known OCR recognize phases. Families may emit additional strings. */
 export const OCR_PROGRESS_PHASES = [
@@ -374,8 +369,8 @@ export type OcrRecognizeOptionsBase = {
  *  custom parser can read the complete model answer on `result.raw`. */
 export type OcrVlmRawMode = 'accepted' | 'full';
 
-export type OcrRecognizeOptionsOf<F extends OcrFamily> =
-  F extends OcrInstructionFamily
+export type OcrRecognizeOptionsOf<F extends OcrConcreteModelType> =
+  F extends OcrInstructionModelType
     ? OcrRecognizeOptionsBase & {
         instruction?: OcrInstructionOf<F>;
         raw?: OcrVlmRawMode;
@@ -400,7 +395,7 @@ export type OcrVlmStopReason =
   | 'max_new_tokens'
   | 'invalid_sequence';
 
-export type OcrStopReasonOf<F extends OcrInstructionFamily> = {
+export type OcrStopReasonOf<F extends OcrInstructionModelType> = {
   doc_vlm: 'doctag_end' | 'eos' | 'max_new_tokens' | 'invalid_sequence';
   nemotron_parse: 'eos' | 'max_new_tokens';
   paddleocr_vl: 'eos' | 'max_new_tokens';
@@ -446,8 +441,8 @@ export interface OcrElement {
   checked: boolean | null;
 }
 
-type OcrVlmRecognizeShared<F extends OcrInstructionFamily> = {
-  family: F;
+type OcrVlmRecognizeShared<F extends OcrInstructionModelType> = {
+  modelType: F;
   instruction: OcrInstructionOf<F>;
   spanCount: number;
   /** Decoded model stream. Present even when `content` / `elements` stay empty. */
@@ -460,25 +455,25 @@ type OcrVlmRecognizeShared<F extends OcrInstructionFamily> = {
 
 /**
  * Result of `OcrEngine.recognize`. Plain text and spans live on `textOut`.
- * Discriminated on `family`.
+ * Discriminated on `modelType`.
  */
 export type OcrRecognizeResult =
-  | { family: 'ppocr'; spanCount: number }
-  | { family: 'doctr'; spanCount: number }
+  | { modelType: 'ppocr'; spanCount: number }
+  | { modelType: 'doctr'; spanCount: number }
   | OcrVlmRecognizeShared<'doc_vlm'>
   | OcrVlmRecognizeShared<'nemotron_parse'>
   | OcrVlmRecognizeShared<'paddleocr_vl'>;
 
-export type OcrRecognizeResultOf<F extends OcrFamily> =
-  F extends OcrInstructionFamily
+export type OcrRecognizeResultOf<F extends OcrConcreteModelType> =
+  F extends OcrInstructionModelType
     ? OcrVlmRecognizeShared<F>
     : F extends 'ppocr' | 'doctr'
-    ? { family: F; spanCount: number }
+    ? { modelType: F; spanCount: number }
     : never;
 
-export interface OcrEngineOf<F extends OcrFamily> {
+export interface OcrEngineOf<F extends OcrConcreteModelType> {
   readonly instanceId: string;
-  readonly family: F;
+  readonly modelType: F;
   readonly capabilities: OcrCapabilitiesOf<F>;
   /**
    * Run OCR into `textOut`.
@@ -498,14 +493,16 @@ export interface OcrEngineOf<F extends OcrFamily> {
   destroy(): Promise<void>;
 }
 
-/** A real union so `engine.family === …` narrows. */
-export type OcrEngine = { [F in OcrFamily]: OcrEngineOf<F> }[OcrFamily];
+/** A real union so `engine.modelType === …` narrows. */
+export type OcrEngine = {
+  [F in OcrConcreteModelType]: OcrEngineOf<F>;
+}[OcrConcreteModelType];
 
-/** Maps `createOCR({ modelType })` onto a family-typed engine. */
+/** Maps `createOcr({ modelType })` onto an engine typed by model type. */
 export type OcrEngineForInit<O extends OcrInitializeOptions> = O extends {
   modelType: infer T;
 }
-  ? T extends OcrFamily
+  ? T extends OcrConcreteModelType
     ? OcrEngineOf<T>
     : OcrEngine
   : OcrEngine;

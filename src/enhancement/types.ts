@@ -71,7 +71,7 @@ export function voiceSampleFromInitOptions(
   return options.voiceSample;
 }
 
-export type EnhancementInitOptionsShared = {
+export type EnhancementInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -90,7 +90,7 @@ type EnhancementVoiceSampleInitFor<T extends EnhancementConcreteModelType> =
     : { voiceSample?: never };
 
 export type EnhancementAutoInitializeOptionsAuto =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -99,7 +99,7 @@ export type EnhancementAutoInitializeOptionsAuto =
   };
 
 export type EnhancementAutoInitializeOptionsGtcrn =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -108,7 +108,7 @@ export type EnhancementAutoInitializeOptionsGtcrn =
   };
 
 export type EnhancementAutoInitializeOptionsDpdfnet =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -117,7 +117,7 @@ export type EnhancementAutoInitializeOptionsDpdfnet =
   };
 
 export type EnhancementAutoInitializeOptionsVoxlock =
-  EnhancementInitOptionsShared &
+  EnhancementInitializeOptionsShared &
     EnhancementVoiceSampleInitFor<'voxlock'> & {
       initMode?: 'auto';
       modelSource: FileSource;
@@ -134,7 +134,7 @@ export type EnhancementAutoInitializeOptions =
 export type EnhancementCustomInitializeOptions<
   T extends EnhancementConcreteModelType = EnhancementConcreteModelType
 > = {
-  [K in T]: EnhancementInitOptionsShared &
+  [K in T]: EnhancementInitializeOptionsShared &
     EnhancementVoiceSampleInitFor<K> & {
       initMode: 'custom';
       modelType: K;

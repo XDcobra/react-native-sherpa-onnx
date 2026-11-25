@@ -4,8 +4,8 @@ The React Native package uses two layers for engine initialization:
 
 | Layer | Examples | Shape |
 |-------|----------|--------|
-| **Public** | `createTTS`, `createSTT`, `createStreamingSTT`, `createStreamingVAD`, `createEnhancement`, `createStreamingEnhancement`, `createOfflinePunctuation`, `createStreamingPunctuation` | Typed init unions per feature |
-| **Bridge** | `initializeTts`, `initializeStt`, `initializeOnlineStt`, `initializeVad`, `initializeEnhancement`, `initializeOnlineEnhancement`, `initializeOfflinePunctuation`, `initializeOnlinePunctuation` | Flat `ReadableMap` / `NSDictionary` per instance — **not** the primary app API |
+| **Public** | `createTts`, `createStt`, `createStreamingStt`, `createStreamingVad`, `createEnhancement`, `createStreamingEnhancement`, `createPunctuation`, `createStreamingPunctuation` | Typed init unions per feature |
+| **Bridge** | `initializeTts`, `initializeStt`, `initializeStreamingStt`, `initializeVad`, `initializeEnhancement`, `initializeStreamingEnhancement`, `initializePunctuation`, `initializeStreamingPunctuation` | Flat `ReadableMap` / `NSDictionary` per instance — **not** the primary app API |
 
 ## Why two layers?
 
@@ -17,14 +17,14 @@ The React Native package uses two layers for engine initialization:
 
 | Bridge method | Public entry | Options type | Builder |
 |---------------|--------------|--------------|---------|
-| `initializeTts(instanceId, options)` | `createTTS` | `TtsInitBridgeOptions` | `buildTtsInitBridgeOptions` in `src/tts/ttsNativeBridge.ts` |
-| `initializeStt(instanceId, options)` | `createSTT` | `SttInitBridgeOptions` | `buildSttInitBridgeOptions` in `src/stt/sttNativeBridge.ts` |
-| `initializeOnlineStt(instanceId, options)` | `createStreamingSTT` | `OnlineSttInitBridgeOptions` | `buildStreamingSttInitBridgeOptions` in `src/stt/sttNativeBridge.ts` |
-| `initializeVad(instanceId, options)` | `createStreamingVAD` | `VadInitBridgeOptions` | `buildVadInitBridgeOptions` in `src/vad/vadNativeBridge.ts` |
+| `initializeTts(instanceId, options)` | `createTts` | `TtsInitBridgeOptions` | `buildTtsInitBridgeOptions` in `src/tts/ttsNativeBridge.ts` |
+| `initializeStt(instanceId, options)` | `createStt` | `SttInitBridgeOptions` | `buildSttInitBridgeOptions` in `src/stt/sttNativeBridge.ts` |
+| `initializeStreamingStt(instanceId, options)` | `createStreamingStt` | `StreamingSttInitBridgeOptions` | `buildStreamingSttInitBridgeOptions` in `src/stt/sttNativeBridge.ts` |
+| `initializeVad(instanceId, options)` | `createStreamingVad` | `VadInitBridgeOptions` | `buildVadInitBridgeOptions` in `src/vad/vadNativeBridge.ts` |
 | `initializeEnhancement(instanceId, options)` | `createEnhancement` | `EnhancementInitBridgeOptions` | `buildEnhancementInitBridgeOptions` in `src/enhancement/enhancementNativeBridge.ts` |
-| `initializeOnlineEnhancement(instanceId, options)` | `createStreamingEnhancement` | `EnhancementInitBridgeOptions` | `buildEnhancementInitBridgeOptions` in `src/enhancement/enhancementNativeBridge.ts` |
-| `initializeOfflinePunctuation(instanceId, options)` | `createOfflinePunctuation` | `PunctuationInitBridgeOptions` | `buildOfflinePunctuationInitBridgeOptions` in `src/punctuation/punctuationNativeBridge.ts` |
-| `initializeOnlinePunctuation(instanceId, options)` | `createStreamingPunctuation` | `PunctuationInitBridgeOptions` | `buildStreamingPunctuationInitBridgeOptions` in `src/punctuation/punctuationNativeBridge.ts` |
+| `initializeStreamingEnhancement(instanceId, options)` | `createStreamingEnhancement` | `EnhancementInitBridgeOptions` | `buildEnhancementInitBridgeOptions` in `src/enhancement/enhancementNativeBridge.ts` |
+| `initializePunctuation(instanceId, options)` | `createPunctuation` | `PunctuationInitBridgeOptions` | `buildPunctuationInitBridgeOptions` in `src/punctuation/punctuationNativeBridge.ts` |
+| `initializeStreamingPunctuation(instanceId, options)` | `createStreamingPunctuation` | `PunctuationInitBridgeOptions` | `buildStreamingPunctuationInitBridgeOptions` in `src/punctuation/punctuationNativeBridge.ts` |
 
 Bridge option types are defined in `src/NativeSherpaOnnx.ts` (required for React Native codegen) and re-exported from `src/nativeBridge/initBridgeTypes.ts` for builders.
 
@@ -36,7 +36,7 @@ There is **no** positional overload and **no** `*WithOptions` suffix on the Turb
 
 ```ts
 // Public
-createSTT({
+createStt({
   modelType: 'whisper',
   modelOptions: { whisper: { language: 'en', task: 'transcribe' } },
 });
@@ -49,7 +49,7 @@ createSTT({
 
 ```ts
 // Public
-createStreamingSTT({
+createStreamingStt({
   endpointConfig: { rule1: { minTrailingSilence: 2.4, ... } },
 });
 
@@ -61,7 +61,7 @@ createStreamingSTT({
 
 ```ts
 // Public
-createTTS({
+createTts({
   initMode: 'custom',
   modelType: 'vits',
   customConfig: {
@@ -78,7 +78,7 @@ createTTS({
 
 ```ts
 // Public
-createStreamingVAD({
+createStreamingVad({
   initMode: 'custom',
   modelType: 'silero_vad',
   customConfig: {
@@ -106,7 +106,7 @@ createEnhancement({
 { initMode: 'custom', modelType: 'gtcrn', modelPaths: { model: '...' } }
 ```
 
-`createStreamingEnhancement` uses the same public union and `initializeOnlineEnhancement` with the same bridge shape.
+`createStreamingEnhancement` uses the same public union and `initializeStreamingEnhancement` with the same bridge shape.
 
 Bridge fields for TTS init:
 
@@ -132,13 +132,13 @@ Bridge fields for Enhancement init:
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
 | `numThreads`, `provider`, `debug` | same names | Scalars on both modes |
 
-**Options only:** `initializeEnhancement` and `initializeOnlineEnhancement` take `(instanceId, options: EnhancementInitBridgeOptions)`. App code should use `createEnhancement` / `createStreamingEnhancement`; direct TurboModule callers must pass an options map.
+**Options only:** `initializeEnhancement` and `initializeStreamingEnhancement` take `(instanceId, options: EnhancementInitBridgeOptions)`. App code should use `createEnhancement` / `createStreamingEnhancement`; direct TurboModule callers must pass an options map.
 
 **Punctuation — custom init (offline and streaming use separate public unions, shared bridge shape):**
 
 ```ts
 // Public — offline
-createOfflinePunctuation({
+createPunctuation({
   initMode: 'custom',
   modelType: 'ct_transformer',
   customConfig: {
@@ -146,7 +146,7 @@ createOfflinePunctuation({
   },
 });
 
-// Bridge map (internal) — buildOfflinePunctuationInitBridgeOptions
+// Bridge map (internal) — buildPunctuationInitBridgeOptions
 { initMode: 'custom', modelType: 'ct_transformer', modelPaths: { ct_transformer: '...' } }
 
 // Public — streaming
@@ -171,7 +171,7 @@ Bridge fields for Punctuation init:
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
 | `numThreads`, `provider`, `debug` | same names | Scalars on both modes |
 
-**Options only:** `initializeOfflinePunctuation` and `initializeOnlinePunctuation` take `(instanceId, options: PunctuationInitBridgeOptions)`.
+**Options only:** `initializePunctuation` and `initializeStreamingPunctuation` take `(instanceId, options: PunctuationInitBridgeOptions)`.
 
 ## TTS language fields (bridge)
 

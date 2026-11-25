@@ -18,7 +18,7 @@ import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
 
 /** v1: only `processingTimeMs` (native punctuate duration in milliseconds). */
-export type OfflinePunctuateResult = {
+export type PunctuateResult = {
   processingTimeMs: number;
   status?: 'complete' | 'partial' | 'failed';
   totalSegments?: number;
@@ -37,13 +37,13 @@ export type OfflinePunctuateResult = {
   };
 };
 
-export type OfflinePunctuationSegmentationMode = 'off' | 'manual' | 'auto';
+export type PunctuationSegmentationMode = 'off' | 'manual' | 'auto';
 
-export type OfflinePunctuateOptions = {
+export type PunctuateOptions = {
   /** Default: `'lower'`. */
   textInputNormalization?: TextInputNormalization;
   segmentation?: {
-    mode?: OfflinePunctuationSegmentationMode;
+    mode?: PunctuationSegmentationMode;
     policy?: SegmentationPolicy;
   };
   errorRecovery?: ErrorRecoveryStrategy;
@@ -61,18 +61,23 @@ export type OfflinePunctuateOptions = {
   signal?: AbortSignal;
 };
 
-export type OfflinePunctuationModelType = 'ct_transformer' | 'auto';
+export type PunctuationModelType = 'ct_transformer' | 'auto';
 
-export type OfflinePunctuationConcreteModelType = 'ct_transformer';
+export type PunctuationConcreteModelType = 'ct_transformer';
 
-export type OfflinePunctuationInitOptionsShared = {
+export const PUNCTUATION_MODEL_TYPES: readonly PunctuationModelType[] = [
+  'ct_transformer',
+  'auto',
+] as const;
+
+export type PunctuationInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
-export type OfflinePunctuationAutoInitializeOptions =
-  OfflinePunctuationInitOptionsShared & {
+export type PunctuationAutoInitializeOptions =
+  PunctuationInitializeOptionsShared & {
     initMode?: 'auto';
     /** Directory-backed model source used for punctuation initialization. */
     modelSource: FileSource;
@@ -81,21 +86,21 @@ export type OfflinePunctuationAutoInitializeOptions =
      * `'auto'` resolves **offline CT only** (same as `ct_transformer` for native detect).
      * Does not select online/CNN layout.
      */
-    modelType?: OfflinePunctuationModelType;
+    modelType?: PunctuationModelType;
   };
 
-export type OfflinePunctuationCustomInitializeOptions =
-  OfflinePunctuationInitOptionsShared & {
+export type PunctuationCustomInitializeOptions =
+  PunctuationInitializeOptionsShared & {
     initMode: 'custom';
-    modelType: OfflinePunctuationConcreteModelType;
-    customConfig: import('./customConfig').OfflinePunctuationCustomConfig;
+    modelType: PunctuationConcreteModelType;
+    customConfig: import('./customConfig').PunctuationCustomConfig;
   };
 
-export type OfflinePunctuationInitializeOptions =
-  | OfflinePunctuationAutoInitializeOptions
-  | OfflinePunctuationCustomInitializeOptions;
+export type PunctuationInitializeOptions =
+  | PunctuationAutoInitializeOptions
+  | PunctuationCustomInitializeOptions;
 
-export type OfflinePunctuationEngine = {
+export type PunctuationEngine = {
   readonly instanceId: string;
 
   /**
@@ -112,8 +117,8 @@ export type OfflinePunctuationEngine = {
   punctuate(
     textIn: OfflineTextBufferIdSource,
     textOut: OfflineTextBufferIdSource,
-    options?: OfflinePunctuateOptions
-  ): Promise<OfflinePunctuateResult>;
+    options?: PunctuateOptions
+  ): Promise<PunctuateResult>;
 
   /**
    * Live overload on the offline CT punctuation engine.
@@ -142,8 +147,8 @@ export type OfflinePunctuationEngine = {
   punctuateString(
     plain: string,
     textOut: OfflineTextBufferRef,
-    options?: OfflinePunctuateOptions
-  ): Promise<OfflinePunctuateResult>;
+    options?: PunctuateOptions
+  ): Promise<PunctuateResult>;
   destroy(): Promise<void>;
 };
 

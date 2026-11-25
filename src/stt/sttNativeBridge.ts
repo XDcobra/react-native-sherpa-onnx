@@ -1,11 +1,11 @@
 import type {
-  STTAutoInitializeOptions,
-  STTCustomInitializeOptions,
-  STTInitializeOptions,
-  STTInitializeOptionsBase,
+  SttAutoInitializeOptions,
+  SttCustomInitializeOptions,
+  SttInitializeOptions,
+  SttInitializeOptionsBase,
 } from './types';
 import type {
-  OnlineSttInitBridgeOptions,
+  StreamingSttInitBridgeOptions,
   SttInitBridgeOptions,
 } from '../nativeBridge/initBridgeTypes';
 import type { StreamingSttInitializeOptions } from './streamingTypes';
@@ -17,10 +17,10 @@ import {
 } from '../nativeBridge/fileSourceBridgeHelpers';
 import { resolveSttCustomConfigPaths } from './customConfig';
 
-export type { OnlineSttInitBridgeOptions, SttInitBridgeOptions };
+export type { StreamingSttInitBridgeOptions, SttInitBridgeOptions };
 
 function appendSharedInitBridgeFields(
-  options: STTInitializeOptionsBase,
+  options: SttInitializeOptionsBase,
   resolved: {
     hotwordsFile?: string;
     bpeVocab?: string;
@@ -57,7 +57,7 @@ function appendSharedInitBridgeFields(
 }
 
 async function resolveSharedFilePaths(
-  options: STTInitializeOptionsBase
+  options: SttInitializeOptionsBase
 ): Promise<{
   hotwordsFile?: string;
   bpeVocab?: string;
@@ -79,13 +79,13 @@ async function resolveSharedFilePaths(
 }
 
 export async function buildSttInitBridgeOptions(
-  options: STTInitializeOptions
+  options: SttInitializeOptions
 ): Promise<SttInitBridgeOptions> {
   const sharedPaths = await resolveSharedFilePaths(options);
   const sharedFields = appendSharedInitBridgeFields(options, sharedPaths);
 
   if (options.initMode === 'custom') {
-    const customOptions = options as STTCustomInitializeOptions;
+    const customOptions = options as SttCustomInitializeOptions;
     const modelPaths = await resolveSttCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
@@ -98,7 +98,7 @@ export async function buildSttInitBridgeOptions(
     };
   }
 
-  const autoOptions = options as STTAutoInitializeOptions;
+  const autoOptions = options as SttAutoInitializeOptions;
   const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
   return {
     initMode: 'auto',
@@ -114,12 +114,12 @@ export async function buildSttInitBridgeOptions(
 }
 
 /**
- * Build bridge options for `initializeOnlineStt` (auto or custom init).
+ * Build bridge options for `initializeStreamingStt` (auto or custom init).
  */
 export async function buildStreamingSttInitBridgeOptions(
   options: StreamingSttInitializeOptions,
   resolvedModelType: string
-): Promise<OnlineSttInitBridgeOptions> {
+): Promise<StreamingSttInitBridgeOptions> {
   const bpeVocab = await resolveOptionalFileSourcePath(options.bpeVocab);
   const shared = appendStreamingInitBridgeFields(options, bpeVocab);
 
@@ -149,7 +149,7 @@ function appendStreamingInitBridgeFields(
   options: StreamingSttInitializeOptions,
   bpeVocab: string | undefined
 ): Omit<
-  OnlineSttInitBridgeOptions,
+  StreamingSttInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
   const ep = options.endpointConfig;

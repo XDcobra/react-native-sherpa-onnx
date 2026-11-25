@@ -418,7 +418,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     eventEmitter.emit("pipelineLiveAudioChunk", payload)
   }
 
-  override fun installJSI(): Boolean {
+  override fun installJsi(): Boolean {
     return tryInstallJsiBindings()
   }
 
@@ -1070,18 +1070,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   /**
    * Release STT resources.
    */
-  override fun unloadStt(instanceId: String, promise: Promise) {
-    sttHelper.unloadStt(instanceId, promise)
+  override fun destroyStt(instanceId: String, promise: Promise) {
+    sttHelper.destroyStt(instanceId, promise)
   }
 
   // ==================== Online (streaming) STT Methods ====================
 
-  override fun initializeOnlineStt(instanceId: String, options: ReadableMap, promise: Promise) {
-    onlineSttHelper.initializeOnlineStt(instanceId, options, promise)
+  override fun initializeStreamingStt(instanceId: String, options: ReadableMap, promise: Promise) {
+    onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
   }
 
-  override fun unloadOnlineStt(instanceId: String, promise: Promise) {
-    onlineSttHelper.unloadOnlineStt(instanceId, promise)
+  override fun destroyStreamingStt(instanceId: String, promise: Promise) {
+    onlineSttHelper.destroyStreamingStt(instanceId, promise)
   }
 
   override fun startSttPipeline(
@@ -4153,8 +4153,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     ocrHelper.cancelOcrRecognize(operationId, promise)
   }
 
-  override fun unloadOcr(instanceId: String, promise: Promise) {
-    ocrHelper.unloadOcr(instanceId, promise)
+  override fun destroyOcr(instanceId: String, promise: Promise) {
+    ocrHelper.destroyOcr(instanceId, promise)
   }
 
   override fun isPdfiumEnabled(promise: Promise) {
@@ -4725,7 +4725,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun releaseVideoBuffer(bufferId: String, promise: Promise) {
+  override fun releasePipelineVideoBuffer(bufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       com.sherpaonnx.video.VideoBufferService.release(bufferId)
@@ -4737,7 +4737,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: Exception) {
       android.util.Log.w(
         "SherpaOnnx:video",
-        "releaseVideoBuffer fail bufferId=$bufferId: ${e.message}",
+        "releasePipelineVideoBuffer fail bufferId=$bufferId: ${e.message}",
       )
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
@@ -5637,7 +5637,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun videoPreviewSnapshot(playerId: String, promise: Promise) {
+  override fun getVideoPreviewPlayerStatus(playerId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
       promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.snapshot(playerId))
@@ -5663,7 +5663,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun releaseVideoPreviewPlayer(playerId: String, promise: Promise) {
+  override fun destroyVideoPreviewPlayer(playerId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
       com.sherpaonnx.video.preview.VideoPreviewService.release(playerId)
@@ -5722,7 +5722,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.audiomix.AudioMixService.attachPreview(mixerId, playerId, promise)
   }
 
-  override fun releaseAudioMixer(mixerId: String, promise: Promise) {
+  override fun destroyAudioMixer(mixerId: String, promise: Promise) {
     com.sherpaonnx.audiomix.AudioMixService.release(mixerId, promise)
   }
 
@@ -5749,7 +5749,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
-  override fun releaseAudioPeaks(peaksId: String, promise: Promise) {
+  override fun destroyAudioPeaks(peaksId: String, promise: Promise) {
     com.sherpaonnx.audiopeaks.AudioPeaksService.release(peaksId, promise)
   }
 
@@ -6098,7 +6098,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun releaseOfflineImageBuffer(bufferId: String, promise: Promise) {
+  override fun releasePipelineImageBuffer(bufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       com.sherpaonnx.image.ImageBufferService.release(bufferId)
@@ -7685,8 +7685,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   /**
    * Release TTS resources.
    */
-  override fun unloadTts(instanceId: String, promise: Promise) {
-    commonTtsHelper.unloadTts(instanceId, promise)
+  override fun destroyTts(instanceId: String, promise: Promise) {
+    commonTtsHelper.destroyTts(instanceId, promise)
   }
 
   // ==================== Speech Enhancement Methods ====================
@@ -7973,8 +7973,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun unloadKeywordSpotting(instanceId: String, promise: Promise) {
-    kwsHelper.unloadKeywordSpotting(instanceId, promise)
+  override fun destroyKeywordSpotting(instanceId: String, promise: Promise) {
+    kwsHelper.destroyKeywordSpotting(instanceId, promise)
   }
 
   override fun initializeAudioTagging(
@@ -8003,8 +8003,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun unloadAudioTagging(instanceId: String, promise: Promise) {
-    audioTaggingHelper.unloadAudioTagging(instanceId, promise)
+  override fun destroyAudioTagging(instanceId: String, promise: Promise) {
+    audioTaggingHelper.destroyAudioTagging(instanceId, promise)
   }
 
   override fun startAudioTaggingOfflineLivePipeline(
@@ -8041,11 +8041,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
   }
 
-  override fun unloadLanguageId(
+  override fun destroyLanguageId(
     instanceId: String,
     promise: Promise
   ) {
-    languageIdHelper.unloadLanguageId(instanceId, promise)
+    languageIdHelper.destroyLanguageId(instanceId, promise)
   }
 
   override fun labelLanguageIdOfflineSegments(
@@ -8130,8 +8130,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     diarizationHelper.cancelDiarization(instanceId, promise)
   }
 
-  override fun unloadDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.unloadDiarization(instanceId, promise)
+  override fun destroyDiarization(instanceId: String, promise: Promise) {
+    diarizationHelper.destroyDiarization(instanceId, promise)
   }
 
   override fun initializeStreamingDiarization(
@@ -8174,8 +8174,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     diarizationHelper.resetStreamingDiarization(instanceId, promise)
   }
 
-  override fun releaseStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.releaseStreamingDiarization(instanceId, promise)
+  override fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
+    diarizationHelper.destroyStreamingDiarization(instanceId, promise)
   }
 
   override fun initializeSpeakerEmbeddingExtractor(
@@ -8310,8 +8310,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun unloadSpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    speakerEmbeddingHelper.unloadSpeakerEmbeddingExtractor(instanceId, promise)
+  override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
+    speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
   }
 
   override fun createSpeakerEmbeddingManager(
@@ -8434,8 +8434,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     separationHelper.getNumStems(instanceId, promise)
   }
 
-  override fun unloadSeparation(instanceId: String, promise: Promise) {
-    separationHelper.unloadSeparation(instanceId, promise)
+  override fun destroySeparation(instanceId: String, promise: Promise) {
+    separationHelper.destroySeparation(instanceId, promise)
   }
 
   override fun startSeparationOfflineLivePipeline(
@@ -8541,23 +8541,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     enhancementHelper.getSampleRate(instanceId, promise)
   }
 
-  override fun unloadEnhancement(instanceId: String, promise: Promise) {
-    enhancementHelper.unloadEnhancement(instanceId, promise)
+  override fun destroyEnhancement(instanceId: String, promise: Promise) {
+    enhancementHelper.destroyEnhancement(instanceId, promise)
   }
 
-  override fun initializeOnlineEnhancement(
+  override fun initializeStreamingEnhancement(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.initializeOnlineEnhancement(
+    enhancementHelper.initializeStreamingEnhancement(
       instanceId,
       options,
       promise
     )
   }
 
-  override fun unloadOnlineEnhancement(instanceId: String, promise: Promise) {
+  override fun destroyStreamingEnhancement(instanceId: String, promise: Promise) {
     enhancementHelper.unloadOnline(instanceId, promise)
   }
 
@@ -8714,12 +8714,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     punctuationHelper.detectPunctuationModel(modelDir, assetName, modelType, quantization, promise)
   }
 
-  override fun initializeOfflinePunctuation(
+  override fun initializePunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    punctuationHelper.initializeOfflinePunctuation(
+    punctuationHelper.initializePunctuation(
       instanceId,
       options,
       promise
@@ -8758,32 +8758,32 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun unloadOfflinePunctuation(
+  override fun destroyPunctuation(
     instanceId: String,
     promise: Promise
   ) {
-    punctuationHelper.unloadOfflinePunctuation(instanceId, promise)
+    punctuationHelper.destroyPunctuation(instanceId, promise)
   }
 
-  override fun initializeOnlinePunctuation(
+  override fun initializeStreamingPunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    onlinePunctuationHelper.initializeOnlinePunctuation(
+    onlinePunctuationHelper.initializeStreamingPunctuation(
       instanceId,
       options,
       promise
     )
   }
 
-  override fun processOnlinePunctuationChunk(
+  override fun processStreamingPunctuationChunk(
     instanceId: String,
     text: String,
     textInputNormalization: String?,
     promise: Promise
   ) {
-    onlinePunctuationHelper.processOnlinePunctuationChunk(
+    onlinePunctuationHelper.processStreamingPunctuationChunk(
       instanceId,
       text,
       textInputNormalization,
@@ -8791,11 +8791,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun unloadOnlinePunctuation(
+  override fun destroyStreamingPunctuation(
     instanceId: String,
     promise: Promise
   ) {
-    onlinePunctuationHelper.unloadOnlinePunctuation(instanceId, promise)
+    onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
   }
 
   override fun startStreamingPunctuationPipeline(
@@ -8870,8 +8870,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     vadHelper.isVadSpeechDetected(instanceId, promise)
   }
 
-  override fun unloadVad(instanceId: String, promise: Promise) {
-    vadHelper.unloadVad(instanceId, promise)
+  override fun destroyVad(instanceId: String, promise: Promise) {
+    vadHelper.destroyVad(instanceId, promise)
   }
 
   // ==================== Streaming Pipeline Control (generic) ====================

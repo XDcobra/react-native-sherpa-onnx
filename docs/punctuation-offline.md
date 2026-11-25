@@ -12,7 +12,7 @@ Import path: **`react-native-sherpa-onnx/punctuation`**.
 
 ```ts
 import {
-  createOfflinePunctuation,
+  createPunctuation,
   detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
 import {
@@ -35,7 +35,7 @@ if (!det.success) {
 }
 
 // Load the native OfflinePunctuation (ct_transformer only inside native).
-const punct = await createOfflinePunctuation({
+const punct = await createPunctuation({
   modelSource: modelPath,
   modelType: 'auto', // native init uses ct_transformer — never picks CNN for this engine
   numThreads: 2,
@@ -85,7 +85,7 @@ try {
 | --- | --- | --- |
 | **Text in** | [`OfflineTextBuffer`](textbuffer-offline.md) | Populated plain text; `lang` is pass-through from input |
 | **Text out** | [`OfflineTextBuffer`](textbuffer-offline.md) | Empty buffer before the call; filled once with punctuated text |
-| **Engine** | `OfflinePunctuationEngine` via `createOfflinePunctuation` | `punctuate` / `punctuateString`, `destroy` |
+| **Engine** | `PunctuationEngine` via `createPunctuation` | `punctuate` / `punctuateString`, `destroy` |
 
 ---
 
@@ -143,16 +143,16 @@ Release tag [`punctuation-models`](https://github.com/k2-fsa/sherpa-onnx/release
 
 ONNX custom metadata required by upstream `OfflineCtTransformerModel`: `tokens`, `vocab_size`, `punctuations`, `unk_symbol` (tokens are also mirrored as `tokens.json` in the official tarballs for layout detection).
 
-**Guards:** Offline CT has **path/layout validation only** at detect — there is **no** ORT IO preflight for CT (unlike online CNN-BiLSTM). Opening a ~72–281 MB session on every library/detect scan would be too expensive; upstream loads the graph once at `createOfflinePunctuation` and reads the same metadata. The online ORT guard (**3 inputs / ≥2 outputs**) must **not** be applied to CT packs — they correctly fail that check and are selected via the `tokens.json` branch instead.
+**Guards:** Offline CT has **path/layout validation only** at detect — there is **no** ORT IO preflight for CT (unlike online CNN-BiLSTM). Opening a ~72–281 MB session on every library/detect scan would be too expensive; upstream loads the graph once at `createPunctuation` and reads the same metadata. The online ORT guard (**3 inputs / ≥2 outputs**) must **not** be applied to CT packs — they correctly fail that check and are selected via the `tokens.json` branch instead.
 
 If an offline ORT preflight were added later (e.g. only at engine init), it should match the verified release: `inputCount == 2`, `outputCount >= 1`, output 0 rank-3 with last dim `> 0`, plus the four metadata keys above — **not** the online 3/≥2 rule.
 
-Validate category: **`punctuation`**. Overview: [README — Punctuation](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Punctuation`). `detectPunctuationModel` with `auto` may detect either family; **`createOfflinePunctuation`** accepts **`ct_transformer`** only.
+Validate category: **`punctuation`**. Overview: [README — Punctuation](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Punctuation`). `detectPunctuationModel` with `auto` may detect either family; **`createPunctuation`** accepts **`ct_transformer`** only.
 
 ```ts
-import { createOfflinePunctuation } from 'react-native-sherpa-onnx/punctuation';
+import { createPunctuation } from 'react-native-sherpa-onnx/punctuation';
 
-const engine = await createOfflinePunctuation({
+const engine = await createPunctuation({
   initMode: 'custom',
   modelType: 'ct_transformer',
   customConfig: {
@@ -167,14 +167,17 @@ Signatures are exported from **`react-native-sherpa-onnx/punctuation`**. Types a
 
 ### `detectPunctuationModel(source, options?)`
 
-File-based detection **without** initializing the engine. Use before `createOfflinePunctuation` to confirm pack layout and model family (ct vs cnn). Unified cross-feature detection: [model-detect.md](model-detect.md).
+File-based detection **without** initializing the engine. Use before `createPunctuation` to confirm pack layout and model family (ct vs cnn). Unified cross-feature detection: [model-detect.md](model-detect.md).
 
-**`PunctuationModelType`:** `'ct_transformer' | 'cnn_bilstm' | 'auto'`
+`modelType` takes `PunctuationModelType | StreamingPunctuationConcreteModelType` (`'ct_transformer' | 'cnn_bilstm' | 'auto'`).
 
 ```ts
 function detectPunctuationModel(
   source: FileSource,
-  options?: { modelType?: PunctuationModelType; assetName?: string }
+  options?: {
+    modelType?: PunctuationModelType | StreamingPunctuationConcreteModelType;
+    assetName?: string;
+  }
 ): Promise<PunctuationDetectModelResult>;
 ```
 
@@ -188,20 +191,20 @@ if (pre.success) {
 }
 ```
 
-### `createOfflinePunctuation(options)`
+### `createPunctuation(options)`
 
-Creates an `OfflinePunctuationEngine`. Init modes: **`auto`** (default — `modelSource` + optional `modelType` / `quantization`) or **`custom`** (`initMode: 'custom'`, `modelType: 'ct_transformer'`, `customConfig: { ct_transformer }`). Shared tuning: `numThreads`, `provider`, `debug`.
+Creates an `PunctuationEngine`. Init modes: **`auto`** (default — `modelSource` + optional `modelType` / `quantization`) or **`custom`** (`initMode: 'custom'`, `modelType: 'ct_transformer'`, `customConfig: { ct_transformer }`). Shared tuning: `numThreads`, `provider`, `debug`.
 
 If native init rejects (e.g. CNN-only pack), the promise rejects with a **`PUNCTUATION_*`** or detection-related code.
 
 ```ts
-function createOfflinePunctuation(
-  options: OfflinePunctuationInitializeOptions
-): Promise<OfflinePunctuationEngine>;
+function createPunctuation(
+  options: PunctuationInitializeOptions
+): Promise<PunctuationEngine>;
 ```
 
 ```ts
-const engine = await createOfflinePunctuation({
+const engine = await createPunctuation({
   modelSource: { kind: 'fs', path: '/abs/path/to/ct-punctuation-model' },
   modelType: 'auto',
   numThreads: 1,
@@ -217,8 +220,8 @@ Reads full text + `lang` from populated `textIn`, runs CT-Transformer punctuatio
 punctuate(
   textIn: OfflineTextBufferIdSource,
   textOut: OfflineTextBufferIdSource,
-  options?: OfflinePunctuateOptions
-): Promise<OfflinePunctuateResult>;
+  options?: PunctuateOptions
+): Promise<PunctuateResult>;
 ```
 
 ```ts
@@ -235,8 +238,8 @@ Populates `textOut` from a raw string. `textOut` must be **empty** before the ca
 punctuateString(
   plain: string,
   textOut: OfflineTextBufferRef,
-  options?: OfflinePunctuateOptions
-): Promise<OfflinePunctuateResult>;
+  options?: PunctuateOptions
+): Promise<PunctuateResult>;
 ```
 
 ```ts
@@ -275,7 +278,7 @@ await engine.destroy();
 The offline punctuation engine can drive a live pipeline directly. This is useful when you want to punctuate a live stream of text (e.g. from an STT live buffer) using a high-quality CT-Transformer model without the latency/BPE-size constraints of streaming CNN models.
 
 ```ts
-const punct = await createOfflinePunctuation({
+const punct = await createPunctuation({
   modelSource: { kind: 'fs', path: '/absolute/path/to/sherpa-onnx-punct-ct-en' },
 });
 
@@ -291,7 +294,7 @@ const completion = await handle.completed;
 console.log(`Punctuated ${completion.unitsRead} characters`);
 ```
 
-| Aspect | Live overload (`createOfflinePunctuation`) | Streaming engine (`createStreamingPunctuation`) |
+| Aspect | Live overload (`createPunctuation`) | Streaming engine (`createStreamingPunctuation`) |
 | --- | --- | --- |
 | Weights | CT-Transformer (Higher quality) | CNN-BiLSTM (Lower quality) |
 | Latency | Per-segment (higher) | Per-token (lower) |
@@ -316,7 +319,7 @@ console.log(`Punctuated ${completion.unitsRead} characters`);
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer plain] --> B[createOfflinePunctuation().punctuate]
+  A[OfflineTextBuffer plain] --> B[createPunctuation().punctuate]
   B --> C[OfflineTextBuffer punctuated]
   C --> D[Offline TTS or alignment]
 ```
@@ -346,20 +349,20 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 
 | Type | Description |
 | --- | --- |
-| `PunctuationModelType` | `'ct_transformer' \| 'cnn_bilstm' \| 'auto'` (detection) |
-| `OfflinePunctuationModelType` | `'ct_transformer' \| 'auto'` (init) |
-| `OfflinePunctuationConcreteModelType` | `'ct_transformer'` |
-| `OfflinePunctuationInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
-| `OfflinePunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |
-| `OfflinePunctuationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType: 'ct_transformer'`, `customConfig` + shared |
-| `OfflinePunctuationInitializeOptions` | Union of auto and custom init options |
+| `PunctuationModelType` | `'ct_transformer' \| 'auto'` |
+| `PunctuationConcreteModelType` | `'ct_transformer'` |
+| `PUNCTUATION_MODEL_TYPES` | every `PunctuationModelType` value |
+| `PunctuationInitializeOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
+| `PunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |
+| `PunctuationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType: 'ct_transformer'`, `customConfig` + shared |
+| `PunctuationInitializeOptions` | Union of auto and custom init options |
 | `PunctuationDetectModelResult` | Return of `detectPunctuationModel()` — shared detection base |
-| `OfflinePunctuateResult` | `{ processingTimeMs, status?, totalSegments?, completedSegments?, skippedSegments?, failedSegment? }` |
-| `OfflinePunctuateOptions` | `textInputNormalization?`, `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapChars?`, `textSkipPlaceholder?`, `linkMap?`, `signal?` |
+| `PunctuateResult` | `{ processingTimeMs, status?, totalSegments?, completedSegments?, skippedSegments?, failedSegment? }` |
+| `PunctuateOptions` | `textInputNormalization?`, `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapChars?`, `textSkipPlaceholder?`, `linkMap?`, `signal?` |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 | `PunctuationLivePipelineOptions` | Live overload options — mandatory segmentation, optional `textInputNormalization?`, `onSegment?` |
-| `OfflinePunctuationEngine` | `punctuate` (offline / live overload), `punctuateString`, `destroy`; readonly `instanceId` |
-| `OfflinePunctuationCustomConfig` | Custom init path map: `{ ct_transformer: FileSource }` |
+| `PunctuationEngine` | `punctuate` (offline / live overload), `punctuateString`, `destroy`; readonly `instanceId` |
+| `PunctuationCustomConfig` | Custom init path map: `{ ct_transformer: FileSource }` |
 | `PunctuationErrorCode` | Error code enum for punctuation operations |
 | `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference |
 
@@ -381,7 +384,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | Error code | Explanation |
 | --- | --- |
 | `PUNCT_DETECT_ERROR` | `detectPunctuationModel` failed (null result, exception, or unusable layout for detection). |
-| `PUNCTUATION_INIT_ERROR` | `createOfflinePunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
+| `PUNCTUATION_INIT_ERROR` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
 | `PUNCTUATION_ERROR` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |
@@ -401,8 +404,8 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 Take a plain transcript buffer from STT, punctuate into a fresh text buffer, then synthesize speech from the punctuated text.
 
 ```ts
-import { createOfflinePunctuation } from 'react-native-sherpa-onnx/punctuation';
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createPunctuation } from 'react-native-sherpa-onnx/punctuation';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createOfflineTextBufferFromText,
   createEmptyOfflineTextBuffer,
@@ -410,14 +413,14 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createEmptyOfflineAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 
-const punct = await createOfflinePunctuation({
+const punct = await createPunctuation({
   modelSource: { kind: 'fs', path: '/path/to/punct-ct-transformer' },
 });
 const textIn = await createOfflineTextBufferFromText('hello how are you today');
 const textOut = await createEmptyOfflineTextBuffer();
 await punct.punctuate(textIn, textOut);
 
-const tts = await createTTS({ modelSource: { kind: 'fs', path: '/path/to/tts' }, modelType: 'auto' });
+const tts = await createTts({ modelSource: { kind: 'fs', path: '/path/to/tts' }, modelType: 'auto' });
 const audioOut = await createEmptyOfflineAudioBuffer(await tts.getSampleRate());
 await tts.synthesize(textOut, audioOut);
 

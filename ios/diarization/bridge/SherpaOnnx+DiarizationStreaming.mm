@@ -302,7 +302,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   resolve(nil);
 }
 
-- (void)releaseStreamingDiarization:(NSString *)instanceId
+- (void)destroyStreamingDiarization:(NSString *)instanceId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {

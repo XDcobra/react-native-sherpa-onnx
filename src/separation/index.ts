@@ -473,7 +473,7 @@ export async function createSeparation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSeparation(instanceId);
+      await SherpaOnnx.destroySeparation(instanceId);
     },
   };
 }
@@ -481,7 +481,7 @@ export async function createSeparation(
 export type {
   SeparationConcreteModelType,
   SeparationModelType,
-  SeparationInitOptionsShared,
+  SeparationInitializeOptionsShared,
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,
   SeparationInitializeOptions,

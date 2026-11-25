@@ -381,7 +381,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
   });
 }
 
-- (void)unloadAudioTagging:(NSString *)instanceId
+- (void)destroyAudioTagging:(NSString *)instanceId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {

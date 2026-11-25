@@ -282,7 +282,7 @@ SttInitializeResult SttWrapper::initialize(
                 break;
             case SttModelKind::kFunAsrNano:
                 config.model_config.funasr_nano.encoder_adaptor = detect.paths.funasrEncoderAdaptor;
-                config.model_config.funasr_nano.llm = detect.paths.funasrLLM;
+                config.model_config.funasr_nano.llm = detect.paths.funasrLlm;
                 config.model_config.funasr_nano.embedding = detect.paths.funasrEmbedding;
                 config.model_config.funasr_nano.tokenizer = detect.paths.funasrTokenizer;
                 break;
@@ -618,7 +618,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                 break;
             case SttModelKind::kFunAsrNano:
                 config.model_config.funasr_nano.encoder_adaptor = detect.paths.funasrEncoderAdaptor;
-                config.model_config.funasr_nano.llm = detect.paths.funasrLLM;
+                config.model_config.funasr_nano.llm = detect.paths.funasrLlm;
                 config.model_config.funasr_nano.embedding = detect.paths.funasrEmbedding;
                 config.model_config.funasr_nano.tokenizer = detect.paths.funasrTokenizer;
                 break;

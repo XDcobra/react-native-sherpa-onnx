@@ -8,7 +8,7 @@ import {
   resolvePipelineTextBufferId,
 } from '../textbuffer';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { createOnlinePunctuationConfig } from './detect';
+import { createStreamingPunctuationConfig } from './detect';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import { buildStreamingPunctuationInitBridgeOptions } from './punctuationNativeBridge';
 import type {
@@ -82,14 +82,14 @@ export async function createStreamingPunctuation(
     const resolvedPath = await resolveFileSourceForModelInit(
       options.modelSource
     );
-    await createOnlinePunctuationConfig(resolvedPath, {
+    await createStreamingPunctuationConfig(resolvedPath, {
       modelType: options.modelType ?? 'auto',
     });
   }
   const bridgeOptions = await buildStreamingPunctuationInitBridgeOptions(
     options
   );
-  const result = await SherpaOnnx.initializeOnlinePunctuation(
+  const result = await SherpaOnnx.initializeStreamingPunctuation(
     instanceId,
     bridgeOptions
   );
@@ -191,7 +191,7 @@ export async function createStreamingPunctuation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadOnlinePunctuation(instanceId);
+      await SherpaOnnx.destroyStreamingPunctuation(instanceId);
     },
   };
 }

@@ -20,7 +20,7 @@ jest.mock('react-native', () => {
     finalizeLiveVideoBuffer: jest.fn(),
     getVideoBufferInfo: jest.fn(),
     getVideoKeyframeTimes: jest.fn(),
-    releaseVideoBuffer: jest.fn(),
+    releasePipelineVideoBuffer: jest.fn(),
     createOfflineImageBufferFromVideo: jest.fn(),
     createOfflineAudioBufferFromVideo: jest.fn(),
     configureCodecs: jest.fn(),

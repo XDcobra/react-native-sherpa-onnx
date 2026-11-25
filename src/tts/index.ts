@@ -1,13 +1,13 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   isTtsModelType,
-  type TTSInitializeOptions,
-  type TTSModelType,
+  type TtsInitializeOptions,
+  type TtsModelType,
   type TtsUpdateOptions,
   type TtsSynthesisOptions,
   type TtsSynthesisResult,
   type TtsTimeline,
-  type TTSModelInfo,
+  type TtsModelInfo,
   type TtsEngine,
   type TtsPipelineHandle,
   type TtsLivePipelineOptions,
@@ -178,7 +178,7 @@ async function synthesizeLiveOverload(
   textIn: LiveTextBufferIdSource,
   audioOut: LiveAudioBufferIdSource,
   options: TtsLivePipelineOptions,
-  effectiveModelType: TTSModelType | undefined
+  effectiveModelType: TtsModelType | undefined
 ): Promise<TtsPipelineHandle> {
   assertNumStepsOptions(effectiveModelType, options);
   const { policy } = validateLiveOfflinePipelineOptions({
@@ -258,7 +258,7 @@ async function synthesizeLiveOverload(
 
 /**
  * Detect TTS model type and structure without initializing the engine.
- * Uses the same native file-based detection as createTTS. Stateless; no instance required.
+ * Uses the same native file-based detection as createTts. Stateless; no instance required.
  * Lexicon files: `lexiconLanguages` (`{ id, path }` from `lexicon.txt` / `lexicon-*.txt`) — use with
  * init `lexiconLanguageId` on vits/matcha/kokoro/kitten/zipvoice (re-init to change).
  * Catalog hints: `languages` — UI/download metadata only, not an engine switch.
@@ -279,7 +279,7 @@ async function synthesizeLiveOverload(
  * const result = await detectTtsModel({ kind: 'fs', path: '/path/to/vits-piper-en' });
  * if (result.success) console.log('Detected type:', result.modelType, result.detectedModels);
  * if (result.lexiconLanguages?.length) {
- *   // Lexicon bundles: pass id to createTTS({ lexiconLanguageId: 'zh' })
+ *   // Lexicon bundles: pass id to createTts({ lexiconLanguageId: 'zh' })
  * }
  * ```
  */
@@ -315,7 +315,7 @@ async function wholeTextTimeline(
 
 export async function detectTtsModel(
   source: FileSource,
-  options?: { modelType?: TTSModelType; quantization?: QuantizationPreference }
+  options?: { modelType?: TtsModelType; quantization?: QuantizationPreference }
 ): Promise<TtsDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const raw = await SherpaOnnx.detectTtsModel(
@@ -416,7 +416,7 @@ export async function detectTtsModel(
  * @throws {Error} Native init failed (`TTS initialization failed` / `TTS_INIT_ERROR`).
  * @example
  * ```typescript
- * const tts = await createTTS({
+ * const tts = await createTts({
  *   modelPath: { type: 'asset', path: 'models/vits-piper-en' },
  *   modelType: 'vits',
  *   modelOptions: { vits: { noiseScale: 0.667 } },
@@ -428,8 +428,8 @@ export async function detectTtsModel(
  * await tts.destroy();
  * ```
  */
-export async function createTTS(
-  options: TTSInitializeOptions
+export async function createTts(
+  options: TtsInitializeOptions
 ): Promise<TtsEngine> {
   const instanceId = `tts_${++ttsInstanceCounter}`;
 
@@ -449,12 +449,12 @@ export async function createTTS(
   }
 
   const firstDetected = result.detectedModels?.[0];
-  const effectiveModelType: TTSModelType | undefined =
+  const effectiveModelType: TtsModelType | undefined =
     options.initMode === 'custom'
       ? options.modelType
       : options.modelType && options.modelType !== 'auto'
       ? options.modelType
-      : (firstDetected?.type as TTSModelType);
+      : (firstDetected?.type as TtsModelType);
 
   let destroyed = false;
 
@@ -682,7 +682,7 @@ export async function createTTS(
       };
     },
 
-    async getModelInfo(): Promise<TTSModelInfo> {
+    async getModelInfo(): Promise<TtsModelInfo> {
       guard();
       const [sampleRate, numSpeakers] = await Promise.all([
         SherpaOnnx.getTtsSampleRate(instanceId),
@@ -704,7 +704,7 @@ export async function createTTS(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadTts(instanceId);
+      await SherpaOnnx.destroyTts(instanceId);
     },
   };
 
@@ -713,21 +713,21 @@ export async function createTTS(
 
 // Export types and runtime type list
 export type {
-  TTSInitializeOptions,
-  TTSInitOptionsShared,
-  TTSAutoInitializeOptionsBase,
-  TTSAutoInitializeOptions,
-  TTSCustomInitializeOptions,
-  TTSConcreteModelType,
-  TTSInitializeOptionsAuto,
-  TTSInitializeOptionsVits,
-  TTSInitializeOptionsMatcha,
-  TTSInitializeOptionsKokoro,
-  TTSInitializeOptionsKitten,
-  TTSInitializeOptionsPocket,
-  TTSInitializeOptionsZipvoice,
-  TTSInitializeOptionsSupertonic,
-  TTSModelType,
+  TtsInitializeOptions,
+  TtsInitializeOptionsShared,
+  TtsAutoInitializeOptionsBase,
+  TtsAutoInitializeOptions,
+  TtsCustomInitializeOptions,
+  TtsConcreteModelType,
+  TtsInitializeOptionsAuto,
+  TtsInitializeOptionsVits,
+  TtsInitializeOptionsMatcha,
+  TtsInitializeOptionsKokoro,
+  TtsInitializeOptionsKitten,
+  TtsInitializeOptionsPocket,
+  TtsInitializeOptionsZipvoice,
+  TtsInitializeOptionsSupertonic,
+  TtsModelType,
   TtsModelOptions,
   TtsVitsModelOptions,
   TtsMatchaModelOptions,
@@ -749,7 +749,7 @@ export type {
   TtsVoiceClonePocket,
   SubtitleMode,
   SubtitleGranularity,
-  TTSModelInfo,
+  TtsModelInfo,
   SaveAudioTarget,
   SaveAudioTargetFile,
   SaveAudioTargetAndroidContent,

@@ -305,7 +305,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 | `SEPARATION_MODEL_TYPES` | Readonly runtime list of every `SeparationModelType` (`'auto'` last) |
 | `SeparationDetectModelResult` | Return of `detectSeparationModel()` |
 | `SeparationInitializeOptions` | Auto or custom init union for `createSeparation` |
-| `SeparationInitOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
+| `SeparationInitializeOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
 | `SeparateOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `overlapSamples`, `preserveTiming`, `signal` |
 | `SeparateSegmentationConfig` | `{ mode?: 'off' \| 'auto'; policy?: SegmentationPolicy }` |
 | `SeparationResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |

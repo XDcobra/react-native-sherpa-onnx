@@ -11,13 +11,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import {
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsEngine,
   type TtsLivePipelineOptions,
   type TtsPipelineHandle,
-  type TTSInitializeOptions,
-  type TTSModelType,
+  type TtsInitializeOptions,
+  type TtsModelType,
 } from 'react-native-sherpa-onnx/tts';
 import {
   EngineModeModelSelector,
@@ -108,11 +108,11 @@ type StreamingSessionEngine = {
 
 async function createStreamingSessionEngine(options: {
   modelSource: FileSource;
-  modelType?: TTSModelType;
+  modelType?: TtsModelType;
   numThreads: number;
   debug: boolean;
 }): Promise<StreamingSessionEngine> {
-  const ttsEngine: TtsEngine = await createTTS(options as TTSInitializeOptions);
+  const ttsEngine: TtsEngine = await createTts(options as TtsInitializeOptions);
   let activePipeline: TtsPipelineHandle | null = null;
   let activeTextBufferId: string | null = null;
 

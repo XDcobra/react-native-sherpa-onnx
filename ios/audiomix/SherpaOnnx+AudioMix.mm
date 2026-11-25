@@ -228,7 +228,7 @@ void RemoveTemps(const WirePlan &p) {
   Settle(mixbridge::AttachPreview(mid, pid), resolve, reject);
 }
 
-- (void)releaseAudioMixer:(NSString *)mixerId
+- (void)destroyAudioMixer:(NSString *)mixerId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
   const std::string mid = mixerId ? [mixerId UTF8String] : "";

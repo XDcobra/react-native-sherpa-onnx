@@ -8,7 +8,7 @@ jest.mock('react-native', () => {
     getOfflineImageBufferInfo: jest.fn(),
     getOfflineImageBufferFrameInfo: jest.fn(),
     ensureOfflineImageBufferFrame: jest.fn(),
-    releaseOfflineImageBuffer: jest.fn(),
+    releasePipelineImageBuffer: jest.fn(),
     cancelOfflineImageBufferCreate: jest.fn(),
     exportOfflineImageBufferFrame: jest.fn(),
   };
@@ -76,7 +76,7 @@ describe('offline ImageBuffer public API', () => {
       getOfflineImageBufferInfo: jest.Mock;
       getOfflineImageBufferFrameInfo: jest.Mock;
       ensureOfflineImageBufferFrame: jest.Mock;
-      releaseOfflineImageBuffer: jest.Mock;
+      releasePipelineImageBuffer: jest.Mock;
       cancelOfflineImageBufferCreate: jest.Mock;
       exportOfflineImageBufferFrame: jest.Mock;
     };
@@ -114,7 +114,7 @@ describe('offline ImageBuffer public API', () => {
       byteSize: 9216,
       storageKind: 'mmap',
     });
-    mockNative.releaseOfflineImageBuffer.mockResolvedValue(undefined);
+    mockNative.releasePipelineImageBuffer.mockResolvedValue(undefined);
     mockNative.cancelOfflineImageBufferCreate.mockResolvedValue(undefined);
   });
 
@@ -213,7 +213,7 @@ describe('offline ImageBuffer public API', () => {
     const empty = await createEmptyOfflineImageBuffer();
     expect(empty.info.frameCount).toBe(0);
     await releasePipelineImageBuffer(empty);
-    expect(mockNative.releaseOfflineImageBuffer).toHaveBeenCalledWith(
+    expect(mockNative.releasePipelineImageBuffer).toHaveBeenCalledWith(
       empty.bufferId
     );
   });

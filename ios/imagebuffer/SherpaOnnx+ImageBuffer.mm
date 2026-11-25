@@ -639,7 +639,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   });
 }
 
-- (void)releaseOfflineImageBuffer:(NSString *)bufferId
+- (void)releasePipelineImageBuffer:(NSString *)bufferId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();

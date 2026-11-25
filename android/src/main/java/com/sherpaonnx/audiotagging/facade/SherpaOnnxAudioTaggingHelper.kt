@@ -422,7 +422,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     }
   }
 
-  fun unloadAudioTagging(instanceId: String, promise: Promise) {
+  fun destroyAudioTagging(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
       promise.resolve(null)
       return

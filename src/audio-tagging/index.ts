@@ -44,7 +44,7 @@ export type {
   AudioTaggingModelType,
   AudioTaggingEngine,
   AudioTaggingEvent,
-  AudioTaggingInitOptionsShared,
+  AudioTaggingInitializeOptionsShared,
   AudioTaggingInitializeOptions,
   AudioTaggingLivePipelineOptions,
   AudioTaggingLiveSegmentEvent,

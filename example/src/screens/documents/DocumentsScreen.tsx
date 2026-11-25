@@ -1181,7 +1181,7 @@ export default function DocumentsScreen() {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Recognize</Text>
               <Text style={styles.sectionHint}>
-                Runs createOCR().recognize into a second text buffer. Markup and
+                Runs createOcr().recognize into a second text buffer. Markup and
                 OCR stay separate until this screen joins them by sectionIndex.
               </Text>
               <View style={styles.actionRow}>

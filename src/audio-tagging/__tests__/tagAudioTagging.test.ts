@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'audiotagging',
       modelType: 'ced',
@@ -124,7 +124,7 @@ describe('tagAudioTagging oneshot', () => {
   });
 
   it('rejects tag after destroy', async () => {
-    (SherpaOnnx.unloadAudioTagging as jest.Mock).mockResolvedValue(undefined);
+    (SherpaOnnx.destroyAudioTagging as jest.Mock).mockResolvedValue(undefined);
     const engine = await makeEngine();
     await engine.destroy();
     await expect(engine.tag('off_clip')).rejects.toThrow(

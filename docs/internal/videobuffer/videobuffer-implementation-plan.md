@@ -316,7 +316,7 @@ Behaviour contract the player will implement:
 
 - Kinds: `PipelineVideoBufferKind = 'offlineVideoBuffer' | 'liveVideoBuffer'`. Ids `vid_off_<uuid>`, `vid_live_<uuid>`.
 - Handles: `OfflineVideoBufferHandle`, `LiveVideoBufferHandleRecording`, `LiveVideoBufferHandleFinished` (+ unions), refs, `*IdSource` types, resolvers `resolveOfflineVideoBufferId` (accepts finished live), `resolveLiveVideoBufferId`, `resolvePipelineVideoBufferId`.
-- API: `createOfflineVideoBufferFromFile(FileSource, { signal, onProgress })`, `createEmptyLiveVideoBuffer(opts)`, `ingestFileToLiveVideoBuffer(file, live, opts)`, `finalizeLiveVideoBuffer`, `getVideoBufferInfo`, `getVideoKeyframeTimes`, `subscribeLiveVideoBufferEvents`, `releaseVideoBuffer`, `exportVideoFrame(video, ptsUs, FileDestination, { format, maxSide, mode })`, `createOfflineImageBufferFromVideo(video, { sampling, mode, maxSide })`.
+- API: `createOfflineVideoBufferFromFile(FileSource, { signal, onProgress })`, `createEmptyLiveVideoBuffer(opts)`, `ingestFileToLiveVideoBuffer(file, live, opts)`, `finalizeLiveVideoBuffer`, `getVideoBufferInfo`, `getVideoKeyframeTimes`, `subscribeLiveVideoBufferEvents`, `releasePipelineVideoBuffer`, `exportVideoFrame(video, ptsUs, FileDestination, { format, maxSide, mode })`, `createOfflineImageBufferFromVideo(video, { sampling, mode, maxSide })`.
 - `package.json` export + `tsconfig` path; `src/licenses.ts` libyuv entry; `docs/disable-ffmpeg.md` lists the FFmpeg-dependent video APIs.
 
 ### 11.2 Video → existing features now

@@ -482,7 +482,7 @@ export default function VideoOcrPipelineScreen() {
           <Text style={styles.sectionTitle}>Pipeline</Text>
           <Text style={styles.sectionHint}>
             VideoBuffer → createOfflineImageBufferFromVideo → ImageBuffer →
-            createOCR().recognize → TextBuffer.
+            createOcr().recognize → TextBuffer.
           </Text>
           <PipelineStepStrip steps={pipelineSteps} />
         </View>
@@ -683,7 +683,7 @@ export default function VideoOcrPipelineScreen() {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>5. Recognize</Text>
             <Text style={styles.sectionHint}>
-              Runs createOCR().recognize on every extracted frame (default
+              Runs createOcr().recognize on every extracted frame (default
               frames = all). Boxes overlay the pager above.
             </Text>
             <View style={styles.actionRow}>

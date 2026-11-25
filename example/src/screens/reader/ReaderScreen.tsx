@@ -344,7 +344,7 @@ export default function ReaderScreen() {
           at: position,
           recognize: {
             readingDirection: direction,
-            ...(engine.family === 'paddleocr_vl'
+            ...(engine.modelType === 'paddleocr_vl'
               ? { instruction: { task: paddleTask } }
               : {}),
           },

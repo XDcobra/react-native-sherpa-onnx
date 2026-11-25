@@ -37,7 +37,7 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 | Provider list | ✅ | `getAvailableProviders()` — compiled ONNX Runtime EPs |
 | SoC detection | ✅ | `getDeviceQnnSoc()` — Android 12+ |
 
-All `get*Support()` methods return the same `AccelerationSupport` shape. Use `provider` in `createSTT()`/`createTTS()`/`createOCR()` options to select a backend.
+All `get*Support()` methods return the same `AccelerationSupport` shape. Use `provider` in `createStt()`/`createTts()`/`createOcr()` options to select a backend.
 
 ---
 
@@ -70,7 +70,7 @@ if (Platform.OS === 'android') {
 }
 
 // Pass to engine creation
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-stt-model' },
   provider,
 });
@@ -319,9 +319,9 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 
 ## See also
 
-- [STT](stt-offline.md) — `provider` option in `createSTT()`
-- [TTS](tts-offline.md) — `provider` option in `createTTS()`
-- [OCR](ocr-offline.md) — `provider` option in `createOCR()`
+- [STT](stt-offline.md) — `provider` option in `createStt()`
+- [TTS](tts-offline.md) — `provider` option in `createTts()`
+- [OCR](ocr-offline.md) — `provider` option in `createOcr()`
 - [Alignment](alignment-offline.md) — `provider` option on accurate `alignTextToAudio`
 - [Diarization streaming](diarization-streaming.md) — `provider` option in `createStreamingDiarization()`
 - [Download Manager](download-manager.md) — QNN model category

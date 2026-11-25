@@ -1,7 +1,7 @@
 jest.mock('react-native', () => {
   const mockNative = {
     createOfflineAudioBufferFromOffline: jest.fn(),
-    installJSI: jest.fn(() => false),
+    installJsi: jest.fn(() => false),
   };
   return {
     NativeEventEmitter: class {

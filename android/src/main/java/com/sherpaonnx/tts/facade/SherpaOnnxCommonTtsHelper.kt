@@ -27,6 +27,6 @@ internal class SherpaOnnxCommonTtsHelper(
   fun getTtsNumSpeakers(instanceId: String, promise: Promise) =
     core.getTtsNumSpeakers(instanceId, promise)
 
-  fun unloadTts(instanceId: String, promise: Promise) =
-    core.unloadTts(instanceId, promise)
+  fun destroyTts(instanceId: String, promise: Promise) =
+    core.destroyTts(instanceId, promise)
 }

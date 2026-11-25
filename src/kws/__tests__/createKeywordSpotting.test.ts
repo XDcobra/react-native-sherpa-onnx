@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeKeywordSpotting: jest.fn(),
-    unloadKeywordSpotting: jest.fn(),
+    destroyKeywordSpotting: jest.fn(),
     startKeywordSpottingPipeline: jest.fn(),
     getStreamingPipelineStatus: jest.fn(),
     stopStreamingPipeline: jest.fn(),
@@ -52,7 +52,7 @@ import { detectKwsModel } from '../detectKwsModel';
 describe('createKeywordSpotting', () => {
   const native = SherpaOnnx as unknown as {
     initializeKeywordSpotting: jest.Mock;
-    unloadKeywordSpotting: jest.Mock;
+    destroyKeywordSpotting: jest.Mock;
     startKeywordSpottingPipeline: jest.Mock;
   };
   const readFileMock = readFile as unknown as jest.Mock;
@@ -84,7 +84,7 @@ describe('createKeywordSpotting', () => {
       keywords: '/custom/keywords.txt',
     });
     native.initializeKeywordSpotting.mockResolvedValue({ success: true });
-    native.unloadKeywordSpotting.mockResolvedValue(undefined);
+    native.destroyKeywordSpotting.mockResolvedValue(undefined);
     native.startKeywordSpottingPipeline.mockResolvedValue({
       pipelineId: 'pipe_1',
     });
@@ -122,8 +122,8 @@ describe('createKeywordSpotting', () => {
 
     await engine.destroy();
     await engine.destroy();
-    expect(native.unloadKeywordSpotting).toHaveBeenCalledTimes(1);
-    expect(native.unloadKeywordSpotting).toHaveBeenCalledWith(
+    expect(native.destroyKeywordSpotting).toHaveBeenCalledTimes(1);
+    expect(native.destroyKeywordSpotting).toHaveBeenCalledWith(
       engine.instanceId
     );
   });

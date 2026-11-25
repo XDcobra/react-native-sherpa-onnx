@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeStt: jest.fn(),
-    unloadStt: jest.fn(),
+    destroyStt: jest.fn(),
     transcribe: jest.fn(),
     populateOfflineTextBufferIfEmpty: jest.fn(),
   },
@@ -46,7 +46,7 @@ jest.mock('../../audiobuffer', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createSTT } from '../index';
+import { createStt } from '../index';
 import { runOfflineAudioToTextPipeline } from '../../pipeline/offlineOrchestrator';
 import { createSegmentLinkMap, addSegmentLink } from '../../segment';
 import {
@@ -61,7 +61,7 @@ import { createOrchestrationCancelledError } from '../../pipeline/cancellation';
 describe('stt segmented transcribe', () => {
   const mockNative = SherpaOnnx as unknown as {
     initializeStt: jest.Mock;
-    unloadStt: jest.Mock;
+    destroyStt: jest.Mock;
     transcribe: jest.Mock;
     populateOfflineTextBufferIfEmpty: jest.Mock;
   };
@@ -72,7 +72,7 @@ describe('stt segmented transcribe', () => {
       success: true,
       detectedModels: [],
     });
-    mockNative.unloadStt.mockResolvedValue(null);
+    mockNative.destroyStt.mockResolvedValue(null);
     mockNative.transcribe.mockResolvedValue(null);
     mockNative.populateOfflineTextBufferIfEmpty.mockResolvedValue(null);
 
@@ -136,7 +136,7 @@ describe('stt segmented transcribe', () => {
       ],
     });
 
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -194,7 +194,7 @@ describe('stt segmented transcribe', () => {
         },
       ],
     });
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     await stt.transcribe(
@@ -253,7 +253,7 @@ describe('stt segmented transcribe', () => {
         },
       ],
     });
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     await stt.transcribe(
@@ -310,7 +310,7 @@ describe('stt segmented transcribe', () => {
         },
       ],
     });
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     await stt.transcribe(
@@ -365,7 +365,7 @@ describe('stt segmented transcribe', () => {
         },
       ],
     });
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     await stt.transcribe(
@@ -419,7 +419,7 @@ describe('stt segmented transcribe', () => {
       }
     );
     const onSegment = jest.fn();
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     await stt.transcribe(
@@ -439,7 +439,7 @@ describe('stt segmented transcribe', () => {
   });
 
   it('uses native single-shot path when segmentation mode is off', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -473,7 +473,7 @@ describe('stt segmented transcribe', () => {
       segmentMappings: [],
     });
 
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -570,7 +570,7 @@ describe('stt segmented transcribe', () => {
       (runOfflineAudioToTextPipeline as jest.Mock).mockImplementation(
         async (_input, _consumer, config) => completeRun(config)
       );
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const controller = new AbortController();
@@ -591,7 +591,7 @@ describe('stt segmented transcribe', () => {
       (runOfflineAudioToTextPipeline as jest.Mock).mockImplementation(
         async (_input, _consumer, config) => completeRun(config)
       );
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const onSegment = jest.fn();
@@ -634,7 +634,7 @@ describe('stt segmented transcribe', () => {
       (runOfflineAudioToTextPipeline as jest.Mock).mockImplementation(
         async (_input, _consumer, config) => completeRun(config)
       );
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const onSegment = jest.fn(() => {
@@ -655,7 +655,7 @@ describe('stt segmented transcribe', () => {
       (runOfflineAudioToTextPipeline as jest.Mock).mockRejectedValue(
         createOrchestrationCancelledError()
       );
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const controller = new AbortController();
@@ -677,7 +677,7 @@ describe('stt segmented transcribe', () => {
     });
 
     it('rejects before the single native call when segmentation is off', async () => {
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const controller = new AbortController();
@@ -690,7 +690,7 @@ describe('stt segmented transcribe', () => {
     });
 
     it('calls onSegment once with the whole text when segmentation is off', async () => {
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
       const onSegment = jest.fn();
@@ -722,7 +722,7 @@ describe('stt segmented transcribe', () => {
     });
 
     it('a throwing onSegment does not fail a single-pass run', async () => {
-      const stt = await createSTT({
+      const stt = await createStt({
         modelSource: { kind: 'fs', path: '/models/stt' },
       });
 

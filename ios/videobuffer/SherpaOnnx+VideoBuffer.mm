@@ -830,7 +830,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   resolve(nil);
 }
 
-- (void)releaseVideoBuffer:(NSString *)bufferId
+- (void)releasePipelineVideoBuffer:(NSString *)bufferId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject {
   BindVideoModule(self);

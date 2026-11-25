@@ -10,7 +10,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     feedStreamingDiarization: jest.fn(),
     flushStreamingDiarization: jest.fn(),
     resetStreamingDiarization: jest.fn(),
-    releaseStreamingDiarization: jest.fn(),
+    destroyStreamingDiarization: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),

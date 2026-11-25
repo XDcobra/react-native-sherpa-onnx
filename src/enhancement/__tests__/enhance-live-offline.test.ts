@@ -29,7 +29,7 @@ jest.mock('../../NativeSherpaOnnx', () => {
     default: {
       detectEnhancementModel: jest.fn(),
       initializeEnhancement: jest.fn(),
-      unloadEnhancement: jest.fn(),
+      destroyEnhancement: jest.fn(),
       startEnhancementOfflineLivePipeline: jest.fn(),
       stopStreamingPipeline: jest.fn(),
       flushStreamingPipeline: jest.fn(),

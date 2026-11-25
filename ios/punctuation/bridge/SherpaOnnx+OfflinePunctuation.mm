@@ -108,7 +108,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
 
 @implementation SherpaOnnx (OfflinePunctuation)
 
-- (void)initializeOfflinePunctuation:(NSString *)instanceId
+- (void)initializePunctuation:(NSString *)instanceId
                              options:(JS::NativeSherpaOnnx::PunctuationInitBridgeOptions &)options
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
@@ -413,7 +413,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   resolve(@{@"processingTimeMs" : @(ms)});
 }
 
-- (void)unloadOfflinePunctuation:(NSString *)instanceId
+- (void)destroyPunctuation:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {

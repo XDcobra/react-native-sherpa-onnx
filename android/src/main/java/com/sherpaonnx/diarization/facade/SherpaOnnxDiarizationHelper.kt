@@ -430,7 +430,7 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
-  fun unloadDiarization(instanceId: String, promise: Promise) {
+  fun destroyDiarization(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
       promise.resolve(null)
       return
@@ -440,7 +440,7 @@ internal class SherpaOnnxDiarizationHelper(
         nativeUnloadDiarization(instanceId)
         promise.resolve(null)
       } catch (e: Exception) {
-        Log.e(DiarizationErrorCodes.TAG, "unloadDiarization failed", e)
+        Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_ERROR,
           "Failed to unload diarization: ${e.message}",
@@ -836,7 +836,7 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
-  fun releaseStreamingDiarization(instanceId: String, promise: Promise) {
+  fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
     executor.execute {
       try {
         nativeReleaseStreamingDiarization(instanceId)

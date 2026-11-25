@@ -17,6 +17,7 @@ describe('alignment public surface snapshot', () => {
 
     expect(keys).toMatchInlineSnapshot(`
       [
+        "ALIGNMENT_MODEL_TYPES",
         "AlignmentErrorCode",
         "OrchestrationErrorCode",
         "accurateOptionsToModelConfig",

@@ -8,7 +8,7 @@ Two different engines can return the same **pipeline handle** surface (`stop` / 
 
 | Kind | What it is | Doc signal |
 | --- | --- | --- |
-| **True streaming** | Streaming-capable model + native online worker (`createStreamingSTT`, `createStreamingEnhancement`, `createStreamingVAD`, `createKeywordSpotting`, …) | Feature `*-streaming.md` |
+| **True streaming** | Streaming-capable model + native online worker (`createStreamingStt`, `createStreamingEnhancement`, `createStreamingVad`, `createKeywordSpotting`, …) | Feature `*-streaming.md` |
 | **Live overload** | **Offline** weights on **live** buffers; mandatory **segmentation** commits chunks for batch inference (“fake” streaming) | Feature `*-live.md` when the guide is **only** live overload — e.g. [speaker-identification-live.md](speaker-identification-live.md), [separation-live.md](separation-live.md), [language-identification-live.md](language-identification-live.md), [audio-tagging-live.md](audio-tagging-live.md), [tts-live.md](tts-live.md) |
 
 Offline guides stay batch-only and **link out** to the dedicated live-overload doc (SID / Separation / SLID pattern). Do not bury live-overload API detail inside offline docs.
@@ -49,7 +49,7 @@ Handles are typed per feature (`SttPipelineHandle`, `EnhancementPipelineHandle`,
 | TTS live overload + `TtsPipelineHandle` | [tts-live.md](tts-live.md) |
 | Enhancement streaming + `EnhancementPipelineHandle` | [enhancement-streaming.md](enhancement-streaming.md) |
 | Separation live overload + `SeparationPipelineHandle` | [separation-live.md](separation-live.md) |
-| VAD streaming + `VADPipelineHandle` | [vad-streaming.md](vad-streaming.md) |
+| VAD streaming + `VadPipelineHandle` | [vad-streaming.md](vad-streaming.md) |
 | Punctuation streaming + `PunctuationPipelineHandle` | [punctuation-streaming.md](punctuation-streaming.md) |
 | SID live overload + `SpeakerIdentificationPipelineHandle` | [speaker-identification-live.md](speaker-identification-live.md) |
 | SLID live overload + `LanguageIdentificationPipelineHandle` | [language-identification-live.md](language-identification-live.md) |

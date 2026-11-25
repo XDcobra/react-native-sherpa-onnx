@@ -22,7 +22,7 @@ export interface AlignmentResolvedModelPaths {
   modelPath: string;
   /** Absolute path to vocab.json when detected / provided; empty otherwise. */
   vocabPath: string;
-  family: AlignmentConcreteModelType;
+  modelType: AlignmentConcreteModelType;
   profile: AlignmentModelProfile;
   /** Basename / hint used for profile resolution (logging). */
   profileHint: string;
@@ -81,7 +81,7 @@ export async function resolveAlignmentOnnxPath(
     return {
       modelPath: onnxPath,
       vocabPath,
-      family: model.modelType,
+      modelType: model.modelType,
       profile,
       profileHint,
     };
@@ -117,7 +117,7 @@ export async function resolveAlignmentOnnxPath(
   return {
     modelPath: onnxPath,
     vocabPath,
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     profile,
     profileHint,
   };

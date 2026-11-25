@@ -1,8 +1,8 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeOfflinePunctuation: jest.fn(),
-    unloadOfflinePunctuation: jest.fn(),
+    initializePunctuation: jest.fn(),
+    destroyPunctuation: jest.fn(),
     punctuateOfflineTextBuffers: jest.fn(),
     startPunctuationOfflineLivePipeline: jest.fn(),
     stopStreamingPipeline: jest.fn(),
@@ -59,13 +59,13 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createOfflinePunctuation } from '../offline';
+import { createPunctuation } from '../offline';
 import type { PunctuationPipelineHandle } from '../streamingTypes';
 
 describe('offline punctuation live overload', () => {
   const mockNative = SherpaOnnx as unknown as {
-    initializeOfflinePunctuation: jest.Mock;
-    unloadOfflinePunctuation: jest.Mock;
+    initializePunctuation: jest.Mock;
+    destroyPunctuation: jest.Mock;
     startPunctuationOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
     flushStreamingPipeline: jest.Mock;
@@ -89,12 +89,12 @@ describe('offline punctuation live overload', () => {
         })
     );
 
-    mockNative.initializeOfflinePunctuation.mockResolvedValue({
+    mockNative.initializePunctuation.mockResolvedValue({
       success: true,
       detectedModels: [],
       modelType: 'ct_transformer',
     });
-    mockNative.unloadOfflinePunctuation.mockResolvedValue(null);
+    mockNative.destroyPunctuation.mockResolvedValue(null);
     mockNative.startPunctuationOfflineLivePipeline.mockResolvedValue({
       pipelineId: 'punc_pipe_1',
     });
@@ -121,7 +121,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-1 starts live offline punctuation with attached segmentation context', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -150,7 +150,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-2 throws when segmentation policy is missing', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -162,7 +162,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-3 rejects speech-domain policy for punctuation live overload', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -177,7 +177,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-4 rejects text_punctuation_assisted policy without punctuationInstanceId', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -192,7 +192,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-5 rejects mixed offline/live arguments', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -207,7 +207,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-6 handle.flush delegates to native flush', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
     const handle = (await punc.punctuate('txt_live_in_1', 'txt_live_out_1', {
@@ -224,7 +224,7 @@ describe('offline punctuation live overload', () => {
   });
 
   it('LP-7 handle.stop delegates to native stop', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
     const handle = (await punc.punctuate('txt_live_in_1', 'txt_live_out_1', {
@@ -265,7 +265,7 @@ describe('offline punctuation live overload', () => {
       });
 
     const onSegment = jest.fn();
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
     const handle = (await punc.punctuate('txt_live_in_1', 'txt_live_out_1', {

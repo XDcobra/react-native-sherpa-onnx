@@ -18,6 +18,11 @@ export type AlignmentConcreteModelType = 'wav2vec2';
 /** Alignment model type for detect and auto init; `'auto'` detects it. */
 export type AlignmentModelType = AlignmentConcreteModelType | 'auto';
 
+export const ALIGNMENT_MODEL_TYPES: readonly AlignmentModelType[] = [
+  'wav2vec2',
+  'auto',
+] as const;
+
 export type AlignmentAccurateModelAuto = {
   initMode?: 'auto';
   modelSource: FileSource;

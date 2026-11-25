@@ -284,7 +284,7 @@ internal class SherpaOnnxKwsHelper(
     }
   }
 
-  fun unloadKeywordSpotting(instanceId: String, promise: Promise) {
+  fun destroyKeywordSpotting(instanceId: String, promise: Promise) {
     try {
       Log.i(TAG, "$PREFIX unload begin instanceId=$instanceId")
       val inst = instances.remove(instanceId)

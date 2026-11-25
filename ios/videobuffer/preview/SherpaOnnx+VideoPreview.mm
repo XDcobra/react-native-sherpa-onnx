@@ -475,7 +475,7 @@ void RemoveBackgroundObserverIfIdle() {
   resolve(nil);
 }
 
-- (void)videoPreviewSnapshot:(NSString *)playerId
+- (void)getVideoPreviewPlayerStatus:(NSString *)playerId
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
   auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
@@ -505,7 +505,7 @@ void RemoveBackgroundObserverIfIdle() {
   });
 }
 
-- (void)releaseVideoPreviewPlayer:(NSString *)playerId
+- (void)destroyVideoPreviewPlayer:(NSString *)playerId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
   if (playerId.length > 0) {

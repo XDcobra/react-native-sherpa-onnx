@@ -83,7 +83,7 @@ export async function createStreamingEnhancement<
 >(options: O): Promise<StreamingEnhancementEngineForInit<O>> {
   const instanceId = `streaming_enhancement_${++streamingEnhancementInstanceCounter}`;
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
-  const result = await SherpaOnnx.initializeOnlineEnhancement(
+  const result = await SherpaOnnx.initializeStreamingEnhancement(
     instanceId,
     bridgeOptions
   );
@@ -101,7 +101,7 @@ export async function createStreamingEnhancement<
   await applyVoiceSampleAfterCreate({
     instanceId,
     voiceSample: voiceSampleFromInitOptions(options),
-    unload: () => SherpaOnnx.unloadOnlineEnhancement(instanceId),
+    unload: () => SherpaOnnx.destroyStreamingEnhancement(instanceId),
   });
 
   const modelType = resolveEnhancementEngineModelType(
@@ -151,7 +151,7 @@ export async function createStreamingEnhancement<
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadOnlineEnhancement(instanceId);
+      await SherpaOnnx.destroyStreamingEnhancement(instanceId);
     },
 
     async enhance(

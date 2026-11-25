@@ -27,8 +27,8 @@ import type {
 } from '../textbuffer/types';
 import type { PipelineTextBufferIdSource } from '../textbuffer/types';
 import type {
-  STTInitializeOptions,
-  STTModelType,
+  SttInitializeOptions,
+  SttModelType,
   SttEngine,
   SttLivePipelineOptions,
   SttTranscribeResult,
@@ -238,7 +238,7 @@ function normalizeOfflineBufferInput(
 
 /**
  * Detect STT model type and structure without initializing the recognizer.
- * Uses the same native file-based detection as createSTT. Stateless; no instance required.
+ * Uses the same native file-based detection as createStt. Stateless; no instance required.
  *
  * @param source - FileSource describing where to find the model
  * @param options - Optional quantization/modelType plus optional assetName and debug flag
@@ -260,7 +260,7 @@ export async function detectSttModel(
   source: FileSource,
   options?: {
     quantization?: QuantizationPreference;
-    modelType?: STTModelType;
+    modelType?: SttModelType;
     assetName?: string;
     debug?: boolean;
   }
@@ -336,7 +336,7 @@ export async function detectSttModel(
  *   createEmptyOfflineTextBuffer,
  *   getOfflineTextBufferTextSlice,
  * } from 'react-native-sherpa-onnx/textbuffer';
- * const stt = await createSTT({
+ * const stt = await createStt({
  *   modelSource: { kind: 'fs', path: '/path/to/model-dir' },
  *   modelType: 'auto',
  * });
@@ -381,8 +381,8 @@ function notifySttSegment(
   }
 }
 
-export async function createSTT(
-  options: STTInitializeOptions
+export async function createStt(
+  options: SttInitializeOptions
 ): Promise<SttEngine> {
   const instanceId = `stt_${++sttInstanceCounter}`;
   const bridgeOptions = await buildSttInitBridgeOptions(options);
@@ -737,7 +737,7 @@ export async function createSTT(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadStt(instanceId);
+      await SherpaOnnx.destroyStt(instanceId);
     },
   };
 
@@ -745,7 +745,7 @@ export async function createSTT(
 }
 
 // Streaming (online) STT
-export { createStreamingSTT } from './streaming';
+export { createStreamingStt } from './streaming';
 export type {
   StreamingSttConcreteModelType,
   StreamingSttModelType,
@@ -762,12 +762,12 @@ export { STREAMING_STT_MODEL_TYPES } from './streamingTypes';
 
 // Export types and runtime type list
 export type {
-  STTInitializeOptions,
-  STTAutoInitializeOptions,
-  STTCustomInitializeOptions,
-  STTConcreteModelType,
-  STTInitializeOptionsBase,
-  STTModelType,
+  SttInitializeOptions,
+  SttAutoInitializeOptions,
+  SttCustomInitializeOptions,
+  SttConcreteModelType,
+  SttInitializeOptionsBase,
+  SttModelType,
   SttModelOptions,
   SttQwen3AsrModelOptions,
   SttCohereTranscribeModelOptions,

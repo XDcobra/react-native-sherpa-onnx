@@ -12,7 +12,7 @@ jest.mock('react-native', () => {
     audioMixerCommand: jest.fn(),
     getAudioMixerStatus: jest.fn(),
     attachAudioMixerToPreview: jest.fn(),
-    releaseAudioMixer: jest.fn(),
+    destroyAudioMixer: jest.fn(),
     getPipelineAudioBufferInfo: jest.fn(),
     releasePipelineAudioBuffer: jest.fn(),
     exportVideo: jest.fn(),
@@ -46,7 +46,7 @@ type MockNative = {
   audioMixerCommand: jest.Mock;
   getAudioMixerStatus: jest.Mock;
   attachAudioMixerToPreview: jest.Mock;
-  releaseAudioMixer: jest.Mock;
+  destroyAudioMixer: jest.Mock;
   exportVideo: jest.Mock;
 };
 const rn = jest.requireMock('react-native') as { __mockNative: MockNative };
@@ -93,7 +93,7 @@ beforeEach(() => {
     state: 'playing',
     underruns: 0,
   });
-  native.releaseAudioMixer.mockResolvedValue(undefined);
+  native.destroyAudioMixer.mockResolvedValue(undefined);
 });
 
 describe('encodeMixPlan', () => {
@@ -276,7 +276,7 @@ describe('createAudioMixer', () => {
     const mixer = await createAudioMixer(plan);
     await mixer.destroy();
     await mixer.destroy();
-    expect(native.releaseAudioMixer).toHaveBeenCalledTimes(1);
+    expect(native.destroyAudioMixer).toHaveBeenCalledTimes(1);
     await expect(mixer.play()).rejects.toThrow('AUDIO_MIX_NOT_FOUND');
   });
 });
@@ -295,7 +295,7 @@ describe('exportVideo audio: { mix }', () => {
     const opts = native.exportVideo.mock.calls[0][3];
     expect(opts.audioSource).toBe('mix');
     expect(opts.audioMixerId).toBe('mix_1');
-    expect(native.releaseAudioMixer).toHaveBeenCalledWith('mix_1');
+    expect(native.destroyAudioMixer).toHaveBeenCalledWith('mix_1');
   });
 
   it('uses a mixer passed in and leaves it alive', async () => {
@@ -306,7 +306,7 @@ describe('exportVideo audio: { mix }', () => {
     });
     expect(native.createAudioMixer).not.toHaveBeenCalled();
     expect(native.exportVideo.mock.calls[0][3].audioMixerId).toBe('mix_1');
-    expect(native.releaseAudioMixer).not.toHaveBeenCalled();
+    expect(native.destroyAudioMixer).not.toHaveBeenCalled();
   });
 
   it('releases the temporary mixer when the export fails', async () => {
@@ -316,6 +316,6 @@ describe('exportVideo audio: { mix }', () => {
     await expect(
       exportVideo(VIDEO, dest, 'mp4', { audio: { mix: plan } })
     ).rejects.toThrow('VIDEO_ENCODE_FAILED');
-    expect(native.releaseAudioMixer).toHaveBeenCalledWith('mix_1');
+    expect(native.destroyAudioMixer).toHaveBeenCalledWith('mix_1');
   });
 });

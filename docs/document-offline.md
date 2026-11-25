@@ -7,7 +7,7 @@ Two APIs, one buffer type per call:
 
 `detectDocumentFormat` tells the container format by content before either call, e.g. to check a picked file whose name says `.txt`.
 
-Source adapter like [`pdf/`](pdf-offline.md), not OCR. To display a book, build a reader document from these buffers with the [reader API](reader.md) (`loadReaderDocument`). Recognize stays `createOCR().recognize` on the ImageBuffer. The usual sink is TTS on whatever text the **app** concatenated; any feature that takes an `OfflineTextBuffer` can sit there instead.
+Source adapter like [`pdf/`](pdf-offline.md), not OCR. To display a book, build a reader document from these buffers with the [reader API](reader.md) (`loadReaderDocument`). Recognize stays `createOcr().recognize` on the ImageBuffer. The usual sink is TTS on whatever text the **app** concatenated; any feature that takes an `OfflineTextBuffer` can sit there instead.
 
 libarchive is **default-on**. Disable at build time → `DOCUMENT_ARCHIVE_DISABLED` (no `isLibarchiveEnabled()`). Log tag `[SherpaOnnx:doc]`.
 
@@ -15,7 +15,7 @@ libarchive is **default-on**. Disable at build time → `DOCUMENT_ARCHIVE_DISABL
 
 ## Typical pipeline
 
-The SDK does not sniff-then-dispatch. Start with `extractDocumentText` unless you already know it is a comic. Every branch ends on an `OfflineTextBuffer` (markup, OCR, or app-joined). **Typical goal is TTS** (`createTTS().synthesize`). Because buffers are the pipeline contract, any other feature that takes that TextBuffer works the same way — offline punctuation, alignment, and so on. See [feature-pipelines.md](feature-pipelines.md).
+The SDK does not sniff-then-dispatch. Start with `extractDocumentText` unless you already know it is a comic. Every branch ends on an `OfflineTextBuffer` (markup, OCR, or app-joined). **Typical goal is TTS** (`createTts().synthesize`). Because buffers are the pipeline contract, any other feature that takes that TextBuffer works the same way — offline punctuation, alignment, and so on. See [feature-pipelines.md](feature-pipelines.md).
 
 Example **Read aloud** follows the `document/` branch into TTS; scan-PDF raster lives on Vision → OCR.
 
@@ -27,17 +27,17 @@ flowchart TD
 
   DT -->|"ok, imageOnly empty — hello.epub / hello.fb2 / hello.mobi / hello.azw3"| TTS1["TTS / any TextBuffer feature"]
   DT -->|"ok + imageOnly — mixed.epub / MOBI scan part"| DI1["extractDocumentImages"]
-  DI1 --> OCR1["createOCR().recognize"]
+  DI1 --> OCR1["createOcr().recognize"]
   OCR1 --> JOIN["app: concat markup + OCR by sectionIndex"]
   DT -.-> JOIN
   JOIN --> TTS2["TTS / any TextBuffer feature"]
   DT -->|"DOCUMENT_NO_TEXT — manga.cbz / CBR"| DI2["extractDocumentImages"]
-  DI2 --> OCR2["createOCR().recognize"]
+  DI2 --> OCR2["createOcr().recognize"]
   OCR2 --> TTS3["TTS / any TextBuffer feature"]
 
   PT -->|"ok — digital PDF"| TTS4["TTS / any TextBuffer feature"]
   PT -->|"PDF_NO_TEXT_LAYER — scan PDF"| RZ["rasterizePdfPages"]
-  RZ --> OCR3["createOCR().recognize"]
+  RZ --> OCR3["createOcr().recognize"]
   OCR3 --> TTS5["TTS / any TextBuffer feature"]
 ```
 
@@ -112,7 +112,7 @@ if (text.imageOnlySections.length === 0) {
   const images = await extractDocumentImages(src);
   const ocrOut = await createEmptyOfflineTextBuffer();
   await ocr.recognize(images.buffer, ocrOut);
-  // Join markup + OCR blocks by sectionIndex in the app, then createTTS().synthesize(joined).
+  // Join markup + OCR blocks by sectionIndex in the app, then createTts().synthesize(joined).
 }
 ```
 

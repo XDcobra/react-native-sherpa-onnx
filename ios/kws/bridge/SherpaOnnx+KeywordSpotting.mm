@@ -363,7 +363,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   }
 }
 
-- (void)unloadKeywordSpotting:(NSString *)instanceId
+- (void)destroyKeywordSpotting:(NSString *)instanceId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {

@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     identifySpeakerOffline: jest.fn(),
     cancelSpeakerEmbedding: jest.fn(),
     createSpeakerEmbeddingManager: jest.fn(),
@@ -26,7 +26,7 @@ import { createSpeakerIdentification } from '../index';
 describe('identify cancel', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     identifySpeakerOffline: jest.Mock;
     cancelSpeakerEmbedding: jest.Mock;
     createSpeakerEmbeddingManager: jest.Mock;
@@ -40,7 +40,7 @@ describe('identify cancel', () => {
       dim: 4,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.createSpeakerEmbeddingManager.mockResolvedValue({ success: true });
     native.destroySpeakerEmbeddingManager.mockResolvedValue(null);
     native.cancelSpeakerEmbedding.mockResolvedValue(undefined);

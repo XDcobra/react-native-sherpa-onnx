@@ -27,7 +27,7 @@ import type { TextSegment } from '../segment/segment';
  */
 import type { QuantizationPreference } from '../download/types';
 
-export type STTModelType =
+export type SttModelType =
   | 'transducer'
   | 'nemo_transducer'
   | 'paraformer'
@@ -52,10 +52,10 @@ export type STTModelType =
   | 'auto';
 
 /** Concrete offline STT model types (excludes `'auto'`). */
-export type STTConcreteModelType = Exclude<STTModelType, 'auto'>;
+export type SttConcreteModelType = Exclude<SttModelType, 'auto'>;
 
 /** Shared STT init fields for auto and custom modes. */
-export interface STTInitializeOptionsBase {
+export interface SttInitializeOptionsBase {
   debug?: boolean;
   hotwordsFile?: FileSource;
   hotwordsScore?: number;
@@ -81,28 +81,28 @@ export interface STTInitializeOptionsBase {
 }
 
 /** Automatic model detection from a model directory (default). */
-export interface STTAutoInitializeOptions extends STTInitializeOptionsBase {
+export interface SttAutoInitializeOptions extends SttInitializeOptionsBase {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
-  modelType?: STTModelType;
+  modelType?: SttModelType;
 }
 
 /** Explicit per-file model layout; skips native auto-detection. */
-export interface STTCustomInitializeOptions<
-  T extends STTConcreteModelType = STTConcreteModelType
-> extends STTInitializeOptionsBase {
+export interface SttCustomInitializeOptions<
+  T extends SttConcreteModelType = SttConcreteModelType
+> extends SttInitializeOptionsBase {
   initMode: 'custom';
   modelType: T;
   customConfig: import('./customConfig').SttCustomConfigByModelType[T];
 }
 
-export type STTInitializeOptions =
-  | STTAutoInitializeOptions
-  | STTCustomInitializeOptions;
+export type SttInitializeOptions =
+  | SttAutoInitializeOptions
+  | SttCustomInitializeOptions;
 
 /** Model types that support hotwords (contextual biasing). Transducer and NeMo transducer support hotwords in sherpa-onnx (NeMo: see k2-fsa/sherpa-onnx#3077). */
-export const STT_HOTWORDS_MODEL_TYPES: readonly STTModelType[] = [
+export const STT_HOTWORDS_MODEL_TYPES: readonly SttModelType[] = [
   'transducer',
   'nemo_transducer',
 ] as const;
@@ -111,12 +111,12 @@ export const STT_HOTWORDS_MODEL_TYPES: readonly STTModelType[] = [
  * Returns true only for model types that support hotwords (transducer, nemo_transducer).
  * Use this to show/hide hotword options in the UI or to validate before init/setSttConfig.
  */
-export function sttSupportsHotwords(modelType: STTModelType | string): boolean {
+export function sttSupportsHotwords(modelType: SttModelType | string): boolean {
   return modelType === 'transducer' || modelType === 'nemo_transducer';
 }
 
 /** Runtime list of supported STT model types (must match ParseSttModelType in native). */
-export const STT_MODEL_TYPES: readonly STTModelType[] = [
+export const STT_MODEL_TYPES: readonly SttModelType[] = [
   'transducer',
   'nemo_transducer',
   'paraformer',
@@ -141,7 +141,7 @@ export const STT_MODEL_TYPES: readonly STTModelType[] = [
   'auto',
 ] as const;
 
-/** Result of initializeSTT(). decodingMethod is set when init succeeds (e.g. "greedy_search" or "modified_beam_search"; auto-set when hotwords are used). */
+/** Result of initializeStt(). decodingMethod is set when init succeeds (e.g. "greedy_search" or "modified_beam_search"; auto-set when hotwords are used). */
 export interface SttInitResult {
   success: boolean;
   detectedModels: Array<{ type: string; modelDir: string }>;
@@ -375,7 +375,7 @@ export interface SttLivePipelineOptions extends LiveOfflinePipelineBaseOptions {
 // ========== Engine interfaces ==========
 
 /**
- * Instance-based STT engine returned by createSTT().
+ * Instance-based STT engine returned by createStt().
  * transcribe() writes results into an OfflineTextBuffer; use TextBuffer getters to read them.
  * A second overload accepts live buffers with mandatory segmentation (live-offline path).
  */

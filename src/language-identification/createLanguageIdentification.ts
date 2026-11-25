@@ -216,7 +216,7 @@ export async function createLanguageIdentification(
     async destroy(): Promise<void> {
       if (isDestroyed) return;
       isDestroyed = true;
-      await SherpaOnnx.unloadLanguageId(instanceId);
+      await SherpaOnnx.destroyLanguageId(instanceId);
     },
   };
 }

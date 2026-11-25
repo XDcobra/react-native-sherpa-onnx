@@ -20,7 +20,7 @@ Keyword Spotting (KWS / wake-word) listens to a continuous audio stream and fire
 | --- | --- |
 | Offline-only config in sherpa-onnx? | **No.** There is no `OfflineKeywordSpotter`. |
 | Online / streaming config? | **Yes.** `KeywordSpotter` + `OnlineStream` (Kotlin) / `SherpaOnnxCreateKeywordSpotter` + online stream (C-API). |
-| SDK MVP | **Real streaming only** — same family as `createStreamingSTT` / VAD. **Not** live overload. **Not** a public `spot(OfflineAudioBuffer)` API for v1. |
+| SDK MVP | **Real streaming only** — same family as `createStreamingStt` / VAD. **Not** live overload. **Not** a public `spot(OfflineAudioBuffer)` API for v1. |
 | Why no offline API? | There is no offline model family to wrap. A “batch” helper would only be OnlineStream-over-PCM sugar; that can wait as a follow-up. |
 | File / wav testing without mic? | Reuse the **same** streaming path: `ingestFileToLiveAudioBuffer(live)` (or mic) while `spot(live, textOut)` runs. |
 | `createOfflineAudioBufferFromLive` / transfer? | Fine for **keeping the recording** (archive, later STT/SID, …). It does **not** replace KWS inference — spotting stays on the live/online path. |
