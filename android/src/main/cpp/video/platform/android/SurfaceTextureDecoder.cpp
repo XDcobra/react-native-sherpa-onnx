@@ -99,7 +99,12 @@ Status SurfaceTextureDecoder::Submit(const EncodedPacket& packet) {
   if (ix < 0) return Status::Fail(kErrDecodeFailed, "input buffer");
   size_t cap = 0;
   uint8_t* buf = AMediaCodec_getInputBuffer(c, static_cast<size_t>(ix), &cap);
-  if (buf == nullptr || cap < size) return Status::Fail(kErrDecodeFailed, "input size");
+  if (buf == nullptr || cap < size) {
+    // The slot was dequeued: queue it empty, or the decoder loses an input
+    // slot for every oversized packet.
+    AMediaCodec_queueInputBuffer(c, static_cast<size_t>(ix), 0, 0, 0, 0);
+    return Status::Fail(kErrDecodeFailed, "input size");
+  }
   std::memcpy(buf, data, size);
   const uint32_t flags = (packet.flags & kSampleKey) ? AMEDIACODEC_BUFFER_FLAG_KEY_FRAME : 0;
   AMediaCodec_queueInputBuffer(c, static_cast<size_t>(ix), 0, size,
