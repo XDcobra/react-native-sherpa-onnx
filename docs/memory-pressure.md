@@ -26,7 +26,7 @@ The module listens from the moment the SDK is loaded. It needs no video buffer.
 
 | Platform | Signal | `source` | `platformLevel` | `level` |
 | --- | --- | --- | --- | --- |
-| Android | `ComponentCallbacks2.onTrimMemory` | `trimMemory` | the int: 5 `RUNNING_MODERATE`, 10 `RUNNING_LOW`, 15 `RUNNING_CRITICAL`, 20 `UI_HIDDEN`, 40 `BACKGROUND`, 60 `MODERATE`, 80 `COMPLETE` | `critical` from 80, else `moderate` |
+| Android | `ComponentCallbacks2.onTrimMemory` | `trimMemory` | the int: 5 `RUNNING_MODERATE`, 10 `RUNNING_LOW`, 15 `RUNNING_CRITICAL`, 20 `UI_HIDDEN`, 40 `BACKGROUND`, 60 `MODERATE`, 80 `COMPLETE` | `critical` from 80 up to Android 13; since Android 14 (API 34) from 40 (`BACKGROUND`); else `moderate` |
 | Android | `onLowMemory` | `lowMemory` | 80 | `critical` |
 | iOS | `UIApplicationDidReceiveMemoryWarningNotification` | `memoryWarning` | `'warning'` | `critical` |
 | iOS | `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` warn | `dispatchSource` | `'warn'` | `moderate` |
@@ -45,7 +45,7 @@ The SDK drops before the event is delivered. Only the video buffers hold memory 
 
 `dropped` lists `decodedFrames` only when frame-cache bytes were freed, `decodeSessions` when a session was released, and `idleDecoders` on every critical event (the pool is told to close its idle decoders; how many it had is not counted).
 
-**Why Android's `RUNNING_CRITICAL` (15) is `moderate`.** The app is in the foreground at the `RUNNING_*` levels. The decode sessions and decoders are what the next frame of a playing preview or a running export uses: closing them costs a decoder open and a seek, a visible stall, while the frame caches hold most of the memory that can go. They go at `COMPLETE` (80) and `onLowMemory`, when the app is in the background. An app that wants more at 15 can release its own video buffers or previews on `platformLevel >= 15`. Since Android 14 (API 34) the system sends only `UI_HIDDEN` (20) and `BACKGROUND` (40) and no longer calls `onLowMemory`, so there the SDK's events are all `moderate` and decode sessions and idle decoders are never dropped by a signal; release video buffers and previews yourself when the app goes to the background.
+**Why Android's `RUNNING_CRITICAL` (15) is `moderate`.** The app is in the foreground at the `RUNNING_*` levels. The decode sessions and decoders are what the next frame of a playing preview or a running export uses: closing them costs a decoder open and a seek, a visible stall, while the frame caches hold most of the memory that can go. They go at `COMPLETE` (80) and `onLowMemory`, when the app is in the background. An app that wants more at 15 can release its own video buffers or previews on `platformLevel >= 15`. Since Android 14 (API 34) the system sends only `UI_HIDDEN` (20) and `BACKGROUND` (40) and no longer calls `onLowMemory`, so there `BACKGROUND` (the app went to the background) is `critical`; `UI_HIDDEN` stays `moderate` on every version.
 
 Nothing is dropped from audio buffers, image buffers, loaded models or the audio mixer: their memory is state the app asked for, and they are freed by releasing them.
 

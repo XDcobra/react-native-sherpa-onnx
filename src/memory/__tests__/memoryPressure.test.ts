@@ -84,6 +84,40 @@ describe('parseMemoryPressureEvent', () => {
     expect(event?.dropped).toEqual([]);
   });
 
+  it('BACKGROUND is critical from Android 14 (API 34), moderate before', () => {
+    const at = (sdkInt: number) =>
+      parseMemoryPressureEvent({
+        platform: 'android',
+        source: 'trimMemory',
+        platformLevel: 40,
+        sdkInt,
+        timestampMs: 1,
+      })?.level;
+    expect(at(34)).toBe('critical');
+    expect(at(36)).toBe('critical');
+    expect(at(33)).toBe('moderate');
+    const hidden = parseMemoryPressureEvent({
+      platform: 'android',
+      source: 'trimMemory',
+      platformLevel: 20,
+      sdkInt: 36,
+      timestampMs: 1,
+    });
+    expect(hidden?.level).toBe('moderate');
+  });
+
+  it('the native report decides the level when there is one', () => {
+    const event = parseMemoryPressureEvent({
+      platform: 'android',
+      source: 'trimMemory',
+      platformLevel: 40,
+      sdkInt: 34,
+      timestampMs: 1,
+      native: { ...androidNative, critical: false },
+    });
+    expect(event?.level).toBe('moderate');
+  });
+
   it('a critical native report lists the session and decoder drops', () => {
     const event = parseMemoryPressureEvent({
       platform: 'android',

@@ -31,17 +31,6 @@ struct MemoryPressureReport {
   }
 };
 
-/**
- * Android `ComponentCallbacks2` trim level to the SDK's two levels. Only
- * TRIM_MEMORY_COMPLETE (80) and `onLowMemory` count as Critical; every lower
- * level (UI hidden, the RUNNING_* levels, BACKGROUND, MODERATE) drops the
- * frame caches only.
- */
-inline MemoryPressureLevel MemoryPressureLevelFromAndroidTrim(int level) {
-  return level >= 80 ? MemoryPressureLevel::Critical
-                     : MemoryPressureLevel::Moderate;
-}
-
 inline const char* MemoryPressureLevelName(MemoryPressureLevel level) {
   return level == MemoryPressureLevel::Critical ? "critical" : "moderate";
 }

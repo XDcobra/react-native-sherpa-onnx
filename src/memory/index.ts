@@ -82,6 +82,24 @@ const SOURCES: readonly MemoryPressureSource[] = [
   'dispatchSource',
 ];
 
+/**
+ * The native mapping (`MapAndroidTrimLevel`): critical from COMPLETE (80) up
+ * to Android 13; since API 34, which sends only UI_HIDDEN (20) and BACKGROUND
+ * (40), from BACKGROUND. The native report's own flag decides when there is one.
+ */
+function androidTrimIsCritical(
+  level: number,
+  sdkInt: unknown,
+  native: unknown
+): boolean {
+  if (native != null && typeof native === 'object') {
+    const flag = (native as Record<string, unknown>).critical;
+    if (typeof flag === 'boolean') return flag;
+  }
+  const api = typeof sdkInt === 'number' ? sdkInt : 0;
+  return level >= (api >= 34 ? 40 : 80);
+}
+
 function num(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
@@ -134,7 +152,7 @@ export function parseMemoryPressureEvent(
   if (platform === 'android') {
     const level = Number(platformLevel);
     name = ANDROID_TRIM_NAMES[level] ?? `LEVEL_${level}`;
-    critical = level >= 80;
+    critical = androidTrimIsCritical(level, r.sdkInt, r.native);
   } else {
     name = IOS_NAMES[String(platformLevel)] ?? String(platformLevel);
     critical = platformLevel === 'warning' || platformLevel === 'critical';

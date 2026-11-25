@@ -32,16 +32,8 @@ class MemoryPressureTest : public ::testing::Test {
   }
 };
 
-TEST(MemoryPressureLevel, AndroidTrimLevelsMapToTwoSdkLevels) {
-  // UI hidden, RUNNING_MODERATE/LOW/CRITICAL, BACKGROUND, MODERATE.
-  for (int level : {5, 10, 15, 20, 40, 60}) {
-    EXPECT_EQ(MemoryPressureLevelFromAndroidTrim(level),
-              MemoryPressureLevel::Moderate)
-        << level;
-  }
-  // COMPLETE and onLowMemory (reported as 80).
-  EXPECT_EQ(MemoryPressureLevelFromAndroidTrim(80),
-            MemoryPressureLevel::Critical);
+TEST(MemoryPressureLevel, LevelNames) {
+  // The Android trim mapping is MapAndroidTrimLevel (memory_pressure_map_test).
   EXPECT_STREQ(MemoryPressureLevelName(MemoryPressureLevel::Moderate),
                "moderate");
   EXPECT_STREQ(MemoryPressureLevelName(MemoryPressureLevel::Critical),
