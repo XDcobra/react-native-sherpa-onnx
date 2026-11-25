@@ -135,6 +135,12 @@ export function prepareColour(
   if (o.dolbyVision === 'regenerate' && o.dynamicRange !== 'keepHdr') {
     fail('dolbyVision', "'regenerate' needs dynamicRange 'keepHdr'");
   }
+  if (o.dolbyVision === 'regenerate' && o.hdrFormat === 'pq') {
+    fail(
+      'dolbyVision',
+      "'regenerate' writes Dolby Vision 8.4 (HLG): not with hdrFormat 'pq'"
+    );
+  }
   const luts: FileSource[] = [];
   const lutIndex = new Map<string, number>();
   const look = (

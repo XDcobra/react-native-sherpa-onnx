@@ -457,6 +457,37 @@ export async function probeVideo(source: FileSource): Promise<VideoProbe> {
   };
 }
 
+/** `fromUs` / `toUs` of an export, a still or a thumbnail batch: finite, >= 0, `toUs` after `fromUs`. */
+function assertTimeRange(
+  fromUs: number | undefined,
+  toUs: number | undefined
+): void {
+  if (fromUs !== undefined && (!Number.isFinite(fromUs) || fromUs < 0)) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: fromUs must be a finite number >= 0'
+    );
+  }
+  if (toUs !== undefined && (!Number.isFinite(toUs) || toUs < 0)) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: toUs must be a finite number >= 0'
+    );
+  }
+  if (fromUs !== undefined && toUs !== undefined && toUs <= fromUs) {
+    throw new Error('VIDEO_INVALID_ARGUMENT: toUs must be greater than fromUs');
+  }
+}
+
+/** `maxSide` (0 = the source size) of an export, a still or a thumbnail batch; returns it. */
+function assertMaxSide(maxSide: number | undefined, fallback = 0): number {
+  const value = maxSide ?? fallback;
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
+    );
+  }
+  return value;
+}
+
 /**
  * The size of the file an export (or a still, or a thumbnail at `maxSide`)
  * of these options has: the canvas, or the clip's upright size, scaled to
@@ -1477,25 +1508,8 @@ export async function exportVideo(
   }
   const fromUs = options?.fromUs;
   const toUs = options?.toUs;
-  if (fromUs !== undefined && (!Number.isFinite(fromUs) || fromUs < 0)) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: fromUs must be a finite number >= 0'
-    );
-  }
-  if (toUs !== undefined && (!Number.isFinite(toUs) || toUs < 0)) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: toUs must be a finite number >= 0'
-    );
-  }
-  if (fromUs !== undefined && toUs !== undefined && toUs <= fromUs) {
-    throw new Error('VIDEO_INVALID_ARGUMENT: toUs must be greater than fromUs');
-  }
-  const maxSide = options?.maxSide ?? 0;
-  if (!Number.isFinite(maxSide) || maxSide < 0) {
-    throw new Error(
-      'VIDEO_INVALID_ARGUMENT: maxSide must be a finite number >= 0'
-    );
-  }
+  assertTimeRange(fromUs, toUs);
+  const maxSide = assertMaxSide(options?.maxSide);
   const segments = normalizeExportSegments(options?.segments);
   if (segments && (fromUs !== undefined || toUs !== undefined)) {
     throw new Error(
@@ -1630,6 +1644,8 @@ export async function exportVideoFrame(
       'VIDEO_INVALID_ARGUMENT: ptsUs must be a finite number >= 0'
     );
   }
+  assertTimeRange(options?.fromUs, options?.toUs);
+  const stillMaxSide = assertMaxSide(options?.maxSide);
   const segments = normalizeExportSegments(options?.segments);
   if (
     segments &&
@@ -1660,7 +1676,7 @@ export async function exportVideoFrame(
   let rendered: { imageBufferId: string };
   try {
     rendered = await getNative().renderVideoFrame(videoId, Math.trunc(ptsUs), {
-      maxSide: Math.trunc(options?.maxSide ?? 0),
+      maxSide: Math.trunc(stillMaxSide),
       decodePolicy: options?.decodePolicy,
       fromUs:
         options?.fromUs !== undefined ? Math.trunc(options.fromUs) : undefined,
@@ -1697,7 +1713,7 @@ export async function exportVideoFrame(
  * compositor (the frames an export of the same composition shows at those
  * times, the rule of `exportVideoFrame`) into one offline image buffer. One
  * decode session for the batch; ask for the times in playback order.
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed video id, no times, or a non-finite time.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed video id, no times, a non-finite time, or a bad `maxSide` / `fromUs` / `toUs`.
  * @throws {Error} `VIDEO_FRAME_OUT_OF_RANGE` — a time outside the clip / composition.
  * @throws {Error} `VIDEO_GPU_UNAVAILABLE` — no GPU compositor on this device.
  * @throws {Error} `VIDEO_DECODER_UNAVAILABLE` — no usable decoder for the policy.
@@ -1716,6 +1732,8 @@ export async function renderVideoThumbnails(
       'VIDEO_INVALID_ARGUMENT: timesUs must be a non-empty array of finite times >= 0'
     );
   }
+  assertTimeRange(options?.fromUs, options?.toUs);
+  const thumbMaxSide = assertMaxSide(options?.maxSide, 160);
   const segments = normalizeExportSegments(options?.segments);
   if (
     segments &&
@@ -1744,7 +1762,7 @@ export async function renderVideoThumbnails(
       videoId,
       timesUs.map((t) => Math.trunc(t)),
       {
-        maxSide: Math.trunc(options?.maxSide ?? 160),
+        maxSide: Math.trunc(thumbMaxSide),
         decodePolicy: options?.decodePolicy,
         fromUs:
           options?.fromUs !== undefined
