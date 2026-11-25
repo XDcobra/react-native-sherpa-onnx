@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "compose/ColorMath.h"
+#include "compose/ProbeCache.h"
 #include "compose/Renderer.h"
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
@@ -20,8 +21,10 @@ namespace compose {
 
 namespace {
 
-std::mutex gMu;
-std::map<std::string, EncoderProbeReport> gCache;
+ProbeCache<EncoderProbeReport>& Cache() {
+  static ProbeCache<EncoderProbeReport> cache;
+  return cache;
+}
 
 int H273Range(ColorRange r) { return r == ColorRange::Full ? 2 : 1; }
 
@@ -221,15 +224,11 @@ EncoderProbeReport ProbeSurfaceEncoder(GlesGpuDevice* device, const std::string&
   std::ostringstream key;
   key << encoderName << "|" << static_cast<int>(codec) << "|" << declared.matrix << "|"
       << static_cast<int>(declared.range) << "|" << declared.bitDepth << "|" << decoderName;
-  {
-    std::lock_guard<std::mutex> lock(gMu);
-    auto it = gCache.find(key.str());
-    if (it != gCache.end()) return it->second;
-  }
-  EncoderProbeReport r = Run(device, encoderName, codec, declared, decoderName);
-  std::lock_guard<std::mutex> lock(gMu);
-  gCache[key.str()] = r;
-  return r;
+  // A probe that failed is retried after a while: one failure (a busy codec)
+  // does not decide the colour path for the rest of the process.
+  return Cache().GetOrRun(
+      key.str(), [&] { return Run(device, encoderName, codec, declared, decoderName); },
+      [](const EncoderProbeReport& r) { return !r.status.ok; });
 }
 
 }  // namespace compose

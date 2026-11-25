@@ -123,6 +123,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **videobuffer:** The Android encoder and decoder colour probes keep a successful result for the process but retry a failed one after 30 s, so one failed probe (a busy codec) no longer decides the colour path of every later export.
 * **videobuffer:** A still or a thumbnail whose GPU work does not finish within 5 s fails with `VIDEO_GPU_UNAVAILABLE` instead of the internal `VIDEO_TRY_AGAIN` reaching JS.
 * **videobuffer:** `getHdrExportSupport()` names the encoder per format, `hlgEncoder` and `pqEncoder` (the first by rank that writes that format), instead of one `encoder` that was the PQ one even when an HLG export used another.
 * **videobuffer:** `exportVideoFrame` and `renderVideoThumbnails` validate `maxSide` (finite, >= 0) and `fromUs` / `toUs` (finite, >= 0, `toUs` after `fromUs`) like `exportVideo`; a bad value fails with `VIDEO_INVALID_ARGUMENT` before any native work. `dolbyVision: 'regenerate'` with `hdrFormat: 'pq'` is refused in JS (Dolby Vision 8.4 is HLG-based).

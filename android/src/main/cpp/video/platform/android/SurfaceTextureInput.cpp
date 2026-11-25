@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "VideoLog.h"
+#include "compose/ProbeCache.h"
 #include "decode/MemoryPacketSource.h"
 
 namespace sherpa_onnx {
@@ -736,8 +737,10 @@ ExternalProbeReport ProbeExternalColour(GlesGpuDevice* device, const std::string
 }
 
 namespace {
-std::mutex gProbeMu;
-std::map<std::string, ExternalProbeReport> gProbes;
+compose::ProbeCache<ExternalProbeReport>& ProbeCacheOf() {
+  static compose::ProbeCache<ExternalProbeReport> cache;
+  return cache;
+}
 }  // namespace
 
 bool CheckDecoderReproduces(GlesGpuDevice* device, const std::string& decoderName,
@@ -782,21 +785,13 @@ ExternalProbeReport ExternalPlanFor(GlesGpuDevice* device, const std::string& de
     return rep;
   }
   const std::string key = decoderName + "|" + clip->name;
-  {
-    std::lock_guard<std::mutex> lock(gProbeMu);
-    auto it = gProbes.find(key);
-    if (it != gProbes.end()) return it->second;
-  }
-  ExternalProbeReport rep = ProbeExternalColour(device, decoderName, *clip);
-  std::lock_guard<std::mutex> lock(gProbeMu);
-  gProbes[key] = rep;
-  return rep;
+  // A probe that failed is retried after a while, not kept for the process.
+  return ProbeCacheOf().GetOrRun(
+      key, [&] { return ProbeExternalColour(device, decoderName, *clip); },
+      [](const ExternalProbeReport& r) { return !r.decoded; });
 }
 
-void ResetExternalProbeCache() {
-  std::lock_guard<std::mutex> lock(gProbeMu);
-  gProbes.clear();
-}
+void ResetExternalProbeCache() { ProbeCacheOf().Clear(); }
 
 }  // namespace video
 }  // namespace sherpa_onnx
