@@ -20,6 +20,7 @@
 #include <jni.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -44,6 +45,44 @@ inline jstring NewJStringUtf8(JNIEnv* env, const std::string& s) {
 
 inline jstring NewJStringUtf8(JNIEnv* env, const char* s) {
   return NewJStringUtf8(env, s, s != nullptr ? std::strlen(s) : 0);
+}
+
+/**
+ * A Java string as standard UTF-8. `GetStringUTFChars` gives modified UTF-8
+ * (an emoji as two 3-byte surrogates), which is not valid UTF-8 in a file
+ * or for the texts parser.
+ */
+inline std::string JStringToUtf8(JNIEnv* env, jstring value) {
+  if (!value) return {};
+  const jsize n = env->GetStringLength(value);
+  const jchar* u = env->GetStringChars(value, nullptr);
+  if (!u) return {};
+  std::string out;
+  out.reserve(static_cast<size_t>(n) * 2);
+  for (jsize i = 0; i < n; ++i) {
+    uint32_t cp = u[i];
+    if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] < 0xE000) {
+      cp = 0x10000 + ((cp - 0xD800) << 10) + (u[i + 1] - 0xDC00);
+      ++i;
+    }
+    if (cp < 0x80) {
+      out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+      out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+      out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+  }
+  env->ReleaseStringChars(value, u);
+  return out;
 }
 
 }  // namespace sherpaonnx

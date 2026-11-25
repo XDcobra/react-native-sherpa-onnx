@@ -145,14 +145,15 @@ Status PixelBufferSink::Record(Renderer& renderer, const TargetTexture& canvas, 
   if (inFlight() >= m.slots) {
     return Status::Fail(kErrInvalidState, "pixel buffer sink full");
   }
-  auto pool = static_cast<CVPixelBufferPoolRef>(m.encoder->pixelBufferPool());
-  if (pool == nullptr) {
-    return Status::Fail(kErrInvalidState, "the encoder has no pixel buffer pool");
-  }
   Impl::Frame f;
   f.ptsUs = ptsUs;
-  if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &f.buffer) != kCVReturnSuccess ||
-      f.buffer == nullptr) {
+  // Made by the encoder under its lock: the hand-over queue may recreate the
+  // session (and free its pool) at the same time (iOS after the background).
+  f.buffer = static_cast<CVPixelBufferRef>(m.encoder->CreatePoolPixelBuffer());
+  if (f.buffer == nullptr) {
+    if (m.encoder->pixelBufferPool() == nullptr) {
+      return Status::Fail(kErrInvalidState, "the encoder has no pixel buffer pool");
+    }
     return Status::Fail(kErrEncodeFailed, "CVPixelBufferPoolCreatePixelBuffer");
   }
   const bool ten = m.output.bitDepth > 8;

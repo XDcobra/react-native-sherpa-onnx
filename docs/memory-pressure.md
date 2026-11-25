@@ -40,8 +40,12 @@ The SDK drops before the event is delivered. Only the video buffers hold memory 
 
 | Level | Dropped |
 | --- | --- |
-| `moderate` | The decoded frames of every video buffer that no lease holds. Frames in use stay. |
-| `critical` | The above, the sticky decode session of every buffer (it is rebuilt on the next frame request), and the idle decoders of the decoder pool. A live video buffer that spools to disk trims its ring to the newest GOP. |
+| `moderate` | The decoded frames of every video buffer that no lease holds. Frames in use stay. A live video buffer that spools to disk trims its ring to the newest GOP. |
+| `critical` | The above, the sticky decode session of every buffer (it is rebuilt on the next frame request), and the idle decoders of the decoder pool. |
+
+`dropped` lists `decodedFrames` only when frame-cache bytes were freed, `decodeSessions` when a session was released, and `idleDecoders` on every critical event (the pool is told to close its idle decoders; how many it had is not counted).
+
+**Why Android's `RUNNING_CRITICAL` (15) is `moderate`.** The app is in the foreground at the `RUNNING_*` levels. The decode sessions and decoders are what the next frame of a playing preview or a running export uses: closing them costs a decoder open and a seek, a visible stall, while the frame caches hold most of the memory that can go. They go at `COMPLETE` (80) and `onLowMemory`, when the app is in the background. An app that wants more at 15 can release its own video buffers or previews on `platformLevel >= 15`. Since Android 14 (API 34) the system sends only `UI_HIDDEN` (20) and `BACKGROUND` (40) and no longer calls `onLowMemory`, so there the SDK's events are all `moderate` and decode sessions and idle decoders are never dropped by a signal; release video buffers and previews yourself when the app goes to the background.
 
 Nothing is dropped from audio buffers, image buffers, loaded models or the audio mixer: their memory is state the app asked for, and they are freed by releasing them.
 

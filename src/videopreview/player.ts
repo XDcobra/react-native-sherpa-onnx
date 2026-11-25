@@ -366,10 +366,10 @@ function wrapPlayer(
           compareTo: opts?.compareTo?.bufferId,
         })) as Record<string, unknown>;
         if (raw.errorCode) {
-          throw new VideoPreviewError(
-            String(raw.errorCode) as never,
-            String(raw.message ?? raw.errorCode)
-          );
+          throw nativeErrorToPreview({
+            code: String(raw.errorCode),
+            message: String(raw.message ?? raw.errorCode),
+          });
         }
         const info = await getOfflineImageBufferInfo(
           String(raw.imageBufferId) as never
@@ -466,32 +466,41 @@ async function applyComposition(
   mixState: CompositionMixState
 ): Promise<Record<string, unknown>> {
   const wire = encodeComposition(composition, mixState.defaults);
-  // E24: the composition's video files open as VideoBuffers for as long as it plays.
-  const sources = await prepareExportComposition(
-    mixState.bufferId,
-    wire.normalizedSegments,
-    wire.layers,
-    prepareColour(
-      { colourOverride: composition.colourOverride, lut: composition.lut },
+  // E24: the composition's video files open as VideoBuffers for as long as it
+  // plays. A bad look or layer is a bad argument of this call.
+  let sources: PreparedComposition;
+  try {
+    sources = await prepareExportComposition(
+      mixState.bufferId,
       wire.normalizedSegments,
-      wire.layers
-    )
-  );
+      wire.layers,
+      prepareColour(
+        { colourOverride: composition.colourOverride, lut: composition.lut },
+        wire.normalizedSegments,
+        wire.layers
+      )
+    );
+  } catch (e) {
+    throw nativeErrorToPreview(e);
+  }
   const mix = wire.resolved.mix;
   let toAttach: AudioMixer | null = null;
-  if (wire.resolved.kind === 'mix' && mix != null) {
-    if ('updatePlan' in mix) {
-      toAttach = mix;
-    } else if (mixState.owned) {
-      await mixState.owned.updatePlan(mix);
-      toAttach = mixState.owned;
-    } else {
-      mixState.owned = await createAudioMixer(mix);
-      toAttach = mixState.owned;
-    }
-  }
+  // A mixer made for this composition is the player's only once the native
+  // player took the composition; an owned mixer gets the new plan only then
+  // (a refused composition keeps the sound it had).
+  let created: AudioMixer | null = null;
   let raw: Record<string, unknown>;
   try {
+    if (wire.resolved.kind === 'mix' && mix != null) {
+      if ('updatePlan' in mix) {
+        toAttach = mix;
+      } else if (mixState.owned) {
+        toAttach = mixState.owned;
+      } else {
+        created = await createAudioMixer(mix);
+        toAttach = created;
+      }
+    }
     raw = (await NativeSherpaOnnx.videoPreviewSetComposition(playerId, {
       segments: wire.segments,
       overlays: wire.overlays,
@@ -499,17 +508,21 @@ async function applyComposition(
       framing: wire.framing,
       composition: sources.wire,
     })) as Record<string, unknown>;
+    if (raw.errorCode) {
+      throw nativeErrorToPreview({
+        code: String(raw.errorCode),
+        message: String(raw.message ?? raw.errorCode),
+      });
+    }
+    if (mix != null && !('updatePlan' in mix) && !created && mixState.owned) {
+      await mixState.owned.updatePlan(mix);
+    }
   } catch (e) {
     await sources.release();
+    await created?.release().catch(() => undefined);
     throw e;
   }
-  if (raw.errorCode) {
-    await sources.release();
-    throw new VideoPreviewError(
-      String(raw.errorCode) as never,
-      String(raw.message ?? raw.errorCode)
-    );
-  }
+  if (created) mixState.owned = created;
   // The player plays the new composition: the files of the one before go.
   const before = mixState.sources;
   mixState.sources = sources;
@@ -589,10 +602,10 @@ export async function createVideoPreviewPlayer(
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;
     if (raw.errorCode) {
-      throw new VideoPreviewError(
-        String(raw.errorCode) as never,
-        String(raw.message ?? raw.errorCode)
-      );
+      throw nativeErrorToPreview({
+        code: String(raw.errorCode),
+        message: String(raw.message ?? raw.errorCode),
+      });
     }
     const mixState: CompositionMixState = {
       owned: null,

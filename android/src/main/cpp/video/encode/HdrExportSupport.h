@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,6 +43,42 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
                                          const std::vector<codec::Provider>& providers,
                                          const std::function<bool(const std::string&)>& canOpenMain10,
                                          bool dolbyVision);
+
+/**
+ * Encoders that took a 10-bit (Main10) Surface output at configure and then
+ * wrote an 8-bit stream (the SPS check, `HevcConfigIsTenBit`): known only
+ * after a first keep-HDR export with them. From then on `getHdrExportSupport`
+ * leaves them out and the export's selector skips them, so both agree with
+ * what the encoder really writes (for the rest of the process).
+ */
+namespace detail {
+struct EightBitWriters {
+  std::mutex mu;
+  std::set<std::string> names;
+};
+inline EightBitWriters& EightBitWritersInstance() {
+  static EightBitWriters w;
+  return w;
+}
+}  // namespace detail
+
+// Inline (one instance per process): the platform encoder records, the export
+// and the support query read, and the device harnesses link only the encoder.
+inline void RecordEightBitTenBitEncoder(const std::string& encoder) {
+  auto& w = detail::EightBitWritersInstance();
+  std::lock_guard<std::mutex> l(w.mu);
+  w.names.insert(encoder);
+}
+inline bool WroteEightBitForTenBit(const std::string& encoder) {
+  auto& w = detail::EightBitWritersInstance();
+  std::lock_guard<std::mutex> l(w.mu);
+  return w.names.count(encoder) > 0;
+}
+inline void ClearEightBitTenBitEncodersForTests() {
+  auto& w = detail::EightBitWritersInstance();
+  std::lock_guard<std::mutex> l(w.mu);
+  w.names.clear();
+}
 
 /** The catalog's HEVC encoders, by rank (the order the selector tries them). */
 std::vector<codec::Provider> HevcEncodeProviders();

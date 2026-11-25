@@ -2,6 +2,7 @@
 
 #include "platform/android/LayerMediaAndroid.h"
 
+#include "jni/jni_utf8.h"
 #include <android/bitmap.h>
 #include <pthread.h>
 
@@ -72,7 +73,7 @@ Status DecodeAndroid(const std::string& path, int maxSide, DecodedImage* out) {
   if (env == nullptr || gClass == nullptr) {
     return Status::Fail(kErrInvalidState, "image decoder bridge unavailable");
   }
-  jstring jpath = env->NewStringUTF(path.c_str());
+  jstring jpath = sherpaonnx::NewJStringUtf8(env, path);
   jobject bmp = env->CallStaticObjectMethod(gClass, gDecode, jpath, static_cast<jint>(maxSide));
   env->DeleteLocalRef(jpath);
   const std::string err = TakeException(env);

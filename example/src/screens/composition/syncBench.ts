@@ -78,6 +78,12 @@ export type SyncRequest = {
   updateChecks?: boolean;
   /** A stereo AAC clip pushed next to the request: its peaks are computed and logged (`[P5-SYNC] peaks ...`). */
   peaksClip?: string;
+  /**
+   * The plain clip's end when its sound is shorter than its picture (`clipFile`,
+   * preset `clip`): pause and play after the sound has ended, then seeks after
+   * the end (see `runTailChecks`).
+   */
+  tailChecks?: boolean;
 };
 
 /** `computeAudioPeaks` of a pushed clip: bucket count, start and frames per request, logged for the checker. */
@@ -400,6 +406,125 @@ async function runFunctionChecks(
   });
 }
 
+/**
+ * The clip's tail: the part after its sound has ended (the picture runs on).
+ * Pause and play there, play to the end, then seek after the end: the player
+ * must keep its position, end, and play again with sound, without underruns.
+ */
+async function runTailChecks(
+  player: VideoPreviewPlayer,
+  soundMs: number,
+  log: (l: FunctionLine) => void
+): Promise<void> {
+  const check = async (step: string, fn: () => Promise<string | true>) => {
+    try {
+      const r = await fn();
+      log({ step, ok: r === true, detail: r === true ? 'ok' : r });
+    } catch (e) {
+      log({
+        step,
+        ok: false,
+        detail: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+  const snap = () => player.getSnapshot();
+  /** The snapshot once `cond` holds (checked every 100 ms), or the last one after `ms`. */
+  const until = async (
+    cond: (s: Awaited<ReturnType<typeof snap>>) => boolean,
+    ms: number
+  ) => {
+    const end = Date.now() + ms;
+    let s = await snap();
+    while (!cond(s) && Date.now() < end) {
+      await sleep(100);
+      s = await snap();
+    }
+    return s;
+  };
+  /** The A/V offset of the last second (audio minus picture), for the log. */
+  const av = (s: Awaited<ReturnType<typeof snap>>) =>
+    s.stats.sync ? ` av ${s.stats.sync.offsetMs.toFixed(1)} ms` : '';
+  const s0 = await snap();
+  const durationMs = s0.durationMs ?? 0;
+  const u0 = s0.stats.audioUnderruns;
+  log({
+    step: 'clip',
+    ok: soundMs > 0 && soundMs < durationMs,
+    detail: `picture ${durationMs} ms, sound ${soundMs} ms`,
+  });
+  await check('play into the tail', async () => {
+    await player.seekTo(soundMs - 700, { mode: 'exact' });
+    await player.play();
+    const s = await until(
+      (x) => x.positionMs > soundMs + 200 || x.state === 'ended',
+      4000
+    );
+    return s.state === 'playing' && s.positionMs > soundMs
+      ? true
+      : `${s.state} ${s.positionMs} (sound ends at ${soundMs})`;
+  });
+  await check('pause in the tail holds the position', async () => {
+    await player.pause();
+    const a = await snap();
+    await sleep(600);
+    const b = await snap();
+    return b.state === 'paused' &&
+      Math.abs(b.positionMs - a.positionMs) < 50 &&
+      a.positionMs > soundMs
+      ? true
+      : `${b.state} ${a.positionMs} -> ${b.positionMs}`;
+  });
+  await check('play in the tail runs to the end', async () => {
+    await player.play();
+    const s = await until((x) => x.state === 'ended', 4000);
+    return s.state === 'ended' && s.stats.audioUnderruns === u0
+      ? true
+      : `${s.state} ${s.positionMs} underruns ${u0}->${s.stats.audioUnderruns}`;
+  });
+  await check('seek after the end, then play with sound', async () => {
+    const r = await player.seekTo(soundMs / 2, { mode: 'exact' });
+    await player.play();
+    await until((x) => x.positionMs > soundMs / 2 + 1500, 4000);
+    await sleep(1000); // a second of steady playback for the A/V readout
+    const s = await snap();
+    const off = s.stats.sync?.offsetMs ?? 0;
+    return s.state === 'playing' &&
+      s.positionMs > soundMs / 2 + 1500 &&
+      s.stats.audioUnderruns === u0 &&
+      Math.abs(off) < 45
+      ? true
+      : `${s.state} ${s.positionMs} (${r.status}) underruns ${u0}->${
+          s.stats.audioUnderruns
+        }${av(s)}`;
+  });
+  await check('seek past the end', async () => {
+    await player.pause();
+    const r = await player.seekTo(durationMs + 2000, { mode: 'exact' });
+    const s = await until((x) => x.positionMs >= durationMs - 100, 2000);
+    return s.positionMs <= durationMs && s.positionMs >= durationMs - 100
+      ? true
+      : `${s.state} ${s.positionMs} of ${durationMs} (${r.status})`;
+  });
+  await check('play after the seek past the end restarts', async () => {
+    await player.seekTo(1000, { mode: 'exact' });
+    await player.play();
+    await until((x) => x.positionMs > 2500, 4000);
+    await sleep(1000);
+    const s = await snap();
+    const off = s.stats.sync?.offsetMs ?? 0;
+    return s.state === 'playing' &&
+      s.positionMs > 2500 &&
+      s.stats.audioUnderruns === u0 &&
+      Math.abs(off) < 45
+      ? true
+      : `${s.state} ${s.positionMs} underruns ${u0}->${
+          s.stats.audioUnderruns
+        }${av(s)}`;
+  });
+  await player.pause();
+}
+
 export async function syncRequestExists(): Promise<boolean> {
   try {
     return await exists(`${syncBaseDir()}/request.json`);
@@ -509,7 +634,8 @@ export async function runSyncRequest(
         preset !== 'long' &&
         !req.functionChecks &&
         !req.parityChecks &&
-        !req.updateChecks,
+        !req.updateChecks &&
+        !req.tailChecks,
       pauseOnBackground: false,
       composition,
     });
@@ -520,7 +646,14 @@ export async function runSyncRequest(
       await sleep(100);
     }
     // The checks below drive the player themselves; the run's own play follows them.
-    if (!(req.parityChecks || req.updateChecks || req.functionChecks)) {
+    if (
+      !(
+        req.parityChecks ||
+        req.updateChecks ||
+        req.functionChecks ||
+        req.tailChecks
+      )
+    ) {
       await player.play();
     }
     if (req.parityChecks) {
@@ -549,6 +682,14 @@ export async function runSyncRequest(
         functionLines.push(l);
         console.log(
           `[P5-SYNC] upd ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
+        );
+      });
+    }
+    if (req.tailChecks) {
+      await runTailChecks(player, video.info.audio?.durationMs ?? 0, (l) => {
+        functionLines.push(l);
+        console.log(
+          `[P5-SYNC] tail ${l.ok ? 'ok  ' : 'FAIL'} ${l.step}: ${l.detail}`
         );
       });
     }

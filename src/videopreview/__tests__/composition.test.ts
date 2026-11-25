@@ -291,7 +291,73 @@ describe('E24 layers in a composition preview', () => {
           ],
         },
       })
-    ).rejects.toBeInstanceOf(VideoPreviewError);
+    ).rejects.toMatchObject({ code: 'VIDEO_DECODER_BUDGET_EXCEEDED' });
     expect(mockPrepared[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the documented codes: budget and gpu from native, bad looks as bad arguments', async () => {
+    native.videoPreviewSetComposition.mockResolvedValueOnce(snap());
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      composition: {},
+    });
+    native.videoPreviewSetComposition.mockResolvedValueOnce({
+      errorCode: 'VIDEO_GPU_UNAVAILABLE',
+      message: 'no GPU',
+    });
+    await expect(player.updateComposition({})).rejects.toMatchObject({
+      code: 'VIDEO_GPU_UNAVAILABLE',
+    });
+    await expect(
+      player.updateComposition({
+        lut: { source: { kind: 'fs', path: '/tmp/a.cube' }, strength: 2 },
+      } as never)
+    ).rejects.toMatchObject({ code: 'VIDEO_PREVIEW_INVALID_ARGUMENT' });
+  });
+
+  it('a mix plan the mixer refuses releases the files the composition opened', async () => {
+    native.videoPreviewSetComposition.mockResolvedValue(snap());
+    const audiomix = jest.requireMock('../../audiomix') as {
+      createAudioMixer: jest.Mock;
+    };
+    audiomix.createAudioMixer.mockRejectedValueOnce(
+      Object.assign(new Error('AUDIO_MIX_INVALID_PLAN: bad clip'), {
+        code: 'AUDIO_MIX_INVALID_PLAN',
+      })
+    );
+    await expect(
+      createVideoPreviewPlayer('vid_off_x', {
+        composition: {
+          layers: [
+            {
+              source: { image: { kind: 'fs', path: '/tmp/a.png' } },
+              fromUs: 0,
+              toUs: 10,
+              box: { cx: 0.5, cy: 0.5, w: 0.2 },
+            },
+          ],
+          audio: { mix: { clips: [{ id: 'a' }] } as never },
+        },
+      })
+    ).rejects.toMatchObject({ code: 'VIDEO_PREVIEW_INVALID_ARGUMENT' });
+    expect(mockPrepared[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it('a composition native refuses leaves the owned mixer on its old plan', async () => {
+    native.videoPreviewSetComposition.mockResolvedValueOnce(snap());
+    const before = mockMixers.length;
+    const player = await createVideoPreviewPlayer('vid_off_x', {
+      composition: { audio: { mix: { clips: [{ id: 'a' }] } as never } },
+    });
+    const mixer = mockMixers[before]!;
+    native.videoPreviewSetComposition.mockResolvedValueOnce({
+      errorCode: 'VIDEO_DECODER_BUDGET_EXCEEDED',
+      message: 'too many',
+    });
+    await expect(
+      player.updateComposition({
+        audio: { mix: { clips: [{ id: 'b' }] } as never },
+      })
+    ).rejects.toMatchObject({ code: 'VIDEO_DECODER_BUDGET_EXCEEDED' });
+    expect(mixer.updatePlan).not.toHaveBeenCalled();
   });
 });

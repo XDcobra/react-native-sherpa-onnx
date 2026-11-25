@@ -1744,6 +1744,7 @@ target_include_directories(compose_host_test PRIVATE
 target_sources(compose_host_test PRIVATE
   "${COMPOSE_TEST_DIR}/compose_gpu_export_test.cpp"
   "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
 )
 target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
 add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)

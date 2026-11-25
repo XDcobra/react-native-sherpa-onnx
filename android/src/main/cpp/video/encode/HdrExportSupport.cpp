@@ -45,6 +45,11 @@ HdrExportSupport QueryHdrExportSupportOn(EncoderHost host, int androidApi,
         !p.available) {
       continue;
     }
+    if (WroteEightBitForTenBit(p.name)) {
+      refusals += (refusals.empty() ? "" : "; ") + p.name +
+                  ": wrote an 8-bit stream for a 10-bit output in an earlier export";
+      continue;
+    }
     EncoderInputQuery q = EncoderInputQueryFor(p, VideoCodec::Hevc, 10);
     q.host = host;
     q.androidApi = androidApi;

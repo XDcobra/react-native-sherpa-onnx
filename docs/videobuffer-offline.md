@@ -306,7 +306,7 @@ function getExportOutputSize(
 ): Promise<{ width: number; height: number }>;
 ```
 
-The size of the file `exportVideo` makes with the same `maxSide` and `canvas` (and the size of a still or thumbnail at that `maxSide`): the canvas, or the clip's upright size without one, scaled so that its longest side is at most `maxSide` (truncating, never enlarged), each side at least 2 and even. It is the native function the export's encoder is configured with, so it matches `ffprobe` of the file; compare it with the result's `report.width` / `report.height` in your own checks.
+The size of the file `exportVideo` makes with the same `maxSide` and `canvas` (and the size of a still or thumbnail at that `maxSide`): the canvas, or the clip's upright size without one, scaled so that its longest side is at most `maxSide` (truncating, never enlarged), each side at least 2 and even. It is the native function the export's encoder is configured with, so it matches `ffprobe` of the file; compare it with the result's `report.width` / `report.height` in your own checks. It does not ask the encoders: an encoder has its own size limits (a software HEVC encoder may take no more than 512 pixels per side), and an export larger than every encoder of `codec` takes fails with `VIDEO_ENCODER_UNAVAILABLE`, its message naming the limit (`unsupported-stream: <encoder> max-width 640>512`); with `keepHdr` the same is `VIDEO_HDR_EXPORT_UNSUPPORTED`. Lower `maxSide` or choose `h264`.
 
 #### `createOfflineVideoBufferFromFile(source)`
 
@@ -435,10 +435,13 @@ Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAIL
 | `format` | `'jpeg'` | `'jpeg'` \| `'png'` \| `'webp'` \| `'heic'`. WebP/HEIC follow [imagebuffer-offline.md](imagebuffer-offline.md) encode rules. |
 | `quality` | encoder default | JPEG/WebP/HEIC quality. |
 | `maxSide` | no cap | Longest side of the still; it is rendered at that size. |
-| `segments`, `fromUs` / `toUs`, `overlays`, `texts` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
+| `segments`, `fromUs` / `toUs`, `overlays`, `texts`, `layers` | — | The composition, as for `exportVideo`; `ptsUs` is then an output time. |
 | `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo` (see **Canvas and framing**); the still has the canvas size (`maxSide` applies). |
+| `colourOverride`, `lut` | — | The looks, as for `exportVideo` (see [Colour](#colour-hdr-log-and-luts)); a still is SDR. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 | `encodePolicy` | `preferHardware` | Same cascade as `exportOfflineImageBufferFrame`. |
+
+When the GPU refuses the work (iOS with the app in the background) the call fails with `VIDEO_GPU_UNAVAILABLE` instead of returning an empty picture; render it again once the app is active. The same holds for `renderVideoThumbnails`.
 
 #### `renderVideoThumbnails(video, timesUs, options?)`
 
@@ -457,13 +460,15 @@ const strip = await renderVideoThumbnails(video, [0, 2_000_000, 4_000_000, 6_000
 await releaseOfflineImageBuffer(strip.image);
 ```
 
-Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder).
+Timeline thumbnails from the GPU compositor: the frames an export of the same composition shows at those times (the rule of `exportVideoFrame`), rendered at `maxSide` and kept native in one image buffer. One decode session serves the whole batch; ask for the times in playback order so the decoder reads forward. Without a composition the times are clip times. `frames[i]` gives the output frame's time and the source frame it shows (`sourceFrameIndex` -1 for a blank). Overlays and texts are not drawn on thumbnails. A time outside the clip / composition → `VIDEO_FRAME_OUT_OF_RANGE`; no GPU → `VIDEO_GPU_UNAVAILABLE`; slot full → `VIDEO_DECODER_BUSY` at once, without waiting (a low-RAM device has one software decode slot: thumbnails of a clip only FFmpeg decodes fail while a preview of it holds that decoder; the preview keeps its slot so that it plays on). Render the strip before the preview opens, or again once it is paused or released.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `maxSide` | `160` | Longest side of each thumbnail; `0` renders at the export's size. |
 | `segments`, `fromUs` / `toUs` | — | The composition, as for `exportVideo`; the times are then output times. |
 | `canvas`, `fit`, `crop` | — | The canvas and framing, as for `exportVideo`; a thumbnail has the canvas aspect at `maxSide`, its blur scaled with it. |
+| `layers` | — | The layers, as for `exportVideo`. |
+| `colourOverride`, `lut` | — | The looks, as for `exportVideo`. |
 | `decodePolicy` | `preferHardware` | Decoder cascade, as for `exportVideo`. |
 
 #### `exportVideo(video, output, format, options?)`
@@ -603,7 +608,7 @@ const s = await getHdrExportSupport();
 // s ≈ { hlg: true, pq: true, dolbyVision: false, encoder: 'c2.qti.hevc.encoder', reason: '' }
 ```
 
-What `dynamicRange: 'keepHdr'` can write on this device: `hlg`, `pq`, `dolbyVision` (regenerated 8.4, Apple only), the HEVC encoder the export would use, and `reason` when it cannot. It runs the export's own encoder choice for 10-bit HEVC, so a `false` here is the `VIDEO_HDR_EXPORT_UNSUPPORTED` an export would give.
+What `dynamicRange: 'keepHdr'` can write on this device: `hlg`, `pq`, `dolbyVision` (regenerated 8.4, Apple only), the HEVC encoder the export would use, and `reason` when it cannot. It runs the export's own encoder choice for 10-bit HEVC, so a `false` here is the `VIDEO_HDR_EXPORT_UNSUPPORTED` an export would give. It reads what the encoders declare; an Android encoder that declares Main10 and writes 8 bits is found by the export (it checks the stream's SPS and fails with `VIDEO_HDR_EXPORT_UNSUPPORTED`), and from then on `getHdrExportSupport()` and the export leave that encoder out for the rest of the app's run.
 
 #### `getMaxConcurrentVideoDecoders(stream?)` / `getVideoDecoderBudget(stream?)`
 
@@ -686,7 +691,7 @@ The blur is a Gaussian on a copy of the picture at half the canvas size, halved 
 - a field the source leaves unspecified is the one the compositor read the source with: the matrix inferred from the size (BT.601 below 720 lines, BT.709 from 720), the primaries and transfer that pair with it as MediaCodec's `color-standard` pairs them (BT.601 → SMPTE 170M, BT.709, BT.2020);
 - the range is the range of the first decoder that delivers frames (a decoder may rescale: VideoToolbox is asked for video range, an Android decoder reports its own `color-range`); every frame is converted to it, also after a midstream decoder fallback. Blank frames are black in it.
 
-On Android an encoder takes RGB through its input Surface and converts it with a matrix of its own, whatever the colour keys say. The SDK measures that conversion once per encoder (a frame of colour patches, encoded and decoded) and declares what the encoder really does, so the tag stays true (a converter that ignores the keys and uses BT.601 gets a BT.601 tag). An encoder whose conversion cannot be measured is fed NV12 buffers converted by the compositor instead. 10-bit HDR sources are rendered to 8 bit without tone mapping, so the output keeps their PQ / HLG transfer tag (HDR handling proper is separate). Limits of the formats: mov's `colr` atom has no range field.
+On Android an encoder takes RGB through its input Surface and converts it with a matrix of its own, whatever the colour keys say. The SDK measures that conversion once per encoder (a frame of colour patches, encoded and decoded) and declares what the encoder really does, so the tag stays true (a converter that ignores the keys and uses BT.601 gets a BT.601 tag). So on such a device a BT.709 source can come out tagged SMPTE 170M (BT.601: `smpte170m` primaries, transfer and matrix, `colr` 6/1/6): the pixels were converted with BT.601, and a player that reads the tags shows the colours of the source. An encoder whose conversion cannot be measured is fed NV12 buffers converted by the compositor instead. HDR and Log sources are tone mapped to SDR unless the export keeps HDR (see [Colour: HDR, Log and LUTs](#colour-hdr-log-and-luts)). Limits of the formats: mov's `colr` atom has no range field.
 
 **Blanks.** A `{ blankUs }` segment is a gap in the output: black frames at the output size and frame rate for its length (black level of the clip's colour range). It can sit anywhere: at the start, between ranges, at the end, or alone, which gives a black picture for a sound-only export. The sound in a blank:
 
@@ -1039,7 +1044,7 @@ Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native rejec
 | `VIDEO_INVALID_ARGUMENT` | Malformed id, `rangeMs`, sampling fields. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_KIND_MISMATCH` | Live recording passed where an offline/finished clip is required. |
-| `VIDEO_BUFFER_INVALID_STATE` | Offline extract/export on a **recording** live buffer. |
+| `VIDEO_BUFFER_INVALID_STATE` | Offline extract/export on a **recording** live buffer; also an internal state of the compositor that should not happen (for example no text engine on the platform). |
 | `VIDEO_FFMPEG_DISABLED` | File open, probe, audio extract, or `exportVideo` mux with FFmpeg compiled out. |
 | `VIDEO_DURATION_UNKNOWN` | Probe could not read or estimate duration. JS wrappers return `null`. |
 | `VIDEO_CONTAINER_UNSUPPORTED` | Container not in the v1 set. |
@@ -1053,6 +1058,7 @@ Thrown / rejected as `VIDEO_…` (`Error` message `VIDEO_…: …`, native rejec
 | `VIDEO_DECODER_BUSY` | Decode slot full. See [Budgets](#budgets). |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy. See [Budgets](#budgets). |
 | `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition shows more videos at once than the device decodes. See [Decoder budget for compositions](#decoder-budget-for-compositions). |
+| `VIDEO_GPU_UNAVAILABLE` | No GPU compositor here (no OpenGL ES 3.0 / Metal device), or the GPU refused the work (iOS in the background: a still or thumbnails). Exports, stills, thumbnails and composition previews need it. |
 | `VIDEO_SW_DECODER_DISABLED` | Bundled SW decode requested but `ffmpeg-vsw` is not present / `avcodec_find_decoder` failed. |
 | `VIDEO_DECODE_FAILED` | Decode error on a frame. |
 | `VIDEO_AUDIO_DECODE_FAILED` | Audio extract produced no PCM in range / decode error. |

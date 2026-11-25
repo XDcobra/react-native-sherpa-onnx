@@ -48,6 +48,9 @@ class MixEngine {
    */
   int64_t Render(float* out, int count);
 
+  /** A published plan the render thread has not taken yet (any thread). */
+  bool hasPendingPlan() const { return pending_.load(std::memory_order_acquire) != nullptr; }
+
   /** Frame the next `Render` starts at (any thread). */
   int64_t cursor() const { return cursor_.load(std::memory_order_acquire); }
   /** Frames of the plan in use (any thread). */

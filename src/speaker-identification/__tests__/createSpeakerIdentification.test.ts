@@ -192,6 +192,7 @@ describe('createSpeakerIdentification', () => {
       'off_query',
       0.6,
       null,
+      null,
       null
     );
     expect(native.computeSpeakerEmbeddingOffline).not.toHaveBeenCalled();
@@ -243,6 +244,7 @@ describe('createSpeakerIdentification', () => {
       sid.managerId,
       'off_query',
       0.5,
+      null,
       null,
       null
     );
@@ -666,7 +668,8 @@ describe('createSpeakerIdentification', () => {
       AUDIO_ID,
       0.55,
       0,
-      1600
+      1600,
+      null
     );
     expect(native.identifySpeakerOffline).toHaveBeenNthCalledWith(
       2,
@@ -675,7 +678,8 @@ describe('createSpeakerIdentification', () => {
       AUDIO_ID,
       0.55,
       2000,
-      3600
+      3600,
+      null
     );
     expect(native.computeSpeakerEmbeddingOffline).not.toHaveBeenCalled();
     expect(native.speakerEmbeddingManagerSearch).not.toHaveBeenCalled();

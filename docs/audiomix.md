@@ -110,7 +110,7 @@ A clip with `speed` `s` covers `(sourceOutUs − sourceInUs) / s` of the timelin
 
 - `keepPitch: true` (default): time-stretch (signalsmith-stretch, MIT, vendored). The pitch stays; speech and music hold up well between 0.5× and 2×, further out the sound smears more and transients lose their edge.
 - `keepPitch: false`: the clip is resampled with the band-limited resampler, so the pitch moves with the speed (2× = one octave up, 0.5× = one octave down).
-- The stretch is computed once when the plan is prepared (`createAudioMixer`, `updatePlan`, the export), over the part of the source the clip plays, plus its crossfade handles and 150 ms of context at each edge so the clip starts warm. The result is native memory like any source (written to a memory-mapped spool file as it is produced above 8 MB). The render itself is as cheap as an unstretched clip; its cost is in preparing the plan, which grows with the clip's length. A clip that stays unchanged in `updatePlan` is not stretched again; a changed `speed` / `keepPitch` / range of a clip stretches that clip again (a live change takes effect when the new plan is ready, crossfaded over 10 ms like any plan change).
+- The stretch is computed once when the plan is prepared (`createAudioMixer`, `updatePlan`, the export), over the part of the source the clip plays, plus its crossfade handles and 150 ms of context at each edge so the clip starts warm. The result is native memory like any source (above 8 MB in a memory-mapped spool file: a stretch is written to it as it is produced; a `keepPitch: false` resample, like the resample of a buffer at another rate, is made in RAM first and then spooled, so it needs its full size in RAM once while the plan is prepared). The render itself is as cheap as an unstretched clip; its cost is in preparing the plan, which grows with the clip's length. A clip that stays unchanged in `updatePlan` is not stretched again; a changed `speed` / `keepPitch` / range of a clip stretches that clip again (a live change takes effect when the new plan is ready, crossfaded over 10 ms like any plan change).
 - The stretcher's latency is compensated inside the stretch, so nothing is shifted: the audio at timeline position `t` is the source around `in + t · s`, also after a seek.
 
 There is no limiter: a mix above full scale is not clipped in the buffer (players and encoders clip it).
@@ -154,8 +154,11 @@ There is no limiter: a mix above full scale is not clipped in the buffer (player
 | `AUDIO_MIX_INVALID_PLAN` | Malformed plan: unknown or duplicate ids, bad ranges, gains or pan out of range, crossfade clips that do not meet, a changed rate or channel count in `updatePlan`, a `speed` outside 0.25–4. |
 | `AUDIO_MIX_SOURCE_FAILED` | A source cannot be read: missing or undecodable file, a buffer that is not mono or stereo, a video without a decodable audio track. |
 | `AUDIO_MIX_NOT_FOUND` | The mixer was released. |
-| `AUDIO_MIX_OUTPUT_FAILED` | The audio output cannot be opened, or the mixer plays in a preview (use the preview's controls). |
+| `AUDIO_MIX_OUTPUT_FAILED` | The audio output cannot be opened, the mixer plays in a preview (use the preview's controls), or `seekTo` / `pause` / `setVolume` before the first `play()` (the output opens with it). |
 | `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` | `attachToPreview` on a preview without an audio output. |
+| `VIDEO_SPOOL_IO` | A spool file (a decoded file or video range, a stretch, a render to a buffer) cannot be written or mapped: the cache folder is full or not writable. |
+| `VIDEO_CANCELLED` | The export the mix is part of was cancelled while its sound was prepared. |
+| `VIDEO_…` codes of the audio extractor | A video source whose track cannot be read (passed through from the video buffer, see [videobuffer-offline.md](./videobuffer-offline.md#error-codes)). |
 
 ## See also
 

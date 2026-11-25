@@ -639,7 +639,7 @@ export type ExportVideoPhase =
 
 /** What an export ran on, returned with its file (`ExportVideoResult.report`). */
 export interface ExportVideoReport {
-  /** The compositor's GPU backend and device, e.g. `gles3 Mali-G57`, `metal Apple M4`. */
+  /** The compositor's GPU backend and device, e.g. `gles3 <GL renderer>`, `metal <GPU name>`. */
   renderer: string;
   /** How decoded frames reached the GPU: `surface-texture`, `yuv-target`, `pixel-buffer`, `upload`. */
   decodePath: string;

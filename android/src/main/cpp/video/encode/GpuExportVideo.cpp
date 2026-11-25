@@ -27,6 +27,7 @@
 #include "encode/EncoderInputMode.h"
 #include "encode/ExportGate.h"
 #include "encode/ExportMux.h"
+#include "encode/HdrExportSupport.h"
 #include "encode/OverlayCompositor.h"
 #include "compose/text/TextStage.h"
 #include "VideoRegistry.h"
@@ -768,6 +769,13 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
         pick.plan.output = declared;
         pick.plan.compensation.m = compose::Identity3();
         pick.plan.trusted = true;
+        if (outBits == 10 && WroteEightBitForTenBit(p.name)) {
+          const std::string why =
+              p.name + ": wrote an 8-bit stream for a 10-bit output in an earlier export";
+          refusals += (refusals.empty() ? "" : "; ") + why;
+          opened.status = codec::Status::Fail(kErrHdrExportUnsupported, why);
+          return opened;
+        }
         EncoderInputQuery q = EncoderInputQueryFor(p, opts.codec, outBits);
         q.hlgOutput = encTrack.color.transfer == compose::h273::kTransferHlg;
         const EncoderInputChoice pre = ChooseEncoderInput(q);
@@ -960,6 +968,7 @@ Status RunGpuExportOnce(const GpuExportJob& job) {
     if (!st.ok) return st;
   }
   if (!flushed) {
+    if (Cancelled(job.cancel)) return Status::Fail(kErrCancelled, "export");
     std::vector<EncodedPacket> tail;
     auto st = pipe.Finish(&tail);
     if (!st.ok) return st;
@@ -1387,6 +1396,10 @@ Status RenderGpuExportStill(const std::string&, int64_t, VideoExportOptions&, st
 Status RenderGpuThumbnails(const std::string&, const std::vector<int64_t>&, VideoExportOptions&,
                            GpuThumbnails*) {
   return Status::Fail(kErrFfmpegDisabled, "renderVideoThumbnails");
+}
+// The bridges call it in every build (a build without FFmpeg cannot export).
+Status ComputeExportOutputSize(const std::string&, int, const std::vector<double>&, int*, int*) {
+  return Status::Fail(kErrFfmpegDisabled, "getExportOutputSize");
 }
 }  // namespace video
 }  // namespace sherpa_onnx

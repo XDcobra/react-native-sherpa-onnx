@@ -77,6 +77,13 @@ class EncoderBackend {
    */
   virtual void* pixelBufferPool() const { return nullptr; }
   /**
+   * `PixelBufferPool` mode: a new buffer from the session's pool, +1 retained
+   * (the caller releases it), made while the encoder cannot replace its
+   * session. Null when there is no pool. The default takes `pixelBufferPool()`
+   * as it is (encoders whose pool never goes away).
+   */
+  virtual void* CreatePoolPixelBuffer() { return nullptr; }
+  /**
    * Pool input: encodes a rendered `CVPixelBufferRef` (the encoder retains it
    * for as long as it needs it). Does not wait for the frame's output; that
    * comes through `DrainAvailable` or `Flush`. VideoToolbox takes a null `out`

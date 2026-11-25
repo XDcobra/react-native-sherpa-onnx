@@ -347,7 +347,10 @@ Status ExportMuxer::Open(const ExportMuxSpec& spec) {
   if (spec.pcm) {
     auto st = audio_.Open(av_.fmt, FormatWantsAac(spec.format), spec.pcm, spec.totalUs);
     if (!st.ok) {
-      if (spec.pcmRequired) {
+      // Only a build without the encoder exports the clip's track as video
+      // only; any other failure (the encoder, its stream, the resampler) fails
+      // the export, as the encoder's own failures did before.
+      if (spec.pcmRequired || st.errorCode != kErrEncoderUnavailable) {
         return st;
       }
       // Clip track without a matching encoder in this build: video only, as before.
@@ -414,6 +417,10 @@ Status ExportMuxer::WriteVideo(EncodedPacket pkt, std::atomic<bool>* cancel) {
 }
 
 Status ExportMuxer::Finish(std::atomic<bool>* cancel) {
+  // A cancel during the encoder's flush or here wins over the trailer, with or
+  // without sound (the audio writer checks it too): no file is left.
+  const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+  if (cancelled()) return Status::Fail(kErrCancelled, "export");
   if (audio_.open()) {
     auto st = audio_.Finish(cancel);
     if (!st.ok) {
@@ -426,6 +433,7 @@ Status ExportMuxer::Finish(std::atomic<bool>* cancel) {
       return st;
     }
   }
+  if (cancelled()) return Status::Fail(kErrCancelled, "export");
   if (!av_.Finish()) {
     return Status::Fail(kErrEncodeFailed, "write trailer");
   }

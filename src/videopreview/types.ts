@@ -233,6 +233,10 @@ export const VideoPreviewErrorCode = {
   VIDEO_NO_AUDIO_TRACK: 'VIDEO_NO_AUDIO_TRACK',
   VIDEO_AUDIO_CODEC_UNSUPPORTED: 'VIDEO_AUDIO_CODEC_UNSUPPORTED',
   VIDEO_AUDIO_DECODE_FAILED: 'VIDEO_AUDIO_DECODE_FAILED',
+  /** A composition decodes more videos at once than the device can (`getMaxConcurrentVideoDecoders`). */
+  VIDEO_DECODER_BUDGET_EXCEEDED: 'VIDEO_DECODER_BUDGET_EXCEEDED',
+  /** A composition (or `renderer: 'compositor'`) needs the GPU compositor and there is none. */
+  VIDEO_GPU_UNAVAILABLE: 'VIDEO_GPU_UNAVAILABLE',
 } as const;
 
 export type VideoPreviewErrorCode =
@@ -309,7 +313,7 @@ export interface VideoPreviewPlayerOptions {
    * Texts and captions drawn over the picture (E26), the same description and
    * the same native text engine as `exportVideo({ texts })`, so the preview
    * shows what the export burns in. Times are on the clip's own timeline (0 =
-   * its first frame). Only the compositor draws them: `'auto'` then means the
+   * its first frame), or with a `composition` on its output timeline. Only the compositor draws them: `'auto'` then means the
    * compositor, `'legacy'` is rejected. `style.fontFile` must be
    * `{ kind: 'fs', path }` here.
    */
@@ -351,7 +355,7 @@ export interface VideoPreviewRendererStats {
   renderMsPerFrame: number | null;
   /** Compositor only: of that, binding the decoded frame (latch or upload), ms. */
   bindMsPerFrame: number | null;
-  /** Compositor only: the GPU (`'gles3 Mali-G57'`, `'metal Apple M4'`). */
+  /** Compositor only: the GPU (`'gles3 <GL renderer>'`, `'metal <GPU name>'`). */
   gpu: string | null;
   decoders: VideoPreviewRendererDecoder[];
   /** Compositor only: the picture's size (the export's output size) and the view's. */

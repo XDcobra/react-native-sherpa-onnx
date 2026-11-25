@@ -160,6 +160,8 @@ describe('parseMemoryPressureEvent', () => {
       },
     });
     expect(event?.native?.frameCacheBytesFreed).toBe(0);
+    // Nothing freed: nothing listed as dropped (the docs: `dropped` is then empty).
+    expect(event?.dropped).toEqual([]);
   });
 });
 

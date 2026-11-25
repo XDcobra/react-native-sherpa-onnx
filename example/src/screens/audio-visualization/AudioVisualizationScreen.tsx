@@ -17,7 +17,11 @@ import {
   saveAudioVisualizationProfile,
   type AudioVisualizationProfile,
 } from 'react-native-sherpa-onnx/visualization';
-import { CachesDirectoryPath } from '@dr.pogodin/react-native-fs';
+import {
+  CachesDirectoryPath,
+  exists,
+  unlink,
+} from '@dr.pogodin/react-native-fs';
 import { CODEC_ASSET_ENTRIES, type CodecAssetFormat } from '../../audioConfig';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { Spectrum3DView } from '../../components/Spectrum3DView';
@@ -246,7 +250,12 @@ export default function AudioVisualizationScreen() {
     }
     setSidecarBusy(true);
     try {
-      const path = `${CachesDirectoryPath}/viz_sidecar_demo.sviz`;
+      // A folder that does not exist yet: the save creates its parents.
+      const folder = `${CachesDirectoryPath}/viz-sidecar-demo`;
+      if (await exists(folder)) {
+        await unlink(folder);
+      }
+      const path = `${folder}/profiles/viz_sidecar_demo.sviz`;
       const saved = await saveAudioVisualizationProfile(profile, {
         destination: { kind: 'fs', path },
         includeFrames: true,

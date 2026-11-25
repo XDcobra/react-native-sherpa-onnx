@@ -87,7 +87,7 @@ describe('identify cancel', () => {
     expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
   });
 
-  it('without a signal the call keeps its old arguments', async () => {
+  it('without a signal the call passes every parameter (no operation id)', async () => {
     const sid = await engine();
     native.identifySpeakerOffline.mockResolvedValue({ name: 'alice' });
     await expect(sid.identify('off_a', { threshold: 0.6 })).resolves.toEqual({
@@ -98,6 +98,7 @@ describe('identify cancel', () => {
       sid.managerId,
       'off_a',
       0.6,
+      null,
       null,
       null
     );

@@ -2,6 +2,7 @@
 
 #include "platform/android/TextRasterizerAndroid.h"
 
+#include "jni/jni_utf8.h"
 #include <pthread.h>
 
 #include <mutex>
@@ -120,8 +121,8 @@ class AndroidTextRasterizer : public TextRasterizer {
     // Not NewStringUTF: that takes modified UTF-8, and the text is UTF-16 already.
     jstring jText = env->NewString(reinterpret_cast<const jchar*>(r.text.data()),
                                    static_cast<jsize>(r.text.size()));
-    jstring jFamily = env->NewStringUTF(r.family.c_str());
-    jstring jFile = env->NewStringUTF(r.file.c_str());
+    jstring jFamily = sherpaonnx::NewJStringUtf8(env, r.family);
+    jstring jFile = sherpaonnx::NewJStringUtf8(env, r.file);
     const std::vector<double> p = Params(r);
     jdoubleArray jP = env->NewDoubleArray(static_cast<jsize>(p.size()));
     env->SetDoubleArrayRegion(jP, 0, static_cast<jsize>(p.size()), p.data());

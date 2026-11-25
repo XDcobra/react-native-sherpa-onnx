@@ -25,6 +25,9 @@ if [[ "$APK" != skip-install ]]; then
   log "install $APK"
   $A install -r $APK > $OUT/install.txt 2>&1 || { $A uninstall $PKG >/dev/null 2>&1; $A install $APK > $OUT/install.txt 2>&1; } || { log "install failed"; cat $OUT/install.txt; exit 1; }
 fi
+# A fresh install asks for these at start; the dialog would cover the bench screen.
+$A shell pm grant $PKG android.permission.RECORD_AUDIO 2>/dev/null
+$A shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 $A shell am start -n $PKG/.MainActivity >/dev/null; sleep 8; $A shell am force-stop $PKG
 $A shell rm -rf $DEV; $A shell mkdir -p $DEV/in
 $A push $CLIP $DEV/in/ > $OUT/push.txt 2>&1

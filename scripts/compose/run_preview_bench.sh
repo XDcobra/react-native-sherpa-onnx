@@ -40,8 +40,11 @@ trap '$A shell settings put system screen_off_timeout $ORIG; $A shell am force-s
 if [[ -z "$SKIP" ]]; then
   log "install $APK"
   $A install -r $APK > $OUT/install.txt 2>&1 || { log "install failed"; cat $OUT/install.txt; exit 1; }
-  $A shell am start -n $PKG/.MainActivity >/dev/null; sleep 8; $A shell am force-stop $PKG
 fi
+# A fresh install asks for these at start; the dialog would cover the bench screen.
+$A shell pm grant $PKG android.permission.RECORD_AUDIO 2>/dev/null
+$A shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+[[ -n "$SKIP" ]] || { $A shell am start -n $PKG/.MainActivity >/dev/null; sleep 8; $A shell am force-stop $PKG; }
 $A shell rm -rf $DEV; $A shell mkdir -p $DEV/in
 for f in $(cases clips); do
   src=$FIX/$f; [[ -f $src || -z "$EXTRA" ]] || src=$EXTRA/$f

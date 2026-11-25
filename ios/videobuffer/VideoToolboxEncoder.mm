@@ -462,13 +462,31 @@ bool VideoToolboxEncoder::SetInputMode(EncoderInput mode) {
 }
 
 void* VideoToolboxEncoder::pixelBufferPool() const {
-  if (!impl_ || !impl_->session || input_ != EncoderInput::PixelBufferPool) {
+  if (!impl_ || input_ != EncoderInput::PixelBufferPool) {
     return nullptr;
   }
   // Not cached: VideoToolbox may replace its pool (a stale ref crashed in G0),
-  // and the session itself is replaced after an invalidation.
+  // and the session itself is replaced after an invalidation. Unretained:
+  // only for a look; buffers come from `CreatePoolPixelBuffer`.
   std::lock_guard<std::mutex> lock(impl_->mu);
   return impl_->session ? VTCompressionSessionGetPixelBufferPool(impl_->session) : nullptr;
+}
+
+void* VideoToolboxEncoder::CreatePoolPixelBuffer() {
+  if (!impl_ || input_ != EncoderInput::PixelBufferPool) {
+    return nullptr;
+  }
+  // Under the lock RecreateSession takes before it invalidates the session: the
+  // pool (owned by the session, not retained by us) cannot go away meanwhile.
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  if (!impl_->session) return nullptr;
+  CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(impl_->session);
+  if (pool == nullptr) return nullptr;
+  CVPixelBufferRef buffer = nullptr;
+  if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer) != kCVReturnSuccess) {
+    return nullptr;
+  }
+  return buffer;
 }
 
 Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
