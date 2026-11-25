@@ -71,7 +71,7 @@ int64_t ClampLive(const ControllerState& s, int64_t t, const char** reason) {
 bool EndReached(const ControllerState& s) {
   const bool audioDone = s.audioEos || s.noAudio || !s.audioPlayable;
   if (s.videoEos) return audioDone;
-  return s.noVideoRenderer && s.audioEos;
+  return s.noVideoRenderer && s.audioEos && s.audioDrained;
 }
 
 HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
@@ -99,6 +99,7 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
   s.state = PreviewState::Seeking;
   s.videoEos = false;
   s.audioEos = false;
+  s.audioDrained = false;
   s.atLiveEdge = false;
   s.positionUs = clamped;
   std::vector<PreviewEffect> fx;
@@ -312,6 +313,14 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         return stale;
       }
       s.audioEos = true;
+      break;
+    case PreviewInputKind::AudioDrained:
+      if (input.gen != 0 && input.gen != s.gen) {
+        HandleResult stale;
+        stale.state = s;
+        return stale;
+      }
+      s.audioDrained = true;
       break;
     case PreviewInputKind::StepFrame: {
       if (from != PreviewState::Paused && from != PreviewState::Ready &&

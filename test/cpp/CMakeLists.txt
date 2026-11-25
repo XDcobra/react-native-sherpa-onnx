@@ -1397,6 +1397,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/export_audio_offset_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/mkv_bframe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_seek_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_audio_end_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/ffmpeg_video_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"

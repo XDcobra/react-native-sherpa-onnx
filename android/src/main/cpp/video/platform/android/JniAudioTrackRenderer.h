@@ -33,6 +33,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   bool Timestamp(int64_t* framePosition, int64_t* nanoTime) override;
   int64_t HeadPosition() override;
   int64_t FramesWritten() override { return written_.load(); }
+  bool PlayedOut() override { return HeadPosition() >= written_.load(); }
 
  private:
   JNIEnv* Env();
