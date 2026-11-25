@@ -43,7 +43,7 @@ internal object VideoBufferNative {
     fps1080: Double,
   )
 
-  external fun nativeOnTrimMemory(level: Int)
+  external fun nativeOnTrimMemory(level: Int, sdkInt: Int)
 
   external fun nativeCreateOfflineFromFile(path: String): HashMap<String, Any>?
 

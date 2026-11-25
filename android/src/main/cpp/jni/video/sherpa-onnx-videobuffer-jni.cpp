@@ -1,6 +1,7 @@
 #include "VideoFrameAccess.h"
 #include "jni/jni_utf8.h"
 #include "VideoImageBridge.h"
+#include "MemoryPressureMap.h"
 #include "VideoLog.h"
 #include "VideoRegistry.h"
 #include "codec/CodecEvents.h"
@@ -307,9 +308,9 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv*, jclass,
-                                                              jint level) {
-  auto lv = level >= 80 ? MemoryPressureLevel::Critical
-                        : MemoryPressureLevel::Moderate;
+                                                              jint level,
+                                                              jint sdkInt) {
+  const auto lv = sherpa_onnx::video::MapAndroidTrimLevel(level, sdkInt);
   VideoRegistry::Instance().OnMemoryPressure(lv);
 }
 

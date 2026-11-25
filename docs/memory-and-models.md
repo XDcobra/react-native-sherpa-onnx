@@ -143,6 +143,7 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 - JVM `OutOfMemoryError` and catchable native `std::bad_alloc` on some offline paths (e.g. STT, alignment, separation) surface as **`OFFLINE_OOM`**. That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
 - Use `adb shell dumpsys meminfo <package>` during testing to monitor native heap usage.
 - Devices with ≤ 2 GB RAM should use only small/int8 models and a single engine at a time.
+- **Video decoders and trim signals:** the video buffer drops idle decoders and decode sessions when the system reports memory pressure through `onTrimMemory`. Up to Android 13 the level `TRIM_MEMORY_COMPLETE` (80) and `onLowMemory` count as critical. Since Android 14 (API 34) the system sends only `TRIM_MEMORY_UI_HIDDEN` (20) and `TRIM_MEMORY_BACKGROUND` (40) and no longer calls `onLowMemory`, so on API 34 and newer `TRIM_MEMORY_BACKGROUND` (the app went to the background) counts as critical; `UI_HIDDEN` stays moderate on every version.
 
 ### General signals
 
