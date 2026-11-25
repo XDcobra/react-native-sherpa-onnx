@@ -429,6 +429,22 @@ async function runTailChecks(
     }
   };
   const snap = () => player.getSnapshot();
+  /** The snapshot once `cond` holds (checked every 100 ms), or the last one after `ms`. */
+  const until = async (
+    cond: (s: Awaited<ReturnType<typeof snap>>) => boolean,
+    ms: number
+  ) => {
+    const end = Date.now() + ms;
+    let s = await snap();
+    while (!cond(s) && Date.now() < end) {
+      await sleep(100);
+      s = await snap();
+    }
+    return s;
+  };
+  /** The A/V offset of the last second (audio minus picture), for the log. */
+  const av = (s: Awaited<ReturnType<typeof snap>>) =>
+    s.stats.sync ? ` av ${s.stats.sync.offsetMs.toFixed(1)} ms` : '';
   const s0 = await snap();
   const durationMs = s0.durationMs ?? 0;
   const u0 = s0.stats.audioUnderruns;
@@ -440,8 +456,10 @@ async function runTailChecks(
   await check('play into the tail', async () => {
     await player.seekTo(soundMs - 700, { mode: 'exact' });
     await player.play();
-    await sleep(1100);
-    const s = await snap();
+    const s = await until(
+      (x) => x.positionMs > soundMs + 200 || x.state !== 'playing',
+      4000
+    );
     return s.state === 'playing' && s.positionMs > soundMs
       ? true
       : `${s.state} ${s.positionMs} (sound ends at ${soundMs})`;
@@ -451,14 +469,15 @@ async function runTailChecks(
     const a = await snap();
     await sleep(600);
     const b = await snap();
-    return b.state === 'paused' && Math.abs(b.positionMs - a.positionMs) < 50
+    return b.state === 'paused' &&
+      Math.abs(b.positionMs - a.positionMs) < 50 &&
+      a.positionMs > soundMs
       ? true
       : `${b.state} ${a.positionMs} -> ${b.positionMs}`;
   });
   await check('play in the tail runs to the end', async () => {
     await player.play();
-    await sleep(Math.max(800, durationMs - soundMs + 600));
-    const s = await snap();
+    const s = await until((x) => x.state === 'ended', 4000);
     return s.state === 'ended' && s.stats.audioUnderruns === u0
       ? true
       : `${s.state} ${s.positionMs} underruns ${u0}->${s.stats.audioUnderruns}`;
@@ -466,19 +485,23 @@ async function runTailChecks(
   await check('seek after the end, then play with sound', async () => {
     const r = await player.seekTo(soundMs / 2, { mode: 'exact' });
     await player.play();
-    await sleep(1500);
+    await until((x) => x.positionMs > soundMs / 2 + 1500, 4000);
+    await sleep(1000); // a second of steady playback for the A/V readout
     const s = await snap();
+    const off = s.stats.sync?.offsetMs ?? 0;
     return s.state === 'playing' &&
-      s.positionMs > soundMs / 2 + 800 &&
-      s.stats.audioUnderruns === u0
+      s.positionMs > soundMs / 2 + 1500 &&
+      s.stats.audioUnderruns === u0 &&
+      Math.abs(off) < 45
       ? true
-      : `${s.state} ${s.positionMs} (${r.status}) underruns ${u0}->${s.stats.audioUnderruns}`;
+      : `${s.state} ${s.positionMs} (${r.status}) underruns ${u0}->${
+          s.stats.audioUnderruns
+        }${av(s)}`;
   });
   await check('seek past the end', async () => {
     await player.pause();
     const r = await player.seekTo(durationMs + 2000, { mode: 'exact' });
-    await sleep(500);
-    const s = await snap();
+    const s = await until((x) => x.positionMs >= durationMs - 100, 2000);
     return s.positionMs <= durationMs && s.positionMs >= durationMs - 100
       ? true
       : `${s.state} ${s.positionMs} of ${durationMs} (${r.status})`;
@@ -486,13 +509,18 @@ async function runTailChecks(
   await check('play after the seek past the end restarts', async () => {
     await player.seekTo(1000, { mode: 'exact' });
     await player.play();
-    await sleep(1200);
+    await until((x) => x.positionMs > 2500, 4000);
+    await sleep(1000);
     const s = await snap();
+    const off = s.stats.sync?.offsetMs ?? 0;
     return s.state === 'playing' &&
-      s.positionMs > 1800 &&
-      s.stats.audioUnderruns === u0
+      s.positionMs > 2500 &&
+      s.stats.audioUnderruns === u0 &&
+      Math.abs(off) < 45
       ? true
-      : `${s.state} ${s.positionMs} underruns ${u0}->${s.stats.audioUnderruns}`;
+      : `${s.state} ${s.positionMs} underruns ${u0}->${
+          s.stats.audioUnderruns
+        }${av(s)}`;
   });
   await player.pause();
 }
