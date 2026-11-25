@@ -37,9 +37,9 @@ Live audio buffers are the usual **operand** for native workers (STT, enhancemen
 
 | When | What `info` means |
 | --- | --- |
-| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationMs: 0`). |
+| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationUs: 0`). |
 | **While recording** | Stale unless you call `refreshLiveAudioBufferInfo` / `refreshLiveAudioBufferRef`. For timers and meters, prefer **`onFramesAppended`** → `totalSamplesWritten` (and `sampleRate`). |
-| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationMs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
+| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationUs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
 | **Any time** | `getPipelineAudioBufferInfo` or `refreshLiveAudioBufferInfo` re-query native metadata. |
 
 While `state === 'recording'`, `info.numSamples` reflects the **ring window** (`min(totalSamplesWritten, windowCapacity)`), not always total session length.
@@ -205,7 +205,7 @@ const textOut = await createEmptyLiveTextBuffer({
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: SAMPLE_RATE,
   channelCount: 1,
-  windowSeconds: 120,
+  ringMs: 120_000,
   streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
   onFramesAppended: (e) => {
     // cheap: enough for meters / progress (no PCM on the bridge)
@@ -459,7 +459,7 @@ await ingest.done.catch(() => {
   // DECODE_CANCELLED is expected after cancel
 });
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 Call `finalizeLiveAudioBuffer` only after ingest reached a terminal state. This avoids
@@ -534,7 +534,7 @@ function finalizeLiveAudioBuffer(
 
 ```ts
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs, finished.info.state); // 'finished'
+console.log(finished.info.durationUs, finished.info.state); // 'finished'
 // finished.bufferId — same native id, branded as LiveBufferHandleFinished
 ```
 
@@ -727,7 +727,7 @@ const offline = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/tmp
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 await appendOfflineToLiveAudioBuffer(live, offline);
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 </details>

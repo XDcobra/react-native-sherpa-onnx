@@ -287,8 +287,8 @@ bool pa_create_offline_from_samples_resampled(const float *samples, size_t count
     *json = std::string("{\"bufferId\":\"") + bufferId +
             "\",\"kind\":\"offlinePcmBuffer\",\"state\":\"immutable\",\"sampleRate\":" +
             std::to_string(rate) + ",\"channelCount\":1,\"numSamples\":" +
-            std::to_string(entry ? entry->numSamples() : 0) + ",\"durationMs\":" +
-            std::to_string(entry ? entry->durationMs() : 0.0) + "}";
+            std::to_string(entry ? entry->numSamples() : 0) + ",\"durationUs\":" +
+            std::to_string(entry ? entry->durationUs() : int64_t{0}) + "}";
   }
   return true;
 }

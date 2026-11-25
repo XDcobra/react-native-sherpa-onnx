@@ -21,7 +21,7 @@ Status StreamFile(
   int64_t durationUs = -1;
   try {
     const auto probe = sherpa::probeFileDuration(path.c_str());
-    if (probe.durationMs >= 0) durationUs = probe.durationMs * 1000;
+    if (probe.durationUs >= 0) durationUs = probe.durationUs;
   } catch (const std::exception&) {
     // The estimate is optional; the decode reports a real failure.
   }

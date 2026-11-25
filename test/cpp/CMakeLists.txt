@@ -124,6 +124,21 @@ else()
 endif()
 add_test(NAME utf8_lenient_test COMMAND $<TARGET_FILE:utf8_lenient_test>)
 
+# Spectrum visualization: µs duration / frame spacing from the samples, sidecar v2 (no FFmpeg)
+set(AUDIO_VIZ_JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio")
+add_executable(audio_visualization_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/audio_conversion/audio_visualization_host_test.cpp"
+  "${AUDIO_VIZ_JNI_DIR}/AudioVisualization.cpp"
+  "${AUDIO_VIZ_JNI_DIR}/AudioVisualizationSidecar.cpp")
+target_include_directories(audio_visualization_host_test PRIVATE "${AUDIO_VIZ_JNI_DIR}")
+if(GTest_FOUND)
+  target_link_libraries(audio_visualization_host_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(audio_visualization_host_test PRIVATE gtest_main)
+  target_include_directories(audio_visualization_host_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME audio_visualization_host_test COMMAND $<TARGET_FILE:audio_visualization_host_test>)
+
 # Punctuation output keeps the input's word breaks (header-only, no C API needed)
 add_executable(punct_text_spacing_test "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punct_text_spacing_test.cpp")
 target_include_directories(punct_text_spacing_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation")

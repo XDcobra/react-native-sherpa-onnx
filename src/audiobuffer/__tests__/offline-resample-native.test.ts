@@ -25,7 +25,7 @@ const rn = jest.requireMock('react-native') as {
   __mockNative: { createOfflineAudioBufferFromOffline: jest.Mock };
 };
 
-describe('createOfflineAudioBufferFromOffline rangeMs', () => {
+describe('createOfflineAudioBufferFromOffline fromUs / toUs', () => {
   beforeEach(() => {
     rn.__mockNative.createOfflineAudioBufferFromOffline.mockReset();
     rn.__mockNative.createOfflineAudioBufferFromOffline.mockResolvedValue({
@@ -35,32 +35,41 @@ describe('createOfflineAudioBufferFromOffline rangeMs', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
   });
 
-  it('passes the range in ms; native converts with the source rate', async () => {
+  it('passes the range in µs; native converts with the source rate', async () => {
     await createOfflineAudioBufferFromOffline(OFF, {
       targetSampleRateHz: 16000,
-      rangeMs: { startMs: 1500, endMs: 2500 },
+      fromUs: 1_500_123,
+      toUs: 2_500_000,
     });
     expect(
       rn.__mockNative.createOfflineAudioBufferFromOffline
     ).toHaveBeenCalledWith(OFF, {
       targetSampleRateHz: 16000,
-      rangeStartMs: 1500,
-      rangeEndMs: 2500,
+      fromUs: 1_500_123,
+      toUs: 2_500_000,
     });
   });
 
+  it('takes one end alone: the other is the source start / end', async () => {
+    await createOfflineAudioBufferFromOffline(OFF, { toUs: 750_001 });
+    expect(
+      rn.__mockNative.createOfflineAudioBufferFromOffline
+    ).toHaveBeenCalledWith(OFF, { toUs: 750_001 });
+  });
+
   it('rejects an empty or negative range before calling native', async () => {
-    for (const rangeMs of [
-      { startMs: 5, endMs: 5 },
-      { startMs: -1, endMs: 5 },
-      { startMs: 0, endMs: Number.POSITIVE_INFINITY },
+    for (const range of [
+      { fromUs: 5000, toUs: 5000 },
+      { fromUs: -1, toUs: 5000 },
+      { fromUs: 0, toUs: Number.POSITIVE_INFINITY },
+      { fromUs: Number.NaN },
     ]) {
       await expect(
-        createOfflineAudioBufferFromOffline(OFF, { rangeMs })
+        createOfflineAudioBufferFromOffline(OFF, range)
       ).rejects.toThrow(/AUDIO_INVALID_ARGUMENT/);
     }
     expect(
@@ -82,7 +91,7 @@ describe('createOfflineAudioBufferFromSamples resamples natively', () => {
           sampleRate: (args[3] as number) || (args[1] as number),
           channelCount: 1,
           numSamples: 1,
-          durationMs: 1,
+          durationUs: 62,
         });
       },
     } as never;

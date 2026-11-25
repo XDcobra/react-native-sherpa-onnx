@@ -48,8 +48,8 @@ struct TxtSpatialSpan {
 	std::string origin; // "ocr" | "textLayer" | "markup"
 	bool hasPageNumber = false;
 	int pageNumber = 0;
-	bool hasPtsMs = false;
-	double ptsMs = 0;
+	bool hasPtsUs = false;
+	int64_t ptsUs = 0;
 	bool hasPageWidth = false;
 	float pageWidth = 0.f;
 	bool hasPageHeight = false;

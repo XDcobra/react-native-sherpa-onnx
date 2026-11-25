@@ -10,27 +10,27 @@ describe('normalizeAudioTimeRanges', () => {
 
   it('rejects NaN and inverted ranges', () => {
     expect(() =>
-      normalizeAudioTimeRanges([{ startMs: Number.NaN, endMs: 10 }])
+      normalizeAudioTimeRanges([{ fromUs: Number.NaN, toUs: 10_000 }])
     ).toThrow(AudioSaveErrorCode.INVALID_RANGE);
     expect(() =>
-      normalizeAudioTimeRanges([{ startMs: 10, endMs: 10 }])
+      normalizeAudioTimeRanges([{ fromUs: 10_000, toUs: 10_000 }])
     ).toThrow(AudioSaveErrorCode.INVALID_RANGE);
     expect(() =>
-      normalizeAudioTimeRanges([{ startMs: 20, endMs: 10 }])
+      normalizeAudioTimeRanges([{ fromUs: 20_000, toUs: 10_000 }])
     ).toThrow(AudioSaveErrorCode.INVALID_RANGE);
   });
 
   it('sorts and merges overlapping and touching ranges', () => {
     expect(
       normalizeAudioTimeRanges([
-        { startMs: 100, endMs: 200 },
-        { startMs: 50, endMs: 80 },
-        { startMs: 180, endMs: 250 },
-        { startMs: 250, endMs: 300 },
+        { fromUs: 100_000, toUs: 200_000 },
+        { fromUs: 50_000, toUs: 80_000 },
+        { fromUs: 180_000, toUs: 250_000 },
+        { fromUs: 250_000, toUs: 300_000 },
       ])
     ).toEqual([
-      { startMs: 50, endMs: 80 },
-      { startMs: 100, endMs: 300 },
+      { fromUs: 50_000, toUs: 80_000 },
+      { fromUs: 100_000, toUs: 300_000 },
     ]);
   });
 });

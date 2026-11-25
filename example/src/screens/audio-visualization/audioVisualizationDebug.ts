@@ -154,11 +154,11 @@ export function debugLogComputedProfile(
 
   logAudioVizDebug('compute: profile received', {
     source: context.sourceLabel,
-    durationMs: profile.durationMs,
+    durationUs: profile.durationUs,
     sampleRate: profile.sampleRate,
     barCount: profile.barCount,
     frameCount: profile.frameCount,
-    frameDurationMs: profile.frameDurationMs,
+    frameDurationUs: profile.frameDurationUs,
     levelsLength: profile.levels.length,
     framesLength: profile.frames?.length ?? 0,
     hasFrames,

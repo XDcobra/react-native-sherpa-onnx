@@ -45,7 +45,7 @@ Key characteristics:
 │  spatialSpanCount: number                                    │
 │  hasSpatialSpans: boolean                                    │
 │  (utf16 range + level + sourceImageBufferId + frameIndex +   │
-│   quad[8] + origin + optional confidence/pageNumber/ptsMs)   │
+│   quad[8] + origin + optional confidence/pageNumber/ptsUs)   │
 │                                                              │
 │  ─── Scalar Metadata (optional) ───                          │
 │  lang: string (e.g. "en", "de")                              │

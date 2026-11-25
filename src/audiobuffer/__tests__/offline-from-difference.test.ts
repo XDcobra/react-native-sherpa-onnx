@@ -37,7 +37,7 @@ describe('createOfflineAudioBufferFromDifference', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 1600,
-      durationMs: 100,
+      durationUs: 100_000,
     });
   });
 

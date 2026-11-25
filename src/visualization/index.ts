@@ -39,9 +39,9 @@ const MAX_BAR_COUNT = 512;
 const MIN_MIN_HZ = 10;
 const MIN_FRAME_COUNT = 8;
 const MAX_FRAME_COUNT = 512;
-const MIN_FRAME_DURATION_MS = 50;
-const MAX_FRAME_DURATION_MS = 10_000;
-const DEFAULT_FRAME_DURATION_MS = 500;
+const MIN_FRAME_DURATION_US = 50_000;
+const MAX_FRAME_DURATION_US = 10_000_000;
+const DEFAULT_FRAME_DURATION_US = 500_000;
 const MAX_FRAME_PAYLOAD_FLOATS = 131_072;
 
 let visualizationProgressOpCounter = 0;
@@ -253,11 +253,11 @@ type NativeVisualizationOptions = {
   maxHz: number;
   timeAggregate: AudioVisualizationTimeAggregate;
   includeTimeline: boolean;
-  maxAnalysisDurationMs: number;
+  maxAnalysisDurationUs: number;
   levelsMaxStftFrames: number;
   analysisSampleRateHz: number;
   frameCount?: number;
-  frameDurationMs?: number;
+  frameDurationUs?: number;
 };
 
 const MIN_ANALYSIS_SAMPLE_RATE_HZ = 4000;
@@ -308,14 +308,14 @@ function normalizeOptions(
       : null;
   const hasExplicitFrameCount =
     requestedFrameCount != null && requestedFrameCount > 0;
-  const hasFrameDuration = options?.frameDurationMs != null;
+  const hasFrameDuration = options?.frameDurationUs != null;
   const includeTimeline =
     options?.includeTimeline === true ||
     hasExplicitFrameCount ||
     hasFrameDuration;
 
   let frameCount: number | undefined;
-  let frameDurationMs: number | undefined;
+  let frameDurationUs: number | undefined;
 
   if (includeTimeline) {
     if (hasExplicitFrameCount) {
@@ -333,25 +333,25 @@ function normalizeOptions(
         );
       }
     } else {
-      frameDurationMs = normalizePositiveNumber(
-        options?.frameDurationMs,
-        DEFAULT_FRAME_DURATION_MS,
+      frameDurationUs = normalizePositiveNumber(
+        options?.frameDurationUs,
+        DEFAULT_FRAME_DURATION_US,
         1
       );
       if (
-        frameDurationMs < MIN_FRAME_DURATION_MS ||
-        frameDurationMs > MAX_FRAME_DURATION_MS
+        frameDurationUs < MIN_FRAME_DURATION_US ||
+        frameDurationUs > MAX_FRAME_DURATION_US
       ) {
         throw sdkError(
           'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-          'frameDurationMs must be between 50 and 10000'
+          'frameDurationUs must be between 50000 and 10000000'
         );
       }
     }
   }
 
-  const maxAnalysisDurationMs = normalizeFiniteNonNegative(
-    options?.maxAnalysisDurationMs,
+  const maxAnalysisDurationUs = normalizeFiniteNonNegative(
+    options?.maxAnalysisDurationUs,
     0
   );
 
@@ -392,15 +392,15 @@ function normalizeOptions(
     maxHz,
     timeAggregate,
     includeTimeline,
-    maxAnalysisDurationMs,
+    maxAnalysisDurationUs,
     levelsMaxStftFrames,
     analysisSampleRateHz,
   };
   if (frameCount != null) {
     nativeOptions.frameCount = frameCount;
-    nativeOptions.frameDurationMs = 0;
-  } else if (frameDurationMs != null) {
-    nativeOptions.frameDurationMs = frameDurationMs;
+    nativeOptions.frameDurationUs = 0;
+  } else if (frameDurationUs != null) {
+    nativeOptions.frameDurationUs = frameDurationUs;
   }
   return nativeOptions as NativeVisualizationOptions;
 }
@@ -509,10 +509,10 @@ export async function computeAudioVisualizationProfile(
         ? Math.max(0, Math.trunc(nativeResult.sampleRate))
         : 0;
 
-    const durationMs =
-      typeof nativeResult?.durationMs === 'number' &&
-      Number.isFinite(nativeResult.durationMs)
-        ? Math.max(0, nativeResult.durationMs)
+    const durationUs =
+      typeof nativeResult?.durationUs === 'number' &&
+      Number.isFinite(nativeResult.durationUs)
+        ? Math.max(0, nativeResult.durationUs)
         : 0;
 
     const nativeFrameCount =
@@ -523,11 +523,11 @@ export async function computeAudioVisualizationProfile(
 
     const frameCount = nativeFrameCount;
 
-    const frameDurationMs =
+    const frameDurationUs =
       frameCount > 0 &&
-      typeof nativeResult?.frameDurationMs === 'number' &&
-      Number.isFinite(nativeResult.frameDurationMs)
-        ? Math.max(0, nativeResult.frameDurationMs)
+      typeof nativeResult?.frameDurationUs === 'number' &&
+      Number.isFinite(nativeResult.frameDurationUs)
+        ? Math.max(0, nativeResult.frameDurationUs)
         : 0;
 
     const expectedFramesLength = frameCount * barCount;
@@ -560,11 +560,11 @@ export async function computeAudioVisualizationProfile(
     const profile: AudioVisualizationProfile = {
       kind: DEFAULT_KIND,
       sampleRate,
-      durationMs,
+      durationUs,
       barCount,
       levels,
       frameCount,
-      frameDurationMs,
+      frameDurationUs,
       frames,
     };
 

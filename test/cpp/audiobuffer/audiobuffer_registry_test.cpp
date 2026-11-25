@@ -156,9 +156,11 @@ TEST_F(AudioRegistryFixture, StereoOffline_DurationCountsFramesNotSamples) {
       << errMsg;
   EXPECT_NE(json.find("\"channelCount\":2"), std::string::npos) << json;
   EXPECT_NE(json.find("\"numSamples\":32000"), std::string::npos) << json;
-  auto pos = json.find("\"durationMs\":");
+  auto pos = json.find("\"durationUs\":");
   ASSERT_NE(pos, std::string::npos);
-  EXPECT_NEAR(std::stod(json.substr(pos + 13)), 1000.0, 0.5) << json;
+  // 16000 frames of 2 channels at 16 kHz, computed from the frames.
+  EXPECT_EQ(std::stoll(json.substr(pos + 13)), 1000000) << json;
+  EXPECT_EQ(json.find("durationMs"), std::string::npos) << json;
   pos = json.find("\"bufferId\":\"") + 12;
   EXPECT_TRUE(pa_release_buffer(json.substr(pos, json.find('"', pos) - pos)));
 }
@@ -1018,7 +1020,35 @@ TEST_F(AudioRegistryFixture, Adopt_RelabelsWithProducerSampleRate) {
   EXPECT_EQ(n, 16000);
   auto entry = pa_get_offline_entry(id);
   ASSERT_TRUE(entry);
-  EXPECT_NEAR(entry->durationMs(), 1000.0, 1.0);
+  EXPECT_EQ(entry->durationUs(), 1000000);
+}
+
+TEST_F(AudioRegistryFixture, DurationUsComesFromTheFramesNotMilliseconds) {
+  // 12345 frames at 16 kHz = 771 562.5 us: floor, never a whole number of ms * 1000.
+  std::vector<float> samples(12345, 0.1f);
+  std::string json, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 1, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  auto pos = json.find("\"durationUs\":");
+  ASSERT_NE(pos, std::string::npos) << json;
+  EXPECT_EQ(std::stoll(json.substr(pos + 13)), 771562) << json;
+  pos = json.find("\"bufferId\":\"") + 12;
+  const std::string id = json.substr(pos, json.find('"', pos) - pos);
+  auto entry = pa_get_offline_entry(id);
+  ASSERT_TRUE(entry);
+  EXPECT_EQ(entry->durationUs(), 771562);
+  EXPECT_TRUE(pa_release_buffer(id));
+
+  // A 3-hour live buffer at 48 kHz does not overflow 32 bits (10 800 000 000 us).
+  std::string liveId;
+  ASSERT_TRUE(pa_create_live(48000, 1, 2.0, "", false, 0, &liveId, &errCode, &errMsg)) << errMsg;
+  auto live = pa_get_live_entry(liveId);
+  ASSERT_TRUE(live);
+  live->totalSamplesWritten = int64_t{48000} * 3 * 3600;
+  live->state = PaLiveEntry::FINISHED;
+  EXPECT_EQ(live->durationUs(), int64_t{10800000000});
+  pa_release_buffer(liveId);
 }
 
 TEST_F(AudioRegistryFixture, Adopt_ZeroProducerRateKeepsBufferRate) {
@@ -1057,7 +1087,7 @@ TEST_F(AudioRegistryFixture, AdoptProducerAudio_SeparationStemsCarryModelRateAnd
     EXPECT_EQ(n, kModelRate);
     auto entry = pa_get_offline_entry(id);
     ASSERT_TRUE(entry);
-    EXPECT_NEAR(entry->durationMs(), 1000.0, 1.0);
+    EXPECT_EQ(entry->durationUs(), 1000000);
   }
 }
 

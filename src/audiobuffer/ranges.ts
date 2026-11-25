@@ -43,12 +43,13 @@ function invalidArgument(message: string): Error {
   return sdkError(PipelineAudioErrorCode.INVALID_ARGUMENT, `${message}`);
 }
 
-function msToFrames(ms: number, sampleRate: number): number {
-  return Math.round((ms * sampleRate) / 1000);
+function usToFrames(us: number, sampleRate: number): number {
+  return Math.round((us * sampleRate) / 1_000_000);
 }
 
-function framesToMs(frames: number, sampleRate: number): number {
-  return (frames * 1000) / sampleRate;
+/** Whole µs from frames (floor), as the native buffer info computes `durationUs`. */
+function framesToUs(frames: number, sampleRate: number): number {
+  return Math.floor((frames * 1_000_000) / sampleRate);
 }
 
 /**
@@ -63,21 +64,21 @@ function normalizeRanges(
 ): FrameRange[] {
   const clamped: FrameRange[] = [];
   for (const range of ranges) {
-    const startMs = range?.startMs;
-    const endMs = range?.endMs;
+    const fromUs = range?.fromUs;
+    const toUs = range?.toUs;
     if (
-      typeof startMs !== 'number' ||
-      typeof endMs !== 'number' ||
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs)
+      typeof fromUs !== 'number' ||
+      typeof toUs !== 'number' ||
+      !Number.isFinite(fromUs) ||
+      !Number.isFinite(toUs)
     ) {
-      throw invalidArgument('every range needs finite startMs and endMs');
+      throw invalidArgument('every range needs finite fromUs and toUs');
     }
     const start = Math.min(
       numFrames,
-      Math.max(0, msToFrames(startMs, sampleRate))
+      Math.max(0, usToFrames(fromUs, sampleRate))
     );
-    const end = Math.min(numFrames, Math.max(0, msToFrames(endMs, sampleRate)));
+    const end = Math.min(numFrames, Math.max(0, usToFrames(toUs, sampleRate)));
     if (end > start) {
       clamped.push({ start, end });
     }
@@ -121,7 +122,7 @@ async function releaseQuietly(
  *
  * Ranges are clamped to the source length, empty ones dropped, then sorted and
  * merged where they overlap or touch. The merged ranges are copied in source
- * order, with `gapMs` of silence between two of them. `mapping` has one entry
+ * order, with `gapUs` of silence between two of them. `mapping` has one entry
  * per merged range, so times in the result can be translated back to the source.
  *
  * The copy reads at most a few seconds at a time and writes to a spool file, so
@@ -129,7 +130,7 @@ async function releaseQuietly(
  *
  * On error or abort, the accumulator it created is released and its spool file deleted.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed id, multi-channel source,
- *   invalid `gapMs` / `targetSampleRateHz`, a range without finite times, or no
+ *   invalid `gapUs` / `targetSampleRateHz`, a range without finite times, or no
  *   range left inside the source after normalisation.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — the source is not an offline buffer.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the source was released.
@@ -143,10 +144,10 @@ export async function createOfflineAudioBufferFromRanges(
   options?: OfflineFromRangesOptions
 ): Promise<OfflineAudioBufferFromRangesRef> {
   const signal = options?.signal;
-  const gapMs = options?.gapMs ?? 0;
+  const gapUs = options?.gapUs ?? 0;
   const targetSampleRateHz = options?.targetSampleRateHz ?? 0;
-  if (!Number.isFinite(gapMs) || gapMs < 0) {
-    throw invalidArgument('gapMs must be a finite number >= 0');
+  if (!Number.isFinite(gapUs) || gapUs < 0) {
+    throw invalidArgument('gapUs must be a finite number >= 0');
   }
   if (!Number.isFinite(targetSampleRateHz) || targetSampleRateHz < 0) {
     throw invalidArgument('targetSampleRateHz must be 0 or > 0');
@@ -178,7 +179,7 @@ export async function createOfflineAudioBufferFromRanges(
     throw invalidArgument('no range lies inside the source audio');
   }
 
-  const gapFrames = msToFrames(gapMs, sampleRate);
+  const gapFrames = usToFrames(gapUs, sampleRate);
   const chunkFrames = Math.max(1, Math.round(COPY_CHUNK_SECONDS * sampleRate));
   const totalFrames =
     frameRanges.reduce((sum, r) => sum + (r.end - r.start), 0) +
@@ -227,10 +228,10 @@ export async function createOfflineAudioBufferFromRanges(
         options?.onProgress?.(Math.min(1, outFrames / totalFrames));
       }
       mapping.push({
-        sourceStartMs: framesToMs(range.start, sampleRate),
-        sourceEndMs: framesToMs(pos, sampleRate),
-        outputStartMs: framesToMs(outStart, sampleRate),
-        outputEndMs: framesToMs(outFrames, sampleRate),
+        sourceStartUs: framesToUs(range.start, sampleRate),
+        sourceEndUs: framesToUs(pos, sampleRate),
+        outputStartUs: framesToUs(outStart, sampleRate),
+        outputEndUs: framesToUs(outFrames, sampleRate),
       });
     }
     if (outFrames === 0) {

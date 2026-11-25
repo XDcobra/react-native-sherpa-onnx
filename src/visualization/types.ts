@@ -11,12 +11,12 @@ import type {
 export type AudioVisualizationKind = 'spectrum_bars';
 
 /** Magic "SVIZ" + versioned payload next to audio. */
-export type AudioVisualizationProfileFormat = 'sherpa_viz_v1';
+export type AudioVisualizationProfileFormat = 'sherpa_viz_v2';
 
 /** Shared persist knobs (destination is required whenever this object appears). */
 export type PersistAudioVisualizationProfile = {
   destination: FileDestination;
-  /** Default `sherpa_viz_v1`. */
+  /** Default `sherpa_viz_v2`. */
   format?: AudioVisualizationProfileFormat;
   /**
    * When false, omit timeline `frames` even if present (smaller sidecar).
@@ -37,7 +37,8 @@ export type SavedAudioVisualizationRef = {
   output: ResolvedFileRef;
   kind: AudioVisualizationKind;
   barCount: number;
-  durationMs: number;
+  /** Analysed audio, in µs. */
+  durationUs: number;
   sampleRate: number;
   hasFrames: boolean;
 };
@@ -71,8 +72,10 @@ export type AudioVisualizationOptions = {
   timeAggregate?: AudioVisualizationTimeAggregate;
   includeTimeline?: boolean;
   frameCount?: number;
-  frameDurationMs?: number;
-  maxAnalysisDurationMs?: number;
+  /** Spacing of the timeline frames, in µs (50 000..10 000 000, default 500 000). */
+  frameDurationUs?: number;
+  /** Analyse at most this much of the input, in µs (default: all). */
+  maxAnalysisDurationUs?: number;
   /**
    * Static `levels` only: target STFT window count across the full file.
    * Native code sets `hopSize ≈ totalSamples / levelsMaxStftFrames` (default 1024).
@@ -110,11 +113,13 @@ export type ComputeAudioVisualizationProfileOptions =
 export type AudioVisualizationProfile = {
   kind: AudioVisualizationKind;
   sampleRate: number;
-  durationMs: number;
+  /** Analysed audio, in µs (from the samples). */
+  durationUs: number;
   barCount: number;
   levels: number[];
   frameCount: number;
-  frameDurationMs: number;
+  /** Spacing of the timeline frames, in µs. */
+  frameDurationUs: number;
   frames?: Float32Array;
 };
 

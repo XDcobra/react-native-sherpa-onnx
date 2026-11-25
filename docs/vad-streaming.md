@@ -73,7 +73,7 @@ pipeline.onSpeechStateChanged = (e) => {
 // For a graceful/natural completion, finalize the live input buffer and wait for completion.
 // Do not call pipeline.flush() after finalize; finalize already triggers terminal draining.
 const finished = await finalizeLiveAudioBuffer(audioIn);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 await pipeline.completed;
 
 await vad.destroy();

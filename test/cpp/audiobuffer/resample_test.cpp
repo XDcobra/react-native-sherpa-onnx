@@ -219,7 +219,8 @@ TEST_F(ResampleTest, RangeCopyOfStereoKeepsWholeFramesAndChannels) {
   EXPECT_EQ(e->floatPtr()[1], -12001.f);
   EXPECT_EQ(e->floatPtr()[e->numSamples() - 2], 14999.f);
   EXPECT_EQ(e->floatPtr()[e->numSamples() - 1], -14999.f);
-  EXPECT_NEAR(e->durationMs(), (15000 - 12001) / 16.0, 0.01);
+  // 2999 frames at 16 kHz = 187 437.5 us (floor).
+  EXPECT_EQ(e->durationUs(), 187437);
   pa_release_buffer(id);
 
   // To the end of the buffer: the last frame is the source's last one.

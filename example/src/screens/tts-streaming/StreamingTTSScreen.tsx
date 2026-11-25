@@ -485,7 +485,7 @@ export default function StreamingTTSScreen() {
       const audioBuffer = await createEmptyLiveAudioBuffer({
         sampleRate,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
         onFramesAppended: (event) => {

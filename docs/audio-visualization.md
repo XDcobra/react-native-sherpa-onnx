@@ -54,11 +54,11 @@ const profile = await computeAudioVisualizationProfile(
   {
     barCount: 96,
     includeTimeline: true,
-    frameDurationMs: 500,
+    frameDurationUs: 500_000,
   }
 );
 
-console.log(profile.frameCount, profile.frameDurationMs, profile.frames?.length);
+console.log(profile.frameCount, profile.frameDurationUs, profile.frames?.length);
 ```
 
 ## Rendering patterns (app-side)
@@ -109,13 +109,13 @@ Reference: `example/src/components/SpectrumHeatmapView.tsx`.
 **Animated** bars and the example **3D** tab both index into `frames` by time (playback position or auto-advance). Reuse the same `frameAt` helper for any per-frame view:
 
 ```ts
-const frameAt = (positionMs: number): Float32Array | null => {
+const frameAt = (positionUs: number): Float32Array | null => {
   if (!profile.frames || profile.frameCount <= 0) return null;
   const index = Math.max(
     0,
     Math.min(
       profile.frameCount - 1,
-      Math.floor(positionMs / profile.frameDurationMs)
+      Math.floor(positionUs / profile.frameDurationUs)
     )
   );
   const offset = index * profile.barCount;
@@ -159,8 +159,8 @@ Parameters:
   - `timeAggregate?: 'max_hold' | 'mean'` (applies to global `levels`)
   - `includeTimeline?: boolean`
   - `frameCount?: number`
-  - `frameDurationMs?: number`
-  - `maxAnalysisDurationMs?: number`
+  - `frameDurationUs?: number` (µs, `50 000..10 000 000`)
+  - `maxAnalysisDurationUs?: number` (µs)
   - `levelsMaxStftFrames?: number` (static `levels` only; default `1024`)
   - `analysisSampleRateHz?: number` (file / live-spool decode only; default `0` = source rate)
     - e.g. `8000` forces mono decode at 8 kHz before STFT — less resample/decode work for viz-only previews
@@ -171,11 +171,11 @@ Returns:
 - `AudioVisualizationProfile`
   - `kind: 'spectrum_bars'`
   - `sampleRate`
-  - `durationMs`
+  - `durationUs` (µs, from the samples)
   - `barCount`
   - `levels: number[]` (always present, length = `barCount`)
   - `frameCount: number` (`0` when timeline is disabled)
-  - `frameDurationMs: number` (`0` when timeline is disabled)
+  - `frameDurationUs: number` (µs; `0` when timeline is disabled)
   - `frames?: Float32Array` (present when timeline is enabled)
 
 ## `levels` vs `frames`
@@ -190,10 +190,10 @@ Returns:
 | Input | Result |
 | --- | --- |
 | No timeline flags | `frameCount=0`, no `frames` |
-| `includeTimeline: true` only | `frameDurationMs=500`, `frameCount=ceil(durationMs/500)` |
-| Only `frameCount` | `frameDurationMs=durationMs/frameCount` |
-| Only `frameDurationMs` | `frameCount=ceil(durationMs/frameDurationMs)` |
-| Both set | `frameCount` wins; `frameDurationMs` derived from duration |
+| `includeTimeline: true` only | `frameDurationUs=500000`, `frameCount=ceil(durationUs/500000)` |
+| Only `frameCount` | `frameDurationUs=durationUs/frameCount` |
+| Only `frameDurationUs` | `frameCount=ceil(durationUs/frameDurationUs)` |
+| Both set | `frameCount` wins; `frameDurationUs` derived from duration |
 
 ## Transport model (TurboModule + JSI)
 
@@ -289,21 +289,21 @@ Prefer `kind: 'offline'` with an existing `off_*` buffer when the pipeline alrea
 
 | Goal | Options | Cost |
 | --- | --- | --- |
-| Animated / heatmap / scrub | `includeTimeline: true` + `frameDurationMs` or `frameCount` | One spectrum row per timeline bucket; use timeline only when needed |
-| Hard time cap (optional) | `maxAnalysisDurationMs` | Stops decode/analysis after the first N ms — **not** required for static previews when using `levelsMaxStftFrames` |
+| Animated / heatmap / scrub | `includeTimeline: true` + `frameDurationUs` or `frameCount` | One spectrum row per timeline bucket; use timeline only when needed |
+| Hard time cap (optional) | `maxAnalysisDurationUs` | Stops decode/analysis after the first N µs — **not** required for static previews when using `levelsMaxStftFrames` |
 
 ### Optional truncate
 
-`maxAnalysisDurationMs` caps how much audio is decoded and analyzed (first N ms only). Use this when you explicitly want a partial preview, not when you need a full-file static waveform (prefer `levelsMaxStftFrames` instead).
+`maxAnalysisDurationUs` caps how much audio is decoded and analyzed (first N µs only). Use this when you explicitly want a partial preview, not when you need a full-file static waveform (prefer `levelsMaxStftFrames` instead).
 
 ## Limits
 
 - `frameCount`: `8..512`
-- `frameDurationMs`: `50..10000`
+- `frameDurationUs`: `50000..10000000`
 - `frameCount * barCount <= 131072` (otherwise `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE`)
-- `maxAnalysisDurationMs` can cap analysis to first `N` ms
+- `maxAnalysisDurationUs` can cap analysis to first `N` µs
 
-## Sidecar persist (`sherpa_viz_v1`)
+## Sidecar persist (`sherpa_viz_v2`)
 
 Compute analyzes PCM. Persist is opt-in and separate from audio encode:
 
@@ -318,7 +318,7 @@ recording.m4a
 recording.m4a.sviz
 ```
 
-Binary format: magic `SVIZ`, version `1`, kind `spectrum_bars`, `levels` (required), optional timeline `frames`.
+Binary format: magic `SVIZ`, version `2` (duration and frame spacing in µs; version 1 is rejected), kind `spectrum_bars`, `levels` (required), optional timeline `frames`.
 
 ```ts
 import {
@@ -419,15 +419,15 @@ const profile = await computeAudioVisualizationProfile(
 ```ts
 const profile = await computeAudioVisualizationProfile(input, {
   includeTimeline: true,
-  frameDurationMs: 250,
+  frameDurationUs: 250_000,
   barCount: 96,
 });
 
-const frameAt = (positionMs: number) => {
+const frameAt = (positionUs: number) => {
   if (!profile.frames || profile.frameCount <= 0) return null;
   const index = Math.max(
     0,
-    Math.min(profile.frameCount - 1, Math.floor(positionMs / profile.frameDurationMs))
+    Math.min(profile.frameCount - 1, Math.floor(positionUs / profile.frameDurationUs))
   );
   const offset = index * profile.barCount;
   return profile.frames.subarray(offset, offset + profile.barCount);

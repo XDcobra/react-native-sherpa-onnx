@@ -82,7 +82,7 @@ describe('audiobuffer segment event wiring', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 0,
-      durationMs: 0,
+      durationUs: 0,
       totalSamplesWritten: 0,
       ringEvictedSamples: 0,
       hasActiveSpool: true,
@@ -94,7 +94,7 @@ describe('audiobuffer segment event wiring', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 32000,
-      durationMs: 2000,
+      durationUs: 2_000_000,
       totalSamplesWritten: 32000,
       ringEvictedSamples: 0,
       hasActiveSpool: true,
@@ -201,7 +201,7 @@ describe('audiobuffer segment event wiring', () => {
     const finished = await finalizeLiveAudioBuffer(ref.bufferId);
 
     expect(finished.info.state).toBe('finished');
-    expect(finished.info.durationMs).toBe(2000);
+    expect(finished.info.durationUs).toBe(2_000_000);
     expect(mockNative.createLiveSegmentBuffer).toHaveBeenCalled();
     expect(mockNative.appendLiveSegment).toHaveBeenCalledWith(
       segBufferId,

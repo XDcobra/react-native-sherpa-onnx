@@ -20,7 +20,7 @@ data class TextSpatialSpan(
   val confidence: Float? = null,
   val origin: String,
   val pageNumber: Int? = null,
-  val ptsMs: Double? = null,
+  val ptsUs: Long? = null,
   val pageWidth: Float? = null,
   val pageHeight: Float? = null,
   val sectionIndex: Int? = null,
@@ -41,7 +41,7 @@ data class TextSpatialSpan(
     if (confidence != null) map.putDouble("confidence", confidence.toDouble())
     map.putString("origin", origin)
     if (pageNumber != null) map.putInt("pageNumber", pageNumber)
-    if (ptsMs != null) map.putDouble("ptsMs", ptsMs)
+    if (ptsUs != null) map.putDouble("ptsUs", ptsUs.toDouble())
     if (pageWidth != null) map.putDouble("pageWidth", pageWidth.toDouble())
     if (pageHeight != null) map.putDouble("pageHeight", pageHeight.toDouble())
     if (sectionIndex != null) map.putInt("sectionIndex", sectionIndex)
@@ -64,7 +64,7 @@ data class TextSpatialSpan(
     o.put("origin", origin)
     if (confidence != null) o.put("confidence", confidence.toDouble())
     if (pageNumber != null) o.put("pageNumber", pageNumber)
-    if (ptsMs != null) o.put("ptsMs", ptsMs)
+    if (ptsUs != null) o.put("ptsUs", ptsUs)
     if (pageWidth != null) o.put("pageWidth", pageWidth.toDouble())
     if (pageHeight != null) o.put("pageHeight", pageHeight.toDouble())
     if (sectionIndex != null) o.put("sectionIndex", sectionIndex)
@@ -84,7 +84,7 @@ data class TextSpatialSpan(
       confidence == other.confidence &&
       origin == other.origin &&
       pageNumber == other.pageNumber &&
-      ptsMs == other.ptsMs &&
+      ptsUs == other.ptsUs &&
       pageWidth == other.pageWidth &&
       pageHeight == other.pageHeight &&
       sectionIndex == other.sectionIndex &&
@@ -101,7 +101,7 @@ data class TextSpatialSpan(
     result = 31 * result + (confidence?.hashCode() ?: 0)
     result = 31 * result + origin.hashCode()
     result = 31 * result + (pageNumber ?: 0)
-    result = 31 * result + (ptsMs?.hashCode() ?: 0)
+    result = 31 * result + (ptsUs?.hashCode() ?: 0)
     result = 31 * result + (pageWidth?.hashCode() ?: 0)
     result = 31 * result + (pageHeight?.hashCode() ?: 0)
     result = 31 * result + (sectionIndex ?: 0)
@@ -128,7 +128,7 @@ data class TextSpatialSpan(
         confidence = if (obj.has("confidence")) obj.optDouble("confidence").toFloat() else null,
         origin = obj.optString("origin", "ocr"),
         pageNumber = if (obj.has("pageNumber")) obj.optInt("pageNumber") else null,
-        ptsMs = if (obj.has("ptsMs")) obj.optDouble("ptsMs") else null,
+        ptsUs = if (obj.has("ptsUs")) obj.optLong("ptsUs") else null,
         pageWidth = if (obj.has("pageWidth")) obj.optDouble("pageWidth").toFloat() else null,
         pageHeight = if (obj.has("pageHeight")) obj.optDouble("pageHeight").toFloat() else null,
         sectionIndex = if (obj.has("sectionIndex")) obj.optInt("sectionIndex") else null,

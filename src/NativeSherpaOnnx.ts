@@ -600,7 +600,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -609,7 +609,7 @@ export interface Spec extends TurboModule {
    * @param source - Serialized FileSource (same format as decodeFileToOfflineBuffer)
    */
   probeAudioFileDuration(source: Object): Promise<{
-    durationMs: number;
+    durationUs: number;
     isExact: boolean;
   }>;
 
@@ -638,16 +638,16 @@ export interface Spec extends TurboModule {
   ): Promise<{
     kind: string;
     sampleRate: number;
-    durationMs: number;
+    durationUs: number;
     barCount: number;
     levels: number[];
     frameCount: number;
-    frameDurationMs: number;
+    frameDurationUs: number;
     framesTransferId?: string;
   }>;
 
   /**
-   * Persist a visualization profile as a `sherpa_viz_v1` sidecar.
+   * Persist a visualization profile as a `sherpa_viz_v2` sidecar.
    * `persist.destination` is required (FileDestination).
    */
   saveAudioVisualizationProfile(
@@ -657,7 +657,7 @@ export interface Spec extends TurboModule {
     format: string;
     kind: string;
     barCount: number;
-    durationMs: number;
+    durationUs: number;
     sampleRate: number;
     hasFrames: boolean;
     output: { outputKind: string; outputPath: string };
@@ -673,11 +673,11 @@ export interface Spec extends TurboModule {
   ): Promise<{
     kind: string;
     sampleRate: number;
-    durationMs: number;
+    durationUs: number;
     barCount: number;
     levels: number[];
     frameCount: number;
-    frameDurationMs: number;
+    frameDurationUs: number;
     framesTransferId?: string;
   }>;
 
@@ -697,7 +697,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -715,7 +715,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -735,7 +735,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -752,7 +752,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -771,7 +771,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -789,10 +789,10 @@ export interface Spec extends TurboModule {
   /**
    * Create an empty live audio buffer with a rolling-window ring buffer.
    * @param options.sampleRate - Sample rate in Hz. Public API defaults to 16000 when omitted.
-   * @param options.ringSeconds - Ring buffer window size in seconds (default: 60).
-   * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxSeconds' | 'path' | 'none'.
-   *                                  ('auto'/'maxSeconds' currently do not enforce trim yet.)
-   * @param options.retentionSeconds - Retention seconds for 'maxSeconds' mode (validated when provided).
+   * @param options.ringMs - Ring buffer window size in ms (default: 60000).
+   * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxDuration' | 'path' | 'none'.
+   *                                  ('auto'/'maxDuration' currently do not enforce trim yet.)
+   * @param options.retentionMs - Retention length in ms for 'maxDuration' mode (validated when provided).
    * @param options.retentionPath - Explicit path for spool file.
    * @param options.emitAppendedEvents - If true, emit pipelineLiveAudioChunk when new frames are appended (all producers).
    * @param options.appendEventMinIntervalMs - Optional append-event throttle/coalesce interval in ms (default: 0).
@@ -800,12 +800,12 @@ export interface Spec extends TurboModule {
   createEmptyLiveAudioBuffer(options: {
     sampleRate: number;
     channelCount?: number;
-    ringSeconds?: number;
+    ringMs?: number;
     retentionMode?: string;
-    retentionSeconds?: number;
+    retentionMs?: number;
     retentionPath?: string;
     retentionTrim?: string;
-    retentionTrimMaxSeconds?: number;
+    retentionTrimMaxMs?: number;
     emitAppendedEvents?: boolean;
     appendEventMinIntervalMs?: number;
   }): Promise<{
@@ -815,7 +815,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
     totalSamplesWritten: number;
     ringEvictedSamples: number;
     hasActiveSpool: boolean;
@@ -845,7 +845,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
     totalSamplesWritten?: number;
     ringEvictedSamples?: number;
     hasActiveSpool?: boolean;
@@ -1576,7 +1576,7 @@ export interface Spec extends TurboModule {
       confidence?: number;
       origin: string;
       pageNumber?: number;
-      ptsMs?: number;
+      ptsUs?: number;
       pageWidth?: number;
       pageHeight?: number;
       sectionIndex?: number;
@@ -3382,8 +3382,8 @@ export interface Spec extends TurboModule {
     bitrate: number,
     quality: number,
     operationId: string,
-    /** Optional ms ranges `{startMs,endMs}`; null/empty = full buffer. */
-    ranges?: Array<{ startMs: number; endMs: number }> | null
+    /** Optional µs ranges `{fromUs,toUs}`; null/empty = full buffer. */
+    ranges?: Array<{ fromUs: number; toUs: number }> | null
   ): Promise<{
     outputKind: string;
     outputPath: string;
@@ -3400,7 +3400,7 @@ export interface Spec extends TurboModule {
    * @param bitrate - Target bitrate in kbps (0 = codec default or quality-derived)
    * @param quality - 0=default, 1=low, 2=medium, 3=high
    * @param operationId - For progress/cancel correlation
-   * @param ranges - Optional ms ranges `{startMs,endMs}`; null/empty = full file
+   * @param ranges - Optional µs ranges `{fromUs,toUs}`; null/empty = full file
    */
   saveFileAsAudioFile(
     source: Object,
@@ -3410,7 +3410,7 @@ export interface Spec extends TurboModule {
     bitrate: number,
     quality: number,
     operationId: string,
-    ranges?: Array<{ startMs: number; endMs: number }> | null
+    ranges?: Array<{ fromUs: number; toUs: number }> | null
   ): Promise<{
     outputKind: string;
     outputPath: string;
@@ -3706,7 +3706,7 @@ export interface Spec extends TurboModule {
     sampleRate?: number;
     channelCount?: number;
     numSamples?: number;
-    durationMs?: number;
+    durationUs?: number;
     storageKind?: string;
     mediaStartUs?: number;
     sourceCodec?: string;

@@ -22,8 +22,8 @@ data class FileBackedMetadata(
   /** Size of the data chunk in bytes. */
   val dataSize: Long
 ) {
-  val durationMs: Double
-    get() = if (sampleRate > 0) (numSamples.toDouble() / sampleRate) * 1000.0 else 0.0
+  val durationUs: Long
+    get() = if (sampleRate > 0) numSamples.toLong() * 1_000_000L / sampleRate else 0L
 }
 
 /**

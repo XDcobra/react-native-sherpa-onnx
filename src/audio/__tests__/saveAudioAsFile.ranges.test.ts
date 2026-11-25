@@ -60,20 +60,20 @@ describe('saveAudioAsFile ranges plumbing', () => {
       'wav',
       {
         ranges: [
-          { startMs: 100, endMs: 200 },
-          { startMs: 150, endMs: 250 },
+          { fromUs: 100_000, toUs: 200_000 },
+          { fromUs: 150_000, toUs: 250_000 },
         ],
       }
     );
     expect(mockSaveBuffer.mock.calls[0][7]).toEqual([
-      { startMs: 100, endMs: 250 },
+      { fromUs: 100_000, toUs: 250_000 },
     ]);
   });
 
   it('rejects invalid ranges before native', async () => {
     await expect(
       saveAudioAsFile('off_abc', { kind: 'fs', path: '/tmp/out.wav' }, 'wav', {
-        ranges: [{ startMs: 10, endMs: 5 }],
+        ranges: [{ fromUs: 10_000, toUs: 5000 }],
       })
     ).rejects.toMatchObject({ code: AudioSaveErrorCode.INVALID_RANGE });
     expect(mockSaveBuffer).not.toHaveBeenCalled();
@@ -84,8 +84,10 @@ describe('saveAudioAsFile ranges plumbing', () => {
       { kind: 'fs', path: '/tmp/in.opus' },
       { kind: 'fs', path: '/tmp/out.wav' },
       'wav',
-      { ranges: [{ startMs: 0, endMs: 500 }] }
+      { ranges: [{ fromUs: 0, toUs: 500_000 }] }
     );
-    expect(mockSaveFile.mock.calls[0][7]).toEqual([{ startMs: 0, endMs: 500 }]);
+    expect(mockSaveFile.mock.calls[0][7]).toEqual([
+      { fromUs: 0, toUs: 500_000 },
+    ]);
   });
 });

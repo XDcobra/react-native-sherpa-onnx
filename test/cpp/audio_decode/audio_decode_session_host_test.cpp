@@ -193,3 +193,13 @@ TEST(AudioDecodeChunkFrames, StereoResampledChunkCountIsFrames) {
   EXPECT_EQ(d.result.totalFramesDecoded, total);
   EXPECT_EQ(d.samples.size(), static_cast<size_t>(total) * 2);
 }
+
+// The probe reports microseconds computed from the WAV frames (not whole milliseconds).
+TEST(AudioProbeDuration, WavDurationIsMicrosecondsFromFrames) {
+  // 16001 frames at 16 kHz = 1 000 062.5 us -> 1 000 062 (floor); stereo counts frames.
+  const std::string path = WriteWav("probe_16001.wav", 16000, 2, 16001, {100, -100});
+  const auto probe = sherpa::probeFileDuration(path.c_str());
+  EXPECT_TRUE(probe.isExact);
+  EXPECT_EQ(probe.durationUs, 1000062);
+  std::remove(path.c_str());
+}

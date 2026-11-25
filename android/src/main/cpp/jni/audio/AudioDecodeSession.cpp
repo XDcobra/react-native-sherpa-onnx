@@ -180,8 +180,8 @@ AudioFileProbeResult durationFromWavInfo(const WavInfo& wav) {
     return result;
   }
   const int64_t totalFrames = wav.dataSize / bytesPerFrame;
-  result.durationMs = (totalFrames * 1000) / wav.sampleRate;
-  result.isExact = result.durationMs >= 0;
+  result.durationUs = totalFrames * int64_t{1000000} / wav.sampleRate;
+  result.isExact = result.durationUs >= 0;
   return result;
 }
 
@@ -1673,11 +1673,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
       stream->time_base.num > 0) {
     const double sec = stream->duration * av_q2d(stream->time_base);
     if (sec > 0) {
-      result.durationMs = static_cast<int64_t>(sec * 1000.0);
+      result.durationUs = static_cast<int64_t>(sec * 1000000.0);
       result.isExact = true;
       AUDIO_DECODE_DBG(
-          "probe_duration_ok source=stream durationMs=%lld exact=%d iformat=%s fd=%d",
-          static_cast<long long>(result.durationMs),
+          "probe_duration_ok source=stream durationUs=%lld exact=%d iformat=%s fd=%d",
+          static_cast<long long>(result.durationUs),
           result.isExact ? 1 : 0,
           iformatName,
           inputFd);
@@ -1688,11 +1688,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
   if (fmtCtx->duration > 0) {
     const double sec = static_cast<double>(fmtCtx->duration) / AV_TIME_BASE;
     if (sec > 0) {
-      result.durationMs = static_cast<int64_t>(sec * 1000.0);
+      result.durationUs = static_cast<int64_t>(sec * 1000000.0);
       result.isExact = true;
       AUDIO_DECODE_DBG(
-          "probe_duration_ok source=format durationMs=%lld exact=%d iformat=%s fd=%d",
-          static_cast<long long>(result.durationMs),
+          "probe_duration_ok source=format durationUs=%lld exact=%d iformat=%s fd=%d",
+          static_cast<long long>(result.durationUs),
           result.isExact ? 1 : 0,
           iformatName,
           inputFd);
@@ -1709,11 +1709,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
       const double sec =
           static_cast<double>(st.st_size * 8) / static_cast<double>(fmtCtx->bit_rate);
       if (sec > 0) {
-        result.durationMs = static_cast<int64_t>(sec * 1000.0);
+        result.durationUs = static_cast<int64_t>(sec * 1000000.0);
         result.isExact = false;
         AUDIO_DECODE_DBG(
-            "probe_duration_ok source=bitrate durationMs=%lld exact=%d iformat=%s fd=%d",
-            static_cast<long long>(result.durationMs),
+            "probe_duration_ok source=bitrate durationUs=%lld exact=%d iformat=%s fd=%d",
+            static_cast<long long>(result.durationUs),
             result.isExact ? 1 : 0,
             iformatName,
             inputFd);
@@ -1930,7 +1930,7 @@ AudioFileProbeResult probeFileDuration(const char* pathOrFd, int inputFd) {
   }
 
   auto wavResult = probeWavDuration(pathOrFd, inputFd);
-  if (wavResult.durationMs >= 0) {
+  if (wavResult.durationUs >= 0) {
     return wavResult;
   }
 

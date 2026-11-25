@@ -25,8 +25,8 @@ std::shared_ptr<LiveVideoEntry> LiveVideoEntry::Create(
     ringBytes = MemoryBudget::DefaultRingMaxBytes(
         MemoryBudget::Instance().ramClass());
   }
-  e->ring_.Configure(opts.ringSeconds, ringBytes);
-  e->audioRing_.Configure(opts.ringSeconds, ringBytes / 4);
+  e->ring_.Configure(opts.ringUs, ringBytes);
+  e->audioRing_.Configure(opts.ringUs, ringBytes / 4);
   return e;
 }
 

@@ -351,8 +351,8 @@ TEST_F(TextRegistryFixture, SpatialSpanJsonRoundTrip) {
   span.quad[0] = 1.5f;
   span.quad[1] = 2.5f;
   span.origin = "textLayer";
-  span.hasPtsMs = true;
-  span.ptsMs = 12.5;
+  span.hasPtsUs = true;
+  span.ptsUs = 12345678901;  // 3.4 h: beyond 32 bits
   span.href = "https://example.com";
   std::string json = txt_span_json::encode({span});
   std::vector<TxtSpatialSpan> decoded;
@@ -365,8 +365,10 @@ TEST_F(TextRegistryFixture, SpatialSpanJsonRoundTrip) {
   EXPECT_FLOAT_EQ(decoded[0].quad[0], 1.5f);
   EXPECT_FLOAT_EQ(decoded[0].quad[1], 2.5f);
   EXPECT_EQ(decoded[0].origin, "textLayer");
-  EXPECT_TRUE(decoded[0].hasPtsMs);
-  EXPECT_DOUBLE_EQ(decoded[0].ptsMs, 12.5);
+  EXPECT_TRUE(decoded[0].hasPtsUs);
+  EXPECT_EQ(decoded[0].ptsUs, 12345678901);
+  EXPECT_NE(json.find("\"ptsUs\":12345678901"), std::string::npos) << json;
+  EXPECT_EQ(json.find("ptsMs"), std::string::npos) << json;
   EXPECT_EQ(decoded[0].href, "https://example.com");
 
   EXPECT_EQ(txt_span_json::encodeSlice({span}, 0, 1), json);

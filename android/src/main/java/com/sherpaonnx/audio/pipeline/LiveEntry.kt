@@ -79,8 +79,8 @@ class LiveEntry(
     map.putInt("channelCount", channelCount)
     map.putDouble("numSamples", numSamples.toDouble())
     map.putDouble(
-      "durationMs",
-      if (sampleRate > 0) (numSamples.toDouble() / sampleRate) * 1000.0 else 0.0,
+      "durationUs",
+      if (sampleRate > 0) (numSamples.toLong() * 1_000_000L / sampleRate).toDouble() else 0.0,
     )
     map.putDouble("totalSamplesWritten", totalSamplesWritten.toDouble())
     map.putBoolean("hasActiveSpool", hasActiveSpool)

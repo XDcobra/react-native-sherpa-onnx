@@ -850,7 +850,7 @@ function mapNativeSpatialSpan(raw: {
   confidence?: number;
   origin: string;
   pageNumber?: number;
-  ptsMs?: number;
+  ptsUs?: number;
   pageWidth?: number;
   pageHeight?: number;
   sectionIndex?: number;
@@ -895,8 +895,8 @@ function mapNativeSpatialSpan(raw: {
   if (raw.pageNumber != null && Number.isFinite(raw.pageNumber)) {
     span.pageNumber = Math.trunc(raw.pageNumber);
   }
-  if (raw.ptsMs != null && Number.isFinite(raw.ptsMs)) {
-    span.ptsMs = raw.ptsMs;
+  if (raw.ptsUs != null && Number.isFinite(raw.ptsUs)) {
+    span.ptsUs = Math.trunc(raw.ptsUs);
   }
   if (raw.pageWidth != null && Number.isFinite(raw.pageWidth)) {
     span.pageWidth = raw.pageWidth;

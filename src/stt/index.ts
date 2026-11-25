@@ -358,7 +358,7 @@ async function readOfflineAudioDurationMs(
     const info = await getPipelineAudioBufferInfo(bufferId);
     if (info.kind !== 'offlinePcmBuffer') return undefined;
     if (info.sampleRate > 0) return (info.numSamples / info.sampleRate) * 1000;
-    return info.durationMs;
+    return info.durationUs / 1000;
   } catch {
     return undefined;
   }

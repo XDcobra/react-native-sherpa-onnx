@@ -74,7 +74,7 @@ appendSamplesToLiveAudioBuffer(live, myFloat32Chunk2, 22050);
 
 // Marks EOS for the source, does not destroy the player.
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 ## API reference

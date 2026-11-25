@@ -54,7 +54,7 @@ const engine = await createStreamingStt({
 const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
-  windowSeconds: 120,
+  ringMs: 120_000,
 });
 
 const textOut = await createEmptyLiveTextBuffer({

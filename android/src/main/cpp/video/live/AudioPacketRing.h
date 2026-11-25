@@ -12,7 +12,7 @@ namespace video {
 
 class AudioPacketRing {
  public:
-  void Configure(int64_t ringSeconds, int64_t ringMaxBytes);
+  void Configure(int64_t ringUs, int64_t ringMaxBytes);
   Status Append(const EncodedPacket& pkt, AudioTimeline* timeline);
   /** Drop packets with pts < keepStartUs (aligned to video ring start). */
   void EvictBefore(int64_t keepStartUs);
@@ -29,7 +29,7 @@ class AudioPacketRing {
   std::vector<EncodedPacket> packets_;
   int64_t firstIndex_ = 0;
   int64_t bytes_ = 0;
-  int64_t ringSeconds_ = 10;
+  int64_t ringUs_ = 10000000;
   int64_t ringMaxBytes_ = 8LL * 1024 * 1024;
 };
 
