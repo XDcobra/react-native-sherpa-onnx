@@ -124,7 +124,7 @@ describe('encodeMixPlan', () => {
     // track: video, start rounded to whole µs.
     expect(w.numbers.slice(45, 51)).toEqual([2, 5, 0, 0, -1, 3_250_000]);
     // ducking: 1 target, 1 trigger, -9 dB, default attack / release, music, voice.
-    expect(w.numbers.slice(61, 68)).toEqual([1, 1, -9, 50, 300, 0, 1]);
+    expect(w.numbers.slice(61, 68)).toEqual([1, 1, -9, 50_000, 300_000, 0, 1]);
     // crossfade voice -> track, 200 ms, equal power.
     expect(w.numbers.slice(68)).toEqual([1, 2, 200_000, 1]);
   });

@@ -410,7 +410,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
-Streaming-only types (`LiveSttEngine`, `SttPipelineHandle`, `SttPipelineOptions`, `StreamingSttInitOptions`, `EndpointConfig`, …): [stt-streaming.md](stt-streaming.md#types).
+Streaming-only types (`StreamingSttEngine`, `SttPipelineHandle`, `SttPipelineOptions`, `StreamingSttInitializeOptions`, `EndpointConfig`, …): [stt-streaming.md](stt-streaming.md#types).
 
 ### Related buffer types
 

@@ -13,6 +13,7 @@ import {
   type DetectionSource,
   type PunctuationDetectModelResult,
 } from '../types/modelDetect';
+import { sdkError } from '../sdkError';
 
 export type PunctuationModelType = 'ct_transformer' | 'cnn_bilstm' | 'auto';
 export type OnlinePunctuationModelType = Extract<
@@ -138,8 +139,9 @@ export async function createOnlinePunctuationConfig(
       });
     }
     const suffix = detect.error ? `: ${detect.error}` : '';
-    throw new Error(
-      `PUNCTUATION_INVALID_ARGUMENT: StreamingPunctuationEngine requires an online-capable cnn_bilstm model${suffix}`
+    throw sdkError(
+      'PUNCTUATION_INVALID_ARGUMENT',
+      `StreamingPunctuationEngine requires an online-capable cnn_bilstm model${suffix}`
     );
   }
   return detect;

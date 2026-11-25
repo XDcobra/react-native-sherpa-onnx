@@ -16,6 +16,7 @@ import type {
   ConfigureCodecsOptions,
 } from './types';
 import { CODEC_POLICIES, CODEC_RESOURCES } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -23,8 +24,9 @@ const getNative = (): Spec =>
 function assertPolicy(value: CodecPolicy | undefined, field: string): void {
   if (value === undefined) return;
   if (!CODEC_POLICIES.includes(value)) {
-    throw new Error(
-      `CODEC_INVALID_ARGUMENT: ${field} must be hardware | software | preferHardware`
+    throw sdkError(
+      'CODEC_INVALID_ARGUMENT',
+      `${field} must be hardware | software | preferHardware`
     );
   }
 }
@@ -32,8 +34,9 @@ function assertPolicy(value: CodecPolicy | undefined, field: string): void {
 function assertBudget(value: number | undefined, field: string): void {
   if (value === undefined) return;
   if (!Number.isInteger(value) || value < 1 || value > 4) {
-    throw new Error(
-      `CODEC_INVALID_ARGUMENT: budgets.${field} must be an integer in [1, 4]`
+    throw sdkError(
+      'CODEC_INVALID_ARGUMENT',
+      `budgets.${field} must be an integer in [1, 4]`
     );
   }
 }
@@ -57,8 +60,9 @@ export async function configureCodecs(
     }
     for (const key of Object.keys(budgets) as CodecResource[]) {
       if (!CODEC_RESOURCES.includes(key)) {
-        throw new Error(
-          `CODEC_INVALID_ARGUMENT: unknown budget resource '${key}'`
+        throw sdkError(
+          'CODEC_INVALID_ARGUMENT',
+          `unknown budget resource '${key}'`
         );
       }
     }
@@ -77,7 +81,7 @@ export async function configureCodecs(
 export async function getCodecInfo(): Promise<CodecInfo> {
   const raw = await getNative().getCodecInfo();
   if (typeof raw !== 'string' || raw.length === 0) {
-    throw new Error('CODEC_INVALID_ARGUMENT: empty codec info');
+    throw sdkError('CODEC_INVALID_ARGUMENT', 'empty codec info');
   }
   const info = JSON.parse(raw) as CodecInfo;
   if (__DEV__) {

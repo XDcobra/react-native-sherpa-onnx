@@ -24,7 +24,6 @@ internal object TtsNative {
     maxNumSentences: Int,
     silenceScale: Float,
     provider: String?,
-    kokoroLang: String?,
   ): HashMap<String, Any>?
 
   @JvmStatic

@@ -1,5 +1,6 @@
 import { assertFileSourceSupportedOnPlatform } from '../fileio/platformValidation';
 import type { FileSource } from '../fileio/types';
+import { sdkError } from '../sdkError';
 
 /**
  * Burned-in text and captions (E26). The description crosses the bridge as is;
@@ -108,7 +109,7 @@ function isFiniteNumber(v: unknown): v is number {
 }
 
 function fail(at: string, what: string): never {
-  throw new Error(`VIDEO_INVALID_ARGUMENT: ${at}${what}`);
+  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at}${what}`);
 }
 
 /**

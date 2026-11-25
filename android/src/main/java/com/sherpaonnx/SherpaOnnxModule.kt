@@ -3735,7 +3735,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
-  override fun startMicToLiveAudioBuffer(liveBufferId: String, options: ReadableMap?, promise: Promise) {
+  override fun startMicToLiveAudioBuffer(liveBufferId: String, promise: Promise) {
     try {
       // Stop any existing mic sink
       micToLiveSink?.stop()
@@ -3750,15 +3750,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
       if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
         throw IllegalStateException("Live buffer is finalized, cannot capture into it")
-      }
-
-      // Compatibility option: emitToJs now toggles centralized append-event emission.
-      if (options?.hasKey("emitToJs") == true && !options.isNull("emitToJs")) {
-        val emitToJs = options.getBoolean("emitToJs")
-        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.configureLiveAppendEvents(
-          liveBufferId = liveBufferId,
-          enabled = emitToJs,
-        )
       }
 
       val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(
@@ -4472,16 +4463,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           map.putInt("displayHeight", (raw["displayHeight"] as? Number)?.toInt() ?: 0)
           map.putInt("rotation", (raw["rotation"] as? Number)?.toInt() ?: 0)
           map.putMap(
-            "colour",
+            "color",
             Arguments.createMap().apply {
-              putInt("primaries", (raw["colourPrimaries"] as? Number)?.toInt() ?: 2)
-              putInt("transfer", (raw["colourTransfer"] as? Number)?.toInt() ?: 2)
-              putInt("matrix", (raw["colourMatrix"] as? Number)?.toInt() ?: 2)
-              putInt("range", (raw["colourRange"] as? Number)?.toInt() ?: 0)
+              putInt("primaries", (raw["colorPrimaries"] as? Number)?.toInt() ?: 2)
+              putInt("transfer", (raw["colorTransfer"] as? Number)?.toInt() ?: 2)
+              putInt("matrix", (raw["colorMatrix"] as? Number)?.toInt() ?: 2)
+              putInt("range", (raw["colorRange"] as? Number)?.toInt() ?: 0)
             },
           )
           // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
-          (raw["colourJson"] as? String)?.let { map.putString("colourJson", it) }
+          (raw["colorJson"] as? String)?.let { map.putString("colorJson", it) }
         }
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {

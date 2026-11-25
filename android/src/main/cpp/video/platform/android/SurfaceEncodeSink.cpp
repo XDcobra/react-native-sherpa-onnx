@@ -14,7 +14,7 @@ Result<std::unique_ptr<SurfaceEncodeSink>> SurfaceEncodeSink::Create(
   Result<std::unique_ptr<SurfaceEncodeSink>> r;
   if (device == nullptr || encoder == nullptr || encoder->inputMode() != EncoderInput::Surface ||
       encoder->inputWindow() == nullptr) {
-    r.status = Status::Fail(kErrInvalidState, "the encoder has no input Surface");
+    r.status = Status::Fail(kErrEncodeFailed, "the encoder has no input Surface");
     return r;
   }
   auto* window = static_cast<ANativeWindow*>(encoder->inputWindow());
@@ -41,7 +41,7 @@ SurfaceEncodeSink::~SurfaceEncodeSink() {
 
 Status SurfaceEncodeSink::Record(Renderer& renderer, const TargetTexture& canvas, int64_t ptsUs) {
   if (recorded_) {
-    return Status::Fail(kErrInvalidState, "surface sink: previous frame not presented");
+    return Status::Fail(kErrComposeInternal, "surface sink: previous frame not presented");
   }
   Status st = renderer.ToOutputRgba(canvas, compensation_.m, compensation_.bias, window_);
   if (!st.ok) {
@@ -55,7 +55,7 @@ Status SurfaceEncodeSink::Record(Renderer& renderer, const TargetTexture& canvas
 Status SurfaceEncodeSink::Submitted(FenceValue fence, std::vector<EncodedPacket>* out) {
   (void)fence;
   if (!recorded_) {
-    return Status::Fail(kErrInvalidState, "surface sink: nothing recorded");
+    return Status::Fail(kErrComposeInternal, "surface sink: nothing recorded");
   }
   const auto t0 = std::chrono::steady_clock::now();
   Status st = device_->PresentWindow(window_.target, ptsUs_ * 1000);

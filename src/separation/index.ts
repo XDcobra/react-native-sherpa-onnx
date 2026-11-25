@@ -54,6 +54,7 @@ import {
   runOfflineSeparationPipeline,
 } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { sdkError } from '../sdkError';
 
 let separationInstanceCounter = 0;
 
@@ -132,8 +133,9 @@ async function separateLiveOverload(
 
   const numStems = await SherpaOnnx.getSeparationNumStems(instanceId);
   if (audioOuts.length !== numStems) {
-    throw new Error(
-      `${SeparationErrorCode.INVALID_ARGUMENT}: separate() expects ${numStems} output buffers, got ${audioOuts.length}`
+    throw sdkError(
+      SeparationErrorCode.INVALID_ARGUMENT,
+      `separate() expects ${numStems} output buffers, got ${audioOuts.length}`
     );
   }
 
@@ -156,8 +158,9 @@ async function separateLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'SEPARATION_ERROR: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'SEPARATION_ERROR',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -332,15 +335,17 @@ export async function createSeparation(
         audioOuts.length > 0 && audioOuts.every(isLiveAudioSource);
 
       if (audioOuts.some(isLiveAudioSource) && !outsAreAllLive) {
-        throw new Error(
-          `${SeparationErrorCode.INVALID_ARGUMENT}: separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
+        throw sdkError(
+          SeparationErrorCode.INVALID_ARGUMENT,
+          `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
         );
       }
 
       if (inIsLive || outsAreAllLive) {
         if (!(inIsLive && outsAreAllLive)) {
-          throw new Error(
-            `${SeparationErrorCode.INVALID_ARGUMENT}: separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
+          throw sdkError(
+            SeparationErrorCode.INVALID_ARGUMENT,
+            `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
           );
         }
         return separateLiveOverload(
@@ -357,8 +362,9 @@ export async function createSeparation(
 
       const numStems = await SherpaOnnx.getSeparationNumStems(instanceId);
       if (audioOuts.length !== numStems) {
-        throw new Error(
-          `${SeparationErrorCode.INVALID_ARGUMENT}: separate() expects ${numStems} output buffers, got ${audioOuts.length}`
+        throw sdkError(
+          SeparationErrorCode.INVALID_ARGUMENT,
+          `separate() expects ${numStems} output buffers, got ${audioOuts.length}`
         );
       }
 
@@ -376,8 +382,9 @@ export async function createSeparation(
           inInfo.kind === 'offlinePcmBuffer' &&
           inInfo.sampleRate !== modelSampleRateHz
         ) {
-          throw new Error(
-            `${SeparationErrorCode.INVALID_ARGUMENT}: Input sample rate (${inInfo.sampleRate} Hz) must match separation model sample rate (${modelSampleRateHz} Hz) when using segmentation. Decode or resample the input before separate().`
+          throw sdkError(
+            SeparationErrorCode.INVALID_ARGUMENT,
+            `Input sample rate (${inInfo.sampleRate} Hz) must match separation model sample rate (${modelSampleRateHz} Hz) when using segmentation. Decode or resample the input before separate().`
           );
         }
       }
@@ -473,7 +480,6 @@ export async function createSeparation(
 
 export type {
   SeparationModelType,
-  SeparationConcreteModelType,
   SeparationInitOptionsShared,
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,

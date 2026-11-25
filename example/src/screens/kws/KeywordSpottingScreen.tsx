@@ -376,7 +376,7 @@ export default function KeywordSpottingScreen() {
       if (!mountedRef.current) return;
 
       if (sourceMode === 'mic') {
-        await startMicToLiveAudioBuffer(liveAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveAudio);
         setStatus('Listening (mic). Say a keyword…');
         await pipeline.completed;
         setStatus('Mic session completed');

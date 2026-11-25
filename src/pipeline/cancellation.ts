@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 /** Error codes thrown by the offline segment orchestrator. */
 export const OrchestrationErrorCode = {
   /** The run was stopped through `signal`. */
@@ -16,7 +17,7 @@ export type OrchestrationCancelledError = Error & {
 /** Creates the error thrown when a run is stopped through `signal`. */
 export function createOrchestrationCancelledError(): OrchestrationCancelledError {
   return Object.assign(
-    new Error(`${OrchestrationErrorCode.CANCELLED}: operation cancelled`),
+    sdkError(OrchestrationErrorCode.CANCELLED, `operation cancelled`),
     {
       name: 'AbortError' as const,
       code: OrchestrationErrorCode.CANCELLED,

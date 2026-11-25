@@ -89,102 +89,84 @@ static OcrGranularity ParseGranularity(NSString *raw) {
             : "";
     auto detect =
         DetectOcrModel(modelDir ? [modelDir UTF8String] : "", type, quant);
-    NSMutableDictionary *files = [NSMutableDictionary dictionary];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
     if (!detect.detPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.detPath.c_str()];
-      files[@"det"] = p;
       paths[@"det"] = p;
     }
     if (!detect.recPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.recPath.c_str()];
-      files[@"rec"] = p;
       paths[@"rec"] = p;
     }
     if (!detect.clsPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.clsPath.c_str()];
-      files[@"cls"] = p;
       paths[@"cls"] = p;
     }
     if (!detect.recDictPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.recDictPath.c_str()];
-      files[@"recInferenceYml"] = p;
       paths[@"rec_dict"] = p;
     }
     if (!detect.manifestPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.manifestPath.c_str()];
-      files[@"manifest"] = p;
       paths[@"manifest"] = p;
     }
     if (!detect.visionEncoderPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.visionEncoderPath.c_str()];
-      files[@"vision_encoder"] = p;
       paths[@"vision_encoder"] = p;
     }
     if (!detect.visionEncoderDataPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.visionEncoderDataPath.c_str()];
-      files[@"vision_encoder_data"] = p;
       paths[@"vision_encoder_data"] = p;
     }
     if (!detect.embedTokensPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.embedTokensPath.c_str()];
-      files[@"embed_tokens"] = p;
       paths[@"embed_tokens"] = p;
     }
     if (!detect.embedTokensDataPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.embedTokensDataPath.c_str()];
-      files[@"embed_tokens_data"] = p;
       paths[@"embed_tokens_data"] = p;
     }
     if (!detect.embeddingPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.embeddingPath.c_str()];
-      files[@"embedding"] = p;
       paths[@"embedding"] = p;
     }
     if (!detect.embeddingDataPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.embeddingDataPath.c_str()];
-      files[@"embedding_data"] = p;
       paths[@"embedding_data"] = p;
     }
     if (!detect.decoderPath.empty()) {
       NSString *p = [NSString stringWithUTF8String:detect.decoderPath.c_str()];
-      files[@"decoder"] = p;
       paths[@"decoder"] = p;
     }
     if (!detect.decoderDataPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.decoderDataPath.c_str()];
-      files[@"decoder_data"] = p;
       paths[@"decoder_data"] = p;
     }
     if (!detect.tokenizerPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.tokenizerPath.c_str()];
-      files[@"tokenizer"] = p;
       paths[@"tokenizer"] = p;
     }
     if (!detect.patchEmbedPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.patchEmbedPath.c_str()];
-      files[@"patch_embed"] = p;
       paths[@"patch_embed"] = p;
     }
     if (!detect.patchEmbedDataPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.patchEmbedDataPath.c_str()];
-      files[@"patch_embed_data"] = p;
       paths[@"patch_embed_data"] = p;
     }
     if (!detect.posEmbedPath.empty()) {
       NSString *p =
           [NSString stringWithUTF8String:detect.posEmbedPath.c_str()];
-      files[@"pos_embed"] = p;
       paths[@"pos_embed"] = p;
     }
     NSMutableArray *sources = [NSMutableArray array];
@@ -204,7 +186,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
       @"hasRec" : @(detect.hasRec),
       @"hasCls" : @(detect.hasCls),
       @"hasRecYml" : @(detect.hasRecYml),
-      @"files" : files,
       @"paths" : paths,
       @"detectionSources" : sources,
       @"detectedModels" : detectedModels,

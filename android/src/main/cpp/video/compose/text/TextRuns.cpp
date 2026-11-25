@@ -169,7 +169,7 @@ Status PrepareTextRuns(const std::vector<TextSpec>& specs, int canvasW, int canv
                               " px area limit (a smaller size or scale, or a narrower maxWidth)");
     }
     if (run.layout.wordRects.size() != run.request.words.size()) {
-      return Status::Fail(kErrInvalidState, "texts[" + std::to_string(i) +
+      return Status::Fail(kErrComposeTextFailed, "texts[" + std::to_string(i) +
                                             "]: the engine reported the wrong number of words");
     }
     const double bw = run.layout.block.w;

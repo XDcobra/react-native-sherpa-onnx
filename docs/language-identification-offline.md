@@ -298,7 +298,6 @@ Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgres
 | --- | --- |
 | `LanguageIdModelType` | `'whisper'` |
 | `LANGUAGE_ID_MODEL_TYPES` | Readonly runtime list of model types |
-| `LanguageIdConcreteModelType` | Alias of `LanguageIdModelType` (non-`auto`) |
 | `LanguageIdDetectOptions` | Options for `detectLanguageIdModel` (`modelType?`, `assetName?`, `quantization?`) |
 | `LanguageIdDetectResult` | Return of `detectLanguageIdModel()` |
 | `LanguageIdentificationInitializeOptions` | Init options for `createLanguageIdentification` (`modelSource`, `customConfig`, `quantization`, `numThreads`, …) |

@@ -297,7 +297,7 @@ class CoreTextRasterizer : public TextRasterizer {
                                                    static_cast<size_t>(h), 8,
                                                    static_cast<size_t>(w) * 4, cs.get(),
                                                    kCGImageAlphaPremultipliedLast));
-        if (!ctx) return Status::Fail(kErrInvalidState, "no bitmap context");
+        if (!ctx) return Status::Fail(kErrComposeTextFailed, "no bitmap context");
         CGContextSetShouldAntialias(ctx.get(), true);
         CGContextSetAllowsFontSmoothing(ctx.get(), false);
         CGContextSetShouldSmoothFonts(ctx.get(), false);

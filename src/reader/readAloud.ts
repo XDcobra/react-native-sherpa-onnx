@@ -15,6 +15,7 @@ import type {
   ReaderRange,
   ReaderTextSlice,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /** One spoken sentence or word, mapped onto the reader. */
 export type ReadAloudUnit = {
@@ -156,7 +157,7 @@ export async function createReadAloudTimeline(
   const source = options.text ?? slice?.buffer;
   if (!source) {
     throw Object.assign(
-      new Error('ERR_READER_INVALID_ARGUMENT: pass `text` or `slice`'),
+      sdkError('ERR_READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
       { code: 'ERR_READER_INVALID_ARGUMENT' }
     );
   }

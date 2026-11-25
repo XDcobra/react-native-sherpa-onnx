@@ -20,6 +20,8 @@ import type {
   AudioPeaksImages,
 } from './types';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
+import { parseColorString } from '../videobuffer/colorString';
+import { sdkError } from '../sdkError';
 
 export type {
   AudioPeaks,
@@ -37,9 +39,7 @@ const getNative = (): Spec =>
 let operationCounter = 0;
 
 function invalid(message: string): Error {
-  return Object.assign(new Error(`AUDIO_PEAKS_INVALID_ARGUMENT: ${message}`), {
-    code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
-  });
+  return sdkError('AUDIO_PEAKS_INVALID_ARGUMENT', message);
 }
 
 function wholeUs(v: unknown, what: string, min: number): number {
@@ -81,10 +81,11 @@ function rgb(
   fallback: string,
   what: string
 ): number[] {
-  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex ?? fallback);
-  if (!m) throw invalid(`${what} must be #rrggbb`);
-  const v = parseInt(m[1]!, 16);
-  return [Math.floor(v / 65536) % 256, Math.floor(v / 256) % 256, v % 256];
+  const [r, g, b] = parseColorString(hex ?? fallback, what, {
+    alpha: false,
+    code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
+  });
+  return [r, g, b].map((c) => Math.round(c * 255));
 }
 
 function copyChecked(
@@ -162,9 +163,7 @@ export async function computeAudioPeaks(
   const encoded = encodeSource(source);
   const signal = o.signal;
   if (signal?.aborted) {
-    throw Object.assign(new Error('AUDIO_PEAKS_CANCELLED: aborted'), {
-      code: 'AUDIO_PEAKS_CANCELLED',
-    });
+    throw sdkError('AUDIO_PEAKS_CANCELLED', 'aborted');
   }
   const operationId = `peaks_${Date.now().toString(36)}_${++operationCounter}`;
   const native = getNative();
@@ -191,9 +190,7 @@ export async function computeAudioPeaks(
         // already gone
       }
     }
-    throw Object.assign(new Error('AUDIO_PEAKS_CANCELLED: aborted'), {
-      code: 'AUDIO_PEAKS_CANCELLED',
-    });
+    throw sdkError('AUDIO_PEAKS_CANCELLED', 'aborted');
   }
   const peaksId = String(raw.peaksId ?? '');
   const bucketCount = Number(raw.bucketCount ?? 0);
@@ -203,7 +200,7 @@ export async function computeAudioPeaks(
   const live = () => {
     if (released) {
       throw Object.assign(
-        new Error('AUDIO_PEAKS_NOT_FOUND: peaks were released'),
+        sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were released'),
         { code: 'AUDIO_PEAKS_NOT_FOUND' }
       );
     }

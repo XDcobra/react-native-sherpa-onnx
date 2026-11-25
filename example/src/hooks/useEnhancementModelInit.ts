@@ -7,7 +7,7 @@ import {
   type EnhancementConcreteModelType,
   type EnhancementEngine,
 } from 'react-native-sherpa-onnx/enhancement';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearEnhancementCache,
   getEnhancementCache,
@@ -158,7 +158,7 @@ export function useEnhancementModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const engine = await createEnhancement({
           modelSource,
@@ -279,7 +279,7 @@ export function useEnhancementModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(folder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const engine = await createEnhancement(
           buildEnhancementAutoInitializeOptions(modelSource, kind, {
@@ -327,7 +327,7 @@ export function useEnhancementModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult = await fillEnhancementCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
+        modelPath,
         { modelTypeOverride: customInitForm.modelType }
       );
       setCustomInitForm({

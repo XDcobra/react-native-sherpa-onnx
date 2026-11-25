@@ -1,6 +1,7 @@
 import { detectDiarizationModel } from '../diarization';
 import type { FileSource } from '../fileio/types';
 import type { SpeechPyannoteSegmentationPolicy } from './engine-types';
+import { sdkError } from '../sdkError';
 
 export async function resolveSpeechPyannoteModelForPolicy(
   modelPath: FileSource
@@ -21,8 +22,9 @@ export async function resolveSpeechPyannoteModelForPolicy(
         ? detect.error.trim()
         : 'diarization segmentation model detection failed';
     throw Object.assign(
-      new Error(
-        `POLICY_MODEL_UNAVAILABLE: speech_pyannote_segmentation requires a detectable pyannote/reverb pack (${detail})`
+      sdkError(
+        'POLICY_MODEL_UNAVAILABLE',
+        `speech_pyannote_segmentation requires a detectable pyannote/reverb pack (${detail})`
       ),
       { code: 'POLICY_MODEL_UNAVAILABLE' }
     );

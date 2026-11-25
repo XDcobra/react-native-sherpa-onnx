@@ -18,8 +18,6 @@ export type SpeakerEmbeddingModelType = 'wespeaker' | '3d-speaker' | 'nemo';
 export const SPEAKER_EMBEDDING_MODEL_TYPES: readonly SpeakerEmbeddingModelType[] =
   ['wespeaker', '3d-speaker', 'nemo'] as const;
 
-export type SpeakerEmbeddingConcreteModelType = SpeakerEmbeddingModelType;
-
 export type SpeakerEmbeddingDetectResult = SpeakerEmbeddingDetectModelResult;
 
 export type SpeakerEmbeddingInitOptionsShared = {
@@ -39,7 +37,7 @@ export type SpeakerEmbeddingAutoInitializeOptions =
 export type SpeakerEmbeddingCustomInitializeOptions =
   SpeakerEmbeddingInitOptionsShared & {
     initMode: 'custom';
-    modelType: SpeakerEmbeddingConcreteModelType;
+    modelType: SpeakerEmbeddingModelType;
     customConfig: SpeakerEmbeddingCustomConfig;
   };
 

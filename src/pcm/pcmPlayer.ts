@@ -6,6 +6,7 @@ import type {
   PcmPlayerAudioBuffer,
 } from './types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer/index';
+import { sdkError } from '../sdkError';
 
 let pcmPlayerCounter = 0;
 
@@ -29,9 +30,7 @@ function getEventEmitter(): NativeEventEmitter {
 }
 
 function invalidConfig(message: string): Error {
-  return Object.assign(new Error(`PCM_PLAYER_INVALID_CONFIG: ${message}`), {
-    code: 'PCM_PLAYER_INVALID_CONFIG',
-  });
+  return sdkError('PCM_PLAYER_INVALID_CONFIG', message);
 }
 
 /**

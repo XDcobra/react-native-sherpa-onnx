@@ -36,6 +36,7 @@ import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import type { PunctuationPipelineHandle } from './streamingTypes';
 import { buildOfflinePunctuationInitBridgeOptions } from './punctuationNativeBridge';
+import { sdkError } from '../sdkError';
 
 let offlinePunctInstanceCounter = 0;
 
@@ -121,8 +122,9 @@ async function punctuateLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'PUNCTUATION_ERROR: segmentation engine did not produce a segment buffer for text domain'
+    throw sdkError(
+      'PUNCTUATION_ERROR',
+      'segmentation engine did not produce a segment buffer for text domain'
     );
   }
 
@@ -238,8 +240,9 @@ export async function createOfflinePunctuation(
       if (result.outputBuffer) {
         const info = await getPipelineTextBufferInfo(result.outputBuffer);
         if (info.kind !== 'offlineTextBuffer') {
-          throw new Error(
-            'PUNCTUATION_ORCHESTRATION_ERROR: segmented punctuation produced a non-offline text output'
+          throw sdkError(
+            'PUNCTUATION_ORCHESTRATION_ERROR',
+            'segmented punctuation produced a non-offline text output'
           );
         }
         const finalText =
@@ -297,8 +300,9 @@ export async function createOfflinePunctuation(
 
       if (inIsLive || outIsLive) {
         if (!(inIsLive && outIsLive)) {
-          throw new Error(
-            'PUNCTUATION_INVALID_ARGUMENT: punctuate() overload mismatch. Use (OfflineText, OfflineText, options?) or (LiveText, LiveText, options).'
+          throw sdkError(
+            'PUNCTUATION_INVALID_ARGUMENT',
+            'punctuate() overload mismatch. Use (OfflineText, OfflineText, options?) or (LiveText, LiveText, options).'
           );
         }
         return punctuateLiveOverload(

@@ -21,7 +21,6 @@ internal object TtsInitOptionsParser {
     val silenceScale: Double?,
     val provider: String?,
     val lexiconLanguageId: String?,
-    val kokoroLang: String?,
     val quantization: String?,
   )
 
@@ -44,7 +43,6 @@ internal object TtsInitOptionsParser {
       silenceScale = optionalDouble(options, "silenceScale"),
       provider = optionalString(options, "provider"),
       lexiconLanguageId = optionalString(options, "lexiconLanguageId"),
-      kokoroLang = optionalString(options, "kokoroLang"),
       quantization = optionalString(options, "quantization"),
     )
   }

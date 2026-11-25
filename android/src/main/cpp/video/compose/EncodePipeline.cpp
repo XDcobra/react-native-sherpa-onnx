@@ -30,7 +30,7 @@ EncodePipeline::~EncodePipeline() {
 
 Status EncodePipeline::Begin(int width, int height, TextureFormat canvasFormat) {
   if (renderer_ == nullptr || sink_ == nullptr) {
-    return Status::Fail(kErrInvalidState, "pipeline without a renderer or sink");
+    return Status::Fail(kErrComposeInternal, "pipeline without a renderer or sink");
   }
   auto c = renderer_->CreateTarget(width, height, canvasFormat);
   if (!c.ok()) {
@@ -65,7 +65,7 @@ Status EncodePipeline::Push(const Scene& scene, const FrameLookup& frames,
                             std::vector<std::shared_ptr<void>> leases, int64_t ptsUs,
                             std::vector<EncodedPacket>* out) {
   if (canvas_.target == 0) {
-    return Status::Fail(kErrInvalidState, "pipeline not begun");
+    return Status::Fail(kErrComposeInternal, "pipeline not begun");
   }
   Status st = WaitForSlot(out);
   if (!st.ok) {

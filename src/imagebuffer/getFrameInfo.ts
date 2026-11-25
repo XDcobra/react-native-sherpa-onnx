@@ -5,6 +5,7 @@ import type {
   OfflineImageBufferIdSource,
   OfflineImageFrameInfo,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -22,15 +23,17 @@ function resolveImageBufferId(source: OfflineImageBufferIdSource): string {
       return (source as { bufferId: string }).bufferId;
     }
   }
-  throw new Error(
-    `${ImageErrorCode.INVALID_ARGUMENT}: invalid ImageBuffer id source`
+  throw sdkError(
+    ImageErrorCode.INVALID_ARGUMENT,
+    `invalid ImageBuffer id source`
   );
 }
 
 function assertImageBufferId(id: string): void {
   if (!IMAGE_BUFFER_ID_PATTERN.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
 }

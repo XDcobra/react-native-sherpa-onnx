@@ -57,10 +57,10 @@ export interface VideoPreviewComposition {
   crop?: ExportVideoCrop;
   /**
    * E25: the default colour look of the clip segments (a segment's own
-   * `colourOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
+   * `colorOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
    * SDR picture of the export (HDR and Log tone mapped).
    */
-  colourOverride?: import('../videobuffer/types').VideoColourOverride;
+  colorOverride?: import('../videobuffer/types').VideoColorOverride;
   lut?: import('../videobuffer/types').VideoLut;
   /**
    * The sound. `{ source: 'track' }` (default): the clip's track cut like the
@@ -238,6 +238,12 @@ export const VideoPreviewErrorCode = {
   VIDEO_DECODER_BUDGET_EXCEEDED: 'VIDEO_DECODER_BUDGET_EXCEEDED',
   /** A composition (or `renderer: 'compositor'`) needs the GPU compositor and there is none. */
   VIDEO_GPU_UNAVAILABLE: 'VIDEO_GPU_UNAVAILABLE',
+  /** A source of the composition (a layer image, a video) has no usable decoder on this device. */
+  VIDEO_DECODER_UNAVAILABLE: 'VIDEO_DECODER_UNAVAILABLE',
+  /** The platform text engine is missing or failed on one of the `texts`: change or drop them. */
+  VIDEO_COMPOSE_TEXT_FAILED: 'VIDEO_COMPOSE_TEXT_FAILED',
+  /** A compositor pipeline invariant failed (an SDK bug); recreating the player may help. */
+  VIDEO_COMPOSE_INTERNAL: 'VIDEO_COMPOSE_INTERNAL',
 } as const;
 
 export type VideoPreviewErrorCode =

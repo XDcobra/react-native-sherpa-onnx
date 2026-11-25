@@ -75,16 +75,17 @@ describe('canvas and framing wire format', () => {
       canvas: {
         width: 1080,
         height: 1920,
-        background: { blur: { radius: 40 } },
+        background: { blur: { radius: 0.0625 } },
       },
       fit: 'fit',
     });
+    // The blur is a fraction of the shorter side; the wire carries its pixels.
     expect(exportOptions().framing).toEqual([
-      1080, 1920, 1, 0, 0, 0, 40, 2, 0.5, 0.5, 1, 0,
+      1080, 1920, 1, 0, 0, 0, 67.5, 2, 0.5, 0.5, 1, 0,
     ]);
   });
 
-  it('sends a colour background as sRGB', async () => {
+  it('sends a color background as sRGB', async () => {
     await exportVideo(OFF, dest, 'mp4', {
       canvas: { width: 1080, height: 1080, background: { color: '#ff8000' } },
     });
@@ -156,10 +157,18 @@ describe('canvas and framing wire format', () => {
         canvas: {
           width: 10,
           height: 10,
-          background: { blur: { radius: 300 } },
+          background: { blur: { radius: 0.3 } },
         },
       },
-      /radius/,
+      /blur.radius must be 0..0.25 \(of the canvas's shorter side\)/,
+    ],
+    [
+      { canvas: { width: 10, height: 10, background: { color: '#f808' } } },
+      /canvas.background.color has no alpha/,
+    ],
+    [
+      { canvas: { width: 10, height: 10, background: { color: '#ff880080' } } },
+      /canvas.background.color has no alpha/,
     ],
     [
       {
@@ -245,7 +254,7 @@ describe('getExportOutputSize and probeVideo', () => {
     );
   });
 
-  it('probeVideo returns the upright size, rotation and colour', async () => {
+  it('probeVideo returns the upright size, rotation and color', async () => {
     native.probeVideoFileContainer.mockResolvedValue({
       inputFormatName: 'mov',
       codecName: 'h264',
@@ -254,7 +263,7 @@ describe('getExportOutputSize and probeVideo', () => {
       displayWidth: 1080,
       displayHeight: 1920,
       rotation: 90,
-      colour: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
+      color: { primaries: 1, transfer: 1, matrix: 1, range: 1 },
     });
     const p = await probeVideo({ kind: 'fs', path: '/tmp/a.mp4' });
     expect(p).toEqual({
@@ -262,7 +271,7 @@ describe('getExportOutputSize and probeVideo', () => {
       displayHeight: 1920,
       rotation: 90,
       // E25 added the curve and the bit depth (here named from the H.273 code).
-      colour: {
+      color: {
         primaries: 1,
         transfer: 1,
         matrix: 1,

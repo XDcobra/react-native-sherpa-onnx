@@ -31,6 +31,7 @@ import {
   type LabelOfflineSegmentsResult,
   type SegmentedLanguageIdentificationResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 let instanceCounter = 0;
 
@@ -43,8 +44,9 @@ export async function createLanguageIdentification(
   options: LanguageIdentificationInitializeOptions
 ): Promise<LanguageIdentificationEngine> {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options must be an object`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options must be an object`
     );
   }
 
@@ -56,10 +58,9 @@ export async function createLanguageIdentification(
     bridgeOptions
   );
   if (!initResult.success) {
-    throw new Error(
-      `${LanguageIdErrorCode.INIT_FAILED}: ${
-        initResult.error ?? 'Failed to initialize language identification'
-      }`
+    throw sdkError(
+      LanguageIdErrorCode.INIT_FAILED,
+      `${initResult.error ?? 'Failed to initialize language identification'}`
     );
   }
 
@@ -78,21 +79,24 @@ export async function createLanguageIdentification(
     | LanguageIdentificationPipelineHandle
   > => {
     if (isDestroyed) {
-      throw new Error(
-        `${LanguageIdErrorCode.DESTROYED}: Language identification engine instance ${instanceId} has been destroyed`
+      throw sdkError(
+        LanguageIdErrorCode.DESTROYED,
+        `Language identification engine instance ${instanceId} has been destroyed`
       );
     }
     if (audioOrLive == null) {
-      throw new Error(
-        `${LanguageIdErrorCode.INVALID_ARGUMENT}: audio buffer is required`
+      throw sdkError(
+        LanguageIdErrorCode.INVALID_ARGUMENT,
+        `audio buffer is required`
       );
     }
 
     // Mode 3: identify(liveAudio, liveText, options)
     if (isLiveAudioSource(audioOrLive) && isLiveTextSource(second)) {
       if (third == null || typeof third !== 'object') {
-        throw new Error(
-          `${LanguageIdErrorCode.INVALID_ARGUMENT}: live identify requires options with segmentation`
+        throw sdkError(
+          LanguageIdErrorCode.INVALID_ARGUMENT,
+          `live identify requires options with segmentation`
         );
       }
       return identifyLiveOverload(
@@ -104,8 +108,9 @@ export async function createLanguageIdentification(
     }
 
     if (isLiveAudioSource(audioOrLive)) {
-      throw new Error(
-        `${LanguageIdErrorCode.INVALID_ARGUMENT}: identify(liveAudio, …) requires (liveAudio, liveText, options).`
+      throw sdkError(
+        LanguageIdErrorCode.INVALID_ARGUMENT,
+        `identify(liveAudio, …) requires (liveAudio, liveText, options).`
       );
     }
 
@@ -126,8 +131,9 @@ export async function createLanguageIdentification(
     try {
       audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
     } catch (e: any) {
-      throw new Error(
-        `${LanguageIdErrorCode.INVALID_ARGUMENT}: ${e?.message ?? String(e)}`
+      throw sdkError(
+        LanguageIdErrorCode.INVALID_ARGUMENT,
+        `${e?.message ?? String(e)}`
       );
     }
 
@@ -174,23 +180,27 @@ export async function createLanguageIdentification(
       labelOptions?: LanguageIdLabelOptions
     ): Promise<LabelOfflineSegmentsResult> {
       if (isDestroyed) {
-        throw new Error(
-          `${LanguageIdErrorCode.DESTROYED}: Language identification engine instance ${instanceId} has been destroyed`
+        throw sdkError(
+          LanguageIdErrorCode.DESTROYED,
+          `Language identification engine instance ${instanceId} has been destroyed`
         );
       }
       if (audioIn == null) {
-        throw new Error(
-          `${LanguageIdErrorCode.INVALID_ARGUMENT}: audioIn is required`
+        throw sdkError(
+          LanguageIdErrorCode.INVALID_ARGUMENT,
+          `audioIn is required`
         );
       }
       if (segmentsIn == null) {
-        throw new Error(
-          `${LanguageIdErrorCode.INVALID_ARGUMENT}: segmentsIn is required`
+        throw sdkError(
+          LanguageIdErrorCode.INVALID_ARGUMENT,
+          `segmentsIn is required`
         );
       }
       if (segmentsOut == null) {
-        throw new Error(
-          `${LanguageIdErrorCode.INVALID_ARGUMENT}: segmentsOut is required`
+        throw sdkError(
+          LanguageIdErrorCode.INVALID_ARGUMENT,
+          `segmentsOut is required`
         );
       }
 

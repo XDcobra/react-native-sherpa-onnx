@@ -316,7 +316,7 @@ export default function DiarizationStreamingScreen() {
 
       // 5. Start audio ingress
       if (sourceMode === 'mic') {
-        await startMicToLiveAudioBuffer(liveAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveAudio);
         appendEvent('Microphone ingestion active');
       } else {
         appendEvent(

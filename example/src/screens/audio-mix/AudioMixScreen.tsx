@@ -410,7 +410,9 @@ export default function AudioMixScreen() {
                 status?.sampleRate ?? '—'
               } Hz, clips: ${status?.clips ?? '—'}`,
               `state: ${status?.state ?? '—'}${
-                status?.previewId ? ` (in preview ${status.previewId})` : ''
+                status?.previewPlayerId
+                  ? ` (in preview ${status.previewPlayerId})`
+                  : ''
               }`,
               `position: ${
                 status ? (status.positionUs / 1e6).toFixed(2) : '—'

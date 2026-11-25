@@ -506,7 +506,7 @@ Status VideoToolboxEncoder::EncodePixelBuffer(void* pixelBuffer, int64_t ptsUs,
   // `out` may be null: the caller collects the packets with DrainAvailable
   // (the compositor hands buffers over on another thread than it drains on).
   if (!impl_ || !impl_->session || input_ != EncoderInput::PixelBufferPool) {
-    return Status::Fail(kErrInvalidState, "vt encoder has no pool input");
+    return Status::Fail(kErrComposeInternal, "vt encoder has no pool input");
   }
   auto* pb = static_cast<CVPixelBufferRef>(pixelBuffer);
   if (pb == nullptr || static_cast<int>(CVPixelBufferGetWidth(pb)) != impl_->width ||
@@ -626,7 +626,7 @@ Status VideoToolboxEncoder::Encode(const RawFrame& frame,
     return Status::Fail(kErrEncoderUnavailable, "vt encoder");
   }
   if (input_ != EncoderInput::Buffers) {
-    return Status::Fail(kErrInvalidState, "Encode needs buffer input");
+    return Status::Fail(kErrComposeInternal, "Encode needs buffer input");
   }
   if (frame.nv12.width != impl_->width || frame.nv12.height != impl_->height ||
       frame.nv12.y.data == nullptr || frame.nv12.uv.data == nullptr) {

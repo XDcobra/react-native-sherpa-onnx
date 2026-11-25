@@ -1,6 +1,7 @@
 import type { Segment, SpeechSegment, TextSegment } from './segment';
 import type { SegmentLink } from './segment-link';
 import { validateSegment, validateSegmentLink } from './segment-validation';
+import { sdkError } from '../sdkError';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value);
@@ -65,13 +66,12 @@ function parseSpeechSegment(raw: Record<string, unknown>): SpeechSegment {
 }
 
 export function segmentFromJson(raw: unknown): Segment {
-  if (!isRecord(raw)) throw new Error('SEGMENT_INVALID: expected object');
+  if (!isRecord(raw)) throw sdkError('SEGMENT_INVALID', 'expected object');
   const domain = raw.domain;
   if (domain !== 'text' && domain !== 'speech') {
-    throw new Error(
-      `SEGMENT_INVALID: domain must be 'text' or 'speech', got '${String(
-        domain
-      )}'`
+    throw sdkError(
+      'SEGMENT_INVALID',
+      `domain must be 'text' or 'speech', got '${String(domain)}'`
     );
   }
   const parsed =
@@ -86,7 +86,7 @@ export function segmentToJson(segment: Segment): Segment {
 }
 
 export function segmentLinkFromJson(raw: unknown): SegmentLink {
-  if (!isRecord(raw)) throw new Error('SEGMENT_LINK_INVALID: expected object');
+  if (!isRecord(raw)) throw sdkError('SEGMENT_LINK_INVALID', 'expected object');
   const parsed: SegmentLink = {
     linkId: String(raw.linkId ?? ''),
     textSegmentId: String(raw.textSegmentId ?? ''),

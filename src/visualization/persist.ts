@@ -17,6 +17,7 @@ import type {
   SavedAudioVisualizationRef,
 } from './types';
 import { takeVisualizationFrames } from './jsi';
+import { sdkError } from '../sdkError';
 
 const FILE_SOURCE_KINDS = new Set([
   'fs',
@@ -52,7 +53,7 @@ function parseResolvedFileRef(result: {
   if (typeof path === 'string' && path.length > 0) {
     return { kind: 'fs', path };
   }
-  throw new Error('FILEIO_RESOLVE_ERROR: invalid ResolvedFileRef from native');
+  throw sdkError('FILEIO_RESOLVE_ERROR', 'invalid ResolvedFileRef from native');
 }
 
 function toUnitFloat(value: unknown): number {
@@ -75,16 +76,18 @@ function normalizePersist(persist: PersistAudioVisualizationProfile): {
   overwrite: boolean;
 } {
   if (!isPlainObject(persist) || persist.destination == null) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS: persist.destination is required'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'persist.destination is required'
     );
   }
   assertFileDestinationSupportedOnPlatform(persist.destination);
 
   const format = persist.format ?? DEFAULT_FORMAT;
   if (format !== DEFAULT_FORMAT) {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_OPTIONS: unsupported format ${format}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      `unsupported format ${format}`
     );
   }
 
@@ -101,8 +104,9 @@ function profileToNativePayload(
   includeFrames: boolean
 ): Record<string, unknown> {
   if (profile.kind !== 'spectrum_bars') {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_PROFILE: unsupported kind ${profile.kind}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_PROFILE',
+      `unsupported kind ${profile.kind}`
     );
   }
   if (
@@ -111,8 +115,9 @@ function profileToNativePayload(
     !Array.isArray(profile.levels) ||
     profile.levels.length < profile.barCount
   ) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_PROFILE: levels/barCount required'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_PROFILE',
+      'levels/barCount required'
     );
   }
 
@@ -285,15 +290,17 @@ function normalizeLoadSource(
 ): FileSource {
   if (isPlainObject(source) && source.kind === 'file') {
     if (!isFileSource(source.source)) {
-      throw new Error(
-        'AUDIO_VISUALIZATION_INVALID_INPUT: file input requires a valid FileSource'
+      throw sdkError(
+        'AUDIO_VISUALIZATION_INVALID_INPUT',
+        'file input requires a valid FileSource'
       );
     }
     return source.source;
   }
   if (!isFileSource(source)) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_INPUT: expected FileSource for load'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_INPUT',
+      'expected FileSource for load'
     );
   }
   return source;

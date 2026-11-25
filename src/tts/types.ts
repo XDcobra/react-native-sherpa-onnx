@@ -94,8 +94,8 @@ export type TtsExecutionProvider =
 
 // ========== TTS language (init vs synthesize) ==========
 //
-// See `languagePolicy.ts`: lexicon file at init (`lexiconLanguageId`), Kokoro init lang
-// (`modelOptions.kokoro.lang`), runtime lang (`synthesize({ lang })` → extra["lang"]).
+// See `languagePolicy.ts`: lexicon file at init (`lexiconLanguageId`), runtime lang
+// (`synthesize({ lang })` → extra["lang"]).
 //
 // Lexikon-Wechsel ⇒ re-init. Runtime lang is effective for kokoro + supertonic only;
 // vits/matcha/kitten ignore extra["lang"]. Detect `languages` is catalog metadata only.
@@ -123,23 +123,13 @@ export interface TtsMatchaModelOptions {
 
 /**
  * Options for Kokoro models. Applied only when modelType is 'kokoro'.
- * Kotlin OfflineTtsKokoroModelConfig.
- *
- * Init `lang` is separate from {@link TTSAutoInitOptionsBase.lexiconLanguageId} (lexicon file)
- * and from {@link TtsSynthesisOptions.lang} (per-synthesis override).
+ * Kotlin OfflineTtsKokoroModelConfig. The language comes from the lexicon file
+ * ({@link TTSAutoInitializeOptionsBase.lexiconLanguageId}) and, per synthesis, from
+ * {@link TtsSynthesisOptions.lang}.
  */
 export interface TtsKokoroModelOptions {
   /** Length scale. If omitted, model default is used. */
   lengthScale?: number;
-  /**
-   * Kokoro init language / voice hint (`config.model.kokoro.lang`).
-   * sherpa-onnx 2.0.1 no longer treats this as an espeak substitute.
-   * Default for synthesis unless overridden by `tts.synthesize({ lang })`.
-   *
-   * No-op for non-kokoro model types. Does not load a different lexicon file — use
-   * `lexiconLanguageId` on the init options and re-initialize to switch lexicon-*.txt.
-   */
-  lang?: string;
 }
 
 /** Options for KittenTTS models. Applied only when modelType is 'kitten'. Kotlin OfflineTtsKittenModelConfig. */
@@ -222,7 +212,7 @@ export type TTSInitOptionsShared = {
 };
 
 /** Automatic model detection from a model directory (default). */
-export type TTSAutoInitOptionsBase = TTSInitOptionsShared & {
+export type TTSAutoInitializeOptionsBase = TTSInitOptionsShared & {
   initMode?: 'auto';
   /**
    * Path to the model directory.
@@ -256,9 +246,6 @@ export type TTSAutoInitOptionsBase = TTSInitOptionsShared & {
   lexiconLanguageId?: string;
 };
 
-/** Alias for auto-init shared fields (includes `modelSource`). */
-export type TTSInitializeOptionsBase = TTSAutoInitOptionsBase;
-
 type TtsCustomModelOptionsFor<T extends TTSConcreteModelType> = T extends 'vits'
   ? { modelOptions?: { vits: TtsVitsModelOptions } }
   : T extends 'matcha'
@@ -279,42 +266,42 @@ export type TTSCustomInitializeOptions<
 } & TtsCustomModelOptionsFor<T>;
 
 /** `modelType` omitted or `'auto'`: no `modelOptions` (set an explicit `modelType` to pass scales). */
-export type TTSInitializeOptionsAuto = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsAuto = TTSAutoInitializeOptionsBase & {
   modelType?: 'auto' | undefined;
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsVits = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsVits = TTSAutoInitializeOptionsBase & {
   modelType: 'vits';
   modelOptions?: { vits: TtsVitsModelOptions };
 };
 
-export type TTSInitializeOptionsMatcha = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsMatcha = TTSAutoInitializeOptionsBase & {
   modelType: 'matcha';
   modelOptions?: { matcha: TtsMatchaModelOptions };
 };
 
-export type TTSInitializeOptionsKokoro = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsKokoro = TTSAutoInitializeOptionsBase & {
   modelType: 'kokoro';
   modelOptions?: { kokoro: TtsKokoroModelOptions };
 };
 
-export type TTSInitializeOptionsKitten = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsKitten = TTSAutoInitializeOptionsBase & {
   modelType: 'kitten';
   modelOptions?: { kitten: TtsKittenModelOptions };
 };
 
-export type TTSInitializeOptionsPocket = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsPocket = TTSAutoInitializeOptionsBase & {
   modelType: 'pocket';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsZipvoice = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsZipvoice = TTSAutoInitializeOptionsBase & {
   modelType: 'zipvoice';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsSupertonic = TTSAutoInitOptionsBase & {
+export type TTSInitializeOptionsSupertonic = TTSAutoInitializeOptionsBase & {
   modelType: 'supertonic';
   modelOptions?: never;
 };
@@ -494,7 +481,7 @@ export type TtsSynthesisOptions = {
   /**
    * Runtime language hint. Prefer this over `extra.lang` (same native key; this wins on conflict).
    *
-   * **Effective:** `kokoro` (overrides `modelOptions.kokoro.lang`), `supertonic` (upstream: `en`, `ko`, `es`, `pt`, `fr`).
+   * **Effective:** `kokoro`, `supertonic` (upstream: `en`, `ko`, `es`, `pt`, `fr`).
    * **Ignored (no-op):** `vits`, `matcha`, `kitten` — passing `lang` does not change output language.
    * **Not applicable:** `zipvoice`, `pocket` (voice-clone models).
    */

@@ -91,7 +91,7 @@ Checks the plan, prepares its sources and returns a mixer. `mixer.info` has the 
 
 **Fade curves** (`t` from 0 = silent to 1 = full): `linear` `t`; `equalPower` `sin(t·π/2)`; `sCurve` `t²(3 − 2t)`; `exponential` linear in dB from −60 dB to 0 dB (exactly 0 at `t = 0`). A fade-out is the mirror of the fade-in.
 
-**`MixDucking`**: `{ targets, triggers, amountDb = −12, attackMs = 50, releaseMs = 300 }`. While any trigger clip plays (its range on the timeline), the targets go down by `amountDb`, moving linearly in dB: the full amount takes `attackMs`, the way back `releaseMs`. A new trigger during the release starts from where the gain is. A clip cannot duck itself.
+**`MixDucking`**: `{ targets, triggers, amountDb = −12, attackUs = 50000, releaseUs = 300000 }` (µs, each 0..60 s). While any trigger clip plays (its range on the timeline), the targets go down by `amountDb`, moving linearly in dB: the full amount takes `attackUs`, the way back `releaseUs`. A new trigger during the release starts from where the gain is. A clip cannot duck itself.
 
 **`MixCrossfade`**: `{ from, to, durationUs, curve = 'equalPower' }` at the seam where `from` ends and `to` starts (they must meet, else `AUDIO_MIX_INVALID_PLAN`). The crossfade is centred on the seam and uses the source material past `from`'s out and before `to`'s in. Where there is less material on one side it moves to the other side, and it is shortened to what both sides have; `mixer.info.crossfades` gives the range as applied. `equalPower` keeps the power constant (`cos` / `sin`, for unrelated material); `linear` keeps the gain constant (for the same material on both sides).
 
@@ -141,7 +141,7 @@ There is no limiter: a mix above full scale is not clipped in the buffer (player
 | `renderMsMean` / `renderMsMax` | Time to mix one 10 ms block. |
 | `planSwaps` | Plans the playhead has taken (the first included). |
 | `ramBytes` / `mappedBytes` | Native memory of the sources: RAM (resampled buffers) and memory-mapped spool files (decoded files and video ranges, resampled buffers above 8 MiB). A buffer read in place is not counted. |
-| `previewId` | The preview that plays the mixer, if any. |
+| `previewPlayerId` | The preview player that plays the mixer, if any. |
 
 ### `exportVideo(…, { audio: { mix } })`
 

@@ -975,11 +975,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   PutLong(env, map, put, "displayWidth", probe.displayWidth);
   PutLong(env, map, put, "displayHeight", probe.displayHeight);
   PutLong(env, map, put, "rotation", probe.rotation);
-  PutLong(env, map, put, "colourPrimaries", probe.color.primaries);
-  PutLong(env, map, put, "colourTransfer", probe.color.transfer);
-  PutLong(env, map, put, "colourMatrix", probe.color.matrix);
-  PutLong(env, map, put, "colourRange", probe.color.range);
-  PutString(env, map, put, "colourJson", sherpa_onnx::video::ProbeColourJson(probe));
+  PutLong(env, map, put, "colorPrimaries", probe.color.primaries);
+  PutLong(env, map, put, "colorTransfer", probe.color.transfer);
+  PutLong(env, map, put, "colorMatrix", probe.color.matrix);
+  PutLong(env, map, put, "colorRange", probe.color.range);
+  PutString(env, map, put, "colorJson", sherpa_onnx::video::ProbeColourJson(probe));
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
   }

@@ -29,17 +29,17 @@ import type {
 } from './types';
 import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
+import { sdkError } from '../sdkError';
 
 export type {
   DetectedModelEntry,
   DetectionSource,
   DiarizationClusterEmbedding,
-  DiarizationConcreteModelType,
+  DiarizationModelKind,
   DiarizationDetectResult,
   DiarizationEmbeddingOptions,
   DiarizationEngine,
   DiarizationInitializeOptions,
-  DiarizationModelKind,
   DiarizationProgress,
   DiarizationProgressPhase,
   DiarizationNameSearch,
@@ -142,8 +142,9 @@ function asOfflineSegmentBufferInfo(
   label: string
 ): OfflineSegmentBufferInfo {
   if (info.kind !== 'offlineSegmentBuffer') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: ${label} must be an offline segment buffer`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `${label} must be an offline segment buffer`
     );
   }
   return info as OfflineSegmentBufferInfo;
@@ -151,18 +152,21 @@ function asOfflineSegmentBufferInfo(
 
 function validateInitOptions(options: DiarizationInitializeOptions): void {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: options must be an object`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `options must be an object`
     );
   }
   if (options.segmentation?.modelSource == null) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: segmentation.modelSource is required`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `segmentation.modelSource is required`
     );
   }
   if (options.embedding?.modelSource == null) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: embedding.modelSource is required`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `embedding.modelSource is required`
     );
   }
   if (
@@ -171,8 +175,9 @@ function validateInitOptions(options: DiarizationInitializeOptions): void {
       !(options.segmentation.windowShiftRatio >= 0) ||
       options.segmentation.windowShiftRatio > 1)
   ) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: windowShiftRatio must be in [0, 1]`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `windowShiftRatio must be in [0, 1]`
     );
   }
 }
@@ -182,7 +187,7 @@ export { detectDiarizationModel } from './detectDiarizationModel';
 /** A cancel through `signal`: `name: 'AbortError'`, like the other offline engines. */
 function diarizationAbortError(): Error {
   return Object.assign(
-    new Error(`${DiarizationErrorCode.CANCELLED}: operation cancelled`),
+    sdkError(DiarizationErrorCode.CANCELLED, `operation cancelled`),
     { name: 'AbortError', code: DiarizationErrorCode.CANCELLED }
   );
 }
@@ -322,8 +327,9 @@ export async function createDiarization(
         diarizeOptions?.onProgress != null &&
         typeof diarizeOptions.onProgress !== 'function'
       ) {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: options.onProgress must be a function`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `options.onProgress must be a function`
         );
       }
 
@@ -333,8 +339,9 @@ export async function createDiarization(
 
       const audioInfo = await getPipelineAudioBufferInfo(audioInBufferId);
       if (audioInfo.kind !== 'offlinePcmBuffer') {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: audioIn must be an offline audio buffer`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `audioIn must be an offline audio buffer`
         );
       }
       const segmentOutInfo = asOfflineSegmentBufferInfo(
@@ -342,8 +349,9 @@ export async function createDiarization(
         'segmentOut'
       );
       if ((segmentOutInfo.segmentCount ?? 0) > 0) {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: segmentOut must be an empty offline segment buffer`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `segmentOut must be an empty offline segment buffer`
         );
       }
 

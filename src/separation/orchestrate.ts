@@ -10,6 +10,7 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import type { SeparateOptions, SeparationResult } from './types';
 import { SeparationErrorCode } from './customConfig';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_SEPARATION_SEGMENTATION_POLICY: SegmentationPolicy = {
   evaluator: 'speech_energy_silence',
@@ -43,8 +44,9 @@ export async function runOfflineSeparationPipeline(
 ): Promise<SeparationPipelineOrchestrationResult> {
   const numStems = await SherpaOnnx.getSeparationNumStems(instanceId);
   if (audioOuts.length !== numStems) {
-    throw new Error(
-      `${SeparationErrorCode.INVALID_ARGUMENT}: separate() expects ${numStems} output buffers, got ${audioOuts.length}`
+    throw sdkError(
+      SeparationErrorCode.INVALID_ARGUMENT,
+      `separate() expects ${numStems} output buffers, got ${audioOuts.length}`
     );
   }
 

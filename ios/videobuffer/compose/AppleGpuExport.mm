@@ -63,7 +63,7 @@ class AppleGpuExportPlatform final : public GpuExportPlatform {
     } else if (mode == EncoderInput::Buffers) {
       r.value = MakeReadbackSink(encoder, output, width, height);
     } else {
-      r.status = Status::Fail(kErrInvalidState, "no Surface encoder input on Apple");
+      r.status = Status::Fail(kErrComposeInternal, "no Surface encoder input on Apple");
     }
     return r;
   }

@@ -40,7 +40,7 @@ struct LookSpec {
 enum class DolbyVisionMode { Drop, Regenerate };
 
 /**
- * E25: the composition's colour (`"colour"` of the JSON):
+ * E25: the composition's colour (`"color"` of the JSON):
  * `{ "dynamicRange": "sdr" | "keepHdr", "hdrFormat": "hlg" | "pq",
  *    "dolbyVision": "drop" | "regenerate", "luts": ["/path.cube", …],
  *    "pieces": [look | null, …] }` (one per segment, or empty). The bridges
@@ -62,7 +62,7 @@ struct LayerSpec {
   LayerInput layer;
   /** Gain of the layer's sound (0 = silent, 1 = as recorded). */
   double volume = 1.0;
-  /** E25: its colour look (`layers[i].colour`). */
+  /** E25: its colour look (`layers[i].color`). */
   LookSpec look;
 };
 
@@ -74,7 +74,7 @@ struct LayerSpec {
  *       "pieces": [0, 1, 2, …],          // per segment: its source (0 = the clip)
  *       "layers": [{ "source": 1, "fromUs": 0, "toUs": 3000000, "sourceInUs": 0,
  *                    "cx": 0.8, "cy": 0.2, "w": 0.3, "rotation": 0,
- *                    "crop": [x, y, w, h], "shape": "rect" | "round" | "circle",
+ *                    "sourceRect": [x, y, w, h], "shape": "rect" | "round" | "circle",
  *                    "cornerRadius": 0.2, "border": { "width": 0.01, "color": "#ffffff" },
  *                    "opacity": 1, "z": 0, "volume": 1 }, …] }
  *

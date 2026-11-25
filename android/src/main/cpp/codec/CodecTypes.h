@@ -39,6 +39,12 @@ enum class ResourceClass {
 };
 
 inline constexpr const char* kErrCodecInvalidArgument = "CODEC_INVALID_ARGUMENT";
+/**
+ * A decoder whose session the platform took away (VideoToolbox in the background:
+ * `kVTInvalidSessionErr`). The status code of the open or decode, and the name of
+ * `Reason::InvalidSession`.
+ */
+inline constexpr const char* kDecoderSessionLostCode = "invalid-session";
 inline constexpr const char* kErrVideoSwDecoderDisabled =
     "VIDEO_SW_DECODER_DISABLED";
 inline constexpr const char* kErrVideoSwEncoderDisabled =

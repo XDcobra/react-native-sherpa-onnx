@@ -152,7 +152,7 @@ def canvas_cases():
             bgs = ("colour",) if fit == "fill" else ("colour", "blur")
             for bg in bgs:
                 canvas = {"width": w, "height": h,
-                          "background": {"blur": {"radius": 40}} if bg == "blur"
+                          "background": {"blur": {"radius": 40 / 1080}} if bg == "blur"
                           else {"color": "#1d4ed8"}}
                 c.append({"name": f"cv_{name}_{fit}_{bg}", "clip": clip, "format": "mp4",
                           "codec": "h264", "maxSide": 720, "segments": seg5, "fit": fit,
@@ -162,7 +162,7 @@ def canvas_cases():
             c.append({"name": f"cv_rot{r}{'m' if m else ''}_{fit}", "clip": rot_name(r, m),
                       "format": "mp4", "codec": "h264", "fit": fit,
                       "canvas": {"width": 1080, "height": 1920,
-                                 "background": {"blur": {"radius": 24}} if fit == "fit"
+                                 "background": {"blur": {"radius": 24 / 1080}} if fit == "fit"
                                  else {"color": "#1d4ed8"}}, "maxSide": 640})
     c.append({"name": "cv_crop_fit", "clip": clip, "format": "mp4", "codec": "h264",
               "maxSide": 640, "segments": [seg(0, 6)], "fit": "fit",
@@ -177,10 +177,10 @@ def canvas_cases():
               "segments": [seg(0, 5), blank(3), dict(seg(20, 25), fit="fill",
                                                        crop={"zoom": 1.5})],
               "canvas": {"width": 1080, "height": 1920,
-                         "background": {"blur": {"radius": 30}}}})
+                         "background": {"blur": {"radius": 30 / 1080}}}})
     c.append({"name": "cv_still", "clip": clip, "format": "mp4", "codec": "h264",
               "maxSide": 640, "segments": [seg(0, 8)], "fit": "fit",
-              "canvas": {"width": 1080, "height": 1920, "background": {"blur": {"radius": 30}}},
+              "canvas": {"width": 1080, "height": 1920, "background": {"blur": {"radius": 30 / 1080}}},
               "still": {"ptsUs": 4 * F}})
     return c
 
@@ -208,7 +208,8 @@ def framing_wire(case):
     bg = cv.get("background") or {}
     rgb, radius, kind = [0.0, 0.0, 0.0], 0.0, 0
     if "blur" in bg:
-        kind, radius = 1, float(bg["blur"]["radius"])
+        # The public radius is a fraction of the shorter side; the wire is pixels.
+        kind, radius = 1, float(bg["blur"]["radius"]) * min(cv["width"], cv["height"])
     elif "color" in bg:
         h = bg["color"].lstrip("#")
         rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]

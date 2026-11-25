@@ -433,7 +433,7 @@ export default function EnhancementStreamingScreen() {
           outputLive.bufferId
         );
       } else {
-        await startMicToLiveAudioBuffer(inputLive, { emitToJs: false });
+        await startMicToLiveAudioBuffer(inputLive);
         setMicRunning(true);
         setStatus(
           'Microphone active. Speak, then tap Stop to finalize enhancement.'

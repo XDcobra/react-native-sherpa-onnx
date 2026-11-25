@@ -15,6 +15,7 @@ import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveTtsCustomConfigPaths } from './customConfig';
+import { sdkError } from '../sdkError';
 
 export type FlattenedTtsModelNativeOptions = {
   noiseScale: number | undefined;
@@ -119,14 +120,6 @@ function modelOptionsBagFromInit(
   }
 }
 
-function kokoroLangFromInit(options: TTSInitializeOptions): string | undefined {
-  const bag = modelOptionsBagFromInit(options);
-  const lang = bag?.kokoro?.lang;
-  return lang !== undefined && typeof lang === 'string' && lang.length > 0
-    ? lang
-    : undefined;
-}
-
 function appendTtsScalarBridgeFields(
   options: TTSInitializeOptions,
   flat: FlattenedTtsModelNativeOptions
@@ -134,7 +127,6 @@ function appendTtsScalarBridgeFields(
   TtsInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
-  const kokoroLang = kokoroLangFromInit(options);
   return {
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
@@ -156,7 +148,6 @@ function appendTtsScalarBridgeFields(
       ? { silenceScale: options.silenceScale }
       : {}),
     ...(options.provider !== undefined ? { provider: options.provider } : {}),
-    ...(kokoroLang !== undefined ? { kokoroLang } : {}),
   };
 }
 
@@ -265,8 +256,9 @@ function toNativeExtra(
     ) {
       out[key] = String(value);
     } else {
-      throw new Error(
-        `TTS_INVALID_ARGUMENT: extra.${key} must be a string, a finite number or a boolean.`
+      throw sdkError(
+        'TTS_INVALID_ARGUMENT',
+        `extra.${key} must be a string, a finite number or a boolean.`
       );
     }
   }

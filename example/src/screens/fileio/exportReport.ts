@@ -56,7 +56,7 @@ function name(table: Record<number, string>, code: number): string {
 }
 
 /** `bt709/bt709/bt709/limited` (primaries/transfer/matrix/range). */
-export function colourTagsName(c: ExportVideoReport['colour']): string {
+export function colorTagsName(c: ExportVideoReport['color']): string {
   return [
     name(PRIMARIES, c.primaries),
     name(TRANSFER, c.transfer),
@@ -149,8 +149,8 @@ export function describeExportReport(
     `renderer: ${report.renderer}`,
     `decode path: ${report.decodePath}`,
     `encoder input: ${report.encoderInput} (${report.encoderInputReason})`,
-    `colour plan: ${report.colourPlan}`,
-    `colour tags: ${colourTagsName(report.colour)}`,
+    `colour plan: ${report.colorPlan}`,
+    `colour tags: ${colorTagsName(report.color)}`,
     // E25: what the file is (older reports have none of these fields).
     `dynamic range: ${report.dynamicRange ?? 'sdr'}, ${
       report.bitDepth ?? 8

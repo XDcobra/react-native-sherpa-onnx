@@ -142,7 +142,7 @@ int PixelBufferSink::inFlight() const {
 Status PixelBufferSink::Record(Renderer& renderer, const TargetTexture& canvas, int64_t ptsUs) {
   Impl& m = *impl_;
   if (inFlight() >= m.slots) {
-    return Status::Fail(kErrInvalidState, "pixel buffer sink full");
+    return Status::Fail(kErrComposeInternal, "pixel buffer sink full");
   }
   Impl::Frame f;
   f.ptsUs = ptsUs;
@@ -151,7 +151,7 @@ Status PixelBufferSink::Record(Renderer& renderer, const TargetTexture& canvas, 
   f.buffer = static_cast<CVPixelBufferRef>(m.encoder->CreatePoolPixelBuffer());
   if (f.buffer == nullptr) {
     if (m.encoder->pixelBufferPool() == nullptr) {
-      return Status::Fail(kErrInvalidState, "the encoder has no pixel buffer pool");
+      return Status::Fail(kErrEncodeFailed, "the encoder has no pixel buffer pool");
     }
     return Status::Fail(kErrEncodeFailed, "CVPixelBufferPoolCreatePixelBuffer");
   }
@@ -197,7 +197,7 @@ Status PixelBufferSink::Submitted(FenceValue fence, std::vector<EncodedPacket>* 
   {
     std::lock_guard<std::mutex> lock(m->mu);
     if (m->frames.empty() || m->frames.back().fence != 0) {
-      return Status::Fail(kErrInvalidState, "submitted without a recorded frame");
+      return Status::Fail(kErrComposeInternal, "submitted without a recorded frame");
     }
     m->frames.back().fence = fence;
     ++m->pendingHandovers;
@@ -277,7 +277,7 @@ Status PixelBufferSink::Finish(std::vector<EncodedPacket>* out) {
     Status st = Pump(100'000, out);
     if (!st.ok) return st;
     if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10)) {
-      return Status::Fail(kErrInvalidState, "pixel buffer sink: frames never finished");
+      return Status::Fail(kErrComposeInternal, "pixel buffer sink: frames never finished");
     }
   }
   return impl_->encoder->Flush(out);

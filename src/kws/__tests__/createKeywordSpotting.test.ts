@@ -45,10 +45,7 @@ jest.mock('../customConfig', () => ({
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
-import {
-  createKeywordSpotting,
-  createStreamingKWS,
-} from '../createKeywordSpotting';
+import { createKeywordSpotting } from '../createKeywordSpotting';
 import { resolveKwsCustomConfigPaths } from '../customConfig';
 import { detectKwsModel } from '../detectKwsModel';
 
@@ -163,7 +160,7 @@ describe('createKeywordSpotting', () => {
   });
 
   it('keeps pack keywords on init and applies keywordsPath via createStream', async () => {
-    const engine = await createStreamingKWS({
+    const engine = await createKeywordSpotting({
       modelSource: { kind: 'fs', path: '/models/kws' },
       keywordsPath: '/custom/keywords.txt',
       keywordsScore: 2.5,

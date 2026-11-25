@@ -239,7 +239,7 @@ export default function CompositionScreen({ route }: Props) {
         const colourLines: string[] = [];
         try {
           const c = (await probeVideo(fileSourceFromBundledPath(preset.clip)))
-            .colour;
+            .color;
           colourLines.push(
             `clip colour: ${c.curve}, ${c.bitDepth}-bit${
               c.masteringDisplay

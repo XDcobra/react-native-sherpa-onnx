@@ -74,6 +74,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { sdkError } from '../sdkError';
 
 let ttsInstanceCounter = 0;
 
@@ -210,8 +211,9 @@ async function synthesizeLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'TTS_ERROR: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'TTS_ERROR',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -487,8 +489,9 @@ export async function createTTS(
 
       if (textIsLive || audioIsLive) {
         if (!(textIsLive && audioIsLive)) {
-          throw new Error(
-            'TTS_INVALID_ARGUMENT: synthesize() overload mismatch. Use (OfflineText, OfflineAudio, options?) for batch or (LiveText, LiveAudio, options) for live pipeline.'
+          throw sdkError(
+            'TTS_INVALID_ARGUMENT',
+            'synthesize() overload mismatch. Use (OfflineText, OfflineAudio, options?) for batch or (LiveText, LiveAudio, options) for live pipeline.'
           );
         }
         return synthesizeLiveOverload(
@@ -712,12 +715,11 @@ export async function createTTS(
 export type {
   TTSInitializeOptions,
   TTSInitOptionsShared,
-  TTSAutoInitOptionsBase,
+  TTSAutoInitializeOptionsBase,
   TTSAutoInitializeOptions,
   TTSCustomInitializeOptions,
   TTSConcreteModelType,
   TTSInitializeOptionsAuto,
-  TTSInitializeOptionsBase,
   TTSInitializeOptionsVits,
   TTSInitializeOptionsMatcha,
   TTSInitializeOptionsKokoro,
@@ -772,7 +774,6 @@ export {
   resolveTtsLanguagePolicy,
   runtimeLangDoesNotReplaceLexiconFile,
   resolveTtsLanguageMechanisms,
-  supportsKokoroInitLang,
   supportsLexiconLanguageId,
   supportsSynthesisLang,
   synthesisLangIgnoredByUpstream,

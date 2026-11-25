@@ -1,5 +1,6 @@
 import type { AudioTimeRange } from './types';
 import { AudioSaveErrorCode } from './types';
+import { sdkError } from '../sdkError';
 
 /**
  * Validate and merge overlapping/touching ranges.
@@ -23,8 +24,9 @@ export function normalizeAudioTimeRanges(
       endMs <= startMs
     ) {
       throw Object.assign(
-        new Error(
-          `${AudioSaveErrorCode.INVALID_RANGE}: each range requires finite startMs < endMs (exclusive end)`
+        sdkError(
+          AudioSaveErrorCode.INVALID_RANGE,
+          `each range requires finite startMs < endMs (exclusive end)`
         ),
         { code: AudioSaveErrorCode.INVALID_RANGE }
       );

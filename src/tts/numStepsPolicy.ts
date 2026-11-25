@@ -3,6 +3,7 @@ import type {
   TtsLivePipelineOptions,
   TtsSynthesisOptions,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const NUM_STEPS_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
   'supertonic',
@@ -68,8 +69,9 @@ export function assertNumStepsOptions(
 
   if (!supportsNumSteps(modelType)) {
     const typeLabel = modelType ?? 'unknown';
-    throw new Error(
-      `TTS_NUM_STEPS_UNSUPPORTED: numSteps is not supported for model type "${typeLabel}". ` +
+    throw sdkError(
+      'TTS_NUM_STEPS_UNSUPPORTED',
+      `numSteps is not supported for model type "${typeLabel}". ` +
         'Supported: supertonic, zipvoice, pocket.'
     );
   }
@@ -78,8 +80,9 @@ export function assertNumStepsOptions(
     requiresVoiceCloneForNumSteps(modelType) &&
     !hasVoiceCloneReferenceAudio(options)
   ) {
-    throw new Error(
-      `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE: numSteps for "${modelType}" requires voiceClone.referenceAudio.`
+    throw sdkError(
+      'TTS_NUM_STEPS_REQUIRES_VOICE_CLONE',
+      `numSteps for "${modelType}" requires voiceClone.referenceAudio.`
     );
   }
 }

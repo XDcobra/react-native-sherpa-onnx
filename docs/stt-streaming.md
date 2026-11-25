@@ -8,7 +8,7 @@ Import path: **`react-native-sherpa-onnx/stt`**.
 
 For full-file/batch transcription, see [Offline STT](stt-offline.md).
 
-**Naming in this doc:** **`engine`** = `LiveSttEngine`; **`pipeline`** = `SttPipelineHandle` from `engine.transcribe(...)`.
+**Naming in this doc:** **`engine`** = `StreamingSttEngine`; **`pipeline`** = `SttPipelineHandle` from `engine.transcribe(...)`.
 
 ## Streaming pipeline system
 
@@ -142,7 +142,7 @@ const engine = await createStreamingSTT({
 | --- | --- | --- |
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) | One live PCM buffer the native worker reads |
 | **Text out** | [`LiveTextBuffer`](textbuffer-streaming.md) | Partial hypotheses and committed text segments |
-| **Engine** | `LiveSttEngine` via `createStreamingSTT` | `transcribe(audioIn, textOut)` returns `SttPipelineHandle` |
+| **Engine** | `StreamingSttEngine` via `createStreamingSTT` | `transcribe(audioIn, textOut)` returns `SttPipelineHandle` |
 | **Pipeline handle** | `SttPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 ## Models
@@ -193,10 +193,10 @@ if (!det.isStreaming) throw new Error('Detected model is not streaming-capable')
 
 ### `createStreamingSTT(options)`
 
-Creates a `LiveSttEngine` backed by the sherpa-onnx `OnlineRecognizer`. Each engine gets a unique `instanceId`.
+Creates a `StreamingSttEngine` backed by the sherpa-onnx `OnlineRecognizer`. Each engine gets a unique `instanceId`.
 
 ```ts
-function createStreamingSTT(options: StreamingSttInitOptions): Promise<LiveSttEngine>;
+function createStreamingSTT(options: StreamingSttInitializeOptions): Promise<StreamingSttEngine>;
 ```
 
 ```ts
@@ -204,14 +204,6 @@ const engine = await createStreamingSTT({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'zipformer2_ctc',
 });
-```
-
-### `createLiveSTT(options)`
-
-Alias of `createStreamingSTT`.
-
-```ts
-function createLiveSTT(options: StreamingSttInitOptions): Promise<LiveSttEngine>;
 ```
 
 ### `engine.transcribe(audioIn, textOut, options?)`
@@ -361,13 +353,13 @@ const textOut = await createLiveTextBuffer({
 | --- | --- |
 | `OnlineSTTModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'zipformer2_ctc' \| 'nemo_ctc' \| 'tone_ctc'` |
 | `ONLINE_STT_MODEL_TYPES` | Readonly runtime list of online model types |
-| `StreamingSttInitOptions` | Auto or custom init union for `createStreamingSTT` |
+| `StreamingSttInitializeOptions` | Auto or custom init union for `createStreamingSTT` |
 | `StreamingSttInitOptionsBase` | Shared fields: `enableEndpoint?`, `endpointConfig?`, `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `numThreads?`, `provider?`, `debug?`, … ([hotwords.md](hotwords.md)) |
 | `EndpointConfig` | `{ rule1?, rule2?, rule3? }` — three endpoint rules |
 | `EndpointRule` | `{ mustContainNonSilence, minTrailingSilence, minUtteranceLength }` |
 | `SttPipelineOptions` | `{ chunkSize? }` — samples drained per worker loop |
 | `SttPipelineHandle` | Extends `StreamingPipelineHandle` — adds `instanceId` |
-| `LiveSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |
+| `StreamingSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 

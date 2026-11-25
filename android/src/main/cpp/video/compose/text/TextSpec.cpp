@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "compose/ColorString.h"
 #include "compose/text/MiniJson.h"
 
 namespace sherpa_onnx {
@@ -15,13 +16,6 @@ namespace {
 Status Bad(size_t index, const std::string& field, const std::string& what) {
   return Status::Fail(kErrInvalidArgument,
                       "texts[" + std::to_string(index) + "]." + field + ": " + what);
-}
-
-int HexVal(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
 }
 
 bool IsSpace16(char16_t c) {
@@ -44,8 +38,8 @@ bool OptNum(const JsonValue& obj, const char* key, double* out, bool* present) {
 }
 
 Status ReadColor(const JsonValue* v, size_t i, const std::string& field, Rgba* out) {
-  if (!v->isString() || !ParseHexColor(v->string, out)) {
-    return Bad(i, field, "must be a colour string like \"#RRGGBB\" or \"#RRGGBBAA\"");
+  if (!v->isString() || !ParseColorString(v->string, out)) {
+    return Bad(i, field, std::string("must be ") + kColorStringGrammar);
   }
   return Status::Ok();
 }
@@ -241,33 +235,6 @@ Status ReadWords(const JsonValue& arr, size_t i, TextSpec* spec) {
 }
 
 }  // namespace
-
-bool ParseHexColor(const std::string& s, Rgba* out) {
-  if (s.size() < 2 || s[0] != '#') return false;
-  const size_t n = s.size() - 1;
-  int v[8];
-  for (size_t i = 0; i < n; ++i) {
-    if (i >= 8) return false;
-    v[i] = HexVal(s[i + 1]);
-    if (v[i] < 0) return false;
-  }
-  auto b2 = [&](int hi, int lo) { return (hi * 16 + lo) / 255.0; };
-  if (n == 3 || n == 4) {
-    out->r = b2(v[0], v[0]);
-    out->g = b2(v[1], v[1]);
-    out->b = b2(v[2], v[2]);
-    out->a = n == 4 ? b2(v[3], v[3]) : 1.0;
-    return true;
-  }
-  if (n == 6 || n == 8) {
-    out->r = b2(v[0], v[1]);
-    out->g = b2(v[2], v[3]);
-    out->b = b2(v[4], v[5]);
-    out->a = n == 8 ? b2(v[6], v[7]) : 1.0;
-    return true;
-  }
-  return false;
-}
 
 bool Utf8ToUtf16(const std::string& in, std::u16string* out) {
   out->clear();

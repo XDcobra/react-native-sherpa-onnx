@@ -8,7 +8,8 @@ import {
   type VADModelType,
   type VADRuntimeOptions,
 } from 'react-native-sherpa-onnx/vad';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import { getModelDisplayName } from '../modelConfig';
 import { clearVadCache, getVadCache, setVadCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -66,7 +67,7 @@ function parseThreshold(input: string): number {
 }
 
 async function detectResolvedModelType(
-  modelPath: Awaited<ReturnType<typeof toDetectSource>>
+  modelPath: FileSource
 ): Promise<VADModelType> {
   const detection = await detectVadModel(modelPath, {
     modelType: 'auto',
@@ -183,7 +184,7 @@ export function useVadModelInit(options: UseVadModelInitOptions = {}) {
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const resolvedModelType = await detectResolvedModelType(detectSource);
         const sampleRate = parseSampleRate(sampleRateInput);
         const threshold = parseThreshold(thresholdInput);

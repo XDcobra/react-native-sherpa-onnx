@@ -39,6 +39,7 @@ import type {
   SidLiveLabeledSegmentEvent,
   SpeakerIdentificationLiveLabelOptions,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_THRESHOLD = 0.5;
 
@@ -53,8 +54,9 @@ function assertLiveLabelOptions(
   options: SpeakerIdentificationLiveLabelOptions
 ): void {
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onLabeled must be a function'
+    throw sdkError(
+      'SID_INVALID_OPTIONS',
+      'options.onLabeled must be a function'
     );
   }
 }
@@ -200,8 +202,9 @@ export async function labelLiveSegments(
   assertLiveLabelOptions(options);
 
   if (!isLiveAudioSource(audioIn) || !isLiveSegmentSource(segmentsOut)) {
-    throw new Error(
-      'SID_INVALID_ARGUMENT: labelLiveSegments() requires (LiveAudio, LiveSegment, options). ' +
+    throw sdkError(
+      'SID_INVALID_ARGUMENT',
+      'labelLiveSegments() requires (LiveAudio, LiveSegment, options). ' +
         'For offline labeling use labelOfflineSegments(OfflineAudio, OfflineSegment, OfflineSegment, options?).'
     );
   }
@@ -239,8 +242,9 @@ export async function labelLiveSegments(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'SID_LABEL_FAILED: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'SID_LABEL_FAILED',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 

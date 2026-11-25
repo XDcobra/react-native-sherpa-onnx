@@ -62,6 +62,7 @@ import {
   OCR_PROGRESS_MIN_INTERVAL_MS,
   OcrErrorCode,
 } from './types';
+import { sdkError } from '../sdkError';
 
 type NativeSubscription = { remove: () => void };
 
@@ -288,57 +289,23 @@ export async function detectOcrModel(
   });
 
   const pathsRaw = raw.paths ?? {};
-  const filesRaw = (raw.files ?? {}) as Record<string, unknown>;
-  const det =
-    pathFromRaw(pathsRaw.det) ??
-    pathFromRaw(filesRaw.det) ??
-    pathFromRaw(raw.detPath);
-  const rec =
-    pathFromRaw(pathsRaw.rec) ??
-    pathFromRaw(filesRaw.rec) ??
-    pathFromRaw(raw.recPath);
-  const cls =
-    pathFromRaw(pathsRaw.cls) ??
-    pathFromRaw(filesRaw.cls) ??
-    pathFromRaw(raw.clsPath);
-  const recDict =
-    pathFromRaw(pathsRaw.rec_dict) ??
-    pathFromRaw(filesRaw.recInferenceYml) ??
-    pathFromRaw(filesRaw.rec_dict) ??
-    pathFromRaw(raw.recDictPath);
-  const manifest =
-    pathFromRaw(pathsRaw.manifest) ??
-    pathFromRaw(filesRaw.manifest) ??
-    pathFromRaw(raw.manifestPath);
-  const visionEncoder =
-    pathFromRaw(pathsRaw.vision_encoder) ??
-    pathFromRaw(filesRaw.vision_encoder);
-  const visionEncoderData =
-    pathFromRaw(pathsRaw.vision_encoder_data) ??
-    pathFromRaw(filesRaw.vision_encoder_data);
-  const embedTokens =
-    pathFromRaw(pathsRaw.embed_tokens) ?? pathFromRaw(filesRaw.embed_tokens);
-  const embedTokensData =
-    pathFromRaw(pathsRaw.embed_tokens_data) ??
-    pathFromRaw(filesRaw.embed_tokens_data);
-  const embedding =
-    pathFromRaw(pathsRaw.embedding) ?? pathFromRaw(filesRaw.embedding);
-  const embeddingData =
-    pathFromRaw(pathsRaw.embedding_data) ??
-    pathFromRaw(filesRaw.embedding_data);
-  const decoder =
-    pathFromRaw(pathsRaw.decoder) ?? pathFromRaw(filesRaw.decoder);
-  const decoderData =
-    pathFromRaw(pathsRaw.decoder_data) ?? pathFromRaw(filesRaw.decoder_data);
-  const tokenizer =
-    pathFromRaw(pathsRaw.tokenizer) ?? pathFromRaw(filesRaw.tokenizer);
-  const patchEmbed =
-    pathFromRaw(pathsRaw.patch_embed) ?? pathFromRaw(filesRaw.patch_embed);
-  const patchEmbedData =
-    pathFromRaw(pathsRaw.patch_embed_data) ??
-    pathFromRaw(filesRaw.patch_embed_data);
-  const posEmbed =
-    pathFromRaw(pathsRaw.pos_embed) ?? pathFromRaw(filesRaw.pos_embed);
+  const det = pathFromRaw(pathsRaw.det);
+  const rec = pathFromRaw(pathsRaw.rec);
+  const cls = pathFromRaw(pathsRaw.cls);
+  const recDict = pathFromRaw(pathsRaw.rec_dict);
+  const manifest = pathFromRaw(pathsRaw.manifest);
+  const visionEncoder = pathFromRaw(pathsRaw.vision_encoder);
+  const visionEncoderData = pathFromRaw(pathsRaw.vision_encoder_data);
+  const embedTokens = pathFromRaw(pathsRaw.embed_tokens);
+  const embedTokensData = pathFromRaw(pathsRaw.embed_tokens_data);
+  const embedding = pathFromRaw(pathsRaw.embedding);
+  const embeddingData = pathFromRaw(pathsRaw.embedding_data);
+  const decoder = pathFromRaw(pathsRaw.decoder);
+  const decoderData = pathFromRaw(pathsRaw.decoder_data);
+  const tokenizer = pathFromRaw(pathsRaw.tokenizer);
+  const patchEmbed = pathFromRaw(pathsRaw.patch_embed);
+  const patchEmbedData = pathFromRaw(pathsRaw.patch_embed_data);
+  const posEmbed = pathFromRaw(pathsRaw.pos_embed);
 
   const paths =
     det ||
@@ -625,8 +592,9 @@ export async function createOCR<O extends OcrInitializeOptions>(
         const liveInfo = await getNative().getOfflineImageBufferInfo(imageId);
         if (liveInfo.state !== 'finished') {
           throw Object.assign(
-            new Error(
-              `ERR_IMAGE_INVALID_STATE: OCR requires a finished live image buffer`
+            sdkError(
+              'ERR_IMAGE_INVALID_STATE',
+              `OCR requires a finished live image buffer`
             ),
             { code: 'ERR_IMAGE_INVALID_STATE' }
           );

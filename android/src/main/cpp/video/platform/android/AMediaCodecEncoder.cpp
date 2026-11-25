@@ -443,7 +443,7 @@ Status AMediaCodecEncoder::Encode(const RawFrame& frame,
     return Status::Fail(kErrEncoderUnavailable, "encoder");
   }
   if (mode_ != EncoderInput::Buffers) {
-    return Status::Fail(kErrInvalidState, "Encode needs buffer input");
+    return Status::Fail(kErrComposeInternal, "Encode needs buffer input");
   }
   if (frame.nv12.width <= 0 || frame.nv12.height <= 0 ||
       frame.nv12.y.data == nullptr || frame.nv12.uv.data == nullptr ||

@@ -520,7 +520,7 @@ TEST(Layers, InvalidLayersAreRejectedWithTheField) {
       {"source", [](LayerInput* l) { l->sourceIndex = 2; }, "source 2"},
       {"times", [](LayerInput* l) { l->toUs = l->fromUs; }, "fromUs"},
       {"width", [](LayerInput* l) { l->w = 0; }, "box w"},
-      {"crop", [](LayerInput* l) { l->crop = RectD{0.5, 0, 0.6, 1}; }, "crop"},
+      {"sourceRect", [](LayerInput* l) { l->crop = RectD{0.5, 0, 0.6, 1}; }, "sourceRect"},
       {"radius", [](LayerInput* l) { l->cornerRadius = 0.7; }, "cornerRadius"},
       {"border", [](LayerInput* l) { l->borderWidth = -1; }, "border"},
       {"opacity", [](LayerInput* l) { l->opacity = 1.5; }, "opacity"},

@@ -19,7 +19,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../modelConfig';
 import { RECOMMENDED_MODEL_IDS } from './recommendedModels';
 import { isEnhancementFolderHint } from './enhancementCustomInitFill';
@@ -207,10 +206,9 @@ export async function loadEnhancementStreamingModelCatalog(): Promise<Enhancemen
   for (const entry of base.entries) {
     try {
       const modelPath = getEnhancementModelPathConfig(entry.id, ctx);
-      const detection = await detectEnhancementModel(
-        await toDetectSource(modelPath),
-        { modelType: 'auto' }
-      );
+      const detection = await detectEnhancementModel(modelPath, {
+        modelType: 'auto',
+      });
       if (!detection.success) {
         continue;
       }

@@ -213,7 +213,7 @@ std::string StatusJson(const std::string& id) {
       << ",\"renderMsMax\":" << Num(s.renderMsMax) << ",\"blocks\":" << s.blocks;
   } else {
     const std::string preview = PreviewOf(id);
-    if (!preview.empty()) o << ",\"previewId\":\"" << JsonEscape(preview) << "\"";
+    if (!preview.empty()) o << ",\"previewPlayerId\":\"" << JsonEscape(preview) << "\"";
     o << ",\"output\":false,\"state\":\"idle\",\"positionUs\":"
       << m->engine().cursor() * 1000000LL / m->sampleRate()
       << ",\"underruns\":0,\"outputUnderruns\":-1,\"aheadMs\":0,\"renderMsMean\":0,"

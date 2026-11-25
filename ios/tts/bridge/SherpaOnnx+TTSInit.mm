@@ -92,7 +92,6 @@ static NSString *TtsTrimmedString(NSString *value) {
     if (auto v = options.silenceScale()) silenceScale = @(v.value());
     NSString *provider = TtsTrimmedString(options.provider());
     NSString *lexiconLanguageId = TtsTrimmedString(options.lexiconLanguageId());
-    NSString *kokoroLang = TtsTrimmedString(options.kokoroLang());
 
     std::string instanceIdStr = [instanceId UTF8String];
     RCTLogInfo(@"Initializing TTS instance %@ initMode=%@ modelDir=%@, modelType: %@", instanceId, initMode, modelDir, modelType);
@@ -150,10 +149,6 @@ static NSString *TtsTrimmedString(NSString *value) {
         if (lexiconLanguageId != nil) {
             lexiconLanguageIdOpt = std::string([lexiconLanguageId UTF8String]);
         }
-        std::optional<std::string> kokoroLangOpt = std::nullopt;
-        if (kokoroLang != nil) {
-            kokoroLangOpt = std::string([kokoroLang UTF8String]);
-        }
 
         sherpaonnx::TtsInitializeResult result;
         if (isCustomInit) {
@@ -178,8 +173,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 ruleFarsOpt,
                 maxNumSentencesOpt,
                 silenceScaleOpt,
-                providerOpt,
-                kokoroLangOpt
+                providerOpt
             );
         } else {
             result = inst->wrapper->initialize(
@@ -195,8 +189,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 maxNumSentencesOpt,
                 silenceScaleOpt,
                 providerOpt,
-                lexiconLanguageIdOpt,
-                kokoroLangOpt
+                lexiconLanguageIdOpt
             );
         }
 

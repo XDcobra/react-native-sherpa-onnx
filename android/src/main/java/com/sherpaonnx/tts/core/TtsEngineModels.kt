@@ -19,7 +19,6 @@ internal data class TtsInitState(
   val silenceScale: Double?,
   val provider: String?,
   val quantization: String? = null,
-  val kokoroLang: String? = null,
 )
 
 /**

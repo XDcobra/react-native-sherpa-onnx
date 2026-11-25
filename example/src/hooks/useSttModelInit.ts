@@ -8,7 +8,7 @@ import {
   type SttEngine,
   type STTModelType,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import { clearSttCache, getSttCache, setSttCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -152,9 +152,7 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
           numThreads: STT_NUM_THREADS,
         });
 
-        const detectResult = await detectSttModel(
-          await toDetectSource(modelPath)
-        );
+        const detectResult = await detectSttModel(modelPath);
         if (!detectResult.success || !detectResult.detectedModels?.length) {
           await engine.destroy();
           setError('No models detected in the directory');

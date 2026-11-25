@@ -8,7 +8,7 @@ import {
   type SttEngine,
   type STTModelType,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearGenerateTimestampSttCache,
   getGenerateTimestampSttCache,
@@ -160,9 +160,7 @@ export function useGenerateTimestampSttModelInit(
           modelOptions: TIMESTAMP_STT_MODEL_OPTIONS,
         });
 
-        const detectResult = await detectSttModel(
-          await toDetectSource(modelPath)
-        );
+        const detectResult = await detectSttModel(modelPath);
         if (!detectResult.success || !detectResult.detectedModels?.length) {
           await engine.destroy();
           setError('No models detected in the directory');

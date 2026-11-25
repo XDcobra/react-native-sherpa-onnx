@@ -94,7 +94,7 @@ class EncoderBackend {
     (void)pixelBuffer;
     (void)ptsUs;
     (void)out;
-    return Status::Fail(kErrInvalidState, "encoder has no pixel buffer input");
+    return Status::Fail(kErrComposeInternal, "encoder has no pixel buffer input");
   }
   /**
    * Takes the output the encoder has ready now and never waits. With Surface

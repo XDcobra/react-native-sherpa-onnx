@@ -24,6 +24,7 @@ import type {
   MixPlan,
 } from './types';
 import { encodeMixPlan } from './wire';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -67,7 +68,8 @@ function parseStatus(raw: Record<string, unknown>): AudioMixerStatus {
     ramBytes: Number(raw.ramBytes ?? 0),
     mappedBytes: Number(raw.mappedBytes ?? 0),
   };
-  if (typeof raw.previewId === 'string') status.previewId = raw.previewId;
+  if (typeof raw.previewPlayerId === 'string')
+    status.previewPlayerId = raw.previewPlayerId;
   return status;
 }
 
@@ -75,7 +77,10 @@ function checkUs(v: number | undefined, what: string): number | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
     throw Object.assign(
-      new Error(`AUDIO_MIX_INVALID_PLAN: ${what} must be a finite number >= 0`),
+      sdkError(
+        'AUDIO_MIX_INVALID_PLAN',
+        `${what} must be a finite number >= 0`
+      ),
       { code: 'AUDIO_MIX_INVALID_PLAN' }
     );
   }
@@ -99,7 +104,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
   const live = () => {
     if (released) {
       throw Object.assign(
-        new Error('AUDIO_MIX_NOT_FOUND: mixer was released'),
+        sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was released'),
         {
           code: 'AUDIO_MIX_NOT_FOUND',
         }
@@ -164,7 +169,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
       live();
       if (!Array.isArray(ranges)) {
         throw Object.assign(
-          new Error('AUDIO_MIX_INVALID_PLAN: ranges must be an array'),
+          sdkError('AUDIO_MIX_INVALID_PLAN', 'ranges must be an array'),
           {
             code: 'AUDIO_MIX_INVALID_PLAN',
           }
@@ -202,7 +207,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         volume > 1
       ) {
         throw Object.assign(
-          new Error('AUDIO_MIX_INVALID_PLAN: volume must be 0..1'),
+          sdkError('AUDIO_MIX_INVALID_PLAN', 'volume must be 0..1'),
           {
             code: 'AUDIO_MIX_INVALID_PLAN',
           }

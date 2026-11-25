@@ -20,7 +20,7 @@ import type { KeywordSpottingDetectedPaths } from './kwsNativeBridge';
 import type {
   KeywordDetection,
   KeywordSpottingEngine,
-  KeywordSpottingInitOptions,
+  KeywordSpottingInitializeOptions,
   KeywordSpottingPipelineOptions,
 } from './types';
 
@@ -108,7 +108,7 @@ function mapSegmentToKeywordDetection(
 }
 
 async function resolveInitPaths(
-  options: KeywordSpottingInitOptions
+  options: KeywordSpottingInitializeOptions
 ): Promise<KeywordSpottingDetectedPaths> {
   if (options.initMode === 'custom') {
     return resolveKwsCustomConfigPaths(options.modelType, options.customConfig);
@@ -151,7 +151,7 @@ async function resolveInitPaths(
  * @throws {Error} Native init failed (`Keyword spotting initialization failed` / `KWS_INIT_FAILED`).
  */
 export async function createKeywordSpotting(
-  options: KeywordSpottingInitOptions
+  options: KeywordSpottingInitializeOptions
 ): Promise<KeywordSpottingEngine> {
   if (options == null || typeof options !== 'object') {
     throw new Error(
@@ -334,5 +334,3 @@ export async function createKeywordSpotting(
 
   return engine;
 }
-
-export const createStreamingKWS = createKeywordSpotting;

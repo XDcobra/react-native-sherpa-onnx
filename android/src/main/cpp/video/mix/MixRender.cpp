@@ -269,9 +269,9 @@ Status CompileMix(const MixPlan& plan, const std::vector<SourcePtr>& sources,
     DuckEnvelope env;
     env.amountDb = dk.amountDb;
     env.depth = DuckDepth(keys, static_cast<double>(FramesAt(
-                                    static_cast<int64_t>(dk.attackMs * 1000.0), R)),
+                                    dk.attackUs, R)),
                           static_cast<double>(FramesAt(
-                              static_cast<int64_t>(dk.releaseMs * 1000.0), R)));
+                              dk.releaseUs, R)));
     const int idx = static_cast<int>(m.ducks.size());
     m.ducks.push_back(std::move(env));
     for (int t : dk.targets) m.clips[static_cast<size_t>(t)].ducks.push_back(idx);

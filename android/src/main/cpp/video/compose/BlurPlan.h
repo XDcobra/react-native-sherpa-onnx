@@ -36,7 +36,8 @@ struct BlurPlan {
 
 inline constexpr double kBlurTargetSigma = 4.0;
 inline constexpr int kBlurMaxTaps = 32;
-inline constexpr int kBlurMaxLevels = 6;
+/** Enough halvings for a sigma of 0.25 of a 16384 px canvas (4096 px) to reach `kBlurTargetSigma`. */
+inline constexpr int kBlurMaxLevels = 10;
 
 inline BlurPlan PlanBlur(int canvasWidth, int canvasHeight, double sigma) {
   BlurPlan p;

@@ -157,5 +157,5 @@ export interface StreamingDiarizationEngine {
    * Release native resources and unload model.
    * @throws {Error} `DIARIZATION_ERROR` — native release failed.
    */
-  release(): Promise<void>;
+  destroy(): Promise<void>;
 }

@@ -137,7 +137,7 @@ The picture goes through one of two renderers, chosen with `renderer` at create:
 
 **Texts (E26).** `texts: VideoText[]` draws the same text and captions as `exportVideo({ texts })` over the picture, by the same native text engine and the same compositor path, so the preview shows what the export burns in (see [videobuffer-offline.md](./videobuffer-offline.md#export)). Times are on the timeline the preview plays: the clip's own (0 = its first frame), or with a `composition` its output timeline, as in the export. Only the compositor draws texts: `renderer: 'auto'` then means the compositor (also on streams `auto` would give to the legacy renderer), `'legacy'` is rejected with `VIDEO_PREVIEW_INVALID_ARGUMENT`. A `fontFile` must be `{ kind: 'fs', path }`. The texts are fixed at create.
 
-**HDR and Log clips (E25).** Only the compositor tone maps, so `'auto'` keeps HDR (HLG, PQ, Dolby Vision 8.4) and Apple Log clips on it. By default (`dynamicRange: 'sdr'`) the preview shows the export's SDR picture of them. `dynamicRange: 'keepHdr'` shows them as HDR where the display and the surface can: on iOS 16+ with an EDR screen the `CAMetalLayer` takes BT.2100 HLG or PQ (the clip's own format) and the picture composes on a 10-bit canvas. Everywhere else it stays SDR; Android has no HDR preview surface yet. `stats.renderer.dynamicRange` (`'sdr'`, `'hlg'`, `'pq'`) and `dynamicRangeReason` say what the preview shows and why. LUTs and `colourOverride` of a composition's segments and layers show as in the export.
+**HDR and Log clips (E25).** Only the compositor tone maps, so `'auto'` keeps HDR (HLG, PQ, Dolby Vision 8.4) and Apple Log clips on it. By default (`dynamicRange: 'sdr'`) the preview shows the export's SDR picture of them. `dynamicRange: 'keepHdr'` shows them as HDR where the display and the surface can: on iOS 16+ with an EDR screen the `CAMetalLayer` takes BT.2100 HLG or PQ (the clip's own format) and the picture composes on a 10-bit canvas. Everywhere else it stays SDR; Android has no HDR preview surface yet. `stats.renderer.dynamicRange` (`'sdr'`, `'hlg'`, `'pq'`) and `dynamicRangeReason` say what the preview shows and why. LUTs and `colorOverride` of a composition's segments and layers show as in the export.
 
 ```ts
 const player = await createVideoPreviewPlayer(hdrClip, { dynamicRange: 'keepHdr' });
@@ -160,7 +160,7 @@ console.log(stats.renderer?.fps, stats.renderer?.gpuMsPerFrame, stats.renderer?.
 ```ts
 const player = await createVideoPreviewPlayer(video, {
   renderer: 'compositor',
-  canvas: { width: 1080, height: 1350, background: { blur: { radius: 30 } } },
+  canvas: { width: 1080, height: 1350, background: { blur: { radius: 0.03 } } },
   fit: 'fit',
   onVideoSize: ({ width, height }) => setAspect(width / height),
 });
@@ -507,10 +507,12 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | `VIDEO_AUDIO_DECODE_FAILED` | Preview audio decode died. Event `reason: 'decodeFailed'`; video continues unless `required: true`. |
 | `VIDEO_BUFFER_NOT_FOUND` | `createVideoPreviewPlayer` on a released or unknown `VideoBuffer`. |
 | `VIDEO_BUFFER_INVALID_STATE` | Preview command against a live buffer in a state the controller rejects. |
-| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the resolved `decodePolicy`. Do not retry the same policy. See [Decoder budget](#decoder-budget). |
+| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the resolved `decodePolicy`, or none for a source of the composition (a video, a layer image). Do not retry the same policy. See [Decoder budget](#decoder-budget). |
 | `VIDEO_SW_DECODER_DISABLED` | `software` / bundled SW requested but `ffmpeg-vsw` is not present. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9, or the display path cannot build format extras (e.g. HEVC/AVC params on iOS). iOS has no VideoToolbox VP9 — display uses bundled `ffmpeg.vp9`. |
 | `VIDEO_FRAME_EVICTED` | Live ring dropped the PTS under the playhead (`positionEvicted`). Raise `ringSeconds` or use `retention: 'session'`. |
 | `VIDEO_DECODER_BUDGET_EXCEEDED` | A composition (`composition.layers`, `segments[].source`) keeps more videos open than the device decodes at once (`getMaxConcurrentVideoDecoders()`). Rejected by `createVideoPreviewPlayer` / `updateComposition`; the player keeps its composition. |
 | `VIDEO_GPU_UNAVAILABLE` | A composition or `renderer: 'compositor'` without a GPU compositor on the device. |
+| `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`. |
+| `VIDEO_COMPOSE_INTERNAL` | A compositor pipeline invariant failed (an SDK bug); recreate the player. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decoded-frame cap. Unusual for preview alone. See [Decoder budget](#decoder-budget). |

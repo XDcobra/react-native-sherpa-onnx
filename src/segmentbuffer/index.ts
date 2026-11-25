@@ -38,6 +38,7 @@ import type {
   DiarizationSegmentMeta,
   SegmentBufferSpoolingMode,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -129,8 +130,9 @@ const SPEECH_PAYLOAD_KEYS_BY_SOURCE: Record<
 function assertValidSegmentBufferId(value: string, sourceName: string): string {
   const id = value.trim();
   if (!SEGMENT_BUFFER_ID_PATTERN.test(id)) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName} must be a pipeline segment buffer id in the form seg_off_<uuid> or seg_live_<uuid>; received "${value}".`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName} must be a pipeline segment buffer id in the form seg_off_<uuid> or seg_live_<uuid>; received "${value}".`
     );
   }
   return id;
@@ -156,44 +158,50 @@ function assertAlignmentPayload(
   sourceName: string
 ): AlignmentSegmentPayload {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName} must be an object for alignment segments.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName} must be an object for alignment segments.`
     );
   }
   const obj = payload as Record<string, unknown>;
   for (const key of Object.keys(obj)) {
     if (!ALIGNMENT_PAYLOAD_ALLOWED_KEYS.has(key)) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.${key} is not allowed for alignment payloads.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.${key} is not allowed for alignment payloads.`
       );
     }
   }
   const text = typeof obj.text === 'string' ? obj.text.trim() : '';
   if (text.length === 0) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.text must be a non-empty string.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.text must be a non-empty string.`
     );
   }
   if (
     !ALIGNMENT_TIMING_MODE_VALUES.has(obj.timingMode as AlignmentTimingMode)
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.timingMode must be one of proportional, estimated, accurate, vad.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.timingMode must be one of proportional, estimated, accurate, vad.`
     );
   }
   if (
     !ALIGNMENT_GRANULARITY_VALUES.has(obj.granularity as AlignmentGranularity)
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.granularity must be one of sentence, word, character.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.granularity must be one of sentence, word, character.`
     );
   }
   if (
     obj.confidence !== undefined &&
     (typeof obj.confidence !== 'number' || !Number.isFinite(obj.confidence))
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.confidence must be a finite number when provided.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.confidence must be a finite number when provided.`
     );
   }
   if (
@@ -202,8 +210,9 @@ function assertAlignmentPayload(
       obj.tokenMetadata === null ||
       Array.isArray(obj.tokenMetadata))
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.tokenMetadata must be an object when provided.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.tokenMetadata must be an object when provided.`
     );
   }
   if (
@@ -212,19 +221,22 @@ function assertAlignmentPayload(
       obj.wordMetadata === null ||
       Array.isArray(obj.wordMetadata))
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.wordMetadata must be an object when provided.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.wordMetadata must be an object when provided.`
     );
   }
   if (obj.languageHints !== undefined) {
     if (!Array.isArray(obj.languageHints)) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.languageHints must be an array of strings when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.languageHints must be an array of strings when provided.`
       );
     }
     if (!obj.languageHints.every((it) => typeof it === 'string' && it.trim())) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.languageHints must only contain non-empty strings.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.languageHints must only contain non-empty strings.`
       );
     }
   }
@@ -236,8 +248,9 @@ function assertSpeechPayload(
   sourceName: string
 ): SpeechSegmentPayload {
   if (payload === undefined) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName} is required for speech segments and must include source discriminator.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName} is required for speech segments and must include source discriminator.`
     );
   }
   if (
@@ -245,49 +258,56 @@ function assertSpeechPayload(
     payload === null ||
     Array.isArray(payload)
   ) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName} must be an object when provided.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName} must be an object when provided.`
     );
   }
   const obj = payload as Record<string, unknown>;
   const source = obj.source;
   if (!SPEECH_PAYLOAD_SOURCE_VALUES.has(source as SpeechSegmentPayloadSource)) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.source must be one of vad, stt, tts, sid, pyannote, languageId, audioTagging, manual.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.source must be one of vad, stt, tts, sid, pyannote, languageId, audioTagging, manual.`
     );
   }
   const typedSource = source as SpeechSegmentPayloadSource;
   const allowedKeys = SPEECH_PAYLOAD_KEYS_BY_SOURCE[typedSource];
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.${key} is not allowed for speech source "${typedSource}".`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.${key} is not allowed for speech source "${typedSource}".`
       );
     }
   }
   if (typedSource === 'vad') {
     if (obj.engine !== undefined && obj.engine !== 'vad') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.engine must be "vad" when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.engine must be "vad" when provided.`
       );
     }
     if (obj.decision !== undefined && obj.decision !== 'model') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.decision must be "model" when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.decision must be "model" when provided.`
       );
     }
     if (
       obj.score !== undefined &&
       (typeof obj.score !== 'number' || !Number.isFinite(obj.score))
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.score must be a finite number when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.score must be a finite number when provided.`
       );
     }
   } else if (typedSource === 'stt') {
     if (obj.transcript !== undefined && typeof obj.transcript !== 'string') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.transcript must be a string when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.transcript must be a string when provided.`
       );
     }
     if (
@@ -297,19 +317,22 @@ function assertSpeechPayload(
         !Number.isInteger(obj.tokenCount) ||
         obj.tokenCount < 0)
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.tokenCount must be a non-negative integer when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.tokenCount must be a non-negative integer when provided.`
       );
     }
     if (obj.isFinal !== undefined && typeof obj.isFinal !== 'boolean') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.isFinal must be a boolean when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.isFinal must be a boolean when provided.`
       );
     }
   } else if (typedSource === 'tts') {
     if (obj.text !== undefined && typeof obj.text !== 'string') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.text must be a string when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.text must be a string when provided.`
       );
     }
     if (
@@ -319,27 +342,31 @@ function assertSpeechPayload(
         !Number.isInteger(obj.chunkIndex) ||
         obj.chunkIndex < 0)
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.chunkIndex must be a non-negative integer when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.chunkIndex must be a non-negative integer when provided.`
       );
     }
     if (
       obj.isFinalChunk !== undefined &&
       typeof obj.isFinalChunk !== 'boolean'
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.isFinalChunk must be a boolean when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.isFinalChunk must be a boolean when provided.`
       );
     }
   } else if (typedSource === 'sid') {
     if (!Object.prototype.hasOwnProperty.call(obj, 'speakerName')) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.speakerName is required for speech source "sid" (string or null).`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.speakerName is required for speech source "sid" (string or null).`
       );
     }
     if (obj.speakerName !== null && typeof obj.speakerName !== 'string') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.speakerName must be a string or null.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.speakerName must be a string or null.`
       );
     }
   } else if (typedSource === 'languageId') {
@@ -348,51 +375,59 @@ function assertSpeechPayload(
       typeof obj.lang !== 'string' ||
       !obj.lang.trim()
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.lang is required for speech source "languageId" (non-empty string).`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.lang is required for speech source "languageId" (non-empty string).`
       );
     }
     if (
       obj.confidence !== undefined &&
       (typeof obj.confidence !== 'number' || !Number.isFinite(obj.confidence))
     ) {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.confidence must be a finite number when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.confidence must be a finite number when provided.`
       );
     }
   } else if (typedSource === 'audioTagging') {
     if (obj.primaryName !== undefined && typeof obj.primaryName !== 'string') {
-      throw new Error(
-        `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.primaryName must be a string when provided.`
+      throw sdkError(
+        PipelineSegmentErrorCode.INVALID_ARGUMENT,
+        `${sourceName}.primaryName must be a string when provided.`
       );
     }
     if (obj.events !== undefined) {
       if (!Array.isArray(obj.events)) {
-        throw new Error(
-          `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.events must be an array when provided.`
+        throw sdkError(
+          PipelineSegmentErrorCode.INVALID_ARGUMENT,
+          `${sourceName}.events must be an array when provided.`
         );
       }
       for (let i = 0; i < obj.events.length; i++) {
         const ev = obj.events[i];
         if (ev == null || typeof ev !== 'object' || Array.isArray(ev)) {
-          throw new Error(
-            `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.events[${i}] must be an object.`
+          throw sdkError(
+            PipelineSegmentErrorCode.INVALID_ARGUMENT,
+            `${sourceName}.events[${i}] must be an object.`
           );
         }
         const row = ev as Record<string, unknown>;
         if (typeof row.name !== 'string') {
-          throw new Error(
-            `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.events[${i}].name must be a string.`
+          throw sdkError(
+            PipelineSegmentErrorCode.INVALID_ARGUMENT,
+            `${sourceName}.events[${i}].name must be a string.`
           );
         }
         if (typeof row.index !== 'number' || !Number.isFinite(row.index)) {
-          throw new Error(
-            `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.events[${i}].index must be a finite number.`
+          throw sdkError(
+            PipelineSegmentErrorCode.INVALID_ARGUMENT,
+            `${sourceName}.events[${i}].index must be a finite number.`
           );
         }
         if (typeof row.prob !== 'number' || !Number.isFinite(row.prob)) {
-          throw new Error(
-            `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.events[${i}].prob must be a finite number.`
+          throw sdkError(
+            PipelineSegmentErrorCode.INVALID_ARGUMENT,
+            `${sourceName}.events[${i}].prob must be a finite number.`
           );
         }
       }
@@ -436,19 +471,22 @@ function assertDiarizationPayload(
   sourceName: string
 ): DiarizationSegmentPayload {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName} must be an object for kind "diarization".`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName} must be an object for kind "diarization".`
     );
   }
   const obj = value as Record<string, unknown>;
   if (obj.source !== 'diarization') {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.source must be "diarization".`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.source must be "diarization".`
     );
   }
   if (typeof obj.speaker !== 'number' || !Number.isFinite(obj.speaker)) {
-    throw new Error(
-      `${PipelineSegmentErrorCode.INVALID_ARGUMENT}: ${sourceName}.speaker must be a finite number.`
+    throw sdkError(
+      PipelineSegmentErrorCode.INVALID_ARGUMENT,
+      `${sourceName}.speaker must be a finite number.`
     );
   }
   return {

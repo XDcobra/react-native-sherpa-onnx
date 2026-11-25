@@ -100,9 +100,6 @@ struct TextSpec {
   std::optional<HighlightSpec> highlight;
 };
 
-/** `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. */
-bool ParseHexColor(const std::string& s, Rgba* out);
-
 /** UTF-8 to UTF-16; false on malformed input. */
 bool Utf8ToUtf16(const std::string& in, std::u16string* out);
 

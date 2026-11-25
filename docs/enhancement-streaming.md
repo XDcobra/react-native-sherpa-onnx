@@ -130,7 +130,7 @@ Creates an online `StreamingEnhancementEngine`.
 
 ```ts
 function createStreamingEnhancement(
-  options: StreamingEnhancementInitializeOptions
+  options: EnhancementInitializeOptions
 ): Promise<StreamingEnhancementEngine>;
 ```
 
@@ -268,7 +268,6 @@ const audioOut = await createEmptyLiveAudioBuffer({
 | --- | --- |
 | `EnhancementModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock' \| 'auto'` |
 | `ENHANCEMENT_MODEL_TYPES` | Readonly runtime list including `'auto'` |
-| `StreamingEnhancementInitializeOptions` | Alias of `EnhancementInitializeOptions` |
 | `StreamingEnhancementEnhanceOptions` | `{ segmentation?: EnhanceSegmentationConfig }` |
 | `StreamingEnhancementEngine` | Union of `StreamingEnhancementEngineOf<F>` |
 | `StreamingEnhancementEngineOf<F>` | Family-typed online engine |

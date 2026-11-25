@@ -67,9 +67,6 @@ export type TenVadRuntimeOptions = {
 
 export type VADRuntimeOptions = SileroVadRuntimeOptions | TenVadRuntimeOptions;
 
-/** Concrete VAD model types (excludes `'auto'`). */
-export type VADConcreteModelType = VADModelType;
-
 /** Shared VAD init fields for auto and custom modes. */
 export type VADInitOptionsShared = {
   sampleRate?: number;
@@ -90,7 +87,7 @@ export type VADAutoInitializeOptions = VADInitOptionsShared & {
 /** Explicit model file path; skips native auto-detection. */
 export type VADCustomInitializeOptions = VADInitOptionsShared & {
   initMode: 'custom';
-  modelType: VADConcreteModelType;
+  modelType: VADModelType;
   customConfig: import('./customConfig').VadCustomConfig;
 };
 

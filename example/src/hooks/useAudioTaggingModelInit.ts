@@ -8,7 +8,7 @@ import {
   type AudioTaggingEngine,
   type AudioTaggingModelType,
 } from 'react-native-sherpa-onnx/audio-tagging';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearAudioTaggingCache,
   getAudioTaggingCache,
@@ -148,7 +148,7 @@ export function useAudioTaggingModelInit(
 
       try {
         await releaseCurrentEngine();
-        const modelSource = await toDetectSource(resolveModelPath(modelFolder));
+        const modelSource = resolveModelPath(modelFolder);
         const detectResult = await detectAudioTaggingModel(modelSource, {
           modelType: 'auto',
         });
@@ -240,7 +240,7 @@ export function useAudioTaggingModelInit(
     setError(null);
     try {
       const fillResult = await fillAudioTaggingCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(modelFolder))
+        resolveModelPath(modelFolder)
       );
       setCustomInitForm({
         modelType: fillResult.modelType,

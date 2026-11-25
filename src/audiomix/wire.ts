@@ -9,8 +9,8 @@
  *             fadeInUs, fadeInCurve, fadeOutUs, fadeOutCurve, speed,
  *             keepPitch, gainPointCount, muteCount,
  *             gainPointCount × (timeUs, gain), muteCount × (fromUs, toUs),
- *           per ducking: targetCount, triggerCount, amountDb, attackMs,
- *             releaseMs, targets…, triggers… (clip indices),
+ *           per ducking: targetCount, triggerCount, amountDb, attackUs,
+ *             releaseUs, targets…, triggers… (clip indices),
  *           per crossfade: from, to, durationUs, curve]
  * strings: clip ids (one per clip), then the source strings (clips that use
  * the same file share one). A file source's string is its identity
@@ -23,6 +23,7 @@ import type { FileSource } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolveOfflineVideoBufferId } from '../videobuffer';
 import type { MixClip, MixFadeCurve, MixPlan } from './types';
+import { sdkError } from '../sdkError';
 
 export interface MixPlanWire {
   numbers: number[];
@@ -39,9 +40,7 @@ const CURVES: Record<MixFadeCurve, number> = {
 };
 
 function invalid(message: string): Error {
-  return Object.assign(new Error(`AUDIO_MIX_INVALID_PLAN: ${message}`), {
-    code: 'AUDIO_MIX_INVALID_PLAN',
-  });
+  return sdkError('AUDIO_MIX_INVALID_PLAN', message);
 }
 
 function wholeUs(v: unknown, what: string, min = 0): number {
@@ -56,6 +55,11 @@ function finite(v: unknown, what: string, lo: number, hi: number): number {
     throw invalid(`${what} must be ${lo}..${hi}`);
   }
   return v;
+}
+
+/** A ducking ramp: whole µs, at most 60 s. */
+function rampUs(v: unknown, what: string): number {
+  return Math.round(finite(v, what, 0, 60_000_000));
 }
 
 function curve(c: unknown, what: string): number {
@@ -259,8 +263,8 @@ export function encodeMixPlan(plan: MixPlan): MixPlanWire {
       targets.length,
       triggers.length,
       finite(d.amountDb ?? -12, `${at}.amountDb`, -120, 0),
-      finite(d.attackMs ?? 50, `${at}.attackMs`, 0, 60000),
-      finite(d.releaseMs ?? 300, `${at}.releaseMs`, 0, 60000),
+      rampUs(d.attackUs ?? 50_000, `${at}.attackUs`),
+      rampUs(d.releaseUs ?? 300_000, `${at}.releaseUs`),
       ...targets,
       ...triggers
     );

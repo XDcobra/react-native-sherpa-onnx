@@ -47,6 +47,7 @@ import type {
   SpeakerIdentificationVerifyOptions,
   VerifyOfflineSegmentsResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 export type {
   IdentifyResult,
@@ -111,16 +112,18 @@ function numberArraysToEmbeddings(
   for (let i = 0; i < arrays.length; i++) {
     const row = arrays[i]!;
     if (!Array.isArray(row) || row.length !== dim) {
-      throw new Error(
-        `SID_ENROLLMENT_BUNDLE_INVALID: embeddings[${i}] must be a number[] of length ${dim}`
+      throw sdkError(
+        'SID_ENROLLMENT_BUNDLE_INVALID',
+        `embeddings[${i}] must be a number[] of length ${dim}`
       );
     }
     const embedding = new Float32Array(dim);
     for (let j = 0; j < dim; j++) {
       const value = row[j]!;
       if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(
-          `SID_ENROLLMENT_BUNDLE_INVALID: embeddings[${i}][${j}] must be a finite number`
+        throw sdkError(
+          'SID_ENROLLMENT_BUNDLE_INVALID',
+          `embeddings[${i}][${j}] must be a finite number`
         );
       }
       embedding[j] = value;
@@ -162,23 +165,26 @@ function assertEnrollmentBundle(
   expectedModelKey: string | undefined
 ): void {
   if (bundle == null || typeof bundle !== 'object') {
-    throw new Error('SID_ENROLLMENT_BUNDLE_INVALID: bundle must be an object');
+    throw sdkError('SID_ENROLLMENT_BUNDLE_INVALID', 'bundle must be an object');
   }
   if (bundle.version !== ENROLLMENT_BUNDLE_VERSION) {
-    throw new Error(
-      `SID_ENROLLMENT_BUNDLE_INVALID: unsupported version ${String(
+    throw sdkError(
+      'SID_ENROLLMENT_BUNDLE_INVALID',
+      `unsupported version ${String(
         (bundle as { version?: unknown }).version
       )} (expected ${ENROLLMENT_BUNDLE_VERSION})`
     );
   }
   if (typeof bundle.dim !== 'number' || !Number.isFinite(bundle.dim)) {
-    throw new Error(
-      'SID_ENROLLMENT_BUNDLE_INVALID: dim must be a finite number'
+    throw sdkError(
+      'SID_ENROLLMENT_BUNDLE_INVALID',
+      'dim must be a finite number'
     );
   }
   if (bundle.dim !== expectedDim) {
-    throw new Error(
-      `SID_ENROLLMENT_DIM_MISMATCH: bundle dim ${bundle.dim} does not match manager dim ${expectedDim}`
+    throw sdkError(
+      'SID_ENROLLMENT_DIM_MISMATCH',
+      `bundle dim ${bundle.dim} does not match manager dim ${expectedDim}`
     );
   }
   const bundleIdentity = enrollmentModelIdentityFromKey(bundle.modelKey);
@@ -188,12 +194,16 @@ function assertEnrollmentBundle(
     expectedIdentity.length > 0 &&
     bundleIdentity !== expectedIdentity
   ) {
-    throw new Error(
-      'SID_ENROLLMENT_MODEL_MISMATCH: bundle modelKey does not match this SID instance'
+    throw sdkError(
+      'SID_ENROLLMENT_MODEL_MISMATCH',
+      'bundle modelKey does not match this SID instance'
     );
   }
   if (!Array.isArray(bundle.speakers)) {
-    throw new Error('SID_ENROLLMENT_BUNDLE_INVALID: speakers must be an array');
+    throw sdkError(
+      'SID_ENROLLMENT_BUNDLE_INVALID',
+      'speakers must be an array'
+    );
   }
 }
 
@@ -201,8 +211,9 @@ function assertSegmentOptions(
   options?: SpeakerIdentificationSegmentOptions
 ): void {
   if (options?.onProgress != null && typeof options.onProgress !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onProgress must be a function'
+    throw sdkError(
+      'SID_INVALID_OPTIONS',
+      'options.onProgress must be a function'
     );
   }
 }
@@ -210,8 +221,9 @@ function assertSegmentOptions(
 function assertLabelOptions(options?: SpeakerIdentificationLabelOptions): void {
   assertSegmentOptions(options);
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onLabeled must be a function'
+    throw sdkError(
+      'SID_INVALID_OPTIONS',
+      'options.onLabeled must be a function'
     );
   }
 }
@@ -221,8 +233,9 @@ function assertVerifyOptions(
 ): void {
   assertSegmentOptions(options);
   if (options?.onVerified != null && typeof options.onVerified !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onVerified must be a function'
+    throw sdkError(
+      'SID_INVALID_OPTIONS',
+      'options.onVerified must be a function'
     );
   }
 }
@@ -752,8 +765,9 @@ export async function createSpeakerIdentification(
       for (const name of names) {
         const embedding = await manager.getEmbedding(name);
         if (embedding == null || embedding.length !== manager.dim) {
-          throw new Error(
-            `SID_ENROLL_INVALID_RESULT: missing embedding for speaker '${name}'`
+          throw sdkError(
+            'SID_ENROLL_INVALID_RESULT',
+            `missing embedding for speaker '${name}'`
           );
         }
         speakers.push({
@@ -782,19 +796,22 @@ export async function createSpeakerIdentification(
       for (let i = 0; i < bundle.speakers.length; i++) {
         const entry = bundle.speakers[i];
         if (entry == null || typeof entry !== 'object') {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}] must be an object`
+          throw sdkError(
+            'SID_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}] must be an object`
           );
         }
         const trimmed = typeof entry.name === 'string' ? entry.name.trim() : '';
         if (trimmed.length === 0) {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}].name must be a non-empty string`
+          throw sdkError(
+            'SID_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}].name must be a non-empty string`
           );
         }
         if (!Array.isArray(entry.embeddings) || entry.embeddings.length === 0) {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}].embeddings must be a non-empty array`
+          throw sdkError(
+            'SID_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}].embeddings must be a non-empty array`
           );
         }
         const embeddings = numberArraysToEmbeddings(

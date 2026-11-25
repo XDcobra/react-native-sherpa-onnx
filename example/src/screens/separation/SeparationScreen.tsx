@@ -685,7 +685,7 @@ export default function SeparationScreen() {
           return;
         }
         ingestHandleRef.current = null;
-        await startMicToLiveAudioBuffer(liveIn, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveIn);
         liveUsingMicRef.current = true;
       }
     } catch (liveErr) {

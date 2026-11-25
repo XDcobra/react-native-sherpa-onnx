@@ -30,7 +30,7 @@ struct TextStage {
   /**
    * Parses the texts JSON (empty = none) and puts the texts and the engine into
    * `input`. Fails with `VIDEO_INVALID_ARGUMENT` for a bad description and
-   * `VIDEO_BUFFER_INVALID_STATE` when the platform has no text engine.
+   * `VIDEO_COMPOSE_TEXT_FAILED` when the platform has no text engine.
    */
   Status Prepare(const std::string& textsJson, GpuExportPlatform* platform, CompositionInput* input);
 

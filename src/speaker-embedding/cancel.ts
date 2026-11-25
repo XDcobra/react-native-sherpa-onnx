@@ -1,5 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { SpeakerEmbeddingErrorCode } from './customConfig';
+import { sdkError } from '../sdkError';
 
 let speakerEmbeddingOperationCounter = 0;
 /**
@@ -15,7 +16,7 @@ const speakerEmbeddingSession = `${Date.now().toString(36)}${Math.random()
 /** The error a `signal` cancel rejects with: `name: 'AbortError'`, like the other offline engines. */
 export function speakerEmbeddingAbortError(): Error {
   return Object.assign(
-    new Error(`${SpeakerEmbeddingErrorCode.CANCELLED}: operation cancelled`),
+    sdkError(SpeakerEmbeddingErrorCode.CANCELLED, `operation cancelled`),
     { name: 'AbortError', code: SpeakerEmbeddingErrorCode.CANCELLED }
   );
 }

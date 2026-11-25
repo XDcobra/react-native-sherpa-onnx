@@ -7,7 +7,7 @@ import {
   type LanguageIdCustomConfig,
   type LanguageIdentificationEngine,
 } from 'react-native-sherpa-onnx/language-identification';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearLanguageIdCache,
   getLanguageIdCache,
@@ -146,7 +146,7 @@ export function useLanguageIdModelInit(
 
       try {
         await releaseCurrentEngine();
-        const modelSource = await toDetectSource(resolveModelPath(modelFolder));
+        const modelSource = resolveModelPath(modelFolder);
         const detectResult = await detectLanguageIdModel(modelSource, {
           modelType: 'auto',
         });
@@ -235,7 +235,7 @@ export function useLanguageIdModelInit(
     setError(null);
     try {
       const fillResult = await fillLanguageIdCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(modelFolder))
+        resolveModelPath(modelFolder)
       );
       setCustomInitForm({
         modelType: fillResult.modelType,

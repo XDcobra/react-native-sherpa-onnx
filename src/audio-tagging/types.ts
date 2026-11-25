@@ -25,8 +25,6 @@ export const AUDIO_TAGGING_MODEL_TYPES: readonly AudioTaggingModelType[] = [
   'zipformer',
 ] as const;
 
-export type AudioTaggingConcreteModelType = AudioTaggingModelType;
-
 export const DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY: SegmentationPolicy = {
   evaluator: 'speech_energy_silence',
   silenceThresholdMs: 500,
@@ -69,7 +67,7 @@ export type AudioTaggingAutoInitializeOptions =
 export type AudioTaggingCustomInitializeOptions =
   AudioTaggingInitOptionsShared & {
     initMode: 'custom';
-    modelType: AudioTaggingConcreteModelType;
+    modelType: AudioTaggingModelType;
     customConfig: AudioTaggingCustomConfig;
   };
 

@@ -24,7 +24,7 @@ import {
 import {
   createStreamingSTT,
   detectSttModel,
-  type LiveSttEngine,
+  type StreamingSttEngine,
   type SttPipelineHandle,
 } from 'react-native-sherpa-onnx/stt';
 import {
@@ -61,11 +61,7 @@ import {
   resolveAudioFileDisplayName,
   toFileSource,
 } from '../../utils/fileSourceFromUri';
-import {
-  getBundledModelFileSource,
-  getFileModelPath,
-  toDetectSource,
-} from '../../modelConfig';
+import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
 import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import {
@@ -166,7 +162,7 @@ export default function LivePipelineShowcaseScreen() {
   } | null>(null);
 
   // ── refs ───────────────────────────────────────────────────────────────────
-  const sttEngineRef = useRef<LiveSttEngine | null>(null);
+  const sttEngineRef = useRef<StreamingSttEngine | null>(null);
   const ttsEngineRef = useRef<TtsEngine | null>(null);
   const sttInputAudioRef = useRef<LiveAudioBufferRef | null>(null);
   const ttsOutputAudioRef = useRef<LiveAudioBufferRef | null>(null);
@@ -260,12 +256,9 @@ export default function LivePipelineShowcaseScreen() {
               : sttAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
-            const detected = await detectSttModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectSttModel(source, {
+              modelType: 'auto',
+            });
             if (!detected.success) {
               return { folder, streaming: false, offline: false };
             }
@@ -288,12 +281,9 @@ export default function LivePipelineShowcaseScreen() {
               : ttsAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return detected.success
               ? { folder, isStreaming: !!detected.isStreaming }
               : null;
@@ -430,7 +420,7 @@ export default function LivePipelineShowcaseScreen() {
         : sttDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Stt)
         : getBundledModelFileSource(folder);
-      return toDetectSource(source);
+      return source;
     },
     [sttPadIds, sttPadPath, sttDownloadedIds]
   );
@@ -444,7 +434,7 @@ export default function LivePipelineShowcaseScreen() {
         : ttsDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Tts)
         : getBundledModelFileSource(folder);
-      return toDetectSource(source);
+      return source;
     },
     [ttsPadIds, ttsPadPath, ttsDownloadedIds]
   );
@@ -864,7 +854,7 @@ export default function LivePipelineShowcaseScreen() {
 
       // ── Start source ───────────────────────────────────────────────────────
       if (sourceMode === 'mic') {
-        await startMicToLiveAudioBuffer(sttInputAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(sttInputAudio);
         setStatusText(
           'Microphone active. Speech → STT → TTS (no live playback; use TTS output below after stop).'
         );

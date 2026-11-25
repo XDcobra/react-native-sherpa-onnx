@@ -283,7 +283,7 @@ describe('renderImage', () => {
       height: 48,
       gain: 2,
       waveColor: '#ff8000',
-      backgroundColor: '000000',
+      backgroundColor: '#000',
     });
     expect(native.renderAudioPeaksImage).toHaveBeenCalledWith(
       'pk_1',
@@ -309,6 +309,26 @@ describe('renderImage', () => {
         waveColor: 'red',
       })
     ).rejects.toThrow(/waveColor/);
+    // The image is opaque RGB: no alpha, and the '#' is required.
+    await expect(
+      peaks.renderImage({
+        bucketsPerImage: 5,
+        width: 10,
+        height: 10,
+        waveColor: '#ff800080',
+      })
+    ).rejects.toMatchObject({
+      code: 'AUDIO_PEAKS_INVALID_ARGUMENT',
+      message: expect.stringMatching(/waveColor has no alpha/),
+    });
+    await expect(
+      peaks.renderImage({
+        bucketsPerImage: 5,
+        width: 10,
+        height: 10,
+        backgroundColor: '000000',
+      })
+    ).rejects.toMatchObject({ code: 'AUDIO_PEAKS_INVALID_ARGUMENT' });
     expect(native.renderAudioPeaksImage).not.toHaveBeenCalled();
   });
 });

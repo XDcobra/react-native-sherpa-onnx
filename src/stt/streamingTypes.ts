@@ -103,7 +103,7 @@ export interface StreamingSttInitOptionsBase {
 }
 
 /** Auto-detect model files from a directory-backed {@link FileSource}. */
-export interface StreamingSttAutoInitOptions
+export interface StreamingSttAutoInitializeOptions
   extends StreamingSttInitOptionsBase {
   initMode?: 'auto';
   /** Model source configuration. */
@@ -115,7 +115,7 @@ export interface StreamingSttAutoInitOptions
 }
 
 /** Explicit per-file paths; skips directory scan / detect. */
-export interface StreamingSttCustomInitOptions
+export interface StreamingSttCustomInitializeOptions
   extends StreamingSttInitOptionsBase {
   initMode: 'custom';
   /** Concrete online model type (not `'auto'`). */
@@ -126,9 +126,9 @@ export interface StreamingSttCustomInitOptions
 /**
  * Options for initializing the streaming (online) STT engine.
  */
-export type StreamingSttInitOptions =
-  | StreamingSttAutoInitOptions
-  | StreamingSttCustomInitOptions;
+export type StreamingSttInitializeOptions =
+  | StreamingSttAutoInitializeOptions
+  | StreamingSttCustomInitializeOptions;
 
 /** Options for starting a native **streaming (online)** STT pipeline worker. */
 export interface SttPipelineOptions {
@@ -136,14 +136,14 @@ export interface SttPipelineOptions {
   chunkSize?: number;
 }
 
-/** Pipeline handle returned by LiveSttEngine.transcribe(). */
+/** Pipeline handle returned by StreamingSttEngine.transcribe(). */
 export interface SttPipelineHandle extends StreamingPipelineHandle {
   /** STT engine instance id driving this pipeline. */
   readonly instanceId: string;
 }
 
 /** Streaming STT engine in pipeline mode (live audio -> live text). */
-export interface LiveSttEngine {
+export interface StreamingSttEngine {
   readonly instanceId: string;
 
   /**

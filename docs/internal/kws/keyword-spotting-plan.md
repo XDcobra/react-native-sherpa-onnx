@@ -128,7 +128,7 @@ Two forks of this SDK added wake-word / KWS-related work. Neither targets the 1.
 ```mermaid
 flowchart TB
   subgraph TS ["TypeScript SDK Layer (src/kws/)"]
-    CLI["createKeywordSpotting(options) / createStreamingKWS"]
+    CLI["createKeywordSpotting(options)"]
     API["KeywordSpottingEngine"]
     DETECT["detectKwsModel()"]
   end
@@ -184,7 +184,7 @@ Live overload exists for **offline** models that need utterance windows. KWS alr
 src/kws/
 ├── index.ts
 ├── types.ts
-├── createKeywordSpotting.ts   # or createStreamingKWS alias
+├── createKeywordSpotting.ts
 ├── streaming.ts               # LiveAudioBuffer pipeline wiring
 ├── detectKwsModel.ts
 ├── customConfig.ts
@@ -193,7 +193,7 @@ src/kws/
 
 Naming proposal (align with STT):
 
-- Factory: `createKeywordSpotting` (primary) with alias `createStreamingKWS` if we want symmetry with `createStreamingSTT`.
+- Factory: `createKeywordSpotting`.
 - Category: `ModelCategory.Kws = 'kws'`.
 - Docs: `docs/kws-streaming.md` only for MVP (no `kws-offline.md`).
 

@@ -36,8 +36,8 @@ export const CANVAS_BACKGROUNDS: { id: CanvasBackgroundId; label: string }[] = [
 
 /** The colour of the `colour` background. */
 export const CANVAS_COLOUR = '#1d4ed8';
-/** Gaussian sigma of the `blur` background, in pixels of the declared canvas. */
-export const CANVAS_BLUR_RADIUS = 40;
+/** Gaussian sigma of the `blur` background, a fraction of the canvas's shorter side. */
+export const CANVAS_BLUR_RADIUS = 0.04;
 
 /** The `canvas` option for a preset and a background; `undefined` for Off. */
 export function buildCanvas(

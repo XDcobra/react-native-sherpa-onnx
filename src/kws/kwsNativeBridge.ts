@@ -1,5 +1,5 @@
 import type { KeywordSpottingInitBridgeOptions } from '../NativeSherpaOnnx';
-import type { KeywordSpottingInitOptions } from './types';
+import type { KeywordSpottingInitializeOptions } from './types';
 
 export type KeywordSpottingDetectedPaths = {
   encoder?: string;
@@ -12,7 +12,7 @@ export type KeywordSpottingDetectedPaths = {
 export function buildKeywordSpottingInitBridgeOptions(
   detectedPaths: KeywordSpottingDetectedPaths,
   options: Pick<
-    KeywordSpottingInitOptions,
+    KeywordSpottingInitializeOptions,
     | 'keywordsScore'
     | 'keywordsThreshold'
     | 'numTrailingBlanks'

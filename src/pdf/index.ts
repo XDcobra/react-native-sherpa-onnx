@@ -27,6 +27,7 @@ import {
   type RasterizePdfPagesOptions,
   type RasterizePdfPagesResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -47,8 +48,9 @@ function mapPdfNativeError(err: unknown): never {
     msg.includes('PDFium is not linked')
   ) {
     throw Object.assign(
-      new Error(
-        `${PdfErrorCode.PDFIUM_DISABLED}: PDFium is not linked. Rebuild with sherpaOnnxEnablePdfium=true (Android) or SHERPA_ONNX_ENABLE_PDFIUM=1 (iOS) and ensure pdfium prebuilts resolve.`
+      sdkError(
+        PdfErrorCode.PDFIUM_DISABLED,
+        `PDFium is not linked. Rebuild with sherpaOnnxEnablePdfium=true (Android) or SHERPA_ONNX_ENABLE_PDFIUM=1 (iOS) and ensure pdfium prebuilts resolve.`
       ),
       { code: PdfErrorCode.PDFIUM_DISABLED, cause: err }
     );
@@ -61,8 +63,9 @@ function mapPdfNativeError(err: unknown): never {
     /no extractable text layer/i.test(msg)
   ) {
     throw Object.assign(
-      new Error(
-        `${PdfErrorCode.NO_TEXT_LAYER}: No extractable text layer on the selected pages (scan-only PDF or empty)`
+      sdkError(
+        PdfErrorCode.NO_TEXT_LAYER,
+        `No extractable text layer on the selected pages (scan-only PDF or empty)`
       ),
       { code: PdfErrorCode.NO_TEXT_LAYER, cause: err }
     );
@@ -77,9 +80,7 @@ function assertFileSource(source: FileSource): void {
     typeof source.kind !== 'string'
   ) {
     throw Object.assign(
-      new Error(
-        `${PdfErrorCode.INVALID_ARGUMENT}: source must be a FileSource`
-      ),
+      sdkError(PdfErrorCode.INVALID_ARGUMENT, `source must be a FileSource`),
       { code: PdfErrorCode.INVALID_ARGUMENT }
     );
   }
@@ -91,7 +92,7 @@ function readPassword(password: unknown): string | undefined {
   }
   if (typeof password !== 'string') {
     throw Object.assign(
-      new Error(`${PdfErrorCode.INVALID_ARGUMENT}: password must be a string`),
+      sdkError(PdfErrorCode.INVALID_ARGUMENT, `password must be a string`),
       { code: PdfErrorCode.INVALID_ARGUMENT }
     );
   }
@@ -105,8 +106,9 @@ function buildPagesOption(
     return undefined;
   }
   if (!Array.isArray(pages) || pages.length === 0) {
-    throw new Error(
-      `${PdfErrorCode.INVALID_ARGUMENT}: pages must be 'all' or a non-empty number[]`
+    throw sdkError(
+      PdfErrorCode.INVALID_ARGUMENT,
+      `pages must be 'all' or a non-empty number[]`
     );
   }
   return pages.map((p) => Math.trunc(p));
@@ -168,7 +170,7 @@ export async function extractPdfTextLayer(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(new Error(`${PdfErrorCode.CANCELLED}: cancelled`), {
+    throw Object.assign(sdkError(PdfErrorCode.CANCELLED, `cancelled`), {
       code: PdfErrorCode.CANCELLED,
     });
   }
@@ -190,8 +192,9 @@ export async function extractPdfTextLayer(
   if (layout !== undefined) {
     if (layout !== 'lines' && layout !== 'paragraphs') {
       throw Object.assign(
-        new Error(
-          `${PdfErrorCode.INVALID_ARGUMENT}: layout must be 'lines' or 'paragraphs'`
+        sdkError(
+          PdfErrorCode.INVALID_ARGUMENT,
+          `layout must be 'lines' or 'paragraphs'`
         ),
         { code: PdfErrorCode.INVALID_ARGUMENT }
       );
@@ -253,15 +256,16 @@ export async function rasterizePdfPages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(new Error(`${PdfErrorCode.CANCELLED}: cancelled`), {
+    throw Object.assign(sdkError(PdfErrorCode.CANCELLED, `cancelled`), {
       code: PdfErrorCode.CANCELLED,
     });
   }
 
   const strategy = options?.strategy ?? 'rasterize-all';
   if (strategy !== 'rasterize-all' && strategy !== 'lazy-lru') {
-    throw new Error(
-      `${PdfErrorCode.INVALID_ARGUMENT}: strategy must be 'rasterize-all' or 'lazy-lru'`
+    throw sdkError(
+      PdfErrorCode.INVALID_ARGUMENT,
+      `strategy must be 'rasterize-all' or 'lazy-lru'`
     );
   }
 
@@ -280,7 +284,7 @@ export async function rasterizePdfPages(
   if (options?.dpi != null) {
     const dpi = Math.trunc(options.dpi);
     if (!(dpi > 0)) {
-      throw new Error(`${PdfErrorCode.INVALID_ARGUMENT}: dpi must be > 0`);
+      throw sdkError(PdfErrorCode.INVALID_ARGUMENT, `dpi must be > 0`);
     }
     nativeOptions.dpi = dpi;
   }
@@ -314,8 +318,9 @@ export async function rasterizePdfPages(
     );
     const bufferId = String(raw.bufferId ?? '') as OfflineImageBufferHandle;
     if (!bufferId) {
-      throw new Error(
-        `${PdfErrorCode.INTERNAL}: rasterizePdfPages returned no bufferId`
+      throw sdkError(
+        PdfErrorCode.INTERNAL,
+        `rasterizePdfPages returned no bufferId`
       );
     }
     return {

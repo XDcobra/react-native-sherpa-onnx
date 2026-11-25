@@ -274,7 +274,7 @@ TEST_F(ExportColourTest, KeepHdrNeedsHevc) {
   if (!Have("hdr_hlg10.mp4")) GTEST_SKIP();
   VideoExportOptions opts;
   opts.codec = VideoCodec::H264;
-  opts.compositionJson = R"({"sources":[],"colour":{"dynamicRange":"keepHdr"}})";
+  opts.compositionJson = R"({"sources":[],"color":{"dynamicRange":"keepHdr"}})";
   auto st = Export("hdr_hlg10.mp4", opts);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.errorCode, kErrInvalidArgument);
@@ -286,7 +286,7 @@ TEST_F(ExportColourTest, KeepHdrWithoutA10BitEncoderIsRefusedClearly) {
   // The host test's fake encoders take NV12 buffers only (no 10-bit input).
   VideoExportOptions opts;
   opts.codec = VideoCodec::Hevc;
-  opts.compositionJson = R"({"sources":[],"colour":{"dynamicRange":"keepHdr"}})";
+  opts.compositionJson = R"({"sources":[],"color":{"dynamicRange":"keepHdr"}})";
   auto st = Export("hdr_hlg10.mp4", opts);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.errorCode, kErrHdrExportUnsupported) << st.errorMessage;
@@ -299,7 +299,7 @@ TEST_F(ExportColourTest, ABadLutFileFailsTheExportNamingIt) {
   const std::string bad = std::string(::testing::TempDir()) + "bad.cube";
   std::ofstream(bad) << "LUT_3D_SIZE 2\n0 0 0\n";
   VideoExportOptions opts;
-  opts.compositionJson = R"({"sources":[],"colour":{"luts":[")" + bad +
+  opts.compositionJson = R"({"sources":[],"color":{"luts":[")" + bad +
                          R"("],"pieces":[{"lut":{"index":0}}]}})";
   auto st = Export("colour_bt709.mp4", opts);
   EXPECT_FALSE(st.ok);

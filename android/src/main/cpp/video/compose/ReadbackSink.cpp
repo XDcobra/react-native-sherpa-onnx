@@ -44,7 +44,7 @@ Status ReadbackSink::Record(Renderer& renderer, const TargetTexture& canvas, int
     return Status::Fail(kErrCodecUnsupported, "readback output is 8-bit NV12 only");
   }
   if (inFlight_ >= depth()) {
-    return Status::Fail(kErrInvalidState, "readback ring full");
+    return Status::Fail(kErrComposeInternal, "readback ring full");
   }
   Slot& s = slots_[tail_];
   Status st = Ensure(renderer, &s);
@@ -78,7 +78,7 @@ Status ReadbackSink::Submitted(FenceValue fence, std::vector<EncodedPacket>* out
   (void)out;
   const size_t last = (tail_ + slots_.size() - 1) % slots_.size();
   if (!slots_[last].busy || slots_[last].fence != 0) {
-    return Status::Fail(kErrInvalidState, "submitted without a recorded frame");
+    return Status::Fail(kErrComposeInternal, "submitted without a recorded frame");
   }
   slots_[last].fence = fence;
   return Status::Ok();
@@ -154,7 +154,7 @@ Status ReadbackSink::Finish(std::vector<EncodedPacket>* out) {
       return st;
     }
     if (inFlight_ == before) {
-      return Status::Fail(kErrInvalidState, "readback ring: a frame was never submitted");
+      return Status::Fail(kErrComposeInternal, "readback ring: a frame was never submitted");
     }
   }
   return encoder_->Flush(out);

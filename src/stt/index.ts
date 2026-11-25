@@ -71,6 +71,7 @@ import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
 import { setOfflineTextSegments } from '../segment/runtime-state';
+import { sdkError } from '../sdkError';
 
 let sttInstanceCounter = 0;
 
@@ -168,8 +169,9 @@ async function transcribeLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'STT_TRANSCRIBE_FAILED: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'STT_TRANSCRIBE_FAILED',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -433,8 +435,9 @@ export async function createSTT(
 
       if (audioIsLive || textIsLive) {
         if (!(audioIsLive && textIsLive)) {
-          throw new Error(
-            'STT_INVALID_ARGUMENT: transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
+          throw sdkError(
+            'STT_INVALID_ARGUMENT',
+            'transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
           );
         }
         return transcribeLiveOverload(
@@ -742,13 +745,13 @@ export async function createSTT(
 }
 
 // Streaming (online) STT
-export { createStreamingSTT, createLiveSTT } from './streaming';
+export { createStreamingSTT } from './streaming';
 export type {
   OnlineSTTModelType,
-  LiveSttEngine,
-  StreamingSttInitOptions,
-  StreamingSttAutoInitOptions,
-  StreamingSttCustomInitOptions,
+  StreamingSttEngine,
+  StreamingSttInitializeOptions,
+  StreamingSttAutoInitializeOptions,
+  StreamingSttCustomInitializeOptions,
   SttPipelineHandle,
   SttPipelineOptions,
   EndpointConfig,

@@ -61,11 +61,7 @@ import {
   type SegmentationControlConfig,
 } from '../../components/SegmentationPolicyControls';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import {
-  getBundledModelFileSource,
-  getFileModelPath,
-  toDetectSource,
-} from '../../modelConfig';
+import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
 import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
 
 const PAD_PACK_NAME = 'sherpa_models';
@@ -308,12 +304,9 @@ export default function StreamingTTSScreen() {
               : ttsFolders.includes(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return { folder, isStreaming: !!detected.isStreaming };
           } catch {
             return null;
@@ -475,7 +468,7 @@ export default function StreamingTTSScreen() {
     try {
       const modelPath = resolveModelPath(selectedModelFolder);
       await ensureEnUsTtsLexiconForFileSource(modelPath, selectedModelFolder);
-      const detection = await detectTtsModel(await toDetectSource(modelPath));
+      const detection = await detectTtsModel(modelPath);
       if (!detection.success) {
         throw new Error(detection.error ?? 'TTS model detection failed');
       }

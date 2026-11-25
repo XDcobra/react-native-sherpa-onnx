@@ -486,7 +486,6 @@ const segmentOut = await createLiveSegmentBuffer({
 | Type | Description |
 | --- | --- |
 | `VADModelType` | `'silero_vad' \| 'ten_vad'` |
-| `VADConcreteModelType` | Alias of `VADModelType` (non-`auto`) |
 | `VAD_MODEL_TYPES` | Readonly runtime list of model types |
 | `VADDetectResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
 | `VADInitializeOptions` | Discriminated union: `VADAutoInitializeOptions \| VADCustomInitializeOptions` |

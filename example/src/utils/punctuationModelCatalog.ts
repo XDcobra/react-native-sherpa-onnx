@@ -20,7 +20,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../modelConfig';
 
 const PAD_PACK_NAME = 'sherpa_models';
@@ -72,7 +71,7 @@ async function folderIsOfflineCtTransformer(
   modelPath: FileSource
 ): Promise<boolean> {
   try {
-    const d = await detectPunctuationModel(await toDetectSource(modelPath), {
+    const d = await detectPunctuationModel(modelPath, {
       modelType: 'ct_transformer',
     });
     return d.success && d.modelType === 'ct_transformer';
@@ -85,7 +84,7 @@ async function folderIsStreamingCnnBilstm(
   modelPath: FileSource
 ): Promise<boolean> {
   try {
-    const d = await detectPunctuationModel(await toDetectSource(modelPath), {
+    const d = await detectPunctuationModel(modelPath, {
       modelType: 'cnn_bilstm',
     });
     return d.success && d.modelType === 'cnn_bilstm' && d.isStreaming === true;

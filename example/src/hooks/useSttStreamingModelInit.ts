@@ -6,13 +6,13 @@ import {
   createSTT,
   createStreamingSTT,
   detectSttModel,
-  type LiveSttEngine,
+  type StreamingSttEngine,
   type OnlineSTTModelType,
   type StreamingSttCustomConfig,
   type SttCustomConfig,
   type SttEngine,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSttStreamingCache,
   getSttStreamingCache,
@@ -106,7 +106,7 @@ export function useSttStreamingModelInit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const streamingEngineRef = useRef<LiveSttEngine | null>(null);
+  const streamingEngineRef = useRef<StreamingSttEngine | null>(null);
   const offlineOverloadEngineRef = useRef<SttEngine | null>(null);
 
   const isEngineInitialized = initializedSummary != null;
@@ -204,7 +204,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });
@@ -313,7 +313,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });
@@ -505,7 +505,7 @@ export function useSttStreamingModelInit(
   ]);
 
   const getTranscribeEngine = useCallback(():
-    | LiveSttEngine
+    | StreamingSttEngine
     | SttEngine
     | null => {
     if (activeEngineKind === 'offline-overload') {
