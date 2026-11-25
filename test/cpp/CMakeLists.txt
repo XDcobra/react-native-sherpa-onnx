@@ -1432,6 +1432,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_stretch_test.cpp"

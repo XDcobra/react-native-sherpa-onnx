@@ -90,6 +90,11 @@ internal class VideoPreviewAudioTrack(
     track?.pause()
   }
 
+  /** A stream track plays what it holds and then stops (no underrun while started and empty). */
+  fun stop() {
+    track?.stop()
+  }
+
   fun flush() {
     track?.pause()
     track?.flush()

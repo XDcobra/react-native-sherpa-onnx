@@ -23,6 +23,18 @@ private const val LOG_TAG = "SherpaOnnxFileIO"
 internal class FileIOResolver(private val context: ReactApplicationContext) {
   private val noFdCache = NoFdCache(context)
 
+  /** Stamped with the installed APK so a cache from an older build is never served. */
+  private val apkAssetCache by lazy {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val stamp = "${info.lastUpdateTime}:${info.versionName}"
+    ApkAssetCache(
+      File(context.cacheDir, "fileio_apkasset"),
+      stamp,
+      { context.assets.open(it) },
+      { Log.w(LOG_TAG, "apkAsset $it") },
+    )
+  }
+
   init {
     noFdCache.evict()
   }
@@ -520,23 +532,12 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
     if (assetPath.isEmpty() || assetPath.contains("..")) {
       throw FileIOException(FileIOErrorCodes.PATH_TRAVERSAL_BLOCKED, "Invalid apkAsset path: $relativePath")
     }
-    val cacheRoot = File(context.cacheDir, "fileio_apkasset").canonicalFile
-    val outFile = File(cacheRoot, assetPath.replace('/', File.separatorChar)).canonicalFile
-    if (!outFile.path.startsWith(cacheRoot.path)) {
-      throw FileIOException(FileIOErrorCodes.PATH_TRAVERSAL_BLOCKED, "apkAsset path escapes cache root")
-    }
-    if (outFile.exists() && outFile.isFile) {
-      Log.i(LOG_TAG, "apkAsset cache hit path=${outFile.absolutePath}")
-      return outFile
-    }
-    Log.i(LOG_TAG, "apkAsset copy assets/$assetPath -> ${outFile.absolutePath}")
-    outFile.parentFile?.mkdirs()
     try {
-      context.assets.open(assetPath).use { input ->
-        outFile.outputStream().use { output ->
-          input.copyTo(output)
-        }
-      }
+      val file = apkAssetCache.resolve(assetPath)
+      Log.i(LOG_TAG, "apkAsset path=${file.absolutePath} size=${file.length()}")
+      return file
+    } catch (e: SecurityException) {
+      throw FileIOException(FileIOErrorCodes.PATH_TRAVERSAL_BLOCKED, "apkAsset path escapes cache root", e)
     } catch (e: java.io.FileNotFoundException) {
       throw FileIOException(
         FileIOErrorCodes.NOT_FOUND,
@@ -556,7 +557,6 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         e,
       )
     }
-    return outFile
   }
 
   private fun queryContentLength(uri: Uri): Long? {

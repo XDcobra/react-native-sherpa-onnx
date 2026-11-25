@@ -55,6 +55,7 @@ void JniAudioTrackRenderer::Bind(JNIEnv* env, jobject track) {
   write_ = env->GetMethodID(cls, "write", "(Ljava/nio/ByteBuffer;I)I");
   play_ = env->GetMethodID(cls, "play", "()V");
   pause_ = env->GetMethodID(cls, "pause", "()V");
+  stop_ = env->GetMethodID(cls, "stop", "()V");
   flush_ = env->GetMethodID(cls, "flush", "()V");
   timestamp_ = env->GetMethodID(cls, "timestamp", "([J)Z");
   head_ = env->GetMethodID(cls, "headPosition", "()J");
@@ -118,6 +119,11 @@ void JniAudioTrackRenderer::Start() {
 void JniAudioTrackRenderer::Pause() {
   JNIEnv* env = Env();
   if (env && track_ && pause_) env->CallVoidMethod(track_, pause_);
+}
+
+void JniAudioTrackRenderer::EndOfStream() {
+  JNIEnv* env = Env();
+  if (env && track_ && stop_) env->CallVoidMethod(track_, stop_);
 }
 
 void JniAudioTrackRenderer::Flush(uint64_t) {

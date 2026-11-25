@@ -482,6 +482,122 @@ class SinkAudio : public preview::IAudioRenderer {
 
 }  // namespace
 
+namespace {
+
+/** A mix that has `frames` frames of sound and then ends. */
+class FiniteProvider : public preview::IPcmProvider {
+ public:
+  explicit FiniteProvider(int64_t frames) : total_(frames) {}
+  int sampleRate() const override { return 48000; }
+  int channels() const override { return 2; }
+  void Seek(int64_t tUs) override { pos_ = std::min(total_, tUs * 48000 / 1000000); }
+  int Render(float* out, int frames, int64_t* ptsUs) override {
+    const int n = static_cast<int>(std::min<int64_t>(frames, total_ - pos_));
+    if (n <= 0) return 0;
+    std::fill(out, out + n * 2, 0.f);
+    if (ptsUs) *ptsUs = pos_ * 1000000 / 48000;
+    pos_ += n;
+    return n;
+  }
+
+ private:
+  int64_t total_;
+  int64_t pos_ = 0;
+};
+
+/** A picture output that shows its first frame on the first Drain after each flush. */
+class FirstFrameOnDrain : public preview::IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override { return Status::Ok(); }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t gen) override {
+    gen_ = gen;
+    shown_ = false;
+  }
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t, int64_t, int64_t) override {
+    if (!shown_ && gen_ != 0 && onFirstFrameShown) {
+      shown_ = true;
+      onFirstFrameShown(gen_, 0);
+    }
+  }
+  preview::VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+
+ private:
+  uint64_t gen_ = 0;
+  bool shown_ = false;
+};
+
+/** An output that notes its starts, flushes and the end of its stream. */
+class EndNotingAudio : public preview::IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override { ++starts; }
+  void Pause() override {}
+  void EndOfStream() override { ++ends; }
+  void Flush(uint64_t) override {
+    ++flushes;
+    written = 0;
+  }
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int64_t FramesWritten() override { return written; }
+  int Write(const float*, int frames, int64_t) override {
+    written += frames;
+    return frames;
+  }
+  void Close() override {}
+  std::atomic<int> starts{0};
+  std::atomic<int> ends{0};
+  std::atomic<int> flushes{0};
+  int64_t written = 0;
+};
+
+}  // namespace
+
+// The sound of a mix ends once, the output is told once; a new mix (or the same one
+// after a seek) restarts the sound: the output is started again and its stream ends
+// again at the new end.
+TEST(AudioMixPreview, TheStreamEndsOncePerRunAndANewMixRestartsTheSound) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  preview::PreviewPlayerOptions opts;
+  opts.audioDecision = preview::AudioDecision::Track;
+  auto player = std::make_shared<preview::PreviewPlayer>("vprev_mix_end_test", entry, opts);
+  ASSERT_TRUE(player->Post({preview::PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({preview::PreviewInputKind::Prepared}, 0).status.ok);
+  auto out = std::make_unique<EndNotingAudio>();
+  EndNotingAudio* o = out.get();
+  player->TakeAudioRenderer(std::move(out));
+  player->TakeVideoRenderer(std::make_unique<FirstFrameOnDrain>());
+  player->Post({preview::PreviewInputKind::SurfaceAttached}, 0);
+  for (int i = 0; i < 5; ++i) player->PumpOnce();
+
+  ASSERT_TRUE(player->SetAudioProvider(std::make_shared<FiniteProvider>(48000 / 5)).ok);
+  player->Post({preview::PreviewInputKind::Play}, player->state().positionUs);
+  for (int i = 0; i < 60 && o->ends.load() == 0; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 1) << "the stream ends when its last frame is written";
+  EXPECT_GT(o->written, 0);
+  const int startsAtEnd = o->starts.load();
+  for (int i = 0; i < 40; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 1) << "once per run";
+
+  // A longer mix replaces it: the feeds restart, the output starts again and ends again.
+  ASSERT_TRUE(player->SetAudioProvider(std::make_shared<FiniteProvider>(48000)).ok);
+  for (int i = 0; i < 600 && o->ends.load() < 2; ++i) player->PumpOnce();
+  EXPECT_GT(o->starts.load(), startsAtEnd) << "the output plays again after the new mix";
+  EXPECT_EQ(o->ends.load(), 2);
+  EXPECT_GT(o->written, 48000 / 5) << "the new mix wrote its sound";
+
+  player->Post({preview::PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 TEST(AudioMixPreview, DetachingTheMixStopsItsRenderingAtOnce) {
   if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "fixture missing";
   auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));

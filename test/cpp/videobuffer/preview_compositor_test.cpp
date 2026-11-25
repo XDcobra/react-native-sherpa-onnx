@@ -2221,6 +2221,64 @@ TEST(PreviewComposition, UpdatingTheCompositionSwapsTheTrackPlanInPlace) {
   VideoRegistry::Instance().Release(entry->id());
 }
 
+namespace {
+/** An output that takes everything and notes its starts and the end of its stream. */
+class EndCountingOutput : public IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override { ++starts; }
+  void Pause() override {}
+  void EndOfStream() override { ++ends; }
+  void Flush(uint64_t) override { written = 0; }
+  void SetVolume(float) override {}
+  int64_t queuedFrames() const override { return 0; }
+  int64_t FramesWritten() override { return written; }
+  int Write(const float*, int frames, int64_t) override {
+    written += frames;
+    return frames;
+  }
+  void Close() override {}
+  std::atomic<int> starts{0};
+  std::atomic<int> ends{0};
+  int64_t written = 0;
+};
+}  // namespace
+
+// The composition's sound reaches its end and the output's stream ends (once);
+// `updateComposition` with a longer plan then restarts the sound: the output starts
+// again, plays the new tail and ends again.
+TEST(PreviewComposition, ANewPlanAfterTheEndOfTheSoundRestartsTheOutput) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  auto out = std::make_unique<EndCountingOutput>();
+  EndCountingOutput* o = out.get();
+  player->TakeAudioRenderer(std::move(out));
+  { auto st = player->SetComposition(MakeSpec({Seg(500'000, 800'000)})); ASSERT_TRUE(st.ok) << st.errorMessage; }
+  PreviewInput play;
+  play.kind = PreviewInputKind::Play;
+  player->Post(play, player->state().positionUs);
+  for (int i = 0; i < 80 && o->ends.load() == 0; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 1);
+  for (int i = 0; i < 30; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 1) << "once per run";
+
+  ASSERT_TRUE(player->SetComposition(MakeSpec({Seg(500'000, 800'000), Seg(1'000'000, 1'600'000)})).ok);
+  for (int i = 0; i < 600 && o->ends.load() < 2; ++i) player->PumpOnce();
+  EXPECT_EQ(o->ends.load(), 2);
+  EXPECT_GT(o->written, 0);
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 // The parity preset of the example (clap clip: [2,4) s, 0.5 s blank, [0,2) s, [6,8) s):
 // a seek into the first piece shows the frame nearest to the target, not one of a later piece.
 TEST(PreviewComposition, ASeekIntoTheFirstPieceOfTheParityPresetShowsThatFrame) {
