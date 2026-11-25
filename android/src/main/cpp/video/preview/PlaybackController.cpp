@@ -399,7 +399,8 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
     }
   }
 
-  if (s.videoEos && (s.audioEos || s.noAudio || !s.audioPlayable) &&
+  const bool videoDone = s.videoEos || s.noVideoRenderer;
+  if (videoDone && (s.audioEos || s.noAudio || !s.audioPlayable) &&
       from == PreviewState::Playing) {
     if (s.loop) {
       return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
@@ -417,7 +418,7 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
 
   HandleResult r;
   r.state = s;
-  if (s.audioEos && !s.videoEos && from == PreviewState::Playing) {
+  if (s.audioEos && !videoDone && from == PreviewState::Playing) {
     PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
     clk.rate = 1;
     clk.tUs = nowMediaUs;

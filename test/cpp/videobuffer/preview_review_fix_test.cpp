@@ -1,0 +1,102 @@
+// Regression tests for the P12 preview review (R-2 .. R-7).
+#include "preview/PlaybackController.h"
+#include "preview/PreviewPlayer.h"
+#include "preview/Renderers.h"
+#include "VideoRegistry.h"
+#include "synth.h"
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace sherpa_onnx::video;
+using namespace sherpa_onnx::video::preview;
+
+namespace {
+
+struct EventLog {
+  std::mutex mu;
+  std::vector<std::string> types;
+  int Count(const std::string& t) {
+    std::lock_guard<std::mutex> l(mu);
+    int n = 0;
+    for (const auto& x : types) n += x == t;
+    return n;
+  }
+};
+
+}  // namespace
+
+// R-2: a seek while no video renderer is attached (view unmounted) ran
+// FirstFrameShown but dropped its effects: clock rate stayed 0, no
+// seekCompleted.
+TEST(PreviewReviewFix, SeekWithoutVideoRendererRunsFirstFrameEffects) {
+  auto log = std::make_shared<EventLog>();
+  PreviewRegistry::Instance().SetEventSink(
+      [log](const std::string& type, const std::string&, const std::string&) {
+        std::lock_guard<std::mutex> l(log->mu);
+        log->types.push_back(type);
+      });
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  auto player = std::make_shared<PreviewPlayer>("vprev_r2", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Play}, 0).status.ok);
+  ASSERT_EQ(player->state().state, PreviewState::Playing);
+
+  PreviewInput seek;
+  seek.kind = PreviewInputKind::Seek;
+  seek.tUs = 200'000;
+  seek.mode = SeekMode::Accurate;
+  ASSERT_TRUE(player->Post(seek, 0).status.ok);
+
+  EXPECT_EQ(player->state().state, PreviewState::Playing);
+  EXPECT_EQ(log->Count("seekCompleted"), 1);
+  // The clock runs again after the seek.
+  const int64_t a = player->clock()->NowMediaUs();
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const int64_t b = player->clock()->NowMediaUs();
+  EXPECT_GT(b, a) << "clock stayed at rate 0 after the seek";
+
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+  PreviewRegistry::Instance().SetEventSink(nullptr);
+}
+
+// R-2: an audio-only player (no video renderer) never reached Ended: the
+// controller waited for a videoEos that nothing posts.
+TEST(PreviewReviewFix, EndsWhenOnlyAudioRemainsAndNoVideoRenderer) {
+  ControllerState s;
+  s.state = PreviewState::Playing;
+  s.audioPlayable = true;
+  s.noVideoRenderer = true;
+  s.seekableEndUs = 5'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioEos;
+  auto r = PlaybackController::Handle(s, in, 5'000'000);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Ended);
+}
+
+TEST(PreviewReviewFix, WaitsForVideoEosWhenARendererIsAttached) {
+  ControllerState s;
+  s.state = PreviewState::Playing;
+  s.audioPlayable = true;
+  s.seekableEndUs = 5'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioEos;
+  auto r = PlaybackController::Handle(s, in, 5'000'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+}

@@ -138,6 +138,7 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   // Apply the latest setLoop even if it raced with this Post (JS can enable
   // loop while Playing; the pump may already be inside Handle/EOS).
   state_.loop = desiredLoop_.load();
+  state_.noVideoRenderer = video_ == nullptr;
   PreviewInput resolved = input;
   if (input.kind == PreviewInputKind::StepFrame) {
     bool atEdge = false;
@@ -475,6 +476,10 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
                                         NowNs());
     if (r.status.ok) {
       state_ = r.state;
+      // Without a renderer nothing else reports the first frame: its effects
+      // (clock rate, audio start, seekCompleted) are the only way the seek ends.
+      lastEffects_ = r.effects;
+      ExecuteEffects(r.effects);
     }
   }
 }
