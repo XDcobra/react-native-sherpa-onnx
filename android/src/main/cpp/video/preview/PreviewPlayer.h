@@ -53,6 +53,9 @@ struct PreviewSeekOutcome {
   int64_t actualUs = 0;
 };
 
+/** Settles one seek command: called once with its result (or its rejection). */
+using SeekDone = std::function<void(const PreviewSeekOutcome&)>;
+
 class PreviewPlayer {
  public:
   PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
@@ -68,11 +71,14 @@ class PreviewPlayer {
   HandleResult Post(const PreviewInput& input, int64_t nowMediaUs,
                     int64_t nowNs = 0);
 
-  /** Seek commands of the bridges; each returns the seek result JS gets. */
-  PreviewSeekOutcome SeekTo(int64_t tUs, SeekMode mode);
-  PreviewSeekOutcome SeekBy(int64_t deltaUs, SeekMode mode);
-  PreviewSeekOutcome StepFrame(int direction);
-  PreviewSeekOutcome SeekToLiveEdge();
+  /**
+   * Seek commands of the bridges. A rejected command returns a failed status
+   * and does not call `done`; otherwise `done` gets the seek result JS gets.
+   */
+  PreviewSeekOutcome SeekTo(int64_t tUs, SeekMode mode, SeekDone done = {});
+  PreviewSeekOutcome SeekBy(int64_t deltaUs, SeekMode mode, SeekDone done = {});
+  PreviewSeekOutcome StepFrame(int direction, SeekDone done = {});
+  PreviewSeekOutcome SeekToLiveEdge(SeekDone done = {});
 
   void SetClock(std::unique_ptr<IPlaybackClock> clock) {
     clock_ = std::move(clock);

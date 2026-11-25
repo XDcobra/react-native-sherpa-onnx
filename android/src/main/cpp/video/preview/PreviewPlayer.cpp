@@ -194,7 +194,8 @@ bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
   return !atEdge;
 }
 
-PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode) {
+PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode,
+                                         SeekDone done) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
@@ -204,10 +205,12 @@ PreviewSeekOutcome PreviewPlayer::SeekTo(int64_t tUs, SeekMode mode) {
   out.status = Post(in, state_.positionUs, NowNs()).status;
   out.requestedUs = tUs;
   out.actualUs = state_.positionUs;
+  if (out.status.ok && done) done(out);
   return out;
 }
 
-PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode) {
+PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode,
+                                         SeekDone done) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   PreviewInput in;
   in.kind = PreviewInputKind::Seek;
@@ -218,10 +221,11 @@ PreviewSeekOutcome PreviewPlayer::SeekBy(int64_t deltaUs, SeekMode mode) {
   // The position it was asked to go to; actualUs is where it went (clamped).
   out.requestedUs = in.tUs;
   out.actualUs = state_.positionUs;
+  if (out.status.ok && done) done(out);
   return out;
 }
 
-PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
+PreviewSeekOutcome PreviewPlayer::StepFrame(int direction, SeekDone done) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   PreviewInput in;
   in.kind = PreviewInputKind::StepFrame;
@@ -232,6 +236,7 @@ PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
     // No frame further that way: the picture stays.
     out.requestedUs = state_.positionUs;
     out.actualUs = state_.positionUs;
+    if (done) done(out);
     return out;
   }
   in.tUs = targetUs;
@@ -239,10 +244,11 @@ PreviewSeekOutcome PreviewPlayer::StepFrame(int direction) {
   out.status = Post(in, state_.positionUs, NowNs()).status;
   out.requestedUs = targetUs;
   out.actualUs = state_.positionUs;
+  if (out.status.ok && done) done(out);
   return out;
 }
 
-PreviewSeekOutcome PreviewPlayer::SeekToLiveEdge() {
+PreviewSeekOutcome PreviewPlayer::SeekToLiveEdge(SeekDone done) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   PreviewInput in;
   in.kind = PreviewInputKind::SeekLiveEdge;
@@ -250,6 +256,7 @@ PreviewSeekOutcome PreviewPlayer::SeekToLiveEdge() {
   out.status = Post(in, state_.positionUs, NowNs()).status;
   out.requestedUs = state_.liveEdgeUs;
   out.actualUs = state_.positionUs;
+  if (out.status.ok && done) done(out);
   return out;
 }
 
