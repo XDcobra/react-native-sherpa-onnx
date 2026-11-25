@@ -826,6 +826,19 @@ std::vector<std::string> PreviewRegistry::Ids() {
   return out;
 }
 
+void PreviewRegistry::NotifyAppBackground() {
+  std::vector<std::shared_ptr<PreviewPlayer>> players;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& kv : map_) players.push_back(kv.second);
+  }
+  for (const auto& p : players) {
+    PreviewInput in;
+    in.kind = PreviewInputKind::AppBackground;
+    p->Post(in, p->state().positionUs);
+  }
+}
+
 void PreviewRegistry::SetEventSink(EventFn fn) {
   std::lock_guard<std::mutex> lock(mu_);
   events_ = std::move(fn);

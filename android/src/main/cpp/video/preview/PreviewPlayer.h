@@ -183,6 +183,8 @@ class PreviewRegistry {
   std::shared_ptr<PreviewPlayer> Get(const std::string& id);
   bool Release(const std::string& id);
   std::vector<std::string> Ids();
+  /** The app went to the background: pauses every playing preview that asked for pauseOnBackground (one path for Android and iOS). */
+  void NotifyAppBackground();
   void SetEventSink(EventFn fn);
   void Emit(const std::string& type, const std::string& playerId,
             const std::string& json);

@@ -87,6 +87,7 @@
 * **audio-tagging:** Offline segment events have `segmentCount`, `startMs`, `endMs` (like STT `onSegment`); `totalSegments`, `startTime`, `endTime` (seconds) are deprecated. `onProgress` has `currentSegmentStartMs` / `currentSegmentEndMs`.
 
 ### Bug Fixes
+* **video (ios):** `pauseOnBackground` did nothing on iOS: nothing told the preview that the app went to the background, so a playing preview kept rendering. The app-background notification now pauses every playing preview that asked for it, the same path Android uses (`PreviewRegistry::NotifyAppBackground`); the observer lives while a preview exists.
 * **video (android):** attaching the Surface a preview already holds (a re-attach of the same view) leaked one `ANativeWindow` reference each time. The preview now keeps exactly one reference per window.
 * **video (preview):** releasing a preview while a feed restart started its pump thread could terminate the app (a joinable `std::thread` was assigned over). The pump thread now has one owner that starts it under a lock and closes it for good on release.
 * **video (preview):** an end that arrived while the preview was paused (pause after the last frame while the sound still drained) was lost: `play()` showed "playing" forever past the duration. Playing from there now ends (or loops) at once.

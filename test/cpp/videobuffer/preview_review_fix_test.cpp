@@ -198,3 +198,32 @@ TEST(PreviewReviewFix, ReattachingTheSameWindowReleasesTheExtraReference) {
   ASSERT_EQ(released.size(), 2u);
   EXPECT_EQ(released[1], &w1);
 }
+
+// R-5: the platform tells the registry the app went to the background (Android
+// from onHostPause, iOS from the application notification): every Playing
+// preview that asked for pauseOnBackground pauses, the others keep playing.
+TEST(PreviewReviewFix, AppBackgroundPausesOnlyPreviewsThatAskedForIt) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  auto make = [&](bool pauseOnBackground) {
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.controller.pauseOnBackground = pauseOnBackground;
+    auto p = PreviewRegistry::Instance().Create(entry, opts);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Play}, 0).status.ok);
+    return p;
+  };
+  auto pausing = make(true);
+  auto staying = make(false);
+  ASSERT_EQ(pausing->state().state, PreviewState::Playing);
+  PreviewRegistry::Instance().NotifyAppBackground();
+  EXPECT_EQ(pausing->state().state, PreviewState::Paused);
+  EXPECT_EQ(staying->state().state, PreviewState::Playing);
+  PreviewRegistry::Instance().Release(pausing->id());
+  PreviewRegistry::Instance().Release(staying->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
