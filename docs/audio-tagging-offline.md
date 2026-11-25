@@ -200,7 +200,7 @@ const result = await tagger.tag(audio, {
 });
 ```
 
-**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startMs`, `endMs`, `durationMs` and `result`. The older `totalSegments`, `startTime` and `endTime` (seconds) are still set but deprecated.
+**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startMs`, `endMs`, `durationMs` and `result`.
 
 **Cancel.** Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment. A segment that is already running in native code finishes first, so a run stops at segment granularity; in oneshot mode only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary segment buffers and `targetSegmentBuffer` stays empty. No `onProgress` or `onSegment` call follows the rejection. If the signal aborts while the last segment runs, the call still resolves.
 
@@ -308,7 +308,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 | `AudioTaggingTagOptions` | Optional `topK`, segmentation, `onProgress`, `onSegment`, `targetSegmentBuffer`, `errorRecovery`, `signal` |
 | `AudioTaggingEvent` | `{ name: string; index: number; prob: number }` |
 | `AudioTaggingResult` | `{ events, primary?, audioDuration, elapsedMs, topK }` |
-| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }`, plus deprecated `totalSegments`, `startTime`, `endTime` (seconds) |
+| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }` |
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
