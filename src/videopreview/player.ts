@@ -383,6 +383,7 @@ function wrapPlayer(
           height: Number(raw.height ?? 0),
           sourcePtsMs: Number(raw.sourcePtsUs ?? 0) / 1000,
           sourceFrameIndex: Number(raw.sourceFrameIndex ?? -1),
+          outputPtsMs: Number(raw.outputPtsUs ?? 0) / 1000,
         };
         if (raw.psnrDb != null) {
           out.difference = {

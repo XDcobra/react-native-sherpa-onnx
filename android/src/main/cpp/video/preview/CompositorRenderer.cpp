@@ -609,6 +609,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         const bool first = job.first;
         job.frame = std::move(head.frame);
         job.outIndex = head.outIndex;
+        job.pres = head.pres;
         job.blank = head.blank;
         job.schedPtsUs = head.schedPtsUs;
         job.ahead = std::move(head.ahead);
@@ -1047,7 +1048,10 @@ bool SameTiming(const compose::Composition& a, const compose::Composition& b) {
     b.SourceSpan(k, &bf, &bp);
     if (af != bf || ap != bp) return false;
   }
-  for (int64_t k = 0; k < a.frameCount(); k += std::max<int64_t>(1, a.frameCount() / 64)) {
+  // Every output frame: a layer of a few frames that shows other frames of its
+  // source falls between the frames of a sample (the decode-ahead would then
+  // get frames out of order: "layer decode out of order", a software switch).
+  for (int64_t k = 0; k < a.frameCount(); ++k) {
     compose::OutputFrame fa;
     compose::OutputFrame fb;
     if (!a.FrameAt(k, &fa).ok || !b.FrameAt(k, &fb).ok) return false;
@@ -1162,7 +1166,11 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   // A clip preview is timed by the decoded frame's pts, a composition by the
   // output time of the frame.
   const int64_t ptsUs = sequence ? job.schedPtsUs : job.frame.ptsUs;
+  // The clip's frame shown (a capture reports it): none for a blank or a
+  // frame of another source. Read before the binder takes the frame.
+  const int64_t srcPtsUs = job.blank ? -1 : job.frame.ptsUs;
   const int64_t pres = job.blank ? -1
+                       : sequence ? job.pres
                        : (job.frame.presentationIndex >= 0 ? job.frame.presentationIndex
                           : (opts_.timeline != nullptr ? opts_.timeline->SampleAtPts(ptsUs) : -1));
   // Bind: a one-image source (a SurfaceTexture) answers TRY_AGAIN while its
@@ -1309,7 +1317,8 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   ++readouts_.presented;
   readouts_.viewWidth = target.value.width;
   readouts_.viewHeight = target.value.height;
-  lastPtsUs_ = ptsUs;
+  lastPtsUs_ = srcPtsUs;
+  lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
   havePresented_ = true;
   if (sequence) lastOut_ = job.outIndex;
@@ -1353,6 +1362,7 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   st = device->ReadPixels(rb.value, job.capture->rgba.data(), static_cast<size_t>(canvas_.width) * 4);
   std::lock_guard<std::mutex> jl(jobsMu_);
   job.capture->ptsUs = lastPtsUs_;
+  job.capture->outPtsUs = lastOutPtsUs_;
   job.capture->frameIndex = lastIndex_;
 }
 

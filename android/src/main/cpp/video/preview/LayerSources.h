@@ -79,7 +79,7 @@ class LayerSources {
   static std::string ReservationKey(const std::string& owner);
   /** Closes the decoders (the pump stopped first); drops the bindings. */
   void Close();
-  /** The buffers the open decoders read (to tell a changed composition). */
+  /** The buffers the open decoders read (to tell a changed composition); any thread. */
   std::vector<std::string> openIds() const;
   bool empty() const { return decoders_.empty(); }
 

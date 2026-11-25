@@ -489,3 +489,35 @@ TEST(PreviewSyncReadout, TheTailAfterTheSoundIsNotMeasuredAgainstAStaleTimestamp
   player.reset();
   VideoRegistry::Instance().Release(entry->id());
 }
+
+// X-12: iOS opens the audio output of a composition (and its clock) after
+// `setComposition`, while the pump runs: the clock and the output are swapped
+// under the player's lock, never under a pump that reads them (the thread
+// sanitizer build reports the race; without it a freed clock may be read).
+TEST(PreviewPlayerSurface, TheClockAndTheAudioOutputAreSwappedUnderThePlayersLock) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 300, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Track;
+  auto player = std::make_shared<PreviewPlayer>("vprev_swap_clock", entry, opts);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  player->TakeVideoRenderer(std::make_unique<ClockPicture>());
+  PreviewInput attached;
+  attached.kind = PreviewInputKind::SurfaceAttached;
+  player->Post(attached, 0);
+  player->Post({PreviewInputKind::Play}, 0);
+  player->EnsurePump();
+  for (int i = 0; i < 300; ++i) {
+    player->SetClock(std::make_unique<MonotonicClock>());
+    if (i % 50 == 0) player->TakeAudioRenderer(std::make_unique<RealTimeOutput>());
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  player->StopPump();
+  EXPECT_NE(player->clock(), nullptr);
+  player->Post({PreviewInputKind::Release}, 0);
+  player.reset();
+  VideoRegistry::Instance().Release(entry->id());
+}

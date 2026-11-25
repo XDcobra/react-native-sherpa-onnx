@@ -220,8 +220,11 @@ class CompositorRenderer : public IVideoRenderer {
     std::vector<uint8_t> rgba;
     int width = 0;
     int height = 0;
+    /** The clip's frame it shows: pts and presentation index (-1: a blank or another source's frame). */
     int64_t ptsUs = 0;
     int64_t frameIndex = -1;
+    /** Its time on the preview's timeline (a composition's output time; the pts for a clip). */
+    int64_t outPtsUs = 0;
   };
   /** `VIDEO_INVALID_STATE` before the first frame; waits up to `timeoutUs` for the GPU. */
   Status CaptureLast(Capture* out, int64_t timeoutUs);
@@ -249,6 +252,8 @@ class CompositorRenderer : public IVideoRenderer {
     int64_t presentAtNs = 0;
     bool first = false;
     int64_t outIndex = -1;
+    /** The clip's frame (presentation index) of a composition frame; -1: none or unknown. */
+    int64_t pres = -1;
     bool blank = false;
     int64_t schedPtsUs = 0;
     std::shared_ptr<compose::DecodeAhead> ahead;
@@ -373,6 +378,7 @@ class CompositorRenderer : public IVideoRenderer {
   /** Frames the presenter could not take (iOS in the background). */
   int64_t droppedRender_ = 0;
   int64_t lastPtsUs_ = 0;
+  int64_t lastOutPtsUs_ = 0;
   int64_t lastIndex_ = -1;
   int64_t lastOut_ = -1;
   bool havePresented_ = false;

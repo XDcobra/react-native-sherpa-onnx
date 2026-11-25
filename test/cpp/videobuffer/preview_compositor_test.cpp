@@ -443,6 +443,19 @@ struct Harness {
     }
     return false;
   }
+  /** A sequence start under a clock frozen at `clockUs`: true when its first frame was shown. */
+  bool PumpUntilFirstSequence(int64_t clockUs, int64_t forMs) {
+    const int64_t end = SteadyNowNs() + forMs * 1'000'000;
+    while (SteadyNowNs() < end) {
+      r->Drain(clockUs, SteadyNowNs(), 16'666'667);
+      {
+        std::lock_guard<std::mutex> l(mu);
+        if (firstPts >= 0 || !failures.empty()) return firstPts >= 0;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+  }
   /** Pumps like the player: feed, then drain against `clockUs(now)`. */
   template <class Clock>
   void Pump(Clock clockUs, int64_t forMs) {
@@ -1561,6 +1574,41 @@ TEST(PreviewPlayerComposition, DurationSeeksAndStepsAreOnTheOutputTimeline) {
   VideoRegistry::Instance().Release(opened.value->id());
 }
 
+// A step goes from the frame shown at the position (paused past a frame's
+// middle, that is still the frame that started before it), not from the
+// nearest frame: a step forward skipped a frame, a step back did not move.
+TEST(PreviewPlayerComposition, AStepFromThePositionInsideAFrameGoesToItsNeighbour) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  PreviewPlayerOptions popts;
+  popts.audioDecision = AudioDecision::Absent;
+  popts.controller.audioOff = true;
+  auto player = PreviewRegistry::Instance().Create(opened.value, popts);
+  player->Post({PreviewInputKind::Prepare}, 0);
+  player->Post({PreviewInputKind::Prepared}, 0);
+  auto spec = MakeSpec({Seg(500'000, 900'000)});
+  spec->audio = CompositionAudio::None;
+  ASSERT_TRUE(player->SetComposition(spec).ok);
+  auto timing = BuildPreviewTiming(*opened.value, *spec);
+  ASSERT_TRUE(timing.ok());
+  compose::OutputFrame f2, f3, f4;
+  ASSERT_TRUE(timing.value.FrameAt(2, &f2).ok);
+  ASSERT_TRUE(timing.value.FrameAt(3, &f3).ok);
+  ASSERT_TRUE(timing.value.FrameAt(4, &f4).ok);
+  const int64_t inside3 = f3.outPtsUs + (f4.outPtsUs - f3.outPtsUs) * 6 / 10;
+  PreviewInput step;
+  step.kind = PreviewInputKind::StepFrame;
+  step.stepDir = 1;
+  player->Post(step, inside3);
+  EXPECT_EQ(player->state().positionUs, f4.outPtsUs) << "forward from inside frame 3";
+  step.stepDir = -1;
+  player->Post(step, inside3);
+  EXPECT_EQ(player->state().positionUs, f2.outPtsUs) << "back from inside frame 3";
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(opened.value->id());
+}
+
 // A composition cannot go to the legacy renderer: the Auto rule, the explicit
 // request and the hand-overs all end in the compositor (or an error).
 TEST(RendererChoice, AnHdrOrLogClipStaysOnTheCompositor) {
@@ -2046,6 +2094,73 @@ TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
   ReleaseLayerSpec(&ls);
 }
 #endif
+
+namespace {
+
+/**
+ * The dark clip's first second and a 20 s blank, with one 0.1 s video layer at
+ * 0.4 s (output frames 12..14) showing its source from `sourceInUs`.
+ */
+std::shared_ptr<PreviewCompositionSpec> ShortLayerSpec(const LayerSpec& ls, int64_t sourceInUs) {
+  auto spec = std::make_shared<PreviewCompositionSpec>();
+  spec->segments = {Seg(0, 1'000'000), Gap(20'000'000)};
+  spec->audio = CompositionAudio::None;
+  spec->compositionJson = "{\"sources\":[{\"video\":\"" + ls.ids[1] +
+                          "\"}],\"layers\":[{\"source\":1,\"fromUs\":400000,\"toUs\":500000,"
+                          "\"sourceInUs\":" + std::to_string(sourceInUs) +
+                          ",\"cx\":0.5,\"cy\":0.5,\"w\":0.4}]}";
+  auto loaded = std::make_shared<LoadedComposition>();
+  Status st = LoadComposition(spec->compositionJson, ls.main, ls.main->id(), loaded.get());
+  EXPECT_TRUE(st.ok) << st.errorMessage;
+  spec->loaded = loaded;
+  return spec;
+}
+
+}  // namespace
+
+// X-12: a short layer that shows other frames of its source in the same
+// output frames is a change of the frames (the decode-ahead's order), also
+// when those frames fall between the ones a sample of the output looks at.
+TEST(PreviewLayers, AShortLayerShowingOtherSourceFramesIsATimingChange) {
+  LayerSpec ls = MakeLayerSpec();
+  {
+    auto a = ShortLayerSpec(ls, 0);
+    auto b = ShortLayerSpec(ls, 200'000);
+    auto ta = BuildPreviewTiming(*ls.main, *a);
+    ASSERT_TRUE(ta.ok()) << ta.status.errorMessage;
+    ASSERT_GT(ta.value.frameCount(), 600);
+    Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, false, false, a);
+    h.Open();
+    bool changed = false;
+    ASSERT_TRUE(h.r->UpdateComposition(b, &changed).ok);
+    EXPECT_TRUE(changed) << "output frames 12..14 show other frames of the layer";
+    h.r->Close();
+  }
+  ReleaseLayerSpec(&ls);
+}
+
+// X-12: `captureFrame` of a composition reports the source frame it shows
+// (its pts on the clip and its index), not the output time.
+TEST(PreviewComposition, ACaptureReportsTheSourceFrameNotTheOutputTime) {
+  auto spec = MakeSpec({Seg(1'000'000, 1'500'000)});
+  Harness h("mkv_h264_bf_3s.mkv", false, 0, false, false, false, spec);
+  auto timing = BuildPreviewTiming(*h.entry, *spec);
+  ASSERT_TRUE(timing.ok());
+  compose::OutputFrame want;
+  ASSERT_TRUE(timing.value.FrameNear(200'000, &want).ok);
+  ASSERT_FALSE(want.blank);
+  SampleEntry src;
+  ASSERT_TRUE(h.entry->timeline()->Get(want.sourceFrame, &src).ok);
+  h.Open();
+  ASSERT_TRUE(h.r->StartSequence(200'000, 1, false).ok);
+  ASSERT_TRUE(h.PumpUntilFirstSequence(200'000, 5000));
+  CompositorRenderer::Capture cap;
+  Status cs = h.r->CaptureLast(&cap, 3'000'000);
+  ASSERT_TRUE(cs.ok) << cs.errorMessage;
+  h.r->Close();
+  EXPECT_EQ(cap.ptsUs, src.ptsUs) << "the source frame's pts (output time " << want.outPtsUs << ")";
+  EXPECT_EQ(cap.frameIndex, want.sourceFrame);
+}
 
 // Over the decoder budget a composition is refused by `SetComposition` (with
 // the limit), not later by the view; under it, it is taken.

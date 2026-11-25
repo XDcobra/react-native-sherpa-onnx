@@ -225,6 +225,7 @@ describe('videopreview api', () => {
       height: 360,
       sourcePtsUs: 1033333,
       sourceFrameIndex: 31,
+      outputPtsUs: 200000,
       psnrDb: 62.5,
       maxError: 1,
       meanError: 0.01,
@@ -240,6 +241,7 @@ describe('videopreview api', () => {
     expect(cap.image.bufferId).toBe('img_off_cap');
     expect(cap.sourceFrameIndex).toBe(31);
     expect(cap.sourcePtsMs).toBeCloseTo(1033.333, 2);
+    expect(cap.outputPtsMs).toBe(200);
     expect(cap.difference).toEqual({
       psnrDb: 62.5,
       maxError: 1,

@@ -376,9 +376,15 @@ export interface VideoPreviewFrameCapture {
   image: OfflineImageBufferRef;
   width: number;
   height: number;
-  /** Presentation time and index of the source frame it shows. */
+  /**
+   * Presentation time and index of the clip's frame it shows (in a composition:
+   * the source frame of that output frame); -1 for a blank or a frame of
+   * another source.
+   */
   sourcePtsMs: number;
   sourceFrameIndex: number;
+  /** Its time on the preview's timeline: a composition's output time (the clip's pts without one). */
+  outputPtsMs: number;
   /** With `compareTo`: the difference to that image (same size), per RGB channel. */
   difference?: { psnrDb: number; maxError: number; meanError: number };
 }

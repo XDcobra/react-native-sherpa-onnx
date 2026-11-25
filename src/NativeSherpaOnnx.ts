@@ -3788,7 +3788,7 @@ export interface Spec extends TurboModule {
    * G6: reads back the compositor preview's last presented canvas into a new
    * image buffer. `options.compareTo`: an image buffer id to measure the
    * difference against. Resolves `{ imageBufferId, width, height,
-   * sourcePtsUs, sourceFrameIndex, psnrDb?, maxError?, meanError? }` or
+   * sourcePtsUs, sourceFrameIndex, outputPtsUs, psnrDb?, maxError?, meanError? }` or
    * `{ errorCode, message }`.
    */
   videoPreviewCaptureFrame(playerId: string, options: Object): Promise<Object>;

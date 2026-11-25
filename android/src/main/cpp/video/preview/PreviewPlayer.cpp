@@ -158,9 +158,16 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
         input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1;
     const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
     if (timing_) {
-      // A composition steps over its output frames (blanks included).
+      // A composition steps over its output frames (blanks included), from
+      // the frame shown at the position: the last one that started at or
+      // before it (`FrameNear` is the nearest one, a frame ahead past a
+      // frame's middle).
       compose::OutputFrame cur;
-      if (timing_->FrameNear(nowMediaUs, &cur).ok) {
+      bool found = timing_->FrameNear(nowMediaUs, &cur).ok;
+      if (found && cur.outPtsUs > nowMediaUs && cur.index > 0) {
+        found = timing_->FrameAt(cur.index - 1, &cur).ok;
+      }
+      if (found) {
         const int64_t idx = cur.index + input.stepDir;
         compose::OutputFrame next;
         if (idx < 0 || idx >= timing_->frameCount() || !timing_->FrameAt(idx, &next).ok) {
@@ -206,6 +213,26 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     lastEffects_.clear();
   }
   return r;
+}
+
+void PreviewPlayer::SetClock(std::unique_ptr<IPlaybackClock> clock) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  clock_ = std::move(clock);
+  if (clock_ && clockRate_ > 0) clock_->SetRate(clockRate_, state_.positionUs);
+}
+
+void PreviewPlayer::SetAudioRenderer(IAudioRenderer* r) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (r != audio_) afeed_.reset();
+  audio_ = r;
+}
+
+void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  // The feeder holds the old output: it goes before that output does.
+  afeed_.reset();
+  ownedAudio_ = std::move(r);
+  audio_ = ownedAudio_.get();
 }
 
 void PreviewPlayer::Emit(const std::string& type, const std::string& json) {
@@ -674,7 +701,8 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
   std::ostringstream j;
   j << "{\"imageBufferId\":\"" << img << "\",\"width\":" << cap.width
     << ",\"height\":" << cap.height << ",\"sourcePtsUs\":" << cap.ptsUs
-    << ",\"sourceFrameIndex\":" << cap.frameIndex << o.str() << "}";
+    << ",\"sourceFrameIndex\":" << cap.frameIndex << ",\"outputPtsUs\":" << cap.outPtsUs
+    << o.str() << "}";
   return j.str();
 }
 

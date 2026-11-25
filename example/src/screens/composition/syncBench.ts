@@ -264,8 +264,8 @@ async function runParityChecks(
           `[P5-SYNC] parity ${c.name} first read psnr=${first.psnrDb.toFixed(
             2
           )} max=${first.maxError} shown frame at ${
-            cap.sourcePtsMs
-          } ms (read again)`
+            cap.outputPtsMs
+          } ms (source ${cap.sourcePtsMs} ms; read again)`
         );
         await releaseOfflineImageBuffer(cap.image).catch(() => {});
         await sleep(800);
@@ -291,7 +291,7 @@ async function runParityChecks(
           }
         }
         console.log(
-          `[P5-SYNC] parity ${c.name} shown frame at ${cap.sourcePtsMs} ms`
+          `[P5-SYNC] parity ${c.name} shown frame at ${cap.outputPtsMs} ms (source ${cap.sourcePtsMs} ms)`
         );
         log({
           name: c.name,

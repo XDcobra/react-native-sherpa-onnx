@@ -88,9 +88,12 @@ class PreviewPlayer {
   HandleResult Post(const PreviewInput& input, int64_t nowMediaUs,
                     int64_t nowNs = 0);
 
-  void SetClock(std::unique_ptr<IPlaybackClock> clock) {
-    clock_ = std::move(clock);
-  }
+  /**
+   * Replaces the clock (iOS: the audio output's synchronizer, opened after
+   * `SetComposition`). Under the player's lock: the pump reads the clock; the
+   * new one goes on at the position and rate of the old one.
+   */
+  void SetClock(std::unique_ptr<IPlaybackClock> clock);
   // Renderer swaps drop the video feeder: it holds a raw pointer to the old
   // renderer, and the next FlushAll (e.g. from SurfaceAttached) would use it
   // after the old renderer was destroyed. StartFeed recreates the feeder with
@@ -100,7 +103,8 @@ class PreviewPlayer {
     vfeed_.reset();
     video_ = r;
   }
-  void SetAudioRenderer(IAudioRenderer* r) { audio_ = r; }
+  /** Locked against the pump; drops the audio feeder, which writes to the old output. */
+  void SetAudioRenderer(IAudioRenderer* r);
   /**
    * Plays `provider` (a mixer) as the preview's sound instead of the clip's
    * track; nullptr gives the track back. Restarts the feeds at the current
@@ -110,10 +114,8 @@ class PreviewPlayer {
   Status SetAudioProvider(std::shared_ptr<IPcmProvider> provider);
   bool hasAudioProvider() const { return audioProvider_ != nullptr; }
   std::shared_ptr<IPcmProvider> audioProvider() const { return audioProvider_; }
-  void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
-    ownedAudio_ = std::move(r);
-    audio_ = ownedAudio_.get();
-  }
+  /** As `SetAudioRenderer`, owning the output. */
+  void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r);
   void TakeVideoRenderer(std::unique_ptr<IVideoRenderer> r) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     vfeed_.reset();

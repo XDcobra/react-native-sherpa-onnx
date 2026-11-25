@@ -141,8 +141,10 @@ void LayerSources::Close() {
 }
 
 std::vector<std::string> LayerSources::openIds() const {
+  // From what was published (any thread): the decoders themselves are the render thread's.
+  std::lock_guard<std::mutex> lock(pubMu_);
   std::vector<std::string> ids;
-  for (const Decoder& d : decoders_) ids.push_back(d.entry ? d.entry->id() : "");
+  for (const Published& p : published_) ids.push_back(p.entry ? p.entry->id() : "");
   return ids;
 }
 
