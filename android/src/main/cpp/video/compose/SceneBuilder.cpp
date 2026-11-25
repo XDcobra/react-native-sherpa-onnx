@@ -623,6 +623,9 @@ Result<Composition> Composition::Prepare(CompositionInput input) {
   }
   for (size_t i = 0; i < in.layers.size(); ++i) {
     const LayerInput& l = in.layers[i];
+    // A layer of opacity 0 shows nothing (no frames are bound for it): its
+    // source needs no decoder, and may share the time of another use.
+    if (l.opacity <= 0) continue;
     // The output frames whose time lies in [from, to).
     int64_t first = -1;
     int64_t past = -1;
