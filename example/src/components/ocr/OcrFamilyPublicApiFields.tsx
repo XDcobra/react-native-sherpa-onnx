@@ -4,7 +4,7 @@ import {
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
   type OcrFamily,
-  type OcrGranularity,
+  type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrTaskOf,
   type OcrVlmRawMode,
@@ -35,8 +35,8 @@ export type OcrRecognizeInstructionState = {
   setGraniteTask: (task: OcrTaskOf<'doc_vlm'>) => void;
   graniteElement: OcrDocVlmElement;
   setGraniteElement: (element: OcrDocVlmElement) => void;
-  granularity: OcrGranularity;
-  setGranularity: (granularity: OcrGranularity) => void;
+  granularity: TextSpatialSpanLevel;
+  setGranularity: (granularity: TextSpatialSpanLevel) => void;
   vlmRaw: OcrVlmRawMode;
   setVlmRaw: (raw: OcrVlmRawMode) => void;
 };
@@ -54,8 +54,8 @@ type Props = {
   onChangeBoxScoreThresh: (value: number) => void;
   maxSideLen: number;
   onChangeMaxSideLen: (value: number) => void;
-  useOrientationCls: boolean;
-  onChangeUseOrientationCls: (value: boolean) => void;
+  enableOrientationClassifier: boolean;
+  onChangeEnableOrientationClassifier: (value: boolean) => void;
   recognize?: OcrRecognizeInstructionState;
 };
 
@@ -72,8 +72,8 @@ export function OcrFamilyPublicApiFields({
   onChangeBoxScoreThresh,
   maxSideLen,
   onChangeMaxSideLen,
-  useOrientationCls,
-  onChangeUseOrientationCls,
+  enableOrientationClassifier,
+  onChangeEnableOrientationClassifier,
   recognize,
 }: Props) {
   if (!family) {
@@ -136,14 +136,16 @@ export function OcrFamilyPublicApiFields({
           />
           <View style={styles.switchRow}>
             <View style={styles.switchCopy}>
-              <Text style={styles.label}>ppocr.useOrientationCls</Text>
+              <Text style={styles.label}>
+                ppocr.enableOrientationClassifier
+              </Text>
               <Text style={styles.hint}>
                 Run the optional 180° classifier before recognize.
               </Text>
             </View>
             <Switch
-              value={useOrientationCls}
-              onValueChange={onChangeUseOrientationCls}
+              value={enableOrientationClassifier}
+              onValueChange={onChangeEnableOrientationClassifier}
               disabled={disabled}
             />
           </View>

@@ -3,7 +3,6 @@ import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import type { SeparationDetectModelResult } from '../types/modelDetect';
 import type { QuantizationPreference } from '../download/types';
 import type { SpleeterCustomConfig, UvrCustomConfig } from './customConfig';
 import type {
@@ -19,14 +18,15 @@ import type { SeparationPipelineHandle } from './streamingTypes';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { SpeechSegment } from '../segment/segment';
 
-export type SeparationModelType = 'spleeter' | 'uvr';
+export type SeparationConcreteModelType = 'spleeter' | 'uvr';
+
+export type SeparationModelType = SeparationConcreteModelType | 'auto';
 
 export const SEPARATION_MODEL_TYPES: readonly SeparationModelType[] = [
   'spleeter',
   'uvr',
+  'auto',
 ] as const;
-
-export type SeparationDetectResult = SeparationDetectModelResult;
 
 export type SeparationInitOptionsShared = {
   numThreads?: number;
@@ -38,7 +38,7 @@ export type SeparationAutoInitializeOptions = SeparationInitOptionsShared & {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
-  modelType?: SeparationModelType | 'auto';
+  modelType?: SeparationModelType;
 };
 
 export type SeparationCustomInitializeOptions = SeparationInitOptionsShared &
@@ -103,7 +103,7 @@ export const SEPARATION_STEM_LABELS: readonly ['vocals', 'accompaniment'] = [
 
 export type SeparationEngineInfo = {
   instanceId: string;
-  modelType: SeparationModelType;
+  modelType: SeparationConcreteModelType;
   sampleRate: number;
   numStems: number;
 };

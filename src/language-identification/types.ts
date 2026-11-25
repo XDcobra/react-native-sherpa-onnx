@@ -1,6 +1,5 @@
 import type { FileSource } from '../fileio/types';
 import type { QuantizationPreference } from '../download/types';
-import type { LanguageIdDetectModelResult } from '../types/modelDetect';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
@@ -27,16 +26,17 @@ export {
 
 export type { OrchestrationProgress };
 
-export type LanguageIdModelType = 'whisper';
+export type LanguageIdConcreteModelType = 'whisper';
+
+export type LanguageIdModelType = LanguageIdConcreteModelType | 'auto';
 
 export const LANGUAGE_ID_MODEL_TYPES: readonly LanguageIdModelType[] = [
   'whisper',
+  'auto',
 ] as const;
 
-export type LanguageIdDetectResult = LanguageIdDetectModelResult;
-
 export type LanguageIdDetectOptions = {
-  modelType?: LanguageIdModelType | 'auto';
+  modelType?: LanguageIdModelType;
   assetName?: string;
   quantization?: QuantizationPreference;
 };

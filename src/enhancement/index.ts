@@ -21,7 +21,7 @@ import {
 import type {
   DetectedModelEntry,
   DetectionSource,
-  EnhancementDetectResult,
+  EnhancementDetectModelResult,
   EnhancementEngine,
   EnhancementInitializeOptions,
   EnhancementEngineForInit,
@@ -199,7 +199,7 @@ export async function detectEnhancementModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<EnhancementDetectResult> {
+): Promise<EnhancementDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -445,7 +445,7 @@ export type {
   EnhancementAutoInitializeOptionsVoxlock,
   EnhancementCustomInitializeOptions,
   EnhancementInitializeOptions,
-  EnhancementDetectResult,
+  EnhancementDetectModelResult,
   EnhancementEngine,
   EnhancementEngineOf,
   EnhancementEngineForInit,
@@ -460,8 +460,6 @@ export {
   type EnhancementCustomConfig,
   type EnhancementCustomConfigByModelType,
   type EnhancementCustomPathKey,
-  type GtcrnCustomConfig,
-  type DpdfnetCustomConfig,
   type GtcrnDpdfnetCustomConfig,
   type VoxLockCustomConfig,
 } from './customConfig';

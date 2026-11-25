@@ -148,8 +148,8 @@ Inspects the provided file source. For Sortformer streaming models, returns `isS
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
-): Promise<DiarizationDetectResult>;
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
+): Promise<DiarizationDetectModelResult>;
 ```
 
 ```ts
@@ -447,7 +447,7 @@ const segmentOut = await createLiveSegmentBuffer({
 | `StreamingDiarizationOptions` | Pipeline start options: `{ chunkSize?: number }` |
 | `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
 | `DiarizationPipelineHandle` | `stop`, `flush`, `reset`, `getStatus`, `completed` + read-only `instanceId`, `pipelineId` |
-| `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
+| `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationCustomConfig` | `{ model: FileSource; metadata?: FileSource }` |
 
 ### Shared pipeline types (`react-native-sherpa-onnx/audiobuffer`)

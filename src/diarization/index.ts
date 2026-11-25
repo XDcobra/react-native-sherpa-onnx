@@ -35,8 +35,9 @@ export type {
   DetectedModelEntry,
   DetectionSource,
   DiarizationClusterEmbedding,
-  DiarizationModelKind,
-  DiarizationDetectResult,
+  DiarizationConcreteModelType,
+  DiarizationDetectModelResult,
+  DiarizationModelType,
   DiarizationEmbeddingOptions,
   DiarizationEngine,
   DiarizationInitializeOptions,
@@ -54,7 +55,7 @@ export type {
 
 export {
   DETECTION_SOURCES,
-  DIARIZATION_MODEL_KINDS,
+  DIARIZATION_MODEL_TYPES,
   DiarizationErrorCode,
   isDetectionSource,
 } from './types';

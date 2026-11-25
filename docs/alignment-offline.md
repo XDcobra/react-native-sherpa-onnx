@@ -294,7 +294,7 @@ Alignment-specific layout detection **without** initializing the engine. For cat
 ```ts
 function detectAlignmentModel(
   source: FileSource,
-  options?: { modelType?: AlignmentModelFamily; quantization?: QuantizationPreference }
+  options?: { modelType?: AlignmentModelType; quantization?: QuantizationPreference }
 ): Promise<AlignmentDetectModelResult>;
 ```
 
@@ -490,8 +490,8 @@ Caveats:
 
 | Type | Description |
 | --- | --- |
-| `AlignmentModelFamily` | `'wav2vec2' \| 'auto'` |
-| `AlignmentConcreteModelFamily` | `'wav2vec2'` |
+| `AlignmentModelType` | `AlignmentConcreteModelType \| 'auto'` |
+| `AlignmentConcreteModelType` | `'wav2vec2'` |
 | `AlignmentGranularity` | `'sentence' \| 'word' \| 'character'` |
 | `AlignmentTimingMode` | `'proportional' \| 'estimated' \| 'aligned' \| 'accurate' \| 'vad'` |
 | `AlignmentMappingStrategy` | `'asr_mediated' \| 'chunked_forced_ctc'` |
@@ -508,7 +508,7 @@ Caveats:
 | `AlignmentWarning` | `{ code: AlignmentWarningCode; message: string }` |
 | `AlignmentWarningCode` | `'ALIGNMENT_PARTIAL_COVERAGE' \| 'ALIGNMENT_LOW_CONFIDENCE_UNIT_PRESENT' \| 'ALIGNMENT_ANCHOR_NO_PROGRESS' \| 'ALIGNMENT_UNALIGNABLE_TEXT_SKIPPED' \| 'ALIGNMENT_RESIDUAL_TOKENS_REMAINING'` |
 | `AlignmentTimestamp` | `{ text: string; start: number; end: number }` |
-| `AlignmentDetectResult` | Return of `detectAlignmentModel()` |
+| `AlignmentDetectModelResult` | Return of `detectAlignmentModel()` |
 | `AlignmentEngine` | `alignTextToAudio`, `destroy` |
 | `AlignmentProgressCallbacks` | `{ onProgress?: (progress: OrchestrationProgress) => void }` |
 | `AlignmentCancelOptions` | `{ signal?: AbortSignal }` (part of every `AlignTextToAudioOptions` variant) |

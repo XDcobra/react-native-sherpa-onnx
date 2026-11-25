@@ -351,8 +351,9 @@ const textOut = await createLiveTextBuffer({
 
 | Type | Description |
 | --- | --- |
-| `OnlineSTTModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'zipformer2_ctc' \| 'nemo_ctc' \| 'tone_ctc'` |
-| `ONLINE_STT_MODEL_TYPES` | Readonly runtime list of online model types |
+| `StreamingSttModelType` | `StreamingSttConcreteModelType \| 'auto'` |
+| `StreamingSttConcreteModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'zipformer2_ctc' \| 'nemo_ctc' \| 'tone_ctc'` |
+| `STREAMING_STT_MODEL_TYPES` | Readonly runtime list of every `StreamingSttModelType` (`'auto'` last) |
 | `StreamingSttInitializeOptions` | Auto or custom init union for `createStreamingSTT` |
 | `StreamingSttInitOptionsBase` | Shared fields: `enableEndpoint?`, `endpointConfig?`, `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `numThreads?`, `provider?`, `debug?`, … ([hotwords.md](hotwords.md)) |
 | `EndpointConfig` | `{ rule1?, rule2?, rule3? }` — three endpoint rules |

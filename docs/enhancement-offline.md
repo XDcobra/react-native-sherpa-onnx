@@ -165,7 +165,7 @@ function detectEnhancementModel(
     modelType?: EnhancementModelType;
     assetName?: string;
   }
-): Promise<EnhancementDetectResult>;
+): Promise<EnhancementDetectModelResult>;
 ```
 
 ```ts
@@ -329,7 +329,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `EnhancementAutoInitializeOptions` | Auto-init union (`modelSource` + `modelType`) |
 | `EnhancementCustomInitializeOptions` | Custom-init union (`initMode: 'custom'`, `customConfig`) |
 | `EnhancementInitializeOptions` | Auto or custom init |
-| `EnhancementDetectResult` | Return of `detectEnhancementModel()` |
+| `EnhancementDetectModelResult` | Return of `detectEnhancementModel()` |
 | `EnhanceSegmentationConfig` | `{ mode?: 'off' \| 'manual' \| 'auto'; policy?: SegmentationPolicy }` |
 | `EnhanceOptions` | `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapSamples?`, `preserveTiming?`, `signal?` |
 | `EnhancementResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |

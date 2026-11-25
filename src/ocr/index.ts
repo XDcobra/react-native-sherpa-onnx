@@ -664,7 +664,6 @@ export type {
   OcrModelType,
   OcrConcreteModelType,
   OcrFamily,
-  OcrGranularity,
   OcrPixelRect,
   OcrInstructionFamily,
   OcrInstructionOf,
@@ -682,7 +681,6 @@ export type {
   OcrProgressPhase,
   OcrDbDetectorOptions,
   OcrPpocrOptions,
-  OcrDoctrOptions,
   OcrVlmOptions,
   OcrPaddleocrVlOptions,
   OcrPaddleocrVlTask,
@@ -722,6 +720,7 @@ export {
 } from './customConfig';
 
 export type { OcrDetectModelResult } from '../types/modelDetect';
+export type { TextSpatialSpanLevel } from '../textbuffer/types';
 
 export {
   OcrErrorCode,

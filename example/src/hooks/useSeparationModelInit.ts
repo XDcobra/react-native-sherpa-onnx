@@ -5,7 +5,7 @@ import {
   createSeparation,
   detectSeparationModel,
   type SeparationEngine,
-  type SeparationModelType,
+  type SeparationConcreteModelType,
   type SpleeterCustomConfig,
   type UvrCustomConfig,
 } from 'react-native-sherpa-onnx/separation';
@@ -88,7 +88,7 @@ export function useSeparationModelInit(
     null
   );
   const [selectedModelKind, setSelectedModelKind] =
-    useState<SeparationModelType | null>(null);
+    useState<SeparationConcreteModelType | null>(null);
   const [numStems, setNumStems] = useState(2);
   const [modelSampleRate, setModelSampleRate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -171,7 +171,8 @@ export function useSeparationModelInit(
           detectResult.modelType === 'spleeter' ||
           detectResult.modelType === 'uvr'
             ? detectResult.modelType
-            : (detectResult.detectedModels[0]?.type as SeparationModelType);
+            : (detectResult.detectedModels[0]
+                ?.type as SeparationConcreteModelType);
 
         const engine = await createSeparation({
           modelSource,

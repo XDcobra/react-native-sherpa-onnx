@@ -18,9 +18,9 @@ import { DOWNLOAD_ERROR_CODES, isDownloadError } from './sources/errors';
 import { getArchiveBytes, repairMissingSupplements } from './supplementFiles';
 import {
   PauseError,
-  type EnsureModelOptions,
+  type DownloadOptions,
   type ModelCategory,
-  type EnsureModelResult,
+  type DownloadResult,
 } from './types';
 
 /**
@@ -44,8 +44,8 @@ import {
 export async function ensureModel(
   category: ModelCategory,
   id: string,
-  opts?: EnsureModelOptions
-): Promise<EnsureModelResult> {
+  opts?: DownloadOptions
+): Promise<DownloadResult> {
   const sourceId = opts?.source ?? 'default';
 
   const model = await getModelById(category, id, {

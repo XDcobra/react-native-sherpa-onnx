@@ -123,10 +123,10 @@ File-based detection **without** initializing the engine. Available from **`reac
 function detectSpeakerEmbeddingModel(
   source: FileSource,
   options?: {
-    modelType?: 'wespeaker' | '3d-speaker' | 'nemo' | 'auto';
+    modelType?: SpeakerEmbeddingModelType;
     assetName?: string;
   }
-): Promise<SpeakerEmbeddingDetectResult>;
+): Promise<SpeakerEmbeddingDetectModelResult>;
 ```
 
 ```ts
@@ -140,7 +140,7 @@ Creates a `SpeakerIdentificationEngine`. Init modes: **`auto`** (default — `mo
 
 ```ts
 function createSpeakerIdentification(
-  options: SpeakerIdentificationOptions
+  options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerIdentificationEngine>;
 ```
 
@@ -437,10 +437,11 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 
 | Type | Description |
 | --- | --- |
-| `SpeakerEmbeddingModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
-| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of model types |
-| `SpeakerEmbeddingDetectResult` | Return of `detectSpeakerEmbeddingModel()` |
-| `SpeakerIdentificationOptions` | Same union as speaker-embedding init (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
+| `SpeakerEmbeddingModelType` | `SpeakerEmbeddingConcreteModelType \| 'auto'` |
+| `SpeakerEmbeddingConcreteModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
+| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of every `SpeakerEmbeddingModelType` (`'auto'` last) |
+| `SpeakerEmbeddingDetectModelResult` | Return of `detectSpeakerEmbeddingModel()` |
+| `SpeakerEmbeddingInitializeOptions` | Speaker-embedding init options (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
 | `SpeakerIdentificationEngine` | `enroll`, `enrollOfflineSegments`, `identify`, `search`, `labelOfflineSegments`, `labelLiveSegments`, `verify`, `verifyOfflineSegments`, manager helpers, `exportEnrollments`, `importEnrollments`, `destroy` |
 | `IdentifyResult` | `{ name: string \| null }` |
 | `LabelOfflineSegmentsResult` | `{ labeledCount: number; unknownCount: number }` |

@@ -245,8 +245,8 @@ File-based detection **without** initializing the engine. Use before `createStre
 ```ts
 function detectVadModel(
   source: FileSource,
-  options?: { modelType?: VADModelType | 'auto'; assetName?: string }
-): Promise<VADDetectResult>;
+  options?: { modelType?: VADModelType; assetName?: string }
+): Promise<VadDetectModelResult>;
 ```
 
 ```ts
@@ -485,9 +485,10 @@ const segmentOut = await createLiveSegmentBuffer({
 
 | Type | Description |
 | --- | --- |
-| `VADModelType` | `'silero_vad' \| 'ten_vad'` |
-| `VAD_MODEL_TYPES` | Readonly runtime list of model types |
-| `VADDetectResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
+| `VADModelType` | `VADConcreteModelType \| 'auto'` |
+| `VADConcreteModelType` | `'silero_vad' \| 'ten_vad'` |
+| `VAD_MODEL_TYPES` | Readonly runtime list of every `VADModelType` (`'auto'` last) |
+| `VadDetectModelResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
 | `VADInitializeOptions` | Discriminated union: `VADAutoInitializeOptions \| VADCustomInitializeOptions` |
 | `VADInitOptionsShared` | Shared fields: `sampleRate?`, `runtimeOptions?`, `provider?`, `numThreads?`, `debug?` |
 | `VADAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization`, `modelType` |

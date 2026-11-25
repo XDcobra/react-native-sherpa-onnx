@@ -747,7 +747,8 @@ export async function createSTT(
 // Streaming (online) STT
 export { createStreamingSTT } from './streaming';
 export type {
-  OnlineSTTModelType,
+  StreamingSttConcreteModelType,
+  StreamingSttModelType,
   StreamingSttEngine,
   StreamingSttInitializeOptions,
   StreamingSttAutoInitializeOptions,
@@ -757,7 +758,7 @@ export type {
   EndpointConfig,
   EndpointRule,
 } from './streamingTypes';
-export { ONLINE_STT_MODEL_TYPES } from './streamingTypes';
+export { STREAMING_STT_MODEL_TYPES } from './streamingTypes';
 
 // Export types and runtime type list
 export type {

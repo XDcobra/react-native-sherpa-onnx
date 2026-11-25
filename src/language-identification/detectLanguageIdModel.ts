@@ -12,7 +12,7 @@ import type {
   DetectedModelEntry,
   DetectionSource,
   LanguageIdDetectOptions,
-  LanguageIdDetectResult,
+  LanguageIdDetectModelResult,
 } from './types';
 
 /**
@@ -26,7 +26,7 @@ import type {
 export async function detectLanguageIdModel(
   source: FileSource,
   options?: LanguageIdDetectOptions
-): Promise<LanguageIdDetectResult> {
+): Promise<LanguageIdDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =

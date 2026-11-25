@@ -5,7 +5,7 @@ import { resolveAlignmentCustomConfigPaths } from './customConfig';
 import {
   applyVocabRomanizerToProfile,
   resolveAlignmentPackProfile,
-  type AlignmentConcreteModelFamily,
+  type AlignmentConcreteModelType,
   type AlignmentModelProfile,
 } from './modelProfiles';
 import {
@@ -22,7 +22,7 @@ export interface AlignmentResolvedModelPaths {
   modelPath: string;
   /** Absolute path to vocab.json when detected / provided; empty otherwise. */
   vocabPath: string;
-  family: AlignmentConcreteModelFamily;
+  family: AlignmentConcreteModelType;
   profile: AlignmentModelProfile;
   /** Basename / hint used for profile resolution (logging). */
   profileHint: string;

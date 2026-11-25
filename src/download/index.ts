@@ -9,8 +9,6 @@ export {
   type DownloadProgressListener,
   type DownloadResult,
   type DownloadState,
-  type EnsureModelOptions,
-  type EnsureModelResult,
   type ExtractOptions,
   type ExtractionState,
   type ModelMeta,
@@ -22,7 +20,6 @@ export {
   type Quantization,
   type QuantizationPreference,
   type SizeTier,
-  type TtsModelType,
 } from './types';
 
 export {

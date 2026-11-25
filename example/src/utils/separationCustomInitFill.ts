@@ -6,7 +6,7 @@ import {
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectSeparationModel,
-  type SeparationModelType,
+  type SeparationConcreteModelType,
 } from 'react-native-sherpa-onnx/separation';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import type { SeparationCustomPathKey } from './separationCustomInitLabels';
@@ -20,7 +20,7 @@ export function isSeparationFolderHint(folder: string, hint: string): boolean {
 }
 
 export type FillSeparationCustomConfigResult = {
-  modelType: SeparationModelType;
+  modelType: SeparationConcreteModelType;
   customConfig: Partial<Record<SeparationCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -70,7 +70,7 @@ function toFsSource(path: string | undefined): FileSource | undefined {
 
 function isConcreteSeparationModelType(
   value: string
-): value is SeparationModelType {
+): value is SeparationConcreteModelType {
   return value === 'spleeter' || value === 'uvr';
 }
 
@@ -95,7 +95,7 @@ function scanPathForKey(files: string[], key: SeparationCustomPathKey): string {
 
 export async function fillSeparationCustomConfigFromModelFolder(
   modelSource: FileSource,
-  options?: { modelTypeOverride?: SeparationModelType }
+  options?: { modelTypeOverride?: SeparationConcreteModelType }
 ): Promise<FillSeparationCustomConfigResult> {
   const detectResult = await detectSeparationModel(modelSource, {
     modelType: options?.modelTypeOverride ?? 'auto',

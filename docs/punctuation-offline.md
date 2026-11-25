@@ -363,7 +363,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `PunctuationErrorCode` | Error code enum for punctuation operations |
 | `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference |
 
-Streaming types (`StreamingPunctuationEngine`, `StreamingPunctuationInitializeOptions`, `PunctuationPipelineHandle`, `OnlinePunctuationModelType`): [punctuation-streaming.md](punctuation-streaming.md#types).
+Streaming types (`StreamingPunctuationEngine`, `StreamingPunctuationInitializeOptions`, `PunctuationPipelineHandle`, `StreamingPunctuationModelType`): [punctuation-streaming.md](punctuation-streaming.md#types).
 
 ### Related buffer types
 

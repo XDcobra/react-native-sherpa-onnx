@@ -5,12 +5,9 @@ import {
   type Romanizer,
   type VocabRomanizerInference,
 } from './romanization';
-import type {
-  AlignmentConcreteModelFamily,
-  AlignmentModelFamily,
-} from './types';
+import type { AlignmentConcreteModelType, AlignmentModelType } from './types';
 
-export type { AlignmentConcreteModelFamily, AlignmentModelFamily };
+export type { AlignmentConcreteModelType, AlignmentModelType };
 
 /** Heuristic profile for a concrete alignment pack / id. */
 export type AlignmentPackProfileId =
@@ -24,7 +21,7 @@ export interface AlignmentModelProfile {
   /** Pack profile id (for logging / tests). */
   id: AlignmentPackProfileId;
   /** Detect / custom-init family string. */
-  family: AlignmentConcreteModelFamily;
+  family: AlignmentConcreteModelType;
   /** Whether transcript should be romanized before native CTC. */
   needsRomanization: boolean;
   romanizerId: RomanizerId;

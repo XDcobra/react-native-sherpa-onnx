@@ -271,8 +271,10 @@ export function OcrModelInitPanel({
           onChangeBoxScoreThresh={ocr.setDetBoxScoreThresh}
           maxSideLen={ocr.maxSideLen}
           onChangeMaxSideLen={ocr.setMaxSideLen}
-          useOrientationCls={ocr.useOrientationCls}
-          onChangeUseOrientationCls={ocr.setUseOrientationCls}
+          enableOrientationClassifier={ocr.enableOrientationClassifier}
+          onChangeEnableOrientationClassifier={
+            ocr.setEnableOrientationClassifier
+          }
           recognize={recognize}
         />
 

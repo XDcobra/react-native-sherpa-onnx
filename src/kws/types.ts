@@ -8,6 +8,8 @@ import type { KwsCustomConfig } from './customConfig';
 /** Concrete KWS pack family (online zipformer2 transducer). */
 export type KwsConcreteModelType = 'transducer';
 
+export type KwsModelType = KwsConcreteModelType | 'auto';
+
 /** Shared tuning / runtime fields for auto and custom init. */
 export type KeywordSpottingInitOptionsShared = {
   /**

@@ -304,7 +304,7 @@ const textOut = await createLiveTextBuffer({
 | Type | Description |
 | --- | --- |
 | `PunctuationModelType` | `'ct_transformer' \| 'cnn_bilstm' \| 'auto'` (detection) |
-| `OnlinePunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
+| `StreamingPunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
 | `StreamingPunctuationConcreteModelType` | `'cnn_bilstm'` |
 | `StreamingPunctuationInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `StreamingPunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |

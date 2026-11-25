@@ -1,5 +1,4 @@
 import type { FileSource } from '../fileio/types';
-import type { EnhancementDetectModelResult } from '../types/modelDetect';
 import type { QuantizationPreference } from '../download/types';
 import type {
   OfflineAudioBufferIdSource,
@@ -146,8 +145,6 @@ export type EnhancementCustomInitializeOptions<
 export type EnhancementInitializeOptions =
   | EnhancementAutoInitializeOptions
   | EnhancementCustomInitializeOptions;
-
-export type EnhancementDetectResult = EnhancementDetectModelResult;
 
 export interface EnhanceSegmentationConfig {
   mode?: 'off' | 'manual' | 'auto';

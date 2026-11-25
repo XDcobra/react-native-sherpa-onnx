@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   VAD_MODEL_TYPES,
-  type VADModelType,
+  type VADConcreteModelType,
   type VadCustomPathKey,
 } from 'react-native-sherpa-onnx/vad';
 import {
@@ -20,8 +20,12 @@ import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForVadCustomPathKey } from '../../utils/vadCustomInitLabels';
 
+const VAD_CUSTOM_MODEL_TYPES = VAD_MODEL_TYPES.filter(
+  (type): type is VADConcreteModelType => type !== 'auto'
+);
+
 export type VadCustomInitFormState = {
-  modelType: VADModelType;
+  modelType: VADConcreteModelType;
   fileSources: Partial<Record<VadCustomPathKey, FileSource>>;
 };
 
@@ -79,7 +83,7 @@ export function VadCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: VADModelType) => {
+  const setModelType = (modelType: VADConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 
@@ -104,7 +108,7 @@ export function VadCustomInitForm({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.typeRow}
       >
-        {VAD_MODEL_TYPES.map((type) => {
+        {VAD_CUSTOM_MODEL_TYPES.map((type) => {
           const active = value.modelType === type;
           return (
             <TouchableOpacity

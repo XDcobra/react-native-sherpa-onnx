@@ -11,8 +11,8 @@ import { isDetectionSource } from './types';
 import type {
   DetectedModelEntry,
   DetectionSource,
-  DiarizationDetectResult,
-  DiarizationModelKind,
+  DiarizationDetectModelResult,
+  DiarizationModelType,
 } from './types';
 
 /**
@@ -26,11 +26,11 @@ import type {
 export async function detectDiarizationModel(
   source: FileSource,
   options?: {
-    modelType?: DiarizationModelKind | 'auto';
+    modelType?: DiarizationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<DiarizationDetectResult> {
+): Promise<DiarizationDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =

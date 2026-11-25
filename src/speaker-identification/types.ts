@@ -8,12 +8,9 @@ import type {
   LiveSegmentBufferIdSource,
   OfflineSegmentBufferIdSource,
 } from '../segmentbuffer/types';
-import type { SpeakerEmbeddingInitializeOptions } from '../speaker-embedding/types';
 import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
 
 export type { OrchestrationProgress };
-
-export type SpeakerIdentificationOptions = SpeakerEmbeddingInitializeOptions;
 
 export type IdentifyResult = {
   /** Matched enrolled speaker name, or `null` when below threshold / unknown. */
