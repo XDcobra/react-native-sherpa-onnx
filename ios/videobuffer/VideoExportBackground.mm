@@ -3,36 +3,32 @@
 #import <BackgroundTasks/BackgroundTasks.h>
 #import <UIKit/UIKit.h>
 
-#include <mutex>
+#include <string>
 
 #include "encode/ExportGate.h"
+#include "encode/ExportTaskTracker.h"
 #include "VideoLog.h"
 
 namespace {
 
-std::mutex gMu;
-/** Running continued-processing tasks with GPU resources (keep the gate open). */
-int gGpuTasks = 0;
-bool gActive = true;
-
-void Apply() {
-  std::lock_guard<std::mutex> lock(gMu);
-  sherpa_onnx::video::ExportGate::Instance().SetOpen(gActive || gGpuTasks > 0);
+/**
+ * Which export has which continued-processing task, and the gate it implies
+ * (ExportTaskTracker: every transition under one lock, host tested). The
+ * system's BGTask objects live in `Tasks()`, by the tracker's token.
+ */
+sherpa_onnx::video::ExportTaskTracker &Tracker() {
+  static sherpa_onnx::video::ExportTaskTracker tracker([](bool open) {
+    sherpa_onnx::video::ExportGate::Instance().SetOpen(open);
+  });
+  return tracker;
 }
+
+std::string Str(NSString *s) { return std::string(s.UTF8String ?: ""); }
 
 }  // namespace
 
-/** Per export: its continued-processing task (iOS 26+), once the system started it. */
-@interface SherpaVideoExportTask : NSObject
-@property(nonatomic, strong) BGTask *task;
-@property(nonatomic, assign) BOOL gpu;
-@property(nonatomic, assign) BOOL ended;
-@end
-
-@implementation SherpaVideoExportTask
-@end
-
-static NSMutableDictionary<NSString *, SherpaVideoExportTask *> *Tasks() {
+/** The running continued-processing tasks (iOS 26+) by tracker token; guarded by @synchronized. */
+static NSMutableDictionary<NSNumber *, BGTask *> *Tasks() {
   static NSMutableDictionary *d = [NSMutableDictionary dictionary];
   return d;
 }
@@ -50,32 +46,26 @@ void SherpaVideoInstallExportGate(void) {
                     object:nil
                      queue:nil
                 usingBlock:^(NSNotification *) {
-                  {
-                    std::lock_guard<std::mutex> lock(gMu);
-                    gActive = false;
-                  }
+                  Tracker().SetActive(false);
                   VIDEO_LOGI("video.export app resigns active: GPU export pauses");
-                  Apply();
                 }];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification
                     object:nil
                      queue:nil
                 usingBlock:^(NSNotification *) {
-                  {
-                    std::lock_guard<std::mutex> lock(gMu);
-                    gActive = true;
-                  }
+                  Tracker().SetActive(true);
                   VIDEO_LOGI("video.export app active: GPU export resumes");
-                  Apply();
                 }];
     dispatch_async(dispatch_get_main_queue(), ^{
-      {
-        std::lock_guard<std::mutex> lock(gMu);
-        gActive = UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
-      }
-      Apply();
+      Tracker().SetActive(UIApplication.sharedApplication.applicationState !=
+                          UIApplicationStateBackground);
     });
   });
+}
+
+/** Completes a system task; never under a lock. */
+static void Complete(BGTask *task, BOOL success) {
+  if (task != nil) [task setTaskCompletedWithSuccess:success];
 }
 
 void SherpaVideoExportBegin(NSString *operationId, NSDictionary *background) {
@@ -88,50 +78,50 @@ void SherpaVideoExportBegin(NSString *operationId, NSDictionary *background) {
                                                                              : @"Exporting video";
     NSString *subtitle =
         [background[@"subtitle"] isKindOfClass:[NSString class]] ? background[@"subtitle"] : @"";
-    SherpaVideoExportTask *entry = [SherpaVideoExportTask new];
-    @synchronized(Tasks()) {
-      Tasks()[operationId] = entry;
-    }
     BGTaskScheduler *scheduler = BGTaskScheduler.sharedScheduler;
     const BOOL gpu =
         (BGTaskScheduler.supportedResources & BGContinuedProcessingTaskRequestResourcesGPU) != 0;
+    BGTask *replacedTask = nil;
+    @synchronized(Tasks()) {
+      uint64_t replaced = 0;
+      Tracker().Begin(Str(operationId), Str(identifier), gpu, &replaced);
+      if (replaced != 0) {
+        NSNumber *key = @(replaced);
+        replacedTask = Tasks()[key];
+        [Tasks() removeObjectForKey:key];
+      }
+    }
+    Complete(replacedTask, NO);
     @synchronized(Registered()) {
       if (![Registered() containsObject:identifier]) {
-        // One launch handler per identifier: it finds the export by the
-        // identifier the request carried.
+        // One launch handler per identifier: the task it gets names the
+        // export that asked for it.
         const BOOL ok = [scheduler
             registerForTaskWithIdentifier:identifier
                                usingQueue:nil
                             launchHandler:^(BGTask *task) {
-                              SherpaVideoExportTask *found = nil;
+                              uint64_t token = 0;
                               @synchronized(Tasks()) {
-                                for (SherpaVideoExportTask *t in Tasks().allValues) {
-                                  if (t.task == nil && !t.ended) {
-                                    found = t;
-                                    break;
-                                  }
-                                }
+                                token = Tracker().Launch(Str(task.identifier));
+                                if (token != 0) Tasks()[@(token)] = task;
                               }
-                              if (found == nil) {
-                                [task setTaskCompletedWithSuccess:YES];
+                              if (token == 0) {
+                                // Its export ended (or never asked for it).
+                                Complete(task, YES);
                                 return;
                               }
-                              found.task = task;
-                              found.gpu = gpu;
-                              if (gpu) {
-                                std::lock_guard<std::mutex> lock(gMu);
-                                ++gGpuTasks;
-                              }
-                              Apply();
+                              __weak BGTask *weakTask = task;
                               task.expirationHandler = ^{
-                                // The system takes the task back: the export pauses
-                                // until the app is active again.
-                                if (found.gpu) {
-                                  std::lock_guard<std::mutex> lock(gMu);
-                                  --gGpuTasks;
-                                  found.gpu = NO;
+                                // The system takes the task back: it is completed
+                                // now, and the export pauses until the app is active
+                                // again.
+                                BGTask *strongTask = weakTask;  // before it leaves `Tasks()`
+                                BOOL complete = NO;
+                                @synchronized(Tasks()) {
+                                  complete = Tracker().Expire(token);
+                                  [Tasks() removeObjectForKey:@(token)];
                                 }
-                                Apply();
+                                if (complete) Complete(strongTask, NO);
                               };
                             }];
         if (ok) [Registered() addObject:identifier];
@@ -154,11 +144,11 @@ void SherpaVideoExportBegin(NSString *operationId, NSDictionary *background) {
 
 void SherpaVideoExportProgress(NSString *operationId, int percent) {
   if (@available(iOS 26.0, *)) {
-    SherpaVideoExportTask *entry = nil;
+    BGTask *task = nil;
     @synchronized(Tasks()) {
-      entry = Tasks()[operationId];
+      const uint64_t token = Tracker().RunningTask(Str(operationId));
+      if (token != 0) task = Tasks()[@(token)];
     }
-    BGTask *task = entry.task;
     if ([task isKindOfClass:[BGContinuedProcessingTask class]]) {
       NSProgress *p = ((BGContinuedProcessingTask *)task).progress;
       p.totalUnitCount = 100;
@@ -168,17 +158,15 @@ void SherpaVideoExportProgress(NSString *operationId, int percent) {
 }
 
 void SherpaVideoExportEnd(NSString *operationId, BOOL success) {
-  SherpaVideoExportTask *entry = nil;
+  if (operationId.length == 0) return;
+  BGTask *task = nil;
   @synchronized(Tasks()) {
-    entry = Tasks()[operationId];
-    [Tasks() removeObjectForKey:operationId ?: @""];
+    const uint64_t token = Tracker().End(Str(operationId));
+    if (token != 0) {
+      NSNumber *key = @(token);
+      task = Tasks()[key];
+      [Tasks() removeObjectForKey:key];
+    }
   }
-  if (entry == nil) return;
-  entry.ended = YES;
-  if (entry.gpu) {
-    std::lock_guard<std::mutex> lock(gMu);
-    --gGpuTasks;
-  }
-  Apply();
-  [entry.task setTaskCompletedWithSuccess:success];
+  Complete(task, success);
 }

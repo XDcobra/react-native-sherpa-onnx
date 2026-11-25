@@ -1588,6 +1588,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
     "${VIDEOBUFFER_TEST_DIR}/gpu_export_host.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_gpu_pause_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_task_tracker_test.cpp"
   )
   target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_SOURCES})
   # G6: the preview on the compositor (fake GPU + FFmpeg upload; Metal parity on Apple).
