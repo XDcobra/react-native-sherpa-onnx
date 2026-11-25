@@ -150,7 +150,10 @@ TEST(PreviewReviewFix, EndThatArrivesWhilePausedEndsOnPlay) {
   EXPECT_EQ(s.state, PreviewState::Paused);
   step(PreviewInputKind::AudioEos, 5'000'000);
   EXPECT_EQ(s.state, PreviewState::Paused);
-  auto r = step(PreviewInputKind::Play, 5'000'000);
+  // Play resumes the output, which plays out what it held; then the clip ends.
+  step(PreviewInputKind::Play, 5'000'000);
+  EXPECT_EQ(s.state, PreviewState::Playing);
+  auto r = step(PreviewInputKind::AudioDrained, 5'000'000);
   EXPECT_EQ(s.state, PreviewState::Ended);
   bool ended = false;
   for (const auto& e : r.effects) ended |= e.kind == PreviewEffectKind::EmitEnded;
@@ -164,6 +167,7 @@ TEST(PreviewReviewFix, EndThatArrivedWhilePausedLoopsOnPlay) {
   s.loop = true;
   s.videoEos = true;
   s.audioEos = true;
+  s.audioDrained = true;
   s.seekableEndUs = 5'000'000;
   PreviewInput in;
   in.kind = PreviewInputKind::Play;

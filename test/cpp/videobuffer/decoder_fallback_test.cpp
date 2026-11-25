@@ -65,6 +65,11 @@ enum class FakeMode {
   Silent,
   /** Configure ok, Submit fails like a MediaCodec without input buffers. */
   InputBufferFail,
+  /** VideoToolbox after the background: Submit answers "invalid-session". Only the first
+   *  instance loses its session; a decoder opened again is silent. */
+  SessionLostFirst,
+  /** Every instance loses its session at once. */
+  SessionLostAlways,
 };
 
 class FakeMediaCodec : public DecoderBackend {
@@ -72,11 +77,15 @@ class FakeMediaCodec : public DecoderBackend {
   FakeMediaCodec(FakeMode mode, std::atomic<int>* opened)
       : mode_(mode), opened_(opened) {}
   Status Configure(const VideoTrackInfo&) override {
-    ++*opened_;
+    instance_ = ++*opened_;
     return Status::Ok();
   }
   Status Submit(const EncodedPacket&) override {
     ++submit_;
+    if (mode_ == FakeMode::SessionLostAlways ||
+        (mode_ == FakeMode::SessionLostFirst && instance_ == 1)) {
+      return Status::Fail(kDecoderSessionLostCode, "vt session");
+    }
     if (mode_ == FakeMode::InputBufferFail) {
       return Status::Fail(kErrDecodeFailed, "input buffer");
     }
@@ -94,6 +103,7 @@ class FakeMediaCodec : public DecoderBackend {
  private:
   FakeMode mode_;
   std::atomic<int>* opened_;
+  int instance_ = 0;
   int submit_ = 0;
   int flush_ = 0;
 };
@@ -240,6 +250,49 @@ TEST_F(DecoderFallbackTest, InputBufferFailureFallsBackToFfmpegOnce) {
   EXPECT_EQ(IterateAll(e, 15), 15);
   EXPECT_EQ(hwOpened_.load(), 1);
   EXPECT_EQ(e->lastDecoderDecision().provider, "ffmpeg.h264");
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// VideoToolbox invalidates a decoder's session in the background. That is not a broken
+// stream: the decoder is opened again and decoding goes on, without an error.
+TEST_F(DecoderFallbackTest, LostSessionOpensTheDecoderAgain) {
+  RegisterHw("h264", 0, 0);
+  RegisterGoogleSw("h264");
+  hwMode_ = FakeMode::SessionLostFirst;
+  auto e = Open("h264_16x32.mp4", codec::Policy::PreferHardware);
+  ASSERT_NE(e, nullptr);
+  EXPECT_EQ(IterateAll(e, 15), 15);
+  EXPECT_EQ(hwOpened_.load(), 2);  // the lost session and the one opened again
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A decoder that loses its session again at once is reported with a VIDEO_DECODE_*
+// code, not the decoder's internal "invalid-session".
+TEST_F(DecoderFallbackTest, LostSessionTwiceIsAClearDecodeError) {
+  RegisterHw("h264", 0, 0);
+  hwMode_ = FakeMode::SessionLostAlways;
+  auto e = Open("h264_16x32.mp4", codec::Policy::Hardware);
+  ASSERT_NE(e, nullptr);
+  FrameRequest req;
+  req.ptsUs = 0;
+  auto lease = VideoFrameAccess::Acquire(e->id(), req);
+  ASSERT_FALSE(lease.ok());
+  EXPECT_EQ(lease.status.errorCode, kErrDecodeFailed);
+  EXPECT_NE(lease.status.errorMessage.find("session was lost"), std::string::npos)
+      << lease.status.errorMessage;
+  EXPECT_EQ(hwOpened_.load(), 2);
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A cause that is not a lost session does not drop the decoder.
+TEST_F(DecoderFallbackTest, ReopenOnlyForALostSession) {
+  auto e = Open("h264_16x32.mp4", codec::Policy::PreferHardware);
+  ASSERT_NE(e, nullptr);
+  const Status failed = Status::Fail(kErrDecodeFailed, "input buffer");
+  EXPECT_FALSE(e->TryReopenAfterSessionLoss(&failed));
+  EXPECT_FALSE(e->TryReopenAfterSessionLoss(nullptr));
+  const Status lost = Status::Fail(kDecoderSessionLostCode, "vt session");
+  EXPECT_TRUE(e->TryReopenAfterSessionLoss(&lost));
   VideoRegistry::Instance().Release(e->id());
 }
 

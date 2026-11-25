@@ -544,6 +544,12 @@ export interface FileIngestStatus {
 /** Options for `ingestFileToLiveAudioBuffer`. */
 export interface FileIngestOptions extends AudioDecodeOptions {
   /**
+   * Live buffers are mono-only, so file ingest always downmixes to mono.
+   * Default: `true`. `false` is rejected with `AUDIO_INVALID_ARGUMENT`.
+   */
+  forceMono?: true;
+
+  /**
    * Automatically finalize the live buffer when file ingest completes.
    * Default: `false`.
    *

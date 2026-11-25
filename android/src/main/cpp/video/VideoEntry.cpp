@@ -184,6 +184,16 @@ bool VideoEntry::TryMidstreamSoftwareFallback(const Status* cause) {
   return true;
 }
 
+bool VideoEntry::TryReopenAfterSessionLoss(const Status* cause) {
+  if (cause == nullptr || !IsDecoderSessionLost(*cause)) {
+    return false;
+  }
+  CODEC_LOGW("codec.session-lost owner=%s the decoder session was invalidated, opening it again",
+             id_.c_str());
+  DropStickySession();
+  return true;
+}
+
 void VideoEntry::DropStickySession() {
   std::lock_guard<std::mutex> lock(mu_);
   sticky_.reset();

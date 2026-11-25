@@ -614,7 +614,7 @@ JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` 
 | `VIDEO_ENCODER_BUSY` | Encoder exists; encode slot is full. | Serialize `exportVideo`. Wait for `slotFreed` on `hwVideoEncode`. |
 | `VIDEO_ENCODER_UNAVAILABLE` | No usable encoder for `codec` / policy. | Check `codec` (`h264` / `hevc`) and `encodePolicy`. Do not retry the same call. |
 | `VIDEO_PREVIEW_DECODER_BUSY` | Display slot taken. | Release the other preview, or raise `hwVideoDisplay` (1–4). Audio-only play is still allowed. |
-| `VIDEO_DECODE_FAILED` / `VIDEO_ENCODE_FAILED` | Session died mid-stream (bad frame, encoder `NO_MEMORY`, mux). | Not a budget miss. Releasing other work can help a one-shot retry; looping the same call will not. |
+| `VIDEO_DECODE_FAILED` / `VIDEO_ENCODE_FAILED` | Session died mid-stream (bad frame, encoder `NO_MEMORY`, mux). On iOS, VideoToolbox invalidates a decoder session in the background: frame access, iteration and export open the decoder again once and go on; only a session that is lost again right after being opened reports `VIDEO_DECODE_FAILED`. The software-tier preview does the same and re-seeks, and reports `VIDEO_DECODE_FAILED` in the error event if it keeps failing. | Not a budget miss. Releasing other work can help a one-shot retry; looping the same call will not. |
 
 ```ts
 import { subscribeCodecEvents } from 'react-native-sherpa-onnx/codec';

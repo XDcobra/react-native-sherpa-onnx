@@ -69,9 +69,13 @@ int64_t ClampLive(const ControllerState& s, int64_t t, const char** reason) {
 }
 
 bool EndReached(const ControllerState& s) {
-  const bool audioDone = s.audioEos || s.noAudio || !s.audioPlayable;
-  if (s.videoEos) return audioDone;
-  return s.noVideoRenderer && s.audioEos && s.audioDrained;
+  const bool noSound = s.noAudio || !s.audioPlayable;
+  // The feeder is done up to a few hundred ms ahead of the speaker: pausing the output
+  // at its last write would cut that tail off. So the sound ends the clip only once the
+  // output played what it holds, whether the picture ended before it or there is none.
+  const bool soundOut = s.audioEos && s.audioDrained;
+  if (s.videoEos) return noSound || soundOut;
+  return s.noVideoRenderer && soundOut;
 }
 
 HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
@@ -405,7 +409,11 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         s.state = PreviewState::Error;
         std::vector<PreviewEffect> fx;
         PreviewEffect err = Eff(PreviewEffectKind::EmitError);
-        err.code = kErrPreviewRenderFailed;
+        // A decoder that could not go on says so (VIDEO_DECODE_*); any other renderer
+        // failure is the generic one.
+        const bool decodeError = input.status.errorCode.rfind("VIDEO_DECODE_", 0) == 0;
+        err.code = decodeError ? input.status.errorCode : kErrPreviewRenderFailed;
+        if (decodeError) err.message = input.status.errorMessage;
         fx.push_back(err);
         return Ok(s, std::move(fx), from);
       }

@@ -211,9 +211,9 @@ struct ControllerState {
   bool noVideoRenderer = false;
   bool audioEos = false;
   /**
-   * The output played everything the feeder wrote. Only waited for when no video
-   * renderer is attached: there the end of the sound is the end of the clip, and
-   * pausing the output at the feeder's last write would cut what it still buffers.
+   * The output played everything the feeder wrote. The end of the clip waits for it
+   * when the sound outlasts the picture (or there is no picture): pausing the output
+   * at the feeder's last write would cut what it still buffers.
    */
   bool audioDrained = false;
   bool noAudio = false;

@@ -520,6 +520,17 @@ void PreviewPlayer::PumpOnce() {
   }
   if (vfeed_) vfeed_->Pump();
   if (afeed_) afeed_->Pump();
+  {
+    // A failure the renderer met while the feeder submitted (a decoder that lost its
+    // session): handled here, off the feeder's stack, because it restarts the feed.
+    Status lost;
+    if (video_ && video_->TakeFailure(&lost)) {
+      PreviewInput in;
+      in.kind = PreviewInputKind::RendererFailed;
+      in.status = lost;
+      Post(in, state_.positionUs, NowNs());
+    }
+  }
   // The sound is over and all of it is in the output: tell the output now (it plays
   // what it holds and stops) rather than leave it started until it runs empty before
   // the picture ends (the platform counts that as an underrun, once per loop).
@@ -527,11 +538,12 @@ void PreviewPlayer::PumpOnce() {
       audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
     audio_->EndOfStream();
   }
-  // No picture, so the end of the sound is the end of the clip: the controller waits
-  // for the output to play what it still holds (the feeder is done up to a few hundred
-  // ms ahead of the speaker) before it ends and pauses the output. A stuck output
-  // (never reports it played out) does not hold the end back for long.
-  if (video_ == nullptr && state_.audioEos && !state_.audioDrained &&
+  // The end of the sound ends the clip when there is no picture or the picture ended
+  // before it: the controller waits for the output to play what it still holds (the
+  // feeder is done up to a few hundred ms ahead of the speaker) before it ends and
+  // pauses the output. A stuck output (never reports it played out) does not hold the
+  // end back for long.
+  if (state_.audioEos && !state_.audioDrained &&
       state_.state == PreviewState::Playing) {
     const int64_t now = NowNs();
     if (drainWaitSinceNs_ == 0) drainWaitSinceNs_ = now;

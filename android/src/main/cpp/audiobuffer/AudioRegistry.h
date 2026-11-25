@@ -162,8 +162,11 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
 bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *numSamples,
                              std::string *errorCode, std::string *errorMessage);
 
+/// Moves `samples` into an empty offline buffer. `producerSampleRate` > 0 relabels the buffer with the
+/// rate the samples were produced at (e.g. a denoiser's model rate); 0 keeps the buffer's own rate.
 bool pa_adopt_offline_samples_if_empty(const std::string &bufferId, std::vector<float> &&samples,
-                                       std::string *errorCode, std::string *errorMessage);
+                                       std::string *errorCode, std::string *errorMessage,
+                                       int producerSampleRate = 0);
 
 void pa_sweepOrphanedTempFiles(int maxAgeSec = 3600);
 void pa_sweepOrphanedOrchestrationFiles(int maxAgeSec = 3600);

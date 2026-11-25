@@ -2834,6 +2834,11 @@ static std::string pa_encodeViaDecodeFile(
     return;
   }
   const bool useBackpressure = (backpressureMode == "block");
+  // Live buffers are mono-only: interleaved multi-channel PCM would corrupt the ring.
+  if (!forceMono) {
+    reject(kPAErrInvalidArgument, @"forceMono must be true: live buffers are mono-only", nil);
+    return;
+  }
 
   // Validate live buffer
   auto liveEntry = pa_get_live_entry(liveBufId);

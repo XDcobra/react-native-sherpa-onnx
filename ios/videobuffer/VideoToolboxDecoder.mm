@@ -223,7 +223,7 @@ Status VideoToolboxDecoder::Submit(const EncodedPacket& packet) {
                                           sample, flags, nullptr, nullptr);
   CFRelease(sample);
   if (err == kVTInvalidSessionErr) {
-    return Status::Fail("invalid-session", "vt session");
+    return Status::Fail(kDecoderSessionLostCode, "vt session");
   }
   if (err != noErr) {
     return Status::Fail(kErrDecodeFailed, "decode");

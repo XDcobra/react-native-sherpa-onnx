@@ -1369,7 +1369,7 @@ export async function stopMicToLiveAudioBuffer(): Promise<void> {
  * targetSampleRateHz semantics are the same as `createOfflineAudioBufferFromFile`:
  * omitted -> 16000, 0 -> keep source, >0 -> force explicit target.
  * @returns Handle to monitor/cancel the ingest operation.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or `forceMono: false` (live buffers are mono-only; ingest always downmixes).
  * @throws {Error} `DECODE_CANCELLED` — `signal` already aborted.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not recording.
@@ -1387,6 +1387,14 @@ export async function ingestFileToLiveAudioBuffer(
     DEFAULT_PIPELINE_SAMPLE_RATE_HZ
   );
   const forceMono = options?.forceMono ?? true;
+  if (!forceMono) {
+    throw Object.assign(
+      new Error(
+        'ingestFileToLiveAudioBuffer: forceMono must be true. Live buffers are mono-only, so the file is always downmixed to mono.'
+      ),
+      { code: 'AUDIO_INVALID_ARGUMENT' }
+    );
+  }
   const autoFinalize = options?.autoFinalize ?? false;
   const backpressure = options?.backpressure ?? 'block';
   const allowDemuxerAutoProbe = options?.allowDemuxerAutoProbe ?? true;

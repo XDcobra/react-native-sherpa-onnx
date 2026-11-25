@@ -58,8 +58,13 @@ sealed class OfflineEntry : Closeable {
     AudioBufferNative.nativeRelease(bufferId)
   }
 
-  fun tryAdoptSamples(samples: FloatArray): Boolean =
-    AudioBufferNative.nativeAdoptIfEmpty(bufferId, samples)
+  /**
+   * Moves [samples] into this empty buffer. [producerSampleRate] > 0 relabels the buffer with the
+   * rate the samples were produced at (a denoiser returns its model rate); 0 keeps the buffer's rate.
+   * After a relabel, re-wrap the registry entry (`PipelineAudioRegistry.refreshOffline`).
+   */
+  fun tryAdoptSamples(samples: FloatArray, producerSampleRate: Int = 0): Boolean =
+    AudioBufferNative.nativeAdoptIfEmpty(bufferId, samples, producerSampleRate)
 
   fun adoptSamples(pcm: FloatArray) {
     if (!tryAdoptSamples(pcm)) {

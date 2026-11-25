@@ -2,7 +2,7 @@
 
 ## Introduction
 
-On-device batch speech denoising with a **pipeline-first** API. Reads populated noisy PCM from an offline audio buffer and writes denoised output to a second buffer; for continuous mic/file streaming use the [streaming engine](enhancement-streaming.md). If the enhancement model rate is not `16000`, set the offline buffer `sampleRate` from `getSampleRate()` explicitly to the model rate.
+On-device batch speech denoising with a **pipeline-first** API. Reads populated noisy PCM from an offline audio buffer and writes denoised output to a second buffer; for continuous mic/file streaming use the [streaming engine](enhancement-streaming.md). The output buffer is relabelled with the model rate (`getSampleRate()`) when `enhance` writes into it, whatever rate the empty buffer was created with; the denoised audio is not resampled back to the input rate.
 
 Import path: **`react-native-sherpa-onnx/enhancement`**.
 
@@ -63,7 +63,7 @@ try {
 | Role | Type | Notes |
 | --- | --- | --- |
 | **Audio in** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Populated noisy PCM (file-backed or in-memory) |
-| **Audio out** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Empty buffer at denoiser sample rate; `enhance` writes denoised PCM once |
+| **Audio out** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Empty buffer; `enhance` writes denoised PCM once and sets the buffer rate to the denoiser sample rate |
 | **Engine** | `EnhancementEngine` via `createEnhancement` | `enhance(audioIn, audioOut, options?)`, `getSampleRate`, `destroy`. VoxLock also has `setVoiceSample`. |
 
 ---

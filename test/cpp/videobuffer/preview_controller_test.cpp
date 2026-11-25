@@ -118,6 +118,10 @@ TEST(PreviewController, LoopOnEos) {
   auto r = PlaybackController::Handle(s, in, 7'000'000);
   in.kind = PreviewInputKind::AudioEos;
   r = PlaybackController::Handle(r.state, in, 7'000'000);
+  // The picture ended: the loop waits for the output to play what it still holds.
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  in.kind = PreviewInputKind::AudioDrained;
+  r = PlaybackController::Handle(r.state, in, 7'000'000);
   EXPECT_EQ(r.state.state, PreviewState::Seeking);
   EXPECT_TRUE(r.state.resumeAfter);
   EXPECT_EQ(r.state.positionUs, 0);
@@ -370,6 +374,10 @@ TEST(PreviewController, SoundEndingBeforeThePictureMovesTheClockOn) {
   }
   EXPECT_FALSE(Has(r, PreviewEffectKind::AudioPause));
   EXPECT_FALSE(Has(r, PreviewEffectKind::AudioStart));
+  // The output played what it held long before the picture ends.
+  in.kind = PreviewInputKind::AudioDrained;
+  r = PlaybackController::Handle(r.state, in, 9'500'000);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
   // The last pictures are still shown; at their end the preview ends.
   in.kind = PreviewInputKind::VideoEos;
   auto end = PlaybackController::Handle(r.state, in, 10'000'000);
@@ -385,6 +393,8 @@ TEST(PreviewController, SoundEndingBeforeThePictureStillLoops) {
   in.kind = PreviewInputKind::AudioEos;
   auto r = PlaybackController::Handle(s, in, 9'000'000);
   EXPECT_EQ(r.state.state, PreviewState::Playing);
+  in.kind = PreviewInputKind::AudioDrained;
+  r = PlaybackController::Handle(r.state, in, 9'500'000);
   in.kind = PreviewInputKind::VideoEos;
   r = PlaybackController::Handle(r.state, in, 10'000'000);
   EXPECT_EQ(r.state.state, PreviewState::Seeking);

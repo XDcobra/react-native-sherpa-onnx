@@ -967,6 +967,34 @@ std::string CreateOfflineForTest(const std::vector<float> &pcm, int sampleRate, 
 
 }  // namespace
 
+// A producer (e.g. a denoiser) returns samples at its model rate. The caller's empty output buffer
+// may carry another rate (the pipeline creates it at the input rate); adopt must label the data with
+// the rate it was produced at, not leave a mislabelled buffer.
+TEST_F(AudioRegistryFixture, Adopt_RelabelsWithProducerSampleRate) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_empty_offline(44100, 1, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> modelRate(16000, 0.25f);  // 1 s at 16 kHz
+  ASSERT_TRUE(pa_adopt_offline_samples_if_empty(id, std::move(modelRate), &errCode, &errMsg, 16000))
+      << errMsg;
+  int sr = 0, n = 0;
+  ASSERT_TRUE(pa_get_offline_metadata(id, &sr, &n, &errCode, &errMsg)) << errMsg;
+  EXPECT_EQ(sr, 16000);
+  EXPECT_EQ(n, 16000);
+  auto entry = pa_get_offline_entry(id);
+  ASSERT_TRUE(entry);
+  EXPECT_NEAR(entry->durationMs(), 1000.0, 1.0);
+}
+
+TEST_F(AudioRegistryFixture, Adopt_ZeroProducerRateKeepsBufferRate) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_empty_offline(22050, 1, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> s(22050, 0.1f);
+  ASSERT_TRUE(pa_adopt_offline_samples_if_empty(id, std::move(s), &errCode, &errMsg)) << errMsg;
+  int sr = 0, n = 0;
+  ASSERT_TRUE(pa_get_offline_metadata(id, &sr, &n, &errCode, &errMsg)) << errMsg;
+  EXPECT_EQ(sr, 22050);
+}
+
 TEST_F(AudioRegistryFixture, Difference_SubtractsPartAndPadsTheShorterOne) {
   const std::string mixId = CreateOfflineForTest({0.5f, 0.25f, -0.5f, 1.0f, 0.75f}, 16000, 1);
   const std::string partId = CreateOfflineForTest({0.25f, 0.25f, 0.5f}, 16000, 1);
