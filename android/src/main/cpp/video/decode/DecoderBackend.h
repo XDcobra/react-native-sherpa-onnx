@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "VideoTypes.h"
+#include "codec/CodecTypes.h"
 #include "core/AlignedBuffer.h"
 
 namespace sherpa_onnx {
@@ -38,7 +39,7 @@ struct DecodedRawFrame {
  * restarts the picture at its position (the legacy renderers through
  * `IVideoRenderer::TakeFailure`, the compositor through `IVideoRenderer::onDecoderLost`).
  */
-inline constexpr const char* kDecoderSessionLostCode = "invalid-session";
+using codec::kDecoderSessionLostCode;
 inline bool IsDecoderSessionLost(const Status& st) {
   return st.errorCode == kDecoderSessionLostCode;
 }
