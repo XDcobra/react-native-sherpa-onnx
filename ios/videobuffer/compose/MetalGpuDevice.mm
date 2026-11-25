@@ -112,14 +112,29 @@ class MetalGpuDevice final : public GpuDevice {
   }
 
   ~MetalGpuDevice() override {
-    if (cb_ != nil) {
-      [cb_ commit];
-      [cb_ waitUntilCompleted];
-      cb_ = nil;
+    @autoreleasepool {
+      if (encoder_ != nil) {
+        [encoder_ endEncoding];
+        encoder_ = nil;
+      }
+      if (cb_ != nil) {
+        [cb_ commit];
+        [cb_ waitUntilCompleted];
+        cb_ = nil;
+      }
+      for (id<MTLCommandBuffer> cb : inFlight_) {
+        [cb waitUntilCompleted];
+      }
+      inFlight_.clear();
     }
-    for (id<MTLCommandBuffer> cb : inFlight_) {
-      [cb waitUntilCompleted];
+    // The buffer that was still open never got a completion handler (`Submit`
+    // hands `keep_` to it): the pixel buffer textures it retained are released
+    // here, now that it ran.
+    for (CVMetalTextureRef t : keep_) {
+      CFRelease(t);
     }
+    keep_.clear();
+    keptIds_.clear();
     for (auto& kv : textures_) {
       if (kv.second.cv != nullptr) {
         CFRelease(kv.second.cv);
@@ -219,6 +234,15 @@ class MetalGpuDevice final : public GpuDevice {
   }
 
   Result<uint32_t> ImportExternal(const ExternalImageDesc& desc) override {
+    // Called per frame on the export block and the render thread, which have no
+    // pool of their own: the attribute dictionary and the cache's temporaries
+    // are drained here.
+    @autoreleasepool {
+      return ImportExternalPooled(desc);
+    }
+  }
+
+  Result<uint32_t> ImportExternalPooled(const ExternalImageDesc& desc) {
     Result<uint32_t> r;
     auto pb = static_cast<CVPixelBufferRef>(desc.platformImage);
     if (pb == nullptr) {
@@ -338,6 +362,12 @@ class MetalGpuDevice final : public GpuDevice {
   void ReleasePipeline(uint32_t pipeline) override { pipelines_.erase(pipeline); }
 
   Status BeginPass(uint32_t target, const ClearColor* clear) override {
+    @autoreleasepool {
+      return BeginPassPooled(target, clear);
+    }
+  }
+
+  Status BeginPassPooled(uint32_t target, const ClearColor* clear) {
     if (encoder_ != nil) {
       return Fail("nested pass");
     }
@@ -428,6 +458,12 @@ class MetalGpuDevice final : public GpuDevice {
   }
 
   Result<FenceValue> Submit() override {
+    @autoreleasepool {
+      return SubmitPooled();
+    }
+  }
+
+  Result<FenceValue> SubmitPooled() {
     Result<FenceValue> r;
     if (encoder_ != nil) {
       r.status = Fail("submit inside a pass");
