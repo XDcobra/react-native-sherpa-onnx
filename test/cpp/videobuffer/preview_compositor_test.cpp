@@ -2440,6 +2440,42 @@ class EndCountingOutput : public IAudioRenderer {
   std::atomic<int> ends{0};
   int64_t written = 0;
 };
+
+/**
+ * A view whose picture never ends: it shows the first frame of every sequence
+ * start on the next drain and reports no end, so the run ends with its sound
+ * alone. Without any video renderer the preview ends as soon as the sound is
+ * written (there is no picture to wait for).
+ */
+class EndlessPicture : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override { return Status::Ok(); }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t, int64_t, int64_t) override {
+    if (!pending_) return;
+    pending_ = false;
+    if (onFirstFrameShown) onFirstFrameShown(gen_, tUs_);
+  }
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+  bool IsSequenceRenderer() const override { return true; }
+  Status StartSequence(int64_t tUs, uint64_t gen, bool soft) override {
+    if (!soft) {
+      pending_ = true;
+      gen_ = gen;
+      tUs_ = tUs;
+    }
+    return Status::Ok();
+  }
+
+ private:
+  bool pending_ = false;
+  uint64_t gen_ = 0;
+  int64_t tUs_ = 0;
+};
 }  // namespace
 
 // The composition's sound reaches its end and the output's stream ends (once);
@@ -2460,6 +2496,7 @@ TEST(PreviewComposition, ANewPlanAfterTheEndOfTheSoundRestartsTheOutput) {
   auto out = std::make_unique<EndCountingOutput>();
   EndCountingOutput* o = out.get();
   player->TakeAudioRenderer(std::move(out));
+  player->TakeVideoRenderer(std::make_unique<EndlessPicture>());
   { auto st = player->SetComposition(MakeSpec({Seg(500'000, 800'000)})); ASSERT_TRUE(st.ok) << st.errorMessage; }
   PreviewInput play;
   play.kind = PreviewInputKind::Play;
@@ -2495,6 +2532,7 @@ TEST(PreviewComposition, AnUpdateWhilePlayingCutsTheSoundAtTheNewLength) {
   auto out = std::make_unique<EndCountingOutput>();
   EndCountingOutput* o = out.get();
   player->TakeAudioRenderer(std::move(out));
+  player->TakeVideoRenderer(std::make_unique<EndlessPicture>());
   {
     auto st = player->SetComposition(MakeSpec({Seg(500'000, 800'000)}));  // 300 ms
     ASSERT_TRUE(st.ok) << st.errorMessage;
@@ -2510,6 +2548,30 @@ TEST(PreviewComposition, AnUpdateWhilePlayingCutsTheSoundAtTheNewLength) {
   EXPECT_EQ(o->ends.load(), 1);
   // 1.1 s of sound at 44.1 or 48 kHz (written counts since the last flush).
   EXPECT_GT(o->written, 44100 * 9 / 10) << "the sound stopped at the old 300 ms";
+  PreviewRegistry::Instance().Release(player->id());
+  VideoRegistry::Instance().Release(entry->id());
+}
+
+// Without a view an audio composition still ends: the end of its sound is the end.
+TEST(PreviewComposition, WithoutAViewTheCompositionEndsWithItsSound) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform on this host";
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(opened.ok());
+  auto entry = opened.value;
+  auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
+  PreviewInput prep;
+  prep.kind = PreviewInputKind::Prepare;
+  player->Post(prep, 0);
+  PreviewInput prepared;
+  prepared.kind = PreviewInputKind::Prepared;
+  player->Post(prepared, 0);
+  player->TakeAudioRenderer(std::make_unique<EndCountingOutput>());
+  { auto st = player->SetComposition(MakeSpec({Seg(500'000, 800'000)})); ASSERT_TRUE(st.ok) << st.errorMessage; }
+  PreviewInput play;
+  play.kind = PreviewInputKind::Play;
+  player->Post(play, player->state().positionUs);
+  for (int i = 0; i < 200 && player->state().state != PreviewState::Ended; ++i) player->PumpOnce();
+  EXPECT_EQ(player->state().state, PreviewState::Ended);
   PreviewRegistry::Instance().Release(player->id());
   VideoRegistry::Instance().Release(entry->id());
 }
