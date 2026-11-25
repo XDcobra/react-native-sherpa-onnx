@@ -73,6 +73,31 @@ import {
   type CanvasPresetId,
 } from './canvasPresets';
 import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
+import { TEST_LUT_FILES } from '../../videoConfig';
+
+type LutChoiceId = 'none' | 'warm' | 'logTo709';
+
+/** E25: the bundled LUTs of the encode step. */
+const LUT_CHOICES: {
+  id: LutChoiceId;
+  label: string;
+  path?: string;
+  inputSpace?: 'rec709' | 'source';
+}[] = [
+  { id: 'none', label: 'No LUT' },
+  {
+    id: 'warm',
+    label: 'LUT: warm look (Rec.709)',
+    path: TEST_LUT_FILES.warm,
+    inputSpace: 'rec709',
+  },
+  {
+    id: 'logTo709',
+    label: 'LUT: log → 709 (source signal)',
+    path: TEST_LUT_FILES.logTo709,
+    inputSpace: 'source',
+  },
+];
 
 const FILE_DESTINATION_OPTIONS: {
   kind: FileDestination['kind'];
@@ -208,6 +233,8 @@ export default function FileIOScreen() {
     useState<CanvasBackgroundId>('blur');
   const [exportPreset, setExportPreset] =
     useState<FileioExportPresetId>('plain');
+  const [keepHdr, setKeepHdr] = useState(false);
+  const [lutChoice, setLutChoice] = useState<LutChoiceId>('none');
   const [keepChannels, setKeepChannels] = useState(false);
   const [videoStill, setVideoStill] = useState<FileioDecodedStill | null>(null);
   const videoStillRef = useRef<FileioDecodedStill | null>(null);
@@ -488,6 +515,10 @@ export default function FileIOScreen() {
               decodePolicy: codecPolicy,
               encodePolicy: codecPolicy,
               preset: exportPreset,
+              keepHdr,
+              lutPath: LUT_CHOICES.find((l) => l.id === lutChoice)?.path,
+              lutInputSpace: LUT_CHOICES.find((l) => l.id === lutChoice)
+                ?.inputSpace,
             })
           : mediaMode === 'image'
           ? await runFileioImageEncode({
@@ -546,6 +577,8 @@ export default function FileIOScreen() {
     batchAllImageSamples,
     maxSide,
     canvasPreset,
+    keepHdr,
+    lutChoice,
     canvasFit,
     canvasBackground,
     exportPreset,
@@ -1424,6 +1457,65 @@ export default function FileIOScreen() {
                       style={[styles.chipText, active && styles.chipTextActive]}
                     >
                       {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {encodingVideo && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Colour (E25)</Text>
+            <Text style={styles.sectionHint}>
+              HDR and Log clips are tone mapped to SDR by default. Keep HDR
+              writes 10-bit HEVC (HLG / PQ) where getHdrExportSupport() says so
+              (the readout shows its answer). A LUT is a bundled synthetic
+              `.cube` (the SDK bundles no looks).
+            </Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { id: false, label: 'SDR' },
+                  { id: true, label: 'Keep HDR' },
+                ] as const
+              ).map((o) => {
+                const active = keepHdr === o.id;
+                return (
+                  <Pressable
+                    key={o.label}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setKeepHdr(o.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Dynamic range ${o.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {o.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.chipRow}>
+              {LUT_CHOICES.map((o) => {
+                const active = lutChoice === o.id;
+                return (
+                  <Pressable
+                    key={o.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setLutChoice(o.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`LUT ${o.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {o.label}
                     </Text>
                   </Pressable>
                 );

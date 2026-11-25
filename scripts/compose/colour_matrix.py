@@ -306,6 +306,9 @@ def cases():
          check="lut3dhalf:look33.cube:pic_nolut")
     case("pic_curve1d", "sdr_pic.mp4", lut={"file": "curve1d.cube"},
          check="lut1d:curve1d.cube:pic_nolut")
+    # A LUT from the app bundle (an Android asset / iOS bundle file, not a path).
+    case("pic_look_asset", "sdr_pic.mp4", lut={"file": "asset:test_videos/look_warm17.cube"},
+         check="lut3d:asset:test_videos/look_warm17.cube:pic_nolut")
     case("pic_ident_keep", "sdr_pic.mp4", "hevc", dynamicRange="keepHdr", hdrFormat="hlg",
          lut={"file": "ident33.cube"}, check="tagsonly:hlg")
     case("hlg_look", "hlg10.mp4", lut={"file": "look33.cube"}, check="sdrlut:look33.cube")
@@ -332,7 +335,7 @@ def composition_wire(x, d):
     if "colourOverride" in x:
         lk["override"] = x["colourOverride"]
     if "lut" in x:
-        col["luts"].append(os.path.join(d, x["lut"]["file"]))
+        col["luts"].append(lut_path(d, x["lut"]["file"]))
         lk["lut"] = {"index": 0, "strength": x["lut"].get("strength", 1),
                      "inputSpace": x["lut"].get("inputSpace", "rec709")}
     if lk:
@@ -430,10 +433,27 @@ def decode_rgb(path, matrix, t_us=100000, w=640, h=360, deep=True):
 
 
 def read_ppm(path):
+    """A still as R'G'B' 0..1: the host runner's PPM, or the app's PNG (via ffmpeg)."""
     b = open(path, "rb").read()
-    parts = b.split(b"\n", 3)
-    w, h = (int(x) for x in parts[1].split())
-    return [x / 255 for x in parts[3]], w, h
+    if b[:2] == b"P6":
+        parts = b.split(b"\n", 3)
+        w, h = (int(x) for x in parts[1].split())
+        return [x / 255 for x in parts[3]], w, h
+    j = json.loads(run([FFPROBE, "-v", "error", "-show_entries", "stream=width,height", "-of",
+                        "json", path]))["streams"][0]
+    raw = run([FFMPEG, "-v", "error", "-i", path, "-frames:v", "1", "-pix_fmt", "rgb24", "-f",
+               "rawvideo", "-"])
+    return [x / 255 for x in raw], j["width"], j["height"]
+
+
+ASSETS = os.path.join(HERE, "..", "..", "example", "android", "app", "src", "main", "assets")
+
+
+def lut_path(d, name):
+    """A LUT of a case: in the clip dir, or a bundled example asset (`asset:<path>`)."""
+    if name.startswith("asset:"):
+        return os.path.join(ASSETS, name[len("asset:"):])
+    return os.path.join(d, name)
 
 
 def patch_mean(px, w, p, scale_x=1.0, scale_y=1.0):
@@ -499,8 +519,12 @@ def verify(d, results_path, out_dir):
     meta = json.load(open(os.path.join(d, "patches.json")))
     manifest = {x["name"]: x for x in json.load(open(os.path.join(d, "manifest.json")))}
     results = json.load(open(results_path))
+    hdr_support = None
     if isinstance(results, dict):
+        hdr_support = results.get("hdrSupport")
         results = results.get("results", results.get("cases", []))
+    if hdr_support is not None:
+        print("getHdrExportSupport:", json.dumps(hdr_support))
     failed = 0
     lines = []
     for r in results:
@@ -536,6 +560,12 @@ def verify(d, results_path, out_dir):
             else:
                 notes.append(f"exported without Dolby Vision: report {rep.get('dolbyVision')}")
             check = "hdr:hlg"
+        keep = x.get("dynamicRange") == "keepHdr"
+        if not r.get("ok") and keep and r.get("errorCode") == "VIDEO_HDR_EXPORT_UNSUPPORTED" \
+                and hdr_support is not None and not hdr_support.get("hlg"):
+            notes.append(f"refused as getHdrExportSupport says ({hdr_support.get('reason', '')[:160]})")
+            lines.append((name, errors, notes))
+            continue
         if not r.get("ok"):
             if x.get("check") != "dv":
                 errors.append(f"export failed: {r.get('errorCode')} {r.get('errorMessage')}")
@@ -599,7 +629,7 @@ def verify(d, results_path, out_dir):
                     # SDR peak magnifies the LUT's half-float entries.
                     tol = 0.012
                 if "lut" in x and x["lut"].get("inputSpace", "rec709") == "rec709":
-                    lut = load_cube(os.path.join(d, x["lut"]["file"]))
+                    lut = load_cube(lut_path(d, x["lut"]["file"]))
                     want = lambda p: expected_hdr_rec709_lut(curve, sig_of(p), clip_meta, out, lut)  # noqa: E731
                 else:
                     want = lambda p: expected_hdr(curve, sig_of(p), clip_meta, out)  # noqa: E731
@@ -611,13 +641,15 @@ def verify(d, results_path, out_dir):
                 notes.append("sdr in hlg: top-left %s" % ["%.3f" % v for v in patch_mean(
                     px, w, {"x": 0, "y": 0, "w": 60, "h": 100})])
         if check.startswith("lut3d") or check.startswith("lut1d"):
-            kind, cube, base = check.split(":")
+            parts = check.split(":")
+            kind, base = parts[0], parts[-1]
+            cube = ":".join(parts[1:-1])
             base_still = os.path.join(out_dir or d, base + ".still.ppm")
             if not os.path.exists(base_still):
                 base_still = os.path.join(out_dir or d, base + ".still.png")
             spx, sw, sh = read_ppm(still)
             strength = 0.5 if kind == "lut3dhalf" else 1.0
-            ref = ffmpeg_lut(base_still, os.path.join(d, cube), "1d" if kind == "lut1d" else "3d")
+            ref = ffmpeg_lut(base_still, lut_path(d, cube), "1d" if kind == "lut1d" else "3d")
             if strength != 1.0:
                 bpx, _, _ = read_ppm(base_still)
                 ref = [b + (a - b) * strength for a, b in zip(ref, bpx)]
@@ -626,7 +658,7 @@ def verify(d, results_path, out_dir):
                          f"on the still without it: max {mx:.2f} codes, {psnr:.1f} dB")
             if mx > 2.5 or psnr < 45:
                 errors.append(f"LUT differs from ffmpeg: max {mx:.2f} codes, {psnr:.1f} dB")
-            full = ffmpeg_lut(None, os.path.join(d, cube), "1d" if kind == "lut1d" else "3d",
+            full = ffmpeg_lut(None, lut_path(d, cube), "1d" if kind == "lut1d" else "3d",
                               "bt709", os.path.join(d, x["clip"]))
             if strength != 1.0:
                 fb, _, _ = decode_rgb(os.path.join(d, x["clip"]), "bt709")

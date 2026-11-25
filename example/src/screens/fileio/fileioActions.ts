@@ -45,6 +45,8 @@ import {
   exportVideo,
   exportVideoFrame,
   getExportOutputSize,
+  getHdrExportSupport,
+  probeVideo,
   probeVideoFileContainer,
   probeVideoFileDuration,
   releaseVideoBuffer,
@@ -56,7 +58,10 @@ import {
 } from 'react-native-sherpa-onnx/videobuffer';
 
 import { formatResolvedLocation } from '../../components/audioSaveUtils';
-import { describeFileSource } from '../../utils/fileSourceFromUri';
+import {
+  describeFileSource,
+  fileSourceFromBundledPath,
+} from '../../utils/fileSourceFromUri';
 import type { FileioInputSource } from './fileioInputChannels';
 import { describeSystemPlayer } from './systemPlayerProbe';
 import { describeExportReport } from './exportReport';
@@ -186,6 +191,11 @@ export type FileioVideoEncodeInput = {
   /** E23: the picture's frame; with `fit` how the clip meets it. */
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
+  /** E25: keep HDR (10-bit HEVC HLG / PQ) instead of tone mapping to SDR. */
+  keepHdr?: boolean;
+  /** E25: a bundled `.cube` LUT (path inside the app bundle), or none. */
+  lutPath?: string;
+  lutInputSpace?: 'rec709' | 'appleLog' | 'linear' | 'source';
 };
 
 export type FileioImageEncodeInput = {
@@ -1212,10 +1222,49 @@ export async function runFileioVideoEncode(
       input.outputFormat,
       video
     );
-    const presetLines = preset.summary;
+    const presetLines = [...preset.summary];
+    // E25: what the clip is, and what keep-HDR can write here.
+    let colourLines: string[] = [];
+    try {
+      const probe = await probeVideo(input.inputSource);
+      const c = probe.colour;
+      colourLines.push(
+        `colour: ${c.curve}, ${c.bitDepth}-bit, H.273 ${c.primaries}/${c.transfer}/${c.matrix}/${c.range}` +
+          (c.dolbyVision
+            ? `, Dolby Vision ${c.dolbyVision.profile} (compat ${c.dolbyVision.compatibility})`
+            : '') +
+          (c.masteringDisplay
+            ? `, mastered ${c.masteringDisplay.maxLuminance} cd/m2`
+            : '') +
+          (c.contentLight ? `, MaxCLL ${c.contentLight.maxCll}` : '')
+      );
+    } catch (e) {
+      colourLines.push(`colour: probe failed (${String(e)})`);
+    }
+    if (input.keepHdr) {
+      const support = await getHdrExportSupport();
+      colourLines.push(
+        `keep HDR: hlg ${support.hlg}, pq ${support.pq}, Dolby Vision ${support.dolbyVision} — ${support.reason}`
+      );
+    }
+    if (input.lutPath) {
+      colourLines.push(
+        `LUT: ${input.lutPath} (${input.lutInputSpace ?? 'rec709'})`
+      );
+    }
+    presetLines.push(...colourLines);
     const exportOptions = {
       ...preset.options,
-      codec: input.codec ?? 'h264',
+      ...(input.keepHdr ? { dynamicRange: 'keepHdr' as const } : {}),
+      ...(input.lutPath
+        ? {
+            lut: {
+              source: fileSourceFromBundledPath(input.lutPath),
+              inputSpace: input.lutInputSpace,
+            },
+          }
+        : {}),
+      codec: input.keepHdr ? ('hevc' as const) : input.codec ?? 'h264',
       maxSide: maxSide > 0 ? maxSide : undefined,
       canvas: input.canvas,
       fit: input.fit,

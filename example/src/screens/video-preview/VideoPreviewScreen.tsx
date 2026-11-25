@@ -36,7 +36,10 @@ import {
   type CanvasBackgroundId,
   type CanvasPresetId,
 } from '../fileio/canvasPresets';
-import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
+import {
+  probeVideo,
+  type ExportVideoFit,
+} from 'react-native-sherpa-onnx/videobuffer';
 import { benchRequestExists, runPreviewBench } from './previewBench';
 import { styles } from './VideoPreviewScreen.styles';
 
@@ -67,6 +70,14 @@ const CLIPS = [
     id: 'rot270',
     label: 'Rot 270',
     path: TEST_VIDEO_CODEC_FILES.h264_rot270_wide,
+  },
+  // E25: HDR / Log test patterns; the preview shows the export's SDR picture.
+  { id: 'hdrPq', label: 'HDR PQ', path: TEST_VIDEO_CODEC_FILES.hdr_pq10 },
+  { id: 'hdrHlg', label: 'HDR HLG', path: TEST_VIDEO_CODEC_FILES.hdr_hlg10 },
+  {
+    id: 'appleLog',
+    label: 'Apple Log',
+    path: TEST_VIDEO_CODEC_FILES.hdr_applelog,
   },
 ] as const;
 type ClipId = (typeof CLIPS)[number]['id'];
@@ -144,6 +155,35 @@ export default function VideoPreviewScreen({ route }: Props) {
   const [videoSizeEvent, setVideoSizeEvent] = useState<string>('—');
   const bundledVideo =
     CLIPS.find((c) => c.id === clipId)?.path ?? CLIPS[0].path;
+  // E25: the clip's colour as the compositor reads it.
+  const [colourReadout, setColourReadout] = useState<string>('—');
+  useEffect(() => {
+    let alive = true;
+    probeVideo(fileSourceFromBundledPath(bundledVideo))
+      .then((p) => {
+        if (!alive) return;
+        const c = p.colour;
+        setColourReadout(
+          `${c.curve}, ${c.bitDepth}-bit, H.273 ${c.primaries}/${c.transfer}/${
+            c.matrix
+          }/${c.range}${
+            c.masteringDisplay
+              ? `, mastered ${c.masteringDisplay.maxLuminance} cd/m2`
+              : ''
+          }${c.contentLight ? `, MaxCLL ${c.contentLight.maxCll}` : ''}${
+            c.dolbyVision ? `, Dolby Vision ${c.dolbyVision.profile}` : ''
+          } → preview SDR${
+            c.curve === 'sdr' ? '' : ' (tone mapped on the compositor)'
+          }`
+        );
+      })
+      .catch((e: unknown) => {
+        if (alive) setColourReadout(`probe failed: ${String(e)}`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bundledVideo]);
   const canvas = buildCanvas(canvasPreset, canvasBackground);
   const [thumbs, setThumbs] = useState<RenderVideoThumbnailsResult | null>(
     null
@@ -342,6 +382,7 @@ export default function VideoPreviewScreen({ route }: Props) {
             createOfflineVideoBufferFromFile and createVideoPreviewPlayer.
           </Text>
           <Text style={styles.mono}>{bundledVideo}</Text>
+          <Text style={styles.mono}>colour: {colourReadout}</Text>
           {buffer ? (
             <Text style={styles.mono}>buffer {buffer.bufferId}</Text>
           ) : null}

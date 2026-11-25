@@ -151,6 +151,14 @@ export function describeExportReport(
     `encoder input: ${report.encoderInput} (${report.encoderInputReason})`,
     `colour plan: ${report.colourPlan}`,
     `colour tags: ${colourTagsName(report.colour)}`,
+    // E25: what the file is (older reports have none of these fields).
+    `dynamic range: ${report.dynamicRange ?? 'sdr'}, ${
+      report.bitDepth ?? 8
+    }-bit, Dolby Vision ${report.dolbyVision ?? 'none'}${
+      report.masteringDisplay
+        ? `, mastering display ${report.masteringDisplay.maxLuminance} cd/m2`
+        : ''
+    }${report.contentLight ? `, MaxCLL ${report.contentLight.maxCll}` : ''}`,
     expected
       ? `size: expected ${expected.width}×${expected.height} vs file ${
           report.width

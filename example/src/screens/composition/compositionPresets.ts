@@ -6,7 +6,7 @@ import type {
   VideoText,
 } from 'react-native-sherpa-onnx/videobuffer';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
-import { TEST_VIDEO_CODEC_FILES } from '../../videoConfig';
+import { TEST_LUT_FILES, TEST_VIDEO_CODEC_FILES } from '../../videoConfig';
 
 export type CompositionPresetId =
   | 'segmentsBlank'
@@ -20,7 +20,10 @@ export type CompositionPresetId =
   | 'sideBySide'
   | 'grid4'
   | 'imageLayer'
-  | 'twoVideos';
+  | 'twoVideos'
+  | 'hdrToSdr'
+  | 'hdrKeep'
+  | 'logLut';
 
 export const COMPOSITION_PRESETS: {
   id: CompositionPresetId;
@@ -81,6 +84,24 @@ export const COMPOSITION_PRESETS: {
     label: 'Two videos one after another',
     hint: 'E15: 0–2 s of the 720p clip, then 0–2 s of the clicks clip (another file, its own sound), filling the frame.',
     clip: TEST_VIDEO_CODEC_FILES.h264_720p_5s_b,
+  },
+  {
+    id: 'hdrToSdr',
+    label: 'HDR clip → SDR',
+    hint: 'E25: the PQ test pattern (mastered at 1000 cd/m2) exported SDR: BT.2390 tone map, BT.2020 → BT.709, 8-bit. The greys roll off above ~95 cd/m2; 1000 cd/m2 is white.',
+    clip: TEST_VIDEO_CODEC_FILES.hdr_pq10,
+  },
+  {
+    id: 'hdrKeep',
+    label: 'HDR keep',
+    hint: 'E25: the HLG pattern with dynamicRange keepHdr: 10-bit HEVC HLG, BT.2020, colr (codec forced to HEVC). Refused with VIDEO_HDR_EXPORT_UNSUPPORTED where getHdrExportSupport() says no (the A03).',
+    clip: TEST_VIDEO_CODEC_FILES.hdr_hlg10,
+  },
+  {
+    id: 'logLut',
+    label: 'Log + LUT',
+    hint: 'E25: the Apple Log greys with the bundled log → 709 LUT on the Apple Log signal (inputSpace appleLog); without a LUT Apple Log is rendered neutrally (diffuse white at HDR reference white).',
+    clip: TEST_VIDEO_CODEC_FILES.hdr_applelog,
   },
   {
     id: 'captionsBox',
@@ -268,8 +289,19 @@ function presetLayers(id: CompositionPresetId): ExportVideoLayer[] | undefined {
 export type CompositionBuilt = {
   options: Pick<
     ExportVideoOptions,
-    'segments' | 'overlays' | 'canvas' | 'fit' | 'texts' | 'layers'
+    | 'segments'
+    | 'overlays'
+    | 'canvas'
+    | 'fit'
+    | 'texts'
+    | 'layers'
+    | 'lut'
+    | 'colourOverride'
+    | 'dynamicRange'
+    | 'hdrFormat'
   >;
+  /** E25: a codec the preset needs (keep-HDR: HEVC). */
+  codec?: 'hevc';
   /** Length of the output timeline (µs), without the rounding to frames. */
   outputUs: number;
   summary: string[];
@@ -347,6 +379,16 @@ export function buildCompositionPreset(
     ];
   }
   options.layers = presetLayers(id);
+  let codec: CompositionBuilt['codec'];
+  if (id === 'hdrKeep') {
+    options.dynamicRange = 'keepHdr';
+    codec = 'hevc';
+  } else if (id === 'logLut') {
+    options.lut = {
+      source: fileSourceFromBundledPath(TEST_LUT_FILES.logTo709),
+      inputSpace: 'appleLog',
+    };
+  }
   const outputUs = options.segments
     ? options.segments.reduce((sum, s) => sum + segmentUs(s), 0)
     : clipEndUs - clipStartUs;
@@ -395,6 +437,13 @@ export function buildCompositionPreset(
           .map((t) => `"${t.text}" [${t.fromUs}, ${t.toUs}) µs`)
           .join(' · ')}`
       : 'texts: none',
+    options.dynamicRange || options.lut
+      ? `colour: ${options.dynamicRange ?? 'sdr'}${
+          options.lut
+            ? `, LUT ${TEST_LUT_FILES.logTo709} (${options.lut.inputSpace})`
+            : ''
+        }`
+      : 'colour: SDR (HDR / Log tone mapped)',
   ];
-  return { options, outputUs, summary };
+  return { options, outputUs, summary, codec };
 }

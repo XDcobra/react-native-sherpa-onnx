@@ -33,6 +33,20 @@ export const TEST_VIDEO_CODEC_FILES = {
   h264_720p_5s_rot90: 'test_videos/h264_720p_5s_rot90.mp4',
   /** 320x240, 6 s, 30 fps, B-frames, a click every 100 ms: A/V at seams. */
   av_clicks_counter: 'test_videos/av_clicks_counter.mp4',
+  /** E25: 640x360 HEVC Main10 PQ (mastering display 1000 cd/m2), the HDR test pattern. */
+  hdr_pq10: 'test_videos/hdr_pq10.mp4',
+  /** E25: the same pattern as HLG. */
+  hdr_hlg10: 'test_videos/hdr_hlg10.mp4',
+  /** E25: the pattern's greys as Apple Log (10 frames). */
+  hdr_applelog: 'test_videos/hdr_applelog.mov',
+} as const;
+
+/** E25: bundled `.cube` LUTs (synthetic; the SDK bundles no looks). */
+export const TEST_LUT_FILES = {
+  /** A warm S-curve look, Rec.709 in and out. */
+  warm: 'test_videos/look_warm17.cube',
+  /** A stand-in for a camera maker's log -> Rec.709 LUT (contrast around 0.45). */
+  logTo709: 'test_videos/log_to_709_17.cube',
 } as const;
 
 export type VideoCodecSampleFormat = keyof typeof TEST_VIDEO_CODEC_FILES;
@@ -54,6 +68,9 @@ export const VIDEO_CODEC_ASSET_ENTRIES: {
   { format: 'h264_720p_5s_b', label: '720p 5 s B' },
   { format: 'h264_720p_5s_rot90', label: '720p 5 s rot90' },
   { format: 'av_clicks_counter', label: 'Clicks A/V 6 s' },
+  { format: 'hdr_pq10', label: 'HDR PQ 10-bit' },
+  { format: 'hdr_hlg10', label: 'HDR HLG 10-bit' },
+  { format: 'hdr_applelog', label: 'Apple Log' },
 ];
 
 export type VideoFileId =

@@ -18,6 +18,8 @@ import {
   exportVideoFrame,
   releaseVideoBuffer,
   getExportOutputSize,
+  getHdrExportSupport,
+  probeVideo,
   type ExportVideoProgress,
   type VideoExportCodec,
   type VideoExportContainer,
@@ -199,7 +201,7 @@ export default function CompositionScreen({ route }: Props) {
           effectiveContainer,
           {
             ...built.options,
-            codec,
+            codec: built.codec ?? codec,
             maxSide: maxSide > 0 ? maxSide : undefined,
             signal: abort.signal,
             background:
@@ -224,10 +226,34 @@ export default function CompositionScreen({ route }: Props) {
         } catch {
           // Readout only.
         }
+        // E25: the clip's colour and what keep-HDR can write here.
+        const colourLines: string[] = [];
+        try {
+          const c = (await probeVideo(fileSourceFromBundledPath(preset.clip)))
+            .colour;
+          colourLines.push(
+            `clip colour: ${c.curve}, ${c.bitDepth}-bit${
+              c.masteringDisplay
+                ? `, mastered ${c.masteringDisplay.maxLuminance} cd/m2`
+                : ''
+            }${c.dolbyVision ? `, Dolby Vision ${c.dolbyVision.profile}` : ''}`
+          );
+        } catch {
+          // Readout only.
+        }
+        if (built.options.dynamicRange === 'keepHdr') {
+          const s = await getHdrExportSupport();
+          colourLines.push(
+            `getHdrExportSupport: hlg ${s.hlg}, pq ${s.pq}, dolbyVision ${s.dolbyVision} (${s.reason})`
+          );
+        }
         return [
           `preset: ${preset.label}`,
           ...built.summary,
-          `codec ${codec}, container ${effectiveContainer}, maxSide ${
+          ...colourLines,
+          `codec ${
+            built.codec ?? codec
+          }, container ${effectiveContainer}, maxSide ${
             maxSide > 0 ? maxSide : 'off'
           }`,
           `file: ${result.kind === 'fs' ? result.path : result.uri}`,
@@ -242,7 +268,15 @@ export default function CompositionScreen({ route }: Props) {
       abortRef.current = null;
       setBusy(false);
     }
-  }, [withClip, effectiveContainer, codec, maxSide, background, preset.label]);
+  }, [
+    withClip,
+    effectiveContainer,
+    codec,
+    maxSide,
+    background,
+    preset.label,
+    preset.clip,
+  ]);
 
   const onStill = useCallback(async () => {
     setBusy(true);

@@ -15,7 +15,11 @@ import {
   exportVideo,
   exportVideoFrame,
   getExportOutputSize,
+  getHdrExportSupport,
   releaseVideoBuffer,
+  type HdrExportSupport,
+  type VideoColourOverride,
+  type VideoDynamicRange,
   type ExportVideoCanvas,
   type ExportVideoCrop,
   type ExportVideoFit,
@@ -31,6 +35,7 @@ import {
 } from 'react-native-sherpa-onnx/videobuffer';
 import type { CodecPolicy } from 'react-native-sherpa-onnx/codec';
 import { describeSystemPlayer } from '../fileio/systemPlayerProbe';
+import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 
 /**
  * Automated export matrix. A request file `g5-matrix/request.json` in the
@@ -115,6 +120,16 @@ export type MatrixCase = {
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
+  /** E25: the clip's look (a LUT by file name inside `in/`, or a bundled asset path `asset:<path>`). */
+  colourOverride?: VideoColourOverride;
+  lut?: {
+    file: string;
+    strength?: number;
+    inputSpace?: 'rec709' | 'appleLog' | 'linear' | 'source';
+  };
+  dynamicRange?: VideoDynamicRange;
+  hdrFormat?: 'hlg' | 'pq';
+  dolbyVision?: 'drop' | 'regenerate';
 };
 
 export type MatrixRequest = { cases: MatrixCase[] };
@@ -198,6 +213,16 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
     const layers = c.layers?.map(
       (l) => ({ ...l, source: source(l.source) } as ExportVideoLayer)
     );
+    // E25: a LUT from in/ or from the app bundle (`asset:test_videos/x.cube`).
+    const lut = c.lut
+      ? {
+          source: c.lut.file.startsWith('asset:')
+            ? fileSourceFromBundledPath(c.lut.file.slice('asset:'.length))
+            : fs(c.lut.file),
+          strength: c.lut.strength,
+          inputSpace: c.lut.inputSpace,
+        }
+      : undefined;
     const maxSide = c.maxSide && c.maxSide > 0 ? c.maxSide : undefined;
     if (c.canvas || c.maxSide) {
       result.expectedSize = await getExportOutputSize(video, {
@@ -219,6 +244,11 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
       overlays,
       texts: c.texts,
       textTracks: c.textTracks,
+      colourOverride: c.colourOverride,
+      lut,
+      dynamicRange: c.dynamicRange,
+      hdrFormat: c.hdrFormat,
+      dolbyVision: c.dolbyVision,
       audio: c.audio ? { source: c.audio } : undefined,
       decodePolicy: c.decodePolicy,
       encodePolicy: c.encodePolicy,
@@ -268,6 +298,8 @@ async function runCase(c: MatrixCase, dir: string): Promise<MatrixCaseResult> {
             toUs: c.toUs,
             overlays,
             texts: c.texts,
+            colourOverride: c.colourOverride,
+            lut,
             decodePolicy: c.decodePolicy,
             encodePolicy: c.encodePolicy,
           }
@@ -306,6 +338,13 @@ export async function runExportMatrix(
   await mkdir(`${dir}/out`);
   const startedAt = new Date().toISOString();
   const results: MatrixCaseResult[] = [];
+  // E25: what keep-HDR can write here (the colour matrix counts refusals by it).
+  let hdrSupport: HdrExportSupport | undefined;
+  try {
+    hdrSupport = await getHdrExportSupport();
+  } catch {
+    hdrSupport = undefined;
+  }
   const write = (finished: boolean) =>
     writeFile(
       `${dir}/result.json`,
@@ -315,6 +354,7 @@ export async function runExportMatrix(
           startedAt,
           finished,
           total: cases.length,
+          hdrSupport,
           results,
         },
         null,
