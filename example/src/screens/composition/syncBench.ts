@@ -457,7 +457,7 @@ async function runTailChecks(
     await player.seekTo(soundMs - 700, { mode: 'exact' });
     await player.play();
     const s = await until(
-      (x) => x.positionMs > soundMs + 200 || x.state !== 'playing',
+      (x) => x.positionMs > soundMs + 200 || x.state === 'ended',
       4000
     );
     return s.state === 'playing' && s.positionMs > soundMs
