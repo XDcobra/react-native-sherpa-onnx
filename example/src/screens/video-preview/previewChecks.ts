@@ -175,7 +175,19 @@ async function liveStartChecks(
     });
     const e = atEdge.initialSnapshot;
     const o = oldest.initialSnapshot;
+    const toEdge = await oldest.seekToLiveEdge();
+    const afterEdge = await oldest.getSnapshot();
     await oldest.release();
+    out.push({
+      name: 'seekToLiveEdge_result',
+      ok:
+        seekShape(toEdge) &&
+        Math.abs(toEdge.requestedMs - edgeAtCreateUs / 1000) <= 1 &&
+        Math.abs(toEdge.actualMs - (edgeAtCreateUs / 1000 - 1000)) <= 1 &&
+        afterEdge.atLiveEdge === true,
+      result: toEdge,
+      atLiveEdgeAfter: afterEdge.atLiveEdge,
+    });
     out.push({
       name: 'live_startAt',
       ok:
@@ -289,6 +301,75 @@ async function liveResyncCheck(
   }
 }
 
+async function liveGrowingCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // Packets arrive while the preview plays: a realtime ingest into a buffer
+  // the preview follows from the start. The running ingest holds the native
+  // module's queue, so only events are read until it is done (the view attaches
+  // on the UI thread).
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const player = await createVideoPreviewPlayer(live, {
+    audio: { source: 'none' },
+  });
+  const progress: Array<{ positionMs: number; liveEdgeMs: number | null }> = [];
+  let resyncs = 0;
+  let endedBeforeFinish = false;
+  const offs = [
+    player.addListener('progress', (e) =>
+      progress.push({ positionMs: e.positionMs, liveEdgeMs: e.liveEdgeMs })
+    ),
+    player.addListener('liveEdgeResync', () => {
+      resyncs += 1;
+    }),
+    player.addListener('ended', () => {
+      endedBeforeFinish = true;
+    }),
+  ];
+  try {
+    await player.play();
+    const ingest = ingestFileToLiveVideoBuffer(clip, live, {
+      pacing: 'realtime',
+    });
+    setTimeout(() => show(player), 300);
+    await ingest;
+    const snap = await player.getSnapshot();
+    const lastProgress = progress[progress.length - 1];
+    show(null);
+    await sleep(200);
+    return {
+      name: 'live_growing_follow',
+      ok:
+        !endedBeforeFinish &&
+        resyncs === 0 &&
+        progress.length >= 10 &&
+        lastProgress != null &&
+        lastProgress.positionMs > 6000 &&
+        (lastProgress.liveEdgeMs ?? 0) > 7000 &&
+        snap.state === 'playing' &&
+        snap.stats.framesRendered > 100,
+      progressEvents: progress.length,
+      firstProgress: progress[0] ?? null,
+      lastProgress: lastProgress ?? null,
+      resyncs,
+      endedBeforeFinish,
+      afterIngest: {
+        state: snap.state,
+        positionMs: snap.positionMs,
+        liveEdgeMs: snap.liveEdgeMs,
+        framesRendered: snap.stats.framesRendered,
+        framesDropped: snap.stats.framesDropped,
+      },
+    };
+  } finally {
+    for (const off of offs) off();
+    await player.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
 export async function runPreviewChecks(
   clip: FileSource,
   show: ShowPlayer
@@ -320,6 +401,9 @@ export async function runPreviewChecks(
     });
     await step('live_resync', async () => {
       cases.push(await liveResyncCheck(clip, show));
+    });
+    await step('live_growing', async () => {
+      cases.push(await liveGrowingCheck(clip, show));
     });
   } catch (e) {
     error = String(e);
