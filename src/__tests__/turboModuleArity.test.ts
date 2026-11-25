@@ -81,14 +81,18 @@ describe('TurboModule call arity', () => {
       visit(sf);
     }
     expect(checked).toBeGreaterThan(100);
-    // Release code, reported separately (not changed on this branch).
+    // Release code, reported separately (not changed on this branch); by
+    // file, method and counts so that moved lines do not matter.
     const knownRelease = [
-      'diarization/index.ts:383 diarizeOffline: 4 of 5',
-      'alignment/asrMediated/driver.ts:581 alignAccurateFromPcm: 8 of 9',
-      'alignment/asrMediated/driver.ts:592 alignAccurateFromPcm: 7 of 9',
-      'alignment/chunkedForcedCtc/driver.ts:634 alignAccurateForcedCtcFromPcm: 8 of 9',
-      'alignment/chunkedForcedCtc/driver.ts:645 alignAccurateForcedCtcFromPcm: 7 of 9',
+      'diarization/index.ts diarizeOffline: 4 of 5',
+      'alignment/asrMediated/driver.ts alignAccurateFromPcm: 8 of 9',
+      'alignment/asrMediated/driver.ts alignAccurateFromPcm: 7 of 9',
+      'alignment/chunkedForcedCtc/driver.ts alignAccurateForcedCtcFromPcm: 8 of 9',
+      'alignment/chunkedForcedCtc/driver.ts alignAccurateForcedCtcFromPcm: 7 of 9',
     ];
-    expect(mismatches.filter((m) => !knownRelease.includes(m))).toEqual([]);
+    const withoutLine = (m: string) => m.replace(/:\d+ /, ' ');
+    expect(
+      mismatches.filter((m) => !knownRelease.includes(withoutLine(m)))
+    ).toEqual([]);
   }, 120_000);
 });
