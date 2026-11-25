@@ -33,7 +33,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   bool Timestamp(int64_t* framePosition, int64_t* nanoTime) override;
   int64_t HeadPosition() override;
   int64_t FramesWritten() override { return written_.load(); }
-  bool PlayedOut() override { return HeadPosition() >= written_.load(); }
+  bool PlayedOut() override;
 
  private:
   JNIEnv* Env();
@@ -51,10 +51,13 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   jmethodID flush_ = nullptr;
   jmethodID timestamp_ = nullptr;
   jmethodID head_ = nullptr;
+  jmethodID bufferFrames_ = nullptr;
   jmethodID setVolume_ = nullptr;
   jmethodID release_ = nullptr;
   std::atomic<int64_t> written_{0};
   std::atomic<int64_t> queued_{0};
+  /** When the sound held at the end of the stream is out (0: the stream did not end). */
+  std::atomic<int64_t> drainDeadlineNs_{0};
   int sampleRate_ = 0;
   int channels_ = 0;
   std::mutex mu_;

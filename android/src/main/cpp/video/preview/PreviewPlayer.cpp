@@ -538,6 +538,12 @@ void PreviewPlayer::PumpOnce() {
     constexpr int64_t kMaxDrainWaitNs = 1'500'000'000LL;
     if (!audio_ || audio_->PlayedOut() ||
         now - drainWaitSinceNs_ > kMaxDrainWaitNs) {
+      const bool timedOut = audio_ && !audio_->PlayedOut();
+      VIDEO_LOGI("video.preview.audio drained id=%s written=%lld waitedMs=%lld%s",
+                 id_.c_str(),
+                 static_cast<long long>(audio_ ? audio_->FramesWritten() : 0),
+                 static_cast<long long>((now - drainWaitSinceNs_) / 1000000),
+                 timedOut ? " timeout" : "");
       drainWaitSinceNs_ = 0;
       PreviewInput in;
       in.kind = PreviewInputKind::AudioDrained;
