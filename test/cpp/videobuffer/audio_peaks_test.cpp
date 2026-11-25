@@ -571,15 +571,40 @@ TEST(AudioPeaksBridge, RenderImageAnswersTheBufferAndRefusesReleasedPeaks) {
   const auto at = json.find("pk_");
   ASSERT_NE(at, std::string::npos);
   const std::string pid = json.substr(at, json.find('"', at) - at);
-  const std::string img =
-      bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1, 255, 0, 0, 0, 0, 0});
+  // X-16: the colours cross as the caller's strings, parsed natively.
+  const std::string img = bridge::RenderImage(pid, {0, 5, 2, 40, 16, 0.1}, "#f00", "#112233");
   EXPECT_NE(img.find("imageBufferId"), std::string::npos) << img;
   EXPECT_NE(img.find("\"images\":2"), std::string::npos);
   const auto ib = img.find("img_");
   ASSERT_NE(ib, std::string::npos);
-  EXPECT_TRUE(sherpa_onnx::image::ImageRegistry::Instance().Release(img.substr(ib, img.find('"', ib) - ib)));
-  EXPECT_NE(bridge::RenderImage(pid, {0, 5}).find(kErrPeaksInvalid), std::string::npos);
+  const std::string imgId = img.substr(ib, img.find('"', ib) - ib);
+  auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
+  {
+    auto pin = reg.PinFrame(imgId, 0);
+    ASSERT_NE(pin.data(), nullptr);
+    const uint8_t* p = pin.data();
+    int wave = 0;
+    int background = 0;
+    for (int i = 0; i < pin.width() * pin.height(); ++i) {
+      if (p[i * 3] == 0xff && p[i * 3 + 1] == 0 && p[i * 3 + 2] == 0) ++wave;
+      if (p[i * 3] == 0x11 && p[i * 3 + 1] == 0x22 && p[i * 3 + 2] == 0x33) ++background;
+    }
+    EXPECT_GT(wave, 0) << "the wave is drawn in #f00";
+    EXPECT_GT(background, 0) << "the background is #112233";
+  }
+  EXPECT_TRUE(reg.Release(imgId));
+  EXPECT_NE(bridge::RenderImage(pid, {0, 5}, "#f00", "#000").find(kErrPeaksInvalid),
+            std::string::npos);
+  const std::string alpha = bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1}, "#ff000080", "#000");
+  EXPECT_NE(alpha.find(kErrPeaksInvalid), std::string::npos) << alpha;
+  EXPECT_NE(alpha.find("waveColor has no alpha: use '#rgb' or '#rrggbb'"), std::string::npos)
+      << alpha;
+  const std::string word = bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1}, "#f00", "black");
+  EXPECT_NE(word.find(kErrPeaksInvalid), std::string::npos) << word;
+  EXPECT_NE(word.find("backgroundColor must be '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa'"),
+            std::string::npos)
+      << word;
   bridge::Release(pid);
-  EXPECT_NE(bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1, 0, 0, 0, 0, 0, 0}).find(kErrPeaksNotFound),
+  EXPECT_NE(bridge::RenderImage(pid, {0, 5, 2, 40, 16, 1}, "#000", "#000").find(kErrPeaksNotFound),
             std::string::npos);
 }

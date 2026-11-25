@@ -9,6 +9,7 @@
 
 #include "VideoTypes.h"
 #include "codec/CodecTypes.h"
+#include "compose/FramingWire.h"
 #include "encode/ExportAudio.h"
 #include "encode/ExportPlan.h"
 #include "encode/ExportText.h"
@@ -107,10 +108,10 @@ struct VideoExportOptions {
   std::vector<ExportRange> segments;
   int maxSide = 0;
   /**
-   * E23: the canvas and per-segment looks in the wire format of
-   * `compose::ParseFraming` (empty = the export's own size, no framing).
+   * E23: the canvas and per-segment looks, `compose::FramingWire` (empty =
+   * the export's own size, no framing).
    */
-  std::vector<double> framing;
+  compose::FramingWire framing;
   ExportAudioSource audioSource = ExportAudioSource::Track;
   std::shared_ptr<ExportPcmSource> audioPcm;
   /** Images blended over the picture, timed on the output timeline. */

@@ -26,12 +26,12 @@ namespace compose {
 
 /**
  * The main source and the plan of a composition (E3 overlays are added by
- * `UploadOverlays`). `framing` is the canvas and per-piece looks (E23, the wire
- * format of `ParseFraming`; empty = the clip's own size); `outW` x `outH` is the
+ * `UploadOverlays`). `framing` is the canvas and per-piece looks (E23,
+ * `FramingWire`; empty = the clip's own size); `outW` x `outH` is the
  * canvas size (`CanvasOutputSize`).
  */
 inline Status MainInput(const VideoTrackInfo& t, const Timeline* timeline, const ExportPlan& plan,
-                        int fps, int maxSide, const std::vector<double>& framing,
+                        int fps, int maxSide, const FramingWire& framing,
                         CompositionInput* in, int* outW, int* outH) {
   FramingSpec spec;
   Status st = ParseFraming(framing, plan.pieces.size(), &spec);
@@ -60,11 +60,11 @@ inline Status MainInput(const VideoTrackInfo& t, const Timeline* timeline, const
 /** Without a canvas: the clip at its own size. */
 inline void MainInput(const VideoTrackInfo& t, const Timeline* timeline, const ExportPlan& plan,
                       int fps, int maxSide, CompositionInput* in, int* outW, int* outH) {
-  (void)MainInput(t, timeline, plan, fps, maxSide, std::vector<double>(), in, outW, outH);
+  (void)MainInput(t, timeline, plan, fps, maxSide, FramingWire(), in, outW, outH);
 }
 
 inline Status MainInput(const std::shared_ptr<VideoEntry>& entry, const ExportPlan& plan, int fps,
-                        int maxSide, const std::vector<double>& framing, CompositionInput* in,
+                        int maxSide, const FramingWire& framing, CompositionInput* in,
                         int* outW, int* outH) {
   return MainInput(entry->packets()->track(), entry->timeline(), plan, fps, maxSide, framing, in,
                    outW, outH);

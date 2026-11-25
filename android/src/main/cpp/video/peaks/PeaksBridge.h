@@ -26,11 +26,13 @@ std::string Compute(int kind, const std::string& ref, const std::vector<double>&
                     const std::string& operationId);
 /**
  * Draws a result as images (`PeaksRaster.h`) into one offline image buffer.
- * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain,
- * waveR, waveG, waveB, backR, backG, backB]`. Answers `{"imageBufferId",
- * "width","height","images","bucketCount"}`.
+ * `numbers`: `[fromBucket, bucketsPerImage, images, width, height, gain]`;
+ * `waveColor` / `backgroundColor` are the caller's colour strings
+ * (`compose::ParseColorString`, no alpha: the image is opaque RGB). Answers
+ * `{"imageBufferId","width","height","images","bucketCount"}`.
  */
-std::string RenderImage(const std::string& peaksId, const std::vector<double>& numbers);
+std::string RenderImage(const std::string& peaksId, const std::vector<double>& numbers,
+                        const std::string& waveColor, const std::string& backgroundColor);
 /** Stops a running `Compute` with that operation id (if any). */
 void Cancel(const std::string& operationId);
 /** `{"released": bool}`. */

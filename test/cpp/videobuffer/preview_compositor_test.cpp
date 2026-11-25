@@ -403,7 +403,7 @@ struct Harness {
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
                    std::shared_ptr<const PreviewCompositionSpec> composition = nullptr,
-                   std::vector<double> framing = {},
+                   compose::FramingWire framing = {},
                    compose::OutputRequest outputRequest = {}) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(clip));
     EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
@@ -1135,7 +1135,7 @@ TEST(PreviewPlayerCompositor, VideoSizeIsTheUprightClipOrTheCanvas) {
   {
     PreviewPlayerOptions opts;
     opts.audioDecision = AudioDecision::Absent;
-    opts.framing = {1080, 1350, 1, 0, 0, 0, 20, 2, 0.5, 0.5, 1, 0};
+    opts.framing.numbers = {1080, 1350, 1, 20, 2, 0.5, 0.5, 1, 0};
     PreviewPlayer framed("vprev_e23_framed", entry, opts);
     ASSERT_TRUE(framed.VideoSize(&w, &h));
     EXPECT_EQ(w, 1080);
@@ -1143,7 +1143,9 @@ TEST(PreviewPlayerCompositor, VideoSizeIsTheUprightClipOrTheCanvas) {
     EXPECT_NE(framed.SnapshotJson().find("\"videoSize\":{\"width\":1080,\"height\":1350}"),
               std::string::npos);
     // A bad wire array does not break the player: the clip's size.
-    opts.framing = {1080};
+    EXPECT_TRUE(ValidatePreviewFraming(framed.options().framing).ok);
+    opts.framing.numbers = {1080};
+    EXPECT_FALSE(ValidatePreviewFraming(opts.framing).ok);
     PreviewPlayer bad("vprev_e23_bad", entry, opts);
     ASSERT_TRUE(bad.VideoSize(&w, &h));
     EXPECT_EQ(w, 16);
@@ -1356,10 +1358,12 @@ TEST(PreviewCompositorParity, FramedPreviewFrameIsTheFramedExportFrame) {
       for (int variant = 0; variant < 3; ++variant) {
         // 0: fill; 1: fit on a colour; 2: fit on a blur, zoomed in.
         const double fit = variant == 0 ? 1 : 2;
-        const double bg = variant == 2 ? 1 : 0;
-        const std::vector<double> framing = {double(c.w), double(c.h), bg, 0.9, 0.3, 0.1,
-                                             variant == 2 ? 24.0 : 0.0, fit, 0.4, 0.6,
-                                             variant == 2 ? 1.5 : 1.0, variant == 2 ? 1.0 : 0.0};
+        const double bg = variant == 2 ? 1 : 2;
+        compose::FramingWire framing;
+        framing.numbers = {double(c.w), double(c.h), bg, variant == 2 ? 24.0 : 0.0, fit, 0.4, 0.6,
+                           variant == 2 ? 1.5 : 1.0, variant == 2 ? 1.0 : 0.0};
+        // X-16: the colour crosses as the caller's string (#e64d1a = 230, 77, 26).
+        framing.canvasColor = variant == 2 ? "" : "#e64d1a";
         SCOPED_TRACE(clip + " " + std::to_string(c.w) + "x" + std::to_string(c.h) + " variant " +
                      std::to_string(variant));
         Harness h(clip.c_str(), false, 0, false, /*realGpu=*/true, false, nullptr, framing);
@@ -1401,6 +1405,15 @@ TEST(PreviewCompositorParity, FramedPreviewFrameIsTheFramedExportFrame) {
           }
         }
         EXPECT_LE(maxErr, 1);
+        if (variant == 1) {
+          // Fit on a colour: the corner is a bar of the canvas colour, in the
+          // preview and in the still.
+          const int want[3] = {0xe6, 0x4d, 0x1a};
+          for (int k = 0; k < 3; ++k) {
+            EXPECT_NEAR(cap.rgba[k], want[k], 3) << "preview corner channel " << k;
+            EXPECT_NEAR(rgb[k], want[k], 3) << "still corner channel " << k;
+          }
+        }
         reg.Release(img);
         ++cases;
       }
@@ -2097,8 +2110,10 @@ TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
     ~ResetFactory() { ResetDecoderFactoryForTest(); }
   } resetFactory;
   LayerSpec ls = MakeLayerSpec();
-  // E23 in the composition: a square canvas, the clip fitted on a colour.
-  ls.spec->framing = {200, 200, 0, 0.1, 0.4, 0.9, 0, 2, 0.5, 0.5, 1, 0};
+  // E23 in the composition: a square canvas, the clip fitted on a colour
+  // (X-16: the caller's string, #1a66e6 = 26, 102, 230).
+  ls.spec->framing.numbers = {200, 200, 2, 0, 2, 0.5, 0.5, 1, 0};
+  ls.spec->framing.canvasColor = "#1a66e6";
   for (int64_t t : {0LL, 400'000LL, 700'000LL}) {
     SCOPED_TRACE("t=" + std::to_string(t));
     Harness h("../layers/layer_dark_160x90_30.mp4", false, 0, false, /*realGpu=*/true, false,
@@ -2137,6 +2152,9 @@ TEST(PreviewLayers, PreviewFrameAtTIsTheExportStillAtT) {
       }
     }
     EXPECT_LE(maxErr, 1);
+    // The 160x90 clip fitted on the square: the corner is a bar of the colour.
+    const int want[3] = {0x1a, 0x66, 0xe6};
+    for (int k = 0; k < 3; ++k) EXPECT_NEAR(cap.rgba[k], want[k], 3) << "corner channel " << k;
     reg.Release(img);
   }
   ReleaseLayerSpec(&ls);

@@ -30,7 +30,12 @@ import type {
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
 import { createAudioMixer } from '../audiomix';
-import { buildFraming, normalizeCrop, normalizeFit } from './framing';
+import {
+  buildFraming,
+  canvasColorOf,
+  normalizeCrop,
+  normalizeFit,
+} from './framing';
 import { prepareColor, type PreparedColor } from './color';
 import {
   normalizeCompositionSource,
@@ -524,6 +529,7 @@ export async function getExportOutputSize(
     {
       maxSide: Math.trunc(maxSide),
       framing: buildFraming({ canvas: options?.canvas }, undefined),
+      canvasColor: canvasColorOf(options?.canvas),
     }
   );
   return { width: Number(raw.width), height: Number(raw.height) };
@@ -1623,6 +1629,7 @@ export async function exportVideo(
         audioMixerId,
         segments: segments ? flattenExportSegments(segments) : undefined,
         framing,
+        canvasColor: canvasColorOf(options?.canvas),
         overlays,
         texts,
         textTracks,
@@ -1712,6 +1719,7 @@ export async function exportVideoFrame(
       toUs: options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
       segments: segments ? flattenExportSegments(segments) : undefined,
       framing,
+      canvasColor: canvasColorOf(options?.canvas),
       overlays,
       texts,
       composition: composition.wire,
@@ -1803,6 +1811,7 @@ export async function renderVideoThumbnails(
           options?.toUs !== undefined ? Math.trunc(options.toUs) : undefined,
         segments: segments ? flattenExportSegments(segments) : undefined,
         framing,
+        canvasColor: canvasColorOf(options?.canvas),
         composition: composition.wire,
       }
     );

@@ -6,7 +6,7 @@ import type {
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
 import { resolvePipelineVideoBufferId } from '../videobuffer';
-import { buildFraming } from '../videobuffer/framing';
+import { buildFraming, canvasColorOf } from '../videobuffer/framing';
 import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
@@ -507,6 +507,7 @@ async function applyComposition(
       overlays: wire.overlays,
       audio: wire.audio,
       framing: wire.framing,
+      canvasColor: wire.canvasColor,
       composition: sources.wire,
     })) as Record<string, unknown>;
     if (raw.errorCode) {
@@ -600,6 +601,7 @@ export async function createVideoPreviewPlayer(
       renderer: options?.renderer ?? 'auto',
       dynamicRange: options?.dynamicRange ?? 'sdr',
       framing,
+      canvasColor: canvasColorOf(options?.canvas),
       textsJson: videoTextsToJson(options?.texts),
     })) as Record<string, unknown>;
     if (raw.errorCode) {

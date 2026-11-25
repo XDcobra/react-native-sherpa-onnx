@@ -1,7 +1,6 @@
 import { assertFileSourceSupportedOnPlatform } from '../fileio/platformValidation';
 import type { FileSource } from '../fileio/types';
 import type { ColorWire, PreparedColor } from './color';
-import { parseColorString } from './colorString';
 import type {
   ExportVideoImageSource,
   ExportVideoLayer,
@@ -161,10 +160,7 @@ export function normalizeExportLayers(
           'must be 0..0.5 (of the frame’s shorter side)'
         );
       }
-      parseColorString(border.color, `${at}.border.color`, {
-        alpha: true,
-        code: 'VIDEO_INVALID_ARGUMENT',
-      });
+      // The color is parsed natively (`compose::ParseColorString`).
       border = { width: border.width, color: border.color };
     }
     const opacity = l.opacity ?? 1;

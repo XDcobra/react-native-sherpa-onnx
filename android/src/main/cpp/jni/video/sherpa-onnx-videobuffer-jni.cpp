@@ -726,7 +726,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     jobjectArray jTextLanguages, jobjectArray jTextTitles,
     jbooleanArray jTextDefaults, jintArray jTextCueCounts,
     jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jstring jTextsJson,
-    jdoubleArray jFraming, jstring jCompositionJson) {
+    jdoubleArray jFraming, jstring jCanvasColor, jstring jCompositionJson) {
   using sherpa_onnx::video::ExportAudioSource;
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportPhase;
@@ -797,7 +797,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     }
   }
 
-  opts.framing = ReadDoubleArray(env, jFraming);
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
 
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr &&
       jOverlayRects != nullptr) {
@@ -996,7 +997,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
     jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
     jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jstring jTextsJson,
-    jdoubleArray jFraming, jstring jCompositionJson) {
+    jdoubleArray jFraming, jstring jCanvasColor, jstring jCompositionJson) {
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportRange;
   jmethodID put = nullptr;
@@ -1026,7 +1027,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
       opts.segments.push_back(r);
     }
   }
-  opts.framing = ReadDoubleArray(env, jFraming);
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr && jOverlayRects != nullptr) {
     const jsize n = env->GetArrayLength(jOverlayPaths);
     if (env->GetArrayLength(jOverlayTimes) < n * 2 || env->GetArrayLength(jOverlayRects) < n * 5) {
@@ -1099,13 +1101,17 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetHdrExportSupport(JNIEnv* en
  */
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
-    JNIEnv* env, jclass, jstring jId, jint maxSide, jdoubleArray jFraming) {
+    JNIEnv* env, jclass, jstring jId, jint maxSide, jdoubleArray jFraming,
+    jstring jCanvasColor) {
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   int w = 0;
   int h = 0;
-  auto st = sherpa_onnx::video::ComputeExportOutputSize(
-      JstringToStd(env, jId), maxSide, ReadDoubleArray(env, jFraming), &w, &h);
+  sherpa_onnx::video::compose::FramingWire framing;
+  framing.numbers = ReadDoubleArray(env, jFraming);
+  framing.canvasColor = JstringToStd(env, jCanvasColor);
+  auto st = sherpa_onnx::video::ComputeExportOutputSize(JstringToStd(env, jId), maxSide, framing,
+                                                        &w, &h);
   if (!st.ok) {
     PutString(env, map, put, "errorCode", st.errorCode);
     PutString(env, map, put, "errorMessage", st.errorMessage);
@@ -1123,7 +1129,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
-    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming,
+    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming, jstring jCanvasColor,
     jstring jCompositionJson) {
   using sherpa_onnx::video::ExportRange;
   auto fail = [&](const std::string& code, const std::string& message) {
@@ -1149,7 +1155,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
       opts.segments.push_back(r);
     }
   }
-  opts.framing = ReadDoubleArray(env, jFraming);
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
   opts.compositionJson = JstringToUtf8(env, jCompositionJson);
   std::vector<int64_t> times;
   if (jTimes != nullptr) {

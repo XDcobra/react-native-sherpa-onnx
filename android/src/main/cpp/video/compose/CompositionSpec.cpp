@@ -89,13 +89,12 @@ Status ReadLayer(const JsonValue& l, size_t i, LayerSpec* out) {
     if (!b->isObject()) return Bad(at + ".border must be { width, color }");
     st = ReadNumber(*b, "width", at + ".border", &li.borderWidth);
     if (!st.ok) return st;
-    if (const JsonValue* col = b->find("color"); col != nullptr && !col->isNull()) {
-      Rgba rgba;
-      if (!col->isString() || !ParseColorString(col->string, &rgba)) {
-        return Bad(at + ".border.color must be " + kColorStringGrammar);
-      }
-      li.borderColor = rgba;
+    const JsonValue* col = b->find("color");
+    Rgba rgba;
+    if (col == nullptr || !col->isString() || !ParseColorString(col->string, &rgba)) {
+      return Bad(at + ".border.color must be " + kColorStringGrammar);
     }
+    li.borderColor = rgba;
   }
   return Status::Ok();
 }

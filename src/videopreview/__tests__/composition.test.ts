@@ -243,7 +243,11 @@ describe('E24 layers in a composition preview', () => {
 
   it('sends the layers and the framing, keeps the files until the next composition and the release', async () => {
     const player = await createVideoPreviewPlayer('vid_off_x', {
-      canvas: { width: 1080, height: 1920 },
+      canvas: {
+        width: 1080,
+        height: 1920,
+        background: { color: '#ff8000' },
+      },
       composition: {
         segments: [{ fromUs: 0, toUs: 1_000_000 }],
         layers: [
@@ -259,8 +263,9 @@ describe('E24 layers in a composition preview', () => {
     const wire = native.videoPreviewSetComposition.mock.calls[0][1];
     expect(wire.composition.layers).toHaveLength(1);
     // The player's canvas, one look for the one segment (P6 framing in a composition).
-    expect(wire.framing.slice(0, 2)).toEqual([1080, 1920]);
-    expect(wire.framing).toHaveLength(7 + 5);
+    expect(wire.framing.slice(0, 3)).toEqual([1080, 1920, 2]);
+    expect(wire.framing).toHaveLength(4 + 5);
+    expect(wire.canvasColor).toBe('#ff8000');
     expect(mockPrepared[0]).not.toHaveBeenCalled();
     await player.updateComposition({
       segments: [{ fromUs: 0, toUs: 500_000 }],

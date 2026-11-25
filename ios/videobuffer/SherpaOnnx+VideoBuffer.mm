@@ -247,15 +247,19 @@ void BindVideoModule(SherpaOnnx *mod) {
   EnsureVideoInit();
 }
 
-/** E23: the canvas and per-segment framing of an options dictionary (the `framing` array), or empty. */
-static std::vector<double> FramingFromOptions(NSDictionary *options) {
-  std::vector<double> out;
-  NSArray *a = [options isKindOfClass:[NSDictionary class]] &&
-                       [options[@"framing"] isKindOfClass:[NSArray class]]
-                   ? options[@"framing"]
-                   : nil;
+/**
+ * E23: the canvas and per-segment framing of an options dictionary (the
+ * `framing` array and the `canvasColor` string), or empty.
+ */
+static sherpa_onnx::video::compose::FramingWire FramingFromOptions(NSDictionary *options) {
+  sherpa_onnx::video::compose::FramingWire out;
+  if (![options isKindOfClass:[NSDictionary class]]) return out;
+  NSArray *a = [options[@"framing"] isKindOfClass:[NSArray class]] ? options[@"framing"] : nil;
   for (id n in a) {
-    out.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+    out.numbers.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue] : 0.0);
+  }
+  if ([options[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    out.canvasColor = [options[@"canvasColor"] UTF8String];
   }
   return out;
 }

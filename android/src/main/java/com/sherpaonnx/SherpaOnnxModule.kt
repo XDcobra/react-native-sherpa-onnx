@@ -4835,11 +4835,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  /** E23: the canvas and per-segment framing of an options map, `[w, h, bg, r, g, b, radius, (fit, x, y, zoom, crop) per segment]`. */
+  /** E23: the canvas and per-segment framing of an options map, `[w, h, bg, radius, (fit, x, y, zoom, crop) per segment]`. */
   private fun framingOf(options: ReadableMap?): DoubleArray? {
     if (options == null || !options.hasKey("framing") || options.isNull("framing")) return null
     val arr = options.getArray("framing") ?: return null
     return DoubleArray(arr.size()) { i -> arr.getDouble(i) }
+  }
+
+  /** E23: `canvas.background.color` as the caller wrote it (parsed natively), or null. */
+  private fun canvasColorOf(options: ReadableMap?): String? {
+    if (options == null || !options.hasKey("canvasColor") || options.isNull("canvasColor")) return null
+    return options.getString("canvasColor")
   }
 
   /** getMaxConcurrentVideoDecoders (E24): the decoder budget for a stream. */
@@ -4889,12 +4895,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         0
       }
     val framing = framingOf(options)
+    val canvasColor = canvasColorOf(options)
     decodeExecutor.execute {
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
         @Suppress("UNCHECKED_CAST")
         val raw = com.sherpaonnx.video.VideoBufferNative.nativeGetExportOutputSize(
-          bufferId, maxSide, framing,
+          bufferId, maxSide, framing, canvasColor,
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
         if (raw == null) {
@@ -5013,6 +5020,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (rects.isEmpty()) null else rects.toDoubleArray(),
           textsJson,
           framingOf(options),
+          canvasColorOf(options),
           compositionJson,
         ) as? HashMap<String, Any>
         val err = raw?.get("errorCode") as? String
@@ -5090,6 +5098,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           decodePolicy,
           segments,
           framingOf(options),
+          canvasColorOf(options),
           compositionJson,
         )
         val map = com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json)
@@ -5355,6 +5364,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           textTracks,
           textsJson,
           framingOf(options),
+          canvasColorOf(options),
           compositionJson,
         ) as? HashMap<String, Any>
         if (raw == null) {
@@ -5482,7 +5492,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       )
       val map = com.sherpaonnx.video.preview.VideoPreviewService.setComposition(
         playerId, segments, numbers, paths.toTypedArray(), audio, framingOf(composition),
-        compositionJson,
+        canvasColorOf(composition), compositionJson,
       )
       val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
       if (!err.isNullOrEmpty()) {
@@ -5708,8 +5718,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.audiopeaks.AudioPeaksService.compute(request, ::resolveMixFile, promise)
   }
 
-  override fun renderAudioPeaksImage(peaksId: String, numbers: ReadableArray, promise: Promise) {
-    com.sherpaonnx.audiopeaks.AudioPeaksService.renderImage(peaksId, numbers, promise)
+  override fun renderAudioPeaksImage(
+    peaksId: String,
+    numbers: ReadableArray,
+    waveColor: String,
+    backgroundColor: String,
+    promise: Promise,
+  ) {
+    com.sherpaonnx.audiopeaks.AudioPeaksService.renderImage(
+      peaksId, numbers, waveColor, backgroundColor, promise,
+    )
   }
 
   override fun cancelAudioPeaks(operationId: String, promise: Promise) {
