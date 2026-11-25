@@ -569,6 +569,19 @@ bool pa_copy_offline_frames(const std::string &bufferId, int64_t startFrame, flo
   return true;
 }
 
+bool pa_get_offline_channel_count(const std::string &bufferId, int *channelCount,
+                                  std::string *errorCode, std::string *errorMessage) {
+  std::lock_guard<std::mutex> lock(g_pa_mutex);
+  auto it = g_pa_offline.find(bufferId);
+  if (it == g_pa_offline.end()) {
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
+    if (errorMessage) *errorMessage = "Offline buffer not found";
+    return false;
+  }
+  if (channelCount) *channelCount = std::max(it->second->channelCount, 1);
+  return true;
+}
+
 bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int frameCount,
                                std::vector<float> *out, std::string *errorCode,
                                std::string *errorMessage) {

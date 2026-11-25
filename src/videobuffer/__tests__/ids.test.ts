@@ -15,7 +15,6 @@ jest.mock('react-native', () => {
     releaseVideoBuffer: jest.fn(),
     createOfflineImageBufferFromVideo: jest.fn(),
     createOfflineAudioBufferFromVideo: jest.fn(),
-    configureVideoBuffer: jest.fn(),
     configureCodecs: jest.fn(),
     cancelDecode: jest.fn(),
     exportVideo: jest.fn(),
@@ -50,7 +49,6 @@ jest.mock('react-native', () => {
 });
 
 import {
-  configureVideoBuffer,
   createEmptyLiveVideoBuffer,
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
@@ -133,7 +131,6 @@ describe('videobuffer public API mapping', () => {
       createOfflineAudioBufferFromVideo: jest.Mock;
       createOfflineImageBufferFromVideo: jest.Mock;
       cancelDecode: jest.Mock;
-      configureVideoBuffer: jest.Mock;
       configureCodecs: jest.Mock;
       exportVideo: jest.Mock;
       probeVideoFileDuration: jest.Mock;
@@ -241,12 +238,6 @@ describe('videobuffer public API mapping', () => {
     expect(seen).toEqual(['packetsAppended']);
     unsub();
     expect(rn.__listenerCount()).toBe(0);
-  });
-
-  it('configureVideoBuffer delegates to configureCodecs', async () => {
-    rn.__mockNative.configureCodecs.mockResolvedValue(undefined);
-    await configureVideoBuffer();
-    expect(rn.__mockNative.configureCodecs).toHaveBeenCalled();
   });
 
   it('maps createOfflineAudioBufferFromVideo and defaults 16 kHz', async () => {

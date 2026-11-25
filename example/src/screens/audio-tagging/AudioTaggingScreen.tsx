@@ -972,8 +972,8 @@ export default function AudioTaggingScreen() {
                       </Text>
                     </View>
                     <Text style={styles.timelineMeta}>
-                      #{seg.segmentIndex} · {formatSeconds(seg.startTime)}–
-                      {formatSeconds(seg.endTime)} · {seg.durationMs}ms
+                      #{seg.segmentIndex} · {formatSeconds(seg.startMs / 1000)}–
+                      {formatSeconds(seg.endMs / 1000)} · {seg.durationMs}ms
                     </Text>
                     <Text style={styles.timelineExpand}>
                       {expanded ? 'Hide' : 'Top-K'}

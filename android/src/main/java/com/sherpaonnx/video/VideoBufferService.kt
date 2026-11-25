@@ -2,6 +2,7 @@ package com.sherpaonnx.video
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -237,6 +238,6 @@ internal object VideoBufferService {
    */
   fun onTrimMemory(level: Int): LongArray? {
     if (!initialized) return null
-    return VideoBufferNative.nativeOnTrimMemory(level)
+    return VideoBufferNative.nativeOnTrimMemory(level, Build.VERSION.SDK_INT)
   }
 }

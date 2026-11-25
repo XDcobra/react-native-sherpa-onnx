@@ -5,7 +5,6 @@ import type {
   OfflineTextBufferIdSource,
   TextSpatialSpanLevel,
 } from '../textbuffer/types';
-import type { OcrDetectModelResult } from '../types/modelDetect';
 import type { OcrCustomConfig } from './customConfig';
 
 /** Public OCR model types. `auto` resolves via layout detect. */
@@ -210,9 +209,6 @@ export type OcrVlmOptions = {
   maxNewTokens?: number;
 };
 
-/** @deprecated Use {@link OcrVlmOptions} / top-level `maxNewTokens`. */
-export type OcrDocVlmOptions = OcrVlmOptions;
-
 /** Official PaddleOCR-VL `smart_resize` pixel bounds. */
 export const PADDLEOCR_VL_MIN_PIXELS = 112896;
 export const PADDLEOCR_VL_OFFICIAL_MAX_PIXELS = 1003520;
@@ -409,9 +405,6 @@ export type OcrVlmStopReason =
   | 'max_new_tokens'
   | 'invalid_sequence';
 
-/** @deprecated Use {@link OcrVlmStopReason}. */
-export type OcrDocVlmStopReason = OcrVlmStopReason;
-
 export type OcrStopReasonOf<F extends OcrInstructionFamily> = {
   doc_vlm: 'doctag_end' | 'eos' | 'max_new_tokens' | 'invalid_sequence';
   nemotron_parse: 'eos' | 'max_new_tokens';
@@ -487,9 +480,6 @@ export type OcrRecognizeResultOf<F extends OcrFamily> =
     : F extends 'ppocr' | 'doctr'
     ? { family: F; spanCount: number }
     : never;
-
-/** @deprecated Use {@link OcrDetectModelResult} from `../types/modelDetect`. */
-export type OcrDetectResult = OcrDetectModelResult;
 
 export interface OcrEngineOf<F extends OcrFamily> {
   readonly instanceId: string;

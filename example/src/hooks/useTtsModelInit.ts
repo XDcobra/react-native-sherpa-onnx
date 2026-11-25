@@ -21,7 +21,7 @@ import {
   listModelsAtPath,
 } from 'react-native-sherpa-onnx/utils';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
   toDetectSource,
@@ -130,7 +130,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
       if (downloadedModelIds.includes(modelFolder)) {
         return getFileModelPath(modelFolder, ModelCategory.Tts);
       }
-      return getAssetModelPath(modelFolder);
+      return getBundledModelFileSource(modelFolder);
     },
     [downloadedModelIds, padModelIds, padModelsPath]
   );

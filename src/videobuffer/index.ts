@@ -14,7 +14,6 @@ import {
   getOfflineImageBufferInfo,
   releaseOfflineImageBuffer,
 } from '../imagebuffer';
-import { configureCodecs } from '../codec';
 import { normalizeVideoTexts } from './texts';
 import type { CodecDecision } from '../codec/types';
 import {
@@ -46,7 +45,6 @@ import {
   resolvePipelineAudioBufferId,
 } from '../audiobuffer';
 import type {
-  ConfigureVideoBufferOptions,
   CreateEmptyLiveVideoBufferOptions,
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
@@ -1054,16 +1052,6 @@ export async function createOfflineAudioBufferFromVideo(
 }
 
 /**
- * Apply global codec policy/budgets (alias of `configureCodecs()`).
- * @throws {Error} `CODEC_INVALID_ARGUMENT` — invalid policy or budget outside 1–4.
- */
-export async function configureVideoBuffer(
-  _options?: ConfigureVideoBufferOptions
-): Promise<void> {
-  await configureCodecs();
-}
-
-/**
  * Tap live-video audio into a recording AudioBuffer. `stop()` ends the tap and finalizes audio.
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
@@ -1827,7 +1815,6 @@ export type {
   RenderVideoThumbnailsOptions,
   RenderVideoThumbnailsResult,
   VideoThumbnailFrame,
-  ConfigureVideoBufferOptions,
   CreateEmptyLiveVideoBufferOptions,
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,

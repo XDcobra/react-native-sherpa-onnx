@@ -294,7 +294,7 @@ Alignment-specific layout detection **without** initializing the engine. For cat
 ```ts
 function detectAlignmentModel(
   source: FileSource,
-  options?: { modelType?: AlignmentModelType; quantization?: QuantizationPreference }
+  options?: { modelType?: AlignmentModelFamily; quantization?: QuantizationPreference }
 ): Promise<AlignmentDetectModelResult>;
 ```
 
@@ -490,8 +490,8 @@ Caveats:
 
 | Type | Description |
 | --- | --- |
-| `AlignmentModelType` | `'wav2vec2' \| 'auto'` |
-| `AlignmentConcreteModelType` | `'wav2vec2'` |
+| `AlignmentModelFamily` | `'wav2vec2' \| 'auto'` |
+| `AlignmentConcreteModelFamily` | `'wav2vec2'` |
 | `AlignmentGranularity` | `'sentence' \| 'word' \| 'character'` |
 | `AlignmentTimingMode` | `'proportional' \| 'estimated' \| 'aligned' \| 'accurate' \| 'vad'` |
 | `AlignmentMappingStrategy` | `'asr_mediated' \| 'chunked_forced_ctc'` |

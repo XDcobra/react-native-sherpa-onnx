@@ -271,7 +271,7 @@ describe('createAudioTagging - segmented mode', () => {
     },
   ];
 
-  it('reports segment times in ms next to the deprecated second fields', async () => {
+  it('reports segment times in ms', async () => {
     const engine = await makeEngine();
     (segmentOfflineBuffer as jest.Mock).mockResolvedValue({
       segmentBufferId: 'seg_off_temp',
@@ -300,9 +300,6 @@ describe('createAudioTagging - segmented mode', () => {
         startMs: 2000,
         endMs: 3000,
         durationMs: 1000,
-        totalSegments: 2,
-        startTime: 2,
-        endTime: 3,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(

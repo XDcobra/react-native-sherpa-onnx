@@ -211,6 +211,8 @@ describe('asrMediated/driver pipeline', () => {
       16000,
       'word',
       'en',
+      undefined,
+      undefined,
       undefined
     );
     expect(onProgress).toHaveBeenCalledTimes(2);

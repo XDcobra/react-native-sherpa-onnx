@@ -43,7 +43,7 @@ import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import { getSegments } from 'react-native-sherpa-onnx/segment';
 import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
   toDetectSource,
@@ -207,7 +207,7 @@ export default function OfflinePipelineShowcaseScreen() {
             const source = sttPadSet.has(folder)
               ? getFileModelPath(folder, ModelCategory.Stt, padPath)
               : sttAssetSet.has(folder)
-              ? getAssetModelPath(folder)
+              ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
             const detected = await detectSttModel(
               await toDetectSource(source),
@@ -228,7 +228,7 @@ export default function OfflinePipelineShowcaseScreen() {
             const source = ttsPadSet.has(folder)
               ? getFileModelPath(folder, ModelCategory.Tts, padPath)
               : ttsAssetSet.has(folder)
-              ? getAssetModelPath(folder)
+              ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
             const detected = await detectTtsModel(
               await toDetectSource(source),

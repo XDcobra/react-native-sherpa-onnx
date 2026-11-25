@@ -144,6 +144,7 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 - The OS reports memory pressure through `onTrimMemory` / `onLowMemory`; `onMemoryPressure` delivers these to JS (see [memory-pressure.md](memory-pressure.md)). Test with `adb shell am send-trim-memory <package> RUNNING_CRITICAL`.
 - Use `adb shell dumpsys meminfo <package>` during testing to monitor native heap usage.
 - Devices with ≤ 2 GB RAM should use only small/int8 models and a single engine at a time.
+- **Video decoders and trim signals:** the video buffer drops idle decoders and decode sessions when the system reports memory pressure through `onTrimMemory`. Up to Android 13 the level `TRIM_MEMORY_COMPLETE` (80) and `onLowMemory` count as critical. Since Android 14 (API 34) the system sends only `TRIM_MEMORY_UI_HIDDEN` (20) and `TRIM_MEMORY_BACKGROUND` (40) and no longer calls `onLowMemory`, so on API 34 and newer `TRIM_MEMORY_BACKGROUND` (the app went to the background) counts as critical; `UI_HIDDEN` stays moderate on every version.
 
 ### General signals
 

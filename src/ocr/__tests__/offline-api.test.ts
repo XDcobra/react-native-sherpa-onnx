@@ -80,7 +80,6 @@ describe('ocr offline API', () => {
     mockNative.cancelOcrRecognize.mockResolvedValue(undefined);
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'ppocr',
       family: 'ppocr',
       detectedModels: [{ type: 'ppocr', modelDir: '/models/ppocrv6-tiny' }],
@@ -289,7 +288,6 @@ describe('ocr offline API', () => {
   it('detectOcrModel trusts native success without TS path completeness', async () => {
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'ppocr',
       paths: { det: '/models/x/det.onnx' },
       detectedModels: [],
@@ -327,7 +325,6 @@ describe('ocr offline API', () => {
   it('detectOcrModel returns doctr paths with manifest', async () => {
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'doctr',
       family: 'doctr',
       detectedModels: [{ type: 'doctr', modelDir: '/models/onnxtr-default' }],
@@ -358,7 +355,6 @@ describe('ocr offline API', () => {
   it('detectOcrModel trusts native success when doctr manifest is absent from paths', async () => {
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'doctr',
       paths: { det: '/m/det.onnx', rec: '/m/rec.onnx' },
       detectedModels: [],
@@ -1394,7 +1390,6 @@ describe('ocr offline API', () => {
   it('detectOcrModel accepts a mocked doc_vlm payload', async () => {
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'doc_vlm',
       paths: docVlmPaths,
       detectedModels: [
@@ -1415,7 +1410,6 @@ describe('ocr offline API', () => {
   it('detectOcrModel trusts native success for a partial doc_vlm paths map', async () => {
     mockNative.detectOcrModel.mockResolvedValue({
       success: true,
-      ok: true,
       modelType: 'doc_vlm',
       paths: { vision_encoder: '/models/docvlm/vision_encoder.onnx' },
       detectedModels: [],

@@ -48,7 +48,7 @@ void RegisterFakeDecoderProviders() {
   }
 }
 
-/** The AOSP software MediaCodec decoders (`c2.android.*`, `OMX.google.*`). */
+/** The AOSP software MediaCodec codecs (`c2.android.*`, `OMX.google.*`). */
 bool IsGoogleSoftwareCodec(const char* name) {
   std::string n(name);
   for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -133,7 +133,10 @@ void RegisterNamedVideoCodec(const char* name, const char* codec, bool encoder,
   p.caps.maxBitDepthGpu = sherpa_onnx::codec::MaxBitDepthForProfiles(codec, profiles);
   p.caps.hdrEditing = encoder && hdrEditing;
   p.caps.hlgEditing = encoder && hlgEditing;
-  if (!encoder && !hardware && IsGoogleSoftwareCodec(name)) {
+  // Decode: they reject streams FFmpeg handles. Encode: the Google VP9
+  // encoder writes no colour space into the bitstream, the bundled libvpx
+  // does; both come behind the bundled software codec.
+  if (!hardware && IsGoogleSoftwareCodec(name)) {
     p.rank = sherpa_onnx::codec::kRankLastResort;
   }
   p.caps.measuredFps1080Low =

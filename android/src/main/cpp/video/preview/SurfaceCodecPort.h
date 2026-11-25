@@ -35,6 +35,11 @@ class SurfaceCodecPort {
   /** Copies `data` into `slot` and queues it. False when it does not fit. */
   virtual bool QueueInput(ssize_t slot, const uint8_t* data, size_t size,
                           int64_t ptsUs, uint32_t flags) = 0;
+  /** Gives a dequeued `slot` back unused (queued empty, size 0, no flags), for
+   *  a packet that was not queued. Without it the decoder loses the slot. */
+  virtual void ReturnInput(ssize_t slot) {
+    QueueInput(slot, nullptr, 0, 0, 0);
+  }
   virtual OutKind DequeueOutput(int64_t timeoutUs, Output* out) = 0;
   virtual void ReleaseOutput(ssize_t index, bool render, int64_t atNs) = 0;
   virtual void Flush() = 0;

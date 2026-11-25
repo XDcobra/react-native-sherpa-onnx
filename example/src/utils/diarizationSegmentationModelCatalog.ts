@@ -16,7 +16,7 @@ import {
 } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  getAssetModelPath,
+  getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
 } from '../modelConfig';
@@ -140,9 +140,9 @@ export function getDiarizationSegmentationModelPathConfig(
     return getFileModelPath(modelId, ModelCategory.Diarization);
   }
   if (ctx.bundledFolders.includes(modelId)) {
-    return getAssetModelPath(modelId);
+    return getBundledModelFileSource(modelId);
   }
-  return getAssetModelPath(modelId);
+  return getBundledModelFileSource(modelId);
 }
 
 export async function loadDiarizationSegmentationModelCatalog(): Promise<DiarizationSegmentationCatalogSnapshot> {

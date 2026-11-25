@@ -564,31 +564,6 @@ export async function runAccurateAsrMediated(
             startSample: job.anchor.startSample,
             sampleCount: frameCount,
           };
-          if (numThreadsOpt != null) {
-            return await SherpaOnnx.alignAccurateFromPcm(
-              resolvedModelPath,
-              preparedText,
-              pcm,
-              audioInfo.sampleRate,
-              granularity,
-              languageOpt,
-              vocabPath,
-              providerOpt,
-              numThreadsOpt
-            );
-          }
-          if (providerOpt) {
-            return await SherpaOnnx.alignAccurateFromPcm(
-              resolvedModelPath,
-              preparedText,
-              pcm,
-              audioInfo.sampleRate,
-              granularity,
-              languageOpt,
-              vocabPath,
-              providerOpt
-            );
-          }
           return await SherpaOnnx.alignAccurateFromPcm(
             resolvedModelPath,
             preparedText,
@@ -596,7 +571,9 @@ export async function runAccurateAsrMediated(
             audioInfo.sampleRate,
             granularity,
             languageOpt,
-            vocabPath
+            vocabPath,
+            providerOpt,
+            numThreadsOpt
           );
         } catch (error) {
           throw mapNativeAsrMediatedError(error);

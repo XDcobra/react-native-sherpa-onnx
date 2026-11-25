@@ -127,12 +127,6 @@ export type AudioTaggingSegmentEvent = {
   endMs: number;
   durationMs: number;
   result: AudioTaggingResult;
-  /** @deprecated Use `segmentCount`. */
-  totalSegments: number;
-  /** @deprecated Seconds; use `startMs`. */
-  startTime: number;
-  /** @deprecated Seconds; use `endMs`. */
-  endTime: number;
 };
 
 export type SegmentedAudioTaggingResult = {

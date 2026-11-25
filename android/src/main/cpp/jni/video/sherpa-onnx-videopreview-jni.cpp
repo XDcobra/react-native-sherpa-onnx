@@ -523,13 +523,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeAppLifecycle(
     JNIEnv*, jclass, jboolean background) {
   if (background != JNI_TRUE) return;
-  for (const auto& id : PreviewRegistry::Instance().Ids()) {
-    auto p = PreviewRegistry::Instance().Get(id);
-    if (!p) continue;
-    PreviewInput in;
-    in.kind = PreviewInputKind::AppBackground;
-    p->Post(in, p->state().positionUs);
-  }
+  PreviewRegistry::Instance().NotifyAppBackground();
 }
 #endif
 

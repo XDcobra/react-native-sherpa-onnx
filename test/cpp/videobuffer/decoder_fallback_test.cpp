@@ -406,3 +406,37 @@ TEST(SecureCodecRegistration, SecureCodecsNeverReachTheCatalogOrAPlan) {
   }
   codec::CodecCatalog::Instance().Clear();
 }
+
+// The Google VP9 encoder writes no colour space into the bitstream; the bundled
+// libvpx (FFmpeg) does. Software VP9 encode must plan the bundled encoder first
+// and keep the Google one as the next candidate.
+TEST(EncoderPlanOrder, BundledVp9BeforeGoogleSoftwareEncoder) {
+  codec::CodecCatalog::Instance().Clear();
+  RegisterNamedVideoCodec("c2.android.vp9.encoder", "vp9", true, false, 0, 0,
+                          4096, 4096, 2, 2, 0, 16, 16, 4, 0);
+  codec::Provider b;
+  b.media = codec::Media::Video;
+  b.dir = codec::Direction::Encode;
+  b.codec = "vp9";
+  b.tier = codec::Tier::Software;
+  b.origin = codec::Origin::Bundled;
+  b.name = "ffmpeg.vp9";
+  b.caps.maxW = 7680;
+  b.caps.maxH = 4320;
+  codec::CodecCatalog::Instance().Register(b);
+  codec::Request req;
+  req.media = codec::Media::Video;
+  req.dir = codec::Direction::Encode;
+  req.stream.codec = "vp9";
+  req.stream.width = 640;
+  req.stream.height = 360;
+  req.stream.fps = 30;
+  for (auto policy : {codec::Policy::Software, codec::Policy::PreferHardware}) {
+    req.policy = policy;
+    const auto plan = codec::MakePlan(req, codec::CodecCatalog::Instance());
+    ASSERT_EQ(plan.steps.size(), 2u);
+    EXPECT_EQ(plan.steps[0].provider->name, "ffmpeg.vp9");
+    EXPECT_EQ(plan.steps[1].provider->name, "c2.android.vp9.encoder");
+  }
+  codec::CodecCatalog::Instance().Clear();
+}

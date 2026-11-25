@@ -5,7 +5,7 @@ import type { ExtractArchiveResult } from './extraction/types';
 /**
  * TurboModule init bridge option shapes (flat ReadableMap / NSDictionary).
  * Must live in this file — React Native codegen does not resolve imported type aliases.
- * Builders: `buildSttInitBridgeOptions`, `buildOnlineSttInitBridgeOptions`, `buildTtsInitBridgeOptions`, `buildVadInitBridgeOptions`.
+ * Builders: `buildSttInitBridgeOptions`, `buildStreamingSttInitBridgeOptions`, `buildTtsInitBridgeOptions`, `buildVadInitBridgeOptions`.
  */
 
 /** `initializeStt(instanceId, options)` — offline STT. */
@@ -358,8 +358,6 @@ export type OcrRecognizeBridgeOptions = {
 /** Native result from `detectOcrModel`. */
 export type OcrDetectNativeResult = {
   success: boolean;
-  /** @deprecated Prefer `success`; kept for older native bridges. */
-  ok?: boolean;
   error?: string;
   errorMessage?: string;
   errorCode?: string;
@@ -386,7 +384,7 @@ export type OcrDetectNativeResult = {
     patch_embed_data?: string;
     pos_embed?: string;
   };
-  /** Legacy path map (string values). */
+  /** Path map (string values). */
   files?: {
     det?: string;
     rec?: string;
@@ -420,7 +418,7 @@ export type OcrDetectNativeResult = {
   recPath?: string;
   clsPath?: string;
   recDictPath?: string;
-  /** `ocr_manifest.json` path — doctr family (top-level legacy). */
+  /** `ocr_manifest.json` path — doctr family (top-level). */
   manifestPath?: string;
 };
 
@@ -3744,7 +3742,6 @@ export interface Spec extends TurboModule {
     errorMessage?: string;
   }>;
 
-  configureVideoBuffer(options?: Object): Promise<void>;
   configureCodecs(options?: Object): Promise<void>;
   getCodecInfo(): Promise<string>;
 

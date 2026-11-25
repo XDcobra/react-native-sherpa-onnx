@@ -88,6 +88,10 @@ bool pa_copy_offline_frames(const std::string &bufferId, int64_t startFrame, flo
                             int64_t destFloats, int64_t *outFrames, std::string *errorCode,
                             std::string *errorMessage);
 
+/** Channel count of an offline buffer (frames are this many interleaved floats). */
+bool pa_get_offline_channel_count(const std::string &bufferId, int *channelCount,
+                                  std::string *errorCode, std::string *errorMessage);
+
 bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int frameCount,
                                std::vector<float> *out, std::string *errorCode,
                                std::string *errorMessage);

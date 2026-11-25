@@ -235,6 +235,8 @@ function getOfflineAudioBufferSamplesSlice(
 const head = getOfflineAudioBufferSamplesSlice(offline, 0, 320);
 ```
 
+`startFrame` and `frameCount` count **frames**: a frame has one sample per channel (interleaved), so the result holds `frameCount * channelCount` floats. It is shorter near the end of the buffer and empty past it. For a mono buffer, frames and samples are the same numbers.
+
 Supports both in-memory offline buffers (`info.storageKind === 'ram'`) and file-backed offline buffers (`info.storageKind === 'mmap'`).
 
 Each call returns a **new** array backed by native memory; it is freed when the JS garbage collector collects the array. The size is reported to the JS engine, so dropped slices are collected in time, but code that reads many windows in a loop should reuse one array with `copyOfflineAudioBufferSamplesInto`.
