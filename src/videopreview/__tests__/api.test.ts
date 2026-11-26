@@ -226,13 +226,13 @@ describe('videopreview api', () => {
   });
 
   it('sends only the documented create options to native', async () => {
-    // Unknown keys (an old test-only fault option among them) stay in JS.
+    // Unknown keys stay in JS.
     await createVideoPreviewPlayer(OFF, {
-      __testFaults: { audioOutputFailAfterMs: 1500 },
+      notAnOption: true,
       volume: 0.5,
     } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
     const sent = mockNative.createVideoPreviewPlayer.mock.calls.at(-1)?.[1];
-    expect(sent).not.toHaveProperty('__testFaults');
+    expect(sent).not.toHaveProperty('notAnOption');
     expect(Object.keys(sent ?? {}).sort()).toEqual(
       [
         'audio',
