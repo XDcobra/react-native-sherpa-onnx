@@ -902,19 +902,12 @@ function rateAfterHold(states: StateAt[], samples: Sample[]) {
 }
 
 async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
-  // A realtime producer of a clip with B-frames, followed 50 ms behind: it
-  // delivers in real time (the ingest takes the clip's 5 s), so after its
-  // first hold at the edge the preview plays on at the speed of real time.
+  // A realtime producer of a clip with B-frames. The preview plays before the
+  // producer starts, so it holds at the empty edge first; the producer
+  // delivers in real time (the ingest takes the clip's 5 s), so after that
+  // hold the preview plays on at the speed of real time.
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
   const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const t0 = Date.now();
-  let ingestMs = -1;
-  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
-    pacing: 'realtime',
-  }).then(() => {
-    ingestMs = Date.now() - t0;
-  });
-  await sleep(300);
   const player = await createVideoPreviewPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
@@ -923,11 +916,19 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
   const off = player.addListener('stateChanged', (e) =>
     states.push({ t: Date.now(), state: e.state, positionMs: e.positionMs })
   );
+  show(player);
+  await sleep(300);
+  await player.play();
+  await sleep(200);
+  const t0 = Date.now();
+  let ingestMs = -1;
+  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
+    pacing: 'realtime',
+  }).then(() => {
+    ingestMs = Date.now() - t0;
+  });
   const samples: Sample[] = [];
   try {
-    show(player);
-    await sleep(300);
-    await player.play();
     while (ingestMs < 0 && Date.now() - t0 < 12000) {
       await sleep(100);
       const s = await player.getSnapshot();
@@ -1039,6 +1040,13 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
       audioAtEnd,
       states: states.map((s) => s.state),
       last,
+      // position / edge / state every 150 ms, from the play
+      rows: samples.map(
+        (r) =>
+          `${r.t - samples[0]!.t}:${Math.round(r.positionMs)}/${Math.round(
+            r.edgeMs
+          )}:${r.state}`
+      ),
     };
   } finally {
     off();
