@@ -717,7 +717,29 @@ describe('stt segmented transcribe', () => {
         expect(p).toMatchObject({
           currentSegmentStartMs: 0,
           currentSegmentEndMs: 4000,
+          // The audio duration of the one segment, not the wall clock time.
+          currentSegmentDurationMs: 4000,
         });
+      }
+    });
+
+    it('single-pass progress reports the audio duration even for a slow run', async () => {
+      const stt = await createSTT({
+        modelSource: { kind: 'fs', path: '/models/stt' },
+      });
+      const now = jest.spyOn(Date, 'now');
+      let clock = 1_000_000;
+      now.mockImplementation(() => (clock += 9_000));
+      try {
+        const onProgress = jest.fn();
+        await stt.transcribe(AUDIO, TEXT_OUT, { onProgress });
+        const calls = onProgress.mock.calls.map(([p]) => p);
+        expect(calls.map((p) => p.currentSegmentDurationMs)).toEqual([
+          4000, 4000,
+        ]);
+        expect(calls[1].elapsedMs).toBeGreaterThan(4000);
+      } finally {
+        now.mockRestore();
       }
     });
 

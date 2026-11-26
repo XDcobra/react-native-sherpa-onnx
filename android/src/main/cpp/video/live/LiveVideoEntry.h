@@ -24,6 +24,16 @@ struct LiveVideoOptions {
   SpoolOptions spool;
 };
 
+/**
+ * The bridges' `createEmptyLiveVideoBuffer` options. `retentionMode`: 0
+ * session, 1 none, 2 maxSeconds (`retentionSeconds` finite and > 0), 3 path
+ * (`retentionPath` not empty). `kErrInvalidArgument` for anything else.
+ */
+Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
+                             double retentionSeconds,
+                             const std::string& retentionPath,
+                             LiveVideoOptions* out);
+
 class LiveVideoEntry : public VideoEntry, public PacketSource {
  public:
   static std::shared_ptr<LiveVideoEntry> Create(const LiveVideoOptions& opts,
@@ -87,6 +97,10 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
   bool TryBeginIngest();
   void EndIngest();
 
+  /**
+   * Test hook: called with each event type the buffer emits (packetsAppended,
+   * gopCommitted, spoolOverflow, spoolError, finished), under the buffer's lock.
+   */
   using EventFn = std::function<void(const std::string& type)>;
   void SetEventFn(EventFn fn) { eventFn_ = std::move(fn); }
 
@@ -103,6 +117,11 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
    * nominal frame interval bounds the step; 33.333 ms without either.
    */
   int64_t EdgeLocked() const;
+  /** `{liveEdgeUs, frameCount[, totalFramesWritten]}` of the timeline now. */
+  std::string CountsJsonLocked(bool withTotal) const;
+  void EmitLocked(const std::string& type, const std::string& json);
+  /** Delivers the spool's queued spoolOverflow / spoolError events. */
+  void EmitSpoolEventsLocked();
 
   LiveVideoOptions opts_;
   std::string cacheDir_;
@@ -116,6 +135,8 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
   PacketSpool spool_;
   VideoBufferState state_ = VideoBufferState::Recording;
   bool codecSet_ = false;
+  /** A keyframe is in: the next keyframe (or the finish) commits its GOP. */
+  bool openGop_ = false;
   EventFn eventFn_;
   std::condition_variable cv_;
   std::atomic<bool> ingesting_{false};

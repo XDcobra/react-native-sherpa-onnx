@@ -8,9 +8,51 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <string>
 
 namespace sherpa_onnx {
 namespace video {
+
+Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
+                             double retentionSeconds,
+                             const std::string& retentionPath,
+                             LiveVideoOptions* out) {
+  LiveVideoOptions opts;
+  if (std::isfinite(ringSeconds) && ringSeconds >= 1) {
+    opts.ringSeconds = static_cast<int64_t>(ringSeconds);
+  }
+  switch (retentionMode) {
+    case 0:
+      opts.spool.mode = SpoolRetentionMode::Session;
+      break;
+    case 1:
+      opts.spool.mode = SpoolRetentionMode::None;
+      break;
+    case 2:
+      if (!std::isfinite(retentionSeconds) || retentionSeconds <= 0) {
+        return Status::Fail(kErrInvalidArgument,
+                            "retention.seconds must be a finite number > 0");
+      }
+      opts.spool.mode = SpoolRetentionMode::MaxSeconds;
+      opts.spool.maxSeconds = retentionSeconds;
+      break;
+    case 3:
+      if (retentionPath.empty()) {
+        return Status::Fail(kErrInvalidArgument,
+                            "retention.directory is required");
+      }
+      opts.spool.mode = SpoolRetentionMode::Path;
+      opts.spool.directory = retentionPath;
+      break;
+    default:
+      return Status::Fail(kErrInvalidArgument, "unknown retention mode");
+  }
+  if (out != nullptr) {
+    *out = opts;
+  }
+  return Status::Ok();
+}
 
 std::shared_ptr<LiveVideoEntry> LiveVideoEntry::Create(
     const LiveVideoOptions& opts, const std::string& cacheDir) {
@@ -67,21 +109,57 @@ Status LiveVideoEntry::AppendPacket(const EncodedPacket& pkt) {
   if (state_ != VideoBufferState::Recording) {
     return Status::Fail(kErrInvalidState, "append after finish");
   }
+  const int64_t framesBefore = timeline_.frameCount();
   auto st = ring_.Append(pkt, &timeline_);
   if (!st.ok) {
     return st;
   }
-  if (spool_.active()) {
+  const bool appended = timeline_.frameCount() > framesBefore;
+  // The spool holds what the timeline holds (index for index): not the
+  // packets the ring drops before the first keyframe.
+  if (appended && spool_.active()) {
     spool_.Enqueue(pkt);
   }
   ++appendGen_;
   cv_.notify_all();
-  if (eventFn_) {
-    eventFn_("packetsAppended");
+  if (appended) {
+    EmitLocked("packetsAppended", CountsJsonLocked(true));
+    // A keyframe after the first closes the GOP before it.
+    if ((pkt.flags & kSampleKey) != 0) {
+      if (openGop_) EmitLocked("gopCommitted", CountsJsonLocked(false));
+      openGop_ = true;
+    }
   }
-  VideoRegistry::Instance().Emit("packetsAppended", id_, "{}");
+  EmitSpoolEventsLocked();
   audioRing_.EvictBefore(ring_.rangeUs().startUs);
   return Status::Ok();
+}
+
+std::string LiveVideoEntry::CountsJsonLocked(bool withTotal) const {
+  // The same edge as Info().liveEdgeUs.
+  std::string json = "{\"liveEdgeUs\":" + std::to_string(EdgeLocked()) +
+                     ",\"frameCount\":" + std::to_string(timeline_.frameCount());
+  if (withTotal) {
+    json += ",\"totalFramesWritten\":" +
+            std::to_string(timeline_.frameCount() + ring_.droppedBeforeKey());
+  }
+  return json + "}";
+}
+
+void LiveVideoEntry::EmitLocked(const std::string& type,
+                                const std::string& json) {
+  if (eventFn_) {
+    eventFn_(type);
+  }
+  VideoRegistry::Instance().Emit(type, id_, json);
+}
+
+void LiveVideoEntry::EmitSpoolEventsLocked() {
+  for (const auto& ev : spool_.TakeEvents()) {
+    const int64_t written = timeline_.frameCount() + ring_.droppedBeforeKey();
+    EmitLocked(ev.type,
+               "{\"totalFramesWritten\":" + std::to_string(written) + "}");
+  }
 }
 
 Status LiveVideoEntry::AppendAudioPacket(const EncodedPacket& pkt) {
@@ -99,6 +177,8 @@ Status LiveVideoEntry::AppendAudioPacket(const EncodedPacket& pkt) {
   }
   ++appendGen_;
   cv_.notify_all();
+  // A spool error on an audio write is not held back until the next frame.
+  EmitSpoolEventsLocked();
   return Status::Ok();
 }
 
@@ -111,10 +191,14 @@ Status LiveVideoEntry::Finish() {
   state_ = VideoBufferState::Finished;
   spool_.Finish();
   cv_.notify_all();
-  if (eventFn_) {
-    eventFn_("finished");
+  EmitSpoolEventsLocked();
+  // The last GOP is complete now.
+  if (openGop_) {
+    EmitLocked("gopCommitted", CountsJsonLocked(false));
+    openGop_ = false;
   }
-  VideoRegistry::Instance().Emit("finished", id_, "{}");
+  EmitLocked("finished",
+             "{\"frameCount\":" + std::to_string(timeline_.frameCount()) + "}");
   VIDEO_LOGI("video.live finished %s", id_.c_str());
   return Status::Ok();
 }

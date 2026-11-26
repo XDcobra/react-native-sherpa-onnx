@@ -568,6 +568,8 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND` | `synthesize` (voice clone) | `referenceAudioBufferId` not in registry — released before synthesis |
 | `TTS_REFERENCE_AUDIO_BUFFER_KIND_MISMATCH` | `synthesize` (voice clone) | Reference buffer is not an offline audio buffer |
 | `TTS_GENERATE_ERROR` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
+| `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed) |
+| `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
 | `TTS_LEXICON_MISSING` | `createTTS` (auto init) | A `zipvoice` model has lexicons but no English one (`lexicon-en*.txt` / `lexicon-*-en.txt`), so every English word would be skipped. The message names the file (`lexicon-en-us.txt`). Run `ensureModel` for a catalog model, or add the file to the model folder. Setting `lexiconLanguageId` skips the check |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
 | `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |

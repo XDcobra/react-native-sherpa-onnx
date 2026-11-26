@@ -999,10 +999,25 @@ export async function createEmptyOfflineAudioBuffer(
 
 // ==================== Live Audio Buffer ====================
 
+/** A retention cap is a finite number of seconds > 0. */
+function assertRetentionCap(seconds: unknown, label: string): void {
+  if (
+    typeof seconds !== 'number' ||
+    !Number.isFinite(seconds) ||
+    seconds <= 0
+  ) {
+    throw new Error(
+      `AUDIO_INVALID_ARGUMENT: ${label} must be a finite number > 0`
+    );
+  }
+}
+
 /**
  * Create a live audio buffer with a rolling-window ring buffer.
  * `options.sampleRate` defaults to 16000 Hz when omitted.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — native rejected rate, channels, or retention.
+ * A `maxSeconds` retention (or a `path` with `trim: { maxSeconds }`) keeps at least the
+ * newest seconds in the spool and deletes older samples (see {@link LiveBufferRetention}).
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — a retention cap that is not a finite number > 0, or native rejected rate, channels, or retention.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveAudioBuffer(
@@ -1036,6 +1051,7 @@ export async function createEmptyLiveAudioBuffer(
   } else if (retention === 'none') {
     retentionMode = 'none';
   } else if (typeof retention === 'object' && retention.mode === 'maxSeconds') {
+    assertRetentionCap(retention.seconds, 'retention.seconds');
     retentionMode = 'maxSeconds';
     retentionSeconds = retention.seconds;
     retentionPath = retention.path;
@@ -1048,6 +1064,10 @@ export async function createEmptyLiveAudioBuffer(
       typeof retention.trim === 'object' &&
       'maxSeconds' in retention.trim
     ) {
+      assertRetentionCap(
+        retention.trim.maxSeconds,
+        'retention.trim.maxSeconds'
+      );
       retentionTrim = 'maxSeconds';
       retentionTrimMaxSeconds = retention.trim.maxSeconds;
     }

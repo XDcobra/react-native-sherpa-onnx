@@ -126,7 +126,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "instanceId is required", null)
+      promise.reject(PunctuationErrorCodes.INVALID_ARGUMENT, "instanceId is required", null)
       return
     }
     val parsed = PunctuationInitOptionsParser.parse(options)

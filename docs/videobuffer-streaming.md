@@ -256,7 +256,7 @@ Creates `state: 'recording'` with no packets yet. A native camera/producer or `i
 | `ringSeconds` | `10` | Seconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
 | `retention: 'session'` | default | Spool for the JS session so finalize / OCR can see more than the ring. |
 | `retention: 'none'` | — | Ring only. Old PTS decode → `VIDEO_FRAME_EVICTED`. Lowest disk. |
-| `retention: { mode: 'maxSeconds', seconds }` | — | Spool capped at `seconds` (plus the ring). Overflow → event `spoolOverflow`. |
+| `retention: { mode: 'maxSeconds', seconds }` | — | Spool keeps the newest `seconds` (`> 0`, else `VIDEO_INVALID_ARGUMENT`). Older data is deleted while recording in whole pieces that start on a keyframe and are a quarter of `seconds` long, or one keyframe interval if that is longer; the spool holds up to `seconds` plus one such piece (with a 2 s cap and a keyframe each second: 2 s to 3 s). Each deletion → event `spoolOverflow`; `seekableStartUs` moves forward, and an older PTS → `VIDEO_FRAME_EVICTED`. |
 | `retention: { mode: 'path', directory }` | — | Spool files under `directory`. |
 
 Decoder budgets and policies live in [`configureCodecs`](./codecs.md) (preview = `display`, OCR/export after finalize = `cpu`). See the [offline](videobuffer-offline.md) page.
@@ -346,13 +346,14 @@ Returns an unsubscribe function. Events for other live ids are ignored.
 
 | `event.type` | When | Fields to read |
 | --- | --- | --- |
-| `packetsAppended` | Encoded packets appended | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
-| `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `packetsAppended` | A frame entered the buffer (not the frames before the first keyframe) | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
+| `gopCommitted` | A GOP is complete: the next keyframe arrived, or the buffer was finalized | `liveEdgeUs`, `frameCount` |
+| `spoolOverflow` | A `maxSeconds` spool deleted its oldest data, or the spool writer fell behind and dropped packets up to the next keyframe | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (also expect `VIDEO_SPOOL_IO` on a later call) |
-| `finished` | After a successful finalize | `frameCount` |
+| `finished` | After a successful finalize (after the last `gopCommitted`) | `frameCount` |
+| `audioTapGap` | The [audio tap](#createliveaudiobufferfromlivevideolive-options) skipped audio the buffer had dropped | `sampleIndex`, `mediaTimeMs`, `skippedMs` |
 
-Shared on every event: `liveBufferId`.
+Shared on every event: `liveBufferId`. `frameCount` is the frames in the buffer's timeline, as `getVideoBufferInfo` reports it; `totalFramesWritten` also counts the frames before the first keyframe.
 
 #### `finalizeLiveVideoBuffer(live)`
 
@@ -398,7 +399,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 ```ts
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: { targetSampleRateHz?: number; windowSeconds?: number; startAt?: 'oldest' | 'liveEdge' }
+  options?: CreateLiveAudioFromLiveVideoOptions // { targetSampleRateHz?, windowSeconds? }
 ): Promise<{ audio: LiveAudioBufferRef; mediaStartMs: number; stop(): Promise<void> }>;
 ```
 
@@ -421,7 +422,7 @@ const tap = await createLiveAudioBufferFromLiveVideo(live, { targetSampleRateHz:
 //       hasActiveSpool: true,
 //     },
 //   },
-//   mediaStartMs: 0,
+//   mediaStartMs: 0, // 5000 when the ring already dropped the first 5 s
 //   stop: async () => { … },
 // }
 ```
@@ -433,20 +434,29 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `targetSampleRateHz` omitted | `16000` | Resample tap to 16 kHz. |
-| `targetSampleRateHz: 0` | — | Keep source rate. |
+| `targetSampleRateHz: 0` | — | Keep the clip's audio rate. |
 | `targetSampleRateHz > 0` | — | Exact tap rate. |
+| `windowSeconds` | `60` | Ring of the tap's live AudioBuffer in RAM (its `ringSeconds`). |
 
-`windowSeconds` and `startAt` are accepted on the options object; only `targetSampleRateHz` changes the tap today.
+A negative or non-finite rate, or a `windowSeconds` that is not a finite number > 0, rejects with `VIDEO_INVALID_ARGUMENT`. A `startAt` option is rejected with `VIDEO_INVALID_ARGUMENT`.
+
+The tap starts at the oldest audio the live buffer still holds and reads on from there: on a ring-only or `maxSeconds` buffer that is later than the clip's start, and `mediaStartMs` says where. Audio the buffer drops before the tap reads it is skipped, not filled with silence. Each skip of more than 1 ms emits an `audioTapGap` event on `subscribeLiveVideoBufferEvents`: from PCM sample `sampleIndex` on, the media time is `mediaTimeMs` (and runs on with the samples), and `skippedMs` of audio is missing before it. Sample `i` before the first gap is at `mediaStartMs + i / sampleRate × 1000`.
+
+```ts
+const stopEvents = subscribeLiveVideoBufferEvents(live, (e) => {
+  if (e.type === 'audioTapGap') console.warn('tap gap', e.sampleIndex, e.mediaTimeMs, e.skippedMs);
+});
+```
 
 **Returns**
 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Live AudioBuffer ref. Release with `releasePipelineAudioBuffer` after `stop()`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0. |
+| `mediaStartMs` | Video-timeline time of PCM sample 0: the first sample of the oldest audio packet the buffer held (at the clip's start, after the encoder priming when the container reports its length). |
 | `stop()` | Ends the tap and finalizes the live AudioBuffer. |
 
-No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`.
+No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`. When the native tap does not start, the tap's live AudioBuffer is released before the call rejects. One tap per live buffer: a second call stops the first one's reads.
 
 ---
 
@@ -468,13 +478,14 @@ Live video does **not** push pixels to JS (notify scalars only). Native emits me
 
 | `event.type` | When | Fields |
 | --- | --- | --- |
-| `packetsAppended` | Encoded packets appended to the ring | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
-| `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `packetsAppended` | A frame entered the ring (not the frames before the first keyframe) | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
+| `gopCommitted` | A GOP is complete: the next keyframe arrived, or the buffer was finalized | `liveEdgeUs`, `frameCount` |
+| `spoolOverflow` | A `maxSeconds` spool deleted its oldest data, or the spool writer fell behind and dropped packets up to the next keyframe | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (a later call may reject `VIDEO_SPOOL_IO`) |
-| `finished` | After a successful `finalizeLiveVideoBuffer` | `frameCount` |
+| `finished` | After a successful `finalizeLiveVideoBuffer` (after the last `gopCommitted`) | `frameCount` |
+| `audioTapGap` | The audio tap skipped audio the buffer had dropped | `sampleIndex`, `mediaTimeMs`, `skippedMs` |
 
-Shared on every event: `liveBufferId`.
+Shared on every event: `liveBufferId`. `liveEdgeUs` is where the newest frame ends.
 
 ```ts
 const stop = subscribeLiveVideoBufferEvents(live, (e) => {
@@ -507,7 +518,8 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoRetention` | `'session'` \| `'none'` \| `{ mode: 'maxSeconds', seconds }` \| `{ mode: 'path', directory }`. |
 | `CreateEmptyLiveVideoBufferOptions` | `ringSeconds`, `retention`. |
 | `IngestFileToLiveOptions` | `pacing`, `includeAudio`. |
-| `LiveVideoBufferEvent` / `LiveVideoBufferEventType` | `packetsAppended` \| `gopCommitted` \| `spoolOverflow` \| `spoolError` \| `finished`. |
+| `LiveVideoBufferEvent` / `LiveVideoBufferEventType` | `packetsAppended` \| `gopCommitted` \| `spoolOverflow` \| `spoolError` \| `finished` \| `audioTapGap`. |
+| `CreateLiveAudioFromLiveVideoOptions` | `targetSampleRateHz`, `windowSeconds`. |
 
 ---
 

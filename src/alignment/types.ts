@@ -6,12 +6,6 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 
-export interface AlignmentTimestamp {
-  text: string;
-  start: number;
-  end: number;
-}
-
 /**
  * Alignment model family (detect / custom-init).
  * Currently only char-CTC wav2vec2-family packs.

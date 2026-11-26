@@ -34,6 +34,8 @@ export const DiarizationErrorCode = {
   NOT_INITIALIZED: 'DIARIZATION_NOT_INITIALIZED',
   CANCELLED: 'DIARIZATION_CANCELLED',
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
+  /** Streaming runtime failure (feed / flush inference, pipeline start). */
+  ERROR: 'DIARIZATION_ERROR',
 } as const;
 
 import type { QuantizationPreference } from '../download/types';

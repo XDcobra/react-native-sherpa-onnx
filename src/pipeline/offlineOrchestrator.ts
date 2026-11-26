@@ -66,6 +66,10 @@ export interface OrchestrationProgress {
   currentSegment: number;
   totalSegments: number;
   fraction: number;
+  /**
+   * Duration of the current segment in the input audio, in ms. `0` for text
+   * input (punctuation, text-to-speech): a text segment has no duration.
+   */
   currentSegmentDurationMs: number;
   elapsedMs: number;
   /**
@@ -1185,8 +1189,8 @@ export async function runOfflineTextPipeline(
 
     for (const [i, seg] of segments.entries()) {
       throwIfOrchestrationAborted(config.signal);
-      const segLength = Math.max(0, seg.endOffset - seg.startOffset);
-      const segDurationMs = segLength;
+      // A text segment has no duration (its length is UTF-16 units).
+      const segDurationMs = 0;
       reportProgress(session, config, i, totalSegments, segDurationMs);
 
       let attempts = 0;
@@ -1478,8 +1482,9 @@ export async function runOfflineTextToAudioPipeline(
 
     for (const [i, seg] of segments.entries()) {
       throwIfOrchestrationAborted(config.signal);
-      const segLength = Math.max(0, seg.endOffset - seg.startOffset);
-      reportProgress(session, config, i, totalSegments, segLength);
+      // The segment's audio does not exist yet, and its text length is
+      // UTF-16 units, not a duration.
+      reportProgress(session, config, i, totalSegments, 0);
       const segStartSample = totalSamplesAppended;
       let segSkipped = false;
       let segFailed = false;
@@ -1561,7 +1566,7 @@ export async function runOfflineTextToAudioPipeline(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(session, config, i, totalSegments, segLength);
+            reportProgress(session, config, i, totalSegments, 0);
             continue;
           }
 

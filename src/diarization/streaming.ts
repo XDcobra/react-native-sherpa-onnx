@@ -8,6 +8,7 @@ import {
   resolveDiarizationCustomConfigPaths,
 } from './customConfig';
 import { detectDiarizationModel } from './detectDiarizationModel';
+import { DiarizationErrorCode } from './types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   DiarizationPipelineHandle,
@@ -23,6 +24,18 @@ import type {
 import type { LiveSegmentBufferIdSource } from '../segmentbuffer/types';
 
 let streamingDiarizationInstanceCounter = 0;
+
+/** A native result's code when it is one of this module's, else `fallback`. */
+function diarizationCode(code: unknown, fallback: string): string {
+  return typeof code === 'string' && code.startsWith('DIARIZATION_')
+    ? code
+    : fallback;
+}
+
+/** `Error('<code>: <message>')` with `.code`, as the native rejections carry it. */
+function diarizationError(code: string, message: string): Error {
+  return Object.assign(new Error(`${code}: ${message}`), { code });
+}
 
 function createDiarizationPipelineHandle(
   instanceId: string,
@@ -53,8 +66,8 @@ function createDiarizationPipelineHandle(
 
 /**
  * Create an online speaker-diarization engine. Call `release()` when finished.
- * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Failed to initialize streaming diarization native engine` / `DIARIZATION_INIT_ERROR`).
+ * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or the model is an offline one.
+ * @throws {Error} `DIARIZATION_INIT_ERROR` — the model path could not be resolved or native init failed.
  */
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions
@@ -73,7 +86,10 @@ export async function createStreamingDiarization(
       options.customConfig
     );
     if (!resolvedPaths.model) {
-      throw new Error('Custom config missing required model path');
+      throw diarizationError(
+        DiarizationErrorCode.INVALID_ARGUMENT,
+        'Custom config missing required model path'
+      );
     }
     modelPath = resolvedPaths.model;
     metadataPath = resolvedPaths.metadata;
@@ -84,12 +100,16 @@ export async function createStreamingDiarization(
     });
 
     if (!detected.isStreaming) {
-      throw new Error(
+      throw diarizationError(
+        DiarizationErrorCode.INVALID_ARGUMENT,
         'Detected model is an offline diarization model. Use createDiarization for offline diarization.'
       );
     }
     if (!detected.paths || !detected.paths.model) {
-      throw new Error('Failed to resolve streaming diarization model path');
+      throw diarizationError(
+        DiarizationErrorCode.INIT_ERROR,
+        'Failed to resolve streaming diarization model path'
+      );
     }
     modelPath = detected.paths.model;
     metadataPath = detected.paths.metadata;
@@ -118,7 +138,8 @@ export async function createStreamingDiarization(
   );
 
   if (!initResult.success) {
-    throw new Error(
+    throw diarizationError(
+      diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_ERROR),
       initResult.error ??
         'Failed to initialize streaming diarization native engine'
     );
@@ -128,7 +149,8 @@ export async function createStreamingDiarization(
 
   const assertNotReleased = () => {
     if (released) {
-      throw new Error(
+      throw diarizationError(
+        DiarizationErrorCode.NOT_INITIALIZED,
         `StreamingDiarizationEngine [${instanceId}] has already been released`
       );
     }
@@ -152,12 +174,14 @@ export async function createStreamingDiarization(
       const segmentOutId = resolvePipelineSegmentBufferId(segmentOut);
 
       if (!audioInId.startsWith('live_')) {
-        throw new Error(
+        throw diarizationError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
           `Expected live audio buffer (live_*) for audioIn, got: ${audioInId}`
         );
       }
       if (!segmentOutId.startsWith('seg_live_')) {
-        throw new Error(
+        throw diarizationError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
           `Expected live segment buffer (seg_live_*) for segmentOut, got: ${segmentOutId}`
         );
       }
@@ -184,7 +208,10 @@ export async function createStreamingDiarization(
         audioInId
       );
       if (!res.success) {
-        throw new Error(res.error ?? 'Feed streaming diarization failed');
+        throw diarizationError(
+          diarizationCode(res.errorCode, DiarizationErrorCode.ERROR),
+          res.error ?? 'Feed streaming diarization failed'
+        );
       }
       return res.segments ?? [];
     },
@@ -196,7 +223,10 @@ export async function createStreamingDiarization(
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
-        throw new Error(res.error ?? 'Flush streaming diarization failed');
+        throw diarizationError(
+          diarizationCode(res.errorCode, DiarizationErrorCode.ERROR),
+          res.error ?? 'Flush streaming diarization failed'
+        );
       }
       return res.segments ?? [];
     },

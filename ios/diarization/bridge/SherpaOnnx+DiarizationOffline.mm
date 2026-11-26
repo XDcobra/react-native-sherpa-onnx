@@ -124,7 +124,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                        reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -222,7 +222,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   // Optional spec parameter: codegen passes NSNumber* (nil when omitted).
   const bool includeOverlapValue = includeOverlap != nil && includeOverlap.boolValue;
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
@@ -414,7 +414,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -455,7 +455,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                                  reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_ERROR", @"instanceId is required", nil);
+    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 

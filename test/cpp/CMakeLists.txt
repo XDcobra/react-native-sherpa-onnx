@@ -925,6 +925,7 @@ endif()
 add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/audiobuffer_registry_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/byte_buffer_pool_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/live_retention_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
 )
@@ -1340,6 +1341,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/live_events_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}
 )

@@ -85,7 +85,7 @@ internal class SherpaOnnxLanguageIdHelper {
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "instanceId is required")
+      promise.reject(LanguageIdErrorCodes.INVALID_ARGUMENT, "instanceId is required")
       return
     }
 
@@ -300,7 +300,7 @@ internal class SherpaOnnxLanguageIdHelper {
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_ERROR, "instanceId is required")
+      promise.reject(LanguageIdErrorCodes.INVALID_ARGUMENT, "instanceId is required")
       return
     }
     if (!hasInstance(instanceId)) {

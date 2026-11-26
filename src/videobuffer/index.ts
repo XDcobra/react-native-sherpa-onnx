@@ -26,9 +26,11 @@ import type {
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
+  releasePipelineAudioBuffer,
 } from '../audiobuffer';
 import type {
   CreateEmptyLiveVideoBufferOptions,
+  CreateLiveAudioFromLiveVideoOptions,
   CreateOfflineAudioFromVideoOptions,
   CreateOfflineImageFromVideoOptions,
   CreateOfflineVideoBufferFromFileOptions,
@@ -353,20 +355,24 @@ export async function createOfflineVideoBufferFromFile(
 }
 
 /**
- * Create a recording live video ring (optional spool).
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected ring or retention options.
+ * Create a recording live video ring (optional spool). With
+ * `retention: { mode: 'maxSeconds', seconds }` the spool keeps the newest
+ * `seconds` and deletes older data while recording (event `spoolOverflow`).
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected the retention options (`seconds` not > 0, no `directory`).
  * @throws {Error} `VIDEO_INTERNAL` — native create failed.
  */
 export async function createEmptyLiveVideoBuffer(
   options?: CreateEmptyLiveVideoBufferOptions
 ): Promise<LiveVideoBufferRef> {
   let retentionMode = 0;
+  let retentionSeconds: number | undefined;
   let path: string | undefined;
   const ret = options?.retention;
   if (ret === 'none') {
     retentionMode = 1;
   } else if (ret && typeof ret === 'object' && ret.mode === 'maxSeconds') {
     retentionMode = 2;
+    retentionSeconds = ret.seconds;
   } else if (ret && typeof ret === 'object' && ret.mode === 'path') {
     retentionMode = 3;
     path = ret.directory;
@@ -374,6 +380,7 @@ export async function createEmptyLiveVideoBuffer(
   const raw = await getNative().createEmptyLiveVideoBuffer({
     ringSeconds: options?.ringSeconds ?? 10,
     retentionMode,
+    retentionSeconds,
     retentionPath: path,
     decodePolicy: options?.decodePolicy,
   });
@@ -601,6 +608,10 @@ export function subscribeLiveVideoBufferEvents(
     frameCount?: number;
     totalFramesWritten?: number;
     liveEdgeUs?: number;
+    sampleIndex?: number;
+    mediaTimeMs?: number;
+    skippedMs?: number;
+    payload?: unknown;
   };
   const sub = emitter.addListener('SherpaOnnxVideoEvent', (raw: unknown) => {
     let evt: LiveEventRaw | null = null;
@@ -614,13 +625,30 @@ export function subscribeLiveVideoBufferEvents(
       evt = raw as LiveEventRaw;
     }
     if (!evt || evt.liveBufferId !== id) return;
-    onEvent({
+    // Both platforms send the native event fields as a JSON string `payload`.
+    if (typeof evt.payload === 'string' && evt.payload.length > 0) {
+      try {
+        const fields = JSON.parse(evt.payload) as LiveEventRaw;
+        if (fields && typeof fields === 'object') {
+          evt = { ...fields, ...evt };
+        }
+      } catch {
+        // not JSON: keep the top-level fields
+      }
+    }
+    const event: LiveVideoBufferEvent = {
       type: (evt.type as LiveVideoBufferEvent['type']) ?? 'packetsAppended',
-      liveBufferId: evt.liveBufferId,
+      liveBufferId: id,
       frameCount: evt.frameCount,
       totalFramesWritten: evt.totalFramesWritten,
       liveEdgeUs: evt.liveEdgeUs,
-    });
+    };
+    if (event.type === 'audioTapGap') {
+      event.sampleIndex = evt.sampleIndex;
+      event.mediaTimeMs = evt.mediaTimeMs;
+      event.skippedMs = evt.skippedMs;
+    }
+    onEvent(event);
   });
   return () => sub.remove();
 }
@@ -751,32 +779,82 @@ export async function createOfflineAudioBufferFromVideo(
 
 /**
  * Tap live-video audio into a recording AudioBuffer. `stop()` ends the tap and finalizes audio.
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
+ * The tap starts at the oldest audio the live buffer still holds: `mediaStartMs` is the
+ * media time of PCM sample 0. Audio the buffer drops before the tap reads it is skipped
+ * (not filled with silence); each skip emits an `audioTapGap` event on
+ * {@link subscribeLiveVideoBufferEvents}.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id, a bad `targetSampleRateHz` / `windowSeconds`, or a `startAt` option (not supported).
+ * @throws {Error} `VIDEO_NO_AUDIO_TRACK` — the live buffer has no (decodable) audio track.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
  * @throws {Error} `VIDEO_INTERNAL` — native tap failed.
  */
 export async function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: {
-    targetSampleRateHz?: number;
-    windowSeconds?: number;
-    startAt?: 'oldest' | 'liveEdge';
-  }
+  options?: CreateLiveAudioFromLiveVideoOptions
 ): Promise<{
   audio: LiveAudioBufferRef;
   mediaStartMs: number;
   stop(): Promise<void>;
 }> {
   const id = resolveLiveVideoBufferId(live);
-  const target = options?.targetSampleRateHz ?? 16000;
+  if ((options as { startAt?: unknown } | undefined)?.startAt !== undefined) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: startAt is not supported; the tap starts at the oldest audio the live buffer holds'
+    );
+  }
+  const requested = options?.targetSampleRateHz ?? 16000;
+  if (
+    typeof requested !== 'number' ||
+    !Number.isFinite(requested) ||
+    requested < 0
+  ) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: targetSampleRateHz must be a finite number >= 0'
+    );
+  }
+  const windowSeconds = options?.windowSeconds;
+  if (
+    windowSeconds !== undefined &&
+    (typeof windowSeconds !== 'number' ||
+      !Number.isFinite(windowSeconds) ||
+      windowSeconds <= 0)
+  ) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: windowSeconds must be a finite number > 0'
+    );
+  }
+  let target = Math.round(requested);
+  if (target === 0) {
+    // Keep the clip's rate: the live AudioBuffer needs it before the tap starts.
+    const info = mapInfo(await getNative().getVideoBufferInfo(id));
+    const sourceRate = info.audio?.decodable ? info.audio.sampleRate : 0;
+    if (!sourceRate) {
+      throw new Error(
+        'VIDEO_NO_AUDIO_TRACK: the live buffer has no decodable audio track'
+      );
+    }
+    target = sourceRate;
+  }
   const audio = await createEmptyLiveAudioBuffer({
     sampleRate: target,
     channelCount: 1,
+    ...(windowSeconds !== undefined ? { ringSeconds: windowSeconds } : {}),
   });
-  await getNative().startLiveVideoAudioTap(id, audio.bufferId, target);
+  let started: { mediaStartMs?: number } | null | undefined;
+  try {
+    started = await getNative().startLiveVideoAudioTap(
+      id,
+      audio.bufferId,
+      target
+    );
+  } catch (e) {
+    // The tap never ran: do not leave its live AudioBuffer behind.
+    await releasePipelineAudioBuffer(audio).catch(() => undefined);
+    throw e;
+  }
   return {
     audio,
-    mediaStartMs: 0,
+    mediaStartMs: started?.mediaStartMs ?? 0,
     stop: async () => {
       await getNative().stopLiveVideoAudioTap(id);
       await finalizeLiveAudioBuffer(audio.bufferId);
@@ -982,4 +1060,5 @@ export type {
   VideoFileContainerProbe,
   VideoFileDurationProbe,
   VideoRetention,
+  CreateLiveAudioFromLiveVideoOptions,
 } from './types';

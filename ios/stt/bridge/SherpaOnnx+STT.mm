@@ -106,7 +106,7 @@ static void FillSttModelPathsFromDict(
                reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInitFailed, @"instanceId is required", nil);
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
 
@@ -434,7 +434,7 @@ static void FillSttModelPathsFromDict(
                reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrConfigFailed, @"instanceId is required", nil);
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];

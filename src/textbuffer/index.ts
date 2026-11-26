@@ -227,7 +227,6 @@ function ensureLiveTextEventSubscriptions(): void {
         source?: string;
         utf16Length?: number;
         revision?: number;
-        isEndpoint?: boolean;
       }) => {
         const liveBufferId = rawEvent?.liveBufferId;
         if (!liveBufferId) return;
@@ -240,9 +239,6 @@ function ensureLiveTextEventSubscriptions(): void {
           source: normalizeLiveTextPartialSource(rawEvent.source),
           utf16Length: Math.max(0, Math.trunc(rawEvent.utf16Length ?? 0)),
           revision: rawEvent.revision ?? 0,
-          ...(rawEvent.isEndpoint != null
-            ? { isEndpoint: rawEvent.isEndpoint }
-            : {}),
         };
 
         for (const cb of callbacks) {

@@ -50,7 +50,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                   reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_INIT_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
 
@@ -332,14 +332,14 @@ static NSString *TtsTrimmedString(NSString *value) {
            reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_UPDATE_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
     std::lock_guard<std::mutex> lock(g_tts_mutex);
     auto it = g_tts_instances.find(instanceIdStr);
     if (it == g_tts_instances.end() || it->second->wrapper == nullptr || it->second->modelDir == nil || it->second->modelType == nil) {
-        reject(@"TTS_UPDATE_ERROR", @"TTS instance not found or not initialized", nil);
+        reject(@"TTS_NOT_INITIALIZED", @"TTS instance not found or not initialized", nil);
         return;
     }
     TtsInstanceState *inst = it->second.get();

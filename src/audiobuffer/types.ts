@@ -193,7 +193,10 @@ export type LiveAudioBufferFramesAppendedEvent =
       appendKind: 'mixed';
     });
 
-/** Live-buffer related error event (for example mic capture failures). */
+/**
+ * Live-buffer error event. Android: the mic failed while capturing into the buffer. iOS does
+ * not send it (a mic that cannot start rejects `startMicToLiveAudioBuffer`).
+ */
 export interface LiveAudioBufferErrorEvent {
   liveBufferId?: string;
   message: string;
@@ -241,13 +244,18 @@ export interface LiveAudioBufferSegmentEvent {
 /**
  * Controls on-disk retention of appended samples.
  *
- * - 'auto' (default): spool exists for the session (native trim enforcement not implemented yet).
+ * - 'auto' (default): a spool in a temporary file that keeps the whole session (as 'session').
  * - 'session': spool retains every sample until buffer release.
  * - 'none': no spool; ring-only; lossless only if consumer never lags.
- * - { mode: 'maxSeconds', seconds, path? }: currently accepted but not trimmed yet; behaves like session retention.
+ * - { mode: 'maxSeconds', seconds, path? }: the spool keeps at least the newest `seconds`
+ *   (a finite number > 0) and deletes older samples once a quarter of the cap more has piled
+ *   up, so it holds between `seconds` and 1.25 x `seconds`. A cursor or reader behind the
+ *   kept samples goes on from the oldest one kept; `fullIfSpooled` copies, transfers and saves
+ *   of the finished buffer hold the kept tail. `totalSamplesWritten` still counts the session.
+ * - { mode: 'path', path, trim? }: explicit persistence path; `trim: { maxSeconds }` caps it
+ *   like `{ mode: 'maxSeconds' }`, `'auto'` / `'session'` keep the whole session.
  *
  * A spool file the SDK creates itself is deleted on release; a `path` you pass is kept.
- * - { mode: 'path', path, trim? }: explicit persistence path.
  */
 export type LiveBufferRetention =
   | 'auto'

@@ -19,7 +19,7 @@
             reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
@@ -38,7 +38,7 @@
              reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_ERROR", @"instanceId is required", nil);
+        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
