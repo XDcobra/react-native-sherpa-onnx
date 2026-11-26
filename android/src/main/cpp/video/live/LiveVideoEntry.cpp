@@ -114,28 +114,51 @@ Status LiveVideoEntry::AppendPacket(const EncodedPacket& pkt) {
   if (!st.ok) {
     return st;
   }
+  const bool appended = timeline_.frameCount() > framesBefore;
   // The spool holds what the timeline holds (index for index): not the
   // packets the ring drops before the first keyframe.
-  if (timeline_.frameCount() > framesBefore && spool_.active()) {
+  if (appended && spool_.active()) {
     spool_.Enqueue(pkt);
   }
   ++appendGen_;
   cv_.notify_all();
-  if (eventFn_) {
-    eventFn_("packetsAppended");
-  }
-  VideoRegistry::Instance().Emit("packetsAppended", id_, "{}");
-  for (const auto& ev : spool_.TakeEvents()) {
-    if (eventFn_) {
-      eventFn_(ev.type);
+  if (appended) {
+    EmitLocked("packetsAppended", CountsJsonLocked(true));
+    // A keyframe after the first closes the GOP before it.
+    if ((pkt.flags & kSampleKey) != 0) {
+      if (openGop_) EmitLocked("gopCommitted", CountsJsonLocked(false));
+      openGop_ = true;
     }
-    const int64_t written = timeline_.frameCount() + ring_.droppedBeforeKey();
-    VideoRegistry::Instance().Emit(
-        ev.type, id_,
-        "{\"totalFramesWritten\":" + std::to_string(written) + "}");
   }
+  EmitSpoolEventsLocked();
   audioRing_.EvictBefore(ring_.rangeUs().startUs);
   return Status::Ok();
+}
+
+std::string LiveVideoEntry::CountsJsonLocked(bool withTotal) const {
+  std::string json = "{\"liveEdgeUs\":" + std::to_string(timeline_.endUs()) +
+                     ",\"frameCount\":" + std::to_string(timeline_.frameCount());
+  if (withTotal) {
+    json += ",\"totalFramesWritten\":" +
+            std::to_string(timeline_.frameCount() + ring_.droppedBeforeKey());
+  }
+  return json + "}";
+}
+
+void LiveVideoEntry::EmitLocked(const std::string& type,
+                                const std::string& json) {
+  if (eventFn_) {
+    eventFn_(type);
+  }
+  VideoRegistry::Instance().Emit(type, id_, json);
+}
+
+void LiveVideoEntry::EmitSpoolEventsLocked() {
+  for (const auto& ev : spool_.TakeEvents()) {
+    const int64_t written = timeline_.frameCount() + ring_.droppedBeforeKey();
+    EmitLocked(ev.type,
+               "{\"totalFramesWritten\":" + std::to_string(written) + "}");
+  }
 }
 
 Status LiveVideoEntry::AppendAudioPacket(const EncodedPacket& pkt) {
@@ -153,6 +176,8 @@ Status LiveVideoEntry::AppendAudioPacket(const EncodedPacket& pkt) {
   }
   ++appendGen_;
   cv_.notify_all();
+  // A spool error on an audio write is not held back until the next frame.
+  EmitSpoolEventsLocked();
   return Status::Ok();
 }
 
@@ -165,10 +190,14 @@ Status LiveVideoEntry::Finish() {
   state_ = VideoBufferState::Finished;
   spool_.Finish();
   cv_.notify_all();
-  if (eventFn_) {
-    eventFn_("finished");
+  EmitSpoolEventsLocked();
+  // The last GOP is complete now.
+  if (openGop_) {
+    EmitLocked("gopCommitted", CountsJsonLocked(false));
+    openGop_ = false;
   }
-  VideoRegistry::Instance().Emit("finished", id_, "{}");
+  EmitLocked("finished",
+             "{\"frameCount\":" + std::to_string(timeline_.frameCount()) + "}");
   VIDEO_LOGI("video.live finished %s", id_.c_str());
   return Status::Ok();
 }
