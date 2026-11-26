@@ -127,6 +127,14 @@ std::string AudioStatusJson(const PreviewPlayer& p, const VideoBufferInfo& info)
     sr = info.audio->sampleRate;
     ch = info.audio->channels;
   }
+  if (!p.audioFailure().empty()) {
+    // The output (or the decoder) failed while the preview ran: as the
+    // audioUnavailable event said.
+    return "{\"status\":\"unavailable\",\"reason\":\"" +
+           std::string(AudioUnavailableReason(p.audioFailure())) +
+           "\",\"code\":\"" + JsonEscape(p.audioFailure()) +
+           "\",\"codec\":\"" + JsonEscape(codec) + "\"}";
+  }
   if (!p.audioInterruption().empty()) {
     return "{\"status\":\"interrupted\",\"reason\":\"" +
            JsonEscape(p.audioInterruption()) + "\"}";
@@ -232,6 +240,7 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     }
     if (state_.state == PreviewState::Released) {
       FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
+      pendingVideo_ = nullptr;
     }
   } else {
     VIDEO_LOGW("video.preview.reject id=%s input=%s state=%s code=%s msg=%s",
@@ -448,6 +457,8 @@ void PreviewPlayer::CheckLiveData(int64_t clockUs) {
 
 void PreviewPlayer::AudioInterrupted(const std::string& reason) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  // A preview whose sound is gone (off, absent, failed) has nothing to lose.
+  if (!state_.audioPlayable) return;
   const std::string why = reason.empty() ? "focusLoss" : reason;
   Emit("audioInterrupted", "{\"reason\":\"" + JsonEscape(why) + "\"}");
   if (state_.state == PreviewState::Playing ||
@@ -513,7 +524,8 @@ std::string PreviewPlayer::SnapshotJson() const {
   VideoRenderStats st;
   if (video_) st = video_->stats();
   o << st.rendered << ",\"framesDropped\":" << st.dropped
-    << ",\"audioUnderruns\":0,\"avOffsetMs\":" << st.avOffsetMsMean << "}}";
+    << ",\"audioUnderruns\":" << underruns_.load()
+    << ",\"avOffsetMs\":" << st.avOffsetMsMean << "}}";
   return o.str();
 }
 
@@ -563,7 +575,23 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
   }
   if (audio_ && entry_ && state_.audioPlayable && entry_->audioTrack()) {
     afeed_ = std::make_unique<AudioFeeder>(entry_, audio_);
-    (void)afeed_->Configure(*entry_->audioTrack());
+    // A failure from here on (the output's open or a write, both on this
+    // stack) is handled by the next pump: it closes the output.
+    audio_->onFailed = [this](Status st) {
+      audioFail_ = std::move(st);
+      audioFailPending_.store(true);
+    };
+    const Status configured = afeed_->Configure(*entry_->audioTrack());
+    if (!configured.ok && !audioFailPending_.load()) {
+      // The decoder could not open the track: decodeFailed (or
+      // unsupportedCodec), as the output's own failure is outputFailed.
+      audioFail_ = configured.errorCode == kErrAudioCodecUnsupported ||
+                           configured.errorCode == kErrPreviewAudioOutputFailed
+                       ? configured
+                       : Status::Fail(kErrAudioDecodeFailed, configured.errorMessage);
+      audioFailPending_.store(true);
+    }
+    if (audioOpenNs_ == 0) audioOpenNs_ = NowNs();
     if (entry_->audioTrack()->sampleRate > 0) {
       audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
     }
@@ -575,12 +603,6 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
     audio_->SetVolume(muted_ ? 0.f : volume_);
-    audio_->onFailed = [this](Status st) {
-      PreviewInput in;
-      in.kind = PreviewInputKind::AudioFailed;
-      in.status = st;
-      Post(in, state_.positionUs, NowNs());
-    };
   }
   if (video_ || audio_) EnsurePump();
 }
@@ -640,6 +662,8 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         if (audio_) audio_->Flush(e.gen);
         audioDrain_.Reset();
         drainWaitSinceNs_ = 0;
+        starved_ = false;
+        starvedWritten_ = 0;
         if (vfeed_) vfeed_->Flush(e.gen);
         if (afeed_) afeed_->Flush(e.gen);
         break;
@@ -721,6 +745,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           << "\",\"codec\":" << codec << ",\"atMs\":" << MsJson(e.tUs)
           << ",\"videoContinues\":true}";
         Emit("audioUnavailable", j.str());
+        audioFailCode_ = code;
         break;
       }
       case PreviewEffectKind::EmitPositionEvicted: {
@@ -749,11 +774,26 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         break;
       }
       case PreviewEffectKind::SwitchMonotonicClock: {
-        int64_t now = clock_ ? clock_->NowMediaUs() : state_.positionUs;
-        auto mono = std::make_unique<MonotonicClock>();
-        mono->SetRate(1, now);
-        clock_ = std::move(mono);
-        if (audio_) audio_->Close();
+        // The sound is gone: the clock goes on without it at the rate the play
+        // state has (stopped while paused, seeking or buffering) from the
+        // position (with sound, that is the output's position, not clock_'s).
+        afeed_.reset();
+        if (audio_) {
+          if (outputCounts_) ownUnderrunsBase_ = underruns_.load();
+          audio_->onFailed = nullptr;
+          audio_->Close();
+          audio_ = nullptr;
+        }
+        starved_ = false;
+        const int64_t at = state_.positionUs;
+        if (!clock_ || !clock_->ContinueWithoutAudio(clockRate_, at)) {
+          auto mono = std::make_unique<MonotonicClock>();
+          mono->SetRate(clockRate_, at);
+          clock_ = std::move(mono);
+        }
+        VIDEO_LOGW("video.preview id=%s sound gone (%s): clock at %lld us, rate %.0f",
+                   id_.c_str(), audioFail_.errorCode.c_str(),
+                   static_cast<long long>(at), clockRate_);
         break;
       }
       default:
@@ -779,6 +819,17 @@ void PreviewPlayer::PumpOnce() {
 #ifdef __ANDROID__
   if (rendererFailPending_.exchange(false)) HandleRendererFailure();
 #endif
+  if (pendingVideo_) AttachWaitingVideo();
+  // Test-only: the output "fails" its time after it opened.
+  if (opts_.testAudioOutputFailAfterMs > 0 && !testFaultFired_ && audio_ &&
+      audioOpenNs_ > 0 && state_.audioPlayable &&
+      NowNs() - audioOpenNs_ >= opts_.testAudioOutputFailAfterMs * 1'000'000LL) {
+    testFaultFired_ = true;
+    audioFail_ = Status::Fail(kErrPreviewAudioOutputFailed,
+                              "test fault: the sound output failed");
+    audioFailPending_.store(true);
+  }
+  HandleAudioFailure();
   int64_t clockUs = state_.positionUs;
   if (clock_) clockUs = clock_->NowMediaUs();
   // An audio-mastered clock (iOS synchronizer) already is the audio time. The
@@ -821,6 +872,8 @@ void PreviewPlayer::PumpOnce() {
     Post(shown, state_.pendingSeekUs, NowNs());
   }
   if (afeed_) afeed_->Pump();
+  HandleAudioFailure();
+  TrackUnderruns();
   {
     // A failure the renderer met while the feeder submitted (a decoder that lost its
     // session): handled here, off the feeder's stack, because it restarts the feed.
@@ -928,7 +981,84 @@ VideoTrackInfo PreviewPlayer::TrackNow() const {
 
 Status PreviewPlayer::AttachVideo(VideoRendererFactory make) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  pendingVideo_ = nullptr;
+  if (live_ && !live_->HasCodecConfig() &&
+      live_->state() == VideoBufferState::Recording) {
+    // No codec config yet: no renderer can be configured (no format
+    // description, no csd) and the decoder choice needs the stream's codec and
+    // size. The view waits; the pump makes its renderer when the config arrives.
+    pendingVideo_ = std::move(make);
+    VIDEO_LOGI("video.preview id=%s view waits for the live buffer's codec config",
+               id_.c_str());
+    EnsurePump();
+    return Status::Ok();
+  }
   return MakeVideoRenderer(make);
+}
+
+bool PreviewPlayer::videoWaitsForConfig() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return static_cast<bool>(pendingVideo_);
+}
+
+void PreviewPlayer::AttachWaitingVideo() {
+  if (!pendingVideo_ || !live_) return;
+  if (live_->HasCodecConfig()) {
+    VideoRendererFactory make = std::move(pendingVideo_);
+    pendingVideo_ = nullptr;
+    VIDEO_LOGI("video.preview id=%s codec config arrived: the view attaches",
+               id_.c_str());
+    (void)MakeVideoRenderer(make);
+    return;
+  }
+  if (live_->state() != VideoBufferState::Recording) {
+    // Finished without a single packet: there is nothing to show.
+    pendingVideo_ = nullptr;
+    VIDEO_LOGW("video.preview id=%s live buffer finished without a codec config",
+               id_.c_str());
+  }
+}
+
+void PreviewPlayer::HandleAudioFailure() {
+  if (!audioFailPending_.exchange(false)) return;
+  if (!state_.audioPlayable) return;
+  VIDEO_LOGW("video.preview id=%s sound output failed: %s %s", id_.c_str(),
+             audioFail_.errorCode.c_str(), audioFail_.errorMessage.c_str());
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioFailed;
+  in.status = audioFail_;
+  Post(in, state_.positionUs, NowNs());
+}
+
+void PreviewPlayer::TrackUnderruns() {
+  if (!audio_ || !state_.audioPlayable) return;
+  const int64_t now = NowNs();
+  if (lastUnderrunPollNs_ == 0 || now - lastUnderrunPollNs_ >= 100'000'000LL) {
+    lastUnderrunPollNs_ = now;
+    const int64_t own = audio_->UnderrunCount();
+    outputCounts_ = own >= 0;
+    if (outputCounts_) underruns_.store(ownUnderrunsBase_ + own);
+  }
+  if (outputCounts_) return;
+  // An output without a count of its own: it played everything written to it
+  // while playing, before the sound's end (a live tail whose sound stopped, a
+  // feeder that could not keep up). One per episode: it ends when more is
+  // written.
+  if (state_.state != PreviewState::Playing || state_.audioEos) return;
+  const int64_t written = audio_->FramesWritten();
+  if (starved_) {
+    if (written > starvedWritten_) starved_ = false;
+    return;
+  }
+  if (written > 0 && audio_->PlayedOut()) {
+    starved_ = true;
+    starvedWritten_ = written;
+    ++countedUnderruns_;
+    underruns_.store(countedUnderruns_);
+    VIDEO_LOGW("video.preview id=%s audio underrun %lld at %lld us", id_.c_str(),
+               static_cast<long long>(countedUnderruns_),
+               static_cast<long long>(state_.positionUs));
+  }
 }
 
 Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
@@ -951,6 +1081,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
 
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  pendingVideo_ = nullptr;
 #ifdef __ANDROID__
   rendererFailPending_.store(false);
 #endif

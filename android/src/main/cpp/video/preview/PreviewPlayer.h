@@ -130,10 +130,15 @@ class PreviewPlayer {
     video_ = ownedVideo_.get();
   }
   /**
-   * A view attached: its renderer is made by `make` (on this thread) and the
-   * preview seeks to show its frame.
+   * A view attached: its renderer is made by `make` and the preview seeks to
+   * show its frame. A live buffer without its codec config yet (the view
+   * attached before the producer's first packets) keeps `make` until the
+   * config arrives and makes the renderer then, on the pump thread; a detach,
+   * a release or a buffer that finishes without a config ends the wait.
    */
   Status AttachVideo(VideoRendererFactory make);
+  /** A view waits for the live buffer's codec config. */
+  bool videoWaitsForConfig() const;
   /**
    * The view's surface/layer is going away (unmount, off screen, other
    * player). Renderers draw into it without owning it, so the renderer and
@@ -162,6 +167,10 @@ class PreviewPlayer {
   bool muted() const { return muted_; }
   /** The reason of the last audio interruption since the last play ("" when none). */
   const std::string& audioInterruption() const { return audioInterruption_; }
+  /** The code of the failure that took the sound away ("" while it plays). */
+  const std::string& audioFailure() const { return audioFailCode_; }
+  /** Times the sound output ran dry while playing (`stats.audioUnderruns`). */
+  int64_t audioUnderruns() const { return underruns_.load(); }
 
   std::string SnapshotJson() const;
 
@@ -189,6 +198,16 @@ class PreviewPlayer {
   void CheckLiveData(int64_t clockUs);
   /** Makes the view's renderer for the buffer's track and attaches it. */
   Status MakeVideoRenderer(const VideoRendererFactory& make);
+  /** A waiting view: its renderer once the codec config arrived, or the end of the wait. */
+  void AttachWaitingVideo();
+  /**
+   * The sound output reported a failure (inside a write, on the feeder's
+   * stack): handled here, after the feeders returned, because it closes the
+   * output and drops the audio feeder.
+   */
+  void HandleAudioFailure();
+  /** Counts the times the output ran dry while playing; polls the output's own count. */
+  void TrackUnderruns();
   /** The buffer's track now (a live buffer's is set by its producer). */
   VideoTrackInfo TrackNow() const;
   /** Runs one seek command: its completion is taken by the seek it starts. */
@@ -219,6 +238,25 @@ class PreviewPlayer {
   /** The completion of the running seek command. */
   SeekDone pendingSeek_;
   std::string audioInterruption_;
+  /** The view waiting for the live buffer's codec config (AttachVideo). */
+  VideoRendererFactory pendingVideo_;
+  /** A failure of the sound output, handled by the next pump (HandleAudioFailure). */
+  std::atomic<bool> audioFailPending_{false};
+  Status audioFail_ = Status::Ok();
+  std::string audioFailCode_;
+  /** When the sound output was first opened (the test fault counts from it). */
+  int64_t audioOpenNs_ = 0;
+  bool testFaultFired_ = false;
+  /** stats.audioUnderruns. */
+  std::atomic<int64_t> underruns_{0};
+  /** Episodes counted by the player for an output without a count of its own. */
+  int64_t countedUnderruns_ = 0;
+  /** The output's own count when it was closed (it is gone after a failure). */
+  int64_t ownUnderrunsBase_ = 0;
+  bool starved_ = false;
+  int64_t starvedWritten_ = 0;
+  int64_t lastUnderrunPollNs_ = 0;
+  bool outputCounts_ = false;
   ControllerState state_;
   std::vector<PreviewEffect> lastEffects_;
   std::unique_ptr<IPlaybackClock> clock_;
