@@ -355,7 +355,10 @@ void PreviewPlayer::EmitProgress(bool force) {
     << MsJson(state_.seekableStartUs) << ",\"endMs\":"
     << MsJson(state_.seekableEndUs) << "},\"liveEdgeMs\":";
   if (state_.isLive) {
-    j << MsJson(state_.liveEdgeUs);
+    // The buffer's edge now, at `nativeTimestampMs` like the position (the
+    // controller's copy is up to 100 ms older): smoothPosition moves both on
+    // from there.
+    j << MsJson(live_ ? live_->LiveEdgeUs() : state_.liveEdgeUs);
   } else {
     j << "null";
   }

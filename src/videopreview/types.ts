@@ -118,7 +118,9 @@ export type VideoPreviewEvent =
       type: 'progress';
       positionMs: number;
       seekableRange: { startMs: number; endMs: number };
+      /** The live buffer's edge when the event was sent (`null` offline). */
       liveEdgeMs: number | null;
+      /** When `positionMs` and `liveEdgeMs` were true (wall clock, `Date.now()` scale). */
       nativeTimestampMs: number;
     }
   | { type: 'firstFrameRendered'; positionMs: number }

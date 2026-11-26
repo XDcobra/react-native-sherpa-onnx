@@ -355,6 +355,56 @@ TEST(LiveResyncWithSound, ASlowOutputFallsBehindResyncsWithSoundAndNeverPassesTh
   EXPECT_LE(finalPos, 3'000'000 + kFrameUs) << seq;
 }
 
+// ---- the progress event: the edge at the event's time ----
+
+TEST(LiveProgress, TheEventCarriesTheEdgeAtItsTime) {
+  // smoothPosition moves the position and the edge of a progress event on from
+  // its nativeTimestampMs: both must be of that time.
+  SimTime t;
+  auto live = NewLive();
+  SimProducer prod(Fixture("av_h264_aac.mp4"), live.get(), /*audio=*/false);
+  ASSERT_TRUE(prod.opened().ok) << prod.opened().errorMessage;
+  const int64_t start = t.Now();
+  while (t.Now() - start < 400'000'000LL) {
+    t.AdvanceUs(5000);
+    prod.Feed((t.Now() - start) / 1000);
+  }
+  std::vector<std::pair<double, double>> seen;  // reported, real
+  PreviewRegistry::Instance().SetEventSink(
+      [&](const std::string& type, const std::string&, const std::string& json) {
+        if (type != "progress") return;
+        seen.emplace_back(std::atof(Field(json, "liveEdgeMs").c_str()),
+                          live->LiveEdgeUs() / 1000.0);
+      });
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  opts.controller.isLive = true;
+  opts.controller.liveStartAtEdge = true;
+  opts.controller.liveTargetLatencyUs = 300'000;
+  opts.controller.liveMaxLatencyUs = 3'000'000;
+  auto p = std::make_shared<PreviewPlayer>("vprev_sim_progress", live, opts);
+  p->StopPump();
+  p->SetTimeSource(t.Source());
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  PreviewInput attach;
+  attach.kind = PreviewInputKind::SurfaceAttached;
+  ASSERT_TRUE(p->Post(attach, p->state().positionUs).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
+  const int64_t playNs = t.Now();
+  while (t.Now() - playNs < 2'000'000'000LL) Step(t, p.get(), &prod, start);
+  Done(p, live);
+  ASSERT_GE(seen.size(), 5u);
+  std::string trace;
+  int off = 0;
+  for (const auto& s : seen) {
+    trace += std::to_string(static_cast<int>(s.first)) + "/" +
+             std::to_string(static_cast<int>(s.second)) + " ";
+    off += std::abs(s.first - s.second) > 0.5;
+  }
+  EXPECT_EQ(off, 0) << "reported / real edge at the event: " << trace;
+}
+
 // ---- after a seek, an output that still reports its pre-flush timestamp ----
 
 TEST(PreviewAudioClock, TheClockGoesOnAfterASeekWhenTheOutputReportsAPreFlushTimestamp) {

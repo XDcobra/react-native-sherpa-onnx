@@ -300,6 +300,40 @@ describe('useVideoPreviewStatus smoothPosition', () => {
     expect(m.read().positionMs).toBe(1100);
   });
 
+  it('glides near the edge of a growing live buffer instead of stepping', async () => {
+    // A preview 50 ms behind a recording buffer that grows in real time:
+    // progress every 250 ms reports the position and the edge. Between the
+    // events the edge moves on, and the position with it.
+    const recording = {
+      state: 'playing' as const,
+      bufferKind: 'liveVideoBuffer' as const,
+      durationMs: null,
+      positionMs: 0,
+      liveEdgeMs: 50,
+      seekableRange: { startMs: 0, endMs: 50 },
+    };
+    const f = fakePlayer(snap(recording));
+    const m = mount(f.player, true);
+    await flush();
+    const liveProgress = (positionMs: number, at: number) => ({
+      positionMs,
+      seekableRange: { startMs: 0, endMs: positionMs + 50 },
+      liveEdgeMs: positionMs + 50,
+      nativeTimestampMs: at,
+    });
+    f.emit('progress', liveProgress(1000, 10_000));
+    f.emit('progress', liveProgress(1250, 10_250));
+    await flush();
+    const seen: number[] = [];
+    for (const t of [10_270, 10_300, 10_400, 10_490]) {
+      jest.setSystemTime(t);
+      runFrame();
+      seen.push(m.read().positionMs);
+    }
+    // 1250 + the time since; the old clamp to the reported edge stopped at 1300.
+    expect(seen).toEqual([1270, 1300, 1400, 1490]);
+  });
+
   it('stops ticking after unsubscribe', async () => {
     const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
     const m = mount(f.player, true);

@@ -134,7 +134,7 @@ const snap = useVideoPreviewStatus(player);
 
 React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, sound underruns, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches.
 
-`smoothPosition: true` moves `positionMs` on every animation frame while `playing`: the last reported position plus the time since it was true (the progress event's `nativeTimestampMs`), up to the end of the clip or the live edge and at most one second past the last report. The frames read nothing from native. Paused, seeking, buffering and ended show the reported position.
+`smoothPosition: true` moves `positionMs` on every animation frame while `playing`: the last reported position plus the time since it was true (the progress event's `nativeTimestampMs`), up to the end of the clip or the live edge and at most one second past the last report. While a recording buffer grows (its edge moved on since the previous progress event), the edge moves on in real time from its last report as well, so a preview close behind it glides instead of stopping at the reported edge until the next event. A producer in real time adds one frame per frame interval, so that edge is at most one frame ahead of the real one; when the producer stops, the preview holds at its newest frame and reports `buffering`. The frames read nothing from native. Paused, seeking, buffering and ended show the reported position.
 
 ### `useVideoPreviewProgress(player)`
 
