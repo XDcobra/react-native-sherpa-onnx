@@ -386,9 +386,12 @@ export async function createEmptyLiveVideoBuffer(
 }
 
 /**
- * Demux a file into an existing live video buffer.
+ * Demux a file into an existing live video buffer. Runs on a native worker
+ * (other calls answer meanwhile) and resolves when the file is in, or when
+ * `finalizeLiveVideoBuffer` stopped it (the packets in so far stay).
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — bad `FileSource` or live id.
- * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released.
+ * @throws {Error} `VIDEO_BUFFER_NOT_FOUND` — live buffer was released (also during the ingest).
+ * @throws {Error} `VIDEO_BUFFER_INVALID_STATE` — the buffer is finished, or another ingest into it still runs.
  * @throws {Error} `VIDEO_FILE_CORRUPT` — ingest demux failed.
  * @throws {Error} `VIDEO_INTERNAL` — native ingest failed.
  */

@@ -301,6 +301,8 @@ const info = await ingestFileToLiveVideoBuffer(
 
 `source` is a `FileSource` (see [fileio.md](fileio.md)). Same resolver as [`createOfflineVideoBufferFromFile`](videobuffer-offline.md#createofflinevideobufferfromfilesource). Needs FFmpeg. Resolves with a fresh `LiveVideoBufferInfo` when ingest completes. Finished / unknown buffer → `VIDEO_BUFFER_INVALID_STATE` / `VIDEO_BUFFER_NOT_FOUND`.
 
+The ingest runs on its own worker, so other calls (`getVideoBufferInfo`, `createVideoPreviewPlayer`, `finalizeLiveVideoBuffer`, …) answer while a `realtime` ingest runs. `finalizeLiveVideoBuffer` during the ingest stops it: the packets in so far stay, and the ingest resolves with the finished info. `releaseVideoBuffer` during the ingest stops it with `VIDEO_BUFFER_NOT_FOUND`. One ingest per buffer at a time: a second one while the first runs rejects with `VIDEO_BUFFER_INVALID_STATE` (await the first).
+
 | Kind | How the file is opened |
 | --- | --- |
 | `fs` / `app` (`cache`, `files`, …) / `pad` / iOS `appBundle` / iOS `securityScoped` | Direct path. |

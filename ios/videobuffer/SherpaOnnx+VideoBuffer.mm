@@ -232,6 +232,12 @@ void BindVideoModule(SherpaOnnx *mod) {
   EnsureVideoInit();
 }
 
+// Long video work (file opens, probes, ingests) off the module's queue. Not
+// serial: an ingest that runs for the length of its clip must not hold the others.
+static dispatch_queue_t VideoWorkQueue() {
+  return dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+}
+
 @implementation SherpaOnnx (VideoBuffer)
 
 - (void)runVideoFileProbe:(NSDictionary *)source
@@ -263,37 +269,40 @@ void BindVideoModule(SherpaOnnx *mod) {
            errMsg ?: @"FileSource is not a readable file", nil);
     return;
   }
-  sherpa_onnx::video::VideoFileProbe probe;
-  auto st = sherpa_onnx::video::ProbeVideoFile([path UTF8String], &probe);
-  [readHandle cleanup];
-  if ([FileIOResolver isNofdCachePath:path]) {
-    [FileIOResolver unpinNofdPath:path];
-  }
-  if (!st.ok) {
-    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL",
-           [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
-           nil);
-    return;
-  }
-  if (durationOnly) {
-    resolve(@{
-      @"durationUs" : @(probe.durationUs),
-      @"isExact" : @(probe.durationExact),
-    });
-    return;
-  }
-  NSMutableDictionary *dict = [@{
-    @"inputFormatName" : [NSString stringWithUTF8String:probe.inputFormatName.c_str()]
-        ?: @"unknown",
-    @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
-    @"codedWidth" : @(probe.codedWidth),
-    @"codedHeight" : @(probe.codedHeight),
-  } mutableCopy];
-  if (probe.audioCodecName && !probe.audioCodecName->empty()) {
-    dict[@"audioCodecName"] =
-        [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
-  }
-  resolve(dict);
+  // Off the module queue (as on Android): the probe opens and reads the file.
+  dispatch_async(VideoWorkQueue(), ^{
+    sherpa_onnx::video::VideoFileProbe probe;
+    auto st = sherpa_onnx::video::ProbeVideoFile([path UTF8String], &probe);
+    [readHandle cleanup];
+    if ([FileIOResolver isNofdCachePath:path]) {
+      [FileIOResolver unpinNofdPath:path];
+    }
+    if (!st.ok) {
+      reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL",
+             [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
+             nil);
+      return;
+    }
+    if (durationOnly) {
+      resolve(@{
+        @"durationUs" : @(probe.durationUs),
+        @"isExact" : @(probe.durationExact),
+      });
+      return;
+    }
+    NSMutableDictionary *dict = [@{
+      @"inputFormatName" : [NSString stringWithUTF8String:probe.inputFormatName.c_str()]
+          ?: @"unknown",
+      @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
+      @"codedWidth" : @(probe.codedWidth),
+      @"codedHeight" : @(probe.codedHeight),
+    } mutableCopy];
+    if (probe.audioCodecName && !probe.audioCodecName->empty()) {
+      dict[@"audioCodecName"] =
+          [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
+    }
+    resolve(dict);
+  });
 }
 
 - (void)probeVideoFileDuration:(NSDictionary *)source
@@ -340,21 +349,26 @@ void BindVideoModule(SherpaOnnx *mod) {
   VIDEO_LOGI("video.file createOfflineFromFile kind=%s path=%s",
              [[source[@"kind"] description] UTF8String] ?: "?",
              [path UTF8String]);
-  auto r = VideoRegistry::Instance().CreateOfflineFromFile([path UTF8String]);
-  [readHandle cleanup];
-  if (!r.ok()) {
-    if ([FileIOResolver isNofdCachePath:path]) {
-      [FileIOResolver unpinNofdPath:path];
+  const auto policy = PolicyFromDict(options, @"decodePolicy");
+  // The open reads the whole file's packet index: off the module queue, so
+  // other calls (and previews) are not held while a long file is indexed.
+  dispatch_async(VideoWorkQueue(), ^{
+    auto r = VideoRegistry::Instance().CreateOfflineFromFile([path UTF8String]);
+    [readHandle cleanup];
+    if (!r.ok()) {
+      if ([FileIOResolver isNofdCachePath:path]) {
+        [FileIOResolver unpinNofdPath:path];
+      }
+      resolve(VideoError(r.status.errorCode.c_str(), r.status.errorMessage));
+      return;
     }
-    resolve(VideoError(r.status.errorCode.c_str(), r.status.errorMessage));
-    return;
-  }
-  if ([FileIOResolver isNofdCachePath:path]) {
-    NSString *bid = [NSString stringWithUTF8String:r.value->id().c_str()];
-    [FileIOResolver retainNofdPinForBuffer:bid path:path];
-  }
-  r.value->SetDecodePolicy(PolicyFromDict(options, @"decodePolicy"));
-  resolve(VideoInfoDict(r.value->Info()));
+    if ([FileIOResolver isNofdCachePath:path]) {
+      NSString *bid = [NSString stringWithUTF8String:r.value->id().c_str()];
+      [FileIOResolver retainNofdPinForBuffer:bid path:path];
+    }
+    r.value->SetDecodePolicy(policy);
+    resolve(VideoInfoDict(r.value->Info()));
+  });
 }
 
 - (void)createEmptyLiveVideoBuffer:(NSDictionary *)options
@@ -438,16 +452,22 @@ void BindVideoModule(SherpaOnnx *mod) {
              liveBufferId ? [liveBufferId UTF8String] : "",
              [[source[@"kind"] description] UTF8String] ?: "?",
              [path UTF8String]);
-  auto st = LiveIngest::Run([path UTF8String], live.get(), opts);
-  [readHandle cleanup];
-  if ([FileIOResolver isNofdCachePath:path]) {
-    [FileIOResolver unpinNofdPath:path];
-  }
-  if (!st.ok) {
-    resolve(VideoError(st.errorCode.c_str(), st.errorMessage));
-    return;
-  }
-  resolve(VideoInfoDict(live->Info()));
+  // A realtime ingest takes as long as the clip: it runs on a worker and
+  // resolves when it is done (or stopped by finalize / release), so the
+  // module queue (getVideoBufferInfo, createVideoPreviewPlayer, finalize)
+  // stays free meanwhile.
+  dispatch_async(VideoWorkQueue(), ^{
+    auto st = LiveIngest::Run([path UTF8String], live.get(), opts);
+    [readHandle cleanup];
+    if ([FileIOResolver isNofdCachePath:path]) {
+      [FileIOResolver unpinNofdPath:path];
+    }
+    if (!st.ok) {
+      resolve(VideoError(st.errorCode.c_str(), st.errorMessage));
+      return;
+    }
+    resolve(VideoInfoDict(live->Info()));
+  });
 }
 
 - (void)finalizeLiveVideoBuffer:(NSString *)liveBufferId

@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.Surface
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
@@ -72,29 +73,60 @@ internal object VideoPreviewService : LifecycleEventListener {
     return snapshotFromRaw(raw)
   }
 
-  fun seek(playerId: String, positionMs: Double, mode: String, relative: Boolean): WritableMap {
-    val raw = VideoPreviewNative.nativeSeek(playerId, positionMs.toLong(), mode, relative) ?: emptyMap()
-    return seekResultFromRaw(raw, positionMs)
+  /**
+   * Seek commands resolve when the seek ends (its frame is shown, a newer seek
+   * replaced it, or the player went away), not when they are posted: the
+   * promise waits here under its request id until [onSeekSettled].
+   */
+  private val pendingSeeks = ConcurrentHashMap<String, Promise>()
+
+  fun seek(
+    playerId: String,
+    positionMs: Double,
+    mode: String,
+    relative: Boolean,
+    requestId: String,
+    promise: Promise,
+  ) {
+    pendingSeeks[requestId] = promise
+    val raw = VideoPreviewNative.nativeSeek(playerId, positionMs, mode, relative, requestId)
+    rejectIfRefused(requestId, raw)
   }
 
-  /** `stepFrame` / `seekToLiveEdge`: the seek result, like `seek`. */
-  fun seekCommand(playerId: String, command: String, arg: String = ""): WritableMap {
-    val raw = VideoPreviewNative.nativeCommand(playerId, command, arg) ?: emptyMap()
-    return seekResultFromRaw(raw, 0.0)
+  /** `stepFrame` / `seekToLiveEdge`: settled like [seek]. */
+  fun seekCommand(playerId: String, command: String, arg: String, requestId: String, promise: Promise) {
+    pendingSeeks[requestId] = promise
+    val raw = VideoPreviewNative.nativeSeekCommand(playerId, command, arg, requestId)
+    rejectIfRefused(requestId, raw)
   }
 
-  private fun seekResultFromRaw(raw: Map<String, Any>, fallbackMs: Double): WritableMap {
-    val map = Arguments.createMap()
-    val err = raw["errorCode"] as? String
-    if (!err.isNullOrEmpty()) {
-      map.putString("errorCode", err)
-      map.putString("message", raw["message"] as? String ?: err)
-      return map
+  private fun rejectIfRefused(requestId: String, raw: Map<String, Any>?) {
+    val err = raw?.get("errorCode") as? String ?: if (raw == null) "VIDEO_PREVIEW_INVALID_STATE" else null
+    if (err.isNullOrEmpty()) return
+    pendingSeeks.remove(requestId)?.reject(err, raw?.get("message") as? String ?: err)
+  }
+
+  /** Called by the native player (any thread) when the seek of [requestId] ended. */
+  @JvmStatic
+  fun onSeekSettled(
+    requestId: String,
+    status: String,
+    requestedUs: Long,
+    actualUs: Long,
+    errorCode: String,
+    message: String,
+  ) {
+    val promise = pendingSeeks.remove(requestId) ?: return
+    if (errorCode.isNotEmpty()) {
+      promise.reject(errorCode, message.ifEmpty { errorCode })
+      return
     }
-    map.putString("status", raw["status"] as? String ?: "completed")
-    map.putDouble("requestedMs", (raw["requestedMs"] as? String)?.toDoubleOrNull() ?: fallbackMs)
-    map.putDouble("actualMs", (raw["actualMs"] as? String)?.toDoubleOrNull() ?: fallbackMs)
-    return map
+    val map = Arguments.createMap()
+    map.putString("status", status)
+    // Milliseconds with the microseconds kept, as the events and the snapshot (and iOS).
+    map.putDouble("requestedMs", requestedUs / 1000.0)
+    map.putDouble("actualMs", actualUs / 1000.0)
+    promise.resolve(map)
   }
 
   fun setVolume(playerId: String, volume: Double) {

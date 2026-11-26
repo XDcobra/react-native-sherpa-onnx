@@ -269,6 +269,75 @@ describe('videopreview api', () => {
     await p.release();
   });
 
+  it('passes clamped and superseded seek results through, times as numbers', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'superseded',
+      requestedMs: 1000,
+      actualMs: 2000,
+    });
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'clamped',
+      requestedMs: '-500',
+      actualMs: '0',
+    });
+    const [first, second] = await Promise.all([p.seekTo(1000), p.seekTo(-500)]);
+    expect(first).toEqual({
+      status: 'superseded',
+      requestedMs: 1000,
+      actualMs: 2000,
+    });
+    expect(second).toEqual({
+      status: 'clamped',
+      requestedMs: -500,
+      actualMs: 0,
+    });
+    await p.release();
+  });
+
+  it('a release during a seek rejects it without onError', async () => {
+    const onError = jest.fn();
+    const p = await createVideoPreviewPlayer(OFF, { onError });
+    let rejectSeek: (e: unknown) => void = () => undefined;
+    mockNative.videoPreviewSeek.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSeek = reject;
+        })
+    );
+    const seek = p.seekTo(1000);
+    await p.release();
+    rejectSeek(
+      Object.assign(new Error('released'), { code: 'VIDEO_PREVIEW_RELEASED' })
+    );
+    await expect(seek).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED,
+    });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('sends a fractional seek target unchanged', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'completed',
+      requestedMs: 1533.333,
+      actualMs: 1533.333,
+    });
+    await expect(p.seekTo(1533.333)).resolves.toEqual({
+      status: 'completed',
+      requestedMs: 1533.333,
+      actualMs: 1533.333,
+    });
+    expect(mockNative.videoPreviewSeek).toHaveBeenCalledWith(
+      'vprev_1',
+      1533.333,
+      'exact',
+      false,
+      expect.any(String)
+    );
+    await p.release();
+  });
+
   it('delivers liveEdgeResync with the lag and the new position', async () => {
     const p = await createVideoPreviewPlayer(OFF);
     const seen: unknown[] = [];
@@ -313,6 +382,62 @@ describe('videopreview events', () => {
         }),
       })
     ).toMatchObject({ type: 'audioUnavailable', reason: 'absent' });
+  });
+
+  it('parses seekCompleted with the request, the status and the mode', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'seekCompleted',
+        payload: JSON.stringify({
+          result: { status: 'clamped', requestedMs: -500, actualMs: 0 },
+          mode: 'keyframe',
+        }),
+      })
+    ).toEqual({
+      type: 'seekCompleted',
+      result: { status: 'clamped', requestedMs: -500, actualMs: 0 },
+      mode: 'keyframe',
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'seekCompleted',
+        payload: {
+          result: { status: 'completed', requestedMs: 1010, actualMs: 999.99 },
+        },
+      })
+    ).toEqual({
+      type: 'seekCompleted',
+      result: { status: 'completed', requestedMs: 1010, actualMs: 999.99 },
+      mode: 'exact',
+    });
+  });
+
+  it('parses buffering states and positionEvicted', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'stateChanged',
+        payload: {
+          state: 'buffering',
+          previousState: 'playing',
+          positionMs: 7966.567,
+        },
+      })
+    ).toEqual({
+      type: 'stateChanged',
+      state: 'buffering',
+      previousState: 'playing',
+      positionMs: 7966.567,
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'positionEvicted',
+        payload: { previousMs: 0, newMs: 2999.97 },
+      })
+    ).toEqual({ type: 'positionEvicted', previousMs: 0, newMs: 2999.97 });
   });
 
   it('drops unknown types', () => {

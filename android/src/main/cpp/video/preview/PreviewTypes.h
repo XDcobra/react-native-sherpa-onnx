@@ -172,6 +172,11 @@ struct PreviewInput {
   int64_t shownPtsUs = 0;
 };
 
+/**
+ * The seek effects (`EmitSeekCompleted`, `ResolveSeek`, `EmitSuperseded`)
+ * carry the seek's result: `tUs` the request, `actualUs` where it went,
+ * `code` its status (`completed`, `clamped`, `superseded`), `mode` its mode.
+ */
 struct PreviewEffect {
   PreviewEffectKind kind = PreviewEffectKind::OpenReaders;
   int64_t tUs = 0;
@@ -231,6 +236,14 @@ struct ControllerState {
   AudioDecision audioDecision = AudioDecision::Track;
   int64_t pendingSeekUs = 0;
   SeekMode pendingSeekMode = SeekMode::Accurate;
+  /**
+   * What the running seek was asked for (`requestedMs` of its result): the
+   * call's target before the clamp, kept when the player restarts the seek
+   * itself (a view attaching, a decoder retry, an eviction).
+   */
+  int64_t seekRequestedUs = 0;
+  /** The running seek's target was clamped to the seekable range (result `clamped`). */
+  bool seekClamped = false;
 };
 
 struct HandleResult {

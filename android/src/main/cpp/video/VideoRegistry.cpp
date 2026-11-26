@@ -108,6 +108,10 @@ bool VideoRegistry::Release(const std::string& id) {
   if (e) {
     e->BumpGeneration();
     e->DropStickySession();
+    // A realtime ingest or a reader waiting on the buffer stops now.
+    if (auto live = std::dynamic_pointer_cast<LiveVideoEntry>(e)) {
+      live->NotifyReaders();
+    }
   }
   VIDEO_LOGI("video.registry release %s", id.c_str());
   return true;

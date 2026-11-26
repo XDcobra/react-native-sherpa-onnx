@@ -96,6 +96,12 @@ Opens a preview session on an offline or live `VideoBuffer`. Returns a `VideoPre
 
 **Live buffers.** A preview that starts at the edge, or after `seekToLiveEdge()`, follows it (`atLiveEdge: true`). If it falls more than `maxLatencyMs` behind (a slow decode, a burst of packets from the producer), it seeks to the edge minus `targetLatencyMs`, plays on and emits `liveEdgeResync`. A pause or a seek elsewhere stops following; play then goes on from there. When the buffer finishes, `durationMs` is known and the end of the buffer ends playback.
 
+When the clock of a playing preview reaches the newest frame of a recording buffer, it does not run past it: the state becomes `buffering` (the last frame stays, the sound pauses, the position holds at the edge) and goes back to `playing` once about 300 ms more arrived or the buffer finished. A pause while buffering pauses at once.
+
+A bounded live buffer (`retention: 'none'`, or a `maxSeconds` spool) drops its oldest frames. When it drops the data under the playhead (a paused preview, one that started at `'oldest'`, or one that fell behind), the preview moves to the oldest keyframe the buffer still holds and emits `positionEvicted { previousMs, newMs }`; a playing preview keeps playing, a paused one stays paused. `seekableRange` is what the ring and the spool still hold.
+
+**Times.** Every time in the snapshot, the events and the seek results is in milliseconds with the microseconds kept (`1533.333` for frame 46 at 30 fps), the same on Android and iOS. Seek targets may have fractions too.
+
 ### `useVideoPreviewPlayer(source, options?)`
 
 ```ts
@@ -189,7 +195,7 @@ seekTo(
 await player.seekTo(1500, { mode: 'closestKeyframe' });
 ```
 
-Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Result is `completed`, `clamped` to the seekable window, or `superseded` by a later seek.
+Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Resolves when the frame is shown: `completed`, or `clamped` when the target was outside the seekable window (it went to the nearest end). A seek command made before the frame is shown replaces it: the first one resolves `superseded` (its `actualMs` is where the newer one goes). `requestedMs` is the position asked for, `actualMs` the frame shown (an exact seek shows the frame nearest to the target). A `release()` while the seek runs rejects it with `VIDEO_PREVIEW_RELEASED`.
 
 ### `player.seekBy(deltaMs, options?)`
 
@@ -228,7 +234,7 @@ stepFrame(direction: 1 | -1): Promise<VideoPreviewSeekResult>;
 await player.stepFrame(1);
 ```
 
-Steps one decoded frame forward (`1`) or back (`-1`). Pauses if playing. `direction` must be `1` or `-1`. `requestedMs` and `actualMs` of the result are that frame's time (the current one at either end of the clip).
+Steps one decoded frame forward (`1`) or back (`-1`). Pauses if playing. `direction` must be `1` or `-1`. Resolves when the frame is shown (or `superseded` by a newer seek command); `requestedMs` and `actualMs` of the result are that frame's time (the current one at either end of the clip).
 
 ### `player.setVolume(volume)`
 
@@ -313,15 +319,15 @@ Create-time (no listener race): `onAudioUnavailable`, `onError` on `createVideoP
 
 | `type` | When | Notes |
 | --- | --- | --- |
-| `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / released | `state`, `previousState`, `positionMs` |
+| `stateChanged` | idle → preparing → ready / playing / paused / seeking / buffering / ended / error / released | `state`, `previousState`, `positionMs`. `buffering`: a recording live buffer has no newer frame yet (see [Live buffers](#createvideopreviewplayersource-options)) |
 | `progress` | while playing (interval `progressIntervalMs`, default 250) | `positionMs`, `seekableRange`, `liveEdgeMs` |
 | `firstFrameRendered` | first decoded frame after create or seek | `positionMs` |
-| `seekCompleted` | seek finished | `result`, `mode` |
+| `seekCompleted` | seek finished (its frame is shown) | `result` (`status` `completed` / `clamped`, `requestedMs` as asked, `actualMs` the frame shown), `mode` |
 | `seekClamped` | request was clamped to the seekable window | `requestedMs`, `actualMs`, `reason` |
-| `positionEvicted` | live ring dropped the current PTS | `previousMs`, `newMs` |
+| `positionEvicted` | a bounded live buffer dropped the data under the playhead | `previousMs` (where it was), `newMs` (the oldest keyframe kept); play state kept |
 | `liveEdgeResync` | a preview following a recording live buffer fell more than `live.maxLatencyMs` behind and jumped back | `lagMs` (how far behind), `newMs` (edge minus `targetLatencyMs`) |
 | `audioUnavailable` | no track / unsupported codec / decode or output failed | video continues; also `onAudioUnavailable` |
-| `audioInterrupted` | focus / session interruption | `reason` |
+| `audioInterrupted` | Android audio focus loss (`focusLoss`), iOS audio session interruption (`sessionInterruption`) | `reason`; the preview pauses and `snapshot.audio` is `interrupted` until the next `play()` |
 | `ended` | playhead reached EOS and `loop` is off | with `loop: true` the player seeks to start instead |
 | `error` | renderer / invalid state | `code`, `message`; also `onError` |
 

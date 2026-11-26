@@ -4,6 +4,7 @@
 #include "codec/CodecTypes.h"
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
+#include "preview/PreviewTime.h"
 
 #ifdef __ANDROID__
 #include "platform/android/JniAudioTrackRenderer.h"
@@ -25,6 +26,8 @@ using sherpa_onnx::video::preview::PreviewPlayer;
 using sherpa_onnx::video::preview::ParsePreviewCreateOptions;
 using sherpa_onnx::video::preview::PreviewPlayerOptions;
 using sherpa_onnx::video::preview::PreviewSeekOutcome;
+using sherpa_onnx::video::preview::SeekDone;
+using sherpa_onnx::video::preview::UsFromMs;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
@@ -42,6 +45,10 @@ namespace {
 JavaVM* gVm = nullptr;
 jclass gVideoServiceClass = nullptr;
 jmethodID gEmitMid = nullptr;
+// VideoPreviewService.onSeekSettled: a seek command's promise settles when the
+// seek ends (on the thread that shows its frame), not when it is posted.
+jclass gPreviewServiceClass = nullptr;
+jmethodID gSeekSettledMid = nullptr;
 
 std::string JstringToStd(JNIEnv* env, jstring value) {
   if (!value) return {};
@@ -102,6 +109,17 @@ void EnsureSink(JNIEnv* env) {
         gVideoServiceClass, "emitNative",
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
   }
+  if (gPreviewServiceClass == nullptr) {
+    jclass cls = env->FindClass("com/sherpaonnx/video/preview/VideoPreviewService");
+    if (cls != nullptr) {
+      gPreviewServiceClass = static_cast<jclass>(env->NewGlobalRef(cls));
+      env->DeleteLocalRef(cls);
+      gSeekSettledMid = env->GetStaticMethodID(
+          gPreviewServiceClass, "onSeekSettled",
+          "(Ljava/lang/String;Ljava/lang/String;JJLjava/lang/String;Ljava/lang/String;)V");
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+  }
   PreviewRegistry::Instance().SetEventSink(
       [](const std::string& type, const std::string& playerId,
          const std::string& json) {
@@ -143,12 +161,37 @@ jobject ErrorMap(JNIEnv* env, const char* code, const char* msg) {
   return map;
 }
 
-jobject SeekOutcomeMap(JNIEnv* env, const PreviewSeekOutcome& o) {
+/** Settles the Kotlin promise stored under `requestId` (any thread). */
+SeekDone SeekSettler(std::string requestId) {
+  return [requestId](const PreviewSeekOutcome& o) {
+    if (gVm == nullptr || gPreviewServiceClass == nullptr ||
+        gSeekSettledMid == nullptr) {
+      return;
+    }
+    bool attached = false;
+    JNIEnv* je = EnvOrAttach(&attached);
+    if (je == nullptr) return;
+    jstring jr = sherpaonnx::NewJStringUtf8(je, requestId);
+    jstring js = je->NewStringUTF(o.status.ok ? o.result : "");
+    jstring jc = sherpaonnx::NewJStringUtf8(je, o.status.ok ? "" : o.status.errorCode);
+    jstring jm = sherpaonnx::NewJStringUtf8(je, o.status.ok ? "" : o.status.errorMessage);
+    je->CallStaticVoidMethod(gPreviewServiceClass, gSeekSettledMid, jr, js,
+                             static_cast<jlong>(o.requestedUs),
+                             static_cast<jlong>(o.actualUs), jc, jm);
+    if (je->ExceptionCheck()) je->ExceptionClear();
+    je->DeleteLocalRef(jr);
+    je->DeleteLocalRef(js);
+    je->DeleteLocalRef(jc);
+    je->DeleteLocalRef(jm);
+    if (attached) gVm->DetachCurrentThread();
+  };
+}
+
+/** The command was taken: its result comes through onSeekSettled. */
+jobject AcceptedMap(JNIEnv* env) {
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "status", o.result);
-  PutString(env, map, put, "requestedMs", std::to_string(o.requestedUs / 1000));
-  PutString(env, map, put, "actualMs", std::to_string(o.actualUs / 1000));
+  PutString(env, map, put, "ok", "true");
   return map;
 }
 
@@ -205,15 +248,13 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   const std::string cmd = JstringToStd(env, jCmd);
   const std::string arg = JstringToStd(env, jArg);
-  if (cmd == "seekToLiveEdge" || cmd == "stepFrame") {
-    const PreviewSeekOutcome o = cmd == "stepFrame"
-                                     ? p->StepFrame(arg == "-1" ? -1 : 1)
-                                     : p->SeekToLiveEdge();
-    if (!o.status.ok) {
-      return ErrorMap(env, o.status.errorCode.c_str(),
-                      o.status.errorMessage.c_str());
-    }
-    return SeekOutcomeMap(env, o);
+  if (cmd == "audioInterrupted") {
+    p->AudioInterrupted(arg.empty() ? "focusLoss" : arg);
+    jmethodID put = nullptr;
+    jobject map = NewHashMap(env, &put);
+    PutString(env, map, put, "ok", "true");
+    PutString(env, map, put, "snapshotJson", p->SnapshotJson());
+    return map;
   }
   PreviewInput in;
   if (cmd == "play") {
@@ -222,12 +263,6 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
     in.kind = PreviewInputKind::Pause;
   } else if (cmd == "background") {
     in.kind = PreviewInputKind::AppBackground;
-  } else if (cmd == "audioInterrupted") {
-    PreviewRegistry::Instance().Emit(
-        "audioInterrupted", p->id(),
-        std::string("{\"reason\":\"") + (arg.empty() ? "focusLoss" : arg) +
-            "\"}");
-    in.kind = PreviewInputKind::Pause;
   } else {
     return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", "unknown command");
   }
@@ -245,19 +280,47 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
-    JNIEnv* env, jclass, jstring jId, jlong positionMs, jstring jMode,
-    jboolean relative) {
+    JNIEnv* env, jclass, jstring jId, jdouble positionMs, jstring jMode,
+    jboolean relative, jstring jRequestId) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   const SeekMode mode = ParseMode(JstringToStd(env, jMode));
-  const int64_t tUs = static_cast<int64_t>(positionMs) * 1000;
-  const PreviewSeekOutcome o =
-      relative == JNI_TRUE ? p->SeekBy(tUs, mode) : p->SeekTo(tUs, mode);
+  // Fractional milliseconds from JS, rounded once to µs (as on iOS).
+  const int64_t tUs = UsFromMs(positionMs);
+  SeekDone done = SeekSettler(JstringToStd(env, jRequestId));
+  const PreviewSeekOutcome o = relative == JNI_TRUE
+                                   ? p->SeekBy(tUs, mode, std::move(done))
+                                   : p->SeekTo(tUs, mode, std::move(done));
   if (!o.status.ok) {
     return ErrorMap(env, o.status.errorCode.c_str(),
                     o.status.errorMessage.c_str());
   }
-  return SeekOutcomeMap(env, o);
+  return AcceptedMap(env);
+}
+
+/** `stepFrame` (arg "1" / "-1") and `seekToLiveEdge`, settled like a seek. */
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeekCommand(
+    JNIEnv* env, jclass, jstring jId, jstring jCmd, jstring jArg,
+    jstring jRequestId) {
+  auto p = Player(env, jId);
+  if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
+  const std::string cmd = JstringToStd(env, jCmd);
+  const std::string arg = JstringToStd(env, jArg);
+  SeekDone done = SeekSettler(JstringToStd(env, jRequestId));
+  PreviewSeekOutcome o;
+  if (cmd == "stepFrame") {
+    o = p->StepFrame(arg == "-1" ? -1 : 1, std::move(done));
+  } else if (cmd == "seekToLiveEdge") {
+    o = p->SeekToLiveEdge(std::move(done));
+  } else {
+    return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", "unknown command");
+  }
+  if (!o.status.ok) {
+    return ErrorMap(env, o.status.errorCode.c_str(),
+                    o.status.errorMessage.c_str());
+  }
+  return AcceptedMap(env);
 }
 
 JNIEXPORT void JNICALL

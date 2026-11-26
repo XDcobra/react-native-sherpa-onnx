@@ -18,6 +18,11 @@ class AudioPacketReader {
 
   Status SeekTo(int64_t tUs);
   Result<EncodedPacket> Next(int timeoutMs);
+  /**
+   * After `Next` reported a packet the live ring dropped: moves to the oldest
+   * packet the buffer still holds. False when there is none past it.
+   */
+  bool SkipEvicted();
   const AudioTrackInfo* track() const;
   bool eos() const { return eos_; }
 
