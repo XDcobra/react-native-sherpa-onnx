@@ -268,6 +268,21 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       s.state = PreviewState::Playing;
       s.atLiveEdge = s.atLiveEdge && s.isRecording;
       std::vector<PreviewEffect> fx;
+      // Nothing was fed yet (no view attached and no seek since the prepare):
+      // the feeds start where the preview stands, so the sound plays without
+      // a view. Before, the clock waited for sound no feeder wrote.
+      if (from == PreviewState::Ready && s.gen == 0 && !s.videoAttached) {
+        s.gen += 1;
+        PreviewEffect flush = Eff(PreviewEffectKind::FlushAll);
+        flush.gen = s.gen;
+        fx.push_back(flush);
+        PreviewEffect feed = Eff(PreviewEffectKind::StartFeed);
+        feed.tUs = s.positionUs;
+        feed.mode = SeekMode::Accurate;
+        feed.gen = s.gen;
+        feed.resumeAfter = true;
+        fx.push_back(feed);
+      }
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
       clk.rate = 1;
       clk.tUs = nowMediaUs;

@@ -47,6 +47,42 @@ TEST(PreviewController, PrepareToReady) {
   EXPECT_TRUE(Has(r, PreviewEffectKind::ResolveCreate));
 }
 
+TEST(PreviewController, PlayWithNothingFedStartsTheFeedsWherePreviewStands) {
+  // No view and no seek since the prepare: play starts the feeds there and
+  // plays (the sound alone). With a view the attach's seek fed them.
+  ControllerState s;
+  s.state = PreviewState::Ready;
+  s.positionUs = 1'500'000;
+  s.seekableEndUs = 5'000'000;
+  PreviewInput in;
+  in.kind = PreviewInputKind::Play;
+  auto r = PlaybackController::Handle(s, in, 1'500'000);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  EXPECT_EQ(r.state.gen, 1u);
+  bool fed = false;
+  for (const auto& e : r.effects) {
+    if (e.kind == PreviewEffectKind::StartFeed) {
+      fed = true;
+      EXPECT_EQ(e.tUs, 1'500'000);
+      EXPECT_EQ(e.gen, 1u);
+    }
+  }
+  EXPECT_TRUE(fed);
+  EXPECT_TRUE(Has(r, PreviewEffectKind::AudioStart));
+  // Fed once: the next play from a pause does not start them again.
+  s = r.state;
+  in.kind = PreviewInputKind::Pause;
+  s = PlaybackController::Handle(s, in, 1'600'000).state;
+  in.kind = PreviewInputKind::Play;
+  EXPECT_FALSE(Has(PlaybackController::Handle(s, in, 1'600'000), PreviewEffectKind::StartFeed));
+  // A view attached: its seek feeds them, a play from ready does not.
+  ControllerState v;
+  v.state = PreviewState::Ready;
+  v.videoAttached = true;
+  EXPECT_FALSE(Has(PlaybackController::Handle(v, in, 0), PreviewEffectKind::StartFeed));
+}
+
 TEST(PreviewController, PlayPause) {
   ControllerState s;
   s.state = PreviewState::Ready;

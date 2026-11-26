@@ -683,7 +683,9 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           incomingSeek_ = nullptr;
         }
         StartFeeds(e);
-        if (!video_) {
+        // Without a view nothing shows the seek's first frame: it is shown
+        // at once. (A play of the sound alone starts the feeds while playing.)
+        if (!video_ && state_.state == PreviewState::Seeking) {
           pendingShown.kind = PreviewInputKind::FirstFrameShown;
           pendingShown.gen = e.gen;
           pendingShown.shownPtsUs = e.tUs;
