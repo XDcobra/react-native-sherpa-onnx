@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
 import { previewChecksRequested } from './screens/video-preview/previewChecks';
+import { releaseChecksRequested, runReleaseChecks } from './releaseChecks';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -42,6 +43,10 @@ async function requestAndroidPermissions() {
 export default function App() {
   useEffect(() => {
     requestAndroidPermissions();
+    // A release checks request in the documents dir runs them in the background.
+    releaseChecksRequested()
+      .then((requested) => (requested ? runReleaseChecks() : undefined))
+      .catch(() => undefined);
   }, []);
 
   return (
