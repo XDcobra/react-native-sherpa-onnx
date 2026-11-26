@@ -96,11 +96,13 @@ class LiveEntry(
     @Suppress("UNUSED_VARIABLE")
     val unusedBp = backpressure
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
+    val before = totalSamplesWritten
     val ok = AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
     if (!ok) {
-      return if (state != State.RECORDING) AppendResult.BUFFER_FINALIZED else AppendResult.BUFFER_FINALIZED
+      return AppendResult.BUFFER_FINALIZED
     }
-    dispatchFramesAppended(samples.size, origin)
+    // The frames the buffer got (after a resample to its rate), as on iOS.
+    dispatchFramesAppended((totalSamplesWritten - before).toInt(), origin)
     return AppendResult.APPENDED
   }
 
@@ -115,11 +117,12 @@ class LiveEntry(
     val unusedBp = backpressure
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
     if (samples.isEmpty()) return AppendResult.APPENDED
+    val before = totalSamplesWritten
     val ok = AudioBufferNative.nativeAppendInt16SamplesToLive(bufferId, samples, inputSampleRate)
     if (!ok) {
       return AppendResult.BUFFER_FINALIZED
     }
-    dispatchFramesAppended(samples.size, origin)
+    dispatchFramesAppended((totalSamplesWritten - before).toInt(), origin)
     return AppendResult.APPENDED
   }
 
@@ -142,6 +145,20 @@ class LiveEntry(
   fun configureAppendEvents(enabled: Boolean? = null, minIntervalMs: Int? = null) {
     if (enabled != null) appendEventsEnabled = enabled
     if (minIntervalMs != null) appendEventsMinIntervalMs = minIntervalMs.coerceAtLeast(0)
+    // The C++ entry sends the events of the appends that bypass Kotlin.
+    AudioBufferNative.nativeConfigureAppendEvents(bufferId, appendEventsEnabled, appendEventsMinIntervalMs)
+  }
+
+  /**
+   * An event the C++ entry sent (JS append, offline append, live video tap): already
+   * coalesced there; handed to the same listeners as the Kotlin appends' events.
+   */
+  internal fun dispatchNativeFramesAppended(event: LiveFramesAppendedEvent) {
+    if (event.frameCount <= 0) return
+    onFramesAppendedListener.get()?.invoke(event)
+    for (listener in appendListeners) {
+      listener.invoke(event)
+    }
   }
 
   fun setOnFramesAppendedListener(listener: ((LiveFramesAppendedEvent) -> Unit)?) {

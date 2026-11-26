@@ -19,12 +19,51 @@ internal object AudioBufferNative {
 
   @JvmStatic external fun nativeCreateEmptyOffline(sampleRate: Int, channelCount: Int): String?
 
+  /** Routes the C++ live entries' framesAppended events to [onNativeFramesAppended]. */
+  @JvmStatic external fun nativeInstallFramesAppendedSink()
+
+  @JvmStatic external fun nativeConfigureAppendEvents(bufferId: String, enabled: Boolean, minIntervalMs: Int)
+
+  /**
+   * Called by C++ for appends no Kotlin LiveEntry made (JS append, offline append, the
+   * live video tap). Enum values in the C++ order (PaLiveAppendKind, PaLiveIngressSource,
+   * PaLivePipelineWriter).
+   */
+  @JvmStatic
+  fun onNativeFramesAppended(
+    bufferId: String,
+    sampleRate: Int,
+    appendKind: Int,
+    ingressSource: Int,
+    pipelineWriter: Int,
+    frameCount: Int,
+    totalSamplesWritten: Long,
+  ) {
+    val kind = LiveAudioAppendKind.values().getOrElse(appendKind) { LiveAudioAppendKind.MIXED }
+    val event = LiveFramesAppendedEvent(
+      liveBufferId = bufferId,
+      appendKind = kind,
+      ingressSource =
+        if (kind == LiveAudioAppendKind.INGRESS) LiveAudioIngressSource.values().getOrNull(ingressSource) else null,
+      pipelineWriter =
+        if (kind == LiveAudioAppendKind.PIPELINE) LiveAudioPipelineWriter.values().getOrNull(pipelineWriter) else null,
+      sampleRate = sampleRate,
+      frameCount = frameCount,
+      totalSamplesWritten = totalSamplesWritten,
+    )
+    PipelineAudioRegistry.dispatchNativeFramesAppended(event)
+  }
+
   @JvmStatic
   external fun nativeCreateLive(
     sampleRate: Int,
     channelCount: Int,
     windowSec: Double,
     spoolPath: String?,
+    /** Delete the spool file on release (a path the SDK chose). */
+    temporarySpool: Boolean,
+    /** 0: keep the whole session; > 0: keep at least the newest seconds. */
+    spoolMaxSeconds: Double,
     emitEvents: Boolean,
     minIntervalMs: Int,
   ): String?

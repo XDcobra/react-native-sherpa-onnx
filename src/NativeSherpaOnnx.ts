@@ -820,8 +820,8 @@ export interface Spec extends TurboModule {
    * @param options.sampleRate - Sample rate in Hz. Public API defaults to 16000 when omitted.
    * @param options.ringSeconds - Ring buffer window size in seconds (default: 60).
    * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxSeconds' | 'path' | 'none'.
-   *                                  ('auto'/'maxSeconds' currently do not enforce trim yet.)
-   * @param options.retentionSeconds - Retention seconds for 'maxSeconds' mode (validated when provided).
+   *                                  ('auto' keeps the session; 'maxSeconds' keeps the newest retentionSeconds.)
+   * @param options.retentionSeconds - Retention seconds for 'maxSeconds' mode (a finite number > 0).
    * @param options.retentionPath - Explicit path for spool file.
    * @param options.emitAppendedEvents - If true, emit pipelineLiveAudioChunk when new frames are appended (all producers).
    * @param options.appendEventMinIntervalMs - Optional append-event throttle/coalesce interval in ms (default: 0).
