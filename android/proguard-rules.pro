@@ -57,6 +57,11 @@
 -keep class com.sherpaonnx.image.ImageBufferService {
     public static java.util.HashMap decodeHeicToRgbNative(byte[], int);
 }
+# Live audio framesAppended events of the appends that bypass Kotlin (JS append, offline
+# append, live video tap): AudioRegistry's sink calls this with CallStaticVoidMethod.
+-keep class com.sherpaonnx.audio.pipeline.AudioBufferNative {
+    public static void onNativeFramesAppended(java.lang.String, int, int, int, int, int, long);
+}
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge {
     public static void emitFromNative(...);
 }

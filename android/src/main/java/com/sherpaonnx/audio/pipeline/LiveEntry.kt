@@ -77,12 +77,15 @@ class LiveEntry(
     map.putString("state", if (state == State.FINISHED) "finished" else "recording")
     map.putInt("sampleRate", sampleRate)
     map.putInt("channelCount", channelCount)
-    map.putDouble("numSamples", numSamples.toDouble())
+    // As iOS and the docs: the ring window while recording, the session after finalize.
+    val inWindow = AudioBufferNative.nativeLiveNumSamples(bufferId).coerceAtLeast(0)
+    map.putDouble("numSamples", inWindow.toDouble())
     map.putDouble(
       "durationMs",
-      if (sampleRate > 0) (numSamples.toDouble() / sampleRate) * 1000.0 else 0.0,
+      if (sampleRate > 0) (inWindow.toDouble() / sampleRate) * 1000.0 else 0.0,
     )
     map.putDouble("totalSamplesWritten", totalSamplesWritten.toDouble())
+    map.putDouble("ringEvictedSamples", AudioBufferNative.nativeLiveRingEvictedSamples(bufferId).coerceAtLeast(0).toDouble())
     map.putBoolean("hasActiveSpool", hasActiveSpool)
     return map
   }

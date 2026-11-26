@@ -495,6 +495,20 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveTotalSamples(JNIE
   return live ? (jlong)live->totalSamplesWritten : -1;
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveNumSamples(JNIEnv *env, jclass,
+                                                                          jstring liveBufferId) {
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  return live ? (jlong)live->numSamples() : -1;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveRingEvictedSamples(
+    JNIEnv *env, jclass, jstring liveBufferId) {
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  return live ? (jlong)live->totalSamplesDropped : -1;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                      jstring liveBufferId) {

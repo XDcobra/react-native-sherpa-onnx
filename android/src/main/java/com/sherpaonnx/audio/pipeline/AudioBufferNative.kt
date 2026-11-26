@@ -187,6 +187,9 @@ internal object AudioBufferNative {
   @JvmStatic external fun nativeSeekCursor(liveBufferId: String, cursorId: Int, absolutePos: Long)
   @JvmStatic external fun nativeLiveSampleRate(liveBufferId: String): Int
   @JvmStatic external fun nativeLiveTotalSamples(liveBufferId: String): Long
+  /** Samples a read sees: the ring window while recording, the session after finalize. */
+  @JvmStatic external fun nativeLiveNumSamples(liveBufferId: String): Long
+  @JvmStatic external fun nativeLiveRingEvictedSamples(liveBufferId: String): Long
   @JvmStatic external fun nativeLiveState(liveBufferId: String): Int
   @JvmStatic external fun nativeLiveHasActiveSpool(liveBufferId: String): Boolean
   @JvmStatic external fun nativeLiveSpoolPath(liveBufferId: String): String?
