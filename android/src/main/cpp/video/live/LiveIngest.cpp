@@ -3,6 +3,8 @@
 #include "VideoLog.h"
 #include "demux/FfmpegDemuxer.h"
 
+#include <algorithm>
+#include <chrono>
 #include <optional>
 
 namespace sherpa_onnx {
@@ -74,7 +76,16 @@ Status LiveIngest::Run(const std::string& path, LiveVideoEntry* live,
   if (!st.ok) {
     return st;
   }
-  int64_t prevPts = 0;
+  // Realtime pacing: each packet is due when the newest frame so far is due,
+  // counted from the first one on the wall clock. Packets come in decode
+  // order: with B-frames their presentation times go back and forth, and
+  // sleeping each forward step (skipping the steps back) slept ~1.75x the
+  // clip's duration. A fixed schedule also keeps the sleeps' overshoot from
+  // adding up.
+  using SteadyClock = std::chrono::steady_clock;
+  const SteadyClock::time_point wallStart = SteadyClock::now();
+  int64_t firstPts = 0;
+  int64_t newestPts = 0;
   n = demux.sampleCount();
   int64_t audioIndex = 0;
   for (int64_t i = 0; i < n; ++i) {
@@ -84,14 +95,23 @@ Status LiveIngest::Run(const std::string& path, LiveVideoEntry* live,
     if (!st.ok) {
       return st;
     }
-    if (opts.pacing == IngestPacing::Realtime && i > 0) {
-      const int64_t dt = pkt.ptsUs - prevPts;
+    if (opts.pacing == IngestPacing::Realtime) {
+      if (i == 0) {
+        firstPts = newestPts = pkt.ptsUs;
+      } else {
+        newestPts = std::max(newestPts, pkt.ptsUs);
+      }
+      const int64_t dueUs = newestPts - firstPts;
+      const int64_t elapsedUs =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              SteadyClock::now() - wallStart)
+              .count();
       // Woken early by a finalize or a release.
-      if (dt > 0 && !live->SleepWhileRecording(dt, generation)) {
+      if (dueUs > elapsedUs &&
+          !live->SleepWhileRecording(dueUs - elapsedUs, generation)) {
         if (auto s = stopped()) return *s;
       }
     }
-    prevPts = pkt.ptsUs;
     st = live->AppendPacket(pkt);
     if (!st.ok) {
       if (auto s = stopped()) return *s;

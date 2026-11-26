@@ -317,7 +317,7 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `pacing: 'asFast'` | default | Writes packets as fast as demux allows (tests, catch-up). |
-| `pacing: 'realtime'` | — | Sleeps so ingest tracks file duration (preview looks like playback). |
+| `pacing: 'realtime'` | — | Each packet is due when the newest frame so far is due, on the wall clock from the first: the ingest takes the clip's duration, also with B-frames (preview looks like playback). |
 | `includeAudio` | `true` | When `false`, video-only; live audio tap / preview audio will be absent. |
 
 #### `subscribeLiveVideoBufferEvents(live, onEvent)`
