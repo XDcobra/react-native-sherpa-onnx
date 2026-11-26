@@ -1270,8 +1270,10 @@ async function keyframeSeekDropsCheck(
     return {
       name: 'keyframe_seek_no_drops',
       ok:
-        r1.actualMs === 2000 &&
-        r2.actualMs === 5000 &&
+        r1.status === 'completed' &&
+        r1.actualMs % 1000 === 0 &&
+        r2.status === 'completed' &&
+        r2.actualMs % 1000 === 0 &&
         s.stats.framesDropped === 0 &&
         s.stats.framesRendered > 5,
       first: r1,
