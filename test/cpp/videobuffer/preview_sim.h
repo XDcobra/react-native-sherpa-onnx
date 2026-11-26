@@ -168,14 +168,17 @@ class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
     }
     eosPending_ = true;
     eosGen_ = gen;
+    drainsSinceEos_ = 0;
   }
   void Drain(int64_t clockUs, int64_t, int64_t) override {
-    if (eosPending_ && clockUs >= lastQueuedUs_) {
+    if (eosPending_ && clockUs >= lastQueuedUs_ && drainsSinceEos_++ >= eosAfterDrains) {
       eosPending_ = false;
       if (onEos) onEos(eosGen_);
     }
   }
   bool eosAtClock = false;
+  /** With `eosAtClock`: so many more drains before the end is reported (a decoder still emptying). */
+  int eosAfterDrains = 0;
   sherpa_onnx::video::preview::VideoRenderStats stats() const override { return {}; }
   void Close() override {}
   /** The frame each run (seek) showed first. */
@@ -184,6 +187,7 @@ class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
  private:
   uint64_t shownGen_ = 0;
   bool eosPending_ = false;
+  int drainsSinceEos_ = 0;
   uint64_t eosGen_ = 0;
   int64_t lastQueuedUs_ = 0;
 };

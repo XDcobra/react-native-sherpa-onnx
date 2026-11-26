@@ -450,7 +450,8 @@ struct FinishRun {
  * the newest frame; then the buffer finishes. `pumpStepUs` is the pump period
  * (a loaded device pumps late).
  */
-FinishRun FollowThenFinish(int64_t pumpStepUs) {
+FinishRun FollowThenFinish(int64_t pumpStepUs, int eosAfterDrains = 0,
+                           int64_t finishAfterUs = 0) {
   FinishRun out;
   Recorded rec;
   Record(&rec);
@@ -471,11 +472,12 @@ FinishRun FollowThenFinish(int64_t pumpStepUs) {
   p->TakeAudioRenderer(std::make_unique<SimOut>(&t));
   EXPECT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
   EXPECT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
-  EXPECT_TRUE(p->AttachVideo([](const sherpa_onnx::codec::Provider*, const VideoTrackInfo&,
-                                Status* st) {
+  EXPECT_TRUE(p->AttachVideo([eosAfterDrains](const sherpa_onnx::codec::Provider*,
+                                              const VideoTrackInfo&, Status* st) {
                 *st = Status::Ok();
                 auto r = std::make_unique<preview_sim::SimVideo>();
                 r->eosAtClock = true;
+                r->eosAfterDrains = eosAfterDrains;
                 return r;
               }).ok);
   auto pump = [&](int64_t forUs) {
@@ -486,7 +488,7 @@ FinishRun FollowThenFinish(int64_t pumpStepUs) {
   };
   pump(300'000);
   EXPECT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
-  pump(2'000'000);  // plays into the newest frame and holds there
+  pump(2'000'000 + finishAfterUs);  // plays into the newest frame and holds there
   EXPECT_EQ(p->state().state, PreviewState::Buffering);
   const size_t before = rec.events.size();
   EXPECT_TRUE(live->Finish().ok);
@@ -525,6 +527,33 @@ TEST(LiveFinish, AFollowingPreviewThatHoldsEndsWhenTheBufferFinishes) {
     // thinks the buffer records.
     EXPECT_LE(r.changesAfterFinish, 2) << "pump " << stepUs << " us: " << r.seq;
   }
+}
+
+TEST(LiveFinish, NoPumpTimingLeavesAHeldPreviewPlayingPastTheEnd) {
+  // The end of the picture comes some drains after the feeder signals it (a
+  // decoder still emptying), the pump runs late, the finish lands anywhere in
+  // the live refresh's 100 ms: every combination ends at the end.
+  std::string hung;
+  int runs = 0;
+  // (A wider grid, 4 pump periods x 21 delays x 20 offsets, also ended on the
+  // code before the fix: the device hang was not reproduced on fake time.)
+  for (int64_t stepUs : {5'000, 20'000, 40'000}) {
+    for (int delay = 0; delay <= 8; ++delay) {
+      for (int64_t offsetUs = 0; offsetUs < 100'000; offsetUs += 10'000) {
+        const FinishRun r = FollowThenFinish(stepUs, delay, offsetUs);
+        ++runs;
+        // Ended, and not later than the picture's delayed end allows.
+        const int64_t lateUs = (delay + 2) * stepUs + 100'000;
+        if (r.ended != 1 || r.state != PreviewState::Ended || r.positionUs > r.endUs + lateUs) {
+          hung += "[pump " + std::to_string(stepUs / 1000) + " ms, eos after " +
+                  std::to_string(delay) + " drains, finish +" +
+                  std::to_string(offsetUs / 1000) + " ms: " + PreviewStateName(r.state) +
+                  " at " + std::to_string(r.positionUs / 1000) + " ms] ";
+        }
+      }
+    }
+  }
+  EXPECT_TRUE(hung.empty()) << runs << " runs; did not end: " << hung;
 }
 
 // ---- the progress event: the edge at the event's time ----
