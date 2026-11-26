@@ -6,6 +6,7 @@
 // edge by more than a frame; the clock goes on after a seek although the output
 // reports a timestamp from before its flush.
 #include "VideoRegistry.h"
+#include "live/LiveIngest.h"
 #include "live/LiveVideoEntry.h"
 #include "preview/PreviewPlayer.h"
 #include "preview_sim.h"
@@ -180,6 +181,21 @@ TEST(LiveEdge, WithBFramesTheEdgeIsOneFrameAfterTheNewestFrame) {
     }
     lastEdge = edge;
   }
+}
+
+TEST(LiveEdge, AFinishedBFrameBufferEndsOneFrameAfterItsLatestFrame) {
+  // The 5 s B-frame clip (30 fps, the latest frame at 4.967 s, delivered
+  // before the two before it): the end is 5.000 s. The old end, the last
+  // delivered frame plus its step, read 5.033 s.
+  auto live = NewLive();
+  LiveIngestOptions fast;
+  fast.includeAudio = false;
+  ASSERT_TRUE(LiveIngest::Run(Fixture("h264_720p_5s_b.mp4").c_str(), live.get(), fast).ok);
+  ASSERT_TRUE(live->Finish().ok);
+  const VideoBufferInfo info = live->Info();
+  EXPECT_NEAR(static_cast<double>(info.seekableRange.endUs), 5'000'000.0, 1.0);
+  EXPECT_EQ(info.liveEdgeUs, info.seekableRange.endUs);
+  VideoRegistry::Instance().Release(live->id());
 }
 
 // ---- a following preview with sound: hold at the edge, play on ----
