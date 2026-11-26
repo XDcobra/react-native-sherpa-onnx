@@ -119,7 +119,7 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   },
   LanguageIdentification: {
     title: 'Spoken language identification (SLID)',
-    body: 'Developer showcase for createLanguageIdentification. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
+    body: 'Developer showcase for createLanguageId. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
   },
   Settings: {
     title: 'Runtime capability dashboard',
@@ -127,7 +127,7 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   },
   OCR: {
     title: 'Offline OCR demo',
-    body: 'Showcase for extractPdfTextLayer and createOCR / recognize over OfflineImageBuffer → OfflineTextBuffer. Switch ppocr, doctr, doc_vlm, nemotron_parse, or paddleocr_vl packs, pick bundled images or PDFs, and inspect text plus spatial boxes (ocr pixels or mapped text-layer quads) on OfflineImageBufferAnnotatedView.',
+    body: 'Showcase for extractPdfTextLayer and createOcr / recognize over OfflineImageBuffer → OfflineTextBuffer. Switch ppocr, doctr, doc_vlm, nemotron_parse, or paddleocr_vl packs, pick bundled images or PDFs, and inspect text plus spatial boxes (ocr pixels or mapped text-layer quads) on OfflineImageBufferAnnotatedView.',
   },
   AudioMix: {
     title: 'Audio mix',

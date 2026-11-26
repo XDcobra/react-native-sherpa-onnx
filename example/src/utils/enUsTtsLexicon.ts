@@ -118,7 +118,7 @@ export async function ensureEnUsTtsLexiconInModelDir(
 
 /**
  * Resolve a {@link FileSource} to a local model dir and copy bundled en-US lexicon when needed.
- * Call before native detect / createTTS for lexicon-capable TTS folders.
+ * Call before native detect / createTts for lexicon-capable TTS folders.
  */
 export async function ensureEnUsTtsLexiconForFileSource(
   source: FileSource,

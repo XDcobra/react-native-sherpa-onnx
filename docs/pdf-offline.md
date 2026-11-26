@@ -5,7 +5,7 @@ Two opt-in APIs:
 1. **`extractPdfTextLayer`** — digital text → `OfflineTextBuffer` (`origin: 'textLayer'`).
 2. **`rasterizePdfPages`** — pages → `OfflineImageBuffer` (frames may include `pageNumber` / `dpi`).
 
-Neither runs OCR. Scan-only PDFs reject text extract with `PDF_NO_TEXT_LAYER`; raster still works so you can call `createOCR().recognize` explicitly.
+Neither runs OCR. Scan-only PDFs reject text extract with `PDF_NO_TEXT_LAYER`; raster still works so you can call `createOcr().recognize` explicitly.
 
 ## Opt-in PDFium (default OFF)
 
@@ -86,7 +86,7 @@ console.log(f0.width, f0.height, f0.pageNumber, f0.dpi);
 />
 
 // Optional OCR:
-// const engine = await createOCR({ ... });
+// const engine = await createOcr({ ... });
 // await engine.recognize(pages, textOut);
 
 await releasePipelineImageBuffer(pages);
@@ -209,7 +209,7 @@ Seekable PDF file. Sniff is the PDF signature (`%PDF`), not the extension. Needs
 
 Raster default **144 dpi**, `maxSide` **4096**. Non-seekable Android `contentUri` stream → `PDF_OPEN_FAILED`.
 
-Out of scope: EPUB / Office ([`document/`](document-offline.md)), OCR (call `createOCR().recognize` on rasters), incremental save/edit.
+Out of scope: EPUB / Office ([`document/`](document-offline.md)), OCR (call `createOcr().recognize` on rasters), incremental save/edit.
 
 ## Spans and coordinates (text layer)
 
@@ -330,7 +330,7 @@ const pages = await rasterizePdfPages(pdfSource, {
   dpi: 144,
   maxSide: 2048,
 });
-// const engine = await createOCR({ ... });
+// const engine = await createOcr({ ... });
 // await engine.recognize(pages, textOut);
 await releasePipelineImageBuffer(pages);
 ```

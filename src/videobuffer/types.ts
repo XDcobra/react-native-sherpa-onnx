@@ -106,11 +106,12 @@ export type PipelineVideoBufferIdSource =
 export type VideoRetention =
   | 'session'
   | 'none'
-  | { mode: 'maxSeconds'; seconds: number }
+  | { mode: 'maxDuration'; maxMs: number }
   | { mode: 'path'; directory: string };
 
 export interface CreateEmptyLiveVideoBufferOptions {
-  ringSeconds?: number;
+  /** How much media the in-memory packet ring keeps, in ms (default 10 000). */
+  ringMs?: number;
   retention?: VideoRetention;
   decodePolicy?: import('../codec/types').CodecPolicy;
 }

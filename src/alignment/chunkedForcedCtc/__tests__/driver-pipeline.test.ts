@@ -93,7 +93,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
     {
       id: 'seg_anchor_1',
@@ -102,7 +102,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 16000,
       endSample: 32000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
   createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
@@ -199,7 +199,7 @@ describe('chunkedForcedCtc/driver pipeline', () => {
         currentSegment: 0,
         totalSegments: 2,
         fraction: 0,
-        currentSegmentDurationMs: 1000,
+        currentSegmentDurationUs: 1_000_000,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -208,7 +208,7 @@ describe('chunkedForcedCtc/driver pipeline', () => {
         currentSegment: 1,
         totalSegments: 2,
         fraction: 0.5,
-        currentSegmentDurationMs: 1000,
+        currentSegmentDurationUs: 1_000_000,
       })
     );
 

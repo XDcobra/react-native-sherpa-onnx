@@ -48,8 +48,8 @@ struct TxtSpatialSpan {
 	std::string origin; // "ocr" | "textLayer" | "markup"
 	bool hasPageNumber = false;
 	int pageNumber = 0;
-	bool hasPtsMs = false;
-	double ptsMs = 0;
+	bool hasPtsUs = false;
+	int64_t ptsUs = 0;
 	bool hasPageWidth = false;
 	float pageWidth = 0.f;
 	bool hasPageHeight = false;
@@ -63,7 +63,8 @@ struct TxtSpatialSpan {
 struct TextSegment {
 	std::string text;
 	std::vector<std::string> tokens;
-	std::vector<float> timestamps;
+	/** Token start times in µs. */
+	std::vector<int64_t> timestamps;
 	std::string source;
 	int segmentIndex;
 	std::string metaJson;
@@ -722,7 +723,7 @@ struct TxtLiveEntry {
 
 	int commitSegment(const std::string &text,
 					  const std::vector<std::string> &tokens = {},
-					  const std::vector<float> &timestamps = {},
+					  const std::vector<int64_t> &timestamps = {},
 					  const std::string &source = "unknown",
 					  const std::string &metaJsonArg = {}) {
 		int committedSegmentIndex = -1;

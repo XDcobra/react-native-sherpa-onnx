@@ -43,8 +43,8 @@ jest.mock('react-native', () => {
     videoPreviewSetVolume: jest.fn(async () => undefined),
     videoPreviewSetMuted: jest.fn(async () => undefined),
     videoPreviewSetLoop: jest.fn(async () => undefined),
-    videoPreviewSnapshot: jest.fn(),
-    releaseVideoPreviewPlayer: jest.fn(async () => undefined),
+    getVideoPreviewPlayerStatus: jest.fn(),
+    destroyVideoPreviewPlayer: jest.fn(async () => undefined),
   };
   return {
     NativeModules: { SherpaOnnx: {} },
@@ -88,9 +88,9 @@ const rn = jest.requireMock('react-native') as {
     videoPreviewSetVolume: jest.Mock;
     videoPreviewSetMuted: jest.Mock;
     videoPreviewSetLoop: jest.Mock;
-    videoPreviewSnapshot: jest.Mock;
+    getVideoPreviewPlayerStatus: jest.Mock;
     videoPreviewCaptureFrame: jest.Mock;
-    releaseVideoPreviewPlayer: jest.Mock;
+    destroyVideoPreviewPlayer: jest.Mock;
   };
   __emit: (e: unknown) => void;
 };
@@ -127,7 +127,7 @@ describe('videopreview api', () => {
     jest.clearAllMocks();
     __resetVideoPreviewEventsForTests();
     mockNative.createVideoPreviewPlayer.mockResolvedValue(snapshot());
-    mockNative.videoPreviewSnapshot.mockResolvedValue(snapshot());
+    mockNative.getVideoPreviewPlayerStatus.mockResolvedValue(snapshot());
   });
 
   it('rejects invalid volume', async () => {
@@ -165,7 +165,7 @@ describe('videopreview api', () => {
   });
 
   it('parses the renderer readouts', async () => {
-    mockNative.videoPreviewSnapshot.mockResolvedValue(
+    mockNative.getVideoPreviewPlayerStatus.mockResolvedValue(
       snapshot({
         stats: {
           framesRendered: 10,
@@ -493,7 +493,7 @@ describe('videopreview times in microseconds', () => {
     jest.clearAllMocks();
     __resetVideoPreviewEventsForTests();
     mockNative.createVideoPreviewPlayer.mockResolvedValue(snapshot());
-    mockNative.videoPreviewSnapshot.mockResolvedValue(snapshot());
+    mockNative.getVideoPreviewPlayerStatus.mockResolvedValue(snapshot());
   });
 
   it('seeks with the position as given and returns the native result', async () => {
@@ -522,7 +522,7 @@ describe('videopreview times in microseconds', () => {
 
   it('reads the status times in microseconds', async () => {
     const p = await createVideoPreviewPlayer(OFF);
-    mockNative.videoPreviewSnapshot.mockResolvedValueOnce(
+    mockNative.getVideoPreviewPlayerStatus.mockResolvedValueOnce(
       snapshot({
         positionUs: 1_250_000,
         durationUs: 4_000_000,

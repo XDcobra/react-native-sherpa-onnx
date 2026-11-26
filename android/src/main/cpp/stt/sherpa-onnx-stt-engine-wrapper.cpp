@@ -15,6 +15,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -171,11 +172,11 @@ static std::optional<std::string> ApplyHotwordsModelingUnit(
     }
     const bool needsBpe = unit == "bpe" || unit == "cjkchar+bpe";
     if (!needsBpe && unit != "cjkchar") {
-        return "INVALID_MODELING_UNIT: modelingUnit must be 'cjkchar', 'bpe' or 'cjkchar+bpe', got '" +
+        return "STT_MODELING_UNIT_INVALID: modelingUnit must be 'cjkchar', 'bpe' or 'cjkchar+bpe', got '" +
             unit + "'";
     }
     if (needsBpe && modelConfig.bpe_vocab.empty()) {
-        return "BPE_VOCAB_REQUIRED: modelingUnit '" + unit +
+        return "STT_BPE_VOCAB_REQUIRED: modelingUnit '" + unit +
             "' needs bpeVocab (the model's bpe.vocab); none was given or found in the model directory";
     }
     modelConfig.modeling_unit = unit;
@@ -282,7 +283,7 @@ SttInitializeResult SttWrapper::initialize(
                 break;
             case SttModelKind::kFunAsrNano:
                 config.model_config.funasr_nano.encoder_adaptor = detect.paths.funasrEncoderAdaptor;
-                config.model_config.funasr_nano.llm = detect.paths.funasrLLM;
+                config.model_config.funasr_nano.llm = detect.paths.funasrLlm;
                 config.model_config.funasr_nano.embedding = detect.paths.funasrEmbedding;
                 config.model_config.funasr_nano.tokenizer = detect.paths.funasrTokenizer;
                 break;
@@ -438,14 +439,14 @@ SttInitializeResult SttWrapper::initialize(
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             if (!SupportsHotwords(detect.selectedKind)) {
                 result.success = false;
-                result.error = "HOTWORDS_NOT_SUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type is not transducer.";
+                result.error = "STT_HOTWORDS_UNSUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type is not transducer.";
                 LOGE("%s", result.error.c_str());
                 return result;
             }
             auto validateErr = ValidateHotwordsFile(*hotwordsFile);
             if (validateErr.has_value()) {
                 result.success = false;
-                result.error = "INVALID_HOTWORDS_FILE: " + *validateErr;
+                result.error = "STT_HOTWORDS_FILE_INVALID: " + *validateErr;
                 LOGE("%s", result.error.c_str());
                 return result;
             }
@@ -507,12 +508,12 @@ SttInitializeResult SttWrapper::initialize(
         } catch (const std::exception& e) {
             LOGE("Failed to create recognizer: %s", e.what());
             result.success = false;
-            result.error = std::string("INIT_ERROR: ") + e.what();
+            result.error = std::string("STT_INIT_FAILED: ") + e.what();
             return result;
         } catch (...) {
             LOGE("Unknown exception during recognizer creation");
             result.success = false;
-            result.error = "INIT_ERROR: Unknown exception during recognizer creation";
+            result.error = "STT_INIT_FAILED: Unknown exception during recognizer creation";
             return result;
         }
 
@@ -618,7 +619,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                 break;
             case SttModelKind::kFunAsrNano:
                 config.model_config.funasr_nano.encoder_adaptor = detect.paths.funasrEncoderAdaptor;
-                config.model_config.funasr_nano.llm = detect.paths.funasrLLM;
+                config.model_config.funasr_nano.llm = detect.paths.funasrLlm;
                 config.model_config.funasr_nano.embedding = detect.paths.funasrEmbedding;
                 config.model_config.funasr_nano.tokenizer = detect.paths.funasrTokenizer;
                 break;
@@ -767,12 +768,12 @@ SttInitializeResult SttWrapper::initializeCustom(
 
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             if (!SupportsHotwords(detect.selectedKind)) {
-                result.error = "HOTWORDS_NOT_SUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer).";
+                result.error = "STT_HOTWORDS_UNSUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer).";
                 return result;
             }
             auto validateErr = ValidateHotwordsFile(*hotwordsFile);
             if (validateErr.has_value()) {
-                result.error = "INVALID_HOTWORDS_FILE: " + *validateErr;
+                result.error = "STT_HOTWORDS_FILE_INVALID: " + *validateErr;
                 return result;
             }
         }
@@ -812,7 +813,7 @@ SttInitializeResult SttWrapper::initializeCustom(
             pImpl->recognizer = std::move(created);
             LOGI("[SherpaOnnx:init] stt custom Create Get() ok");
         } catch (const std::exception& e) {
-            result.error = std::string("INIT_ERROR: ") + e.what();
+            result.error = std::string("STT_INIT_FAILED: ") + e.what();
             return result;
         }
 
@@ -833,15 +834,23 @@ SttInitializeResult SttWrapper::initializeCustom(
 }
 
 namespace {
+/** sherpa-onnx token times are float seconds; the SDK carries whole µs from here on. */
+std::vector<int64_t> secondsToUs(const std::vector<float>& seconds) {
+    std::vector<int64_t> out;
+    out.reserve(seconds.size());
+    for (float s : seconds) out.push_back(static_cast<int64_t>(std::llround(static_cast<double>(s) * 1e6)));
+    return out;
+}
+
 SttRecognitionResult offlineResultToSttResult(const sherpa_onnx::cxx::OfflineRecognizerResult& r) {
     SttRecognitionResult out;
     out.text = r.text;
     out.tokens = r.tokens;
-    out.timestamps = r.timestamps;
+    out.timestampsUs = secondsToUs(r.timestamps);
     out.lang = r.lang;
     out.emotion = r.emotion;
     out.event = r.event;
-    out.durations = r.durations;
+    out.durationsUs = secondsToUs(r.durations);
     return out;
 }
 }  // namespace
@@ -995,12 +1004,12 @@ void SttWrapper::setConfig(const SttRuntimeConfigOptions& options) {
     if (options.hotwords_file.has_value() && !options.hotwords_file->empty()) {
         if (!SupportsHotwords(pImpl->currentModelKind)) {
             LOGE("Hotwords are only supported for transducer models.");
-            throw std::runtime_error("HOTWORDS_NOT_SUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type is not transducer.");
+            throw std::runtime_error("STT_HOTWORDS_UNSUPPORTED: Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type is not transducer.");
         }
         auto validateErr = ValidateHotwordsFile(*options.hotwords_file);
         if (validateErr.has_value()) {
             LOGE("%s", validateErr->c_str());
-            throw std::runtime_error("INVALID_HOTWORDS_FILE: " + *validateErr);
+            throw std::runtime_error("STT_HOTWORDS_FILE_INVALID: " + *validateErr);
         }
     }
     if (options.decoding_method.has_value()) config.decoding_method = *options.decoding_method;

@@ -202,27 +202,28 @@ function mapTextSegmentToLiveEvent(
     typeof textSeg.text === 'string' ? textSeg.text.trim() : '';
   if (!primaryName) return null;
 
-  const timestamps = Array.isArray(textSeg.timestamps)
-    ? textSeg.timestamps
+  // The worker writes the span as two token times: [startUs, endUs].
+  const timestamps = Array.isArray(textSeg.timestampsUs)
+    ? textSeg.timestampsUs
     : [];
-  const startTime =
+  const startUs =
     typeof timestamps[0] === 'number' && Number.isFinite(timestamps[0])
       ? timestamps[0]
       : 0;
-  const endTime =
+  const endUs =
     typeof timestamps[1] === 'number' && Number.isFinite(timestamps[1])
       ? timestamps[1]
-      : startTime;
+      : startUs;
   const meta =
     textSeg.meta && typeof textSeg.meta === 'object'
       ? (textSeg.meta as Record<string, unknown>)
       : {};
   const metaDuration =
-    typeof meta.durationMs === 'number' ? meta.durationMs : undefined;
-  const durationMs =
+    typeof meta.durationUs === 'number' ? meta.durationUs : undefined;
+  const durationUs =
     typeof metaDuration === 'number' && Number.isFinite(metaDuration)
       ? metaDuration
-      : Math.max(0, Math.round((endTime - startTime) * 1000));
+      : Math.max(0, endUs - startUs);
 
   const events = parseEventsFromMeta(meta);
   const primary =
@@ -233,16 +234,16 @@ function mapTextSegmentToLiveEvent(
   const result: AudioTaggingResult = {
     events: events.length > 0 ? events : [primary],
     primary,
-    audioDuration: durationMs / 1000,
+    audioDurationUs: durationUs,
     elapsedMs: 0,
     topK: events.length > 0 ? events.length : 1,
   };
 
   return {
     segmentIndex: textSeg.segmentIndex,
-    startTime,
-    endTime,
-    durationMs,
+    startUs,
+    endUs,
+    durationUs,
     result,
   };
 }

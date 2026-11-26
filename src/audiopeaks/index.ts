@@ -8,7 +8,7 @@
  */
 import { TurboModuleRegistry } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
-import { requireJSI } from '../audiobuffer/jsi';
+import { requireJsi } from '../audiobuffer/jsi';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolveOfflineVideoBufferId } from '../videobuffer';
 import type {
@@ -107,10 +107,10 @@ function copyChecked(
   const groups = Math.max(0, Math.ceil((bucketCount - from) / merge));
   const n = Math.min(asked, fit, groups);
   if (n === 0) return 0;
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   if (typeof jsi.copyAudioPeaksInto !== 'function') {
     throw new Error(
-      '[JSI_NOT_INSTALLED] copyAudioPeaksInto is not available in SherpaOnnx JSI'
+      '[AUDIO_JSI_NOT_INSTALLED] copyAudioPeaksInto is not available in SherpaOnnx JSI'
     );
   }
   return jsi.copyAudioPeaksInto(
@@ -178,7 +178,7 @@ export async function computeAudioPeaks(
     // The abort came while the call finished: its result is nobody's.
     if (raw.peaksId != null) {
       try {
-        await native.releaseAudioPeaks(String(raw.peaksId));
+        await native.destroyAudioPeaks(String(raw.peaksId));
       } catch {
         // already gone
       }
@@ -276,7 +276,7 @@ export async function computeAudioPeaks(
     async destroy() {
       if (released) return;
       released = true;
-      await native.releaseAudioPeaks(peaksId);
+      await native.destroyAudioPeaks(peaksId);
     },
   };
   return peaks;

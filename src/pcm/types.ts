@@ -73,7 +73,7 @@ export interface PcmPlayer {
    * Pause playback. Buffered samples are retained — resume() continues from current position.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native pause failed.
+   * @throws {Error} `PCM_PLAYER_FAILED` — native pause failed.
    */
   pause(): Promise<void>;
 
@@ -81,7 +81,7 @@ export interface PcmPlayer {
    * Resume paused playback. No-op if not paused.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native resume failed.
+   * @throws {Error} `PCM_PLAYER_FAILED` — native resume failed.
    */
   resume(): Promise<void>;
 
@@ -95,7 +95,7 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_SEEK_OUT_OF_RANGE` — live seek is outside the available ring window.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native seek failed.
+   * @throws {Error} `PCM_PLAYER_FAILED` — native seek failed.
    */
   seekTo(positionUs: number): Promise<void>;
 
@@ -103,7 +103,7 @@ export interface PcmPlayer {
    * Restart playback from the beginning. Equivalent to seekTo(0) + resume if ended.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native restart failed.
+   * @throws {Error} `PCM_PLAYER_FAILED` — native restart failed.
    */
   restart(): Promise<void>;
 
@@ -111,7 +111,7 @@ export interface PcmPlayer {
    * Read the player's state and playback position (pull). Prefer `onPosition` for UI.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
-   * @throws {Error} `PCM_PLAYER_ERROR` — native status read failed.
+   * @throws {Error} `PCM_PLAYER_FAILED` — native status read failed.
    */
   getStatus(): Promise<PcmPlayerStatus>;
 

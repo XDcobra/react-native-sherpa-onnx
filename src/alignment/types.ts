@@ -8,8 +8,9 @@ import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 
 export interface AlignmentTimestamp {
   text: string;
-  start: number;
-  end: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
 }
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
@@ -17,6 +18,11 @@ export type AlignmentConcreteModelType = 'wav2vec2';
 
 /** Alignment model type for detect and auto init; `'auto'` detects it. */
 export type AlignmentModelType = AlignmentConcreteModelType | 'auto';
+
+export const ALIGNMENT_MODEL_TYPES: readonly AlignmentModelType[] = [
+  'wav2vec2',
+  'auto',
+] as const;
 
 export type AlignmentAccurateModelAuto = {
   initMode?: 'auto';
@@ -203,7 +209,7 @@ export type { OrchestrationProgress };
 export interface AlignTextToAudioFn {
   /**
    * Duration × text-weight. No model, no VAD.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
@@ -212,8 +218,8 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `ALIGNMENT_ERROR` — native proportional align failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_FAILED` — native proportional align failed.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -225,7 +231,7 @@ export interface AlignTextToAudioFn {
 
   /**
    * Use caller-supplied chunk sample counts.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `chunks` or options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_CHUNKS_MISSING` — native estimated path has no sample counts.
@@ -235,8 +241,8 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `ALIGNMENT_ERROR` — native estimated align failed.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_FAILED` — native estimated align failed.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -248,10 +254,10 @@ export interface AlignTextToAudioFn {
 
   /**
    * VAD-anchored timing, no CTC model.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `segmentation` is missing or malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
-   * @throws {Error} `ALIGNMENT_ERROR` — VAD helper failed or segmentation is missing.
+   * @throws {Error} `ALIGNMENT_FAILED` — VAD helper failed or segmentation is missing.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — `segmentation.mode` is `manual`.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
@@ -259,7 +265,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -271,7 +277,7 @@ export interface AlignTextToAudioFn {
 
   /**
    * wav2vec2 CTC (`accurate`). Linker / forced-CTC / native only on this path.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options or accurate segmentation are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — granularity is not valid for this accurate path.
    * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — custom paths or `modelSource` are invalid.
@@ -288,14 +294,14 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_FORCED_CTC_FAILED` — native forced CTC failed.
    * @throws {Error} `ALIGNMENT_NATIVE_ACCURATE_FAILED` — native accurate align failed.
    * @throws {Error} `ALIGNMENT_NATIVE_UNKNOWN` — native returned an unknown alignment error.
-   * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_ERROR` — constrained accurate pass failed.
+   * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_FAILED` — constrained accurate pass failed.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
    * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   (
@@ -307,7 +313,7 @@ export interface AlignTextToAudioFn {
 }
 
 export type AlignmentErrorCode =
-  | 'OFFLINE_OOM'
+  | 'ALIGNMENT_OUT_OF_MEMORY'
   | 'ALIGNMENT_OPTIONS_INVALID'
   | 'ALIGNMENT_MODEL_PATH_INVALID'
   | 'ALIGNMENT_MODEL_LOAD_FAILED'
@@ -323,5 +329,5 @@ export type AlignmentErrorCode =
   | 'ALIGNMENT_FORCED_CTC_FAILED'
   | 'ALIGNMENT_FORCED_CTC_STUCK'
   | 'ALIGNMENT_NOT_IMPLEMENTED'
-  | 'ALIGNMENT_ENGINE_DESTROYED'
+  | 'ALIGNMENT_DESTROYED'
   | 'ALIGNMENT_INVALID_ARGUMENT';

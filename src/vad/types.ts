@@ -20,17 +20,17 @@ export {
   type VadDetectModelResult,
 } from '../types/modelDetect';
 
-export type VADConcreteModelType = 'silero_vad' | 'ten_vad';
+export type VadConcreteModelType = 'silero_vad' | 'ten_vad';
 
-export type VADModelType = VADConcreteModelType | 'auto';
+export type VadModelType = VadConcreteModelType | 'auto';
 
-export const VAD_MODEL_TYPES: readonly VADModelType[] = [
+export const VAD_MODEL_TYPES: readonly VadModelType[] = [
   'silero_vad',
   'ten_vad',
   'auto',
 ] as const;
 
-export type VADPipelineStatus = {
+export type VadPipelineStatus = {
   pipelineId: string;
   isRunning: boolean;
   isFlushing: boolean;
@@ -41,15 +41,16 @@ export type VADPipelineStatus = {
   error: string | null;
 };
 
-export type VADSummary = {
+export type VadSummary = {
   chunksProcessed: number;
   unitsRead: number;
   unitsWritten: number;
   segmentCount: number;
-  speechDurationMs: number;
+  /** Total detected speech, in µs. */
+  speechDurationUs: number;
 };
 
-export type VADRuntimeTuningOptions = {
+export type VadRuntimeTuningOptions = {
   scoreThreshold?: number;
   minSilenceDurationMs?: number;
   minSpeechDurationMs?: number;
@@ -58,38 +59,38 @@ export type VADRuntimeTuningOptions = {
 };
 
 export type SileroVadRuntimeOptions = {
-  sileroVad: VADRuntimeTuningOptions;
+  sileroVad: VadRuntimeTuningOptions;
   tenVad?: never;
 };
 
 export type TenVadRuntimeOptions = {
-  tenVad: VADRuntimeTuningOptions;
+  tenVad: VadRuntimeTuningOptions;
   sileroVad?: never;
 };
 
-export type VADRuntimeOptions = SileroVadRuntimeOptions | TenVadRuntimeOptions;
+export type VadRuntimeOptions = SileroVadRuntimeOptions | TenVadRuntimeOptions;
 
 /** Shared VAD init fields for auto and custom modes. */
-export type VADInitOptionsShared = {
+export type VadInitializeOptionsShared = {
   sampleRate?: number;
-  runtimeOptions?: VADRuntimeOptions;
+  runtimeOptions?: VadRuntimeOptions;
   provider?: string;
   numThreads?: number;
   debug?: boolean;
 };
 
 /** Automatic model detection from a model directory (default). */
-export type VADAutoInitializeOptions = VADInitOptionsShared & {
+export type VadAutoInitializeOptions = VadInitializeOptionsShared & {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
-  modelType?: VADModelType;
+  modelType?: VadModelType;
 };
 
 /** Explicit model file path; skips native auto-detection. */
-export type VADCustomInitializeOptions = VADInitOptionsShared & {
+export type VadCustomInitializeOptions = VadInitializeOptionsShared & {
   initMode: 'custom';
-  modelType: VADConcreteModelType;
+  modelType: VadConcreteModelType;
   customConfig: import('./customConfig').VadCustomConfig;
 };
 
@@ -97,14 +98,14 @@ export type VADCustomInitializeOptions = VADInitOptionsShared & {
  * Configuration for VAD initialization. Discriminated by `initMode`:
  * auto mode scans a model directory; custom mode supplies an explicit {@link FileSource} for the ONNX file.
  */
-export type VADInitializeOptions =
-  | VADAutoInitializeOptions
-  | VADCustomInitializeOptions;
+export type VadInitializeOptions =
+  | VadAutoInitializeOptions
+  | VadCustomInitializeOptions;
 
-export type VADLiveRunOptions = {
+export type VadLiveRunOptions = {
   /**
    * How many samples to drain from the live audio cursor per pump (streaming pipeline only).
-   * Offline `createStreamingVAD().process()` uses the model `windowSize` from runtime options, not this field.
+   * Offline `createStreamingVad().process()` uses the model `windowSize` from runtime options, not this field.
    */
   chunkSize?: number;
   autoFlushOnInputEnded?: boolean;
@@ -116,7 +117,7 @@ export type VADLiveRunOptions = {
   speechStateEventMinIntervalMs?: number;
 };
 
-export type VADOfflineRunOptions = {
+export type VadOfflineRunOptions = {
   sourceTag?: string;
   /**
    * When omitted or `mode: 'off'`, offline VAD runs a single native pass over the full buffer.
@@ -140,7 +141,7 @@ export type VADOfflineRunOptions = {
    * is not called (read `segmentOut` after the call). Errors thrown by the
    * callback are ignored.
    */
-  onSegment?: (segment: VADOfflineSegmentEvent) => void;
+  onSegment?: (segment: VadOfflineSegmentEvent) => void;
   /**
    * Stops the offline call. Checked before the call and before each segment
    * (`segmentation.mode: 'auto'`); a segment that is already running finishes
@@ -153,65 +154,65 @@ export type VADOfflineRunOptions = {
   signal?: AbortSignal;
 };
 
-/** One speech segment of an offline run, passed to `VADOfflineRunOptions.onSegment`. */
-export type VADOfflineSegmentEvent = {
+/** One speech segment of an offline run, passed to `VadOfflineRunOptions.onSegment`. */
+export type VadOfflineSegmentEvent = {
   /** 0-based position of the segment among the segments written so far. */
   segmentIndex: number;
   /** Segment range in the input audio, in samples. */
   startSample: number;
   endSample: number;
   sampleRate: number;
-  /** Segment range in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Segment range in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   confidence?: number;
 };
 
-export type VADRunOptions = VADLiveRunOptions | VADOfflineRunOptions;
+export type VadRunOptions = VadLiveRunOptions | VadOfflineRunOptions;
 
-/** Payload for {@link VADPipelineHandle.onSpeechStateChanged} (VAD live activity, not segment data). */
-export type VADSpeechStateChangedEvent = {
+/** Payload for {@link VadPipelineHandle.onSpeechStateChanged} (VAD live activity, not segment data). */
+export type VadSpeechStateChangedEvent = {
   isSpeechDetected: boolean;
   pipelineId: string;
   ts?: number;
 };
 
-export type VADOfflineResult = {
-  summary: VADSummary;
+export type VadOfflineResult = {
+  summary: VadSummary;
   segmentBufferId: string;
 };
 
 export type { OrchestrationProgress };
 
-export type VADPipelineHandle = {
+export type VadPipelineHandle = {
   instanceId: string;
   pipelineId: string;
-  completed: Promise<VADSummary>;
+  completed: Promise<VadSummary>;
   /**
    * Optional: react to VAD speech/activity without polling.
-   * Throttle with `speechStateEventMinIntervalMs` in `VADLiveRunOptions` when starting the live pipeline.
+   * Throttle with `speechStateEventMinIntervalMs` in `VadLiveRunOptions` when starting the live pipeline.
    */
-  onSpeechStateChanged?: (event: VADSpeechStateChangedEvent) => void;
+  onSpeechStateChanged?: (event: VadSpeechStateChangedEvent) => void;
   stop(): Promise<void>;
   flush(): Promise<void>;
   reset(): Promise<void>;
-  getStatus(): Promise<VADPipelineStatus>;
+  getStatus(): Promise<VadPipelineStatus>;
 };
 
-export type VADLiveProcessInput = {
+export type VadLiveProcessInput = {
   audioIn: LiveAudioBufferIdSource;
   segmentOut: LiveSegmentBufferIdSource;
-  options?: VADLiveRunOptions;
+  options?: VadLiveRunOptions;
 };
 
-export type VADOfflineProcessInput = {
+export type VadOfflineProcessInput = {
   audioIn: OfflineAudioBufferIdSource;
   segmentOut: OfflineSegmentBufferIdSource | LiveSegmentBufferIdSource;
-  options?: VADOfflineRunOptions;
+  options?: VadOfflineRunOptions;
 };
 
-export interface VADEngine {
+export interface VadEngine {
   readonly instanceId: string;
   /**
    * Run VAD on live or offline audio.
@@ -223,11 +224,11 @@ export interface VADEngine {
    * @throws {Error} `ORCHESTRATION_CANCELLED` — offline `options.signal` aborted.
    */
   process(
-    input: VADLiveProcessInput | VADOfflineProcessInput
-  ): Promise<VADPipelineHandle | VADOfflineResult>;
+    input: VadLiveProcessInput | VadOfflineProcessInput
+  ): Promise<VadPipelineHandle | VadOfflineResult>;
   /**
    * Whether the last processed window contained speech.
-   * @throws {Error} `VAD_MODEL_INIT_FAILED` — the VAD model is not loaded.
+   * @throws {Error} `VAD_INIT_FAILED` — the VAD model is not loaded.
    */
   isSpeechDetected(): Promise<boolean>;
   destroy(): Promise<void>;

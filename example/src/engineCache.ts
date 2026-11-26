@@ -21,13 +21,13 @@ import type {
   OcrEngine,
 } from 'react-native-sherpa-onnx/ocr';
 import type {
-  OfflinePunctuationEngine,
+  PunctuationEngine,
   StreamingPunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
 import type { AudioTaggingEngine } from 'react-native-sherpa-onnx/audio-tagging';
-import type { LanguageIdentificationEngine } from 'react-native-sherpa-onnx/language-identification';
-import type { KeywordSpottingEngine } from 'react-native-sherpa-onnx/kws';
-import type { VADEngine } from 'react-native-sherpa-onnx/vad';
+import type { LanguageIdEngine } from 'react-native-sherpa-onnx/language-identification';
+import type { KwsEngine } from 'react-native-sherpa-onnx/kws';
+import type { VadEngine } from 'react-native-sherpa-onnx/vad';
 import type {
   EnhancementConcreteModelType,
   EnhancementEngine,
@@ -51,23 +51,23 @@ import type {
   AlignmentModelType,
 } from 'react-native-sherpa-onnx/alignment';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import type { STTModelType } from 'react-native-sherpa-onnx/stt';
-import type { TTSModelType } from 'react-native-sherpa-onnx/tts';
-import type { VADConcreteModelType } from 'react-native-sherpa-onnx/vad';
+import type { SttModelType } from 'react-native-sherpa-onnx/stt';
+import type { TtsModelType } from 'react-native-sherpa-onnx/tts';
+import type { VadConcreteModelType } from 'react-native-sherpa-onnx/vad';
 import type { ModelInitMode } from './components/modelInit';
 
 // --- STT cache ---
 
 let sttEngine: SttEngine | null = null;
 let sttModelFolder: string | null = null;
-let sttDetectedModels: Array<{ type: STTModelType; modelDir: string }> = [];
-let sttSelectedModelType: STTModelType | null = null;
+let sttDetectedModels: Array<{ type: SttModelType; modelDir: string }> = [];
+let sttSelectedModelType: SttModelType | null = null;
 
 export function getSttCache(): {
   engine: SttEngine | null;
   modelFolder: string | null;
-  detectedModels: Array<{ type: STTModelType; modelDir: string }>;
-  selectedModelType: STTModelType | null;
+  detectedModels: Array<{ type: SttModelType; modelDir: string }>;
+  selectedModelType: SttModelType | null;
 } {
   return {
     engine: sttEngine,
@@ -80,8 +80,8 @@ export function getSttCache(): {
 export function setSttCache(
   engine: SttEngine,
   modelFolder: string,
-  detectedModels: Array<{ type: STTModelType; modelDir: string }>,
-  selectedModelType: STTModelType | null
+  detectedModels: Array<{ type: SttModelType; modelDir: string }>,
+  selectedModelType: SttModelType | null
 ): void {
   sttEngine = engine;
   sttModelFolder = modelFolder;
@@ -140,15 +140,15 @@ export function clearSttStreamingCache(): void {
 
 let ttsEngine: TtsEngine | null = null;
 let ttsModelFolder: string | null = null;
-let ttsDetectedModels: Array<{ type: TTSModelType; modelDir: string }> = [];
-let ttsSelectedModelType: TTSModelType | null = null;
+let ttsDetectedModels: Array<{ type: TtsModelType; modelDir: string }> = [];
+let ttsSelectedModelType: TtsModelType | null = null;
 let ttsModelInfo: { sampleRate: number; numSpeakers: number } | null = null;
 
 export function getTtsCache(): {
   engine: TtsEngine | null;
   modelFolder: string | null;
-  detectedModels: Array<{ type: TTSModelType; modelDir: string }>;
-  selectedModelType: TTSModelType | null;
+  detectedModels: Array<{ type: TtsModelType; modelDir: string }>;
+  selectedModelType: TtsModelType | null;
   modelInfo: { sampleRate: number; numSpeakers: number } | null;
 } {
   return {
@@ -163,8 +163,8 @@ export function getTtsCache(): {
 export function setTtsCache(
   engine: TtsEngine,
   modelFolder: string,
-  detectedModels: Array<{ type: TTSModelType; modelDir: string }>,
-  selectedModelType: TTSModelType | null,
+  detectedModels: Array<{ type: TtsModelType; modelDir: string }>,
+  selectedModelType: TtsModelType | null,
   modelInfo: { sampleRate: number; numSpeakers: number } | null
 ): void {
   ttsEngine = engine;
@@ -230,12 +230,12 @@ export function clearOcrCache(): void {
 
 // --- Offline punctuation cache ---
 
-let punctuationEngine: OfflinePunctuationEngine | null = null;
+let punctuationEngine: PunctuationEngine | null = null;
 let punctuationModelFolder: string | null = null;
 let punctuationInitMessage: string | null = null;
 
 export function getPunctuationCache(): {
-  engine: OfflinePunctuationEngine | null;
+  engine: PunctuationEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -247,7 +247,7 @@ export function getPunctuationCache(): {
 }
 
 export function setPunctuationCache(
-  engine: OfflinePunctuationEngine,
+  engine: PunctuationEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {
@@ -332,12 +332,12 @@ export function clearAudioTaggingCache(): void {
 
 // --- Language ID cache ---
 
-let languageIdEngine: LanguageIdentificationEngine | null = null;
+let languageIdEngine: LanguageIdEngine | null = null;
 let languageIdModelFolder: string | null = null;
 let languageIdInitMessage: string | null = null;
 
 export function getLanguageIdCache(): {
-  engine: LanguageIdentificationEngine | null;
+  engine: LanguageIdEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -349,7 +349,7 @@ export function getLanguageIdCache(): {
 }
 
 export function setLanguageIdCache(
-  engine: LanguageIdentificationEngine,
+  engine: LanguageIdEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {
@@ -366,12 +366,12 @@ export function clearLanguageIdCache(): void {
 
 // --- KWS cache ---
 
-let kwsEngine: KeywordSpottingEngine | null = null;
+let kwsEngine: KwsEngine | null = null;
 let kwsModelFolder: string | null = null;
 let kwsInitMessage: string | null = null;
 
 export function getKwsCache(): {
-  engine: KeywordSpottingEngine | null;
+  engine: KwsEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -383,7 +383,7 @@ export function getKwsCache(): {
 }
 
 export function setKwsCache(
-  engine: KeywordSpottingEngine,
+  engine: KwsEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {
@@ -400,12 +400,12 @@ export function clearKwsCache(): void {
 
 // --- VAD cache ---
 
-let vadEngine: VADEngine | null = null;
+let vadEngine: VadEngine | null = null;
 let vadModelFolder: string | null = null;
 let vadInitMessage: string | null = null;
 
 export function getVadCache(): {
-  engine: VADEngine | null;
+  engine: VadEngine | null;
   modelFolder: string | null;
   initMessage: string | null;
 } {
@@ -417,7 +417,7 @@ export function getVadCache(): {
 }
 
 export function setVadCache(
-  engine: VADEngine,
+  engine: VadEngine,
   modelFolder: string,
   initMessage: string | null
 ): void {
@@ -693,7 +693,7 @@ export type DiarizationStreamingCachedEngineInfo = {
   maxSpeakers: number;
   feedSamples: number;
   strideSamples: number;
-  latencySeconds: number;
+  latencyUs: number;
 };
 
 let diarizationStreamingEngine: StreamingDiarizationEngine | null = null;
@@ -782,17 +782,17 @@ export function clearAlignmentCache(): void {
   alignmentPrepInfo = null;
 }
 
-// --- Generate timestamp: offline VAD anchor prep (detect only, no VADEngine) ---
+// --- Generate timestamp: offline VAD anchor prep (detect only, no VadEngine) ---
 
 let generateTimestampVadModelFolder: string | null = null;
 let generateTimestampVadModelPath: string | null = null;
-let generateTimestampVadModelType: VADConcreteModelType | null = null;
+let generateTimestampVadModelType: VadConcreteModelType | null = null;
 let generateTimestampVadInitMessage: string | null = null;
 
 export function getGenerateTimestampVadPrepCache(): {
   modelFolder: string | null;
   modelPath: string | null;
-  modelType: VADConcreteModelType | null;
+  modelType: VadConcreteModelType | null;
   initMessage: string | null;
 } {
   return {
@@ -806,7 +806,7 @@ export function getGenerateTimestampVadPrepCache(): {
 export function setGenerateTimestampVadPrepCache(
   modelFolder: string,
   modelPath: string,
-  modelType: VADConcreteModelType,
+  modelType: VadConcreteModelType,
   initMessage: string | null
 ): void {
   generateTimestampVadModelFolder = modelFolder;
@@ -827,17 +827,17 @@ export function clearGenerateTimestampVadPrepCache(): void {
 let generateTimestampSttEngine: SttEngine | null = null;
 let generateTimestampSttModelFolder: string | null = null;
 let generateTimestampSttDetectedModels: Array<{
-  type: STTModelType;
+  type: SttModelType;
   modelDir: string;
 }> = [];
-let generateTimestampSttSelectedModelType: STTModelType | null = null;
+let generateTimestampSttSelectedModelType: SttModelType | null = null;
 let generateTimestampSttInitMessage: string | null = null;
 
 export function getGenerateTimestampSttCache(): {
   engine: SttEngine | null;
   modelFolder: string | null;
-  detectedModels: Array<{ type: STTModelType; modelDir: string }>;
-  selectedModelType: STTModelType | null;
+  detectedModels: Array<{ type: SttModelType; modelDir: string }>;
+  selectedModelType: SttModelType | null;
   initMessage: string | null;
 } {
   return {
@@ -852,8 +852,8 @@ export function getGenerateTimestampSttCache(): {
 export function setGenerateTimestampSttCache(
   engine: SttEngine,
   modelFolder: string,
-  detectedModels: Array<{ type: STTModelType; modelDir: string }>,
-  selectedModelType: STTModelType | null,
+  detectedModels: Array<{ type: SttModelType; modelDir: string }>,
+  selectedModelType: SttModelType | null,
   initMessage: string | null
 ): void {
   generateTimestampSttEngine = engine;

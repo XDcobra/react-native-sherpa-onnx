@@ -49,7 +49,7 @@ Live segment buffers collect **time-range events** (VAD, future streaming alignm
 Each time a worker (or `appendLiveSegment`) **commits** a segment, the live segment buffer emits **`onSegmentAppended`** with a notify-only [`LiveSegmentBufferSegmentAppendedEvent`](../src/segmentbuffer/types.ts):
 
 - `segmentBufferId`, `segmentIndex`, `totalSegments`, `kind`, `segmentId`
-- `sourceAudioBufferId`, `startSample`, `endSample`, `sampleRate`, `durationMs`, optional `confidence`
+- `sourceAudioBufferId`, `startSample`, `endSample`, `sampleRate`, `durationUs`, optional `confidence`
 
 Pull `SegmentMeta` (including `payload`) with **`readLiveSegment(event)`** or `getLiveSegmentBufferSegments(segmentBufferId, segmentIndex, 1)`.
 

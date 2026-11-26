@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   STT_MODEL_TYPES,
-  type STTConcreteModelType,
+  type SttConcreteModelType,
   type SttCustomPathKey,
 } from 'react-native-sherpa-onnx/stt';
 import {
@@ -21,11 +21,11 @@ import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForSttCustomPathKey } from '../../utils/sttCustomInitLabels';
 
 const OFFLINE_STT_MODEL_TYPES = STT_MODEL_TYPES.filter(
-  (type): type is STTConcreteModelType => type !== 'auto'
+  (type): type is SttConcreteModelType => type !== 'auto'
 );
 
 export type SttCustomInitFormState = {
-  modelType: STTConcreteModelType;
+  modelType: SttConcreteModelType;
   fileSources: Partial<Record<SttCustomPathKey, FileSource>>;
 };
 
@@ -85,7 +85,7 @@ export function SttCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: STTConcreteModelType) => {
+  const setModelType = (modelType: SttConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 

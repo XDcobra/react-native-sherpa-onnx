@@ -6,17 +6,17 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import type { OfflinePunctuationCustomPathKey } from 'react-native-sherpa-onnx/punctuation';
+import type { PunctuationCustomPathKey } from 'react-native-sherpa-onnx/punctuation';
 import {
   getCustomModelPathRequirements,
   type CustomModelPathRequirements,
 } from 'react-native-sherpa-onnx/detect';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
-import { labelForOfflinePunctuationCustomPathKey } from '../../utils/punctuationCustomInitLabels';
+import { labelForPunctuationCustomPathKey } from '../../utils/punctuationCustomInitLabels';
 
 export type PunctuationOfflineCustomInitFormState = {
-  fileSources: Partial<Record<OfflinePunctuationCustomPathKey, FileSource>>;
+  fileSources: Partial<Record<PunctuationCustomPathKey, FileSource>>;
 };
 
 type PunctuationOfflineCustomInitFormProps = {
@@ -67,14 +67,14 @@ export function PunctuationOfflineCustomInitForm({
   const slotKeys = useMemo(
     () =>
       schema.fields.map((field) => ({
-        key: field.key as OfflinePunctuationCustomPathKey,
+        key: field.key as PunctuationCustomPathKey,
         required: field.required,
       })),
     [schema.fields]
   );
 
   const setFileSource = (
-    key: OfflinePunctuationCustomPathKey,
+    key: PunctuationCustomPathKey,
     source: FileSource | undefined
   ) => {
     const next = { ...value.fileSources };
@@ -95,7 +95,7 @@ export function PunctuationOfflineCustomInitForm({
         slotKeys.map(({ key, required }) => (
           <FileSourceSlotPicker
             key={key}
-            label={labelForOfflinePunctuationCustomPathKey(key)}
+            label={labelForPunctuationCustomPathKey(key)}
             value={value.fileSources[key]}
             onChange={(source) => setFileSource(key, source)}
             disabled={disabled}

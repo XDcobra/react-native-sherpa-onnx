@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'audiotagging',
       modelType: 'ced',
@@ -100,7 +100,7 @@ describe('createAudioTagging - segmented mode', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
       {
         id: 's2',
@@ -109,7 +109,7 @@ describe('createAudioTagging - segmented mode', () => {
         startSample: 16000,
         endSample: 32000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ];
 
@@ -184,7 +184,7 @@ describe('createAudioTagging - segmented mode', () => {
         startSample: 0,
         endSample: 8000,
         sampleRate: 16000,
-        durationMs: 500,
+        durationUs: 500_000,
       },
     ] as SegmentMeta[]);
     (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
@@ -258,7 +258,7 @@ describe('createAudioTagging - segmented mode', () => {
       startSample: 8000,
       endSample: 24000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
     {
       id: 's2',
@@ -267,7 +267,7 @@ describe('createAudioTagging - segmented mode', () => {
       startSample: 32000,
       endSample: 48000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ];
 
@@ -297,9 +297,9 @@ describe('createAudioTagging - segmented mode', () => {
       expect.objectContaining({
         segmentIndex: 1,
         segmentCount: 2,
-        startMs: 2000,
-        endMs: 3000,
-        durationMs: 1000,
+        startUs: 2_000_000,
+        endUs: 3_000_000,
+        durationUs: 1_000_000,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -307,8 +307,8 @@ describe('createAudioTagging - segmented mode', () => {
       expect.objectContaining({
         currentSegment: 0,
         totalSegments: 2,
-        currentSegmentStartMs: 500,
-        currentSegmentEndMs: 1500,
+        currentSegmentStartUs: 500_000,
+        currentSegmentEndUs: 1_500_000,
       })
     );
   });

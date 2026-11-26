@@ -610,7 +610,7 @@ export async function releasePipelineImageBuffer(
   buffer: PipelineImageBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineImageBufferId(buffer);
-  await getNative().releaseOfflineImageBuffer(id);
+  await getNative().releasePipelineImageBuffer(id);
   if (__DEV__) {
     console.log('[SherpaOnnx:image] release', id);
   }

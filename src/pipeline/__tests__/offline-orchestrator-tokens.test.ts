@@ -42,8 +42,8 @@ import type { AudioToTextSegmentResult } from '../offlineOrchestrator';
 type PartOutput = {
   text: string;
   tokens: string[];
-  timestamps: number[];
-  durations: number[];
+  timestampsUs: number[];
+  durationsUs: number[];
   lang?: string;
   emotion?: string;
   event?: string;
@@ -70,7 +70,7 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       segmentIndex: index,
       sourceAudioBufferId: 'off_input',
       sampleRate: 16000,
-      durationMs: ((endOffset - startOffset) / 16000) * 1000,
+      durationUs: Math.round(((endOffset - startOffset) * 1e6) / 16000),
     };
   }
 
@@ -90,8 +90,8 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
         state: 'immutable',
         utf16Length: p.text.length,
         tokenCount: p.tokens.length,
-        timestampCount: p.timestamps.length,
-        durationCount: p.durations.length,
+        timestampCount: p.timestampsUs.length,
+        durationCount: p.durationsUs.length,
         spatialSpanCount: 0,
         hasLang: !!p.lang,
         hasEmotion: !!p.emotion,
@@ -106,10 +106,10 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       async (id: string) => partOf(id).tokens
     );
     text.getOfflineTextBufferTimestampsSlice.mockImplementation(
-      async (id: string) => partOf(id).timestamps
+      async (id: string) => partOf(id).timestampsUs
     );
     text.getOfflineTextBufferDurationsSlice.mockImplementation(
-      async (id: string) => partOf(id).durations
+      async (id: string) => partOf(id).durationsUs
     );
     text.getOfflineTextBufferLang.mockImplementation(
       async (id: string) => partOf(id).lang ?? ''
@@ -163,14 +163,14 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       {
         text: 'hello world ',
         tokens: ['hello', ' world'],
-        timestamps: [0.1, 0.5],
-        durations: [0.3, 0.4],
+        timestampsUs: [100_003, 500_000],
+        durationsUs: [300_000, 400_017],
       },
       {
         text: 'again',
         tokens: ['again'],
-        timestamps: [0.25],
-        durations: [0.5],
+        timestampsUs: [250_000],
+        durationsUs: [500_000],
       },
     ]);
     const seen: AudioToTextSegmentResult[] = [];
@@ -184,20 +184,18 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
     expect(result.status).toBe('complete');
     expect(result.segmentMappings[0]).toMatchObject({
       tokens: ['hello', ' world'],
-      durations: [0.3, 0.4],
+      durationsUs: [300_000, 400_017],
+      timestampsUs: [1_100_003, 1_500_000],
     });
-    expect(result.segmentMappings[0]!.timestamps![0]).toBeCloseTo(1.1);
-    expect(result.segmentMappings[0]!.timestamps![1]).toBeCloseTo(1.5);
-    expect(result.segmentMappings[1]!.timestamps![0]).toBeCloseTo(3.25);
+    expect(result.segmentMappings[1]!.timestampsUs).toEqual([3_250_000]);
     expect(seen.map((s) => s.tokens)).toEqual([['hello', ' world'], ['again']]);
-    expect(seen[1]!.timestamps![0]).toBeCloseTo(3.25);
-    expect(seen[1]!.startMs).toBe(3000);
+    expect(seen[1]!.timestampsUs).toEqual([3_250_000]);
+    expect(seen[1]!.startUs).toBe(3_000_000);
 
     const joined = joinSegmentTokenInfo(result.segmentMappings);
     expect(joined.tokens).toEqual(['hello', ' world', 'again']);
-    expect(joined.timestamps).toHaveLength(3);
-    expect(joined.timestamps[2]).toBeCloseTo(3.25);
-    expect(joined.durations).toEqual([0.3, 0.4, 0.5]);
+    expect(joined.timestampsUs).toEqual([1_100_003, 1_500_000, 3_250_000]);
+    expect(joined.durationsUs).toEqual([300_000, 400_017, 500_000]);
   });
 
   it('drops timestamps of a part whose count does not match its tokens', async () => {
@@ -205,10 +203,10 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       {
         text: 'a b',
         tokens: ['a', ' b'],
-        timestamps: [0.1],
-        durations: [],
+        timestampsUs: [100_000],
+        durationsUs: [],
       },
-      { text: '', tokens: [], timestamps: [], durations: [] },
+      { text: '', tokens: [], timestampsUs: [], durationsUs: [] },
     ]);
 
     const result = await runOfflineAudioToTextPipeline(
@@ -218,8 +216,8 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
     );
 
     expect(result.segmentMappings[0]!.tokens).toEqual(['a', ' b']);
-    expect(result.segmentMappings[0]!.timestamps).toBeUndefined();
-    expect(result.segmentMappings[0]!.durations).toBeUndefined();
+    expect(result.segmentMappings[0]!.timestampsUs).toBeUndefined();
+    expect(result.segmentMappings[0]!.durationsUs).toBeUndefined();
     expect(result.segmentMappings[1]!.tokens).toBeUndefined();
     expect(text.getOfflineTextBufferTimestampsSlice).not.toHaveBeenCalled();
   });
@@ -229,8 +227,8 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       {
         text: 'hello ',
         tokens: [],
-        timestamps: [],
-        durations: [],
+        timestampsUs: [],
+        durationsUs: [],
         lang: '<|en|>',
         emotion: '<|HAPPY|>',
         event: '<|Speech|>',
@@ -238,8 +236,8 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       {
         text: 'hallo',
         tokens: [],
-        timestamps: [],
-        durations: [],
+        timestampsUs: [],
+        durationsUs: [],
         lang: '<|de|>',
       },
     ]);
@@ -255,7 +253,7 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
       lang: '<|en|>',
       emotion: '<|HAPPY|>',
       event: '<|Speech|>',
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
     expect(result.segmentMappings[1]!.lang).toBe('<|de|>');
     expect(result.segmentMappings[1]).not.toHaveProperty('emotion');
@@ -267,8 +265,8 @@ describe('offline audio-to-text orchestration: tokens and timestamps', () => {
 
   it('leaves lang, emotion and event out when no part has them', async () => {
     setUpParts([
-      { text: 'a', tokens: [], timestamps: [], durations: [] },
-      { text: 'b', tokens: [], timestamps: [], durations: [] },
+      { text: 'a', tokens: [], timestampsUs: [], durationsUs: [] },
+      { text: 'b', tokens: [], timestampsUs: [], durationsUs: [] },
     ]);
     const result = await runOfflineAudioToTextPipeline(
       'off_input',
@@ -284,9 +282,9 @@ describe('pickDominantLabels', () => {
   it('takes the value covering the most audio time', () => {
     expect(
       pickDominantLabels([
-        { lang: 'en', durationMs: 1000 },
-        { lang: 'de', durationMs: 3000 },
-        { lang: 'en', durationMs: 1500 },
+        { lang: 'en', durationUs: 1000000 },
+        { lang: 'de', durationUs: 3000000 },
+        { lang: 'en', durationUs: 1500000 },
       ])
     ).toEqual({ lang: 'de' });
   });
@@ -294,9 +292,9 @@ describe('pickDominantLabels', () => {
   it('sums the time of parts that share a value', () => {
     expect(
       pickDominantLabels([
-        { emotion: 'a', durationMs: 2000 },
-        { emotion: 'b', durationMs: 3000 },
-        { emotion: 'a', durationMs: 2000 },
+        { emotion: 'a', durationUs: 2000000 },
+        { emotion: 'b', durationUs: 3000000 },
+        { emotion: 'a', durationUs: 2000000 },
       ])
     ).toEqual({ emotion: 'a' });
   });
@@ -304,8 +302,8 @@ describe('pickDominantLabels', () => {
   it('picks the earliest part on a tie', () => {
     expect(
       pickDominantLabels([
-        { event: 'x', durationMs: 1000 },
-        { event: 'y', durationMs: 1000 },
+        { event: 'x', durationUs: 1000000 },
+        { event: 'y', durationUs: 1000000 },
       ])
     ).toEqual({ event: 'x' });
   });
@@ -313,11 +311,11 @@ describe('pickDominantLabels', () => {
   it('ignores parts without a value and returns {} when none has one', () => {
     expect(
       pickDominantLabels([
-        { durationMs: 9000 },
-        { lang: 'fr', durationMs: 100 },
+        { durationUs: 9000000 },
+        { lang: 'fr', durationUs: 100000 },
       ])
     ).toEqual({ lang: 'fr' });
-    expect(pickDominantLabels([{ durationMs: 1 }, {}])).toEqual({});
+    expect(pickDominantLabels([{ durationUs: 1000 }, {}])).toEqual({});
     expect(pickDominantLabels([])).toEqual({});
   });
 });
@@ -325,14 +323,14 @@ describe('pickDominantLabels', () => {
 describe('joinSegmentTokenInfo', () => {
   it('keeps timestamps only when every part with tokens has them', () => {
     const joined = joinSegmentTokenInfo([
-      { tokens: ['a'], timestamps: [1], durations: [0.2] },
+      { tokens: ['a'], timestampsUs: [1_000_000], durationsUs: [200_000] },
       { tokens: ['b'] },
       {},
     ]);
     expect(joined).toEqual({
       tokens: ['a', 'b'],
-      timestamps: [],
-      durations: [],
+      timestampsUs: [],
+      durationsUs: [],
     });
   });
 
@@ -340,20 +338,24 @@ describe('joinSegmentTokenInfo', () => {
     const joined = joinSegmentTokenInfo([
       {},
       { tokens: [] },
-      { tokens: ['x', 'y'], timestamps: [2, 2.5], durations: [0.1, 0.1] },
+      {
+        tokens: ['x', 'y'],
+        timestampsUs: [2_000_000, 2_500_000],
+        durationsUs: [100_000, 100_000],
+      },
     ]);
     expect(joined).toEqual({
       tokens: ['x', 'y'],
-      timestamps: [2, 2.5],
-      durations: [0.1, 0.1],
+      timestampsUs: [2_000_000, 2_500_000],
+      durationsUs: [100_000, 100_000],
     });
   });
 
   it('returns empty arrays when no part has tokens', () => {
     expect(joinSegmentTokenInfo([])).toEqual({
       tokens: [],
-      timestamps: [],
-      durations: [],
+      timestampsUs: [],
+      durationsUs: [],
     });
   });
 });

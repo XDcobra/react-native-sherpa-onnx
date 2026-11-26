@@ -159,7 +159,7 @@ async function separateLiveOverload(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'SEPARATION_ERROR',
+      'SEPARATION_FAILED',
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
@@ -215,7 +215,7 @@ function readNonEmptyPath(value: unknown): string | undefined {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectSeparationModel(
@@ -289,7 +289,7 @@ export async function detectSeparationModel(
 /**
  * Create an offline source-separation engine.
  * @throws {Error} `SEPARATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Separation initialization failed` / `SEPARATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Separation initialization failed` / `SEPARATION_INIT_FAILED`).
  */
 export async function createSeparation(
   options: SeparationInitializeOptions
@@ -310,7 +310,8 @@ export async function createSeparation(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SEPARATION_DESTROYED',
         `Separation instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -403,7 +404,7 @@ export async function createSeparation(
             currentSegment: fraction >= 1 ? 1 : 0,
             totalSegments: 1,
             fraction,
-            currentSegmentDurationMs: 0,
+            currentSegmentDurationUs: 0,
             elapsedMs: Date.now() - startedAtMs,
           });
         emitWhole(0);
@@ -473,7 +474,7 @@ export async function createSeparation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSeparation(instanceId);
+      await SherpaOnnx.destroySeparation(instanceId);
     },
   };
 }
@@ -481,7 +482,7 @@ export async function createSeparation(
 export type {
   SeparationConcreteModelType,
   SeparationModelType,
-  SeparationInitOptionsShared,
+  SeparationInitializeOptionsShared,
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,
   SeparationInitializeOptions,

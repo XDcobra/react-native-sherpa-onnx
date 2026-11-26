@@ -76,7 +76,7 @@ NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
     if ([paths count] > 0) dict[@"paths"] = paths;
     resolve(dict);
   } @catch (NSException *exception) {
-    reject(@"AUDIO_TAGGING_DETECT_ERROR",
+    reject(@"AUDIO_TAGGING_DETECT_FAILED",
            [NSString stringWithFormat:@"Audio tagging detect failed: %@", exception.reason],
            nil);
   }

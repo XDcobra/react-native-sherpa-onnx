@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     detectAudioTaggingModel: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'audiotagging',
@@ -133,13 +133,13 @@ describe('createAudioTagging', () => {
     (SherpaOnnx.initializeAudioTagging as jest.Mock).mockResolvedValue({
       success: true,
     });
-    (SherpaOnnx.unloadAudioTagging as jest.Mock).mockResolvedValue(undefined);
+    (SherpaOnnx.destroyAudioTagging as jest.Mock).mockResolvedValue(undefined);
 
     const engine = await createAudioTagging({
       modelSource: { kind: 'fs', path: '/models/ced-mini' },
     });
     await engine.destroy();
-    expect(SherpaOnnx.unloadAudioTagging).toHaveBeenCalledWith(
+    expect(SherpaOnnx.destroyAudioTagging).toHaveBeenCalledWith(
       engine.instanceId
     );
   });

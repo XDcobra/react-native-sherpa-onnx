@@ -13,7 +13,7 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { LanguageIdCustomConfig } from './customConfig';
-import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import type { LanguageIdPipelineHandle } from './streamingTypes';
 
 export {
   DETECTION_SOURCES,
@@ -56,7 +56,7 @@ export const LanguageIdErrorCode = {
   INVALID_ARGUMENT: 'LANGUAGE_ID_INVALID_ARGUMENT',
   BUFFER_NOT_FOUND: 'LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND',
   BUFFER_EMPTY: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
-  INIT_FAILED: 'LANGUAGE_ID_INIT_ERROR',
+  INIT_FAILED: 'LANGUAGE_ID_INIT_FAILED',
   IDENTIFY_FAILED: 'LANGUAGE_ID_IDENTIFY_FAILED',
   DESTROYED: 'LANGUAGE_ID_DESTROYED',
 } as const;
@@ -64,7 +64,7 @@ export const LanguageIdErrorCode = {
 export type LanguageIdErrorCode =
   (typeof LanguageIdErrorCode)[keyof typeof LanguageIdErrorCode];
 
-export interface LanguageIdentificationInitializeOptions {
+export interface LanguageIdInitializeOptions {
   /** Model directory or archive FileSource (Whisper multilingual model). */
   modelSource?: FileSource;
   /** Explicit custom model paths for encoder and decoder. */
@@ -82,19 +82,19 @@ export interface LanguageIdentificationInitializeOptions {
 }
 
 /** Result for single-chunk / oneshot offline evaluation (<= 30s). */
-export interface LanguageIdentificationResult {
+export interface LanguageIdResult {
   /** Predicted ISO 639 language code, e.g. 'en', 'de', 'fr', 'zh'. */
   lang: string;
-  /** Audio duration in seconds. */
-  audioDuration: number;
+  /** Length of the evaluated audio, in µs. */
+  audioDurationUs: number;
   /** Inference processing duration in milliseconds. */
   elapsedMs: number;
 }
 
 /** A single language switch event along a speech timeline. */
 export interface LanguageSwitchEntry {
-  /** Timestamp in seconds where the new language began. */
-  timestamp: number;
+  /** Where the new language began in the input audio, in µs. */
+  atUs: number;
   /** Previous language code (or null if first segment). */
   from: string | null;
   /** New language code. */
@@ -106,9 +106,10 @@ export interface LanguageSwitchEntry {
 /** One detected speech segment with language information. */
 export interface LanguageIdSegmentEntry {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 }
 
@@ -116,7 +117,8 @@ export interface LanguageIdSegmentEntry {
 export interface LanguageChangedEvent {
   previousLang: string | null;
   currentLang: string;
-  timestamp: number;
+  /** Where the new language began, in µs. */
+  atUs: number;
   segmentIndex: number;
 }
 
@@ -124,14 +126,15 @@ export interface LanguageChangedEvent {
 export interface LanguageIdSegmentEvent {
   segmentIndex: number;
   totalSegments?: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 }
 
 /** Detailed result for long-form offline audio with code-switching analysis. */
-export interface SegmentedLanguageIdentificationResult {
+export interface SegmentedLanguageIdResult {
   /** Dominant language across all speech (duration-weighted). */
   dominantLanguage: string;
   /** Duration-weighted distribution of languages (fractions summing to 1.0, e.g. { en: 0.65, de: 0.35 }). */
@@ -144,7 +147,7 @@ export interface SegmentedLanguageIdentificationResult {
   processingTimeMs: number;
 }
 
-export interface LanguageIdentificationOptions {
+export interface LanguageIdOptions {
   /** Segmentation policy for long-form audio. If omitted or 'off', runs oneshot (<= 30s). */
   segmentation?: {
     mode?: 'off' | 'auto';
@@ -189,7 +192,7 @@ export interface LanguageIdLabelOptions {
  * Options for Mode 3 live overload:
  * `identify(liveAudio, liveText, options)`.
  */
-export interface LanguageIdentificationLivePipelineOptions
+export interface LanguageIdLivePipelineOptions
   extends LiveOfflinePipelineBaseOptions {
   /** Fired for every evaluated speech segment. */
   onSegment?: (event: LanguageIdSegmentEvent) => void;
@@ -200,14 +203,14 @@ export interface LanguageIdentificationLivePipelineOptions
 }
 
 /** Result from `labelOfflineSegments`. */
-export interface LabelOfflineSegmentsResult {
+export interface LanguageIdLabelResult {
   labeledCount: number;
   dominantLanguage: string;
   distribution: Record<string, number>;
   switches: LanguageSwitchEntry[];
 }
 
-export interface LanguageIdentificationEngine {
+export interface LanguageIdEngine {
   readonly instanceId: string;
 
   /**
@@ -219,15 +222,15 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options?: LanguageIdentificationOptions & {
+    options?: LanguageIdOptions & {
       segmentation?: { mode?: 'off' };
     }
-  ): Promise<LanguageIdentificationResult>;
+  ): Promise<LanguageIdResult>;
 
   /**
    * Mode 2: Offline Segmented (Long-form Audio & Code-Switching)
@@ -238,15 +241,15 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options: LanguageIdentificationOptions & {
+    options: LanguageIdOptions & {
       segmentation: { mode: 'auto'; policy?: SegmentationPolicy };
     }
-  ): Promise<SegmentedLanguageIdentificationResult>;
+  ): Promise<SegmentedLanguageIdResult>;
 
   /**
    * Mode 3: Live Overload (Real-time Streaming)
@@ -255,13 +258,13 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — live identify pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   identify(
     audioIn: LiveAudioBufferIdSource,
     textOut: LiveTextBufferIdSource,
-    options: LanguageIdentificationLivePipelineOptions
-  ): Promise<LanguageIdentificationPipelineHandle>;
+    options: LanguageIdLivePipelineOptions
+  ): Promise<LanguageIdPipelineHandle>;
 
   /**
    * General signature for identify (offline).
@@ -272,15 +275,13 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmented auto policy fields are invalid.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   identify(
     audio: OfflineAudioBufferIdSource,
-    options?: LanguageIdentificationOptions
-  ): Promise<
-    LanguageIdentificationResult | SegmentedLanguageIdentificationResult
-  >;
+    options?: LanguageIdOptions
+  ): Promise<LanguageIdResult | SegmentedLanguageIdResult>;
 
   /**
    * Label existing speech segments in an OfflineSegmentBuffer with LanguageIdSpeechSegmentPayload.
@@ -289,7 +290,7 @@ export interface LanguageIdentificationEngine {
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   labelOfflineSegments(
@@ -297,7 +298,7 @@ export interface LanguageIdentificationEngine {
     segmentsIn: OfflineSegmentBufferIdSource,
     segmentsOut: OfflineSegmentBufferIdSource,
     options?: LanguageIdLabelOptions
-  ): Promise<LabelOfflineSegmentsResult>;
+  ): Promise<LanguageIdLabelResult>;
 
   /** Release native resources. */
   destroy(): Promise<void>;

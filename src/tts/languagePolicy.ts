@@ -1,4 +1,4 @@
-import type { TTSModelType } from './types';
+import type { TtsModelType } from './types';
 import type { TtsLexiconLanguage } from '../types/modelDetect';
 
 /**
@@ -15,7 +15,7 @@ import type { TtsLexiconLanguage } from '../types/modelDetect';
 
 export type TtsLanguageMechanism = 'lexiconReinit' | 'synthesisLang';
 
-const LEXICON_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
+const LEXICON_MODEL_TYPES: ReadonlySet<TtsModelType> = new Set([
   'vits',
   'matcha',
   'kokoro',
@@ -23,14 +23,14 @@ const LEXICON_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
   'zipvoice',
 ]);
 
-const SYNTHESIS_LANG_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
+const SYNTHESIS_LANG_MODEL_TYPES: ReadonlySet<TtsModelType> = new Set([
   'kokoro',
   'supertonic',
 ]);
 
 /** Init can select a lexicon file by id (vits, matcha, kokoro, kitten, zipvoice). */
 export function supportsLexiconLanguageId(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType != null &&
@@ -44,7 +44,7 @@ export function supportsLexiconLanguageId(
  * Other types may still accept the option in the SDK, but upstream ignores it.
  */
 export function supportsSynthesisLang(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType != null &&
@@ -55,7 +55,7 @@ export function supportsSynthesisLang(
 
 /** True when `synthesize({ lang })` is passed through but upstream documents no effect. */
 export function synthesisLangIgnoredByUpstream(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType === 'vits' || modelType === 'matcha' || modelType === 'kitten'
@@ -69,7 +69,7 @@ export function synthesisLangIgnoredByUpstream(
 export const runtimeLangDoesNotReplaceLexiconFile = true as const;
 
 export function resolveTtsLanguageMechanisms(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   opts?: { hasLexiconLanguages?: boolean }
 ): TtsLanguageMechanism[] {
   const mechanisms: TtsLanguageMechanism[] = [];
@@ -109,7 +109,7 @@ export type TtsLanguagePolicy = {
 };
 
 export function resolveTtsLanguagePolicy(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   detection?: { lexiconLanguages?: ReadonlyArray<TtsLexiconLanguage> }
 ): TtsLanguagePolicy {
   const lexiconLanguages = detection?.lexiconLanguages ?? [];

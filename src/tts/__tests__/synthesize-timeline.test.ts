@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeTts: jest.fn(),
     synthesizeTts: jest.fn(),
-    unloadTts: jest.fn(),
+    destroyTts: jest.fn(),
     getTtsSampleRate: jest.fn(),
     getTtsNumSpeakers: jest.fn(),
     populateOfflineAudioBufferIfEmpty: jest.fn(),
@@ -58,7 +58,7 @@ jest.mock('../synthesizeWithProgress', () => ({
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { getPipelineAudioBufferInfo } from '../../audiobuffer';
 import { getPipelineTextBufferInfo } from '../../textbuffer';
-import { createTTS } from '../index';
+import { createTts } from '../index';
 import { runOfflineTtsPipeline } from '../orchestrate';
 import type { OfflineAudioBufferRef } from '../../audiobuffer/types';
 import type { OfflineTextBufferRef } from '../../textbuffer/types';
@@ -89,7 +89,7 @@ describe('tts synthesize timeline', () => {
   });
 
   const tts = () =>
-    createTTS({ modelSource: { kind: 'fs', path: '/models/tts' } });
+    createTts({ modelSource: { kind: 'fs', path: '/models/tts' } });
 
   it('maps orchestrated segments to a public timeline (auto mode)', async () => {
     (runOfflineTtsPipeline as jest.Mock).mockResolvedValue({

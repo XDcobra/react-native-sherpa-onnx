@@ -74,7 +74,7 @@ appendSamplesToLiveAudioBuffer(live, myFloat32Chunk2, 22050);
 
 // Marks EOS for the source, does not destroy the player.
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 ## API reference
@@ -258,7 +258,7 @@ const player = await createPcmPlayer(audioBuffer, {
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
 | `PCM_PLAYER_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
 | `PCM_PLAYER_BUFFER_INCOMPATIBLE_STATE` | Buffer state cannot be used for requested player operation |
-| `OFFLINE_OOM` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `PCM_PLAYER_OUT_OF_MEMORY` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 Other error codes may surface from dependent audio/session layers when playback pipelines are composed with additional modules.
 

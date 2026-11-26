@@ -27,7 +27,7 @@ import type {
   LiveSegmentBufferRef,
   LiveSegmentBufferSegmentAppendedEvent,
   SegmentMeta,
-  SidSpeechSegmentPayload,
+  SpeakerIdentificationSpeechSegmentPayload,
   SpeechSegmentMeta,
 } from '../segmentbuffer/types';
 import type {
@@ -36,7 +36,7 @@ import type {
 } from '../speaker-embedding/types';
 import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
 import type {
-  SidLiveLabeledSegmentEvent,
+  SpeakerIdentificationLiveLabeledSegmentEvent,
   SpeakerIdentificationLiveLabelOptions,
 } from './types';
 import { sdkError } from '../sdkError';
@@ -55,7 +55,7 @@ function assertLiveLabelOptions(
 ): void {
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
     throw sdkError(
-      'SID_INVALID_OPTIONS',
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
       'options.onLabeled must be a function'
     );
   }
@@ -96,20 +96,20 @@ export function isLiveSegmentSource(
 function mapAppendedEventToLabeled(
   event: LiveSegmentBufferSegmentAppendedEvent,
   meta: SegmentMeta | undefined
-): SidLiveLabeledSegmentEvent | null {
+): SpeakerIdentificationLiveLabeledSegmentEvent | null {
   if (event.kind !== 'speech') return null;
   if (!meta || meta.kind !== 'speech') return null;
   const payload = (meta as SpeechSegmentMeta).payload as
-    | SidSpeechSegmentPayload
+    | SpeakerIdentificationSpeechSegmentPayload
     | undefined;
   if (payload?.source !== 'sid') return null;
 
-  const labeled: SidLiveLabeledSegmentEvent = {
+  const labeled: SpeakerIdentificationLiveLabeledSegmentEvent = {
     segmentIndex: event.segmentIndex,
     startSample: event.startSample,
     endSample: event.endSample,
     sampleRate: event.sampleRate,
-    durationMs: event.durationMs,
+    durationUs: event.durationUs,
     speakerName: payload.speakerName,
   };
   if (
@@ -121,12 +121,12 @@ function mapAppendedEventToLabeled(
   return labeled;
 }
 
-function createSidPipelineHandle(
+function createSpeakerIdentificationPipelineHandle(
   instanceId: string,
   pipelineId: string,
   attachedEngineId: string,
   segmentsOutId: string,
-  onLabeled?: (event: SidLiveLabeledSegmentEvent) => void
+  onLabeled?: (event: SpeakerIdentificationLiveLabeledSegmentEvent) => void
 ): SpeakerIdentificationPipelineHandle {
   let unsubEvents: (() => void) | null = null;
   if (onLabeled) {
@@ -203,7 +203,7 @@ export async function labelLiveSegments(
 
   if (!isLiveAudioSource(audioIn) || !isLiveSegmentSource(segmentsOut)) {
     throw sdkError(
-      'SID_INVALID_ARGUMENT',
+      'SPEAKER_IDENTIFICATION_INVALID_ARGUMENT',
       'labelLiveSegments() requires (LiveAudio, LiveSegment, options). ' +
         'For offline labeling use labelOfflineSegments(OfflineAudio, OfflineSegment, OfflineSegment, options?).'
     );
@@ -243,7 +243,7 @@ export async function labelLiveSegments(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'SID_LABEL_FAILED',
+      'SPEAKER_IDENTIFICATION_LABEL_FAILED',
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
@@ -270,7 +270,7 @@ export async function labelLiveSegments(
     throw err;
   }
 
-  return createSidPipelineHandle(
+  return createSpeakerIdentificationPipelineHandle(
     embeddingEngine.instanceId,
     pipelineId,
     attached.engineId,

@@ -4,18 +4,20 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { OfflinePunctuationConcreteModelType } from './types';
+import type { PunctuationConcreteModelType } from './types';
 import type { StreamingPunctuationConcreteModelType } from './streamingTypes';
 
 export const PunctuationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'PUNCTUATION_DESTROYED',
   INVALID_ARGUMENT: 'PUNCTUATION_INVALID_ARGUMENT',
 } as const;
 
-export type OfflinePunctuationCustomPathKey = 'ct_transformer';
+export type PunctuationCustomPathKey = 'ct_transformer';
 
 export type StreamingPunctuationCustomPathKey = 'cnn_bilstm' | 'bpe_vocab';
 
-export interface OfflinePunctuationCustomConfig {
+export interface PunctuationCustomConfig {
   ct_transformer: FileSource;
 }
 
@@ -28,7 +30,7 @@ export interface StreamingPunctuationCustomConfig {
  * Structural check: every present customConfig value must be a FileSource.
  * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — a customConfig value is not a FileSource.
  */
-export function assertOfflinePunctuationCustomConfig(
+export function assertPunctuationCustomConfig(
   customConfig: Record<string, unknown>
 ): void {
   assertCustomModelConfig(customConfig, PunctuationErrorCode.INVALID_ARGUMENT);
@@ -44,9 +46,9 @@ export function assertStreamingPunctuationCustomConfig(
   assertCustomModelConfig(customConfig, PunctuationErrorCode.INVALID_ARGUMENT);
 }
 
-export async function resolveOfflinePunctuationCustomConfigPaths(
-  modelType: OfflinePunctuationConcreteModelType,
-  customConfig: OfflinePunctuationCustomConfig
+export async function resolvePunctuationCustomConfigPaths(
+  modelType: PunctuationConcreteModelType,
+  customConfig: PunctuationCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({
     category: ModelCategory.Punctuation,

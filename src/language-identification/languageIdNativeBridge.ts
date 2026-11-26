@@ -1,5 +1,5 @@
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import type { LanguageIdentificationInitializeOptions } from './types';
+import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
 import { detectLanguageIdModel } from './detectLanguageIdModel';
 import { resolveLanguageIdCustomConfigPaths } from './customConfig';
@@ -8,7 +8,7 @@ import { sdkError } from '../sdkError';
 export type { LanguageIdInitBridgeOptions };
 
 export async function buildLanguageIdInitBridgeOptions(
-  options: LanguageIdentificationInitializeOptions
+  options: LanguageIdInitializeOptions
 ): Promise<LanguageIdInitBridgeOptions> {
   const hasModelSource = options.modelSource != null;
   const hasCustomConfig = options.customConfig != null;

@@ -20,7 +20,7 @@ Keyword Spotting (KWS / wake-word) listens to a continuous audio stream and fire
 | --- | --- |
 | Offline-only config in sherpa-onnx? | **No.** There is no `OfflineKeywordSpotter`. |
 | Online / streaming config? | **Yes.** `KeywordSpotter` + `OnlineStream` (Kotlin) / `SherpaOnnxCreateKeywordSpotter` + online stream (C-API). |
-| SDK MVP | **Real streaming only** — same family as `createStreamingSTT` / VAD. **Not** live overload. **Not** a public `spot(OfflineAudioBuffer)` API for v1. |
+| SDK MVP | **Real streaming only** — same family as `createStreamingStt` / VAD. **Not** live overload. **Not** a public `spot(OfflineAudioBuffer)` API for v1. |
 | Why no offline API? | There is no offline model family to wrap. A “batch” helper would only be OnlineStream-over-PCM sugar; that can wait as a follow-up. |
 | File / wav testing without mic? | Reuse the **same** streaming path: `ingestFileToLiveAudioBuffer(live)` (or mic) while `spot(live, textOut)` runs. |
 | `createOfflineAudioBufferFromLive` / transfer? | Fine for **keeping the recording** (archive, later STT/SID, …). It does **not** replace KWS inference — spotting stays on the live/online path. |
@@ -128,8 +128,8 @@ Two forks of this SDK added wake-word / KWS-related work. Neither targets the 1.
 ```mermaid
 flowchart TB
   subgraph TS ["TypeScript SDK Layer (src/kws/)"]
-    CLI["createKeywordSpotting(options)"]
-    API["KeywordSpottingEngine"]
+    CLI["createKws(options)"]
+    API["KwsEngine"]
     DETECT["detectKwsModel()"]
   end
 
@@ -184,7 +184,7 @@ Live overload exists for **offline** models that need utterance windows. KWS alr
 src/kws/
 ├── index.ts
 ├── types.ts
-├── createKeywordSpotting.ts
+├── createKws.ts
 ├── streaming.ts               # LiveAudioBuffer pipeline wiring
 ├── detectKwsModel.ts
 ├── customConfig.ts
@@ -193,14 +193,14 @@ src/kws/
 
 Naming proposal (align with STT):
 
-- Factory: `createKeywordSpotting`.
+- Factory: `createKws`.
 - Category: `ModelCategory.Kws = 'kws'`.
 - Docs: `docs/kws-streaming.md` only for MVP (no `kws-offline.md`).
 
 ### 5.2 Engine sketch (streaming only)
 
 ```typescript
-export interface KeywordSpottingInitializeOptions {
+export interface KwsInitializeOptions {
   modelSource: ModelSource;
   /** Defaults to <modelDir>/keywords.txt when omitted. */
   keywordsPath?: ModelPathConfig | string;
@@ -220,7 +220,7 @@ export interface KeywordDetection {
   startTime?: number;
 }
 
-export interface KeywordSpottingEngine {
+export interface KwsEngine {
   readonly instanceId: string;
 
   /**
@@ -393,7 +393,7 @@ Do **not** invent a SLID-style shortcut of “licenses come from ASR” — KWS 
 | Phase | Tasks | Deliverables |
 | --- | --- | --- |
 | **Phase 1: Foundation, Detect, Collect & Licenses** ✅ | • Add `ModelCategory.Kws`<br>• C++ `sherpa-onnx-model-detect-kws.cpp` (+ JNI/ObjC wiring)<br>• TS `detectKwsModel`<br>• Unit tests for detect (encoder/decoder/joiner + zipformer2 + keywords.txt)<br>• **Collect stream for `kws-models`** (manifest + workflow + `sherpa_kws_model_release_streams.json`)<br>• **License CSV** Android + iOS + `getModelLicenses()`<br>• Update support matrix: KWS = online yes / SDK offline **No** / SDK live **real streaming** | Detection + structure fixtures + license status for all `kws-models` release assets — **landed** |
-| **Phase 2: Native engine + init/unload** ✅ | • Android `SherpaOnnxKwsHelper` (Kotlin `KeywordSpotter`)<br>• iOS C-API wrapper + bridge<br>• TS `createKeywordSpotting` + `destroy`<br>• Port tuning options from forks<br>• Smoke: create/destroy without pipeline<br>• `initMode: 'custom'` + path validation | Engine lifecycle ready for pipeline attach — **landed** |
+| **Phase 2: Native engine + init/unload** ✅ | • Android `SherpaOnnxKwsHelper` (Kotlin `KeywordSpotter`)<br>• iOS C-API wrapper + bridge<br>• TS `createKws` + `destroy`<br>• Port tuning options from forks<br>• Smoke: create/destroy without pipeline<br>• `initMode: 'custom'` + path validation | Engine lifecycle ready for pipeline attach — **landed** |
 | **Phase 3: Real streaming pipeline** ✅ | • `KwsStreamingPipelineWorker` Android + iOS<br>• `spot(LiveAudio, LiveText, options)` → `StreamingPipelineHandle`<br>• Mic path via `startMicToLiveAudioBuffer`<br>• File path via `ingestFileToLiveAudioBuffer` (same API)<br>• `onKeyword` / text-buffer `onSegment`<br>• Auto-reset after hit | Continuous wake-word (mic + wav) with buffer-first API — **landed** |
 | **Phase 4: Keywords UX & docs** ✅ | • Document keywords.txt + text2token<br>• Optional reload keywords without full destroy where upstream allows<br>• `docs/kws-streaming.md` only<br>• README checklist + model catalog notes<br>• Note: live→offline transfer is for audio retention, not offline KWS<br>• Note: `textOut` LiveTextBuffer keeps normal spooling defaults; document `spooling: { mode: 'off' }` when only `onKeyword` / segments are needed | App-facing docs matching STT streaming quality — **landed** (reload via `spot({ keywords })` / stop+re-spot; no separate `reloadKeywords` API) |
 | **Phase 5: Showcase & verification** ✅ | • Example screen `KeywordSpotting` (Home → Voice Activity): pack init, custom path slots, keywords textarea / file→textarea, example→`keywordsBody` prefill, mic + file-ingest `spot`<br>• Tuning: `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` / `maxActivePaths` / `chunkSize`<br>• Hit HUD + timeline + `onKeyword` log; unload-while-running control<br>• Android-first logcat checklist (filter `[SherpaOnnx:kws]`)<br>• Pack-aware example keywords + shared test WAVs | Showcase landed in `example/`; on-device streaming verified |

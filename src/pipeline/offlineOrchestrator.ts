@@ -70,25 +70,26 @@ export interface OrchestrationProgress {
   currentSegment: number;
   totalSegments: number;
   fraction: number;
-  currentSegmentDurationMs: number;
+  /** Length of the current segment in the input audio, in µs. */
+  currentSegmentDurationUs: number;
   elapsedMs: number;
   /**
-   * Start of the current segment in the input audio, in ms. Set by pipelines
+   * Start of the current segment in the input audio, in µs. Set by pipelines
    * with audio input; omitted for text input.
    */
-  currentSegmentStartMs?: number;
+  currentSegmentStartUs?: number;
   /**
-   * End of the current segment in the input audio, in ms. Set by pipelines
+   * End of the current segment in the input audio, in µs. Set by pipelines
    * with audio input; omitted for text input.
    */
-  currentSegmentEndMs?: number;
+  currentSegmentEndUs?: number;
 }
 
 export interface SkippedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `OFFLINE_OOM`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
   code?: string;
   retryCount: number;
 }
@@ -97,7 +98,7 @@ export interface FailedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `OFFLINE_OOM`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
   code?: string;
   retryCount: number;
 }
@@ -151,11 +152,11 @@ export interface AudioPreserveTimingOptions {
    */
   fill?: AudioTimelineFill;
   /**
-   * Crossfade at each seam between a segment and fill, in ms (default 10,
-   * `0` = hard cut). Overlapping segments are always crossfaded over their
-   * overlap.
+   * Crossfade at each seam between a segment and fill, in µs (default
+   * 10 000, `0` = hard cut). Overlapping segments are always crossfaded over
+   * their overlap.
    */
-  crossfadeMs?: number;
+  crossfadeUs?: number;
 }
 
 /** Where one input segment of an audio→audio run is in the output buffer. */
@@ -165,8 +166,9 @@ export interface AudioToAudioTimelineSegment {
   /** Input range `[inputStartSample, inputEndSample)` at the input rate. */
   inputStartSample: number;
   inputEndSample: number;
-  inputStartMs: number;
-  inputEndMs: number;
+  /** The same range in µs. */
+  inputStartUs: number;
+  inputEndUs: number;
   /**
    * First frame of the segment's output (output rate = input rate). With
    * `preserveTiming` it equals `inputStartSample`.
@@ -185,10 +187,10 @@ export interface AudioToTextSegmentResult {
   /** 0-based position of the segment in this run. */
   segmentIndex: number;
   segmentCount: number;
-  /** Segment range in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Segment range in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   /** Recognized text of this segment. */
   text: string;
   /** Speech segment of the input audio. */
@@ -198,13 +200,13 @@ export interface AudioToTextSegmentResult {
   /** Tokens the consumer wrote for this segment (omitted when it wrote none). */
   tokens?: string[];
   /**
-   * Start time of each token in seconds from the start of the whole input audio
+   * Start time of each token in µs from the start of the whole input audio
    * (the consumer's part-relative times plus the segment start). Only set when
    * there is one per token.
    */
-  timestamps?: number[];
-  /** Duration of each token in seconds. Only set when there is one per token. */
-  durations?: number[];
+  timestampsUs?: number[];
+  /** Duration of each token in µs. Only set when there is one per token. */
+  durationsUs?: number[];
   /** Language the consumer wrote for this segment (omitted when it wrote none). */
   lang?: string;
   /** Emotion the consumer wrote for this segment (omitted when it wrote none). */
@@ -247,18 +249,18 @@ export interface AudioToTextSegmentMapping {
   text: string;
   /** Same as {@link AudioToTextSegmentResult.tokens}. */
   tokens?: string[];
-  /** Same as {@link AudioToTextSegmentResult.timestamps} (whole-input seconds). */
-  timestamps?: number[];
-  /** Same as {@link AudioToTextSegmentResult.durations}. */
-  durations?: number[];
+  /** Same as {@link AudioToTextSegmentResult.timestampsUs} (whole-input µs). */
+  timestampsUs?: number[];
+  /** Same as {@link AudioToTextSegmentResult.durationsUs}. */
+  durationsUs?: number[];
   /** Same as {@link AudioToTextSegmentResult.lang}. */
   lang?: string;
   /** Same as {@link AudioToTextSegmentResult.emotion}. */
   emotion?: string;
   /** Same as {@link AudioToTextSegmentResult.event}. */
   event?: string;
-  /** Audio time this segment covers, in ms. */
-  durationMs?: number;
+  /** Audio time this segment covers, in µs. */
+  durationUs?: number;
 }
 
 export interface TextToAudioSegmentMapping {
@@ -487,14 +489,19 @@ async function resolveOfflineTextSegmentInput(
   return getOfflineTextBufferTextSlice(input, overlapStart, span);
 }
 
-type SegmentTimeRange = { startMs: number; endMs: number };
+type SegmentTimeRange = { startUs: number; endUs: number };
+
+/** Frames at `sampleRate` -> µs (whole µs). */
+function framesToUs(frames: number, sampleRate: number): number {
+  return sampleRate > 0 ? Math.round((frames * 1_000_000) / sampleRate) : 0;
+}
 
 function reportProgress(
   session: OrchestrationSession,
   config: OrchestrationConfig,
   currentSegment: number,
   totalSegments: number,
-  currentSegmentDurationMs: number,
+  currentSegmentDurationUs: number,
   range?: SegmentTimeRange
 ): void {
   if (!config.onProgress || config.deferProgressToConsumer) return;
@@ -503,18 +510,18 @@ function reportProgress(
     currentSegment,
     totalSegments,
     fraction,
-    currentSegmentDurationMs,
+    currentSegmentDurationUs,
     elapsedMs: Date.now() - session.startedAtMs,
     ...(range
       ? {
-          currentSegmentStartMs: range.startMs,
-          currentSegmentEndMs: range.endMs,
+          currentSegmentStartUs: range.startUs,
+          currentSegmentEndUs: range.endUs,
         }
       : {}),
   });
 }
 
-/** Position of a speech segment in the input audio, in ms. */
+/** Position of a speech segment in the input audio, in µs. */
 function speechSegmentTimeRange(
   seg: SpeechSegment,
   inputSampleRate: number
@@ -522,11 +529,11 @@ function speechSegmentTimeRange(
   const sampleRate =
     inputSampleRate > 0 ? inputSampleRate : seg.sampleRate ?? 0;
   if (sampleRate <= 0) {
-    return { startMs: 0, endMs: seg.durationMs ?? 0 };
+    return { startUs: 0, endUs: seg.durationUs ?? 0 };
   }
   return {
-    startMs: (seg.startOffset / sampleRate) * 1000,
-    endMs: (seg.endOffset / sampleRate) * 1000,
+    startUs: framesToUs(seg.startOffset, sampleRate),
+    endUs: framesToUs(seg.endOffset, sampleRate),
   };
 }
 
@@ -611,8 +618,7 @@ async function collectSpeechSegments(
         segmentIndex: 0,
         sourceAudioBufferId: info.bufferId,
         sampleRate: info.sampleRate,
-        durationMs:
-          info.sampleRate > 0 ? (info.numSamples / info.sampleRate) * 1000 : 0,
+        durationUs: framesToUs(info.numSamples, info.sampleRate),
       },
     ];
   }
@@ -739,7 +745,7 @@ async function appendAudioSegmentOutputToAccumulator(args: {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
     throw sdkError(
-      'ORCHESTRATION_CONSUMER_ERROR',
+      'ORCHESTRATION_CONSUMER_FAILED',
       'offline audio consumer must write to an offline audio output buffer'
     );
   }
@@ -808,16 +814,16 @@ function normalizePreserveTiming(
       "preserveTiming.fill must be 'input' or 'silence'"
     );
   }
-  const crossfadeMs = options.crossfadeMs ?? 10;
-  if (!Number.isFinite(crossfadeMs) || crossfadeMs < 0) {
+  const crossfadeUs = options.crossfadeUs ?? 10_000;
+  if (!Number.isFinite(crossfadeUs) || crossfadeUs < 0) {
     throw sdkError(
       'ORCHESTRATION_INVALID_ARGUMENT',
-      'preserveTiming.crossfadeMs must be a finite number >= 0'
+      'preserveTiming.crossfadeUs must be a finite number >= 0'
     );
   }
   return {
     fill,
-    crossfadeFrames: Math.round((crossfadeMs * sampleRate) / 1000),
+    crossfadeFrames: Math.round((crossfadeUs * sampleRate) / 1_000_000),
   };
 }
 
@@ -851,15 +857,13 @@ function timelineEntry(
   outputStartSample: number,
   skipped: boolean
 ): AudioToAudioTimelineSegment {
-  const toMs = (frames: number) =>
-    sampleRate > 0 ? (frames / sampleRate) * 1000 : 0;
   const numSamples = Math.max(0, seg.endOffset - seg.startOffset);
   return {
     segmentIndex: index,
     inputStartSample: seg.startOffset,
     inputEndSample: seg.endOffset,
-    inputStartMs: toMs(seg.startOffset),
-    inputEndMs: toMs(seg.endOffset),
+    inputStartUs: framesToUs(seg.startOffset, sampleRate),
+    inputEndUs: framesToUs(seg.endOffset, sampleRate),
     outputStartSample,
     numSamples,
     skipped,
@@ -879,7 +883,7 @@ async function readSegmentOutputAtInputRate(args: {
   const outInfo = await getPipelineAudioBufferInfo(args.tempOut.bufferId);
   if (outInfo.kind !== 'offlinePcmBuffer') {
     throw sdkError(
-      'ORCHESTRATION_CONSUMER_ERROR',
+      'ORCHESTRATION_CONSUMER_FAILED',
       'offline audio consumer must write to an offline audio output buffer'
     );
   }
@@ -1059,7 +1063,7 @@ async function runOfflineAudioSegmentLoop(
         config,
         i,
         totalSegments,
-        seg.durationMs ?? 0,
+        seg.durationUs ?? 0,
         segRange
       );
 
@@ -1147,7 +1151,7 @@ async function runOfflineAudioSegmentLoop(
               config,
               i,
               totalSegments,
-              seg.durationMs ?? 0,
+              seg.durationUs ?? 0,
               segRange
             );
             continue;
@@ -1457,8 +1461,7 @@ export async function runOfflineTextPipeline(
     for (const [i, seg] of segments.entries()) {
       throwIfOrchestrationAborted(config.signal);
       const segLength = Math.max(0, seg.endOffset - seg.startOffset);
-      const segDurationMs = segLength;
-      reportProgress(session, config, i, totalSegments, segDurationMs);
+      reportProgress(session, config, i, totalSegments, segLength);
 
       let attempts = 0;
       let completed = false;
@@ -1483,7 +1486,7 @@ export async function runOfflineTextPipeline(
             const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlineTextBuffer') {
               throw sdkError(
-                'ORCHESTRATION_CONSUMER_ERROR',
+                'ORCHESTRATION_CONSUMER_FAILED',
                 'offline text consumer must write to an offline text output buffer'
               );
             }
@@ -1507,7 +1510,7 @@ export async function runOfflineTextPipeline(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(session, config, i, totalSegments, segDurationMs);
+            reportProgress(session, config, i, totalSegments, segLength);
             continue;
           }
 
@@ -1802,7 +1805,7 @@ export async function runOfflineTextToAudioPipeline(
             const outInfo = await getPipelineAudioBufferInfo(tempOut.bufferId);
             if (outInfo.kind !== 'offlinePcmBuffer') {
               throw sdkError(
-                'ORCHESTRATION_CONSUMER_ERROR',
+                'ORCHESTRATION_CONSUMER_FAILED',
                 'offline text-to-audio consumer must write to an offline audio output buffer'
               );
             }
@@ -1984,15 +1987,15 @@ export async function runOfflineTextToAudioPipeline(
 }
 
 /**
- * Reads the tokens, timestamps and durations a consumer wrote to its part output
- * and adds `offsetSeconds` (the part start in the input) to every timestamp.
+ * Reads the tokens, timestamps and durations (µs) a consumer wrote to its part
+ * output and adds `offsetUs` (the part start in the input) to every timestamp.
  * Timestamps and durations are kept only when there is exactly one per token, so
  * the arrays never disagree in length.
  */
 async function readPartTokenInfo(
   bufferId: string,
   outInfo: OfflineTextBufferInfo,
-  offsetSeconds: number
+  offsetUs: number
 ): Promise<PartTokenInfo> {
   const tokenCount = outInfo.tokenCount ?? 0;
   if (tokenCount <= 0) return {};
@@ -2005,7 +2008,7 @@ async function readPartTokenInfo(
       outInfo.timestampCount
     );
     if (timestamps.length === tokens.length) {
-      out.timestamps = timestamps.map((t) => t + offsetSeconds);
+      out.timestampsUs = timestamps.map((t) => t + offsetUs);
     }
   }
   if (outInfo.durationCount === tokens.length) {
@@ -2014,7 +2017,7 @@ async function readPartTokenInfo(
       0,
       outInfo.durationCount
     );
-    if (durations.length === tokens.length) out.durations = durations;
+    if (durations.length === tokens.length) out.durationsUs = durations;
   }
   return out;
 }
@@ -2106,7 +2109,7 @@ export async function runOfflineAudioToTextPipeline(
         config,
         i,
         totalSegments,
-        seg.durationMs ?? 0,
+        seg.durationUs ?? 0,
         segRange
       );
 
@@ -2140,7 +2143,7 @@ export async function runOfflineAudioToTextPipeline(
           const outInfo = await getPipelineTextBufferInfo(tempOut.bufferId);
           if (outInfo.kind !== 'offlineTextBuffer') {
             throw sdkError(
-              'ORCHESTRATION_CONSUMER_ERROR',
+              'ORCHESTRATION_CONSUMER_FAILED',
               'offline audio-to-text consumer must write to an offline text output buffer'
             );
           }
@@ -2157,7 +2160,7 @@ export async function runOfflineAudioToTextPipeline(
           const tokenInfo = await readPartTokenInfo(
             tempOut.bufferId,
             outInfo,
-            segRange.startMs / 1000
+            segRange.startUs
           );
           const labelInfo = await readPartLabels(tempOut.bufferId, outInfo);
 
@@ -2170,14 +2173,14 @@ export async function runOfflineAudioToTextPipeline(
             text: outText,
             ...tokenInfo,
             ...labelInfo,
-            durationMs: segRange.endMs - segRange.startMs,
+            durationUs: segRange.endUs - segRange.startUs,
           });
           finished = {
             segmentIndex: i,
             segmentCount: totalSegments,
-            startMs: segRange.startMs,
-            endMs: segRange.endMs,
-            durationMs: segRange.endMs - segRange.startMs,
+            startUs: segRange.startUs,
+            endUs: segRange.endUs,
+            durationUs: segRange.endUs - segRange.startUs,
             text: outText,
             speechSegmentId: seg.segmentId,
             textSegmentId,
@@ -2199,7 +2202,7 @@ export async function runOfflineAudioToTextPipeline(
               config,
               i,
               totalSegments,
-              seg.durationMs ?? 0,
+              seg.durationUs ?? 0,
               segRange
             );
             continue;

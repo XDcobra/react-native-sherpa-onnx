@@ -17,7 +17,7 @@ Shared handle lifecycle: [streaming-pipelines-overview.md](streaming-pipelines-o
 ## Quick start
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
@@ -29,7 +29,7 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/absolute/path/to/vits-piper-en' },
   modelType: 'vits',
 });
@@ -69,14 +69,14 @@ await tts.destroy();
 | **Text in** | [`LiveTextBuffer`](textbuffer-streaming.md) (`txt_live_*`) | Offline uses `OfflineTextBuffer` (`txt_off_*`) |
 | **Audio out** | [`LiveAudioBuffer`](audiobuffer-streaming.md) (`live_*`) | Sample rate must match model; offline uses empty `OfflineAudioBuffer` (`off_*`) |
 | **Return** | `TtsPipelineHandle` | Offline: `TtsSynthesisResult` / void path |
-| **Engine** | Same `TtsEngine` as offline (`createTTS`) | `synthesize(LiveText, LiveAudio, options)` |
+| **Engine** | Same `TtsEngine` as offline (`createTts`) | `synthesize(LiveText, LiveAudio, options)` |
 | **Pipeline handle** | `TtsPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 Mixed live/offline arguments throw `TTS_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live TTS must cut the incoming text stream into committed chunks before each offline synthesize step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode` is `'off'`). Commit-only — no partial audio between boundaries.
+Live TTS must cut the incoming text stream into committed chunks before each offline synthesize step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode` is `'off'`). Commit-only — no partial audio between boundaries.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -113,7 +113,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`STREAMING_PIPELINE_ERROR`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
 
 ## API reference
 
@@ -148,7 +148,7 @@ const handle = await tts.synthesize(textIn, audioOut, {
 
 ```mermaid
 flowchart LR
-  A[LiveTextBuffer] --> B["createTTS().synthesize live overload"]
+  A[LiveTextBuffer] --> B["createTts().synthesize live overload"]
   B --> C[LiveAudioBuffer]
   C --> D[PCM Player or downstream]
 ```
@@ -207,10 +207,11 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 
 | Error code | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
-| `TTS_*` / `DETECT_ERROR` / `OFFLINE_OOM` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
+| `TTS_DESTROYED` | A method was called after `destroy()`. |
+| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
+| `TTS_*` / `TTS_DETECT_FAILED` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 
 ## Use case examples
 
@@ -220,7 +221,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 Start live TTS and a player on the output ring first, then keep appending text segments — audio starts playing before you finalize the text buffer or await `completed`.
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
@@ -234,7 +235,7 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/path/to/tts-model' },
   modelType: 'auto',
 });

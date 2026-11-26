@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeLanguageId: jest.fn(),
     identifyLanguageOffline: jest.fn(),
     labelLanguageIdOfflineSegments: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     detectLanguageIdModel: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'languageId',
@@ -74,11 +74,11 @@ import {
 } from '../../segmentbuffer';
 import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from '../index';
 
-describe('createLanguageIdentification - segmented mode & labeling', () => {
+describe('createLanguageId - segmented mode & labeling', () => {
   const audioId = 'off_11111111-1111-1111-1111-111111111111';
 
   beforeEach(() => {
@@ -89,7 +89,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs segmented offline language identification with code-switching analysis', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -104,7 +104,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 32000,
         sampleRate: 16000,
-        durationMs: 2000,
+        durationUs: 2_000_000,
       },
       {
         id: 's2',
@@ -113,7 +113,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 32000,
         endSample: 64000,
         sampleRate: 16000,
-        durationMs: 2000,
+        durationUs: 2_000_000,
       },
       {
         id: 's3',
@@ -122,7 +122,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 80000,
         endSample: 144000,
         sampleRate: 16000,
-        durationMs: 4000,
+        durationUs: 4_000_000,
       },
     ];
 
@@ -134,17 +134,17 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     (SherpaOnnx.identifyLanguageOffline as jest.Mock)
       .mockResolvedValueOnce({
         lang: 'en',
-        audioDuration: 2.0,
+        audioDurationUs: 2_000_000,
         elapsedMs: 50,
       })
       .mockResolvedValueOnce({
         lang: 'en',
-        audioDuration: 2.0,
+        audioDurationUs: 2_000_000,
         elapsedMs: 48,
       })
       .mockResolvedValueOnce({
         lang: 'de',
-        audioDuration: 4.0,
+        audioDurationUs: 4_000_000,
         elapsedMs: 80,
       });
 
@@ -197,13 +197,13 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     expect(onLanguageChanged).toHaveBeenNthCalledWith(1, {
       previousLang: null,
       currentLang: 'en',
-      timestamp: 0,
+      atUs: 0,
       segmentIndex: 0,
     });
     expect(onLanguageChanged).toHaveBeenNthCalledWith(2, {
       previousLang: 'en',
       currentLang: 'de',
-      timestamp: 5,
+      atUs: 5_000_000,
       segmentIndex: 2,
     });
 
@@ -223,7 +223,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('populates targetSegmentBuffer with LanguageIdSpeechSegmentPayload when provided', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -242,7 +242,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ]);
     (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
@@ -250,7 +250,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     });
     (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
       lang: 'fr',
-      audioDuration: 1.0,
+      audioDurationUs: 1_000_000,
       elapsedMs: 25,
     });
 
@@ -268,7 +268,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
         payload: {
           source: 'languageId',
           lang: 'fr',
@@ -288,7 +288,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs fast-path native buffer labeling in identify segmented mode when no callbacks are passed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -303,13 +303,13 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       labeledCount: 1,
       dominantLanguage: 'fr',
       distribution: { fr: 1.0 },
-      switches: [{ timestamp: 0, from: null, to: 'fr', segmentIndex: 0 }],
+      switches: [{ atUs: 0, from: null, to: 'fr', segmentIndex: 0 }],
       segments: [
         {
           segmentIndex: 0,
-          startTime: 0,
-          endTime: 1.0,
-          durationMs: 1000,
+          startUs: 0,
+          endUs: 1_000_000,
+          durationUs: 1_000_000,
           lang: 'fr',
         },
       ],
@@ -334,7 +334,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('labels existing segments via labelOfflineSegments with callbacks', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -352,7 +352,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 48000,
         sampleRate: 16000,
-        durationMs: 3000,
+        durationUs: 3_000_000,
       },
     ]);
     (createEmptyLiveSegmentBuffer as jest.Mock).mockResolvedValue({
@@ -360,7 +360,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     });
     (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
       lang: 'es',
-      audioDuration: 3.0,
+      audioDurationUs: 3_000_000,
       elapsedMs: 40,
     });
 
@@ -377,7 +377,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       distribution: { es: 1.0 },
       switches: [
         {
-          timestamp: 0,
+          atUs: 0,
           from: null,
           to: 'es',
           segmentIndex: 0,
@@ -387,15 +387,15 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
     expect(onSegment).toHaveBeenCalledWith({
       segmentIndex: 0,
       totalSegments: 1,
-      startTime: 0,
-      endTime: 3,
-      durationMs: 3000,
+      startUs: 0,
+      endUs: 3_000_000,
+      durationUs: 3_000_000,
       lang: 'es',
     });
     expect(onLanguageChanged).toHaveBeenCalledWith({
       previousLang: null,
       currentLang: 'es',
-      timestamp: 0,
+      atUs: 0,
       segmentIndex: 0,
     });
     expect(appendLiveSegment).toHaveBeenCalledWith(
@@ -406,7 +406,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 48000,
         sampleRate: 16000,
-        durationMs: 3000,
+        durationUs: 3_000_000,
         payload: {
           source: 'languageId',
           lang: 'es',
@@ -416,7 +416,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
   });
 
   it('runs fast-path native buffer labeling in labelOfflineSegments when no callbacks are passed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -430,13 +430,13 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       labeledCount: 1,
       dominantLanguage: 'es',
       distribution: { es: 1.0 },
-      switches: [{ timestamp: 0, from: null, to: 'es', segmentIndex: 0 }],
+      switches: [{ atUs: 0, from: null, to: 'es', segmentIndex: 0 }],
       segments: [
         {
           segmentIndex: 0,
-          startTime: 0,
-          endTime: 3,
-          durationMs: 3000,
+          startUs: 0,
+          endUs: 3_000_000,
+          durationUs: 3_000_000,
           lang: 'es',
         },
       ],
@@ -454,12 +454,12 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       labeledCount: 1,
       dominantLanguage: 'es',
       distribution: { es: 1.0 },
-      switches: [{ timestamp: 0, from: null, to: 'es', segmentIndex: 0 }],
+      switches: [{ atUs: 0, from: null, to: 'es', segmentIndex: 0 }],
     });
   });
 
   it('rejects labelOfflineSegments if engine is destroyed', async () => {
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -486,7 +486,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
       {
         id: 's2',
@@ -495,12 +495,12 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
         startSample: 16000,
         endSample: 32000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ];
 
     async function makeEngine() {
-      return createLanguageIdentification({
+      return createLanguageId({
         customConfig: {
           encoder: { kind: 'fs', path: '/models/encoder.onnx' },
           decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -531,7 +531,7 @@ describe('createLanguageIdentification - segmented mode & labeling', () => {
       (releasePipelineSegmentBuffer as jest.Mock).mockResolvedValue(undefined);
       (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
         lang: 'en',
-        audioDuration: 1,
+        audioDurationUs: 1_000_000,
         elapsedMs: 5,
       });
     });

@@ -40,7 +40,7 @@ Inspect model folders, validate required files, and choose how to pass paths to 
 flowchart LR
   folder["Model folder\nFileSource"]
   detect["detectSttModel\n(cheap preflight)"]
-  init["createSTT\n(loads weights)"]
+  init["createStt\n(loads weights)"]
 
   folder --> detect
   detect -->|"success: true"| init
@@ -56,7 +56,7 @@ flowchart LR
 | When to skip | Single known-good bundled pack | Model pickers, downloads, diagnostics |
 
 > [!NOTE]
-> **`createSTT({ modelType: 'auto' })` runs the same native auto-selection internally.** You do not *need* a separate detect call for init to work. Use detect when you want to **validate early**, build a model picker, or show errors before allocation.
+> **`createStt({ modelType: 'auto' })` runs the same native auto-selection internally.** You do not *need* a separate detect call for init to work. Use detect when you want to **validate early**, build a model picker, or show errors before allocation.
 
 ---
 
@@ -66,7 +66,7 @@ flowchart LR
 
 ```typescript
 import { bundledModelFileSource } from 'react-native-sherpa-onnx/utils';
-import { detectSttModel, createSTT } from 'react-native-sherpa-onnx/stt';
+import { detectSttModel, createStt } from 'react-native-sherpa-onnx/stt';
 
 const modelSource = bundledModelFileSource('models/sherpa-onnx-whisper-tiny-en');
 
@@ -74,7 +74,7 @@ const det = await detectSttModel(modelSource);
 if (!det.success) throw new Error(det.error ?? 'STT pack invalid');
 
 // Prefer modelType: 'auto' on create — same native selection path
-const stt = await createSTT({ modelSource, modelType: 'auto' });
+const stt = await createStt({ modelSource, modelType: 'auto' });
 ```
 
 ### 2) Catalog row — unknown category
@@ -95,9 +95,9 @@ if (result.matched) {
 ### 3) Custom init — skip folder detection
 
 ```typescript
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 
-const stt = await createSTT({
+const stt = await createStt({
   initMode: 'custom',
   modelType: 'transducer',
   customConfig: {
@@ -151,8 +151,8 @@ Two API layers — same native detectors, different JS payloads.
 | "What is this download?" (category unknown) | `detectModel` |
 | Scan many folders (catalog, author validation) | `detectModelsBatch` |
 | Filter STT vs QNN in a unified result | `detectModelResultMatchesCategory` |
-| Before `createSTT` with required-file checks | `detectSttModel` |
-| Before `createTTS` with lexicon metadata | `detectTtsModel` |
+| Before `createStt` with required-file checks | `detectSttModel` |
+| Before `createTts` with lexicon metadata | `detectTtsModel` |
 | VAD / punctuation / enhancement / alignment init | Matching `detect*Model` on the feature package |
 
 Unified detection tries domains in fixed order (first hit wins) — see [Unified detector order](#unified-detector-order). When you **know** the target feature, prefer that feature's `detect*Model` so validation and `paths` match engine init exactly.
@@ -165,7 +165,7 @@ Every engine that loads model weights accepts one of two init modes. Policy-leve
 
 ```mermaid
 flowchart TD
-  call["createSTT / createTTS / createStreamingVAD / …\nor alignTextToAudio / segmentOfflineBuffer policy"]
+  call["createStt / createTts / createStreamingVad / …\nor alignTextToAudio / segmentOfflineBuffer policy"]
   branch{initMode?}
   auto["auto (default)\nmodelSource: FileSource folder\n→ detect*Model internally\n→ resolved paths → native init"]
   custom["custom\ninitMode: 'custom'\nmodelType: concrete\n customConfig: FileSource per file\n→ validateCustomModelPaths\n→ resolved paths → native init"]
@@ -186,7 +186,7 @@ Pass a **folder** as `modelSource` (`FileSource`). The SDK:
 4. Loads weights
 
 ```typescript
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: bundledModelFileSource('models/sherpa-onnx-whisper-tiny-en'),
   modelType: 'auto', // native picks from folder contents
 });
@@ -209,7 +209,7 @@ Use when files are **not** in one detectable folder — non-standard names, scat
 Auto-detection is **skipped**. Each `FileSource` is resolved to an absolute path, then native **`validateCustomModelPaths(category, modelType, paths)`** runs (C++ `validate-*.cpp` tables).
 
 ```typescript
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   initMode: 'custom',
   modelType: 'silero_vad',
   customConfig: {
@@ -238,13 +238,13 @@ Path keys per feature: [Required files per feature](#required-files-per-feature)
 
 | Feature | Init point | Auto field | Custom field |
 | --- | --- | --- | --- |
-| STT offline | `createSTT` | `modelSource` | `customConfig` |
-| STT streaming | `createStreamingSTT` | `modelSource` | `customConfig` (category `stt_streaming`) |
-| TTS | `createTTS` | `modelSource` | `customConfig` |
-| VAD | `createStreamingVAD` | `modelSource` | `customConfig` |
+| STT offline | `createStt` | `modelSource` | `customConfig` |
+| STT streaming | `createStreamingStt` | `modelSource` | `customConfig` (category `stt_streaming`) |
+| TTS | `createTts` | `modelSource` | `customConfig` |
+| VAD | `createStreamingVad` | `modelSource` | `customConfig` |
 | Enhancement | `createEnhancement` / `createStreamingEnhancement` | `modelSource` | `customConfig` |
 | Speaker identification | `createSpeakerIdentification` | `modelSource` | `customConfig` |
-| Punctuation offline | `createOfflinePunctuation` | `modelSource` | `customConfig` |
+| Punctuation offline | `createPunctuation` | `modelSource` | `customConfig` |
 | Punctuation streaming | `createStreamingPunctuation` | `modelSource` | `customConfig` |
 | Alignment | `alignTextToAudio` (`mode: 'accurate'` only) | `modelSource` | `customConfig` — **per call**, no engine init |
 | Segmentation | `segmentOfflineBuffer` / policy (`speech_vad_model`) | `modelPath` | `customConfig` — reuses VAD keys |

@@ -126,7 +126,7 @@ async function buildNativeOptions(
     const segmentation = options.segmentation;
     if (!segmentation || segmentation.source !== 'vad') {
       throw sdkError(
-        'ALIGNMENT_ERROR',
+        'ALIGNMENT_FAILED',
         'mode=vad requires options.segmentation with source="vad".'
       );
     }
@@ -196,7 +196,7 @@ export async function runAlignTextToAudio(
   assertAlignmentGranularityForMode(normalizedMode, granularity);
   if (mode === 'vad' && granularity === 'character') {
     throw sdkError(
-      'ALIGNMENT_ERROR',
+      'ALIGNMENT_FAILED',
       'mode=vad supports only sentence or word granularity.'
     );
   }
@@ -204,7 +204,7 @@ export async function runAlignTextToAudio(
     const segmentation = options.segmentation;
     if (!segmentation || segmentation.source !== 'vad') {
       throw sdkError(
-        'ALIGNMENT_ERROR',
+        'ALIGNMENT_FAILED',
         'mode=vad requires options.segmentation with source="vad".'
       );
     }

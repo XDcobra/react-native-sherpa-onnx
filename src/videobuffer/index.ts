@@ -691,14 +691,14 @@ export async function createEmptyLiveVideoBuffer(
   const ret = options?.retention;
   if (ret === 'none') {
     retentionMode = 1;
-  } else if (ret && typeof ret === 'object' && ret.mode === 'maxSeconds') {
+  } else if (ret && typeof ret === 'object' && ret.mode === 'maxDuration') {
     retentionMode = 2;
   } else if (ret && typeof ret === 'object' && ret.mode === 'path') {
     retentionMode = 3;
     path = ret.directory;
   }
   const raw = await getNative().createEmptyLiveVideoBuffer({
-    ringSeconds: options?.ringSeconds ?? 10,
+    ringMs: options?.ringMs ?? 10_000,
     retentionMode,
     retentionPath: path,
     decodePolicy: options?.decodePolicy,
@@ -802,7 +802,7 @@ export async function releasePipelineVideoBuffer(
   source: PipelineVideoBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineVideoBufferId(source);
-  await getNative().releaseVideoBuffer(id);
+  await getNative().releasePipelineVideoBuffer(id);
 }
 
 /**
@@ -1056,7 +1056,7 @@ export async function createOfflineAudioBufferFromVideo(
       sampleRate: raw.sampleRate ?? 0,
       channelCount: raw.channelCount ?? 1,
       numSamples: raw.numSamples ?? 0,
-      durationMs: raw.durationMs ?? 0,
+      durationUs: raw.durationUs ?? 0,
       storageKind: raw.storageKind as 'ram' | 'mmap' | undefined,
     };
     const audio: OfflineAudioBufferRef = {
@@ -1088,7 +1088,8 @@ export async function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
   options?: {
     targetSampleRateHz?: number;
-    windowSeconds?: number;
+    /** Ring of the new live audio buffer, in ms (default 60 000, as `createEmptyLiveAudioBuffer`). */
+    ringMs?: number;
     startAt?: 'oldest' | 'liveEdge';
   }
 ): Promise<{
@@ -1101,6 +1102,7 @@ export async function createLiveAudioBufferFromLiveVideo(
   const audio = await createEmptyLiveAudioBuffer({
     sampleRate: target,
     channelCount: 1,
+    ringMs: options?.ringMs,
   });
   await getNative().startLiveVideoAudioTap(id, audio.bufferId, target);
   return {

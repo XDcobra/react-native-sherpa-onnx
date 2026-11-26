@@ -30,6 +30,7 @@ import type {
 import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
+import { diarizationSpansToUs } from './spans';
 
 export type {
   DetectedModelEntry,
@@ -123,7 +124,7 @@ function subscribeDiarizationProgress(
           currentSegment: current,
           totalSegments: total,
           fraction,
-          currentSegmentDurationMs: 0,
+          currentSegmentDurationUs: 0,
           elapsedMs: Date.now() - startedAtMs,
           ...(phase ? { phase } : {}),
         });
@@ -249,7 +250,7 @@ async function finishDiarizeResult(params: {
       currentSegment: Math.max(1, count),
       totalSegments: Math.max(1, count),
       fraction: 1,
-      currentSegmentDurationMs: 0,
+      currentSegmentDurationUs: 0,
       elapsedMs: Date.now() - startedAtMs,
     };
     diarizeOptions.onProgress(progress);
@@ -267,7 +268,7 @@ async function finishDiarizeResult(params: {
     sampleRate: sr,
     processingTimeMs: Date.now() - startedAtMs,
     ...(Array.isArray(nativeResult.segments)
-      ? { segments: nativeResult.segments }
+      ? { segments: diarizationSpansToUs(nativeResult.segments) }
       : {}),
     ...(diarizeOptions?.includeOverlap &&
     Array.isArray(nativeResult.speakersPerFrame)
@@ -279,7 +280,7 @@ async function finishDiarizeResult(params: {
 /**
  * Create an offline speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — options, model sources, or custom paths are invalid.
- * @throws {Error} Native init failed (`Diarization initialization failed` / `DIARIZATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Diarization initialization failed` / `DIARIZATION_INIT_FAILED`).
  */
 export async function createDiarization(
   options: DiarizationInitializeOptions
@@ -312,7 +313,8 @@ export async function createDiarization(
   let computeConfidence = options.clustering?.computeConfidence === true;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'DIARIZATION_DESTROYED',
         `Diarization instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -442,7 +444,7 @@ export async function createDiarization(
         sampleRate: nativeResult.sampleRate || sampleRate,
         processingTimeMs: Date.now() - startedAtMs,
         ...(Array.isArray(nativeResult.segments)
-          ? { segments: nativeResult.segments }
+          ? { segments: diarizationSpansToUs(nativeResult.segments) }
           : {}),
       };
     },
@@ -459,16 +461,17 @@ export async function createDiarization(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadDiarization(instanceId);
+      await SherpaOnnx.destroyDiarization(instanceId);
     },
   };
 }
 
 export { createStreamingDiarization } from './streaming';
+export { STREAMING_DIARIZATION_MODEL_TYPES } from './streamingTypes';
 export type {
   StreamingDiarizationConcreteModelType,
   StreamingDiarizationModelType,
-  StreamingDiarizationInitOptionsShared,
+  StreamingDiarizationInitializeOptionsShared,
   StreamingDiarizationAutoInitializeOptions,
   StreamingDiarizationCustomInitializeOptions,
   StreamingDiarizationInitializeOptions,

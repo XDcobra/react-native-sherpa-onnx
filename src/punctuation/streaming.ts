@@ -8,7 +8,7 @@ import {
   resolvePipelineTextBufferId,
 } from '../textbuffer';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { createOnlinePunctuationConfig } from './detect';
+import { createStreamingPunctuationConfig } from './detect';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import { buildStreamingPunctuationInitBridgeOptions } from './punctuationNativeBridge';
 import type {
@@ -72,7 +72,7 @@ function createPunctuationPipelineHandle(
 /**
  * Create an online punctuation engine. Call `destroy()` when finished.
  * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — custom paths are invalid, or the pack is not an online cnn_bilstm.
- * @throws {Error} Native init failed (`Streaming punctuation initialization failed` / `PUNCTUATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Streaming punctuation initialization failed` / `PUNCTUATION_INIT_FAILED`).
  */
 export async function createStreamingPunctuation(
   options: StreamingPunctuationInitializeOptions
@@ -82,14 +82,14 @@ export async function createStreamingPunctuation(
     const resolvedPath = await resolveFileSourceForModelInit(
       options.modelSource
     );
-    await createOnlinePunctuationConfig(resolvedPath, {
+    await createStreamingPunctuationConfig(resolvedPath, {
       modelType: options.modelType ?? 'auto',
     });
   }
   const bridgeOptions = await buildStreamingPunctuationInitBridgeOptions(
     options
   );
-  const result = await SherpaOnnx.initializeOnlinePunctuation(
+  const result = await SherpaOnnx.initializeStreamingPunctuation(
     instanceId,
     bridgeOptions
   );
@@ -107,7 +107,8 @@ export async function createStreamingPunctuation(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'PUNCTUATION_DESTROYED',
         `Streaming punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -191,7 +192,7 @@ export async function createStreamingPunctuation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadOnlinePunctuation(instanceId);
+      await SherpaOnnx.destroyStreamingPunctuation(instanceId);
     },
   };
 }

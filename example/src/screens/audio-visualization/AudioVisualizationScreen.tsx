@@ -50,8 +50,8 @@ const COMPUTE_OPTIONS = {
   // mean across timeline frames for static levels; per-frame rows still use max_hold buckets
   timeAggregate: 'mean' as const,
   includeTimeline: true,
-  frameDurationMs: 500,
-  maxAnalysisDurationMs: 120_000,
+  frameDurationUs: 500_000,
+  maxAnalysisDurationUs: 120_000_000,
 };
 
 function formatMs(ms: number): string {
@@ -161,7 +161,10 @@ export default function AudioVisualizationScreen() {
       return;
     }
 
-    const intervalMs = Math.max(80, Math.round(profile.frameDurationMs || 250));
+    const intervalMs = Math.max(
+      80,
+      Math.round(profile.frameDurationUs / 1000 || 250)
+    );
     const timer = setInterval(() => {
       setActiveFrameIndex(
         (prev) => (prev + 1) % Math.max(1, profile.frameCount)
@@ -555,7 +558,7 @@ export default function AudioVisualizationScreen() {
                 <View style={styles.metaItem}>
                   <Text style={styles.metaLabel}>duration</Text>
                   <Text style={styles.metaValue}>
-                    {formatMs(profile.durationMs)}
+                    {formatMs(profile.durationUs / 1000)}
                   </Text>
                 </View>
                 <View style={styles.metaItem}>
@@ -573,7 +576,7 @@ export default function AudioVisualizationScreen() {
                 <View style={styles.metaItem}>
                   <Text style={styles.metaLabel}>frame ms</Text>
                   <Text style={styles.metaValue}>
-                    {profile.frameDurationMs}
+                    {profile.frameDurationUs / 1000}
                   </Text>
                 </View>
               </View>
@@ -725,9 +728,11 @@ export default function AudioVisualizationScreen() {
             {viewMode !== 'static' ? (
               <View style={styles.timelineControls}>
                 <Text style={styles.timelineSummary}>
-                  {formatMs(activeFrameIndex * profile.frameDurationMs)} /{' '}
-                  {formatMs(profile.durationMs)} (frame {activeFrameIndex + 1}/
-                  {Math.max(1, profile.frameCount)})
+                  {formatMs(
+                    (activeFrameIndex * profile.frameDurationUs) / 1000
+                  )}{' '}
+                  / {formatMs(profile.durationUs / 1000)} (frame{' '}
+                  {activeFrameIndex + 1}/{Math.max(1, profile.frameCount)})
                 </Text>
 
                 <View style={styles.transportRow}>
@@ -778,7 +783,7 @@ export default function AudioVisualizationScreen() {
                   </View>
 
                   <Text style={styles.inlineInfoText}>
-                    step {profile.frameDurationMs} ms
+                    step {profile.frameDurationUs / 1000} ms
                   </Text>
                 </View>
 

@@ -425,13 +425,13 @@ Automatic checks before/around unpack. Digests come from HF LFS (when listed) or
 | Check | When | Opt-out |
 | --- | --- | --- |
 | Archive size vs its asset `bytes` (`model.bytes` also counts supplements) | size known and on-disk size smaller | none |
-| [`probeArchiveIntegrity`](extraction.md#probearchiveintegrityfilepath-options) | path ends with `.tar.bz2` / `.tar.zst` / `.tar.gz` / `.tar.xz` | `skipIntegrityProbe: true` |
+| [`probeArchiveIntegrity`](extraction.md#probearchiveintegrityfilepath-options) | path ends with `.tar.bz2` / `.tar.zst` / `.tar.gz` / `.tar.xz` | `enableIntegrityProbe: false` |
 | SHA-256 vs `model.sha256` | digest known | `verifyChecksum: false` |
 | SHA-256 of each supplement vs its `sha256` | digest known | `verifyChecksum: false` |
 
 On a SHA-256 mismatch the model's entry is reloaded from its source once (bypassing the catalog cache). If the source replaced the file and the download matches the new digest, it is accepted; otherwise it is rejected as before.
 
-Related options: `verifyChecksum?`, `skipIntegrityProbe?`, `onChecksumMismatch?`, `deleteArchiveAfterExtract?`, `showExtractionNotifications?` (Android only).
+Related options: `verifyChecksum?`, `enableIntegrityProbe?`, `onChecksumMismatch?`, `deleteArchiveAfterExtract?`, `showExtractionNotifications?` (Android only).
 
 ## Download
 
@@ -792,7 +792,7 @@ type DownloadOptions = {
   verifyChecksum?: boolean;
   onChecksumMismatch?: (info: ChecksumMismatchInfo) => Promise<boolean>;
   deleteArchiveAfterExtract?: boolean;
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
   showExtractionNotifications?: boolean;
 };
 
@@ -819,7 +819,7 @@ type ChecksumMismatchInfo = {
   filePath: string;
   expected?: string;
   actual?: string;
-  reason: 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+  reason: 'DOWNLOAD_CHECKSUM_MISMATCH' | 'DOWNLOAD_CHECKSUM_FAILED';
 };
 ```
 

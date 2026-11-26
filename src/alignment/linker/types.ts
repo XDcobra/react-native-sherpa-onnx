@@ -39,7 +39,7 @@ export interface LinkerMappingUnit {
   referenceEndToken: number;
   refRange: { startCharIndex: number; endCharIndex: number };
   hypRange: { startCharIndex: number; endCharIndex: number };
-  audioRangeMs: { startMs: number; endMs: number };
+  audioRange: { startUs: number; endUs: number };
   confidence: number;
   overlapRatio?: number;
 }

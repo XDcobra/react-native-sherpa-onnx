@@ -712,7 +712,7 @@ function ensureLiveSegmentEventSubscriptions(): void {
         startSample?: number;
         endSample?: number;
         sampleRate?: number;
-        durationMs?: number;
+        durationUs?: number;
         confidence?: number;
       }) => {
         const segmentBufferId = raw?.segmentBufferId;
@@ -745,8 +745,8 @@ function ensureLiveSegmentEventSubscriptions(): void {
             typeof raw.endSample === 'number' ? Math.trunc(raw.endSample) : 0,
           sampleRate:
             typeof raw.sampleRate === 'number' ? Math.trunc(raw.sampleRate) : 0,
-          durationMs:
-            typeof raw.durationMs === 'number' ? Math.trunc(raw.durationMs) : 0,
+          durationUs:
+            typeof raw.durationUs === 'number' ? Math.round(raw.durationUs) : 0,
           ...(typeof raw.confidence === 'number'
             ? { confidence: raw.confidence }
             : {}),
@@ -938,7 +938,7 @@ export async function appendLiveSegment(
     segment.startSample,
     segment.endSample,
     segment.sampleRate,
-    segment.durationMs,
+    segment.durationUs,
     segment.confidence,
     normalized.payload as unknown as Record<string, unknown> | undefined
   );
@@ -1061,7 +1061,7 @@ export async function getOfflineSegmentBufferSegments(
       startSample: segment.startSample,
       endSample: segment.endSample,
       sampleRate: segment.sampleRate,
-      durationMs: segment.durationMs,
+      durationUs: segment.durationUs,
       ...(segment.confidence != null ? { confidence: segment.confidence } : {}),
       ...(typeof segment.reason === 'string' && segment.reason.length > 0
         ? { reason: segment.reason }
@@ -1141,7 +1141,7 @@ export async function getLiveSegmentBufferSegments(
       startSample: segment.startSample,
       endSample: segment.endSample,
       sampleRate: segment.sampleRate,
-      durationMs: segment.durationMs,
+      durationUs: segment.durationUs,
       ...(segment.confidence != null ? { confidence: segment.confidence } : {}),
       ...(typeof segment.reason === 'string' && segment.reason.length > 0
         ? { reason: segment.reason }
@@ -1267,7 +1267,7 @@ export function liveSegmentNotifyToSpeechSegment(
     segmentIndex: event.segmentIndex,
     sourceAudioBufferId: event.sourceAudioBufferId,
     sampleRate: event.sampleRate,
-    durationMs: event.durationMs,
+    durationUs: event.durationUs,
     ...(typeof event.confidence === 'number'
       ? { confidence: event.confidence }
       : {}),
@@ -1284,7 +1284,7 @@ export type {
   DiarizationSegmentInput,
   SpeechSegmentPayload,
   SpeechSegmentPayloadSource,
-  SidSpeechSegmentPayload,
+  SpeakerIdentificationSpeechSegmentPayload,
   PyannoteSpeechSegmentPayload,
   LanguageIdSpeechSegmentPayload,
   AudioTaggingSpeechSegmentPayload,

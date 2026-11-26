@@ -1,7 +1,7 @@
-import type { KeywordSpottingInitBridgeOptions } from '../NativeSherpaOnnx';
-import type { KeywordSpottingInitializeOptions } from './types';
+import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
+import type { KwsInitializeOptions } from './types';
 
-export type KeywordSpottingDetectedPaths = {
+export type KwsDetectedPaths = {
   encoder?: string;
   decoder?: string;
   joiner?: string;
@@ -9,10 +9,10 @@ export type KeywordSpottingDetectedPaths = {
   keywords?: string;
 };
 
-export function buildKeywordSpottingInitBridgeOptions(
-  detectedPaths: KeywordSpottingDetectedPaths,
+export function buildKwsInitBridgeOptions(
+  detectedPaths: KwsDetectedPaths,
   options: Pick<
-    KeywordSpottingInitializeOptions,
+    KwsInitializeOptions,
     | 'keywordsScore'
     | 'keywordsThreshold'
     | 'numTrailingBlanks'
@@ -21,7 +21,7 @@ export function buildKeywordSpottingInitBridgeOptions(
     | 'provider'
     | 'debug'
   >
-): KeywordSpottingInitBridgeOptions {
+): KwsInitBridgeOptions {
   // Pack keywords.txt for KeywordSpotter construction. Optional keywordsPath
   // is applied on spot via createStream (safe OOV reject) — see KNOWN_ISSUES.
   const required = {

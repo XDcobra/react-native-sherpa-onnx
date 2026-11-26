@@ -7,9 +7,11 @@ import {
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
 import { resolveModelFileSources } from '../detect/resolveModelInput';
-import type { TTSConcreteModelType } from './types';
+import type { TtsConcreteModelType } from './types';
 
 export const TtsErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'TTS_DESTROYED',
   INVALID_ARGUMENT: 'TTS_INVALID_ARGUMENT',
 } as const;
 
@@ -104,7 +106,7 @@ export type TtsCustomConfigByModelType = {
   supertonic: TtsSupertonicCustomConfig;
 };
 
-export type TtsCustomConfig = TtsCustomConfigByModelType[TTSConcreteModelType];
+export type TtsCustomConfig = TtsCustomConfigByModelType[TtsConcreteModelType];
 
 /**
  * Structural check: every present customConfig value must be a FileSource.
@@ -139,7 +141,7 @@ function assertLexiconList(lexicon: unknown[]): void {
  * another model type, or a lexicon path that contains ','.
  */
 export async function resolveTtsCustomConfigPaths(
-  modelType: TTSConcreteModelType,
+  modelType: TtsConcreteModelType,
   customConfig: TtsCustomConfig
 ): Promise<Record<string, string>> {
   const { lexicon, ...rest } = customConfig as unknown as Record<
@@ -178,7 +180,7 @@ export async function resolveTtsCustomConfigPaths(
 }
 
 function resolveCustomPaths(
-  modelType: TTSConcreteModelType,
+  modelType: TtsConcreteModelType,
   customConfig: TtsCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

@@ -266,7 +266,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
 
 Shapes: [Types](#types).
 
@@ -286,11 +286,11 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
     policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 30_000 },
   },
   overlapSamples: 44_100,
-  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartMs),
+  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartUs),
 });
 ```
 
-`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeMs`, default 10). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
+`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeUs`, default 10). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 
@@ -305,7 +305,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 | `SEPARATION_MODEL_TYPES` | Readonly runtime list of every `SeparationModelType` (`'auto'` last) |
 | `SeparationDetectModelResult` | Return of `detectSeparationModel()` |
 | `SeparationInitializeOptions` | Auto or custom init union for `createSeparation` |
-| `SeparationInitOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
+| `SeparationInitializeOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
 | `SeparateOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `overlapSamples`, `preserveTiming`, `signal` |
 | `SeparateSegmentationConfig` | `{ mode?: 'off' \| 'auto'; policy?: SegmentationPolicy }` |
 | `SeparationResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |
@@ -314,7 +314,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 | `SeparationEngine` | `separate` (offline / live), `getSampleRate`, `getNumStems`, `destroy` |
 | `SeparationEngineInfo` | `{ instanceId, modelType, sampleRate, numStems }` |
 | `SeparationErrorCode` | Error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Live-only types (`SeparationLivePipelineOptions`, `SeparationPipelineHandle`): [separation-live.md](separation-live.md#types).
@@ -333,19 +333,20 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `SEPARATION_INIT_ERROR` | Engine initialization failed (invalid model path/type or native init failure). |
-| `SEPARATION_ERROR` | Generic runtime failure during separation or instance handling. |
+| `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
+| `SEPARATION_FAILED` | Generic runtime failure during separation or instance handling. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |
 | `SEPARATION_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `SEPARATION_OUTPUT_NOT_EMPTY` | An output buffer must be empty before calling `separate(...)`. |
 | `SEPARATION_STEM_COUNT_MISMATCH` | `audioOuts.length !== getNumStems()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `OFFLINE_OOM` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
+| `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
 | `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode). |
+| `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 
-Live-overload-specific codes (`LIVE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
+Live-overload-specific codes (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
 
 ---
 

@@ -97,14 +97,14 @@ internal class SherpaOnnxEnhancementHelper(
     try {
       val result = nativeDetectEnhancementModel(modelDir, assetName, modelType ?: "auto", quantization)
       if (result == null) {
-        promise.reject(EnhancementErrorCodes.DETECT_ERROR, "Enhancement model detection returned null")
+        promise.reject(EnhancementErrorCodes.ENHANCEMENT_DETECT_FAILED, "Enhancement model detection returned null")
         return
       }
       promise.resolve(EnhancementResultMapper.detectResultToWritable(result))
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Enhancement detection failed", e)
       promise.reject(
-        EnhancementErrorCodes.DETECT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_DETECT_FAILED,
         "Enhancement model detection failed: ${e.message}",
         e,
       )
@@ -117,13 +117,13 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, "instanceId is required")
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "instanceId is required")
       return
     }
     val parsed = EnhancementInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -141,7 +141,7 @@ internal class SherpaOnnxEnhancementHelper(
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Failed to initialize enhancement", e)
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "Failed to initialize enhancement: ${e.message}",
         e,
       )
@@ -156,14 +156,14 @@ internal class SherpaOnnxEnhancementHelper(
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "custom init requires a concrete modelType",
       )
       return
     }
     if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "Unsupported enhancement model type: $modelTypeStr",
       )
       return
@@ -171,7 +171,7 @@ internal class SherpaOnnxEnhancementHelper(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, errorMsg)
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)
       return
     }
 
@@ -193,7 +193,7 @@ internal class SherpaOnnxEnhancementHelper(
   ) {
     val modelDir = parsed.modelDir.orEmpty()
     if (modelDir.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, "modelDir is required for initMode auto")
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "modelDir is required for initMode auto")
       return
     }
     val result = nativeInitializeOfflineAuto(
@@ -213,13 +213,13 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     if (result == null) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, "Enhancement initialize returned null")
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "Enhancement initialize returned null")
       return
     }
     if (result["success"] as? Boolean != true) {
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize enhancement"
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, error)
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
     instances[instanceId] = EnhancementInstance(instanceId)
@@ -245,7 +245,7 @@ internal class SherpaOnnxEnhancementHelper(
     val inst = instances[instanceId]
     if (inst == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -309,7 +309,7 @@ internal class SherpaOnnxEnhancementHelper(
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_ERROR,
+          EnhancementErrorCodes.ENHANCEMENT_FAILED,
           "Enhancement instance released: $instanceId",
         )
         return
@@ -333,13 +333,13 @@ internal class SherpaOnnxEnhancementHelper(
     } catch (e: OutOfMemoryError) {
       Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed", e)
       promise.reject(
-        EnhancementErrorCodes.OFFLINE_OOM,
+        EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
         OfflineOomError.message("enhancement"),
         e
       )
     } catch (e: Exception) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Failed to enhance audio: ${e.message}",
         e,
       )
@@ -355,7 +355,7 @@ internal class SherpaOnnxEnhancementHelper(
     val onlineInst = onlineInstances[instanceId]
     if (offlineInst == null && onlineInst == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -388,7 +388,7 @@ internal class SherpaOnnxEnhancementHelper(
       val gateKey = offlineInst?.gateKey() ?: onlineInst!!.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_ERROR,
+          EnhancementErrorCodes.ENHANCEMENT_FAILED,
           "Enhancement instance released: $instanceId",
         )
         return
@@ -407,7 +407,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Failed to set VoxLock voice sample: ${e.message}",
         e,
       )
@@ -417,7 +417,7 @@ internal class SherpaOnnxEnhancementHelper(
   fun getSampleRate(instanceId: String, promise: Promise) {
     if (instances[instanceId] == null && onlineInstances[instanceId] == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -425,7 +425,7 @@ internal class SherpaOnnxEnhancementHelper(
     val sampleRate = nativeGetSampleRate(instanceId)
     if (sampleRate <= 0) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -433,7 +433,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise.resolve(sampleRate)
   }
 
-  fun unloadEnhancement(instanceId: String, promise: Promise) {
+  fun destroyEnhancement(instanceId: String, promise: Promise) {
     stopActiveLivePipeline(instanceId)
     val inst = instances.remove(instanceId)
     if (inst != null) {
@@ -447,19 +447,19 @@ internal class SherpaOnnxEnhancementHelper(
     promise.resolve(null)
   }
 
-  fun initializeOnlineEnhancement(
+  fun initializeStreamingEnhancement(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR, "instanceId is required")
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "instanceId is required")
       return
     }
     val parsed = EnhancementInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -476,7 +476,7 @@ internal class SherpaOnnxEnhancementHelper(
       }
     } catch (e: Exception) {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "Failed to initialize online enhancement: ${e.message}",
         e,
       )
@@ -491,14 +491,14 @@ internal class SherpaOnnxEnhancementHelper(
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "custom init requires a concrete modelType",
       )
       return
     }
     if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "Unsupported enhancement model type: $modelTypeStr",
       )
       return
@@ -506,7 +506,7 @@ internal class SherpaOnnxEnhancementHelper(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR, errorMsg)
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)
       return
     }
 
@@ -529,7 +529,7 @@ internal class SherpaOnnxEnhancementHelper(
     val modelDir = parsed.modelDir.orEmpty()
     if (modelDir.isBlank()) {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "modelDir is required for initMode auto",
       )
       return
@@ -552,7 +552,7 @@ internal class SherpaOnnxEnhancementHelper(
   ) {
     if (result == null) {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "Online enhancement initialize returned null",
       )
       return
@@ -560,7 +560,7 @@ internal class SherpaOnnxEnhancementHelper(
     if (result["success"] as? Boolean != true) {
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize online enhancement"
-      promise.reject(EnhancementErrorCodes.ONLINE_ENHANCEMENT_INIT_ERROR, error)
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
     onlineInstances[instanceId] = OnlineEnhancementInstance(instanceId)
@@ -580,7 +580,7 @@ internal class SherpaOnnxEnhancementHelper(
   ) {
     if (onlineInstances[instanceId] == null) {
       promise.reject(
-        EnhancementErrorCodes.ONLINE_ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Online enhancement instance not found: $instanceId",
       )
       return
@@ -649,7 +649,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(out)
     } catch (e: Exception) {
       promise.reject(
-        EnhancementErrorCodes.STREAMING_PIPELINE_ERROR,
+        EnhancementErrorCodes.PIPELINE_FAILED,
         "Failed to start enhancement pipeline: ${e.message}",
         e,
       )
@@ -679,7 +679,7 @@ internal class SherpaOnnxEnhancementHelper(
   ) {
     try {
       if (instances[instanceId] == null) {
-        promise.reject(EnhancementErrorCodes.ENHANCEMENT_ERROR, "Enhancement instance not found: $instanceId")
+        promise.reject(EnhancementErrorCodes.ENHANCEMENT_FAILED, "Enhancement instance not found: $instanceId")
         return
       }
       val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)
@@ -695,16 +695,16 @@ internal class SherpaOnnxEnhancementHelper(
 
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
-        error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
+        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
       }
 
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
-        error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
+        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
       }
 
       val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-        ?: error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
+        ?: error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
 
       val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
       stopActiveLivePipeline(instanceId)
@@ -726,10 +726,10 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
     } catch (e: Exception) {
       val msg = e.message ?: "live offline enhancement failed"
-      val code = if (msg.startsWith("LIVE_OFFLINE_SEGMENTATION_REQUIRED")) {
-        "LIVE_OFFLINE_SEGMENTATION_REQUIRED"
+      val code = if (msg.startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED")) {
+        "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
       } else {
-        EnhancementErrorCodes.STREAMING_PIPELINE_ERROR
+        EnhancementErrorCodes.PIPELINE_FAILED
       }
       promise.reject(
         code,

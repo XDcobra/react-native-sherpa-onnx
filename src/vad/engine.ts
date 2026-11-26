@@ -36,14 +36,14 @@ import type {
   DetectionSource,
   OrchestrationProgress,
   VadDetectModelResult,
-  VADEngine,
-  VADInitializeOptions,
-  VADLiveProcessInput,
-  VADOfflineProcessInput,
-  VADOfflineResult,
-  VADPipelineHandle,
-  VADPipelineStatus,
-  VADSummary,
+  VadEngine,
+  VadInitializeOptions,
+  VadLiveProcessInput,
+  VadOfflineProcessInput,
+  VadOfflineResult,
+  VadPipelineHandle,
+  VadPipelineStatus,
+  VadSummary,
 } from './types';
 import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
@@ -57,15 +57,15 @@ type OfflineVadNativeSummary = {
   unitsRead: number;
   unitsWritten: number;
   segmentCount: number;
-  speechDurationMs: number;
+  speechDurationUs: number;
 };
 
 interface VadProgressSession {
   emitStep(
     currentSegment: number,
     totalSegments: number,
-    currentSegmentDurationMs: number,
-    range?: { startMs: number; endMs: number }
+    currentSegmentDurationUs: number,
+    range?: { startUs: number; endUs: number }
   ): void;
 }
 
@@ -77,8 +77,8 @@ function createVadProgressSession(
     emitStep(
       currentSegment: number,
       totalSegments: number,
-      currentSegmentDurationMs: number,
-      range?: { startMs: number; endMs: number }
+      currentSegmentDurationUs: number,
+      range?: { startUs: number; endUs: number }
     ): void {
       if (!onProgress) {
         return;
@@ -89,12 +89,12 @@ function createVadProgressSession(
         currentSegment,
         totalSegments,
         fraction,
-        currentSegmentDurationMs,
+        currentSegmentDurationUs,
         elapsedMs: Date.now() - startedAtMs,
         ...(range
           ? {
-              currentSegmentStartMs: range.startMs,
-              currentSegmentEndMs: range.endMs,
+              currentSegmentStartUs: range.startUs,
+              currentSegmentEndUs: range.endUs,
             }
           : {}),
       });
@@ -136,17 +136,17 @@ async function collectSpeechSegmentsForOfflineAudio(
 }
 
 function accumulateVadSummary(
-  aggregate: VADSummary,
+  aggregate: VadSummary,
   chunk: OfflineVadNativeSummary
 ): void {
   aggregate.chunksProcessed += chunk.chunksProcessed;
   aggregate.unitsRead += chunk.unitsRead;
   aggregate.unitsWritten += chunk.unitsWritten;
   aggregate.segmentCount += chunk.segmentCount;
-  aggregate.speechDurationMs += chunk.speechDurationMs;
+  aggregate.speechDurationUs += chunk.speechDurationUs;
 }
 
-function toStatus(raw: any): VADPipelineStatus {
+function toStatus(raw: any): VadPipelineStatus {
   return {
     pipelineId: String(raw?.pipelineId ?? ''),
     isRunning: raw?.isRunning === true,
@@ -165,7 +165,7 @@ function toStatus(raw: any): VADPipelineStatus {
   };
 }
 
-function toSummary(raw: any): VADSummary {
+function toSummary(raw: any): VadSummary {
   return {
     chunksProcessed:
       typeof raw?.chunksProcessed === 'number'
@@ -177,9 +177,9 @@ function toSummary(raw: any): VADSummary {
       typeof raw?.unitsWritten === 'number' ? Math.trunc(raw.unitsWritten) : 0,
     segmentCount:
       typeof raw?.segmentCount === 'number' ? Math.trunc(raw.segmentCount) : 0,
-    speechDurationMs:
-      typeof raw?.speechDurationMs === 'number'
-        ? Math.trunc(raw.speechDurationMs)
+    speechDurationUs:
+      typeof raw?.speechDurationUs === 'number'
+        ? Math.round(raw.speechDurationUs)
         : 0,
   };
 }
@@ -189,13 +189,13 @@ function toSummary(raw: any): VADSummary {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectVadModel(
   source: FileSource,
   options?: {
-    modelType?: VADInitializeOptions['modelType'];
+    modelType?: VadInitializeOptions['modelType'];
     assetName?: string;
     quantization?: QuantizationPreference;
   }
@@ -259,11 +259,11 @@ export async function detectVadModel(
 /**
  * Create a VAD engine (offline process + live pipeline). Call `destroy()` when finished.
  * @throws {Error} `VAD_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} `VAD_MODEL_INIT_FAILED` — native VAD model could not be loaded.
+ * @throws {Error} `VAD_INIT_FAILED` — native VAD model could not be loaded.
  */
-export async function createStreamingVAD(
-  options: VADInitializeOptions
-): Promise<VADEngine> {
+export async function createStreamingVad(
+  options: VadInitializeOptions
+): Promise<VadEngine> {
   const instanceId = `vad_${++vadInstanceCounter}`;
   const bridgeOptions = await buildVadInitBridgeOptions(options);
   await SherpaOnnx.initializeVad(instanceId, bridgeOptions);
@@ -277,13 +277,13 @@ export async function createStreamingVAD(
     }
   };
 
-  const engine: VADEngine = {
+  const engine: VadEngine = {
     get instanceId() {
       return instanceId;
     },
     async process(
-      input: VADLiveProcessInput | VADOfflineProcessInput
-    ): Promise<VADPipelineHandle | VADOfflineResult> {
+      input: VadLiveProcessInput | VadOfflineProcessInput
+    ): Promise<VadPipelineHandle | VadOfflineResult> {
       ensureUsable();
       const audioInBufferId = resolvePipelineAudioBufferId(input.audioIn);
       const segmentOutBufferId = resolvePipelineSegmentBufferId(
@@ -303,7 +303,7 @@ export async function createStreamingVAD(
           }
           activePipelineId = null;
         }
-        const liveOptions = (input as VADLiveProcessInput).options ?? {};
+        const liveOptions = (input as VadLiveProcessInput).options ?? {};
         const started = await SherpaOnnx.startVadPipeline(
           instanceId,
           audioInBufferId,
@@ -324,10 +324,10 @@ export async function createStreamingVAD(
         let removeVadEvent: (() => void) | null = null;
 
         let onSpeechStateChanged:
-          | VADPipelineHandle['onSpeechStateChanged']
+          | VadPipelineHandle['onSpeechStateChanged']
           | undefined;
 
-        const completed = new Promise<VADSummary>((resolve, reject) => {
+        const completed = new Promise<VadSummary>((resolve, reject) => {
           const sub = emitter.addListener(
             'vadEvent',
             (raw: {
@@ -397,14 +397,14 @@ export async function createStreamingVAD(
           };
         });
 
-        const handle: VADPipelineHandle = {
+        const handle: VadPipelineHandle = {
           instanceId,
           pipelineId,
           get onSpeechStateChanged() {
             return onSpeechStateChanged;
           },
           set onSpeechStateChanged(
-            h: VADPipelineHandle['onSpeechStateChanged'] | undefined
+            h: VadPipelineHandle['onSpeechStateChanged'] | undefined
           ) {
             onSpeechStateChanged = h;
           },
@@ -430,7 +430,7 @@ export async function createStreamingVAD(
         return handle;
       }
 
-      const offlineOptions = (input as VADOfflineProcessInput).options ?? {};
+      const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
       if (
         offlineOptions.onProgress != null &&
         typeof offlineOptions.onProgress !== 'function'
@@ -514,12 +514,12 @@ export async function createStreamingVAD(
         const onSegment = offlineOptions.onSegment;
         let segmentsWritten = 0;
 
-        const aggregated: VADSummary = {
+        const aggregated: VadSummary = {
           chunksProcessed: 0,
           unitsRead: 0,
           unitsWritten: 0,
           segmentCount: 0,
-          speechDurationMs: 0,
+          speechDurationUs: 0,
         };
 
         const outputIsOffline = segmentOutBufferId.startsWith('seg_off_');
@@ -559,22 +559,24 @@ export async function createStreamingVAD(
               1,
               Math.trunc(speechSegment.sampleRate)
             );
-            let currentSegmentDurationMs = 0;
+            const toUs = (frames: number) =>
+              Math.round((frames * 1_000_000) / sampleRate);
+            let currentSegmentDurationUs = 0;
             if (
-              typeof speechSegment.durationMs === 'number' &&
-              Number.isFinite(speechSegment.durationMs)
+              typeof speechSegment.durationUs === 'number' &&
+              Number.isFinite(speechSegment.durationUs)
             ) {
-              currentSegmentDurationMs = speechSegment.durationMs;
+              currentSegmentDurationUs = speechSegment.durationUs;
             } else if (frameCount > 0) {
-              currentSegmentDurationMs = (frameCount / sampleRate) * 1000;
+              currentSegmentDurationUs = toUs(frameCount);
             }
             progressSession.emitStep(
               segmentIndex,
               totalSegments,
-              currentSegmentDurationMs,
+              currentSegmentDurationUs,
               {
-                startMs: (startSample / sampleRate) * 1000,
-                endMs: (endSample / sampleRate) * 1000,
+                startUs: toUs(startSample),
+                endUs: toUs(endSample),
               }
             );
 
@@ -646,24 +648,28 @@ export async function createStreamingVAD(
                     startSample: absStartSample,
                     endSample: absEndSample,
                     sampleRate: segmentSampleRate,
-                    durationMs: segment.durationMs,
+                    durationUs: segment.durationUs,
                     confidence: segment.confidence,
                     ...(segment.payload != null
                       ? { payload: segment.payload }
                       : {}),
                   });
                   if (onSegment) {
-                    const startMs = (absStartSample / segmentSampleRate) * 1000;
-                    const endMs = (absEndSample / segmentSampleRate) * 1000;
+                    const startUs = Math.round(
+                      (absStartSample * 1_000_000) / segmentSampleRate
+                    );
+                    const endUs = Math.round(
+                      (absEndSample * 1_000_000) / segmentSampleRate
+                    );
                     try {
                       onSegment({
                         segmentIndex: segmentsWritten,
                         startSample: absStartSample,
                         endSample: absEndSample,
                         sampleRate: segmentSampleRate,
-                        startMs,
-                        endMs,
-                        durationMs: endMs - startMs,
+                        startUs,
+                        endUs,
+                        durationUs: endUs - startUs,
                         ...(typeof segment.confidence === 'number'
                           ? { confidence: segment.confidence }
                           : {}),
@@ -732,7 +738,7 @@ export async function createStreamingVAD(
           // Ignore teardown races.
         }
       }
-      await SherpaOnnx.unloadVad(instanceId);
+      await SherpaOnnx.destroyVad(instanceId);
     },
   };
   return engine;

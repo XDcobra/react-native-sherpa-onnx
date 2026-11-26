@@ -19,17 +19,17 @@ import {
   runOfflineLanguageIdLabeling,
   runOfflineLanguageIdSegmentation,
 } from './orchestrate';
-import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import type { LanguageIdPipelineHandle } from './streamingTypes';
 import {
   LanguageIdErrorCode,
   type LanguageIdLabelOptions,
-  type LanguageIdentificationEngine,
-  type LanguageIdentificationInitializeOptions,
-  type LanguageIdentificationLivePipelineOptions,
-  type LanguageIdentificationOptions,
-  type LanguageIdentificationResult,
-  type LabelOfflineSegmentsResult,
-  type SegmentedLanguageIdentificationResult,
+  type LanguageIdEngine,
+  type LanguageIdInitializeOptions,
+  type LanguageIdLivePipelineOptions,
+  type LanguageIdOptions,
+  type LanguageIdResult,
+  type LanguageIdLabelResult,
+  type SegmentedLanguageIdResult,
 } from './types';
 import { sdkError } from '../sdkError';
 
@@ -38,11 +38,11 @@ let instanceCounter = 0;
 /**
  * Create a language-identification engine. Call `destroy()` when finished.
  * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — options, `modelSource`, or custom paths are invalid.
- * @throws {Error} `LANGUAGE_ID_INIT_ERROR` — detect or native init failed (`LANGUAGE_ID_INIT_ERROR` / `OFFLINE_OOM`).
+ * @throws {Error} `LANGUAGE_ID_INIT_FAILED` — detect or native init failed (`LANGUAGE_ID_INIT_FAILED` / `LANGUAGE_ID_OUT_OF_MEMORY`).
  */
-export async function createLanguageIdentification(
-  options: LanguageIdentificationInitializeOptions
-): Promise<LanguageIdentificationEngine> {
+export async function createLanguageId(
+  options: LanguageIdInitializeOptions
+): Promise<LanguageIdEngine> {
   if (options == null || typeof options !== 'object') {
     throw sdkError(
       LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -69,14 +69,12 @@ export async function createLanguageIdentification(
   const identifyImpl = async (
     audioOrLive: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
     second?:
-      | LanguageIdentificationOptions
+      | LanguageIdOptions
       | LiveTextBufferIdSource
-      | LanguageIdentificationLivePipelineOptions,
-    third?: LanguageIdentificationLivePipelineOptions
+      | LanguageIdLivePipelineOptions,
+    third?: LanguageIdLivePipelineOptions
   ): Promise<
-    | LanguageIdentificationResult
-    | SegmentedLanguageIdentificationResult
-    | LanguageIdentificationPipelineHandle
+    LanguageIdResult | SegmentedLanguageIdResult | LanguageIdPipelineHandle
   > => {
     if (isDestroyed) {
       throw sdkError(
@@ -103,7 +101,7 @@ export async function createLanguageIdentification(
         instanceId,
         audioOrLive,
         second,
-        third as LanguageIdentificationLivePipelineOptions
+        third as LanguageIdLivePipelineOptions
       );
     }
 
@@ -116,7 +114,7 @@ export async function createLanguageIdentification(
 
     const identifyOptions =
       second != null && typeof second === 'object' && !isLiveTextSource(second)
-        ? (second as LanguageIdentificationOptions)
+        ? (second as LanguageIdOptions)
         : undefined;
 
     if (identifyOptions?.segmentation?.mode === 'auto') {
@@ -161,7 +159,7 @@ export async function createLanguageIdentification(
 
     return {
       lang: res.lang,
-      audioDuration: res.audioDuration,
+      audioDurationUs: Math.round(res.audioDurationUs ?? 0),
       elapsedMs: res.elapsedMs,
     };
   };
@@ -171,14 +169,14 @@ export async function createLanguageIdentification(
       return instanceId;
     },
 
-    identify: identifyImpl as LanguageIdentificationEngine['identify'],
+    identify: identifyImpl as LanguageIdEngine['identify'],
 
     async labelOfflineSegments(
       audioIn: OfflineAudioBufferIdSource,
       segmentsIn: OfflineSegmentBufferIdSource,
       segmentsOut: OfflineSegmentBufferIdSource,
       labelOptions?: LanguageIdLabelOptions
-    ): Promise<LabelOfflineSegmentsResult> {
+    ): Promise<LanguageIdLabelResult> {
       if (isDestroyed) {
         throw sdkError(
           LanguageIdErrorCode.DESTROYED,
@@ -216,7 +214,7 @@ export async function createLanguageIdentification(
     async destroy(): Promise<void> {
       if (isDestroyed) return;
       isDestroyed = true;
-      await SherpaOnnx.unloadLanguageId(instanceId);
+      await SherpaOnnx.destroyLanguageId(instanceId);
     },
   };
 }

@@ -235,7 +235,7 @@ export async function extractPdfTextLayer(
 /**
  * Rasterize PDF pages into a new OfflineImageBuffer (RGB8).
  * Each frame exposes optional `pageNumber` / `dpi` via getOfflineImageBufferFrameInfo.
- * Does not run OCR — call createOCR().recognize explicitly afterward.
+ * Does not run OCR — call createOcr().recognize explicitly afterward.
  *
  * Android `app:apkAsset` is allowed: the APK zip entry is copied into app cache
  * on first open (see {@link FileSource} / `apkAsset`).

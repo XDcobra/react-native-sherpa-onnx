@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     computeSpeakerEmbeddingOffline: jest.fn(),
     cancelSpeakerEmbedding: jest.fn(),
   },
@@ -24,7 +24,7 @@ import { createSpeakerEmbeddingEngine } from '../engine';
 describe('extractFromOfflineAudio cancel', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     computeSpeakerEmbeddingOffline: jest.Mock;
     cancelSpeakerEmbedding: jest.Mock;
   };
@@ -36,7 +36,7 @@ describe('extractFromOfflineAudio cancel', () => {
       dim: 2,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.cancelSpeakerEmbedding.mockResolvedValue(undefined);
   });
 
@@ -126,14 +126,14 @@ describe('extractFromOfflineAudio cancel', () => {
     const controller = new AbortController();
     native.computeSpeakerEmbeddingOffline.mockRejectedValue(
       Object.assign(new Error('boom'), {
-        code: 'SPEAKER_EMBEDDING_COMPUTE_ERROR',
+        code: 'SPEAKER_EMBEDDING_COMPUTE_FAILED',
       })
     );
     await expect(
       e.extractFromOfflineAudio('off_a', undefined, {
         signal: controller.signal,
       })
-    ).rejects.toMatchObject({ code: 'SPEAKER_EMBEDDING_COMPUTE_ERROR' });
+    ).rejects.toMatchObject({ code: 'SPEAKER_EMBEDDING_COMPUTE_FAILED' });
   });
 
   it('without a signal the native call passes every parameter (no operation id)', async () => {

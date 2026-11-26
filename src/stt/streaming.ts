@@ -10,6 +10,7 @@ import type {
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { resolvePipelineTextBufferId } from '../textbuffer';
+import { sdkError } from '../sdkError';
 
 let streamingSttInstanceCounter = 0;
 
@@ -33,7 +34,7 @@ function logSttPipelineStart(args: {
 
 /**
  * Normalize a raw detected model type string to an {@link StreamingSttConcreteModelType}.
- * Used internally by `createStreamingSTT` for auto-detection.
+ * Used internally by `createStreamingStt` for auto-detection.
  */
 function normalizeToOnlineType(
   detectedType: string | undefined
@@ -56,7 +57,7 @@ function normalizeToOnlineType(
       return 'tone_ctc';
     default:
       throw new Error(
-        `Model type "${t}" is not supported for streaming STT. Use createSTT() for offline recognition, or pass a supported modelType: transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc.`
+        `Model type "${t}" is not supported for streaming STT. Use createStt() for offline recognition, or pass a supported modelType: transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc.`
       );
   }
 }
@@ -66,7 +67,7 @@ function normalizeToOnlineType(
  * @throws {Error} `STT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
  * @throws {Error} Native init failed (`Streaming STT initialization failed` / `STT_INIT_FAILED`).
  */
-export async function createStreamingSTT(
+export async function createStreamingStt(
   options: StreamingSttInitializeOptions
 ): Promise<StreamingSttEngine> {
   const instanceId = `streaming_stt_${++streamingSttInstanceCounter}`;
@@ -105,7 +106,7 @@ export async function createStreamingSTT(
     effectiveModelType
   );
 
-  const result = await SherpaOnnx.initializeOnlineStt(
+  const result = await SherpaOnnx.initializeStreamingStt(
     instanceId,
     bridgeOptions
   );
@@ -125,7 +126,8 @@ export async function createStreamingSTT(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'STT_DESTROYED',
         `Streaming STT engine ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -231,7 +233,7 @@ export async function createStreamingSTT(
         activePipelineId = null;
       }
 
-      await SherpaOnnx.unloadOnlineStt(instanceId);
+      await SherpaOnnx.destroyStreamingStt(instanceId);
     },
   };
 

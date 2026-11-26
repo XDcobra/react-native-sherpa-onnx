@@ -12,9 +12,14 @@ import type { DiarizationCustomConfig } from './customConfig';
 import type { QuantizationPreference } from '../download/types';
 
 export type StreamingDiarizationConcreteModelType = 'sortformer';
-export type StreamingDiarizationModelType = 'sortformer' | 'auto';
+export type StreamingDiarizationModelType =
+  | StreamingDiarizationConcreteModelType
+  | 'auto';
 
-export interface StreamingDiarizationInitOptionsShared {
+export const STREAMING_DIARIZATION_MODEL_TYPES: readonly StreamingDiarizationModelType[] =
+  ['sortformer', 'auto'] as const;
+
+export interface StreamingDiarizationInitializeOptionsShared {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -23,14 +28,14 @@ export interface StreamingDiarizationInitOptionsShared {
   onset?: number;
   /** Offset probability threshold for hysteresis (default 0.5) */
   offset?: number;
-  /** Seconds to pad before segment onset (default 0.0) */
-  padOnset?: number;
-  /** Seconds to pad after segment offset (default 0.0) */
-  padOffset?: number;
-  /** Minimum segment duration in seconds to keep (default 0.0) */
-  minDurationOn?: number;
-  /** Maximum gap between segments in seconds to merge (default 0.5) */
-  minDurationOff?: number;
+  /** Padding added before each segment onset, in µs (default 0). */
+  padOnsetUs?: number;
+  /** Padding added after each segment offset, in µs (default 0). */
+  padOffsetUs?: number;
+  /** Minimum segment duration to keep, in ms (default 0). */
+  minDurationOnMs?: number;
+  /** Maximum gap between segments to merge, in ms (default 500). */
+  minDurationOffMs?: number;
   /** Filter window size for median filter across time (default 11) */
   medianWindow?: number;
 
@@ -61,7 +66,7 @@ export interface StreamingDiarizationInitOptionsShared {
 }
 
 export type StreamingDiarizationAutoInitializeOptions =
-  StreamingDiarizationInitOptionsShared & {
+  StreamingDiarizationInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -69,7 +74,7 @@ export type StreamingDiarizationAutoInitializeOptions =
   };
 
 export type StreamingDiarizationCustomInitializeOptions =
-  StreamingDiarizationInitOptionsShared & {
+  StreamingDiarizationInitializeOptionsShared & {
     initMode: 'custom';
     modelType: StreamingDiarizationConcreteModelType;
     customConfig: DiarizationCustomConfig;
@@ -108,12 +113,13 @@ export interface StreamingDiarizationEngine {
   readonly maxSpeakers: number;
   readonly feedSamples: number;
   readonly strideSamples: number;
-  readonly latencySeconds: number;
+  /** Algorithmic delay of the model on the signal, in µs. */
+  readonly latencyUs: number;
 
   /**
    * Starts a zero-JS background worker draining audio directly from `audioIn`
    * and writing detected speaker segments into `segmentOut`.
-   * @throws {Error} `DIARIZATION_ERROR` — native streaming pipeline failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native streaming pipeline failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown.
    */
   startPipeline(
@@ -127,35 +133,35 @@ export interface StreamingDiarizationEngine {
    * `options.signal` is checked before the native call; a feed that has
    * started runs to the end (it updates the engine state), so a loop over
    * chunks stops before the next chunk.
-   * @throws {Error} `DIARIZATION_ERROR` — native feed failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native feed failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   feed(
     audioIn: OfflineAudioBufferIdSource,
     options?: StreamingDiarizationFeedOptions
-  ): Promise<Array<{ start: number; end: number; speaker: number }>>;
+  ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>>;
 
   /**
    * Flush remaining buffered audio, returning final detected segments.
    * `options.signal` is checked before the native call.
-   * @throws {Error} `DIARIZATION_ERROR` — native flush failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native flush failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   flush(
     options?: StreamingDiarizationFeedOptions
-  ): Promise<Array<{ start: number; end: number; speaker: number }>>;
+  ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>>;
 
   /**
    * Reset internal streaming states (FIFO, speaker cache, silence tracking).
-   * @throws {Error} `DIARIZATION_ERROR` — native reset failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native reset failed.
    */
   reset(): Promise<void>;
 
   /**
    * Release native resources and unload model.
-   * @throws {Error} `DIARIZATION_ERROR` — native release failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native release failed.
    */
   destroy(): Promise<void>;
 }

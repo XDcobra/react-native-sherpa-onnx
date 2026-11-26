@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeStt: jest.fn(),
-    unloadStt: jest.fn(),
+    destroyStt: jest.fn(),
     transcribe: jest.fn(),
     populateOfflineTextBufferIfEmpty: jest.fn(),
     startSttOfflineLivePipeline: jest.fn(),
@@ -66,13 +66,13 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createSTT } from '../index';
+import { createStt } from '../index';
 import type { SttPipelineHandle } from '../streamingTypes';
 
 describe('stt live offline overload', () => {
   const mockNative = SherpaOnnx as unknown as {
     initializeStt: jest.Mock;
-    unloadStt: jest.Mock;
+    destroyStt: jest.Mock;
     startSttOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
     flushStreamingPipeline: jest.Mock;
@@ -100,7 +100,7 @@ describe('stt live offline overload', () => {
       success: true,
       detectedModels: [],
     });
-    mockNative.unloadStt.mockResolvedValue(null);
+    mockNative.destroyStt.mockResolvedValue(null);
     mockNative.startSttOfflineLivePipeline.mockResolvedValue({
       pipelineId: 'pipe_1',
     });
@@ -127,7 +127,7 @@ describe('stt live offline overload', () => {
   });
 
   it('L-1 starts live offline pipeline with attached segmentation context', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -155,7 +155,7 @@ describe('stt live offline overload', () => {
   });
 
   it('L-2 throws when segmentation policy is missing', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -163,11 +163,11 @@ describe('stt live offline overload', () => {
       stt.transcribe('live_audio_1', 'txt_live_1', {
         segmentation: undefined,
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-3 rejects segmentation.mode off for live overload', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -178,11 +178,11 @@ describe('stt live offline overload', () => {
           policy: { evaluator: 'speech_energy_silence' },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-4 rejects text-domain policy for speech live overload', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -193,11 +193,11 @@ describe('stt live offline overload', () => {
           policy: { evaluator: 'text_synthetic_auto' },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('L-5 rejects mixed offline/live arguments', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
 
@@ -212,7 +212,7 @@ describe('stt live offline overload', () => {
   });
 
   it('L-6 handle.flush delegates to native flush', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     const handle = (await stt.transcribe('live_audio_1', 'txt_live_1', {
@@ -227,7 +227,7 @@ describe('stt live offline overload', () => {
   });
 
   it('L-7 handle.stop delegates to native stop', async () => {
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     const handle = (await stt.transcribe('live_audio_1', 'txt_live_1', {
@@ -266,7 +266,7 @@ describe('stt live offline overload', () => {
       });
 
     const onSegment = jest.fn();
-    const stt = await createSTT({
+    const stt = await createStt({
       modelSource: { kind: 'fs', path: '/models/stt' },
     });
     const handle = (await stt.transcribe('live_audio_1', 'txt_live_1', {

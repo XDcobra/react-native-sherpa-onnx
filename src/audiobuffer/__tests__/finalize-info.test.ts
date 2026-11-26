@@ -44,7 +44,7 @@ describe('finalizeLiveAudioBuffer info', () => {
     sampleRate: 16000,
     channelCount: 1,
     numSamples: 0,
-    durationMs: 0,
+    durationUs: 0,
     totalSamplesWritten: 0,
     ringEvictedSamples: 0,
     hasActiveSpool: true,
@@ -54,7 +54,7 @@ describe('finalizeLiveAudioBuffer info', () => {
     ...recordingInfo,
     state: 'finished' as const,
     numSamples: 48000,
-    durationMs: 3000,
+    durationUs: 3_000_000,
     totalSamplesWritten: 48000,
   };
 
@@ -67,7 +67,7 @@ describe('finalizeLiveAudioBuffer info', () => {
 
   it('returns fresh finished info after native finalize', async () => {
     const ref = await createEmptyLiveAudioBuffer({ sampleRate: 16000 });
-    expect(ref.info.durationMs).toBe(0);
+    expect(ref.info.durationUs).toBe(0);
 
     const finished = await finalizeLiveAudioBuffer(ref);
 
@@ -79,7 +79,7 @@ describe('finalizeLiveAudioBuffer info', () => {
     );
     expect(finished.bufferId).toBe(liveBufferId);
     expect(finished.info.state).toBe('finished');
-    expect(finished.info.durationMs).toBe(3000);
+    expect(finished.info.durationUs).toBe(3_000_000);
     expect(finished.info.numSamples).toBe(48000);
   });
 
@@ -88,12 +88,12 @@ describe('finalizeLiveAudioBuffer info', () => {
     mockNative.getPipelineAudioBufferInfo.mockResolvedValue({
       ...recordingInfo,
       numSamples: 8000,
-      durationMs: 500,
+      durationUs: 500_000,
       totalSamplesWritten: 8000,
     });
 
     const info = await refreshLiveAudioBufferInfo(ref);
-    expect(info.durationMs).toBe(500);
+    expect(info.durationUs).toBe(500_000);
     expect(info.state).toBe('recording');
   });
 
@@ -101,13 +101,13 @@ describe('finalizeLiveAudioBuffer info', () => {
     const ref = await createEmptyLiveAudioBuffer({ sampleRate: 16000 });
     mockNative.getPipelineAudioBufferInfo.mockResolvedValue({
       ...recordingInfo,
-      durationMs: 750,
+      durationUs: 750_000,
       totalSamplesWritten: 12000,
     });
 
     const updated = await refreshLiveAudioBufferRef(ref);
-    expect(updated.info.durationMs).toBe(750);
+    expect(updated.info.durationUs).toBe(750_000);
     expect(updated.bufferId).toBe(ref.bufferId);
-    expect(ref.info.durationMs).toBe(0);
+    expect(ref.info.durationUs).toBe(0);
   });
 });

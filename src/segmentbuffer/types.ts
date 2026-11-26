@@ -53,7 +53,7 @@ export interface TtsSpeechSegmentPayload {
   isFinalChunk?: boolean;
 }
 
-export interface SidSpeechSegmentPayload {
+export interface SpeakerIdentificationSpeechSegmentPayload {
   source: 'sid';
   /** Enrolled name, or null when below threshold / unknown. */
   speakerName: string | null;
@@ -87,7 +87,7 @@ export type SpeechSegmentPayload =
   | VadSpeechSegmentPayload
   | SttSpeechSegmentPayload
   | TtsSpeechSegmentPayload
-  | SidSpeechSegmentPayload
+  | SpeakerIdentificationSpeechSegmentPayload
   | PyannoteSpeechSegmentPayload
   | LanguageIdSpeechSegmentPayload
   | AudioTaggingSpeechSegmentPayload
@@ -133,7 +133,7 @@ interface SegmentMetaBase {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  durationUs: number;
   confidence?: number;
   /** Segmentation annotation from native (e.g. vad_boundary, energy_silence, finalize). */
   reason?: string;
@@ -162,7 +162,7 @@ interface SegmentInputBase {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs?: number;
+  durationUs?: number;
   confidence?: number;
 }
 
@@ -282,7 +282,7 @@ export interface LiveSegmentBufferSegmentAppendedEvent {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  durationUs: number;
   confidence?: number;
 }
 

@@ -2,11 +2,11 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeEnhancement: jest.fn(),
-    unloadEnhancement: jest.fn(),
+    destroyEnhancement: jest.fn(),
     enhanceOfflineAudioBuffers: jest.fn(),
     enhancementSetVoiceSample: jest.fn(),
-    initializeOnlineEnhancement: jest.fn(),
-    unloadOnlineEnhancement: jest.fn(),
+    initializeStreamingEnhancement: jest.fn(),
+    destroyStreamingEnhancement: jest.fn(),
     getEnhancementSampleRate: jest.fn(),
     startEnhancementPipeline: jest.fn(),
   },
@@ -63,10 +63,10 @@ function rejectWith(code: string, message: string): Error {
 describe('setVoiceSample', () => {
   const native = SherpaOnnx as unknown as {
     initializeEnhancement: jest.Mock;
-    unloadEnhancement: jest.Mock;
+    destroyEnhancement: jest.Mock;
     enhancementSetVoiceSample: jest.Mock;
-    initializeOnlineEnhancement: jest.Mock;
-    unloadOnlineEnhancement: jest.Mock;
+    initializeStreamingEnhancement: jest.Mock;
+    destroyStreamingEnhancement: jest.Mock;
   };
 
   beforeEach(() => {
@@ -75,13 +75,13 @@ describe('setVoiceSample', () => {
       success: true,
       detectedModels: [],
     });
-    native.unloadEnhancement.mockResolvedValue(null);
+    native.destroyEnhancement.mockResolvedValue(null);
     native.enhancementSetVoiceSample.mockResolvedValue(undefined);
-    native.initializeOnlineEnhancement.mockResolvedValue({
+    native.initializeStreamingEnhancement.mockResolvedValue({
       success: true,
       frameShiftInSamples: 256,
     });
-    native.unloadOnlineEnhancement.mockResolvedValue(null);
+    native.destroyStreamingEnhancement.mockResolvedValue(null);
   });
 
   it('forwards the offline buffer id to the native bridge', async () => {
@@ -182,7 +182,7 @@ describe('setVoiceSample', () => {
       engine.instanceId,
       'off_voice'
     );
-    expect(native.unloadEnhancement).not.toHaveBeenCalled();
+    expect(native.destroyEnhancement).not.toHaveBeenCalled();
   });
 
   it('unloads the instance when init voiceSample fails', async () => {
@@ -202,7 +202,7 @@ describe('setVoiceSample', () => {
     ).rejects.toMatchObject({
       code: 'ENHANCEMENT_INVALID_ARGUMENT',
     });
-    expect(native.unloadEnhancement).toHaveBeenCalledWith(
+    expect(native.destroyEnhancement).toHaveBeenCalledWith(
       expect.stringMatching(/^enhancement_/)
     );
   });
@@ -218,6 +218,6 @@ describe('setVoiceSample', () => {
       engine.instanceId,
       'off_voice'
     );
-    expect(native.unloadOnlineEnhancement).not.toHaveBeenCalled();
+    expect(native.destroyStreamingEnhancement).not.toHaveBeenCalled();
   });
 });

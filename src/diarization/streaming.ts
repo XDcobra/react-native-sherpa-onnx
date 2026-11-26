@@ -8,6 +8,7 @@ import {
   resolveDiarizationCustomConfigPaths,
 } from './customConfig';
 import { detectDiarizationModel } from './detectDiarizationModel';
+import { diarizationSpansToUs } from './spans';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   DiarizationPipelineHandle,
@@ -54,7 +55,7 @@ function createDiarizationPipelineHandle(
 /**
  * Create an online speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Failed to initialize streaming diarization native engine` / `DIARIZATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Failed to initialize streaming diarization native engine` / `DIARIZATION_INIT_FAILED`).
  */
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions
@@ -105,10 +106,10 @@ export async function createStreamingDiarization(
       debug: options.debug ?? false,
       onset: options.onset ?? 0.5,
       offset: options.offset ?? 0.5,
-      padOnset: options.padOnset ?? 0.0,
-      padOffset: options.padOffset ?? 0.0,
-      minDurationOn: options.minDurationOn ?? 0.0,
-      minDurationOff: options.minDurationOff ?? 0.5,
+      padOnsetUs: options.padOnsetUs ?? 0,
+      padOffsetUs: options.padOffsetUs ?? 0,
+      minDurationOnMs: options.minDurationOnMs ?? 0,
+      minDurationOffMs: options.minDurationOffMs ?? 500,
       medianWindow: options.medianWindow ?? 11,
       chunkLen: options.chunkLen,
       rightContext: options.rightContext,
@@ -140,7 +141,7 @@ export async function createStreamingDiarization(
     maxSpeakers: initResult.maxSpeakers ?? 4,
     feedSamples: initResult.feedSamples ?? 160000,
     strideSamples: initResult.strideSamples ?? 158720,
-    latencySeconds: initResult.latencySeconds ?? 10.0,
+    latencyUs: Math.round((initResult.latencySeconds ?? 10.0) * 1_000_000),
 
     async startPipeline(
       audioIn: LiveAudioBufferIdSource,
@@ -175,7 +176,7 @@ export async function createStreamingDiarization(
     async feed(
       audioIn: OfflineAudioBufferIdSource,
       feedOptions?: StreamingDiarizationFeedOptions
-    ): Promise<Array<{ start: number; end: number; speaker: number }>> {
+    ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>> {
       assertNotReleased();
       throwIfOrchestrationAborted(feedOptions?.signal);
       const audioInId = resolvePipelineAudioBufferId(audioIn);
@@ -186,19 +187,19 @@ export async function createStreamingDiarization(
       if (!res.success) {
         throw new Error(res.error ?? 'Feed streaming diarization failed');
       }
-      return res.segments ?? [];
+      return diarizationSpansToUs(res.segments ?? []);
     },
 
     async flush(
       flushOptions?: StreamingDiarizationFeedOptions
-    ): Promise<Array<{ start: number; end: number; speaker: number }>> {
+    ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>> {
       assertNotReleased();
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
         throw new Error(res.error ?? 'Flush streaming diarization failed');
       }
-      return res.segments ?? [];
+      return diarizationSpansToUs(res.segments ?? []);
     },
 
     async reset(): Promise<void> {
@@ -209,7 +210,7 @@ export async function createStreamingDiarization(
     async destroy(): Promise<void> {
       if (released) return;
       released = true;
-      await SherpaOnnx.releaseStreamingDiarization(instanceId);
+      await SherpaOnnx.destroyStreamingDiarization(instanceId);
     },
   };
 }

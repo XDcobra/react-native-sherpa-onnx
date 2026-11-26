@@ -30,7 +30,7 @@ function embeddingToNumberArray(embedding: Float32Array): number[] {
 /**
  * Create a native named-speaker manager (enrollment / search / verify).
  * Not used for diarization cluster indices.
- * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_ERROR`).
+ * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_FAILED`).
  */
 export async function createSpeakerEmbeddingManager(
   dim: number
@@ -52,7 +52,8 @@ export async function createSpeakerEmbeddingManager(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_EMBEDDING_DESTROYED',
         `Speaker embedding manager ${managerId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -132,7 +133,7 @@ export async function createSpeakerEmbeddingManager(
     async getEmbedding(name: string): Promise<Float32Array | null> {
       guard();
       if (name.length === 0) {
-        throw sdkError('SPEAKER_EMBEDDING_MANAGER_ERROR', 'name is empty');
+        throw sdkError('SPEAKER_EMBEDDING_MANAGER_FAILED', 'name is empty');
       }
       const result = await SherpaOnnx.speakerEmbeddingManagerGetEmbedding(
         managerId,

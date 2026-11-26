@@ -159,7 +159,9 @@ export type ModelWithMetadata = {
   progress?: number;
 };
 
-export type ChecksumMismatchReason = 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+export type ChecksumMismatchReason =
+  | 'DOWNLOAD_CHECKSUM_MISMATCH'
+  | 'DOWNLOAD_CHECKSUM_FAILED';
 
 export type ChecksumMismatchInfo = {
   category: ModelCategory;
@@ -192,10 +194,10 @@ export type DownloadOptions = SourceSelectorOptions & {
   onChecksumMismatch?: (info: ChecksumMismatchInfo) => Promise<boolean>;
   deleteArchiveAfterExtract?: boolean;
   /**
-   * When true, skip archive integrity probe before extract (JS + native).
-   * Default false. Prefer leaving on unless you already verified the file.
+   * Archive integrity probe before extract (JS + native). Default `true`;
+   * pass `false` only when you already verified the file.
    */
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
   /**
    * When false, native Android extraction progress notifications are suppressed.
    * Use when the host app shows its own unified download notification.

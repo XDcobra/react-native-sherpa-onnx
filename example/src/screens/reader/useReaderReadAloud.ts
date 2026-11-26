@@ -44,7 +44,7 @@ function errorCode(e: unknown): string {
  * timeline, mapped onto the reader (`createReadAloudTimeline`) and played
  * one after the other; the next chunk is prepared while one plays. Works for
  * every format the reader shows, also OCR text on page images and across page
- * breaks. Pass `timeline` and `positionMs` to `useReadAloudHighlights`.
+ * breaks. Pass `timeline` and `positionUs` to `useReadAloudHighlights`.
  */
 export function useReaderReadAloud(
   doc: ReaderDocument | null,
@@ -53,7 +53,7 @@ export function useReaderReadAloud(
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [timeline, setTimeline] = useState<ReadAloudTimeline | null>(null);
-  const [positionMs, setPositionMs] = useState<number | null>(null);
+  const [positionUs, setPositionUs] = useState<number | null>(null);
 
   // The latest document value: OCR may add text while reading.
   const docRef = useRef(doc);
@@ -140,7 +140,7 @@ export function useReaderReadAloud(
     currentRef.current = null;
     if (cur) releasePipelineAudioBuffer(cur.audioBufferId).catch(() => {});
     setPlaying(false);
-    setPositionMs(null);
+    setPositionUs(null);
     setTimeline(null);
   }, []);
 
@@ -150,13 +150,13 @@ export function useReaderReadAloud(
       const old = currentRef.current;
       currentRef.current = prepared;
       setTimeline(prepared.timeline);
-      setPositionMs(0);
+      setPositionUs(0);
       // Prepare the next chunk while this one plays.
       nextRef.current = prepare(prepared.end, run);
       nextRef.current.catch(() => {});
       const player = await createPcmPlayer(prepared.audioBufferId, {
         onPosition: (e) => {
-          if (run === runRef.current) setPositionMs(e.positionUs / 1000);
+          if (run === runRef.current) setPositionUs(e.positionUs);
         },
         onEnded: () => {
           if (run !== runRef.current) return;
@@ -217,5 +217,5 @@ export function useReaderReadAloud(
     [docId, stop]
   );
 
-  return { play, stop, busy, playing, timeline, positionMs };
+  return { play, stop, busy, playing, timeline, positionUs };
 }

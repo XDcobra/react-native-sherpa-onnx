@@ -3,7 +3,7 @@
 
 import SherpaOnnx from './NativeSherpaOnnx';
 export {
-  LIVE_OFFLINE_SEGMENTATION_REQUIRED,
+  PIPELINE_OFFLINE_SEGMENTATION_REQUIRED,
   LiveOfflinePipelineError,
 } from './livePipeline';
 

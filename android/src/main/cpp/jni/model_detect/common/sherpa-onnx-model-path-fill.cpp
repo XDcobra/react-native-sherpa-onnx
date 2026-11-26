@@ -30,7 +30,7 @@ void FillSttModelPathsFromStringMap(
     SetPathFromMap(paths, "whisperEncoder", out.whisperEncoder);
     SetPathFromMap(paths, "whisperDecoder", out.whisperDecoder);
     SetPathFromMap(paths, "funasrEncoderAdaptor", out.funasrEncoderAdaptor);
-    SetPathFromMap(paths, "funasrLLM", out.funasrLLM);
+    SetPathFromMap(paths, "funasrLlm", out.funasrLlm);
     SetPathFromMap(paths, "funasrEmbedding", out.funasrEmbedding);
     SetPathFromMap(paths, "funasrTokenizer", out.funasrTokenizer);
     SetPathFromMap(paths, "qwen3ConvFrontend", out.qwen3ConvFrontend);
@@ -220,7 +220,7 @@ std::map<std::string, std::string> SttModelPathsToStringMap(const SttModelPaths&
     PutPathIfNonEmpty(out, "whisperEncoder", paths.whisperEncoder);
     PutPathIfNonEmpty(out, "whisperDecoder", paths.whisperDecoder);
     PutPathIfNonEmpty(out, "funasrEncoderAdaptor", paths.funasrEncoderAdaptor);
-    PutPathIfNonEmpty(out, "funasrLLM", paths.funasrLLM);
+    PutPathIfNonEmpty(out, "funasrLlm", paths.funasrLlm);
     PutPathIfNonEmpty(out, "funasrEmbedding", paths.funasrEmbedding);
     PutPathIfNonEmpty(out, "funasrTokenizer", paths.funasrTokenizer);
     PutPathIfNonEmpty(out, "qwen3ConvFrontend", paths.qwen3ConvFrontend);

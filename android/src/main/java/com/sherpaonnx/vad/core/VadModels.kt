@@ -29,7 +29,8 @@ sealed class VadRuntimeOptions {
 data class VadSegment(
   val startSample: Int,
   val endSample: Int,
-  val durationMs: Int,
+  /** Segment length in µs (from samples, in the native VAD wrapper). */
+  val durationUs: Long,
 )
 
 /**
@@ -135,5 +136,6 @@ data class VadSummary(
   val unitsRead: Long,
   val unitsWritten: Long,
   val segmentCount: Int,
-  val speechDurationMs: Long,
+  /** Total detected speech, in µs. */
+  val speechDurationUs: Long,
 )

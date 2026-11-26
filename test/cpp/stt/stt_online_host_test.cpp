@@ -82,7 +82,7 @@ TEST(SttOnlineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
   sherpaonnx::OnlineSttWrapper stt;
   const auto r = InitFakeTransducer(stt, FakeTransducerPaths(), "bpe", "");
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
 
@@ -91,7 +91,7 @@ TEST(SttOnlineHost, InitCustomRejectsUnknownModelingUnit) {
   const auto r = InitFakeTransducer(stt, FakeTransducerPaths(), "phone",
                                     "/nonexistent/bpe.vocab");
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("INVALID_MODELING_UNIT"), std::string::npos)
+  EXPECT_NE(r.error.find("STT_MODELING_UNIT_INVALID"), std::string::npos)
       << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
@@ -104,8 +104,8 @@ TEST(SttOnlineHost, InitCustomUsesBpeVocabFromPathsForBpeUnit) {
   paths.bpeVocab = "/nonexistent/bpe.vocab";
   const auto r = InitFakeTransducer(stt, paths, "cjkchar+bpe", "");
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
-  EXPECT_EQ(r.error.find("INVALID_MODELING_UNIT"), std::string::npos)
+  EXPECT_EQ(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_EQ(r.error.find("STT_MODELING_UNIT_INVALID"), std::string::npos)
       << r.error;
 }
 
@@ -137,7 +137,7 @@ TEST(SttOnlineHost, InitAutoUsesBpeVocabFoundInModelDir) {
   sherpaonnx::OnlineSttWrapper stt;
   const auto r = InitFakeTransducerDir(stt, dir, "bpe");
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_EQ(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   std::filesystem::remove_all(dir);
 }
 
@@ -147,7 +147,7 @@ TEST(SttOnlineHost, InitAutoRejectsBpeUnitWhenModelDirHasNoVocab) {
   sherpaonnx::OnlineSttWrapper stt;
   const auto r = InitFakeTransducerDir(stt, dir, "bpe");
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   std::filesystem::remove_all(dir);
 }
 

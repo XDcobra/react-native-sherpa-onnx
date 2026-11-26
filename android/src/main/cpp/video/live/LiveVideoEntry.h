@@ -19,7 +19,8 @@ namespace sherpa_onnx {
 namespace video {
 
 struct LiveVideoOptions {
-  int64_t ringSeconds = 10;
+  /** How much media the packet ring keeps (µs, default 10 s). */
+  int64_t ringUs = 10000000;
   int64_t ringMaxBytes = 0;  // 0 = ram-class default
   SpoolOptions spool;
 };

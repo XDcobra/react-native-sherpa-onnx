@@ -327,11 +327,11 @@ export default function DiarizationScreen() {
         const updatedTurns: SpeakerTurn[] = res.segments.map((s, idx) => ({
           id: `recluster_${idx}`,
           speaker: s.speaker,
-          startSec: s.start,
-          endSec: s.end,
-          durationSec: s.end - s.start,
-          startSample: Math.round(s.start * sampleRate),
-          endSample: Math.round(s.end * sampleRate),
+          startSec: s.startUs / 1e6,
+          endSec: s.endUs / 1e6,
+          durationSec: (s.endUs - s.startUs) / 1e6,
+          startSample: Math.round((s.startUs * sampleRate) / 1e6),
+          endSample: Math.round((s.endUs * sampleRate) / 1e6),
           ...(typeof s.confidence === 'number'
             ? { confidence: s.confidence }
             : {}),

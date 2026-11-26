@@ -28,8 +28,9 @@ export type ReadAloudUnit = {
   /** UTF-16 range in the synthesized text (the slice, or the document's text buffer). */
   textStart: number;
   textEnd: number;
-  startMs: number;
-  endMs: number;
+  /** Position in the synthesized audio, in µs (from the samples). */
+  startUs: number;
+  endUs: number;
 };
 
 export type ReadAloudPosition = {
@@ -38,11 +39,12 @@ export type ReadAloudPosition = {
 };
 
 export type ReadAloudTimeline = {
-  durationMs: number;
+  /** Length of the synthesized audio, in µs. */
+  durationUs: number;
   sentences: ReadAloudUnit[];
   words: ReadAloudUnit[];
-  /** Units being spoken at `ms` (playback position of the synthesized audio). */
-  at(ms: number): ReadAloudPosition;
+  /** Units being spoken at `positionUs` (playback position of the synthesized audio, µs). */
+  at(positionUs: number): ReadAloudPosition;
 };
 
 /** A word with exact timing, e.g. from `alignTextToAudio` (granularity `word`). */
@@ -247,21 +249,24 @@ export async function createReadAloudTimeline(
       range,
       textStart: base + u.start,
       textEnd: base + u.end,
-      startMs: (u.startSample / rate) * 1000,
-      endMs: (u.endSample / rate) * 1000,
+      startUs: samplesToUs(u.startSample, rate),
+      endUs: samplesToUs(u.endSample, rate),
     });
   });
 
-  const durationMs =
-    (segments.reduce((m, s) => Math.max(m, s.startSample + s.numSamples), 0) /
-      rate) *
-    1000;
+  const durationUs = samplesToUs(
+    segments.reduce((m, s) => Math.max(m, s.startSample + s.numSamples), 0),
+    rate
+  );
   return {
-    durationMs,
+    durationUs,
     sentences,
     words,
-    at(ms: number): ReadAloudPosition {
-      return { sentence: unitAt(sentences, ms), word: unitAt(words, ms) };
+    at(positionUs: number): ReadAloudPosition {
+      return {
+        sentence: unitAt(sentences, positionUs),
+        word: unitAt(words, positionUs),
+      };
     },
   };
 }
@@ -289,14 +294,19 @@ function applyAlignedWords(
   }
 }
 
-/** Last unit that started at or before `ms` and has not ended; null in gaps / outside. */
-function unitAt(units: ReadAloudUnit[], ms: number): ReadAloudUnit | null {
+/** Whole µs of a sample position (floor), as the native buffers compute them. */
+function samplesToUs(samples: number, rate: number): number {
+  return Math.floor((samples * 1_000_000) / rate);
+}
+
+/** Last unit that started at or before `us` and has not ended; null in gaps / outside. */
+function unitAt(units: ReadAloudUnit[], us: number): ReadAloudUnit | null {
   let lo = 0;
   let hi = units.length - 1;
   let found = -1;
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (units[mid]!.startMs <= ms) {
+    if (units[mid]!.startUs <= us) {
       found = mid;
       lo = mid + 1;
     } else {
@@ -305,7 +315,7 @@ function unitAt(units: ReadAloudUnit[], ms: number): ReadAloudUnit | null {
   }
   if (found < 0) return null;
   const u = units[found]!;
-  return ms < u.endMs ? u : null;
+  return us < u.endUs ? u : null;
 }
 
 export type ReadAloudHighlightOptions = {
@@ -326,18 +336,18 @@ export type ReadAloudHighlightOptions = {
 };
 
 /**
- * Highlights for the units spoken at `positionMs`. The array only changes when
+ * Highlights for the units spoken at `positionUs` (µs of the synthesized audio). The array only changes when
  * the spoken sentence / word (or the options) change, so the native view is
  * updated at word rate, not at the position callback rate.
  */
 export function useReadAloudHighlights(
   timeline: ReadAloudTimeline | null,
-  positionMs: number | null,
+  positionUs: number | null,
   options: ReadAloudHighlightOptions = {}
 ): ReaderHighlight[] {
   const at =
-    timeline && positionMs != null
-      ? timeline.at(positionMs)
+    timeline && positionUs != null
+      ? timeline.at(positionUs)
       : { sentence: null, word: null };
   const sentence = at.sentence;
   const word = at.word;

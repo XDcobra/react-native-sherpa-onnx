@@ -45,9 +45,9 @@ Hotwords boost the probability of specified phrases during decoding. This is use
 ## Quick start
 
 ```typescript
-import { createSTT, sttSupportsHotwords } from 'react-native-sherpa-onnx/stt';
+import { createStt, sttSupportsHotwords } from 'react-native-sherpa-onnx/stt';
 
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-streaming-zipformer-en' },
   modelType: 'transducer',
   hotwordsFile: '/path/to/hotwords.txt',
@@ -75,7 +75,7 @@ zipformer
 ### `sttSupportsHotwords(modelType)`
 
 ```ts
-function sttSupportsHotwords(modelType: STTModelType | string): boolean;
+function sttSupportsHotwords(modelType: SttModelType | string): boolean;
 ```
 
 Returns `true` only for `'transducer'` and `'nemo_transducer'`. Use to show/hide hotword options in the UI.
@@ -95,11 +95,11 @@ if (sttSupportsHotwords('transducer')) {
 
 ### Init Options
 
-Pass these in `createSTT()` (or `createStreamingSTT()`):
+Pass these in `createStt()` (or `createStreamingStt()`):
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `hotwordsFile` | `FileSource` (`createSTT`) / `string` (`createStreamingSTT`) | — | Hotwords text file |
+| `hotwordsFile` | `FileSource` (`createStt`) / `string` (`createStreamingStt`) | — | Hotwords text file |
 | `hotwordsScore` | `number` | `1.5` | Global boost score (higher = stronger bias) |
 | `modelingUnit` | `'cjkchar' \| 'bpe' \| 'cjkchar+bpe'` | from the model when hotwords are set (see below) | How hotword phrases are split into model tokens; see [Modeling Unit & BPE Vocab](#modeling-unit--bpe-vocab) |
 | `bpeVocab` | `FileSource` | — | BPE vocab file; needed when `modelingUnit` includes `'bpe'` unless the model directory has a `bpe.vocab` |
@@ -129,8 +129,8 @@ The native layer validates the hotwords file on init and `setConfig()`:
 
 | Error Code | Meaning |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type doesn't support hotwords |
-| `INVALID_HOTWORDS_FILE` | File doesn't exist, isn't readable, or contains null bytes |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type doesn't support hotwords |
+| `STT_HOTWORDS_FILE_INVALID` | File doesn't exist, isn't readable, or contains null bytes |
 
 Validation checks (native side):
 1. File exists
@@ -147,8 +147,8 @@ import {
 } from 'react-native-sherpa-onnx/stt';
 
 import type {
-  STTModelType, // supported STT model type union
-  STTInitializeOptions, // STT init options containing hotwords fields
+  SttModelType, // supported STT model type union
+  SttInitializeOptions, // STT init options containing hotwords fields
   SttRuntimeConfig, // runtime setConfig shape containing hotwords fields
 } from 'react-native-sherpa-onnx/stt';
 ```
@@ -159,10 +159,10 @@ The native STT layer validates hotword configuration during initialization and r
 
 | Code | Meaning |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
-| `INVALID_HOTWORDS_FILE` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
-| `BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
-| `INVALID_MODELING_UNIT` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
+| `STT_HOTWORDS_FILE_INVALID` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
+| `STT_BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
+| `STT_MODELING_UNIT_INVALID` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
 
 ---
 
@@ -210,10 +210,10 @@ The BPE vocabulary is usually shipped with the model as `bpe.vocab`. It is taken
 2. `customConfig.bpeVocab` (custom init; transducer / nemo_transducer),
 3. a `bpe.vocab` file in the model directory (auto init).
 
-When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `INVALID_MODELING_UNIT`. Both options work the same for `createSTT` and `createStreamingSTT`.
+When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `STT_BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `STT_MODELING_UNIT_INVALID`. Both options work the same for `createStt` and `createStreamingStt`.
 
 ```typescript
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/zipformer-bilingual' },
   modelType: 'transducer',
   hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
@@ -221,7 +221,7 @@ const stt = await createSTT({
   bpeVocab: { kind: 'fs', path: '/path/to/bpe.vocab' }, // optional when the model dir has bpe.vocab
 });
 
-const streaming = await createStreamingSTT({
+const streaming = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-zipformer-en' },
   modelType: 'transducer',
   decodingMethod: 'modified_beam_search',
@@ -250,7 +250,7 @@ if (detection.success && detection.modelType) {
 ### Streaming STT with hotwords
 
 ```typescript
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -265,7 +265,7 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const recognizer = await createStreamingSTT({
+const recognizer = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'transducer',
   hotwordsFile: '/path/to/hotwords.txt',
@@ -328,8 +328,8 @@ await stt.setConfig({ hotwordsFile: hotwordsPath });
 
 | Issue | Solution |
 | --- | --- |
-| `HOTWORDS_NOT_SUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
-| `INVALID_HOTWORDS_FILE` | Check file path, readability, and that it's a valid text file (no null bytes) |
+| `STT_HOTWORDS_UNSUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
+| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and that it's a valid text file (no null bytes) |
 | Hotwords not boosting | Increase `hotwordsScore`; verify file format (one phrase per line) |
 | Over-boosting (hallucinations) | Lower `hotwordsScore`; a value of 1.0–2.0 is usually sufficient |
 | CJK hotwords not working | Set `modelingUnit: 'cjkchar'` or `'cjkchar+bpe'` |
@@ -365,7 +365,7 @@ const supportsHotwords =
     ? sttSupportsHotwords(detection.modelType)
     : false;
 
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'fs', path: modelDir },
   modelType: 'auto',
   ...(supportsHotwords

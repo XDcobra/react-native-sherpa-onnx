@@ -132,7 +132,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
         startSample: 0,
         endSample: 8000,
         sampleRate: 16000,
-        durationMs: 500,
+        durationUs: 500_000,
         reason: 'vad_boundary',
         source: 'segmentation_engine',
         createdAtMs: 42_000,
@@ -224,7 +224,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
       startOffset: 0,
       endOffset: 8000,
       sampleRate: 16000,
-      durationMs: 500,
+      durationUs: 500_000,
       createdAtMs: 42_000,
     });
   });

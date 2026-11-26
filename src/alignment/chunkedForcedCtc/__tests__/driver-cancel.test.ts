@@ -75,7 +75,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
     {
       id: 'seg_anchor_1',
@@ -84,7 +84,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 16000,
       endSample: 32000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
   createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({

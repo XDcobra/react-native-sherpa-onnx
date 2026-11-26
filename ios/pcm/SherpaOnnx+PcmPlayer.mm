@@ -320,7 +320,7 @@ void pcmPlayerStopAllDrainWorkers() {
 
 @implementation SherpaOnnx (PcmPlayer)
 
-static NSString *const kOfflineOomCode = @"OFFLINE_OOM";
+static NSString *const kOfflineOomCode = @"PCM_PLAYER_OUT_OF_MEMORY";
 static NSString *const kOfflinePlaybackOomMessage =
     @"Not enough memory for offline playback buffering. Please use a streaming playback path for large audio inputs. "
     @"For large offline feature workloads, consider the segmentation engine (docs/segmentation-engine.md).";
@@ -364,7 +364,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     } else {
         if (pa_is_live_invalidated(bufferId)) {
             reject(
-                @"BUFFER_INVALIDATED",
+                @"AUDIO_BUFFER_INVALIDATED",
                 [NSString stringWithFormat:@"Audio buffer is invalidated after transfer: %@", audioBufferId],
                 nil
             );
@@ -717,7 +717,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
 
         resolve(result);
     } @catch (NSException *exception) {
-        reject(@"PCM_PLAYER_ERROR", exception.reason, nil);
+        reject(@"PCM_PLAYER_FAILED", exception.reason, nil);
     }
 }
 
@@ -742,7 +742,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         session->pause();
         resolve(nil);
     } @catch (NSException *exception) {
-        reject(@"PCM_PLAYER_ERROR",
+        reject(@"PCM_PLAYER_FAILED",
                [NSString stringWithFormat:@"Failed to pause PCM player: %@", exception.reason], nil);
     }
 }
@@ -768,7 +768,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         session->resume();
         resolve(nil);
     } @catch (NSException *exception) {
-        reject(@"PCM_PLAYER_ERROR",
+        reject(@"PCM_PLAYER_FAILED",
                [NSString stringWithFormat:@"Failed to resume PCM player: %@", exception.reason], nil);
     }
 }
@@ -864,7 +864,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             g_pcm_offline_workers[playerIdStr] = worker;
         }
     } else {
-        reject(@"PCM_PLAYER_ERROR", @"No audio source available for seek", nil);
+        reject(@"PCM_PLAYER_FAILED", @"No audio source available for seek", nil);
         return;
     }
 

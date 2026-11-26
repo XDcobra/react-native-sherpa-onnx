@@ -55,13 +55,13 @@ export interface AudioSaveProgressEvent {
 }
 
 /**
- * Half-open time range in milliseconds (`endMs` exclusive).
- * Used by {@link SaveAudioOptions.ranges} for multi-range native export.
+ * Half-open time range `[fromUs, toUs)` in microseconds of the audio.
+ * Used by {@link SaveAudioOptions.ranges} and `createOfflineAudioBufferFromRanges`.
  */
 export type AudioTimeRange = {
-  startMs: number;
-  /** Exclusive end; must be greater than `startMs`. */
-  endMs: number;
+  fromUs: number;
+  /** Exclusive end; must be greater than `fromUs`. */
+  toUs: number;
 };
 
 /**
@@ -100,7 +100,7 @@ export interface SaveAudioOptions {
    * Optional time ranges to export (concatenated in order).
    * Omitted / empty = full input (current behavior).
    * Overlapping/touching ranges are normalized (merged) before encode.
-   * Units are milliseconds; `endMs` is exclusive.
+   * Units are microseconds; `toUs` is exclusive.
    */
   ranges?: ReadonlyArray<AudioTimeRange>;
 
@@ -138,12 +138,12 @@ export const AudioSaveErrorCode = {
   /** Invalid quality or bitrate value. */
   INVALID_QUALITY: 'AUDIO_SAVE_INVALID_QUALITY',
   /** Native encoding/conversion error. */
-  ENCODE_ERROR: 'AUDIO_SAVE_ENCODE_ERROR',
+  ENCODE_FAILED: 'AUDIO_SAVE_ENCODE_FAILED',
   /** Output file could not be written. */
-  FILE_WRITE_ERROR: 'AUDIO_SAVE_FILE_WRITE_ERROR',
+  FILE_WRITE_FAILED: 'AUDIO_SAVE_FILE_WRITE_FAILED',
   /** Destination resolved to an invalid/empty output path. */
   DESTINATION_INVALID: 'AUDIO_SAVE_DESTINATION_INVALID',
-  /** A range has NaN/inverted bounds (`endMs` must be > `startMs`). */
+  /** A range has NaN/inverted bounds (`toUs` must be > `fromUs`). */
   INVALID_RANGE: 'AUDIO_SAVE_INVALID_RANGE',
   /** Operation was cancelled via AbortSignal. */
   CANCELLED: 'AUDIO_SAVE_CANCELLED',

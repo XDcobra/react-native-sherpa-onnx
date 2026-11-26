@@ -141,7 +141,7 @@ bool ResolveFile(NSDictionary *source, std::string *path, std::string *temp,
   resolve(nil);
 }
 
-- (void)releaseAudioPeaks:(NSString *)peaksId
+- (void)destroyAudioPeaks:(NSString *)peaksId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
   (void)peaksbridge::Release(peaksId ? [peaksId UTF8String] : "");

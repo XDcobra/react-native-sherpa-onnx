@@ -344,7 +344,7 @@ export default function ReaderScreen() {
           at: position,
           recognize: {
             readingDirection: direction,
-            ...(engine.family === 'paddleocr_vl'
+            ...(engine.modelType === 'paddleocr_vl'
               ? { instruction: { task: paddleTask } }
               : {}),
           },
@@ -470,7 +470,7 @@ export default function ReaderScreen() {
     onError: onListenError,
   });
   readAloudStopRef.current = listen.stop;
-  const spoken = useReadAloudHighlights(listen.timeline, listen.positionMs, {
+  const spoken = useReadAloudHighlights(listen.timeline, listen.positionUs, {
     show,
   });
 

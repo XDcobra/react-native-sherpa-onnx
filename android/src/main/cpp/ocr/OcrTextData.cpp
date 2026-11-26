@@ -36,8 +36,8 @@ OcrTextData MakeOcrTextData(
     t.origin = "ocr";
     if (const image::ImageFrameInfo* fi = frame_info ? frame_info(span.frame_index) : nullptr) {
       if (!fi->sourceVideoBufferId.empty() && fi->sourcePtsUs >= 0) {
-        t.hasPtsMs = true;
-        t.ptsMs = static_cast<double>(fi->sourcePtsUs) / 1000.0;
+        t.hasPtsUs = true;
+        t.ptsUs = fi->sourcePtsUs;
       }
       // Where the frame came from: PDF page, document section / archive path.
       if (fi->pageNumber > 0) {

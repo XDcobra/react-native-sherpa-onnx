@@ -25,7 +25,7 @@ await sid.importEnrollments(bundle, { replaceExisting?: boolean });
 - Import still calls `manager.add`. Older bundles with multiple clip rows remain valid (native averages)
 - App owns file / key-value storage — SDK does not write enrollment files
 - `dim` / optional `modelKey` guards prevent loading into the wrong extractor
-- A listed name without a readable vector rejects with `SID_ENROLL_INVALID_RESULT` (no silent drop)
+- A listed name without a readable vector rejects with `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT` (no silent drop)
 
 Low-level apps can also call `SpeakerEmbeddingManager.getEmbedding(name)` → `Float32Array | null`.
 

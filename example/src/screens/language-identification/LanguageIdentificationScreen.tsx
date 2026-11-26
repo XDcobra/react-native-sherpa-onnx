@@ -16,9 +16,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
-  type LanguageIdentificationPipelineHandle,
-  type LanguageIdentificationResult,
-  type SegmentedLanguageIdentificationResult,
+  type LanguageIdPipelineHandle,
+  type LanguageIdResult,
+  type SegmentedLanguageIdResult,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
   createEmptyLiveAudioBuffer,
@@ -127,8 +127,8 @@ function sortDistribution(
 }
 
 function isSegmentedResult(
-  result: LanguageIdentificationResult | SegmentedLanguageIdentificationResult
-): result is SegmentedLanguageIdentificationResult {
+  result: LanguageIdResult | SegmentedLanguageIdResult
+): result is SegmentedLanguageIdResult {
   return (
     'dominantLanguage' in result &&
     'distribution' in result &&
@@ -181,10 +181,11 @@ export default function LanguageIdentificationScreen() {
     label: string;
     percent: number | null;
   } | null>(null);
-  const [oneshotResult, setOneshotResult] =
-    useState<LanguageIdentificationResult | null>(null);
+  const [oneshotResult, setOneshotResult] = useState<LanguageIdResult | null>(
+    null
+  );
   const [segmentedResult, setSegmentedResult] =
-    useState<SegmentedLanguageIdentificationResult | null>(null);
+    useState<SegmentedLanguageIdResult | null>(null);
 
   const [liveSourceMode, setLiveSourceMode] = useState<LiveSourceMode>('file');
   const [liveFileSourceType, setLiveFileSourceType] =
@@ -200,7 +201,7 @@ export default function LanguageIdentificationScreen() {
   const [liveCurrentLang, setLiveCurrentLang] = useState<string | null>(null);
   const [liveLog, setLiveLog] = useState<LiveLogEntry[]>([]);
 
-  const pipelineRef = useRef<LanguageIdentificationPipelineHandle | null>(null);
+  const pipelineRef = useRef<LanguageIdPipelineHandle | null>(null);
   const liveInRef = useRef<LiveAudioBufferRef | null>(null);
   const liveTextRef = useRef<LiveTextBufferRef | null>(null);
   const ingestHandleRef = useRef<FileIngestHandle | null>(null);
@@ -452,7 +453,7 @@ export default function LanguageIdentificationScreen() {
       const liveIn = await createEmptyLiveAudioBuffer({
         sampleRate: LIVE_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
       });
       liveInRef.current = liveIn;
@@ -468,7 +469,9 @@ export default function LanguageIdentificationScreen() {
         onSegment: (event) => {
           appendLiveLog({
             kind: 'segment',
-            text: `#${event.segmentIndex} lang=${event.lang} (${event.durationMs}ms)`,
+            text: `#${event.segmentIndex} lang=${event.lang} (${Math.round(
+              event.durationUs / 1000
+            )}ms)`,
           });
           setLiveCurrentLang(event.lang);
         },
@@ -627,8 +630,8 @@ export default function LanguageIdentificationScreen() {
       (liveFileSourceType === 'own' && !!selectedFileUri));
 
   const oneshotRtf =
-    oneshotResult && oneshotResult.audioDuration > 0
-      ? oneshotResult.elapsedMs / (oneshotResult.audioDuration * 1000)
+    oneshotResult && oneshotResult.audioDurationUs > 0
+      ? (oneshotResult.elapsedMs * 1000) / oneshotResult.audioDurationUs
       : null;
 
   const distributionRows = segmentedResult
@@ -1051,7 +1054,7 @@ export default function LanguageIdentificationScreen() {
               </View>
               <View style={styles.metaRow}>
                 <Text style={styles.metaText}>
-                  Audio {formatSeconds(oneshotResult.audioDuration)}
+                  Audio {formatSeconds(oneshotResult.audioDurationUs / 1e6)}
                 </Text>
                 <Text style={styles.metaText}>
                   {oneshotResult.elapsedMs.toFixed(0)} ms
@@ -1063,12 +1066,13 @@ export default function LanguageIdentificationScreen() {
                 ) : null}
               </View>
             </View>
-            {oneshotResult.audioDuration > 30 ? (
+            {oneshotResult.audioDurationUs > 30_000_000 ? (
               <View style={styles.warnBox}>
                 <Text style={styles.warnText}>
-                  Audio duration {formatSeconds(oneshotResult.audioDuration)}{' '}
-                  exceeds Whisper&apos;s ~30s oneshot window — later speech was
-                  likely ignored. Use Auto segmentation for long files.
+                  Audio duration{' '}
+                  {formatSeconds(oneshotResult.audioDurationUs / 1e6)} exceeds
+                  Whisper&apos;s ~30s oneshot window — later speech was likely
+                  ignored. Use Auto segmentation for long files.
                 </Text>
               </View>
             ) : null}
@@ -1119,11 +1123,11 @@ export default function LanguageIdentificationScreen() {
                 <Text style={styles.cardTitle}>Switches</Text>
                 {segmentedResult.switches.map((sw, index) => (
                   <View
-                    key={`${sw.segmentIndex}_${sw.timestamp}_${index}`}
+                    key={`${sw.segmentIndex}_${sw.atUs}_${index}`}
                     style={styles.switchRow}
                   >
                     <Text style={styles.switchTime}>
-                      {formatSeconds(sw.timestamp)}
+                      {formatSeconds(sw.atUs / 1e6)}
                     </Text>
                     <Text style={styles.switchText}>
                       {(sw.from ?? '—').toUpperCase()} → {sw.to.toUpperCase()}
@@ -1146,8 +1150,9 @@ export default function LanguageIdentificationScreen() {
                   </Text>
                 </View>
                 <Text style={styles.segmentMeta}>
-                  #{seg.segmentIndex} · {formatSeconds(seg.startTime)}–
-                  {formatSeconds(seg.endTime)} · {seg.durationMs}ms
+                  #{seg.segmentIndex} · {formatSeconds(seg.startUs / 1e6)}–
+                  {formatSeconds(seg.endUs / 1e6)} ·{' '}
+                  {Math.round(seg.durationUs / 1000)}ms
                 </Text>
               </View>
             ))}

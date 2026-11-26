@@ -8,7 +8,7 @@ jest.mock('react-native', () => {
   const mockNative = {
     computeAudioPeaks: jest.fn(),
     cancelAudioPeaks: jest.fn(),
-    releaseAudioPeaks: jest.fn(),
+    destroyAudioPeaks: jest.fn(),
     getAudioPeaksStats: jest.fn(),
     renderAudioPeaksImage: jest.fn(),
   };
@@ -33,7 +33,7 @@ const VIDEO = 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 type MockNative = {
   computeAudioPeaks: jest.Mock;
   cancelAudioPeaks: jest.Mock;
-  releaseAudioPeaks: jest.Mock;
+  destroyAudioPeaks: jest.Mock;
   getAudioPeaksStats: jest.Mock;
   renderAudioPeaksImage: jest.Mock;
 };
@@ -89,7 +89,7 @@ function installJsi() {
 beforeEach(() => {
   native.computeAudioPeaks.mockReset().mockResolvedValue(reply());
   native.cancelAudioPeaks.mockReset().mockResolvedValue(undefined);
-  native.releaseAudioPeaks.mockReset().mockResolvedValue(undefined);
+  native.destroyAudioPeaks.mockReset().mockResolvedValue(undefined);
   native.getAudioPeaksStats.mockReset();
   native.renderAudioPeaksImage.mockReset();
 });
@@ -180,7 +180,7 @@ describe('computeAudioPeaks request', () => {
     await expect(pending).rejects.toMatchObject({
       code: 'AUDIO_PEAKS_CANCELLED',
     });
-    expect(native.releaseAudioPeaks).toHaveBeenCalledWith(reply().peaksId);
+    expect(native.destroyAudioPeaks).toHaveBeenCalledWith(reply().peaksId);
     await expect(
       computeAudioPeaks({ buffer: OFF }, { bucketUs: 1000, signal: ctl.signal })
     ).rejects.toMatchObject({ code: 'AUDIO_PEAKS_CANCELLED' });
@@ -251,8 +251,8 @@ describe('copyInto', () => {
     installJsi();
     await peaks.destroy();
     await peaks.destroy();
-    expect(native.releaseAudioPeaks).toHaveBeenCalledTimes(1);
-    expect(native.releaseAudioPeaks).toHaveBeenCalledWith('pk_1');
+    expect(native.destroyAudioPeaks).toHaveBeenCalledTimes(1);
+    expect(native.destroyAudioPeaks).toHaveBeenCalledWith('pk_1');
     expect(() => peaks.copyInto(new Float32Array(8))).toThrow(
       /AUDIO_PEAKS_NOT_FOUND/
     );

@@ -12,6 +12,7 @@ import {
   runWithSpeakerEmbeddingCancel,
   speakerEmbeddingAbortError,
 } from './cancel';
+import { sdkError } from '../sdkError';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -28,7 +29,7 @@ function embeddingArrayToFloat32(values: number[]): Float32Array {
  * ONNX weights are shared process-wide with other SID/diarization acquires via
  * the C++ `SpeakerEmbeddingRunner` registry (same model/provider/threads/debug).
  * @throws {Error} `SPEAKER_EMBEDDING_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_FAILED`).
  */
 export async function createSpeakerEmbeddingEngine(
   options: SpeakerEmbeddingInitializeOptions
@@ -51,7 +52,7 @@ export async function createSpeakerEmbeddingEngine(
 
   const dim = typeof init.dim === 'number' && init.dim > 0 ? init.dim : 0;
   if (dim <= 0) {
-    await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+    await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     throw new Error(
       `Speaker embedding initialization failed for ${instanceId}: invalid dim`
     );
@@ -60,7 +61,8 @@ export async function createSpeakerEmbeddingEngine(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_EMBEDDING_DESTROYED',
         `Speaker embedding instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -121,7 +123,7 @@ export async function createSpeakerEmbeddingEngine(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+      await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     },
   };
 }

@@ -92,7 +92,7 @@ export type SttModelPathContext = {
   filesystemSttIds: Set<string>;
 };
 
-/** Resolve a discovered folder id to the FileSource shape used by detectSttModel / createSTT. */
+/** Resolve a discovered folder id to the FileSource shape used by detectSttModel / createStt. */
 export function getSttModelPathConfig(
   modelId: string,
   ctx: SttModelPathContext

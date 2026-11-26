@@ -12,7 +12,7 @@ For rolling ingest (`recording` → `finished`), see [Pipeline video buffers —
 | --- | --- |
 | **Decode / encode tiers** | Pixels use the shared codec layer ([codecs.md](codecs.md)). Default policy `preferHardware` (platform HW, then platform SW, then opt-in bundled FFmpeg). Strict `hardware` fails when no HW session is usable. Opening the file still succeeds without a decoder. |
 | **FFmpeg required to open a file** | `probeVideoFileDuration`, `probeVideoFileContainer`, `createOfflineVideoBufferFromFile`, and `exportVideo` (mux) reject with `VIDEO_FFMPEG_DISABLED` when FFmpeg is compiled out. JS probe wrappers return `null`. See [disable-ffmpeg.md](disable-ffmpeg.md). |
-| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`), audio extract included. OCR spans use **milliseconds** (`ptsMs`, derived from the frame’s `source.ptsUs`). |
+| **Time axis** | Video times are **microseconds** (`ptsUs`, `fromUs` / `toUs`, `timesUs`, `seekableStartUs`), audio extract and OCR spans included (`TextSpatialSpan.ptsUs` is the frame’s `source.ptsUs`). |
 | **Resource budgets** | Two caps: **decoded-frame RAM** (auto from device RAM) and **codec slots** (`configureCodecs`, 1–4). See [Budgets](#budgets). |
 
 ---
@@ -83,7 +83,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
   maxSide: 1280,
 });
 const frame0 = await getOfflineImageBufferFrameInfo(images, 0);
-console.log(frame0.source?.ptsUs, frame0.source?.frameIndex); // OCR spans get ptsMs from this
+console.log(frame0.source?.ptsUs, frame0.source?.frameIndex); // OCR spans get ptsUs from this
 
 // One JPEG at a chosen PTS (first keyframe, or 0). Destination is FileDestination (fileio).
 const still = await exportVideoFrame(
@@ -370,7 +370,7 @@ const images = await createOfflineImageBufferFromVideo(video, { sampling: 'fps',
 // images ≈ { bufferId: 'img_off_1c2d…', info: { kind: 'offlineImageBuffer', frameCount: 20, … } }
 ```
 
-Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images` (an `OfflineImageBufferRef`) to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsMs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
+Copies sampled frames into an [offline ImageBuffer](imagebuffer-offline.md). Pass `images` (an `OfflineImageBufferRef`) to OCR / `getOfflineImageBufferFrameInfo`. Each frame may include `source: { videoBufferId, ptsUs, frameIndex }` — OCR fills `TextSpatialSpan.ptsUs` from that PTS. Accepts **offline** and **finished live**. Recording live → `VIDEO_BUFFER_INVALID_STATE`. Slot full → `VIDEO_DECODER_BUSY`. No usable decoder → `VIDEO_DECODER_UNAVAILABLE`. RGB copy over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`.
 
 Release with `releasePipelineImageBuffer` from `react-native-sherpa-onnx/imagebuffer`.
 
@@ -942,7 +942,7 @@ Shared across every open video buffer. Classified from total device RAM:
 
 Over the cap → `VIDEO_MEMORY_BUDGET_EXCEEDED`. Typical triggers: several clips left open, full-resolution copies, or parallel image-from-video / `exportVideo`. `maxSide` and a sparser `sampling` keep a job smaller. An [ImageBuffer](imagebuffer-offline.md) from a clip is extra memory until `releasePipelineImageBuffer`; the video side stays until `releasePipelineVideoBuffer`.
 
-Live recording uses a separate per-buffer ring (`ringSeconds`) — see [videobuffer-streaming.md](videobuffer-streaming.md).
+Live recording uses a separate per-buffer ring (`ringMs`) — see [videobuffer-streaming.md](videobuffer-streaming.md).
 
 When the OS signals memory pressure, the SDK drops the decoded frames no lease holds (on a critical signal also the decode sessions and idle decoders) and reports it with `onMemoryPressure` from `react-native-sherpa-onnx/memory` — see [memory-pressure.md](memory-pressure.md).
 
@@ -1100,7 +1100,7 @@ const images = await createOfflineImageBufferFromVideo(video, {
   maxSide: 1280,
 });
 const page = await ocr.recognize(images, textOut, { granularity: 'line' });
-// spans on `textOut` include ptsMs from each frame’s source PTS
+// spans on `textOut` include ptsUs from each frame’s source PTS
 ```
 
 **STT a time range**

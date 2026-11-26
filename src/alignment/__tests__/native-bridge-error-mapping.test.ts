@@ -74,7 +74,7 @@ jest.mock('../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
   createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
@@ -108,7 +108,7 @@ jest.mock('../linker/linker', () => ({
         referenceEndToken: 1,
         refRange: { startCharIndex: 0, endCharIndex: 5 },
         hypRange: { startCharIndex: 0, endCharIndex: 5 },
-        audioRangeMs: { startMs: 0, endMs: 500 },
+        audioRange: { startUs: 0, endUs: 500_000 },
         confidence: 0.9,
       },
     ],
@@ -156,9 +156,12 @@ describe('alignment/native bridge error mapping', () => {
       alignAccurateForcedCtcFromPcm: jest.Mock;
     };
     native.alignAccurateForcedCtcFromPcm.mockRejectedValueOnce(
-      Object.assign(new Error('OFFLINE_OOM: native out of memory'), {
-        code: 'OFFLINE_OOM',
-      })
+      Object.assign(
+        new Error('ALIGNMENT_OUT_OF_MEMORY: native out of memory'),
+        {
+          code: 'ALIGNMENT_OUT_OF_MEMORY',
+        }
+      )
     );
 
     await expect(
@@ -170,7 +173,7 @@ describe('alignment/native bridge error mapping', () => {
         model: { modelSource: { kind: 'fs', path: '/m' } },
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'OFFLINE_OOM' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_OUT_OF_MEMORY' });
   });
 
   test('maps unknown native forced-ctc failures to ALIGNMENT_NATIVE_UNKNOWN', async () => {

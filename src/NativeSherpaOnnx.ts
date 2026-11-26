@@ -30,8 +30,8 @@ export type SttInitBridgeOptions = {
   bpeVocab?: string;
 };
 
-/** `initializeOnlineStt(instanceId, options)` — streaming STT (endpoint rules flattened). */
-export type OnlineSttInitBridgeOptions = {
+/** `initializeStreamingStt(instanceId, options)` — streaming STT (endpoint rules flattened). */
+export type StreamingSttInitBridgeOptions = {
   initMode?: string;
   modelDir?: string;
   modelPaths?: Object;
@@ -52,14 +52,14 @@ export type OnlineSttInitBridgeOptions = {
   blankPenalty?: number;
   debug?: boolean;
   rule1MustContainNonSilence?: boolean;
-  rule1MinTrailingSilence?: number;
-  rule1MinUtteranceLength?: number;
+  rule1MinTrailingSilenceMs?: number;
+  rule1MinUtteranceLengthMs?: number;
   rule2MustContainNonSilence?: boolean;
-  rule2MinTrailingSilence?: number;
-  rule2MinUtteranceLength?: number;
+  rule2MinTrailingSilenceMs?: number;
+  rule2MinUtteranceLengthMs?: number;
   rule3MustContainNonSilence?: boolean;
-  rule3MinTrailingSilence?: number;
-  rule3MinUtteranceLength?: number;
+  rule3MinTrailingSilenceMs?: number;
+  rule3MinUtteranceLengthMs?: number;
 };
 
 /** `initializeTts(instanceId, options)` — offline TTS. */
@@ -103,7 +103,7 @@ export type VadInitBridgeOptions = {
   debug?: boolean;
 };
 
-/** `initializeEnhancement` / `initializeOnlineEnhancement(instanceId, options)`. */
+/** `initializeEnhancement` / `initializeStreamingEnhancement(instanceId, options)`. */
 export type EnhancementInitBridgeOptions = {
   initMode?: string;
   modelDir?: string;
@@ -152,8 +152,8 @@ export type DiarizationInitBridgeOptions = {
   threshold?: number;
   /** Default false — upstream FastClusteringConfig.compute_confidence parity. */
   computeConfidence?: boolean;
-  minDurationOn?: number;
-  minDurationOff?: number;
+  minDurationOnMs?: number;
+  minDurationOffMs?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -186,13 +186,13 @@ export type AudioTaggingInitBridgeOptions = {
 /** Native result from `tagAudioOffline`. */
 export type AudioTaggingProcessNativeResult = {
   events: Array<{ name: string; index: number; prob: number }>;
-  audioDuration: number;
+  audioDurationUs: number;
   elapsedMs: number;
   topK: number;
 };
 
-/** `initializeKeywordSpotting(instanceId, options)` — KWS engine lifecycle. */
-export type KeywordSpottingInitBridgeOptions = {
+/** `initializeKws(instanceId, options)` — KWS engine lifecycle. */
+export type KwsInitBridgeOptions = {
   encoder: string;
   decoder: string;
   joiner: string;
@@ -210,13 +210,13 @@ export type KeywordSpottingInitBridgeOptions = {
 /** Native result from `identifyLanguageOffline`. */
 export type LanguageIdProcessNativeResult = {
   lang: string;
-  audioDuration: number;
+  audioDurationUs: number;
   elapsedMs: number;
 };
 
 /** A single language switch event returned by native batch/segment processing. */
 export type LanguageIdNativeSwitchEntry = {
-  timestamp: number;
+  atUs: number;
   from: string | null;
   to: string;
   segmentIndex: number;
@@ -225,9 +225,9 @@ export type LanguageIdNativeSwitchEntry = {
 /** One detected speech segment with language information returned by native. */
 export type LanguageIdNativeSegmentEntry = {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   lang: string;
 };
 
@@ -280,7 +280,7 @@ export type SeparationInitializeNativeResult = {
   numStems?: number;
 };
 
-/** `initializeOfflinePunctuation` / `initializeOnlinePunctuation(instanceId, options)`. */
+/** `initializePunctuation` / `initializeStreamingPunctuation(instanceId, options)`. */
 export type PunctuationInitBridgeOptions = {
   initMode?: string;
   modelDir?: string;
@@ -439,13 +439,13 @@ export interface Spec extends TurboModule {
    * Install JSI bindings for high-performance sample transport.
    * Normally auto-installed during module init. Exposed as fallback.
    */
-  installJSI(): boolean;
+  installJsi(): boolean;
 
   // ==================== STT Methods ====================
 
   /**
    * Initialize Speech-to-Text (STT) with model directory.
-   * @param instanceId - Unique ID for this engine instance (from createSTT)
+   * @param instanceId - Unique ID for this engine instance (from createStt)
    * @param options - Flat init options (see `buildSttInitBridgeOptions` in sttNativeBridge.ts)
    */
   initializeStt(
@@ -519,20 +519,20 @@ export interface Spec extends TurboModule {
   /**
    * Release STT resources.
    */
-  unloadStt(instanceId: string): Promise<void>;
+  destroyStt(instanceId: string): Promise<void>;
 
   // ==================== Online (streaming) STT Methods ====================
 
   /**
    * Initialize OnlineRecognizer for streaming STT (single options object to avoid iOS TurboModule marshalling crash with many args).
-   * @param instanceId - Unique ID for this engine instance (from createStreamingSTT)
+   * @param instanceId - Unique ID for this engine instance (from createStreamingStt)
    * @param options - All init options (modelDir, modelType, enableEndpoint, decodingMethod, maxActivePaths, and optional endpoint/rule params).
    *   `options.dither`: **Android** only; **iOS** ignores it (native `FeatureConfig` has no dither field).
    * @returns `{ success: true }` on success, or `{ success: false, error?: string }` on structured native failure.
    */
-  initializeOnlineStt(
+  initializeStreamingStt(
     instanceId: string,
-    options: OnlineSttInitBridgeOptions
+    options: StreamingSttInitBridgeOptions
   ): Promise<{ success: boolean; error?: string }>;
 
   /** Start native streaming STT pipeline: live audio buffer -> live text buffer. */
@@ -544,7 +544,7 @@ export interface Spec extends TurboModule {
   ): Promise<{ pipelineId: string }>;
 
   /** Release OnlineRecognizer and stop any active STT pipeline for this instance. */
-  unloadOnlineStt(instanceId: string): Promise<void>;
+  destroyStreamingStt(instanceId: string): Promise<void>;
 
   /**
    * Start a live-offline STT pipeline: a segmentation engine drives the live audio buffer,
@@ -600,7 +600,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -609,7 +609,7 @@ export interface Spec extends TurboModule {
    * @param source - Serialized FileSource (same format as decodeFileToOfflineBuffer)
    */
   probeAudioFileDuration(source: Object): Promise<{
-    durationMs: number;
+    durationUs: number;
     isExact: boolean;
   }>;
 
@@ -638,16 +638,16 @@ export interface Spec extends TurboModule {
   ): Promise<{
     kind: string;
     sampleRate: number;
-    durationMs: number;
+    durationUs: number;
     barCount: number;
     levels: number[];
     frameCount: number;
-    frameDurationMs: number;
+    frameDurationUs: number;
     framesTransferId?: string;
   }>;
 
   /**
-   * Persist a visualization profile as a `sherpa_viz_v1` sidecar.
+   * Persist a visualization profile as a `sherpa_viz_v2` sidecar.
    * `persist.destination` is required (FileDestination).
    */
   saveAudioVisualizationProfile(
@@ -657,7 +657,7 @@ export interface Spec extends TurboModule {
     format: string;
     kind: string;
     barCount: number;
-    durationMs: number;
+    durationUs: number;
     sampleRate: number;
     hasFrames: boolean;
     output: { outputKind: string; outputPath: string };
@@ -673,11 +673,11 @@ export interface Spec extends TurboModule {
   ): Promise<{
     kind: string;
     sampleRate: number;
-    durationMs: number;
+    durationUs: number;
     barCount: number;
     levels: number[];
     frameCount: number;
-    frameDurationMs: number;
+    frameDurationUs: number;
     framesTransferId?: string;
   }>;
 
@@ -697,7 +697,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -715,7 +715,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -735,7 +735,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -752,7 +752,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -771,7 +771,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
   }>;
 
   /**
@@ -789,10 +789,10 @@ export interface Spec extends TurboModule {
   /**
    * Create an empty live audio buffer with a rolling-window ring buffer.
    * @param options.sampleRate - Sample rate in Hz. Public API defaults to 16000 when omitted.
-   * @param options.ringSeconds - Ring buffer window size in seconds (default: 60).
-   * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxSeconds' | 'path' | 'none'.
-   *                                  ('auto'/'maxSeconds' currently do not enforce trim yet.)
-   * @param options.retentionSeconds - Retention seconds for 'maxSeconds' mode (validated when provided).
+   * @param options.ringMs - Ring buffer window size in ms (default: 60000).
+   * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxDuration' | 'path' | 'none'.
+   *                                  ('auto'/'maxDuration' currently do not enforce trim yet.)
+   * @param options.retentionMs - Retention length in ms for 'maxDuration' mode (validated when provided).
    * @param options.retentionPath - Explicit path for spool file.
    * @param options.emitAppendedEvents - If true, emit pipelineLiveAudioChunk when new frames are appended (all producers).
    * @param options.appendEventMinIntervalMs - Optional append-event throttle/coalesce interval in ms (default: 0).
@@ -800,12 +800,12 @@ export interface Spec extends TurboModule {
   createEmptyLiveAudioBuffer(options: {
     sampleRate: number;
     channelCount?: number;
-    ringSeconds?: number;
+    ringMs?: number;
     retentionMode?: string;
-    retentionSeconds?: number;
+    retentionMs?: number;
     retentionPath?: string;
     retentionTrim?: string;
-    retentionTrimMaxSeconds?: number;
+    retentionTrimMaxMs?: number;
     emitAppendedEvents?: boolean;
     appendEventMinIntervalMs?: number;
   }): Promise<{
@@ -815,7 +815,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
     totalSamplesWritten: number;
     ringEvictedSamples: number;
     hasActiveSpool: boolean;
@@ -845,7 +845,7 @@ export interface Spec extends TurboModule {
     sampleRate: number;
     channelCount: number;
     numSamples: number;
-    durationMs: number;
+    durationUs: number;
     totalSamplesWritten?: number;
     ringEvictedSamples?: number;
     hasActiveSpool?: boolean;
@@ -1179,7 +1179,7 @@ export interface Spec extends TurboModule {
     sourceFrameIndex?: number;
   }>;
 
-  releaseOfflineImageBuffer(bufferId: string): Promise<void>;
+  releasePipelineImageBuffer(bufferId: string): Promise<void>;
 
   /** Cancel an in-flight create by native operationId (used internally via AbortSignal). */
   cancelOfflineImageBufferCreate(operationId: string): Promise<void>;
@@ -1297,7 +1297,7 @@ export interface Spec extends TurboModule {
   /** Cancel an in-flight OCR recognize by native operationId. */
   cancelOcrRecognize(operationId: string): Promise<void>;
 
-  unloadOcr(instanceId: string): Promise<void>;
+  destroyOcr(instanceId: string): Promise<void>;
 
   // ==================== Offline PDF (text layer; opt-in PDFium) ====================
 
@@ -1576,7 +1576,7 @@ export interface Spec extends TurboModule {
       confidence?: number;
       origin: string;
       pageNumber?: number;
-      ptsMs?: number;
+      ptsUs?: number;
       pageWidth?: number;
       pageHeight?: number;
       sectionIndex?: number;
@@ -1622,7 +1622,7 @@ export interface Spec extends TurboModule {
     liveBufferId: string,
     text: string,
     tokens?: string[],
-    timestamps?: number[],
+    timestampsUs?: number[],
     meta?: Object
   ): Promise<{ segmentIndex: number }>;
 
@@ -1642,7 +1642,7 @@ export interface Spec extends TurboModule {
       source: string;
       segmentIndex: number;
       tokens?: string[];
-      timestamps?: number[];
+      timestampsUs?: number[];
       meta?: Object;
     }>;
   }>;
@@ -1751,7 +1751,7 @@ export interface Spec extends TurboModule {
     startSample: number,
     endSample: number,
     sampleRate: number,
-    durationMs?: number,
+    durationUs?: number,
     confidence?: number,
     /**
      * Strict payload contract (validated in JS/native):
@@ -1816,7 +1816,7 @@ export interface Spec extends TurboModule {
       startSample: number;
       endSample: number;
       sampleRate: number;
-      durationMs: number;
+      durationUs: number;
       confidence?: number;
       reason?: string;
       source?: string;
@@ -1837,7 +1837,7 @@ export interface Spec extends TurboModule {
       startSample: number;
       endSample: number;
       sampleRate: number;
-      durationMs: number;
+      durationUs: number;
       confidence?: number;
       reason?: string;
       source?: string;
@@ -1975,7 +1975,7 @@ export interface Spec extends TurboModule {
     unitsRead: number;
     unitsWritten: number;
     segmentCount: number;
-    speechDurationMs: number;
+    speechDurationUs: number;
   }>;
 
   flushVad(pipelineId: string): Promise<void>;
@@ -1997,13 +1997,13 @@ export interface Spec extends TurboModule {
 
   isVadSpeechDetected(instanceId: string): Promise<boolean>;
 
-  unloadVad(instanceId: string): Promise<void>;
+  destroyVad(instanceId: string): Promise<void>;
 
   // ==================== TTS Methods ====================
 
   /**
    * Initialize Text-to-Speech (TTS) with model directory.
-   * @param instanceId - Unique ID for this engine instance (from createTTS)
+   * @param instanceId - Unique ID for this engine instance (from createTts)
    * @param options - Flat init options (see `buildTtsInitBridgeOptions` in ttsNativeBridge.ts).
    * @returns Object with success boolean, array of detected models (each with type and modelDir), sampleRate/numSpeakers on success, and optional error when success is false.
    */
@@ -2023,7 +2023,7 @@ export interface Spec extends TurboModule {
    * Detect TTS model type and structure without initializing the engine.
    * Uses the same native file-based detection as initializeTts.
    * For Kokoro multi-language models, also returns `lexiconLanguages` (`{ id, path }[]`) from detected lexicon files.
-   * Note: this is the raw native bridge shape; JS facade `tts/detectTtsModel` narrows `modelType` to `TTSModelType`.
+   * Note: this is the raw native bridge shape; JS facade `tts/detectTtsModel` narrows `modelType` to `TtsModelType`.
    * @param modelDir - Absolute path to extracted model directory, or empty string when using `assetName` only (catalog hints).
    * @param assetName - Release asset stem / folder basename (e.g. vits-piper-en_US-lessac-medium), or null/empty when scanning `modelDir` only.
    * @param modelType - Optional: explicit type or 'auto' (default)
@@ -2300,7 +2300,7 @@ export interface Spec extends TurboModule {
    * Release TTS resources.
    * @param instanceId - Unique ID for this engine instance
    */
-  unloadTts(instanceId: string): Promise<void>;
+  destroyTts(instanceId: string): Promise<void>;
 
   // ==================== Speech Enhancement Methods ====================
 
@@ -2490,7 +2490,7 @@ export interface Spec extends TurboModule {
   ): Promise<AudioTaggingProcessNativeResult>;
 
   /** Release an audio tagging engine instance. Idempotent when the id is absent. */
-  unloadAudioTagging(instanceId: string): Promise<void>;
+  destroyAudioTagging(instanceId: string): Promise<void>;
 
   /**
    * Start a live-offline Audio Tagging pipeline.
@@ -2510,16 +2510,16 @@ export interface Spec extends TurboModule {
   ): Promise<{ pipelineId: string }>;
 
   /** Initialize a native keyword spotter. */
-  initializeKeywordSpotting(
+  initializeKws(
     instanceId: string,
-    options: KeywordSpottingInitBridgeOptions
+    options: KwsInitBridgeOptions
   ): Promise<{ success: boolean; error?: string }>;
 
   /**
    * Start native streaming KWS pipeline: live audio buffer → live text buffer.
    * Optional `keywords` overrides the pack keywords file for this stream only.
    */
-  startKeywordSpottingPipeline(
+  startKwsPipeline(
     instanceId: string,
     audioInLiveBufferId: string,
     textOutLiveBufferId: string,
@@ -2528,7 +2528,7 @@ export interface Spec extends TurboModule {
   ): Promise<{ pipelineId: string }>;
 
   /** Release a native keyword spotter. Idempotent when the id is absent. */
-  unloadKeywordSpotting(instanceId: string): Promise<void>;
+  destroyKws(instanceId: string): Promise<void>;
 
   /**
    * Initialize Spoken Language Identification (SLID) engine instance.
@@ -2561,7 +2561,7 @@ export interface Spec extends TurboModule {
   /**
    * Release SLID engine instance resources.
    */
-  unloadLanguageId(instanceId: string): Promise<void>;
+  destroyLanguageId(instanceId: string): Promise<void>;
 
   /**
    * Fast-path native buffer-to-buffer language labeling.
@@ -2625,7 +2625,7 @@ export interface Spec extends TurboModule {
 
   cancelDiarization(instanceId: string): Promise<void>;
 
-  unloadDiarization(instanceId: string): Promise<void>;
+  destroyDiarization(instanceId: string): Promise<void>;
 
   initializeStreamingDiarization(
     instanceId: string,
@@ -2667,7 +2667,7 @@ export interface Spec extends TurboModule {
 
   resetStreamingDiarization(instanceId: string): Promise<void>;
 
-  releaseStreamingDiarization(instanceId: string): Promise<void>;
+  destroyStreamingDiarization(instanceId: string): Promise<void>;
 
   initializeSpeakerEmbeddingExtractor(
     instanceId: string,
@@ -2739,7 +2739,7 @@ export interface Spec extends TurboModule {
   /**
    * Fast-path native buffer-to-buffer speaker labeling.
    * Reads speech spans from `segmentsInId`, slices `audioInId`, computes embeddings,
-   * searches `managerId`, directly writes SidSpeechSegmentPayload into `segmentsOutId`,
+   * searches `managerId`, directly writes SpeakerIdentificationSpeechSegmentPayload into `segmentsOutId`,
    * and returns counts.
    */
   labelSpeakerIdentificationOfflineSegments(
@@ -2767,7 +2767,7 @@ export interface Spec extends TurboModule {
     }
   ): Promise<{ pipelineId: string }>;
 
-  unloadSpeakerEmbeddingExtractor(instanceId: string): Promise<void>;
+  destroySpeakerEmbeddingExtractor(instanceId: string): Promise<void>;
 
   createSpeakerEmbeddingManager(
     managerId: string,
@@ -2832,7 +2832,7 @@ export interface Spec extends TurboModule {
 
   getSeparationNumStems(instanceId: string): Promise<number>;
 
-  unloadSeparation(instanceId: string): Promise<void>;
+  destroySeparation(instanceId: string): Promise<void>;
 
   /**
    * Start a live-offline Source Separation pipeline (1 live input → N live stem outputs).
@@ -2938,7 +2938,7 @@ export interface Spec extends TurboModule {
    * Load sherpa-onnx `OfflinePunctuation` (CT-Transformer). Uses native detect with
    * `ct_transformer` only (no online/CNN auto-pick).
    */
-  initializeOfflinePunctuation(
+  initializePunctuation(
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
@@ -2969,12 +2969,12 @@ export interface Spec extends TurboModule {
   ): Promise<{ processingTimeMs: number }>;
 
   /** Release native `OfflinePunctuation` for this instance. */
-  unloadOfflinePunctuation(instanceId: string): Promise<void>;
+  destroyPunctuation(instanceId: string): Promise<void>;
 
   /**
    * Load sherpa-onnx `OnlinePunctuation` (CNN-BiLSTM + bpe.vocab).
    */
-  initializeOnlinePunctuation(
+  initializeStreamingPunctuation(
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
@@ -2985,14 +2985,14 @@ export interface Spec extends TurboModule {
   }>;
 
   /** Punctuate one committed live-text chunk with an existing OnlinePunctuation instance. */
-  processOnlinePunctuationChunk(
+  processStreamingPunctuationChunk(
     instanceId: string,
     text: string,
     textInputNormalization?: string
   ): Promise<{ punctuatedText: string; processingTimeMs: number }>;
 
   /** Release native `OnlinePunctuation` for this instance. */
-  unloadOnlinePunctuation(instanceId: string): Promise<void>;
+  destroyStreamingPunctuation(instanceId: string): Promise<void>;
 
   // ==================== Punctuation Pipeline ====================
 
@@ -3069,9 +3069,9 @@ export interface Spec extends TurboModule {
 
   getEnhancementSampleRate(instanceId: string): Promise<number>;
 
-  unloadEnhancement(instanceId: string): Promise<void>;
+  destroyEnhancement(instanceId: string): Promise<void>;
 
-  initializeOnlineEnhancement(
+  initializeStreamingEnhancement(
     instanceId: string,
     options: EnhancementInitBridgeOptions
   ): Promise<{
@@ -3082,7 +3082,7 @@ export interface Spec extends TurboModule {
     frameShiftInSamples?: number;
   }>;
 
-  unloadOnlineEnhancement(instanceId: string): Promise<void>;
+  destroyStreamingEnhancement(instanceId: string): Promise<void>;
 
   // ==================== Enhancement Pipeline ====================
 
@@ -3382,8 +3382,8 @@ export interface Spec extends TurboModule {
     bitrate: number,
     quality: number,
     operationId: string,
-    /** Optional ms ranges `{startMs,endMs}`; null/empty = full buffer. */
-    ranges?: Array<{ startMs: number; endMs: number }> | null
+    /** Optional µs ranges `{fromUs,toUs}`; null/empty = full buffer. */
+    ranges?: Array<{ fromUs: number; toUs: number }> | null
   ): Promise<{
     outputKind: string;
     outputPath: string;
@@ -3400,7 +3400,7 @@ export interface Spec extends TurboModule {
    * @param bitrate - Target bitrate in kbps (0 = codec default or quality-derived)
    * @param quality - 0=default, 1=low, 2=medium, 3=high
    * @param operationId - For progress/cancel correlation
-   * @param ranges - Optional ms ranges `{startMs,endMs}`; null/empty = full file
+   * @param ranges - Optional µs ranges `{fromUs,toUs}`; null/empty = full file
    */
   saveFileAsAudioFile(
     source: Object,
@@ -3410,7 +3410,7 @@ export interface Spec extends TurboModule {
     bitrate: number,
     quality: number,
     operationId: string,
-    ranges?: Array<{ startMs: number; endMs: number }> | null
+    ranges?: Array<{ fromUs: number; toUs: number }> | null
   ): Promise<{
     outputKind: string;
     outputPath: string;
@@ -3437,7 +3437,7 @@ export interface Spec extends TurboModule {
    * `bundledModelFileSource()` or FileSource `{ kind: 'app', base: 'apkAsset' | 'appBundle', path }`.
    *
    * Rejects with `FILEIO_*` errors (e.g. `FILEIO_UNSUPPORTED_ON_PLATFORM`,
-   * `FILEIO_UNSUPPORTED_LOCATION_KIND`, `FILEIO_WRITE_ERROR`, `FILEIO_RESOLVE_ERROR`).
+   * `FILEIO_UNSUPPORTED_LOCATION_KIND`, `FILEIO_WRITE_FAILED`, `FILEIO_RESOLVE_FAILED`).
    */
   resolveAppBaseDir(base: string): Promise<string>;
 
@@ -3646,7 +3646,7 @@ export interface Spec extends TurboModule {
     maxCount: number
   ): Promise<number[]>;
 
-  releaseVideoBuffer(bufferId: string): Promise<void>;
+  releasePipelineVideoBuffer(bufferId: string): Promise<void>;
 
   createOfflineImageBufferFromVideo(
     bufferId: string,
@@ -3706,7 +3706,7 @@ export interface Spec extends TurboModule {
     sampleRate?: number;
     channelCount?: number;
     numSamples?: number;
-    durationMs?: number;
+    durationUs?: number;
     storageKind?: string;
     mediaStartUs?: number;
     sourceCodec?: string;
@@ -3757,7 +3757,7 @@ export interface Spec extends TurboModule {
   videoPreviewSetVolume(playerId: string, volume: number): Promise<void>;
   videoPreviewSetMuted(playerId: string, muted: boolean): Promise<void>;
   videoPreviewSetLoop(playerId: string, loop: boolean): Promise<void>;
-  videoPreviewSnapshot(playerId: string): Promise<Object>;
+  getVideoPreviewPlayerStatus(playerId: string): Promise<Object>;
   /**
    * G6: reads back the compositor preview's last presented canvas into a new
    * image buffer. `options.compareTo`: an image buffer id to measure the
@@ -3766,7 +3766,7 @@ export interface Spec extends TurboModule {
    * `{ errorCode, message }`.
    */
   videoPreviewCaptureFrame(playerId: string, options: Object): Promise<Object>;
-  releaseVideoPreviewPlayer(playerId: string): Promise<void>;
+  destroyVideoPreviewPlayer(playerId: string): Promise<void>;
 
   // ==================== Audio mixer (E21) ====================
 
@@ -3794,7 +3794,7 @@ export interface Spec extends TurboModule {
   getAudioMixerStatus(mixerId: string): Promise<Object>;
   /** `playerId` '' detaches. Resolves the status. */
   attachAudioMixerToPreview(mixerId: string, playerId: string): Promise<Object>;
-  releaseAudioMixer(mixerId: string): Promise<void>;
+  destroyAudioMixer(mixerId: string): Promise<void>;
 
   /**
    * Peaks of one source (E11). `request`: `{ kind, ref?, file?, numbers,
@@ -3815,7 +3815,7 @@ export interface Spec extends TurboModule {
     backgroundColor: string
   ): Promise<Object>;
   cancelAudioPeaks(operationId: string): Promise<void>;
-  releaseAudioPeaks(peaksId: string): Promise<void>;
+  destroyAudioPeaks(peaksId: string): Promise<void>;
   /** `{ count, bytes }` of the peaks held natively. */
   getAudioPeaksStats(): Promise<Object>;
 

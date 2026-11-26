@@ -1,7 +1,7 @@
 import type {
-  TTSInitializeOptions,
-  TTSModelType,
-  TTSCustomInitializeOptions,
+  TtsInitializeOptions,
+  TtsModelType,
+  TtsCustomInitializeOptions,
   TtsSynthesisOptions,
   TtsKittenModelOptions,
   TtsKokoroModelOptions,
@@ -28,7 +28,7 @@ export type FlattenedTtsModelNativeOptions = {
  * When modelType is 'auto' or missing, returns undefined for all (native uses defaults).
  */
 export function flattenTtsModelOptionsForNative(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   modelOptions: TtsModelOptions | undefined
 ): FlattenedTtsModelNativeOptions {
   if (
@@ -86,7 +86,7 @@ export function flattenTtsModelOptionsForNative(
 }
 
 function modelOptionsBagFromInit(
-  options: TTSInitializeOptions
+  options: TtsInitializeOptions
 ): TtsModelOptions | undefined {
   const mt = options.modelType;
   if (mt === undefined || mt === 'auto') {
@@ -121,7 +121,7 @@ function modelOptionsBagFromInit(
 }
 
 function appendTtsScalarBridgeFields(
-  options: TTSInitializeOptions,
+  options: TtsInitializeOptions,
   flat: FlattenedTtsModelNativeOptions
 ): Omit<
   TtsInitBridgeOptions,
@@ -154,7 +154,7 @@ function appendTtsScalarBridgeFields(
 export type { TtsInitBridgeOptions };
 
 export async function buildTtsInitBridgeOptions(
-  options: TTSInitializeOptions
+  options: TtsInitializeOptions
 ): Promise<TtsInitBridgeOptions> {
   const flat = flattenTtsModelOptionsForNative(
     options.modelType,
@@ -163,7 +163,7 @@ export async function buildTtsInitBridgeOptions(
   const scalarFields = appendTtsScalarBridgeFields(options, flat);
 
   if (options.initMode === 'custom') {
-    const customOptions = options as TTSCustomInitializeOptions;
+    const customOptions = options as TtsCustomInitializeOptions;
     const modelPaths = await resolveTtsCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
@@ -192,7 +192,7 @@ export async function buildTtsInitBridgeOptions(
 }
 
 export function expandTtsUpdateOptions(opts: TtsUpdateOptions): {
-  modelType: TTSModelType | undefined;
+  modelType: TtsModelType | undefined;
   modelOptions: TtsModelOptions | undefined;
 } {
   if (!('modelType' in opts) || opts.modelType === undefined) {

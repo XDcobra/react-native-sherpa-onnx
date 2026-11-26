@@ -85,7 +85,7 @@ function Book({ source }: { source: FileSource }) {
 ```ts
 const result = await tts.synthesize(textIn, audioOut, { segmentation: { mode: 'auto' }, timeline: true });
 const timeline = await createReadAloudTimeline(doc, { text: textIn, tts: result.timeline! });
-const highlights = useReadAloudHighlights(timeline, positionMs); // positionMs: PcmPlayer onPosition positionUs / 1000
+const highlights = useReadAloudHighlights(timeline, positionUs); // positionUs: PcmPlayer onPosition positionUs
 ```
 
 Details: [Read aloud](#read-aloud).
@@ -487,30 +487,30 @@ const timeline = await createReadAloudTimeline(doc, { slice, tts: result.timelin
 
 Turns the timeline of one synthesis (`tts.synthesize(…, { timeline: true })`) into sentences and words with reader ranges and playback times. The synthesized text is a `slice` from `createReaderTextSlice` (its buffer is `text`), or `text` with `textOffset` for a part of the document's text buffer. Options: `granularity` (`'sentence'`, `'word'`, `'both'`), `words.timing` for exact word times, `words.split` for your own word splitter.
 
-#### `timeline.at(ms)`
+#### `timeline.at(positionUs)`
 
 ```ts
-at(ms: number): { sentence: ReadAloudUnit | null; word: ReadAloudUnit | null };
+at(positionUs: number): { sentence: ReadAloudUnit | null; word: ReadAloudUnit | null };
 ```
 
 ```ts
-const { sentence, word } = timeline.at(positionMs);
+const { sentence, word } = timeline.at(positionUs);
 ```
 
 The sentence and word being spoken at a playback position, for your own logic (captions, analytics, a "repeat sentence" button).
 
-#### `useReadAloudHighlights(timeline, positionMs, options?)`
+#### `useReadAloudHighlights(timeline, positionUs, options?)`
 
 ```ts
 function useReadAloudHighlights(
   timeline: ReadAloudTimeline | null,
-  positionMs: number | null,
+  positionUs: number | null,
   options?: ReadAloudHighlightOptions
 ): ReaderHighlight[];
 ```
 
 ```ts
-const spoken = useReadAloudHighlights(timeline, positionMs, { show: 'both', wordStyle: { style: 'underline' } });
+const spoken = useReadAloudHighlights(timeline, positionUs, { show: 'both', wordStyle: { style: 'underline' } });
 ```
 
 React hook that returns the highlights for the units being spoken. The array only changes when the sentence or word changes, so the view updates at word rate, not at the rate of the position callback.
@@ -722,7 +722,7 @@ Hidden blocks still count for reading progress, so `onFurthestPositionChange` an
 A page without a text layer (a scanned PDF page, a comic page, an image-only section of an EPUB) gets its text from an OCR engine (`react-native-sherpa-onnx/ocr`). Text grows page by page while the user reads, or a full run does the whole book:
 
 ```ts
-const ocr = await createOCR({ modelSource });         // an OCR pack folder
+const ocr = await createOcr({ modelSource });         // an OCR pack folder
 const doc = await loadReaderDocument(scanPdf);       // pages show as images
 const next = await recognizeReaderPages(doc, ocr, {
   scope: 'around',                                    // or 'all'
@@ -930,8 +930,8 @@ import type {
 | `CreateReaderDocumentOptions` / `LoadReaderDocumentOptions` | Options of `createReaderDocument` / `loadReaderDocument` |
 | `ReaderTextSlice` | `{ buffer, length, from, to }` (see `createReaderTextSlice`) |
 | `RecognizeReaderPagesOptions` | `{ scope?, at?, ahead?, behind?, force?, recognize?, onDocument?, updateIntervalMs?, onProgress?, signal? }` |
-| `ReadAloudTimeline` | `{ durationMs, sentences, words, at(ms) }` |
-| `ReadAloudUnit` | `{ kind, index, sentenceIndex, range, textStart, textEnd, startMs, endMs }` |
+| `ReadAloudTimeline` | `{ durationUs, sentences, words, at(positionUs) }` (µs of the synthesized audio) |
+| `ReadAloudUnit` | `{ kind, index, sentenceIndex, range, textStart, textEnd, startUs, endUs }` |
 | `ReadAloudPosition` | `{ sentence, word }` (each `ReadAloudUnit \| null`) |
 | `ReadAloudAlignedWord` | `{ text, startSample, endSample }` (exact word times) |
 | `CreateReadAloudTimelineOptions` | `{ text?, slice?, tts, textOffset?, granularity?, words?: { timing?, split? } }` |
@@ -1155,10 +1155,10 @@ async function prepare(from: ReaderLocator) {
 }
 
 const first = await prepare({ sectionId, blockId: tappedBlockId });
-const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionMs(e.positionUs / 1000), onEnded: playNextChunk });
+const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionUs(e.positionUs), onEnded: playNextChunk });
 
 // in the component
-const spoken = useReadAloudHighlights(timeline, positionMs);
+const spoken = useReadAloudHighlights(timeline, positionUs);
 <ReaderView document={doc} highlights={spoken} follow={{ mode: 'keepVisible' }} onFollowChange={(c) => setPaused(!c.following)} />;
 ```
 

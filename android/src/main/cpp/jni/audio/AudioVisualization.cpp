@@ -17,10 +17,10 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kMinFrameCount = 8;
 constexpr int kMaxFrameCount = 512;
-constexpr double kMinFrameDurationMs = 50.0;
-constexpr double kMaxFrameDurationMs = 10000.0;
+constexpr double kMinFrameDurationUs = 50000.0;
+constexpr double kMaxFrameDurationUs = 10000000.0;
 constexpr int64_t kMaxFramePayloadFloats = 131072;
-constexpr double kDefaultFrameDurationMs = 500.0;
+constexpr double kDefaultFrameDurationUs = 500000.0;
 constexpr int kDefaultLevelsMaxStftFrames = 1024;
 constexpr int kMinLevelsHopSize = 2048;
 constexpr float kSpectrumDisplayRangeDb = 40.0F;
@@ -111,9 +111,9 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
       maxDb_(std::max(config.minDb + 1.0F, config.maxDb)),
       timelineEnabled_(
           config.timeline.enabled || config.timeline.frameCount > 0 ||
-          config.timeline.frameDurationMs > 0.0),
+          config.timeline.frameDurationUs > 0.0),
       timelineFrameCountHint_(config.timeline.frameCount),
-      timelineFrameDurationMsHint_(config.timeline.frameDurationMs),
+      timelineFrameDurationUsHint_(config.timeline.frameDurationUs),
       maxAnalysisSamples_(std::max<int64_t>(0, config.timeline.maxAnalysisSamples)),
       levelsMaxStftFrames_(
           config.timeline.enabled
@@ -173,7 +173,7 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
 
   if (!timelineEnabled_) {
     timelineFrameCountHint_ = 0;
-    timelineFrameDurationMsHint_ = 0.0;
+    timelineFrameDurationUsHint_ = 0.0;
     applyLevelsHopFromExpectedSamples();
     return;
   }
@@ -190,15 +190,15 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
       throw std::runtime_error(
           "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072");
     }
-    timelineFrameDurationMsHint_ = 0.0;
+    timelineFrameDurationUsHint_ = 0.0;
   } else {
-    if (timelineFrameDurationMsHint_ <= 0.0) {
-      timelineFrameDurationMsHint_ = kDefaultFrameDurationMs;
+    if (timelineFrameDurationUsHint_ <= 0.0) {
+      timelineFrameDurationUsHint_ = kDefaultFrameDurationUs;
     }
-    if (timelineFrameDurationMsHint_ < kMinFrameDurationMs ||
-        timelineFrameDurationMsHint_ > kMaxFrameDurationMs) {
+    if (timelineFrameDurationUsHint_ < kMinFrameDurationUs ||
+        timelineFrameDurationUsHint_ > kMaxFrameDurationUs) {
       throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationMs must be between 50 and 10000");
+          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationUs must be between 50000 and 10000000");
     }
   }
 }
@@ -309,8 +309,8 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
   profile.sampleRate = sampleRate_;
   const int64_t durationSamples =
       expectedTotalSamples_ > 0 ? expectedTotalSamples_ : totalSamples_;
-  profile.durationMs = static_cast<int64_t>(
-      (durationSamples * 1000LL) / std::max(1, sampleRate_));
+  profile.durationUs = static_cast<int64_t>(
+      (durationSamples * 1000000LL) / std::max(1, sampleRate_));
   profile.barCount = barCount_;
   profile.levels = std::move(levels);
 
@@ -319,40 +319,40 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
   }
 
   int resolvedFrameCount = 0;
-  double resolvedFrameDurationMs = 0.0;
+  double resolvedFrameDurationUs = 0.0;
 
   if (timelineFrameCountHint_ > 0) {
     resolvedFrameCount = timelineFrameCountHint_;
     if (resolvedFrameCount > 0) {
-      resolvedFrameDurationMs = profile.durationMs > 0
-          ? static_cast<double>(profile.durationMs) /
+      resolvedFrameDurationUs = profile.durationUs > 0
+          ? static_cast<double>(profile.durationUs) /
               static_cast<double>(resolvedFrameCount)
-          : kDefaultFrameDurationMs;
+          : kDefaultFrameDurationUs;
     }
   } else {
-    resolvedFrameDurationMs =
-        timelineFrameDurationMsHint_ > 0.0
-            ? timelineFrameDurationMsHint_
-            : kDefaultFrameDurationMs;
-    if (profile.durationMs > 0) {
+    resolvedFrameDurationUs =
+        timelineFrameDurationUsHint_ > 0.0
+            ? timelineFrameDurationUsHint_
+            : kDefaultFrameDurationUs;
+    if (profile.durationUs > 0) {
       resolvedFrameCount = static_cast<int>(
-          std::ceil(static_cast<double>(profile.durationMs) /
-                    resolvedFrameDurationMs));
+          std::ceil(static_cast<double>(profile.durationUs) /
+                    resolvedFrameDurationUs));
     }
   }
 
   if (resolvedFrameCount <= 0) {
     profile.frameCount = 0;
-    profile.frameDurationMs = 0.0;
+    profile.frameDurationUs = 0.0;
     return profile;
   }
 
   const bool explicitFrameCount = timelineFrameCountHint_ > 0;
   if (!explicitFrameCount && resolvedFrameCount > kMaxFrameCount) {
     resolvedFrameCount = kMaxFrameCount;
-    if (profile.durationMs > 0) {
-      resolvedFrameDurationMs =
-          static_cast<double>(profile.durationMs) /
+    if (profile.durationUs > 0) {
+      resolvedFrameDurationUs =
+          static_cast<double>(profile.durationUs) /
           static_cast<double>(resolvedFrameCount);
     }
   }
@@ -376,7 +376,7 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
   }
 
   profile.frameCount = resolvedFrameCount;
-  profile.frameDurationMs = resolvedFrameDurationMs;
+  profile.frameDurationUs = resolvedFrameDurationUs;
   profile.frames.assign(
       static_cast<size_t>(resolvedFrameCount * barCount_),
       0.0F);
@@ -538,9 +538,9 @@ void AudioVisualizationAccumulator::processFrame(const float *frame) {
       const int bucket = std::max(
           0,
           static_cast<int>(std::floor(
-              (static_cast<double>(centerSample) * 1000.0 /
+              (static_cast<double>(centerSample) * 1000000.0 /
                static_cast<double>(std::max(1, sampleRate_))) /
-              timelineFrameDurationMsHint_)));
+              timelineFrameDurationUsHint_)));
       ensureTimelineBucket(static_cast<size_t>(bucket));
       float *dst = timelineBuckets_.data() + static_cast<size_t>(bucket * barCount_);
       for (int b = 0; b < barCount_; ++b) {

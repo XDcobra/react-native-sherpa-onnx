@@ -31,11 +31,12 @@ struct SttInitializeResult {
 struct SttRecognitionResult {
     std::string text;
     std::vector<std::string> tokens;
-    std::vector<float> timestamps;
+    /** Token start times / durations in µs (sherpa's float seconds, rounded once here). */
+    std::vector<int64_t> timestampsUs;
     std::string lang;
     std::string emotion;
     std::string event;
-    std::vector<float> durations;
+    std::vector<int64_t> durationsUs;
 };
 
 /**

@@ -7,6 +7,7 @@
  * Build: cmake -S test/cpp -B test/cpp/build && cmake --build test/cpp/build --target segmentbuffer_host_test
  */
 #include "SegmentLinkMapRegistry.h"
+#include "SegJson.h"
 #include "SegmentRegistry.h"
 
 #include <gtest/gtest.h>
@@ -80,6 +81,38 @@ TEST_F(SegmentRegistryFixture, LiveAppendFinalize) {
   EXPECT_FALSE(segId.empty());
   EXPECT_GE(segIndex, 0);
   ASSERT_TRUE(seg_finalize_live(id, &err)) << err;
+  EXPECT_TRUE(seg_release_buffer(id));
+}
+
+TEST_F(SegmentRegistryFixture, LiveAppend_DurationInMicrosecondsFromSamples) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(seg_create_live("", 100, "off", "", true, 0, false, 0, &id, &err)) << err;
+  std::string segId;
+  int segIndex = -1;
+  // 16001 frames at 16 kHz = 1 000 062.5 µs (not a whole ms); 0 = derive from samples.
+  ASSERT_TRUE(seg_live_append_segment(id, "speech", "audio_1", 0, 16001, 16000, 0, false, 0.0,
+                                      "{\"source\":\"manual\"}", &segId, &segIndex, &err))
+      << err;
+  auto live = seg_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  auto segs = live->snapshotWindow();
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].durationUs, 1000063);
+  const std::string json = segment_records_to_json(segs);
+  EXPECT_NE(json.find("\"durationUs\":1000063"), std::string::npos) << json;
+  EXPECT_EQ(json.find("durationMs"), std::string::npos) << json;
+  auto back = segment_records_from_json(json);
+  ASSERT_EQ(back.size(), 1u);
+  EXPECT_EQ(back[0].durationUs, 1000063);
+  // An hour of audio in µs does not fit 32 bits.
+  ASSERT_TRUE(seg_live_append_segment(id, "speech", "audio_1", 16001, 16001 + 3600 * 16000,
+                                      16000, 0, false, 0.0, "{\"source\":\"manual\"}", &segId,
+                                      &segIndex, &err))
+      << err;
+  segs = live->snapshotWindow();
+  ASSERT_EQ(segs.size(), 2u);
+  EXPECT_EQ(segs[1].durationUs, int64_t{3600} * 1000000);
   EXPECT_TRUE(seg_release_buffer(id));
 }
 
@@ -265,7 +298,7 @@ TEST_F(SegmentRegistryFixture, OfflinePopulate_ThenSlice_SecondFails) {
   r.startSample = 0;
   r.endSample = 1600;
   r.sampleRate = 16000;
-  r.durationMs = 100;
+  r.durationUs = 100000;
   ASSERT_TRUE(seg_offline_populate(offlineId, {r}, &err)) << err;
   EXPECT_EQ(seg_offline_segment_count(offlineId), 1);
 

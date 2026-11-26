@@ -35,9 +35,9 @@ jest.mock('../../detect/resolveModelInput', () => ({
 }));
 
 import {
-  assertOfflinePunctuationCustomConfig,
+  assertPunctuationCustomConfig,
   assertStreamingPunctuationCustomConfig,
-  resolveOfflinePunctuationCustomConfigPaths,
+  resolvePunctuationCustomConfigPaths,
   resolveStreamingPunctuationCustomConfigPaths,
   PunctuationErrorCode,
 } from '../customConfig';
@@ -49,12 +49,12 @@ import {
 const mockGetRequirements = getCustomModelPathRequirements as jest.Mock;
 const mockValidate = validateCustomModelPaths as jest.Mock;
 
-describe('assertOfflinePunctuationCustomConfig', () => {
+describe('assertPunctuationCustomConfig', () => {
   const fsPath = (path: string) => ({ kind: 'fs' as const, path });
 
   it('accepts FileSource values', () => {
     expect(() =>
-      assertOfflinePunctuationCustomConfig({
+      assertPunctuationCustomConfig({
         ct_transformer: fsPath('/ct.onnx'),
       })
     ).not.toThrow();
@@ -62,7 +62,7 @@ describe('assertOfflinePunctuationCustomConfig', () => {
 
   it('throws PUNCTUATION_INVALID_ARGUMENT when a value is not a FileSource', () => {
     expect(() =>
-      assertOfflinePunctuationCustomConfig({
+      assertPunctuationCustomConfig({
         ct_transformer: '/ct.onnx',
       })
     ).toThrow(PunctuationErrorCode.INVALID_ARGUMENT);
@@ -82,7 +82,7 @@ describe('assertStreamingPunctuationCustomConfig', () => {
   });
 });
 
-describe('resolveOfflinePunctuationCustomConfigPaths', () => {
+describe('resolvePunctuationCustomConfigPaths', () => {
   const fsPath = (path: string) => ({ kind: 'fs' as const, path });
 
   beforeEach(() => {
@@ -95,7 +95,7 @@ describe('resolveOfflinePunctuationCustomConfigPaths', () => {
 
   it('rejects unknown keys using native schema', async () => {
     await expect(
-      resolveOfflinePunctuationCustomConfigPaths('ct_transformer', {
+      resolvePunctuationCustomConfigPaths('ct_transformer', {
         ct_transformer: fsPath('/ct.onnx'),
         unknownKey: fsPath('/x.onnx'),
       } as never)
@@ -103,12 +103,9 @@ describe('resolveOfflinePunctuationCustomConfigPaths', () => {
   });
 
   it('resolves paths via shared resolver', async () => {
-    const paths = await resolveOfflinePunctuationCustomConfigPaths(
-      'ct_transformer',
-      {
-        ct_transformer: fsPath('/ct.onnx'),
-      }
-    );
+    const paths = await resolvePunctuationCustomConfigPaths('ct_transformer', {
+      ct_transformer: fsPath('/ct.onnx'),
+    });
     expect(paths).toEqual({ ct_transformer: '/ct.onnx' });
     expect(mockValidate).toHaveBeenCalled();
   });

@@ -1,17 +1,17 @@
 import type {
-  TTSModelType,
+  TtsModelType,
   TtsLivePipelineOptions,
   TtsSynthesisOptions,
 } from './types';
 import { sdkError } from '../sdkError';
 
-const NUM_STEPS_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
+const NUM_STEPS_MODEL_TYPES: ReadonlySet<TtsModelType> = new Set([
   'supertonic',
   'zipvoice',
   'pocket',
 ]);
 
-const NUM_STEPS_REQUIRES_VOICE_CLONE: ReadonlySet<TTSModelType> = new Set([
+const NUM_STEPS_REQUIRES_VOICE_CLONE: ReadonlySet<TtsModelType> = new Set([
   'zipvoice',
   'pocket',
 ]);
@@ -25,7 +25,7 @@ export type TtsNumStepsOptions = Pick<
  * True when upstream sherpa-onnx honors `GenerationConfig.num_steps` for this model.
  * Supertonic uses steps without reference audio; Zipvoice/Pocket need voice cloning.
  */
-export function supportsNumSteps(modelType: TTSModelType | undefined): boolean {
+export function supportsNumSteps(modelType: TtsModelType | undefined): boolean {
   return (
     modelType != null &&
     modelType !== 'auto' &&
@@ -37,7 +37,7 @@ export function supportsNumSteps(modelType: TTSModelType | undefined): boolean {
  * True when `numSteps` is only meaningful together with voice cloning (Zipvoice / Pocket).
  */
 export function requiresVoiceCloneForNumSteps(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType != null &&
@@ -60,7 +60,7 @@ function hasVoiceCloneReferenceAudio(
  * @throws {Error} `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` — zipvoice/pocket `numSteps` without `voiceClone.referenceAudio`.
  */
 export function assertNumStepsOptions(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   options: TtsNumStepsOptions | undefined
 ): void {
   if (options?.numSteps === undefined) {

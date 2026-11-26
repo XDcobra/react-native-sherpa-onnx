@@ -230,7 +230,7 @@ RCT_EXPORT_METHOD(saveReaderRecognition : (NSString *)documentId destination : (
                                                          error:&errCode
                                                        message:&errMsg];
     if (!wh) {
-      reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve destination", nil);
+      reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve destination", nil);
       return;
     }
     NSData *data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
@@ -272,7 +272,7 @@ RCT_EXPORT_METHOD(loadReaderRecognition : (NSString *)documentId source : (
     NSString *errMsg = nil;
     FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
     if (!rh) {
-      reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve source", nil);
+      reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve source", nil);
       return;
     }
     NSData *data = nil;

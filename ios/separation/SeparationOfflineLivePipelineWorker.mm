@@ -49,7 +49,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
           separationInstanceId_);
       if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
           it->second->wrapper == nullptr) {
-        throw std::runtime_error("SEPARATION_ERROR: Separation instance not found");
+        throw std::runtime_error("SEPARATION_FAILED: Separation instance not found");
       }
       processResult = it->second->wrapper->processMonoSamples(
           samples,
@@ -57,7 +57,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
     }
   } catch (const std::bad_alloc &) {
     throw std::runtime_error(
-        "OFFLINE_OOM: Not enough memory for offline source separation");
+        "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation");
   }
 
   if (!processResult.success) {
@@ -68,7 +68,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
   }
 
   if (processResult.stems.size() != audioOutputs_.size()) {
-    throw std::runtime_error("SEPARATION_ERROR: native separation stem count mismatch");
+    throw std::runtime_error("SEPARATION_FAILED: native separation stem count mismatch");
   }
 
   int64_t stem0SamplesWritten = 0;

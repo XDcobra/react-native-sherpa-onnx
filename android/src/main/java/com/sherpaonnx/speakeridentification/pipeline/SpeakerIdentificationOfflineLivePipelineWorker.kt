@@ -75,7 +75,7 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
       startSample = speech.startSample,
       endSample = speech.endSample,
       sampleRate = speech.sampleRate,
-      durationMs = speech.durationMs,
+      durationUs = speech.durationUs,
       confidence = speech.confidence,
       payloadJson = payloadJson,
       forceEmitAppendedEvent = true,

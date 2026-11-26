@@ -196,7 +196,7 @@ bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std:
 
 bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                              const std::vector<std::string> &tokens,
-                             const std::vector<float> &timestamps, const std::string &source,
+                             const std::vector<int64_t> &timestamps, const std::string &source,
                              const std::string &metaJson, std::string *error) {
   if (!entry) {
     if (error) *error = "Live text buffer not found";
@@ -390,8 +390,8 @@ std::shared_ptr<const TxtOcrLayout> txt_get_offline_ocr_layout(const std::string
 
 bool txt_populate_offline_if_empty(const std::string &bufferId, const std::string &text,
                                    const std::vector<std::string> &tokens,
-                                   const std::vector<float> &timestamps,
-                                   const std::vector<float> &durations, const std::string &lang,
+                                   const std::vector<int64_t> &timestamps,
+                                   const std::vector<int64_t> &durations, const std::string &lang,
                                    const std::string &emotion, const std::string &event,
                                    std::string *error) {
   return txt_populate_offline_if_empty(bufferId, text, tokens, timestamps, durations, lang, emotion,
@@ -400,8 +400,8 @@ bool txt_populate_offline_if_empty(const std::string &bufferId, const std::strin
 
 bool txt_populate_offline_if_empty(const std::string &bufferId, const std::string &text,
                                    const std::vector<std::string> &tokens,
-                                   const std::vector<float> &timestamps,
-                                   const std::vector<float> &durations, const std::string &lang,
+                                   const std::vector<int64_t> &timestamps,
+                                   const std::vector<int64_t> &durations, const std::string &lang,
                                    const std::string &emotion, const std::string &event,
                                    const std::vector<TxtSpatialSpan> &spatialSpans,
                                    std::string *error) {

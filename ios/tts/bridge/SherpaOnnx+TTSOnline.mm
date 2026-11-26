@@ -273,9 +273,9 @@ static std::mutex g_tts_pipeline_mutex;
         }
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::exception &e) {
-        reject(@"TTS_OFFLINE_LIVE_PIPELINE_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+        reject(@"TTS_OFFLINE_LIVE_PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);
     } catch (...) {
-        reject(@"TTS_OFFLINE_LIVE_PIPELINE_ERROR", @"Failed to start offline live TTS pipeline", nil);
+        reject(@"TTS_OFFLINE_LIVE_PIPELINE_FAILED", @"Failed to start offline live TTS pipeline", nil);
     }
 }
 

@@ -11,10 +11,10 @@ namespace sherpaonnx::diarization {
 
 inline constexpr const char* kErrNotInitialized = "DIARIZATION_NOT_INITIALIZED";
 inline constexpr const char* kErrInvalidArgument = "DIARIZATION_INVALID_ARGUMENT";
-inline constexpr const char* kErrModelLoad = "DIARIZATION_MODEL_LOAD_ERROR";
-inline constexpr const char* kErrMetadata = "DIARIZATION_METADATA_ERROR";
-inline constexpr const char* kErrInference = "DIARIZATION_INFERENCE_ERROR";
-inline constexpr const char* kErrEmbedding = "DIARIZATION_EMBEDDING_ERROR";
+inline constexpr const char* kErrModelLoad = "DIARIZATION_MODEL_LOAD_FAILED";
+inline constexpr const char* kErrMetadata = "DIARIZATION_METADATA_READ_FAILED";
+inline constexpr const char* kErrInference = "DIARIZATION_INFERENCE_FAILED";
+inline constexpr const char* kErrEmbedding = "DIARIZATION_EMBEDDING_FAILED";
 inline constexpr const char* kErrCancelled = "DIARIZATION_CANCELLED";
 inline constexpr const char* kErrNoSpeakers = "DIARIZATION_NO_SPEAKERS";
 inline constexpr const char* kErrInternal = "DIARIZATION_INTERNAL_ERROR";

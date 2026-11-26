@@ -593,7 +593,7 @@ async function runAudioProbe(
   const lines = ['Media: audio'];
   if (duration) {
     lines.push(
-      `Duration: ${duration.durationMs.toFixed(1)} ms`,
+      `Duration: ${(duration.durationUs / 1000).toFixed(1)} ms`,
       `Exact: ${duration.isExact ? 'yes' : 'no'}`
     );
   }
@@ -605,13 +605,13 @@ async function runAudioProbe(
   }
   lines.push(`Input: ${input.label}`, describeFileSource(input.fileSource));
   const summaryParts = [
-    duration ? `${duration.durationMs.toFixed(0)} ms` : null,
+    duration ? `${(duration.durationUs / 1000).toFixed(0)} ms` : null,
     container ? `${container.inputFormatName}/${container.codecName}` : null,
   ].filter(Boolean);
   return {
     status: 'success',
     media: 'audio',
-    durationMs: duration?.durationMs,
+    durationMs: duration ? duration.durationUs / 1000 : undefined,
     isExact: duration?.isExact,
     inputFormatName: container?.inputFormatName,
     codecName: container?.codecName,
@@ -747,7 +747,7 @@ async function runAudioDecode(
     `forceMono: ${forceMono}`,
     `channels: ${info.channelCount}`,
     `samples: ${info.numSamples}`,
-    `duration: ${info.durationMs.toFixed(1)} ms`,
+    `duration: ${(info.durationUs / 1000).toFixed(1)} ms`,
     `storage: ${info.storageKind ?? 'ram'}`,
     `Input: ${input.label}`,
     describeFileSource(input.fileSource),
@@ -756,12 +756,12 @@ async function runAudioDecode(
     status: 'success',
     media: 'audio',
     bufferId: String(bufferId),
-    durationMs: info.durationMs,
+    durationMs: info.durationUs / 1000,
     decodeElapsedMs,
     detail,
-    summary: `decode ${formatElapsedMs(
-      decodeElapsedMs
-    )}, ${info.durationMs.toFixed(0)} ms audio, ${info.sampleRate} Hz`,
+    summary: `decode ${formatElapsedMs(decodeElapsedMs)}, ${(
+      info.durationUs / 1000
+    ).toFixed(0)} ms audio, ${info.sampleRate} Hz`,
   };
 }
 

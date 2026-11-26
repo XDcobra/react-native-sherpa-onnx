@@ -106,7 +106,7 @@ internal class SherpaOnnxSeparationHelper(
       )
       if (result == null) {
         promise.reject(
-          SeparationErrorCodes.DETECT_ERROR,
+          SeparationErrorCodes.SEPARATION_DETECT_FAILED,
           "Separation model detection returned null",
         )
         return
@@ -114,7 +114,7 @@ internal class SherpaOnnxSeparationHelper(
       promise.resolve(detectResultToWritable(result))
     } catch (e: Exception) {
       promise.reject(
-        SeparationErrorCodes.DETECT_ERROR,
+        SeparationErrorCodes.SEPARATION_DETECT_FAILED,
         "Separation model detection failed: ${e.message}",
         e,
       )
@@ -127,13 +127,13 @@ internal class SherpaOnnxSeparationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INIT_ERROR, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INIT_FAILED, "instanceId is required")
       return
     }
     val parsed = SeparationInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_INIT_ERROR,
+        SeparationErrorCodes.SEPARATION_INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -148,7 +148,7 @@ internal class SherpaOnnxSeparationHelper(
         val modelTypeStr = parsed.modelType.trim()
         if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
           promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_ERROR,
+            SeparationErrorCodes.SEPARATION_INIT_FAILED,
             "modelType is required for initMode custom",
           )
           return
@@ -156,7 +156,7 @@ internal class SherpaOnnxSeparationHelper(
         val paths = parsed.modelPaths
         if (paths.isNullOrEmpty()) {
           promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_ERROR,
+            SeparationErrorCodes.SEPARATION_INIT_FAILED,
             "modelPaths is required for initMode custom",
           )
           return
@@ -173,7 +173,7 @@ internal class SherpaOnnxSeparationHelper(
         val modelDir = parsed.modelDir
         if (modelDir.isNullOrBlank()) {
           promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_ERROR,
+            SeparationErrorCodes.SEPARATION_INIT_FAILED,
             "modelDir is required for initMode auto",
           )
           return
@@ -189,7 +189,7 @@ internal class SherpaOnnxSeparationHelper(
       }
       if (result == null) {
         promise.reject(
-          SeparationErrorCodes.SEPARATION_INIT_ERROR,
+          SeparationErrorCodes.SEPARATION_INIT_FAILED,
           "Separation initialization returned null",
         )
         return
@@ -202,7 +202,7 @@ internal class SherpaOnnxSeparationHelper(
           "initializeSeparation failed: instanceId=$instanceId error=$error",
         )
         promise.reject(
-          SeparationErrorCodes.SEPARATION_INIT_ERROR,
+          SeparationErrorCodes.SEPARATION_INIT_FAILED,
           error?.takeIf { it.isNotBlank() } ?: "Failed to initialize separation",
         )
         return
@@ -218,7 +218,7 @@ internal class SherpaOnnxSeparationHelper(
     } catch (e: Exception) {
       Log.e(SeparationErrorCodes.TAG, "Failed to initialize separation", e)
       promise.reject(
-        SeparationErrorCodes.SEPARATION_INIT_ERROR,
+        SeparationErrorCodes.SEPARATION_INIT_FAILED,
         "Failed to initialize separation: ${e.message}",
         e,
       )
@@ -232,7 +232,7 @@ internal class SherpaOnnxSeparationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_ERROR, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
       return
     }
 
@@ -262,7 +262,7 @@ internal class SherpaOnnxSeparationHelper(
     val expectedStems = nativeGetSeparationNumStems(instanceId)
     if (expectedStems <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_ERROR,
+        SeparationErrorCodes.SEPARATION_FAILED,
         "Separation instance not found: $instanceId",
       )
       return
@@ -339,7 +339,7 @@ internal class SherpaOnnxSeparationHelper(
             "expected=$expectedStems got=${stems?.size ?: -1}",
         )
         promise.reject(
-          SeparationErrorCodes.SEPARATION_ERROR,
+          SeparationErrorCodes.SEPARATION_FAILED,
           "Failed to separate audio: native process returned invalid stems",
         )
         return
@@ -373,16 +373,16 @@ internal class SherpaOnnxSeparationHelper(
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
       promise.reject(
-        SeparationErrorCodes.OFFLINE_OOM,
+        SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
         OfflineOomError.message("separation"),
         e,
       )
     } catch (e: Exception) {
       val msg = e.message.orEmpty()
-      if (msg.startsWith("OFFLINE_OOM")) {
+      if (msg.startsWith("SEPARATION_OUT_OF_MEMORY")) {
         Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
         promise.reject(
-          SeparationErrorCodes.OFFLINE_OOM,
+          SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
           OfflineOomError.message("separation"),
           e,
         )
@@ -390,7 +390,7 @@ internal class SherpaOnnxSeparationHelper(
       }
       Log.e(SeparationErrorCodes.TAG, "separateOfflineAudioBuffers failed", e)
       promise.reject(
-        SeparationErrorCodes.SEPARATION_ERROR,
+        SeparationErrorCodes.SEPARATION_FAILED,
         "Failed to separate audio: ${e.message}",
         e,
       )
@@ -399,13 +399,13 @@ internal class SherpaOnnxSeparationHelper(
 
   fun getSampleRate(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_ERROR, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
       return
     }
     val sampleRate = nativeGetSeparationSampleRate(instanceId)
     if (sampleRate <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_ERROR,
+        SeparationErrorCodes.SEPARATION_FAILED,
         "Separation instance not found: $instanceId",
       )
       return
@@ -415,13 +415,13 @@ internal class SherpaOnnxSeparationHelper(
 
   fun getNumStems(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_ERROR, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
       return
     }
     val numStems = nativeGetSeparationNumStems(instanceId)
     if (numStems <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_ERROR,
+        SeparationErrorCodes.SEPARATION_FAILED,
         "Separation instance not found: $instanceId",
       )
       return
@@ -429,9 +429,9 @@ internal class SherpaOnnxSeparationHelper(
     promise.resolve(numStems)
   }
 
-  fun unloadSeparation(instanceId: String, promise: Promise) {
+  fun destroySeparation(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_ERROR, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
       return
     }
     stopActiveLivePipeline(instanceId)
@@ -453,7 +453,7 @@ internal class SherpaOnnxSeparationHelper(
       val expectedStems = nativeGetSeparationNumStems(instanceId)
       if (expectedStems <= 0) {
         promise.reject(
-          SeparationErrorCodes.SEPARATION_ERROR,
+          SeparationErrorCodes.SEPARATION_FAILED,
           "Separation instance not found: $instanceId",
         )
         return
@@ -513,16 +513,16 @@ internal class SherpaOnnxSeparationHelper(
 
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
-        error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
+        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
       }
 
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
-        error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
+        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
       }
 
       val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-        ?: error("LIVE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
+        ?: error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
 
       val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
       stopActiveLivePipeline(instanceId)
@@ -548,20 +548,20 @@ internal class SherpaOnnxSeparationHelper(
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation live overload failed", e)
       promise.reject(
-        SeparationErrorCodes.OFFLINE_OOM,
+        SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
         OfflineOomError.message("separation"),
         e,
       )
     } catch (e: Exception) {
       val msg = e.message ?: "live offline separation failed"
       val code = when {
-        msg.startsWith("OFFLINE_OOM") -> SeparationErrorCodes.OFFLINE_OOM
-        msg.startsWith("LIVE_OFFLINE_SEGMENTATION_REQUIRED") ->
-          "LIVE_OFFLINE_SEGMENTATION_REQUIRED"
-        else -> SeparationErrorCodes.SEPARATION_ERROR
+        msg.startsWith("SEPARATION_OUT_OF_MEMORY") -> SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY
+        msg.startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED") ->
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
+        else -> SeparationErrorCodes.SEPARATION_FAILED
       }
       val rejectMsg =
-        if (code == SeparationErrorCodes.OFFLINE_OOM) {
+        if (code == SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY) {
           OfflineOomError.message("separation")
         } else {
           msg

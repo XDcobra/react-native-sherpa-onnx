@@ -5,7 +5,7 @@ jest.mock('react-native', () => ({
     }
   },
   TurboModuleRegistry: {
-    getEnforcing: () => ({ installJSI: () => true }),
+    getEnforcing: () => ({ installJsi: () => true }),
   },
 }));
 

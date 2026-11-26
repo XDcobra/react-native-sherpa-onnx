@@ -46,7 +46,7 @@ const pipeline = await tagger.tag(audioIn, textOut, {
     // Or continuous_frames with checkpointIntervalMs >= 1500
   },
   onSegment: (e) =>
-    console.log(e.segmentIndex, e.result.primary?.name, e.durationMs),
+    console.log(e.segmentIndex, e.result.primary?.name, e.durationUs),
 });
 
 await startMicToLiveAudioBuffer(audioIn);
@@ -77,7 +77,7 @@ Mixed live/offline arguments throw `AUDIO_TAGGING_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live audio tagging must cut the incoming audio stream into committed spans before each offline tagging step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). Audio tagging attaches the engine — you do **not** pass a pre-built VAD segment from the app.
+Live audio tagging must cut the incoming audio stream into committed spans before each offline tagging step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). Audio tagging attaches the engine — you do **not** pass a pre-built VAD segment from the app.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -90,7 +90,7 @@ Live audio tagging must cut the incoming audio stream into committed spans befor
 
 ### Live span floor (`AUDIO_TAGGING_LIVE_MIN_SPAN_MS`)
 
-Live workers skip spans shorter than **1500 ms**. JS `assertAudioTaggingLiveSpanPolicy` rejects policies that cannot meet that floor:
+Live workers skip spans shorter than **1500 ms**. The JS layer rejects policies that cannot meet that floor:
 
 | Evaluator | Constraint |
 | --- | --- |
@@ -122,7 +122,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Tag **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`STREAMING_PIPELINE_ERROR`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
 
 ## API reference
 
@@ -169,8 +169,8 @@ Each committed span also writes one LiveText segment to `textOut`:
 | --- | --- |
 | `text` | Primary event `name` (highest probability) |
 | `source` | `'audio_tagging'` |
-| `timestamps` | `[startTime, endTime]` (seconds) |
-| `meta.durationMs` | Span duration in ms |
+| `timestampsUs` | `[startUs, endUs]` (µs) |
+| `meta.durationUs` | Span duration in µs |
 | `meta.events` | Nested top-K array `[{ name, index, prob }]` |
 
 LiveText `meta` is a Fabric-safe JSON tree. The JS `onSegment` callback maps it into `AudioTaggingLiveSegmentEvent.result`.
@@ -253,10 +253,10 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, or non-live `targetSegmentBuffer`. |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
 | `AUDIO_TAGGING_*` / `SEGMENT_*` | Same codes as [offline audio tagging](audio-tagging-offline.md#error-codes). |
 
 ## Use case examples

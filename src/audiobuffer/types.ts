@@ -8,6 +8,7 @@
 
 import type { StreamEventSpec } from '../pipeline/streamEvents';
 import type { SegmentationPolicy } from '../segment/engine-types';
+export type { AudioTimeRange } from '../audio/types';
 
 // ========== Buffer Kinds ==========
 
@@ -33,8 +34,8 @@ export interface OfflineAudioBufferInfo {
   channelCount: number;
   /** Total interleaved samples across all channels (frames * `channelCount`). */
   numSamples: number;
-  /** `numSamples / channelCount / sampleRate`, in milliseconds. */
-  durationMs: number;
+  /** `numSamples / channelCount / sampleRate`, in microseconds (computed natively from the frames). */
+  durationUs: number;
   /** Storage strategy: "ram" for heap-backed, "mmap" for memory-mapped file. */
   storageKind?: 'ram' | 'mmap';
 }
@@ -109,7 +110,8 @@ export interface LiveAudioBufferInfo {
   sampleRate: number;
   channelCount: number;
   numSamples: number;
-  durationMs: number;
+  /** Retained frames in microseconds (computed natively from the frames). */
+  durationUs: number;
   totalSamplesWritten: number;
   /** Ring cache evictions. Not data loss when spool is active. */
   ringEvictedSamples: number;
@@ -224,7 +226,8 @@ export interface LiveAudioBufferSegmentEvent {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the segment, in µs. */
+  durationUs: number;
   confidence?: number;
   reason?: string;
   source?: string;
@@ -241,7 +244,7 @@ export interface LiveAudioBufferSegmentEvent {
  * - 'auto' (default): spool exists for the session (native trim enforcement not implemented yet).
  * - 'session': spool retains every sample until buffer release.
  * - 'none': no spool; ring-only; lossless only if consumer never lags.
- * - { mode: 'maxSeconds', seconds, path? }: currently accepted but not trimmed yet; behaves like session retention.
+ * - { mode: 'maxDuration', maxMs, path? }: currently accepted but not trimmed yet; behaves like session retention.
  *
  * A spool file the SDK creates itself is deleted on release; a `path` you pass is kept.
  * - { mode: 'path', path, trim? }: explicit persistence path.
@@ -250,11 +253,11 @@ export type LiveBufferRetention =
   | 'auto'
   | 'session'
   | 'none'
-  | { mode: 'maxSeconds'; seconds: number; path?: string }
+  | { mode: 'maxDuration'; maxMs: number; path?: string }
   | {
       mode: 'path';
       path: string;
-      trim?: 'auto' | 'session' | { maxSeconds: number };
+      trim?: 'auto' | 'session' | { maxMs: number };
     };
 
 /** Backpressure mode for producer append operations. */
@@ -270,10 +273,10 @@ export interface CreateEmptyLiveAudioBufferOptions {
   /** Number of channels. Only 1 (mono) is supported. */
   channelCount?: number;
   /**
-   * Duration of the in-memory ring cache in seconds. Default: 60.
+   * Duration of the in-memory ring cache in ms. Default: 60 000.
    * Samples older than this may still be readable via spool.
    */
-  ringSeconds?: number;
+  ringMs?: number;
   /**
    * Controls on-disk retention of appended samples.
    * Default: 'auto'.
@@ -328,12 +331,14 @@ export type OfflineFromLiveOptions = {
 export type OfflineFromOfflineOptions = {
   targetSampleRateHz?: number;
   /**
-   * Copy only `[startMs, endMs)` of the source (clamped to its length). The
-   * source is read in place; a range lying outside it rejects with
+   * Copy only `[fromUs, toUs)` of the source, in µs (clamped to its length;
+   * either end alone is allowed: default the start / the end). The source is
+   * read in place; a range lying outside it rejects with
    * `AUDIO_INVALID_ARGUMENT`. A multi-channel source keeps its channels; a
    * new rate needs a mono source.
    */
-  rangeMs?: AudioTimeRange;
+  fromUs?: number;
+  toUs?: number;
 };
 
 /** Options for {@link createOfflineAudioBufferFromDifference}. */
@@ -345,16 +350,10 @@ export type OfflineFromDifferenceOptions = {
   gain?: number;
 };
 
-/** A time range in an audio buffer, in ms from its start (`endMs` exclusive). */
-export interface AudioTimeRange {
-  startMs: number;
-  endMs: number;
-}
-
 /** Options for {@link createOfflineAudioBufferFromRanges}. */
 export interface OfflineFromRangesOptions {
-  /** Silence inserted between two copied ranges, in ms (default `0`). */
-  gapMs?: number;
+  /** Silence inserted between two copied ranges, in µs (default `0`). */
+  gapUs?: number;
   /**
    * Output sample rate. omitted / `0`: keep the source rate; `> 0`: resample
    * the result to that rate (one more native pass, see the docs).
@@ -366,12 +365,12 @@ export interface OfflineFromRangesOptions {
   onProgress?: (fraction: number) => void;
 }
 
-/** Where one copied range sits in the source and in the result, in ms. */
+/** Where one copied range sits in the source and in the result, in µs (from the frames). */
 export interface AudioRangeMapping {
-  sourceStartMs: number;
-  sourceEndMs: number;
-  outputStartMs: number;
-  outputEndMs: number;
+  sourceStartUs: number;
+  sourceEndUs: number;
+  outputStartUs: number;
+  outputEndUs: number;
 }
 
 /**
@@ -395,17 +394,17 @@ export const PipelineAudioErrorCode = {
   SAMPLE_RATE_MISMATCH: 'AUDIO_SAMPLE_RATE_MISMATCH',
   CHANNEL_COUNT_MISMATCH: 'AUDIO_CHANNEL_COUNT_MISMATCH',
   FILE_NOT_FOUND: 'AUDIO_FILE_NOT_FOUND',
-  FILE_READ_ERROR: 'AUDIO_FILE_READ_ERROR',
-  FILE_WRITE_ERROR: 'AUDIO_FILE_WRITE_ERROR',
+  FILE_READ_FAILED: 'AUDIO_FILE_READ_FAILED',
+  FILE_WRITE_FAILED: 'AUDIO_FILE_WRITE_FAILED',
   BUFFER_EMPTY: 'AUDIO_BUFFER_EMPTY',
-  SPOOL_NOT_AVAILABLE: 'AUDIO_SPOOL_NOT_AVAILABLE',
-  CAPTURE_ERROR: 'AUDIO_CAPTURE_ERROR',
+  SPOOL_UNAVAILABLE: 'AUDIO_SPOOL_UNAVAILABLE',
+  CAPTURE_FAILED: 'AUDIO_CAPTURE_FAILED',
   ALREADY_FINALIZED: 'AUDIO_ALREADY_FINALIZED',
   CURSOR_LAG_EXCEEDED: 'AUDIO_CURSOR_LAG_EXCEEDED',
-  TRANSFER_INVALID_STATE: 'TRANSFER_INVALID_STATE',
-  TRANSFER_SPOOL_UNAVAILABLE: 'TRANSFER_SPOOL_UNAVAILABLE',
-  TRANSFER_CURSORS_ACTIVE: 'TRANSFER_CURSORS_ACTIVE',
-  BUFFER_INVALIDATED: 'BUFFER_INVALIDATED',
+  TRANSFER_INVALID_STATE: 'AUDIO_TRANSFER_INVALID_STATE',
+  TRANSFER_SPOOL_UNAVAILABLE: 'AUDIO_TRANSFER_SPOOL_UNAVAILABLE',
+  TRANSFER_CURSORS_ACTIVE: 'AUDIO_TRANSFER_CURSORS_ACTIVE',
+  BUFFER_INVALIDATED: 'AUDIO_BUFFER_INVALIDATED',
   INTERNAL_ERROR: 'AUDIO_INTERNAL_ERROR',
 } as const;
 
@@ -580,7 +579,7 @@ export const DecodeErrorCode = {
   /** Error during decode loop (corrupted frames, read error). */
   FAILED: 'DECODE_FAILED',
   /** Resampling/downmix configuration failed. */
-  RESAMPLE_ERROR: 'DECODE_RESAMPLE_ERROR',
+  RESAMPLE_FAILED: 'DECODE_RESAMPLE_FAILED',
   /** Operation cancelled via AbortSignal. */
   CANCELLED: 'DECODE_CANCELLED',
   /** Permission denied accessing the source. */

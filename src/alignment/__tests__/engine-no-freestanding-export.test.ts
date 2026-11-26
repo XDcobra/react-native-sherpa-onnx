@@ -30,6 +30,7 @@ describe('alignment public exports', () => {
 
   it('exports only runtime alignment APIs expected in P1', () => {
     expect(Object.keys(alignment).sort()).toEqual([
+      'ALIGNMENT_MODEL_TYPES',
       'AlignmentErrorCode',
       'OrchestrationErrorCode',
       'accurateOptionsToModelConfig',

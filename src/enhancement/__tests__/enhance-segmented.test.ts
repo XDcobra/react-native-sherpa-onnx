@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeEnhancement: jest.fn(),
-    unloadEnhancement: jest.fn(),
+    destroyEnhancement: jest.fn(),
     enhanceOfflineAudioBuffers: jest.fn(),
     populateOfflineAudioBufferIfEmpty: jest.fn(),
   },
@@ -37,7 +37,7 @@ import { runOfflineEnhancementPipeline } from '../orchestrate';
 describe('enhancement segmented offline API', () => {
   const native = SherpaOnnx as unknown as {
     initializeEnhancement: jest.Mock;
-    unloadEnhancement: jest.Mock;
+    destroyEnhancement: jest.Mock;
     enhanceOfflineAudioBuffers: jest.Mock;
     populateOfflineAudioBufferIfEmpty: jest.Mock;
   };
@@ -48,7 +48,7 @@ describe('enhancement segmented offline API', () => {
       success: true,
       detectedModels: [],
     });
-    native.unloadEnhancement.mockResolvedValue(null);
+    native.destroyEnhancement.mockResolvedValue(null);
     native.enhanceOfflineAudioBuffers.mockResolvedValue(null);
     native.populateOfflineAudioBufferIfEmpty.mockResolvedValue(null);
     (releasePipelineAudioBuffer as jest.Mock).mockResolvedValue(undefined);

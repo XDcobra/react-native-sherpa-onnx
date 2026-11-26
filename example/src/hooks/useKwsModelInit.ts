@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { readFile } from '@dr.pogodin/react-native-fs';
 import {
-  createKeywordSpotting,
+  createKws,
   detectKwsModel,
-  type KeywordSpottingEngine,
+  type KwsEngine,
 } from 'react-native-sherpa-onnx/kws';
 import { getModelDisplayName } from '../modelConfig';
 import { clearKwsCache, getKwsCache, setKwsCache } from '../engineCache';
@@ -79,7 +79,7 @@ export function useKwsModelInit(options: UseKwsModelInitOptions = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const engineRef = useRef<KeywordSpottingEngine | null>(null);
+  const engineRef = useRef<KwsEngine | null>(null);
   const isEngineInitialized = initializedSummary != null;
 
   const setSelectedModelForInit = useCallback((modelId: string | null) => {
@@ -163,7 +163,7 @@ export function useKwsModelInit(options: UseKwsModelInitOptions = {}) {
         if (!det.isStreaming) {
           throw new Error('Detected pack is not streaming KWS');
         }
-        const eng = await createKeywordSpotting({
+        const eng = await createKws({
           modelSource,
           ...buildTuning(),
         });
@@ -229,7 +229,7 @@ export function useKwsModelInit(options: UseKwsModelInitOptions = {}) {
           `Custom init missing required paths: ${missing.join(', ')}`
         );
       }
-      const eng = await createKeywordSpotting({
+      const eng = await createKws({
         initMode: 'custom',
         modelType: customInitForm.modelType,
         customConfig: {

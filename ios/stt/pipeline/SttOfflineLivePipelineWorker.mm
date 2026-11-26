@@ -49,7 +49,7 @@ void SttOfflineLivePipelineWorker::onSegmentCommitted(
         textOutput_,
         result.text,
         result.tokens,
-        result.timestamps,
+        result.timestampsUs,
         "segmentation_engine",
         std::string{},
         &err

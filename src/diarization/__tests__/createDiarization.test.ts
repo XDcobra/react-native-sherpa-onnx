@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     detectDiarizationModel: jest.fn(),
     detectSpeakerEmbeddingModel: jest.fn(),
     initializeDiarization: jest.fn(),
-    unloadDiarization: jest.fn(),
+    destroyDiarization: jest.fn(),
     diarizeOffline: jest.fn(),
     reclusterDiarization: jest.fn(),
     getDiarizationClusterEmbeddings: jest.fn(),
@@ -68,7 +68,7 @@ describe('createDiarization', () => {
     detectDiarizationModel: jest.Mock;
     detectSpeakerEmbeddingModel: jest.Mock;
     initializeDiarization: jest.Mock;
-    unloadDiarization: jest.Mock;
+    destroyDiarization: jest.Mock;
     diarizeOffline: jest.Mock;
     reclusterDiarization: jest.Mock;
     getDiarizationClusterEmbeddings: jest.Mock;
@@ -81,7 +81,7 @@ describe('createDiarization', () => {
       success: true,
       sampleRate: 16000,
     });
-    native.unloadDiarization.mockResolvedValue(undefined);
+    native.destroyDiarization.mockResolvedValue(undefined);
     native.diarizeOffline.mockResolvedValue({
       success: true,
       segmentCount: 2,
@@ -130,7 +130,7 @@ describe('createDiarization', () => {
     ).not.toHaveBeenCalled();
 
     await engine.destroy();
-    expect(native.unloadDiarization).toHaveBeenCalledWith(engine.instanceId);
+    expect(native.destroyDiarization).toHaveBeenCalledWith(engine.instanceId);
   });
 
   it('rejects missing model sources', async () => {

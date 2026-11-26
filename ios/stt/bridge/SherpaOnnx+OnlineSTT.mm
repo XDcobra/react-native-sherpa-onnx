@@ -2,9 +2,9 @@
  * SherpaOnnx+OnlineSTT.mm
  *
  * Pipeline-only online STT bridge:
- * - initializeOnlineStt
+ * - initializeStreamingStt
  * - startSttPipeline (live audio -> live text)
- * - unloadOnlineStt
+ * - destroyStreamingStt
  */
 
 #import "../../SherpaOnnx.h"
@@ -25,6 +25,12 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+
+/** Endpoint rule times cross the bridge in ms; sherpa takes seconds. */
+static std::optional<double> SecondsFromMs(std::optional<double> ms) {
+  if (!ms.has_value()) return std::nullopt;
+  return ms.value() / 1000.0;
+}
 
 static std::unordered_map<std::string, std::unique_ptr<sherpaonnx::OnlineSttWrapper>> g_online_stt_instances;
 static std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
@@ -56,8 +62,8 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
 @implementation SherpaOnnx (OnlineSTT)
 
-- (void)initializeOnlineStt:(NSString *)instanceId
-                               options:(JS::NativeSherpaOnnx::OnlineSttInitBridgeOptions &)options
+- (void)initializeStreamingStt:(NSString *)instanceId
+                               options:(JS::NativeSherpaOnnx::StreamingSttInitBridgeOptions &)options
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
@@ -96,14 +102,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     auto blankPenalty = options.blankPenalty();
     auto debug = options.debug();
     auto rule1MustContainNonSilence = options.rule1MustContainNonSilence();
-    auto rule1MinTrailingSilence = options.rule1MinTrailingSilence();
-    auto rule1MinUtteranceLength = options.rule1MinUtteranceLength();
+    auto rule1MinTrailingSilence = SecondsFromMs(options.rule1MinTrailingSilenceMs());
+    auto rule1MinUtteranceLength = SecondsFromMs(options.rule1MinUtteranceLengthMs());
     auto rule2MustContainNonSilence = options.rule2MustContainNonSilence();
-    auto rule2MinTrailingSilence = options.rule2MinTrailingSilence();
-    auto rule2MinUtteranceLength = options.rule2MinUtteranceLength();
+    auto rule2MinTrailingSilence = SecondsFromMs(options.rule2MinTrailingSilenceMs());
+    auto rule2MinUtteranceLength = SecondsFromMs(options.rule2MinUtteranceLengthMs());
     auto rule3MustContainNonSilence = options.rule3MustContainNonSilence();
-    auto rule3MinTrailingSilence = options.rule3MinTrailingSilence();
-    auto rule3MinUtteranceLength = options.rule3MinUtteranceLength();
+    auto rule3MinTrailingSilence = SecondsFromMs(options.rule3MinTrailingSilenceMs());
+    auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
     NSString *modelingUnit = options.modelingUnit();
     NSString *bpeVocab = options.bpeVocab();
     std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";
@@ -266,7 +272,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         auto it = g_pa_live.find(inputBufferKey);
         if (it == g_pa_live.end() || it->second == nullptr) {
             if (g_pa_invalidated_live_ids.find(inputBufferKey) != g_pa_invalidated_live_ids.end()) {
-                reject(@"BUFFER_INVALIDATED",
+                reject(@"AUDIO_BUFFER_INVALIDATED",
                        [NSString stringWithFormat:@"Input live audio buffer is invalidated after transfer: %@", audioInLiveBufferId], nil);
             } else {
                 reject(@"STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
@@ -314,7 +320,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 
     if (!wrapper->createStream(streamId, "")) {
-        reject(@"STREAMING_PIPELINE_ERROR", @"Failed to create STT pipeline stream", nil);
+        reject(@"PIPELINE_FAILED", @"Failed to create STT pipeline stream", nil);
         return;
     }
 
@@ -342,14 +348,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
     } catch (const std::exception &e) {
         wrapper->releaseStream(streamId);
-        reject(@"STREAMING_PIPELINE_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+        reject(@"PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);
     } catch (...) {
         wrapper->releaseStream(streamId);
-        reject(@"STREAMING_PIPELINE_ERROR", @"Failed to start STT pipeline", nil);
+        reject(@"PIPELINE_FAILED", @"Failed to start STT pipeline", nil);
     }
 }
 
-- (void)unloadOnlineStt:(NSString *)instanceId
+- (void)destroyStreamingStt:(NSString *)instanceId
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
@@ -394,7 +400,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
         resolve(nil);
     } @catch (NSException *exception) {
-        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"unloadOnlineStt failed: %@", exception.reason], nil);
+        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
     }
 }
 

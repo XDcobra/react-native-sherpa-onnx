@@ -207,7 +207,7 @@ class SherpaOnnxOcrHelper(
     return File(first).parent
   }
 
-  fun unloadOcr(instanceId: String, promise: Promise) {
+  fun destroyOcr(instanceId: String, promise: Promise) {
     val sentinel = instances.remove(instanceId)
     if (sentinel == null) {
       promise.resolve(null)
@@ -217,7 +217,7 @@ class SherpaOnnxOcrHelper(
       try {
         OcrNative.nativeUnload(instanceId)
       } catch (e: Exception) {
-        Log.w(TAG, "unloadOcr native error: ${e.message}")
+        Log.w(TAG, "destroyOcr native error: ${e.message}")
       }
     }
     promise.resolve(null)

@@ -10,7 +10,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     feedStreamingDiarization: jest.fn(),
     flushStreamingDiarization: jest.fn(),
     resetStreamingDiarization: jest.fn(),
-    releaseStreamingDiarization: jest.fn(),
+    destroyStreamingDiarization: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -105,7 +105,7 @@ describe('createStreamingDiarization', () => {
     expect(engine.maxSpeakers).toBe(4);
     expect(engine.feedSamples).toBe(160000);
     expect(engine.strideSamples).toBe(158720);
-    expect(engine.latencySeconds).toBe(10.0);
+    expect(engine.latencyUs).toBe(10_000_000);
 
     expect(SherpaOnnx.initializeStreamingDiarization).toHaveBeenCalledWith(
       expect.stringMatching(/^diar_stream_/),
@@ -139,7 +139,7 @@ describe('createStreamingDiarization', () => {
 
     expect(engine.feedSamples).toBe(16640);
     expect(engine.strideSamples).toBe(7680);
-    expect(engine.latencySeconds).toBe(1.04);
+    expect(engine.latencyUs).toBe(1_040_000);
 
     expect(SherpaOnnx.initializeStreamingDiarization).toHaveBeenCalledWith(
       expect.stringMatching(/^diar_stream_/),
@@ -259,10 +259,12 @@ describe('createStreamingDiarization', () => {
     });
 
     const fed = await engine.feed('off_audio_1');
-    expect(fed).toEqual([{ start: 0.1, end: 1.5, speaker: 0 }]);
+    expect(fed).toEqual([{ startUs: 100_000, endUs: 1_500_000, speaker: 0 }]);
 
     const flushed = await engine.flush();
-    expect(flushed).toEqual([{ start: 1.5, end: 2.0, speaker: 1 }]);
+    expect(flushed).toEqual([
+      { startUs: 1_500_000, endUs: 2_000_000, speaker: 1 },
+    ]);
   });
 
   it('detects model and forwards quantization in auto mode', async () => {

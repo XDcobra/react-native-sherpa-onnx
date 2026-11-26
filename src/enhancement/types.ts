@@ -71,7 +71,7 @@ export function voiceSampleFromInitOptions(
   return options.voiceSample;
 }
 
-export type EnhancementInitOptionsShared = {
+export type EnhancementInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -90,7 +90,7 @@ type EnhancementVoiceSampleInitFor<T extends EnhancementConcreteModelType> =
     : { voiceSample?: never };
 
 export type EnhancementAutoInitializeOptionsAuto =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -99,7 +99,7 @@ export type EnhancementAutoInitializeOptionsAuto =
   };
 
 export type EnhancementAutoInitializeOptionsGtcrn =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -108,7 +108,7 @@ export type EnhancementAutoInitializeOptionsGtcrn =
   };
 
 export type EnhancementAutoInitializeOptionsDpdfnet =
-  EnhancementInitOptionsShared & {
+  EnhancementInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -117,7 +117,7 @@ export type EnhancementAutoInitializeOptionsDpdfnet =
   };
 
 export type EnhancementAutoInitializeOptionsVoxlock =
-  EnhancementInitOptionsShared &
+  EnhancementInitializeOptionsShared &
     EnhancementVoiceSampleInitFor<'voxlock'> & {
       initMode?: 'auto';
       modelSource: FileSource;
@@ -134,7 +134,7 @@ export type EnhancementAutoInitializeOptions =
 export type EnhancementCustomInitializeOptions<
   T extends EnhancementConcreteModelType = EnhancementConcreteModelType
 > = {
-  [K in T]: EnhancementInitOptionsShared &
+  [K in T]: EnhancementInitializeOptionsShared &
     EnhancementVoiceSampleInitFor<K> & {
       initMode: 'custom';
       modelType: K;
@@ -161,7 +161,7 @@ export interface EnhanceOptions {
   /**
    * With segmentation: keep `audioOut` on the input's timeline (same length).
    * Time no segment covers is the untouched input (`fill: 'input'`, default)
-   * or silence; seams are crossfaded (`crossfadeMs`, default 10).
+   * or silence; seams are crossfaded (`crossfadeUs`, default 10 000).
    * Without it the cleaned segments are joined back to back.
    */
   preserveTiming?: boolean | AudioPreserveTimingOptions;
@@ -210,13 +210,13 @@ type EnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * Read-only input offline buffer; writes denoised PCM into empty `audioOut`.
    * Both arguments must resolve to offline audio buffer ids (`off_*`).
    * `audioIn` must be populated; `audioOut` must be empty (created via `createEmptyOfflineAudioBuffer`).
-   * @throws {Error} `ENHANCEMENT_ERROR` — native enhance failed.
+   * @throws {Error} `ENHANCEMENT_FAILED` — native enhance failed.
    * @throws {Error} `ENHANCEMENT_BUFFER_NOT_FOUND` — input or output buffer is unknown.
    * @throws {Error} `ENHANCEMENT_BUFFER_KIND_MISMATCH` — buffer is not the required offline kind.
    * @throws {Error} `ENHANCEMENT_BUFFER_EMPTY` — input audio has no samples.
    * @throws {Error} `ENHANCEMENT_OUTPUT_NOT_EMPTY` — `audioOut` already has samples.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory.
    */
   enhance(
     audioIn: OfflineAudioBufferIdSource,
@@ -229,9 +229,9 @@ type EnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * Consumes committed speech chunks from a live input buffer and writes
    * denoised committed chunks to a live audio output buffer.
    * Restricted to `continuous_frames` segmentation policies.
-   * @throws {Error} `ENHANCE_INVALID_ARGUMENT` — live/offline overload mismatch.
-   * @throws {Error} `ENHANCEMENT_ERROR` — live segment buffer missing or native pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — live/offline overload mismatch.
+   * @throws {Error} `ENHANCEMENT_FAILED` — live segment buffer missing or native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live audio buffer is unknown.
    */
   enhance(

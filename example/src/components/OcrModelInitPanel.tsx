@@ -21,7 +21,7 @@ import {
   type OcrRecognizeInstructionState,
 } from './ocr/OcrFamilyPublicApiFields';
 import { getModelDisplayName } from '../modelConfig';
-import { isDbDetectorOcrFamily } from '../utils/ocrModelCatalog';
+import { isDbDetectorOcrModelType } from '../utils/ocrModelCatalog';
 import {
   OCR_MAX_THREADS,
   OCR_MAX_UNCLIP,
@@ -52,7 +52,7 @@ export function OcrModelInitPanel({
 }: Props) {
   const busy = disabled || ocr.initBusy;
   const family = ocr.selectedFamily;
-  const showDbDetector = isDbDetectorOcrFamily(family);
+  const showDbDetector = isDbDetectorOcrModelType(family);
   const [providerPickerOpen, setProviderPickerOpen] = useState(false);
   const unclipTrackWidthRef = useRef(0);
 
@@ -87,7 +87,7 @@ export function OcrModelInitPanel({
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
       <Text style={styles.sectionHint}>
-        Pick a pack — section 1 then shows only that family’s public createOCR
+        Pick a pack — section 1 then shows only that family’s public createOcr
         and recognize fields (instruction.task, maxNewTokens, detector, …).
         Bundled example pack: ppocrv6-tiny. Other families via the download
         manager.

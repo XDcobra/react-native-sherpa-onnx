@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeLanguageId: jest.fn(),
     identifyLanguageOffline: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     detectLanguageIdModel: jest.fn(),
     getCustomModelPathRequirements: jest.fn(async () => ({
       category: 'languageId',
@@ -44,9 +44,9 @@ jest.mock('../../detect/resolveModelInput', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createLanguageIdentification, LanguageIdErrorCode } from '../index';
+import { createLanguageId, LanguageIdErrorCode } from '../index';
 
-describe('createLanguageIdentification', () => {
+describe('createLanguageId', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -67,7 +67,7 @@ describe('createLanguageIdentification', () => {
       success: true,
     });
 
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       modelSource: { kind: 'fs', path: '/models/whisper-tiny' },
       quantization: 'int8',
       numThreads: 2,
@@ -95,7 +95,7 @@ describe('createLanguageIdentification', () => {
       success: true,
     });
 
-    const engine = await createLanguageIdentification({
+    const engine = await createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/custom/encoder.onnx' },
         decoder: { kind: 'fs', path: '/custom/decoder.onnx' },
@@ -115,14 +115,14 @@ describe('createLanguageIdentification', () => {
   });
 
   it('rejects if neither modelSource nor customConfig is provided', async () => {
-    await expect(createLanguageIdentification({} as any)).rejects.toThrow(
+    await expect(createLanguageId({} as any)).rejects.toThrow(
       LanguageIdErrorCode.INVALID_ARGUMENT
     );
   });
 
   it('rejects if both modelSource and customConfig are provided', async () => {
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
         customConfig: {
           encoder: { kind: 'fs', path: '/e.onnx' },
@@ -139,7 +139,7 @@ describe('createLanguageIdentification', () => {
     });
 
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/invalid' },
       })
     ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
@@ -160,7 +160,7 @@ describe('createLanguageIdentification', () => {
     });
 
     await expect(
-      createLanguageIdentification({
+      createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
       })
     ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
@@ -178,7 +178,7 @@ describe('createLanguageIdentification', () => {
         success: true,
       });
 
-      engine = await createLanguageIdentification({
+      engine = await createLanguageId({
         modelSource: { kind: 'fs', path: '/models/whisper' },
       });
     });
@@ -186,7 +186,7 @@ describe('createLanguageIdentification', () => {
     it('evaluates language from offline audio buffer ID', async () => {
       (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
         lang: 'de',
-        audioDuration: 4.5,
+        audioDurationUs: 4_500_000,
         elapsedMs: 85,
       });
 
@@ -202,7 +202,7 @@ describe('createLanguageIdentification', () => {
       );
       expect(res).toEqual({
         lang: 'de',
-        audioDuration: 4.5,
+        audioDurationUs: 4_500_000,
         elapsedMs: 85,
       });
     });
@@ -210,7 +210,7 @@ describe('createLanguageIdentification', () => {
     it('evaluates language from OfflineAudioBufferRef object', async () => {
       (SherpaOnnx.identifyLanguageOffline as jest.Mock).mockResolvedValue({
         lang: 'en',
-        audioDuration: 2.1,
+        audioDurationUs: 2_100_000,
         elapsedMs: 40,
       });
 
@@ -246,11 +246,11 @@ describe('createLanguageIdentification', () => {
     });
 
     it('unloads native resources on destroy and prevents subsequent identify calls', async () => {
-      (SherpaOnnx.unloadLanguageId as jest.Mock).mockResolvedValue(undefined);
+      (SherpaOnnx.destroyLanguageId as jest.Mock).mockResolvedValue(undefined);
 
       await engine.destroy();
 
-      expect(SherpaOnnx.unloadLanguageId).toHaveBeenCalledWith(
+      expect(SherpaOnnx.destroyLanguageId).toHaveBeenCalledWith(
         engine.instanceId
       );
 
@@ -260,12 +260,12 @@ describe('createLanguageIdentification', () => {
     });
 
     it('destroy is idempotent', async () => {
-      (SherpaOnnx.unloadLanguageId as jest.Mock).mockResolvedValue(undefined);
+      (SherpaOnnx.destroyLanguageId as jest.Mock).mockResolvedValue(undefined);
 
       await engine.destroy();
       await engine.destroy();
 
-      expect(SherpaOnnx.unloadLanguageId).toHaveBeenCalledTimes(1);
+      expect(SherpaOnnx.destroyLanguageId).toHaveBeenCalledTimes(1);
     });
   });
 });

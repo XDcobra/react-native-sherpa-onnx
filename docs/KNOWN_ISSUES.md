@@ -8,7 +8,7 @@ Short, SDK-facing notes so we do not lose track and others can find them quickly
 
 **Was:** older sherpa-onnx Zipvoice built a **`MatchaTtsLexicon`** and called **`SHERPA_ONNX_EXIT(-1)`** when the lexicon path was empty — init aborted the process.
 
-**Now (sherpa-onnx 2.0.1):** lexicon is loaded only when the path is non-empty. Init succeeds without it. Raw text without a lexicon (and without `synthesize({ tokens })`) yields empty audio → `TTS_GENERATE_ERROR`. `espeak-ng-data` in Zipvoice packs is ignored.
+**Now (sherpa-onnx 2.0.1):** lexicon is loaded only when the path is non-empty. Init succeeds without it. Raw text without a lexicon (and without `synthesize({ tokens })`) yields empty audio → `TTS_GENERATE_FAILED`. `espeak-ng-data` in Zipvoice packs is ignored.
 
 The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tts-models`) often **does not** ship `lexicon.txt` (only ONNX, `tokens.txt`, `pinyin.raw`, leftover `espeak-ng-data`, etc.).
 
@@ -33,7 +33,7 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 
 **Cause:** Upstream `KeywordSpotter` `InitKeywords` (from `keywordsFile`) calls **`SHERPA_ONNX_EXIT(-1)`** → `_Exit(-1)` when any keyword token is missing from pack `tokens.txt`. Common trigger: re-init with a **different language pack** while still pointing init at English ARPAbet (or other OOV) keywords from a previous session.
 
-**SDK mitigation:** `createKeywordSpotting` always constructs the spotter with the **pack** `keywords.txt`. Optional `keywordsPath` (and `spot({ keywords })`) are applied via **`createStream`**, which returns null on encode failure — surfaced as a Promise rejection instead of killing the process.
+**SDK mitigation:** `createKws` always constructs the spotter with the **pack** `keywords.txt`. Optional `keywordsPath` (and `spot({ keywords })`) are applied via **`createStream`**, which returns null on encode failure — surfaced as a Promise rejection instead of killing the process.
 
 **App guidance:** Prefer `spot({ keywords })` for open-vocab overrides. Keep keyword tokens in the pack’s inventory (use `text2token` against that pack’s `tokens.txt`). See [Streaming KWS](kws-streaming.md).
 

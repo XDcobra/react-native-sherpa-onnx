@@ -37,9 +37,9 @@ Live audio buffers are the usual **operand** for native workers (STT, enhancemen
 
 | When | What `info` means |
 | --- | --- |
-| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationMs: 0`). |
+| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationUs: 0`). |
 | **While recording** | Stale unless you call `refreshLiveAudioBufferInfo` / `refreshLiveAudioBufferRef`. For timers and meters, prefer **`onFramesAppended`** → `totalSamplesWritten` (and `sampleRate`). |
-| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationMs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
+| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationUs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
 | **Any time** | `getPipelineAudioBufferInfo` or `refreshLiveAudioBufferInfo` re-query native metadata. |
 
 While `state === 'recording'`, `info.numSamples` reflects the **ring window** (`min(totalSamplesWritten, windowCapacity)`), not always total session length.
@@ -153,7 +153,7 @@ import {
   stopMicToLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
@@ -171,7 +171,7 @@ import {
 const SAMPLE_RATE = 16000;
 
 // Online recognizer + text sink (same sample rate as `live` below).
-const recognizer = await createStreamingSTT({
+const recognizer = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });
@@ -205,7 +205,7 @@ const textOut = await createEmptyLiveTextBuffer({
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: SAMPLE_RATE,
   channelCount: 1,
-  windowSeconds: 120,
+  ringMs: 120_000,
   streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
   onFramesAppended: (e) => {
     // cheap: enough for meters / progress (no PCM on the bridge)
@@ -318,7 +318,7 @@ await releasePipelineAudioBuffer(live);
 - `startMicToLiveAudioBuffer`, `stopMicToLiveAudioBuffer`
 - `appendSamplesToLiveAudioBuffer`, `appendOfflineToLiveAudioBuffer`, `ingestFileToLiveAudioBuffer`, `finalizeLiveAudioBuffer` (returns `LiveAudioBufferFinishedRef`)
 - `getLiveAudioBufferSamplesSlice`
-- `installJSI`, `isJSIAvailable`
+- `installJsi`, `isJsiAvailable`
 - Callbacks: `onFramesAppended` / **`onSegment`** / `onError` on `createEmptyLiveAudioBuffer`, or `subscribeLiveAudioBufferEvents` (see [Live buffer callbacks](#live-buffer-callbacks-onframesappended-vs-onsegment))
 - High-frequency native → JS for appends: optional `streamEvents.framesAppended` (`enabled` + `minIntervalMs`); if omitted, registering `onFramesAppended` opts in to events (see [`CreateEmptyLiveAudioBufferOptions`](../src/audiobuffer/types.ts))
 
@@ -459,7 +459,7 @@ await ingest.done.catch(() => {
   // DECODE_CANCELLED is expected after cancel
 });
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 Call `finalizeLiveAudioBuffer` only after ingest reached a terminal state. This avoids
@@ -534,7 +534,7 @@ function finalizeLiveAudioBuffer(
 
 ```ts
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs, finished.info.state); // 'finished'
+console.log(finished.info.durationUs, finished.info.state); // 'finished'
 // finished.bufferId — same native id, branded as LiveBufferHandleFinished
 ```
 
@@ -654,7 +654,7 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
-| `AUDIO_CAPTURE_ERROR` | Microphone capture failed to start or continue |
+| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue |
 | `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
 | `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |
@@ -662,7 +662,7 @@ import {
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
 | `DECODE_FAILED` | Ingest decode loop failed while reading frames |
-| `DECODE_RESAMPLE_ERROR` | Ingest resample/downmix stage failed |
+| `DECODE_RESAMPLE_FAILED` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode/ingest failure |
@@ -700,7 +700,7 @@ const textOut = await createEmptyLiveTextBuffer({
     console.log('[stt segment]', seg?.text);
   },
 });
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-stt' },
   modelType: 'auto',
 });
@@ -727,7 +727,7 @@ const offline = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/tmp
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 await appendOfflineToLiveAudioBuffer(live, offline);
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 </details>

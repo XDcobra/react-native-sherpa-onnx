@@ -209,7 +209,7 @@ function wrapPlayer(
       return parseSnapshot(raw as Record<string, unknown>);
     }
     return parseSnapshot(
-      (await NativeSherpaOnnx.videoPreviewSnapshot(id)) as Record<
+      (await NativeSherpaOnnx.getVideoPreviewPlayerStatus(id)) as Record<
         string,
         unknown
       >
@@ -345,7 +345,7 @@ function wrapPlayer(
     getStatus: () =>
       guard(async () =>
         parseSnapshot(
-          (await NativeSherpaOnnx.videoPreviewSnapshot(id)) as Record<
+          (await NativeSherpaOnnx.getVideoPreviewPlayerStatus(id)) as Record<
             string,
             unknown
           >
@@ -414,7 +414,7 @@ function wrapPlayer(
       }
       destroyed = true;
       offEnded();
-      await NativeSherpaOnnx.releaseVideoPreviewPlayer(id);
+      await NativeSherpaOnnx.destroyVideoPreviewPlayer(id);
       await mixState.owned?.destroy().catch(() => undefined);
       await mixState.sources?.release();
       mixState.sources = null;
@@ -628,7 +628,7 @@ export async function createVideoPreviewPlayer(
           mixState
         );
       } catch (e) {
-        await NativeSherpaOnnx.releaseVideoPreviewPlayer(
+        await NativeSherpaOnnx.destroyVideoPreviewPlayer(
           String(raw.playerId)
         ).catch(() => undefined);
         await mixState.owned?.destroy().catch(() => undefined);

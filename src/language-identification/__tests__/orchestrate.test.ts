@@ -2,7 +2,7 @@ import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
   collectSpeechSpans,
   computeLanguageTimelineAndDistribution,
-  spanDurationMs,
+  spanDurationUs,
 } from '../orchestrate';
 
 describe('SLID orchestrate unit tests', () => {
@@ -16,7 +16,7 @@ describe('SLID orchestrate unit tests', () => {
           startSample: 0,
           endSample: 16000,
           sampleRate: 16000,
-          durationMs: 1000,
+          durationUs: 1_000_000,
         },
         {
           id: 'seg_2',
@@ -25,7 +25,7 @@ describe('SLID orchestrate unit tests', () => {
           startSample: 16000,
           endSample: 32000,
           sampleRate: 16000,
-          durationMs: 1000,
+          durationUs: 1_000_000,
           payload: { text: '', timingMode: 'accurate', granularity: 'word' },
         },
         {
@@ -35,7 +35,7 @@ describe('SLID orchestrate unit tests', () => {
           startSample: 32000,
           endSample: 32000, // zero length
           sampleRate: 16000,
-          durationMs: 0,
+          durationUs: 0,
         },
         {
           id: 'seg_4',
@@ -44,7 +44,7 @@ describe('SLID orchestrate unit tests', () => {
           startSample: 48000,
           endSample: 32000, // inverted
           sampleRate: 16000,
-          durationMs: 0,
+          durationUs: 0,
         },
         {
           id: 'seg_5',
@@ -53,7 +53,7 @@ describe('SLID orchestrate unit tests', () => {
           startSample: 48000,
           endSample: 80000,
           sampleRate: 16000,
-          durationMs: 2000,
+          durationUs: 2_000_000,
         },
       ];
 
@@ -64,8 +64,8 @@ describe('SLID orchestrate unit tests', () => {
     });
   });
 
-  describe('spanDurationMs', () => {
-    it('uses existing durationMs if positive', () => {
+  describe('spanDurationUs', () => {
+    it('uses existing durationUs if positive', () => {
       const span: SegmentMeta = {
         id: 's',
         sourceAudioBufferId: 'off_audio',
@@ -73,12 +73,12 @@ describe('SLID orchestrate unit tests', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1234,
+        durationUs: 1_234_000,
       };
-      expect(spanDurationMs(span)).toBe(1234);
+      expect(spanDurationUs(span)).toBe(1_234_000);
     });
 
-    it('derives duration from samples and sampleRate if durationMs missing', () => {
+    it('derives duration from samples and sampleRate if durationUs missing', () => {
       const span: SegmentMeta = {
         id: 's',
         sourceAudioBufferId: 'off_audio',
@@ -86,9 +86,9 @@ describe('SLID orchestrate unit tests', () => {
         startSample: 8000,
         endSample: 24000,
         sampleRate: 16000,
-        durationMs: 0,
+        durationUs: 0,
       };
-      expect(spanDurationMs(span)).toBe(1000);
+      expect(spanDurationUs(span)).toBe(1_000_000);
     });
   });
 
@@ -103,7 +103,7 @@ describe('SLID orchestrate unit tests', () => {
             startSample: 0,
             endSample: 48000,
             sampleRate: 16000,
-            durationMs: 3000,
+            durationUs: 3_000_000,
           },
           lang: 'en',
         },
@@ -115,7 +115,7 @@ describe('SLID orchestrate unit tests', () => {
             startSample: 48000,
             endSample: 96000,
             sampleRate: 16000,
-            durationMs: 3000,
+            durationUs: 3_000_000,
           },
           lang: 'en',
         },
@@ -127,7 +127,7 @@ describe('SLID orchestrate unit tests', () => {
             startSample: 112000,
             endSample: 176000,
             sampleRate: 16000,
-            durationMs: 4000,
+            durationUs: 4_000_000,
           },
           lang: 'de',
         },
@@ -146,29 +146,29 @@ describe('SLID orchestrate unit tests', () => {
       expect(res.segments).toHaveLength(3);
       expect(res.segments[0]).toEqual({
         segmentIndex: 0,
-        startTime: 0,
-        endTime: 3,
-        durationMs: 3000,
+        startUs: 0,
+        endUs: 3_000_000,
+        durationUs: 3_000_000,
         lang: 'en',
       });
       expect(res.segments[2]).toEqual({
         segmentIndex: 2,
-        startTime: 7,
-        endTime: 11,
-        durationMs: 4000,
+        startUs: 7_000_000,
+        endUs: 11_000_000,
+        durationUs: 4_000_000,
         lang: 'de',
       });
 
       // Switches: segment 0 (initial 'en'), segment 2 (switched to 'de')
       expect(res.switches).toHaveLength(2);
       expect(res.switches[0]).toEqual({
-        timestamp: 0,
+        atUs: 0,
         from: null,
         to: 'en',
         segmentIndex: 0,
       });
       expect(res.switches[1]).toEqual({
-        timestamp: 7,
+        atUs: 7_000_000,
         from: 'en',
         to: 'de',
         segmentIndex: 2,

@@ -630,7 +630,7 @@ export default function SpeakerIdentificationScreen() {
             onVerified: (e) => {
               const line = `#${e.segmentIndex} ${e.expectedName} → ${
                 e.matched ? 'match' : 'no match'
-              } (${e.durationMs}ms)`;
+              } (${Math.round(e.durationUs / 1000)}ms)`;
               lines.push(line);
               setLabeledLog([...lines]);
             },
@@ -680,7 +680,9 @@ export default function SpeakerIdentificationScreen() {
               },
               onLabeled: (e) => {
                 const name = e.speakerName ?? 'unknown';
-                const line = `#${e.segmentIndex} ${name} (${e.durationMs}ms)`;
+                const line = `#${e.segmentIndex} ${name} (${Math.round(
+                  e.durationUs / 1000
+                )}ms)`;
                 lines.push(line);
                 labelNames.push(name);
                 setLabeledLog([...lines]);
@@ -775,7 +777,7 @@ export default function SpeakerIdentificationScreen() {
       const liveIn = await createEmptyLiveAudioBuffer({
         sampleRate: LIVE_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
       });
       liveInRef.current = liveIn;
@@ -810,7 +812,9 @@ export default function SpeakerIdentificationScreen() {
             const speakerName = e.speakerName ?? 'unknown';
             const startTime = formatSecondsToMMSS(e.startSample / e.sampleRate);
             const endTime = formatSecondsToMMSS(e.endSample / e.sampleRate);
-            const left = `#${e.segmentIndex}: ${speakerName} (${e.durationMs}ms)`;
+            const left = `#${e.segmentIndex}: ${speakerName} (${Math.round(
+              e.durationUs / 1000
+            )}ms)`;
             const line = `${left}  ${startTime} - ${endTime}`;
             lines.push(line);
             events.push({
@@ -819,7 +823,7 @@ export default function SpeakerIdentificationScreen() {
               startSample: e.startSample,
               endSample: e.endSample,
               sampleRate: e.sampleRate,
-              durationMs: e.durationMs,
+              durationMs: Math.round(e.durationUs / 1000),
               confidence: e.confidence,
             });
             setLiveLabelLog([...lines.slice(-20)]);

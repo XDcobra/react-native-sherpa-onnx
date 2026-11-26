@@ -77,7 +77,7 @@ static NSDictionary *alignmentDetectResultToDict(
   return dict;
 }
 
-static NSString *const kAlignmentErrCode = @"ALIGNMENT_ERROR";
+static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
 static NSString *const kAlignmentErrTextBufferNotFound = @"ALIGNMENT_TEXT_BUFFER_NOT_FOUND";
 static NSString *const kAlignmentErrTextBufferKindMismatch = @"ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH";
 static NSString *const kAlignmentErrTextBufferEmpty = @"ALIGNMENT_TEXT_BUFFER_EMPTY";
@@ -89,7 +89,7 @@ static NSString *const kAlignmentErrNativeAccurateFailed = @"ALIGNMENT_NATIVE_AC
 static NSString *const kAlignmentErrForcedCtcFailed = @"ALIGNMENT_FORCED_CTC_FAILED";
 static NSString *const kAlignmentErrAnchorOutOfRange = @"ALIGNMENT_ANCHOR_OUT_OF_RANGE";
 static NSString *const kAlignmentErrNativeUnknown = @"ALIGNMENT_NATIVE_UNKNOWN";
-static NSString *const kAlignmentErrOfflineOom = @"OFFLINE_OOM";
+static NSString *const kAlignmentErrOfflineOom = @"ALIGNMENT_OUT_OF_MEMORY";
 static NSString *const kAlignmentOfflineOomMessage =
     @"Not enough memory for offline alignment. Please use smaller chunks or a streaming-friendly pipeline. "
     @"See docs/segmentation-engine.md for the segmentation engine.";
@@ -103,7 +103,7 @@ static NSString *extractAlignmentCodeFromMessage(NSString *message) {
   if (r.location == NSNotFound || r.location == 0) return kAlignmentErrCode;
   NSString *prefix = [[message substringToIndex:r.location]
       stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if ([prefix hasPrefix:@"ALIGNMENT_"] || [prefix isEqualToString:@"OFFLINE_OOM"]) {
+  if ([prefix hasPrefix:@"ALIGNMENT_"]) {
     return prefix;
   }
   return kAlignmentErrCode;
@@ -231,7 +231,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     auto result = sherpaonnx::DetectAlignmentModel(modelDirStr, modelTypeStr, quantStr);
     resolve(alignmentDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"DETECT_ERROR",
+    reject(@"ALIGNMENT_DETECT_FAILED",
            [NSString stringWithFormat:@"Alignment detect failed: %@",
                                       exception.reason],
            nil);
@@ -487,7 +487,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   numThreads);
             } catch (const std::exception &e) {
               throw std::runtime_error(
-                  std::string("ALIGNMENT_CONSTRAINED_ACCURATE_ERROR: constrained accurate run failed for anchor ") +
+                  std::string("ALIGNMENT_CONSTRAINED_ACCURATE_FAILED: constrained accurate run failed for anchor ") +
                   std::to_string(i) + ": " + e.what());
             }
             const std::string timingMode = alignmentTimingModeToSegmentTimingMode(chunkResult.timing_mode, "accurate");
@@ -505,7 +505,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
               r.startSample = startSample;
               r.endSample = endSample;
               r.sampleRate = inputSampleRate;
-              r.durationMs = static_cast<int>(((std::max(0, endSample - startSample) * 1000.0) / std::max(1, inputSampleRate)));
+              r.durationUs = seg_frames_to_us(std::max(0, endSample - startSample), inputSampleRate);
               NSDictionary *tokenMetadata = @{
                 @"constraintSource": @"vad",
                 @"constraintMode": @"hard",
@@ -629,7 +629,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           r.startSample = anchor.startSample;
           r.endSample = anchor.endSample;
           r.sampleRate = inputSampleRate;
-          r.durationMs = static_cast<int>(((std::max(0, anchor.endSample - anchor.startSample) * 1000.0) / std::max(1, inputSampleRate)));
+          r.durationUs = seg_frames_to_us(std::max(0, anchor.endSample - anchor.startSample), inputSampleRate);
           NSDictionary *tokenMetadata = @{
             @"mappingStrategy": @"vadMonotonicWeightDP",
             @"textUnitCount": @(units.size()),
@@ -681,7 +681,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         r.startSample = startSample;
         r.endSample = endSample;
         r.sampleRate = inputSampleRate;
-        r.durationMs = static_cast<int>(((std::max(0, endSample - startSample) * 1000.0) / std::max(1, inputSampleRate)));
+        r.durationUs = seg_frames_to_us(std::max(0, endSample - startSample), inputSampleRate);
         NSDictionary *payload = @{
           @"text": [NSString stringWithUTF8String:item.text.c_str()] ?: @"",
           @"timingMode": [NSString stringWithUTF8String:timingMode.c_str()] ?: @"",

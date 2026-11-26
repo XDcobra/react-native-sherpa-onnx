@@ -1,7 +1,7 @@
 import type {
   OcrContent,
   OcrElement,
-  OcrFamily,
+  OcrConcreteModelType,
   OcrRecognizeResult,
 } from 'react-native-sherpa-onnx/ocr';
 import type { TextSpatialSpan } from 'react-native-sherpa-onnx/textbuffer';
@@ -36,12 +36,12 @@ export function hasVlmRecognizeExtras(
   result: OcrRecognizeResult | null
 ): result is Extract<
   OcrRecognizeResult,
-  { family: 'doc_vlm' | 'nemotron_parse' | 'paddleocr_vl' }
+  { modelType: 'doc_vlm' | 'nemotron_parse' | 'paddleocr_vl' }
 > {
   return (
-    result?.family === 'doc_vlm' ||
-    result?.family === 'nemotron_parse' ||
-    result?.family === 'paddleocr_vl'
+    result?.modelType === 'doc_vlm' ||
+    result?.modelType === 'nemotron_parse' ||
+    result?.modelType === 'paddleocr_vl'
   );
 }
 
@@ -66,7 +66,7 @@ export function collectOcrResultTabs(input: {
 
 export function pickDefaultOcrResultTab(input: {
   origin: OcrResultOrigin | null;
-  family?: OcrFamily | null;
+  family?: OcrConcreteModelType | null;
   paddleocrVlTask?: string;
   incomplete?: boolean;
   tabs: readonly OcrResultTab[];

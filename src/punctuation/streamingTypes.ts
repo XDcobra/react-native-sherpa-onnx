@@ -14,14 +14,17 @@ export type StreamingPunctuationModelType =
   | StreamingPunctuationConcreteModelType
   | 'auto';
 
-export type StreamingPunctuationInitOptionsShared = {
+export const STREAMING_PUNCTUATION_MODEL_TYPES: readonly StreamingPunctuationModelType[] =
+  ['cnn_bilstm', 'auto'] as const;
+
+export type StreamingPunctuationInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
 export type StreamingPunctuationAutoInitializeOptions =
-  StreamingPunctuationInitOptionsShared & {
+  StreamingPunctuationInitializeOptionsShared & {
     initMode?: 'auto';
     /** OnlinePunctuation layout (CNN-BiLSTM + bpe.vocab). */
     modelSource: FileSource;
@@ -30,7 +33,7 @@ export type StreamingPunctuationAutoInitializeOptions =
   };
 
 export type StreamingPunctuationCustomInitializeOptions =
-  StreamingPunctuationInitOptionsShared & {
+  StreamingPunctuationInitializeOptionsShared & {
     initMode: 'custom';
     modelType: StreamingPunctuationConcreteModelType;
     customConfig: import('./customConfig').StreamingPunctuationCustomConfig;
@@ -77,8 +80,8 @@ export type StreamingPunctuationEngine = {
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — `textIn` is not a `txt_live_*` buffer.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `PUNCTUATION_INSTANCE_NOT_FOUND` — engine was destroyed.
-   * @throws {Error} `PUNCTUATION_ERROR` — native online punctuate failed.
-   * @throws {Error} `PUNCTUATION_PIPELINE_ERROR` — native pipeline worker failed.
+   * @throws {Error} `PUNCTUATION_FAILED` — native online punctuate failed.
+   * @throws {Error} `PUNCTUATION_PIPELINE_FAILED` — native pipeline worker failed.
    * @throws {Error} `TEXT_BUFFER_KIND_MISMATCH` — buffer is not the required live text kind.
    * @throws {Error} `TEXT_INVALID_STATE` — live text buffer is not recording.
    */

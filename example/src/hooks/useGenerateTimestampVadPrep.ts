@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   detectVadModel,
-  type VADConcreteModelType,
+  type VadConcreteModelType,
 } from 'react-native-sherpa-onnx/vad';
 import { getModelDisplayName } from '../modelConfig';
 import {
@@ -38,7 +38,7 @@ export function useGenerateTimestampVadPrep() {
     null
   );
   const [preparedModelType, setPreparedModelType] =
-    useState<VADConcreteModelType | null>(null);
+    useState<VadConcreteModelType | null>(null);
   const [initializedSummary, setInitializedSummary] = useState<string | null>(
     null
   );

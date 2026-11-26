@@ -33,7 +33,7 @@ Features (STT, TTS, enhancement, punctuation, …) pass **`segmentation`** on th
 | Option | Meaning |
 | --- | --- |
 | `errorRecovery`, `maxRetriesPerSegment`, `retryExhaustedFallback` | What happens when a segment fails |
-| `onProgress` | Called at the start of each segment and retry. Audio input adds `currentSegmentStartMs` / `currentSegmentEndMs` (position in the input, ms) |
+| `onProgress` | Called at the start of each segment and retry. Audio input adds `currentSegmentStartUs` / `currentSegmentEndUs` (position in the input, µs) |
 | `signal` | `AbortSignal`. Checked before the run and before each segment and retry; a running segment finishes first. Rejects with `code: 'ORCHESTRATION_CANCELLED'`, `name: 'AbortError'` |
 
 ### Evaluators (domain & behavior)
@@ -47,8 +47,8 @@ Offline speech segmentation (and the offline audio pipelines and offline VAD tha
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |
 | `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
 | `speech_energy_silence` | ✅ Speech | ✅ Speech | Spans from energy + silence (`silenceThresholdMs`, `energyThresholdDb`, `minSegmentMs`, `maxSegmentMs`, `hangoverMs`). No VAD ONNX. |
-| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVAD`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
-| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOn`, `minDurationOff` (seconds). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
+| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVad`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
+| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOnMs`, `minDurationOffMs` (ms). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
 | `continuous_frames` | ❌ Offline → `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
 
 ### Text `sentenceBoundary` delimiters
@@ -66,7 +66,7 @@ Optional **`sentenceBoundaryChars`** (`string[]`, non-empty after validation) re
 
 The segmentation engine is the core runtime for the **Live Overload** feature. When an offline-only model (like Whisper or CT-Transformer) is used for live transcription or synthesis, the SDK automatically attaches a segmentation engine to the input live buffer. This engine is responsible for splitting the continuous live stream into discrete segments that the monolithic offline model can process.
 
-For this reason, `segmentation.policy` is **mandatory** when using `createSTT`, `createTTS`, `createOfflinePunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
+For this reason, `segmentation.policy` is **mandatory** when using `createStt`, `createTts`, `createPunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
 
 ## Quick start
 
@@ -574,7 +574,7 @@ import {
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |
 
-**`OFFLINE_OOM` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to this code (`OFFLINE_OOM`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
+**`<MODULE>_OUT_OF_MEMORY` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to their module code (for example `STT_OUT_OF_MEMORY`, `SEPARATION_OUT_OF_MEMORY`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
 
 Other errors can come from feature engines, buffer modules, or native dependencies. For feature-specific codes, see each feature guide.
 

@@ -165,8 +165,8 @@ class SherpaOnnxVadHelper(
       for (item in raw) {
         val start = (item["startSample"] as? Number)?.toInt() ?: 0
         val end = (item["endSample"] as? Number)?.toInt() ?: start
-        val durationMs = (item["durationMs"] as? Number)?.toInt() ?: 0
-        out.add(VadSegment(startSample = start, endSample = end, durationMs = durationMs))
+        val durationUs = (item["durationUs"] as? Number)?.toLong() ?: 0L
+        out.add(VadSegment(startSample = start, endSample = end, durationUs = durationUs))
       }
       return out
     }
@@ -314,7 +314,7 @@ class SherpaOnnxVadHelper(
     val parsed = VadInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        VadErrorCodes.MODEL_INIT_FAILED,
+        VadErrorCodes.INIT_FAILED,
         if (options?.hasKey("initMode") == true && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -330,7 +330,7 @@ class SherpaOnnxVadHelper(
         initializeVadAuto(instanceId, parsed, promise)
       }
     } catch (e: Exception) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "Failed to initialize VAD runtime: ${e.message}", e)
+      promise.reject(VadErrorCodes.INIT_FAILED, "Failed to initialize VAD runtime: ${e.message}", e)
     }
   }
 
@@ -341,12 +341,12 @@ class SherpaOnnxVadHelper(
   ) {
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "custom init requires a concrete modelType")
+      promise.reject(VadErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
       return
     }
     if (modelTypeStr != "silero_vad" && modelTypeStr != "ten_vad") {
       promise.reject(
-        VadErrorCodes.MODEL_INIT_FAILED,
+        VadErrorCodes.INIT_FAILED,
         "Unsupported VAD model type: $modelTypeStr",
       )
       return
@@ -354,7 +354,7 @@ class SherpaOnnxVadHelper(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("vad", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, errorMsg)
+      promise.reject(VadErrorCodes.INIT_FAILED, errorMsg)
       return
     }
 
@@ -379,13 +379,13 @@ class SherpaOnnxVadHelper(
     val ok = detect?.get("success") as? Boolean ?: false
     if (!ok) {
       val reason = detect?.get("error") as? String ?: "Failed to detect VAD model"
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, reason)
+      promise.reject(VadErrorCodes.INIT_FAILED, reason)
       return
     }
     val resolvedModelType = (detect["modelType"] as? String)?.trim().orEmpty()
     if (resolvedModelType != "silero_vad" && resolvedModelType != "ten_vad") {
       promise.reject(
-        VadErrorCodes.MODEL_INIT_FAILED,
+        VadErrorCodes.INIT_FAILED,
         "Unsupported VAD model type: $resolvedModelType",
       )
       return
@@ -427,7 +427,7 @@ class SherpaOnnxVadHelper(
     }
     if (strictRuntimeOptions == null) {
       promise.reject(
-        VadErrorCodes.MODEL_INIT_FAILED,
+        VadErrorCodes.INIT_FAILED,
         "VAD runtime options mismatch for model type: $resolvedModelType",
       )
       return
@@ -457,7 +457,7 @@ class SherpaOnnxVadHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, err)
+      promise.reject(VadErrorCodes.INIT_FAILED, err)
       return
     }
 
@@ -478,7 +478,7 @@ class SherpaOnnxVadHelper(
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
     val cfg = instances[instanceId]
     if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance not initialized: $instanceId")
+      promise.reject(VadErrorCodes.INIT_FAILED, "VAD instance not initialized: $instanceId")
       return
     }
     val oldPid = instancePipeline[instanceId]
@@ -531,7 +531,7 @@ class SherpaOnnxVadHelper(
   ) {
     val cfg = instances[instanceId]
     if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance not initialized: $instanceId")
+      promise.reject(VadErrorCodes.INIT_FAILED, "VAD instance not initialized: $instanceId")
       return
     }
     if (!audioInBufferId.startsWith("off_")) {
@@ -552,7 +552,7 @@ class SherpaOnnxVadHelper(
     val records = mutableListOf<SegmentRecord>()
     val gateKey = cfg.gateKey()
     if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance released: $instanceId")
+      promise.reject(VadErrorCodes.INIT_FAILED, "VAD instance released: $instanceId")
       return
     }
     val stats = try {
@@ -573,7 +573,7 @@ class SherpaOnnxVadHelper(
       putDouble("unitsRead", audio.numSamples.toDouble())
       putDouble("unitsWritten", stats.segmentCount.toDouble())
       putDouble("segmentCount", stats.segmentCount.toDouble())
-      putDouble("speechDurationMs", stats.speechDurationMs.toDouble())
+      putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
     }
     promise.resolve(out)
   }
@@ -581,7 +581,7 @@ class SherpaOnnxVadHelper(
   private data class OfflineInferenceStats(
     val chunksProcessed: Int,
     val segmentCount: Int,
-    val speechDurationMs: Long,
+    val speechDurationUs: Long,
   )
 
   /** iOS-aligned offline path: windowed AcceptWaveform → Flush → PopSegments. */
@@ -599,7 +599,7 @@ class SherpaOnnxVadHelper(
     }
     cfg.runtime.flush()
     val segments = cfg.runtime.popSegments()
-    var speechDurationMs = 0L
+    var speechDurationUs = 0L
     for (segment in segments) {
       appendSegmentRecord(
         records,
@@ -610,12 +610,12 @@ class SherpaOnnxVadHelper(
         segment.endSample,
         1.0,
       )
-      speechDurationMs += segment.durationMs.toLong()
+      speechDurationUs += segment.durationUs
     }
     return OfflineInferenceStats(
       chunksProcessed = chunksProcessed,
       segmentCount = segments.size,
-      speechDurationMs = speechDurationMs,
+      speechDurationUs = speechDurationUs,
     )
   }
 
@@ -628,7 +628,7 @@ class SherpaOnnxVadHelper(
     end: Int,
     confidence: Double,
   ) {
-    val durationMs = ((end - start) * 1000) / cfg.sampleRate
+    val durationUs = SegmentRecord.framesToUs((end - start).toLong(), cfg.sampleRate)
     if (liveTarget != null) {
       liveTarget.appendSegment(
         "speech",
@@ -636,7 +636,7 @@ class SherpaOnnxVadHelper(
         start,
         end,
         cfg.sampleRate,
-        durationMs,
+        durationUs,
         confidence,
         """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
       )
@@ -649,7 +649,7 @@ class SherpaOnnxVadHelper(
           startSample = start,
           endSample = end,
           sampleRate = cfg.sampleRate,
-          durationMs = durationMs,
+          durationUs = durationUs,
           confidence = confidence,
           payloadJson = """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
         )
@@ -708,7 +708,7 @@ class SherpaOnnxVadHelper(
     promise.resolve(false)
   }
 
-  fun unloadVad(instanceId: String, promise: Promise) {
+  fun destroyVad(instanceId: String, promise: Promise) {
     stopAndRemovePipelineForInstance(instanceId)
     val instance = instances.remove(instanceId)
     if (instance != null) {

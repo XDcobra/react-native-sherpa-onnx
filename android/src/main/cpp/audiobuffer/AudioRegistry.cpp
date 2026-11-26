@@ -456,7 +456,7 @@ bool pa_create_offline_from_samples(const float *samples, size_t count, int samp
             std::to_string(entry->sampleRate) + ",\"channelCount\":" +
             std::to_string(entry->channelCount) +
             ",\"numSamples\":" + std::to_string(entry->numSamples()) +
-            ",\"durationMs\":" + std::to_string(entry->durationMs()) + "}";
+            ",\"durationUs\":" + std::to_string(entry->durationUs()) + "}";
   }
   return true;
 }
@@ -594,7 +594,7 @@ bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int 
   auto live = pa_get_live_entry(bufferId);
   if (!live) {
     if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -626,7 +626,7 @@ bool pa_copy_live_samples_slice(const std::string &bufferId, int startFrame, int
   auto live = pa_get_live_entry(bufferId);
   if (!live) {
     if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -653,7 +653,7 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
   auto live = pa_get_live_entry(bufferId);
   if (!live) {
     if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -687,7 +687,7 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
   auto live = pa_get_live_entry(bufferId);
   if (!live) {
     if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -734,7 +734,7 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
   auto live = pa_get_live_entry(bufferId);
   if (!live) {
     if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -769,7 +769,7 @@ bool pa_append_offline_to_live(const std::string &liveBufferId, const std::strin
   auto live = pa_get_live_entry(liveBufferId);
   if (!live) {
     if (pa_is_live_invalidated(liveBufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -918,7 +918,7 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
   auto live = pa_get_live_entry(liveBufferId);
   if (!live) {
     if (pa_is_live_invalidated(liveBufferId)) {
-      if (errorCode) *errorCode = "BUFFER_INVALIDATED";
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
       if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
     } else {
       if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
@@ -1163,12 +1163,12 @@ bool pa_transfer_offline_from_live(const std::string &liveBufferId, bool fullIfS
     return false;
   }
   if (live->state != PaLiveEntry::FINISHED) {
-    if (errorCode) *errorCode = "TRANSFER_INVALID_STATE";
+    if (errorCode) *errorCode = "AUDIO_TRANSFER_INVALID_STATE";
     if (errorMessage) *errorMessage = "Live buffer must be finalized";
     return false;
   }
   if (live->activeCursorCount() > 0) {
-    if (errorCode) *errorCode = "TRANSFER_CURSORS_ACTIVE";
+    if (errorCode) *errorCode = "AUDIO_TRANSFER_CURSORS_ACTIVE";
     if (errorMessage) *errorMessage = "Release cursors before transfer";
     return false;
   }
@@ -1179,7 +1179,7 @@ bool pa_transfer_offline_from_live(const std::string &liveBufferId, bool fullIfS
     entry = pa_create_offline_from_transferred_wav_spool(offlineId, live->spoolPath,
                                                          live->sampleRate, live->channelCount);
     if (!entry) {
-      if (errorCode) *errorCode = "TRANSFER_SPOOL_UNAVAILABLE";
+      if (errorCode) *errorCode = "AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
       if (errorMessage) *errorMessage = "Failed to adopt live spool";
       return false;
     }

@@ -29,10 +29,10 @@ fun Segment.toJson(): JSONObject {
       base.put("text", text)
       base.put("utf16Length", utf16Length)
       tokens?.let { arr -> base.put("tokens", JSONArray(arr)) }
-      timestamps?.let { arr ->
+      timestampsUs?.let { arr ->
         val out = JSONArray()
-        arr.forEach { out.put(it.toDouble()) }
-        base.put("timestamps", out)
+        arr.forEach { out.put(it) }
+        base.put("timestampsUs", out)
       }
       lang?.let { base.put("lang", it) }
       meta?.let { base.put("meta", JSONObject(it)) }
@@ -41,7 +41,7 @@ fun Segment.toJson(): JSONObject {
     is SpeechSegment -> {
       base.put("sourceAudioBufferId", sourceAudioBufferId)
       base.put("sampleRate", sampleRate)
-      base.put("durationMs", durationMs.toDouble())
+      base.put("durationUs", durationUs)
       confidence?.let { base.put("confidence", it.toDouble()) }
       energy?.let { base.put("energy", it.toDouble()) }
       vadInfo?.let {

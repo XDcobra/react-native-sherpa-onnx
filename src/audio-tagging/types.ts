@@ -51,7 +51,7 @@ export const AudioTaggingErrorCode = {
   NOT_IMPLEMENTED: 'AUDIO_TAGGING_NOT_IMPLEMENTED',
 } as const;
 
-export type AudioTaggingInitOptionsShared = {
+export type AudioTaggingInitializeOptionsShared = {
   /** Default top-K applied when `tag()` omits `topK`. */
   topK?: number;
   numThreads?: number;
@@ -60,7 +60,7 @@ export type AudioTaggingInitOptionsShared = {
 };
 
 export type AudioTaggingAutoInitializeOptions =
-  AudioTaggingInitOptionsShared & {
+  AudioTaggingInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
     quantization?: QuantizationPreference;
@@ -68,7 +68,7 @@ export type AudioTaggingAutoInitializeOptions =
   };
 
 export type AudioTaggingCustomInitializeOptions =
-  AudioTaggingInitOptionsShared & {
+  AudioTaggingInitializeOptionsShared & {
     initMode: 'custom';
     modelType: AudioTaggingConcreteModelType;
     customConfig: AudioTaggingCustomConfig;
@@ -87,7 +87,7 @@ export type AudioTaggingTagOptions = {
   errorRecovery?: ErrorRecoveryStrategy;
   /**
    * Called at the start of each segment (segmented runs only). Audio position
-   * of the segment: `currentSegmentStartMs` / `currentSegmentEndMs`.
+   * of the segment: `currentSegmentStartUs` / `currentSegmentEndUs`.
    */
   onProgress?: (progress: OrchestrationProgress) => void;
   /** Called as each segment is tagged (segmented runs only). */
@@ -113,7 +113,8 @@ export type AudioTaggingResult = {
   events: AudioTaggingEvent[];
   /** Highest-probability event, when any events were returned. */
   primary?: AudioTaggingEvent;
-  audioDuration: number;
+  /** Length of the tagged audio, in µs. */
+  audioDurationUs: number;
   elapsedMs: number;
   topK: number;
 };
@@ -123,10 +124,10 @@ export type AudioTaggingSegmentEvent = {
   /** 0-based position of the segment in this run. */
   segmentIndex: number;
   segmentCount: number;
-  /** Position in the input audio, in ms. */
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+  /** Position in the input audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   result: AudioTaggingResult;
 };
 
@@ -139,9 +140,10 @@ export type SegmentedAudioTaggingResult = {
 /** Live `onSegment` event mapped from LiveText commits. */
 export type AudioTaggingLiveSegmentEvent = {
   segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  durationMs: number;
+  /** Position in the live audio, in µs. */
+  startUs: number;
+  endUs: number;
+  durationUs: number;
   result: AudioTaggingResult;
 };
 
@@ -169,7 +171,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_NOT_INITIALIZED` — engine is not initialized.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_EMPTY` — audio buffer has no samples.
-   * @throws {Error} `AUDIO_TAGGING_OFFLINE_OOM` — native ran out of memory.
+   * @throws {Error} `AUDIO_TAGGING_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
   tag(
@@ -183,7 +185,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_DESTROYED` — engine was destroyed.
    * @throws {Error} `AUDIO_TAGGING_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `AUDIO_TAGGING_TAG_FAILED` — live tag pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   tag(
     audioIn: LiveAudioBufferIdSource,

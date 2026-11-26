@@ -40,7 +40,7 @@ export interface TtsPipelineHandle extends StreamingPipelineHandle {
  * - 'supertonic': Supertonic models
  * - 'auto': Auto-detect model type based on files present (default)
  */
-export type TTSModelType =
+export type TtsModelType =
   | 'vits'
   | 'matcha'
   | 'kokoro'
@@ -51,7 +51,7 @@ export type TTSModelType =
   | 'auto';
 
 /** Concrete TTS model types (excludes `'auto'`). */
-export type TTSConcreteModelType = Exclude<TTSModelType, 'auto'>;
+export type TtsConcreteModelType = Exclude<TtsModelType, 'auto'>;
 
 export {
   DETECTION_SOURCES,
@@ -64,7 +64,7 @@ export {
 } from '../types/modelDetect';
 
 /** Runtime list of supported TTS model types. */
-export const TTS_MODEL_TYPES: readonly TTSModelType[] = [
+export const TTS_MODEL_TYPES: readonly TtsModelType[] = [
   'vits',
   'matcha',
   'kokoro',
@@ -76,7 +76,7 @@ export const TTS_MODEL_TYPES: readonly TTSModelType[] = [
 ] as const;
 
 /** Runtime guard for model kind literals returned from native detection. */
-export function isTtsModelType(s: string): s is TTSModelType {
+export function isTtsModelType(s: string): s is TtsModelType {
   return (TTS_MODEL_TYPES as readonly string[]).includes(s);
 }
 
@@ -124,7 +124,7 @@ export interface TtsMatchaModelOptions {
 /**
  * Options for Kokoro models. Applied only when modelType is 'kokoro'.
  * Kotlin OfflineTtsKokoroModelConfig. The language comes from the lexicon file
- * ({@link TTSAutoInitializeOptionsBase.lexiconLanguageId}) and, per synthesis, from
+ * ({@link TtsAutoInitializeOptionsBase.lexiconLanguageId}) and, per synthesis, from
  * {@link TtsSynthesisOptions.lang}.
  */
 export interface TtsKokoroModelOptions {
@@ -150,7 +150,7 @@ export interface TtsSupertonicModelOptions {
 
 /**
  * Aggregate of per-model init/update blocks for the native bridge.
- * Prefer {@link TTSInitializeOptions} / {@link TtsUpdateOptions} discriminated unions in app code.
+ * Prefer {@link TtsInitializeOptions} / {@link TtsUpdateOptions} discriminated unions in app code.
  */
 export interface TtsModelOptions {
   vits?: TtsVitsModelOptions;
@@ -162,7 +162,7 @@ export interface TtsModelOptions {
 }
 
 /** Shared TTS init fields for auto and custom modes. */
-export type TTSInitOptionsShared = {
+export type TtsInitializeOptionsShared = {
   /**
    * Execution provider (e.g. `'cpu'`, `'coreml'`, `'xnnpack'`, `'nnapi'`, `'qnn'`).
    * Use getCoreMlSupport(), getXnnpackSupport(), etc. to check availability. See execution-providers.md.
@@ -212,7 +212,7 @@ export type TTSInitOptionsShared = {
 };
 
 /** Automatic model detection from a model directory (default). */
-export type TTSAutoInitializeOptionsBase = TTSInitOptionsShared & {
+export type TtsAutoInitializeOptionsBase = TtsInitializeOptionsShared & {
   initMode?: 'auto';
   /**
    * Path to the model directory.
@@ -229,7 +229,7 @@ export type TTSAutoInitializeOptionsBase = TTSInitOptionsShared & {
    * Which detected lexicon file to load at init, from `detectTtsModel().lexiconLanguages`
    *
    * Supported model types: `vits`, `matcha`, `kokoro`, `kitten`, `zipvoice`. No-op for
-   * `pocket` and `supertonic`. Changing this requires a new `createTTS()` (engine re-init).
+   * `pocket` and `supertonic`. Changing this requires a new `createTts()` (engine re-init).
    *
    * Default: the first detected lexicon, except `zipvoice`, which loads all of them
    * (a word missing from every loaded lexicon is skipped, so English text with the
@@ -246,7 +246,7 @@ export type TTSAutoInitializeOptionsBase = TTSInitOptionsShared & {
   lexiconLanguageId?: string;
 };
 
-type TtsCustomModelOptionsFor<T extends TTSConcreteModelType> = T extends 'vits'
+type TtsCustomModelOptionsFor<T extends TtsConcreteModelType> = T extends 'vits'
   ? { modelOptions?: { vits: TtsVitsModelOptions } }
   : T extends 'matcha'
   ? { modelOptions?: { matcha: TtsMatchaModelOptions } }
@@ -257,72 +257,72 @@ type TtsCustomModelOptionsFor<T extends TTSConcreteModelType> = T extends 'vits'
   : { modelOptions?: never };
 
 /** Explicit per-file paths; skips native auto-detection. */
-export type TTSCustomInitializeOptions<
-  T extends TTSConcreteModelType = TTSConcreteModelType
-> = TTSInitOptionsShared & {
+export type TtsCustomInitializeOptions<
+  T extends TtsConcreteModelType = TtsConcreteModelType
+> = TtsInitializeOptionsShared & {
   initMode: 'custom';
   modelType: T;
   customConfig: import('./customConfig').TtsCustomConfigByModelType[T];
 } & TtsCustomModelOptionsFor<T>;
 
 /** `modelType` omitted or `'auto'`: no `modelOptions` (set an explicit `modelType` to pass scales). */
-export type TTSInitializeOptionsAuto = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsAuto = TtsAutoInitializeOptionsBase & {
   modelType?: 'auto' | undefined;
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsVits = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsVits = TtsAutoInitializeOptionsBase & {
   modelType: 'vits';
   modelOptions?: { vits: TtsVitsModelOptions };
 };
 
-export type TTSInitializeOptionsMatcha = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsMatcha = TtsAutoInitializeOptionsBase & {
   modelType: 'matcha';
   modelOptions?: { matcha: TtsMatchaModelOptions };
 };
 
-export type TTSInitializeOptionsKokoro = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsKokoro = TtsAutoInitializeOptionsBase & {
   modelType: 'kokoro';
   modelOptions?: { kokoro: TtsKokoroModelOptions };
 };
 
-export type TTSInitializeOptionsKitten = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsKitten = TtsAutoInitializeOptionsBase & {
   modelType: 'kitten';
   modelOptions?: { kitten: TtsKittenModelOptions };
 };
 
-export type TTSInitializeOptionsPocket = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsPocket = TtsAutoInitializeOptionsBase & {
   modelType: 'pocket';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsZipvoice = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsZipvoice = TtsAutoInitializeOptionsBase & {
   modelType: 'zipvoice';
   modelOptions?: never;
 };
 
-export type TTSInitializeOptionsSupertonic = TTSAutoInitializeOptionsBase & {
+export type TtsInitializeOptionsSupertonic = TtsAutoInitializeOptionsBase & {
   modelType: 'supertonic';
   modelOptions?: never;
 };
 
-export type TTSAutoInitializeOptions =
-  | TTSInitializeOptionsAuto
-  | TTSInitializeOptionsVits
-  | TTSInitializeOptionsMatcha
-  | TTSInitializeOptionsKokoro
-  | TTSInitializeOptionsKitten
-  | TTSInitializeOptionsPocket
-  | TTSInitializeOptionsZipvoice
-  | TTSInitializeOptionsSupertonic;
+export type TtsAutoInitializeOptions =
+  | TtsInitializeOptionsAuto
+  | TtsInitializeOptionsVits
+  | TtsInitializeOptionsMatcha
+  | TtsInitializeOptionsKokoro
+  | TtsInitializeOptionsKitten
+  | TtsInitializeOptionsPocket
+  | TtsInitializeOptionsZipvoice
+  | TtsInitializeOptionsSupertonic;
 
 /**
  * Configuration for TTS initialization. Discriminated by `initMode` and `modelType`:
  * auto mode scans a model directory; custom mode supplies explicit {@link FileSource} paths.
  */
-export type TTSInitializeOptions =
-  | TTSAutoInitializeOptions
-  | TTSCustomInitializeOptions;
+export type TtsInitializeOptions =
+  | TtsAutoInitializeOptions
+  | TtsCustomInitializeOptions;
 
 /** No runtime parameter change. */
 export type TtsUpdateOptionsEmpty = {
@@ -406,7 +406,7 @@ export type TtsVoiceClone = TtsVoiceCloneZipvoice | TtsVoiceClonePocket;
 
 /**
  * Pre-phonemized generate input. Exclusive: set one of these, not both.
- * Runtime does not reject both — upstream yields empty audio / `TTS_GENERATE_ERROR`.
+ * Runtime does not reject both — upstream yields empty audio / `TTS_GENERATE_FAILED`.
  *
  * These are **not** the init-time `tokens.txt` / `customConfig.tokens` vocabulary file.
  */
@@ -604,7 +604,7 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
 } & Partial<TtsPhonemeInput>;
 
 /**
- * Instance-based batch TTS engine returned by createTTS().
+ * Instance-based batch TTS engine returned by createTts().
  * Use synthesize() for buffer-to-buffer offline synthesis.
  * For live pipelines, use the LiveText/LiveAudio synthesize overload.
  * Call destroy() when done to free native resources.
@@ -621,7 +621,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `TTS_NUM_STEPS_UNSUPPORTED` — `numSteps` set on an unsupported model type.
    * @throws {Error} `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` — zipvoice/pocket `numSteps` without reference audio.
-   * @throws {Error} `TTS_GENERATE_ERROR` — native synthesis failed.
+   * @throws {Error} `TTS_GENERATE_FAILED` — native synthesis failed.
    * @throws {Error} `TTS_TEXT_BUFFER_NOT_FOUND` — input text buffer is unknown.
    * @throws {Error} `TTS_AUDIO_OUT_NOT_FOUND` — output audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -643,7 +643,7 @@ export interface TtsEngine {
    * @param options - Pipeline options including mandatory segmentation policy
    * @returns Handle to control and inspect the running pipeline
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
-   * @throws {Error} `TTS_ERROR` — live speech-domain segment buffer missing.
+   * @throws {Error} `TTS_INTERNAL_ERROR` — live speech-domain segment buffer missing.
    */
   synthesize(
     textIn: LiveTextBufferIdSource,
@@ -652,21 +652,21 @@ export interface TtsEngine {
   ): Promise<TtsPipelineHandle>;
   /**
    * Update runtime synthesis params.
-   * @throws {Error} `TTS_UPDATE_ERROR` — native rejected the new params.
+   * @throws {Error} `TTS_UPDATE_FAILED` — native rejected the new params.
    */
   updateParams(options: TtsUpdateOptions): Promise<{
     success: boolean;
     detectedModels: DetectedModelEntry[];
   }>;
-  getModelInfo(): Promise<TTSModelInfo>;
+  getModelInfo(): Promise<TtsModelInfo>;
   /**
    * Model output sample rate.
-   * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
    */
   getSampleRate(): Promise<number>;
   /**
    * Number of speakers in the loaded model.
-   * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
    */
   getNumSpeakers(): Promise<number>;
   destroy(): Promise<void>;
@@ -675,7 +675,7 @@ export interface TtsEngine {
 /**
  * Information about TTS model capabilities.
  */
-export interface TTSModelInfo {
+export interface TtsModelInfo {
   /**
    * Sample rate that the model generates audio at.
    */

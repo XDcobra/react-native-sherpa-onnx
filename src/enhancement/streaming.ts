@@ -76,14 +76,14 @@ function createEnhancementPipelineHandle(
  * `modelType` is `'voxlock'`. Failure unloads the instance and rethrows.
  * Returns `StreamingEnhancementEngineOf<T>` when `modelType` is a concrete family.
  * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `voiceSample` is too short.
- * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ONLINE_ENHANCEMENT_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ENHANCEMENT_INIT_FAILED`).
  */
 export async function createStreamingEnhancement<
   O extends EnhancementInitializeOptions
 >(options: O): Promise<StreamingEnhancementEngineForInit<O>> {
   const instanceId = `streaming_enhancement_${++streamingEnhancementInstanceCounter}`;
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
-  const result = await SherpaOnnx.initializeOnlineEnhancement(
+  const result = await SherpaOnnx.initializeStreamingEnhancement(
     instanceId,
     bridgeOptions
   );
@@ -101,7 +101,7 @@ export async function createStreamingEnhancement<
   await applyVoiceSampleAfterCreate({
     instanceId,
     voiceSample: voiceSampleFromInitOptions(options),
-    unload: () => SherpaOnnx.unloadOnlineEnhancement(instanceId),
+    unload: () => SherpaOnnx.destroyStreamingEnhancement(instanceId),
   });
 
   const modelType = resolveEnhancementEngineModelType(
@@ -112,7 +112,8 @@ export async function createStreamingEnhancement<
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'ENHANCEMENT_DESTROYED',
         `Streaming enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -151,7 +152,7 @@ export async function createStreamingEnhancement<
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadOnlineEnhancement(instanceId);
+      await SherpaOnnx.destroyStreamingEnhancement(instanceId);
     },
 
     async enhance(

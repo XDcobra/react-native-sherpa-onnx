@@ -15,14 +15,15 @@ import type {
 } from '../textbuffer/types';
 import { resolveKwsCustomConfigPaths } from './customConfig';
 import { detectKwsModel } from './detectKwsModel';
-import { buildKeywordSpottingInitBridgeOptions } from './kwsNativeBridge';
-import type { KeywordSpottingDetectedPaths } from './kwsNativeBridge';
+import { buildKwsInitBridgeOptions } from './kwsNativeBridge';
+import type { KwsDetectedPaths } from './kwsNativeBridge';
 import type {
   KeywordDetection,
-  KeywordSpottingEngine,
-  KeywordSpottingInitializeOptions,
-  KeywordSpottingPipelineOptions,
+  KwsEngine,
+  KwsInitializeOptions,
+  KwsPipelineOptions,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /**
  * Read optional init keywordsPath for createStream override.
@@ -93,23 +94,25 @@ function mapSegmentToKeywordDetection(
   if (!keyword) {
     return null;
   }
-  const startTimeRaw = meta.startTime;
-  const startTime =
-    typeof startTimeRaw === 'number' && Number.isFinite(startTimeRaw)
-      ? startTimeRaw
+  const startUsRaw = meta.startUs;
+  const startUs =
+    typeof startUsRaw === 'number' && Number.isFinite(startUsRaw)
+      ? startUsRaw
       : undefined;
   return {
     keyword,
     tokens: Array.isArray(segment.tokens) ? segment.tokens : [],
-    timestamps: Array.isArray(segment.timestamps) ? segment.timestamps : [],
-    ...(startTime !== undefined ? { startTime } : {}),
+    timestampsUs: Array.isArray(segment.timestampsUs)
+      ? segment.timestampsUs
+      : [],
+    ...(startUs !== undefined ? { startUs } : {}),
     segmentIndex: event.segmentIndex,
   };
 }
 
 async function resolveInitPaths(
-  options: KeywordSpottingInitializeOptions
-): Promise<KeywordSpottingDetectedPaths> {
+  options: KwsInitializeOptions
+): Promise<KwsDetectedPaths> {
   if (options.initMode === 'custom') {
     return resolveKwsCustomConfigPaths(options.modelType, options.customConfig);
   }
@@ -150,9 +153,9 @@ async function resolveInitPaths(
  * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
  * @throws {Error} Native init failed (`Keyword spotting initialization failed` / `KWS_INIT_FAILED`).
  */
-export async function createKeywordSpotting(
-  options: KeywordSpottingInitializeOptions
-): Promise<KeywordSpottingEngine> {
+export async function createKws(
+  options: KwsInitializeOptions
+): Promise<KwsEngine> {
   if (options == null || typeof options !== 'object') {
     throw new Error(
       'Keyword spotting initialization requires an options object'
@@ -160,19 +163,13 @@ export async function createKeywordSpotting(
   }
 
   const detectedPaths = await resolveInitPaths(options);
-  const bridgeOptions = buildKeywordSpottingInitBridgeOptions(
-    detectedPaths,
-    options
-  );
+  const bridgeOptions = buildKwsInitBridgeOptions(detectedPaths, options);
   const keywordsPathOverride = await loadKeywordsPathOverride(
     options.keywordsPath,
     detectedPaths.keywords
   );
   const instanceId = `keyword_spotting_${++keywordSpottingInstanceCounter}`;
-  const result = await SherpaOnnx.initializeKeywordSpotting(
-    instanceId,
-    bridgeOptions
-  );
+  const result = await SherpaOnnx.initializeKws(instanceId, bridgeOptions);
   if (!result.success) {
     const error = result.error?.trim();
     throw new Error(
@@ -187,13 +184,14 @@ export async function createKeywordSpotting(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'KWS_DESTROYED',
         `Keyword spotting engine ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
   };
 
-  const engine: KeywordSpottingEngine = {
+  const engine: KwsEngine = {
     get instanceId() {
       return instanceId;
     },
@@ -201,7 +199,7 @@ export async function createKeywordSpotting(
     async spot(
       audioIn,
       textOut,
-      pipelineOptions?: KeywordSpottingPipelineOptions
+      pipelineOptions?: KwsPipelineOptions
     ): Promise<StreamingPipelineHandle & { instanceId: string }> {
       guard();
 
@@ -221,7 +219,7 @@ export async function createKeywordSpotting(
 
       const sessionKeywords =
         pipelineOptions?.keywords?.trim() || keywordsPathOverride;
-      const started = await SherpaOnnx.startKeywordSpottingPipeline(
+      const started = await SherpaOnnx.startKwsPipeline(
         instanceId,
         audioInLiveBufferId,
         textOutLiveBufferId,
@@ -324,7 +322,7 @@ export async function createKeywordSpotting(
         activePipelineId = null;
       }
 
-      await SherpaOnnx.unloadKeywordSpotting(instanceId);
+      await SherpaOnnx.destroyKws(instanceId);
 
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy done', { instanceId });

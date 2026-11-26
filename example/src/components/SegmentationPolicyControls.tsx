@@ -36,8 +36,8 @@ import {
 } from 'react-native-sherpa-onnx/download';
 import { detectDiarizationModel } from 'react-native-sherpa-onnx/diarization';
 import {
-  createOfflinePunctuation,
-  type OfflinePunctuationEngine,
+  createPunctuation,
+  type PunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
 import { detectVadModel } from 'react-native-sherpa-onnx/vad';
 import { getModelDisplayName } from '../modelConfig';
@@ -67,7 +67,7 @@ export type SegmentationMode = 'off' | 'manual' | 'auto';
 /**
  * The shape output by this component — identical to the `segmentation` field
  * accepted by STT `transcribe`, Enhancement `enhance`, TTS `synthesize`,
- * Punctuation `punctuate`, and offline `VADEngine.process` (`options.segmentation`).
+ * Punctuation `punctuate`, and offline `VadEngine.process` (`options.segmentation`).
  */
 export interface SegmentationControlConfig {
   mode: SegmentationMode;
@@ -299,7 +299,7 @@ function PunctuationPolicyFields({
   const policyRef = useRef(policy);
   policyRef.current = policy;
 
-  const engineRef = useRef<OfflinePunctuationEngine | null>(null);
+  const engineRef = useRef<PunctuationEngine | null>(null);
 
   const [snapshot, setSnapshot] = useState<PunctuationCatalogSnapshot | null>(
     null
@@ -381,7 +381,7 @@ function PunctuationPolicyFields({
           bundledFolders: snapshot.bundledPunctuationFolders,
           downloadedIds: new Set(snapshot.downloadedPunctuationIds),
         });
-        const eng = await createOfflinePunctuation({
+        const eng = await createPunctuation({
           modelSource: cfg,
           modelType: 'auto',
           numThreads: PUNC_NUM_THREADS,
@@ -427,8 +427,7 @@ function PunctuationPolicyFields({
     <>
       <Text style={[s.noteText, { marginBottom: 6 }]}>
         Select an offline CT-Transformer punctuation model. The example app
-        calls{' '}
-        <Text style={{ fontWeight: '600' }}>createOfflinePunctuation</Text> and
+        calls <Text style={{ fontWeight: '600' }}>createPunctuation</Text> and
         sets{' '}
         <Text style={{ fontWeight: '600' }}>policy.punctuationInstanceId</Text>.
       </Text>
@@ -867,18 +866,18 @@ function PyannotePolicyFields({
         onChange={(v) => update({ windowShiftRatio: v })}
       />
       <NumericField
-        label="Min duration on (s)"
-        value={policy.minDurationOn}
-        placeholder="0.3"
+        label="Min duration on (ms)"
+        value={policy.minDurationOnMs}
+        placeholder="300"
         disabled={disabled}
-        onChange={(v) => update({ minDurationOn: v })}
+        onChange={(v) => update({ minDurationOnMs: v })}
       />
       <NumericField
-        label="Min duration off (s)"
-        value={policy.minDurationOff}
-        placeholder="0.5"
+        label="Min duration off (ms)"
+        value={policy.minDurationOffMs}
+        placeholder="500"
         disabled={disabled}
-        onChange={(v) => update({ minDurationOff: v })}
+        onChange={(v) => update({ minDurationOffMs: v })}
       />
       <NumericField
         label="Min segment (ms)"

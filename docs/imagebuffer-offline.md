@@ -523,7 +523,7 @@ const pages = await createOfflineImageBufferFromFiles(
   { maxSide: 2048 }
 );
 
-// Reuse `pages` for offline OCR (createOCR / recognize), then:
+// Reuse `pages` for offline OCR (createOcr / recognize), then:
 await releasePipelineImageBuffer(pages);
 ```
 

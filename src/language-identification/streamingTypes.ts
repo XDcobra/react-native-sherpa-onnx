@@ -10,8 +10,7 @@ import type {
  * Same control surface as {@link StreamingPipelineHandle}, plus the SLID engine
  * `instanceId`.
  */
-export interface LanguageIdentificationPipelineHandle
-  extends StreamingPipelineHandle {
+export interface LanguageIdPipelineHandle extends StreamingPipelineHandle {
   readonly instanceId: string;
 }
 

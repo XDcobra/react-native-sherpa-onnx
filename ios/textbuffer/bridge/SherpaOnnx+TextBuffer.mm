@@ -105,7 +105,7 @@ static NSDictionary *txtSpatialSpanToDict(const TxtSpatialSpan &span) {
     } mutableCopy];
     if (span.hasConfidence) map[@"confidence"] = @(span.confidence);
     if (span.hasPageNumber) map[@"pageNumber"] = @(span.pageNumber);
-    if (span.hasPtsMs) map[@"ptsMs"] = @(span.ptsMs);
+    if (span.hasPtsUs) map[@"ptsUs"] = @((double)span.ptsUs);
     if (span.hasPageWidth) map[@"pageWidth"] = @(span.pageWidth);
     if (span.hasPageHeight) map[@"pageHeight"] = @(span.pageHeight);
     if (span.hasSectionIndex) map[@"sectionIndex"] = @(span.sectionIndex);
@@ -373,8 +373,8 @@ static void txt_emit_live_text_segment_event(
         std::string emotion;
         std::string event;
         std::vector<std::string> tokens;
-        std::vector<float> timestamps;
-        std::vector<float> durations;
+        std::vector<int64_t> timestamps;
+        std::vector<int64_t> durations;
         if (options != nil) {
             if ([options[@"tokens"] isKindOfClass:[NSArray class]]) {
                 for (id token in (NSArray *)options[@"tokens"]) {
@@ -383,14 +383,15 @@ static void txt_emit_live_text_segment_event(
                                          : std::string());
                 }
             }
-            if ([options[@"timestamps"] isKindOfClass:[NSArray class]]) {
-                for (id value in (NSArray *)options[@"timestamps"]) {
-                    timestamps.push_back([value isKindOfClass:[NSNumber class]] ? [value floatValue] : 0.0f);
+            // Token times in µs.
+            if ([options[@"timestampsUs"] isKindOfClass:[NSArray class]]) {
+                for (id value in (NSArray *)options[@"timestampsUs"]) {
+                    timestamps.push_back([value isKindOfClass:[NSNumber class]] ? (int64_t)llround([value doubleValue]) : 0);
                 }
             }
-            if ([options[@"durations"] isKindOfClass:[NSArray class]]) {
-                for (id value in (NSArray *)options[@"durations"]) {
-                    durations.push_back([value isKindOfClass:[NSNumber class]] ? [value floatValue] : 0.0f);
+            if ([options[@"durationsUs"] isKindOfClass:[NSArray class]]) {
+                for (id value in (NSArray *)options[@"durationsUs"]) {
+                    durations.push_back([value isKindOfClass:[NSNumber class]] ? (int64_t)llround([value doubleValue]) : 0);
                 }
             }
             if ([options[@"lang"] isKindOfClass:[NSString class]]) {
@@ -788,7 +789,7 @@ static void txt_emit_live_text_segment_event(
         int end = MIN(s + m, total);
         NSMutableArray *arr = [NSMutableArray arrayWithCapacity:(end - s)];
         for (int i = s; i < end; i++) {
-            [arr addObject:@(timestamps[i])];
+            [arr addObject:@((double)timestamps[i])];
         }
         resolve(arr);
     } @catch (NSException *exception) {
@@ -833,7 +834,7 @@ static void txt_emit_live_text_segment_event(
         int end = MIN(s + m, total);
         NSMutableArray *arr = [NSMutableArray arrayWithCapacity:(end - s)];
         for (int i = s; i < end; i++) {
-            [arr addObject:@(durations[i])];
+            [arr addObject:@((double)durations[i])];
         }
         resolve(arr);
     } @catch (NSException *exception) {
@@ -1049,7 +1050,7 @@ static void txt_emit_live_text_segment_event(
 - (void)appendLiveTextSegment:(NSString *)liveBufferId
                           text:(NSString *)text
                         tokens:(NSArray *)tokens
-                    timestamps:(NSArray *)timestamps
+                  timestampsUs:(NSArray *)timestampsUs
                           meta:(NSDictionary *)meta
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
@@ -1081,12 +1082,12 @@ static void txt_emit_live_text_segment_event(
             }
         }
 
-        std::vector<float> timestampVec;
-        if (timestamps != nil) {
-            timestampVec.reserve(timestamps.count);
-            for (id obj in timestamps) {
+        std::vector<int64_t> timestampVec;
+        if (timestampsUs != nil) {
+            timestampVec.reserve(timestampsUs.count);
+            for (id obj in timestampsUs) {
                 if ([obj isKindOfClass:[NSNumber class]]) {
-                    timestampVec.emplace_back([(NSNumber *)obj floatValue]);
+                    timestampVec.emplace_back((int64_t)llround([(NSNumber *)obj doubleValue]));
                 }
             }
         }
@@ -1165,10 +1166,10 @@ static void txt_emit_live_text_segment_event(
 
             if (includeTimestamps) {
                 NSMutableArray *tsArr = [NSMutableArray arrayWithCapacity:seg.timestamps.size()];
-                for (float ts : seg.timestamps) {
-                    [tsArr addObject:@(ts)];
+                for (int64_t ts : seg.timestamps) {
+                    [tsArr addObject:@((double)ts)];
                 }
-                segmentMap[@"timestamps"] = tsArr;
+                segmentMap[@"timestampsUs"] = tsArr;
             }
 
             if (includeMeta && !seg.metaJson.empty()) {

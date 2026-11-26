@@ -1,4 +1,4 @@
-import { requireJSI } from '../audiobuffer/jsi';
+import { requireJsi } from '../audiobuffer/jsi';
 import { sdkError } from '../sdkError';
 
 export function takeVisualizationFrames(transferId: string): ArrayBuffer {
@@ -10,13 +10,13 @@ export function takeVisualizationFrames(transferId: string): ArrayBuffer {
     );
   }
 
-  const jsi = requireJSI() as {
+  const jsi = requireJsi() as {
     takeVisualizationFrames?: (value: string) => ArrayBuffer;
   };
 
   if (typeof jsi.takeVisualizationFrames !== 'function') {
     throw new Error(
-      '[JSI_NOT_INSTALLED] takeVisualizationFrames is not available in SherpaOnnx JSI'
+      '[AUDIO_JSI_NOT_INSTALLED] takeVisualizationFrames is not available in SherpaOnnx JSI'
     );
   }
 

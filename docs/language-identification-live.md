@@ -30,14 +30,14 @@ import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 
-// Assume `slid` from createLanguageIdentification (see offline doc).
+// Assume `slid` from createLanguageId (see offline doc).
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 const textOut = await createEmptyLiveTextBuffer();
 
 const pipeline = await slid.identify(audioIn, textOut, {
   segmentation: { mode: 'auto', policy: DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY },
-  onSegment: (e) => console.log('#', e.segmentIndex, e.lang, e.durationMs),
+  onSegment: (e) => console.log('#', e.segmentIndex, e.lang, e.durationUs),
   onLanguageChanged: (e) => console.log(e.previousLang, '→', e.currentLang),
 });
 
@@ -61,15 +61,15 @@ await releasePipelineAudioBuffer(audioIn);
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) | Mic / file ingest (offline path uses `OfflineAudioBuffer`) |
 | **Text out** | [`LiveTextBuffer`](textbuffer-streaming.md) | Required on live — committed language tags |
 | **Segments out (optional)** | [`LiveSegmentBuffer`](segmentbuffer-streaming.md) | Live `targetSegmentBuffer`; offline uses offline segment buffer |
-| **Return** | `LanguageIdentificationPipelineHandle` | Offline returns result objects instead |
-| **Engine** | Same `LanguageIdentificationEngine` as offline | `identify(liveAudio, liveText, options)` |
-| **Pipeline handle** | `LanguageIdentificationPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
+| **Return** | `LanguageIdPipelineHandle` | Offline returns result objects instead |
+| **Engine** | Same `LanguageIdEngine` as offline | `identify(liveAudio, liveText, options)` |
+| **Pipeline handle** | `LanguageIdPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 Mixed live/offline arguments throw `LANGUAGE_ID_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live spoken language identification must cut the incoming audio stream into committed utterance spans before each offline Whisper identification step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SLID attaches the engine — you do **not** pass a pre-built VAD segment from the app.
+Live spoken language identification must cut the incoming audio stream into committed utterance spans before each offline Whisper identification step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SLID attaches the engine — you do **not** pass a pre-built VAD segment from the app.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -105,7 +105,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Identify **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`STREAMING_PIPELINE_ERROR`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
 
 ## API reference
 
@@ -119,8 +119,8 @@ Starts a live overload pipeline: identifies each committed audio span with offli
 identify(
   audioIn: LiveAudioBufferIdSource,
   textOut: LiveTextBufferIdSource,
-  options: LanguageIdentificationLivePipelineOptions
-): Promise<LanguageIdentificationPipelineHandle>;
+  options: LanguageIdLivePipelineOptions
+): Promise<LanguageIdPipelineHandle>;
 ```
 
 **Constraints:** both buffers must be live; `segmentation.policy` required (`speech_energy_silence` or `speech_vad_model`).
@@ -208,8 +208,8 @@ await slid.identify(audioIn, textOut, {
 
 | Type | Description |
 | --- | --- |
-| `LanguageIdentificationLivePipelineOptions` | Mandatory `segmentation.policy`; optional `onSegment`, `onLanguageChanged`, `targetSegmentBuffer` |
-| `LanguageIdentificationPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
+| `LanguageIdLivePipelineOptions` | Mandatory `segmentation.policy`; optional `onSegment`, `onLanguageChanged`, `targetSegmentBuffer` |
+| `LanguageIdPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
@@ -219,10 +219,10 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options). |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Live start / identify path failed. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
 | `LANGUAGE_ID_*` / `SEGMENT_*` | Same codes as [offline SLID](language-identification-offline.md#error-codes). |
 
 ## Use case examples
@@ -234,7 +234,7 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 
 ```ts
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
@@ -245,7 +245,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
-const slid = await createLanguageIdentification({
+const slid = await createLanguageId({
   modelSource: { kind: 'fs', path: '/path/to/whisper-slid' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
@@ -278,7 +278,7 @@ Start identify, ingest the file, and only then finalize + await — language lab
 
 ```ts
 import {
-  createLanguageIdentification,
+  createLanguageId,
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
@@ -289,7 +289,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
-const slid = await createLanguageIdentification({ modelSource: { kind: 'fs', path: '/path/to/slid' } });
+const slid = await createLanguageId({ modelSource: { kind: 'fs', path: '/path/to/slid' } });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 const textOut = await createEmptyLiveTextBuffer({ maxSegments: 256 });
 

@@ -105,7 +105,8 @@ export interface TextSpatialSpan {
   origin: TextSpatialSpanOrigin;
   /** 1-based PDF page when origin is textLayer. */
   pageNumber?: number;
-  ptsMs?: number;
+  /** OCR of a video frame: the frame's presentation time on the video, in µs. */
+  ptsUs?: number;
   /** PDF user-space page size when origin is textLayer. */
   pageWidth?: number;
   pageHeight?: number;
@@ -156,7 +157,8 @@ export interface LiveTextSegment {
   source: LiveTextBufferPartialSource;
   segmentIndex: number;
   tokens?: string[];
-  timestamps?: number[];
+  /** Start time of each token, in µs. */
+  timestampsUs?: number[];
   /**
    * Opaque metadata dictionary attached to this segment.
    * Pipeline workers interpret feature-specific keys and fall back to pipeline defaults.

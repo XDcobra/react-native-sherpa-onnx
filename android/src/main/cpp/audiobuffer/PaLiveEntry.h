@@ -447,8 +447,9 @@ struct PaLiveEntry {
     return std::min(totalSamplesWritten, (int64_t)windowCapacity);
   }
 
-  double durationMs() const {
-    return sampleRate > 0 ? (double)numSamples() / sampleRate * 1000.0 : 0.0;
+  /** Retained length in microseconds, from the frames (int64: no overflow for long sessions). */
+  int64_t durationUs() const {
+    return sampleRate > 0 ? numSamples() * int64_t{1000000} / sampleRate : 0;
   }
 
 #ifdef __OBJC__
@@ -460,7 +461,7 @@ struct PaLiveEntry {
       @"sampleRate": @(sampleRate),
       @"channelCount": @(channelCount),
       @"numSamples": @((double)numSamples()),
-      @"durationMs": @(durationMs()),
+      @"durationUs": @((double)durationUs()),
       @"totalSamplesWritten": @((double)totalSamplesWritten),
       @"ringEvictedSamples": @((double)totalSamplesDropped),
       @"hasActiveSpool": @(hasActiveSpool)

@@ -207,7 +207,7 @@ std::string segment_records_to_json(const std::vector<SegRecord> &segments) {
     ss << ",\"startSample\":" << s.startSample;
     ss << ",\"endSample\":" << s.endSample;
     ss << ",\"sampleRate\":" << s.sampleRate;
-    ss << ",\"durationMs\":" << s.durationMs;
+    ss << ",\"durationUs\":" << s.durationUs;
     if (s.hasConfidence) {
       ss << ",\"confidence\":" << s.confidence;
     }
@@ -272,9 +272,9 @@ std::vector<SegRecord> segment_records_from_json(const std::string &json) {
       size_t j = vs;
       if (parseNumber(obj, j, &num)) r.sampleRate = static_cast<int>(num);
     }
-    if (findKeyObjectArray(obj, "durationMs", &vs)) {
+    if (findKeyObjectArray(obj, "durationUs", &vs)) {
       size_t j = vs;
-      if (parseNumber(obj, j, &num)) r.durationMs = static_cast<int>(num);
+      if (parseNumber(obj, j, &num)) r.durationUs = static_cast<int64_t>(std::llround(num));
     }
     if (findKeyObjectArray(obj, "confidence", &vs)) {
       size_t j = vs;

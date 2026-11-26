@@ -127,7 +127,7 @@ class SherpaOnnxPunctuationHelper(
     try {
       val result = nativeDetectPunctuationModel(modelDir, assetName, modelType ?: "auto", quantization)
       if (result == null) {
-        promise.reject("PUNCT_DETECT_ERROR", "Punctuation model detection returned null")
+        promise.reject("PUNCTUATION_DETECT_FAILED", "Punctuation model detection returned null")
         return
       }
       val map = Arguments.createMap()
@@ -192,26 +192,26 @@ class SherpaOnnxPunctuationHelper(
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "Punctuation detection failed", e)
       promise.reject(
-        "PUNCT_DETECT_ERROR",
+        "PUNCTUATION_DETECT_FAILED",
         "Punctuation model detection failed: ${e.message}",
         e
       )
     }
   }
 
-  fun initializeOfflinePunctuation(
+  fun initializePunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "instanceId is required", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "instanceId is required", null)
       return
     }
     val parsed = PunctuationInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -228,9 +228,9 @@ class SherpaOnnxPunctuationHelper(
         initializeOfflinePunctuationAuto(instanceId, parsed, promise)
       }
     } catch (e: Exception) {
-      Log.e("SherpaOnnxPunct", "initializeOfflinePunctuation", e)
+      Log.e("SherpaOnnxPunct", "initializePunctuation", e)
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Failed to initialize offline punctuation: ${e.message}",
         e
       )
@@ -245,7 +245,7 @@ class SherpaOnnxPunctuationHelper(
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "custom init requires a concrete modelType",
         null
       )
@@ -253,7 +253,7 @@ class SherpaOnnxPunctuationHelper(
     }
     if (modelTypeStr != "ct_transformer") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Unsupported modelType for offline engine: $modelTypeStr",
         null
       )
@@ -262,7 +262,7 @@ class SherpaOnnxPunctuationHelper(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("punctuation", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, errorMsg, null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, errorMsg, null)
       return
     }
 
@@ -284,20 +284,20 @@ class SherpaOnnxPunctuationHelper(
   ) {
     val modelDir = parsed.modelDir?.trim().orEmpty()
     if (modelDir.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "modelDir is required", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "modelDir is required", null)
       return
     }
 
     val detect = nativeDetectPunctuationModel(modelDir, null, "ct_transformer", parsed.quantization)
     if (detect == null) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Punctuation model detection returned null", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation model detection returned null", null)
       return
     }
     val success = detect["success"] as? Boolean ?: false
     if (!success) {
       val reason = (detect["error"] as? String)?.trim()
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         if (reason.isNullOrEmpty()) "Punctuation: model is not a valid offline CT-Transformer layout for this directory" else reason
       )
       return
@@ -305,7 +305,7 @@ class SherpaOnnxPunctuationHelper(
     val resolvedType = (detect["modelType"] as? String)?.trim() ?: ""
     if (resolvedType != "ct_transformer") {
       promise.reject(
-        PunctuationErrorCodes.INIT_ERROR,
+        PunctuationErrorCodes.INIT_FAILED,
         "Offline punctuation requires ct_transformer; native detect reported: $resolvedType"
       )
       return
@@ -314,12 +314,12 @@ class SherpaOnnxPunctuationHelper(
     val paths = detect["paths"] as? HashMap<*, *>
     val ctPath = (paths?.get("ct_transformer") as? String)?.trim() ?: ""
     if (ctPath.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Punctuation: missing ct_transformer onnx path in detect result", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation: missing ct_transformer onnx path in detect result", null)
       return
     }
     val req = parsed.modelType.lowercase()
     if (req != "auto" && req != "ct_transformer") {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Unsupported modelType for offline engine: ${parsed.modelType}", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Unsupported modelType for offline engine: ${parsed.modelType}", null)
       return
     }
 
@@ -342,7 +342,7 @@ class SherpaOnnxPunctuationHelper(
     promise: Promise
   ) {
     if (ctPath.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, "Punctuation: missing ct_transformer onnx path", null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation: missing ct_transformer onnx path", null)
       return
     }
 
@@ -360,7 +360,7 @@ class SherpaOnnxPunctuationHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize offline punctuation"
-      promise.reject(PunctuationErrorCodes.INIT_ERROR, err, null)
+      promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
       return
     }
     offlineInstanceIds.add(instanceId)
@@ -453,7 +453,7 @@ class SherpaOnnxPunctuationHelper(
             err.contains("not found", ignoreCase = true) -> TextErrorCodes.BUFFER_NOT_FOUND
             err.contains("empty", ignoreCase = true) ||
               err.contains("not populated", ignoreCase = true) -> TextErrorCodes.BUFFER_EMPTY
-            else -> PunctuationErrorCodes.PUNCTUATE_ERROR
+            else -> PunctuationErrorCodes.PUNCTUATE_FAILED
           }
         promise.reject(code, err, null)
         return
@@ -463,7 +463,7 @@ class SherpaOnnxPunctuationHelper(
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineTextBuffers", e)
       promise.reject(
-        PunctuationErrorCodes.PUNCTUATE_ERROR,
+        PunctuationErrorCodes.PUNCTUATE_FAILED,
         e.message ?: "Punctuation failed",
         e
       )
@@ -477,8 +477,8 @@ class SherpaOnnxPunctuationHelper(
       outEntry.populate(
         outText,
         emptyArray(),
-        floatArrayOf(),
-        floatArrayOf(),
+        longArrayOf(),
+        longArrayOf(),
         lang,
         "",
         ""
@@ -545,7 +545,7 @@ class SherpaOnnxPunctuationHelper(
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineString", e)
       promise.reject(
-        PunctuationErrorCodes.PUNCTUATE_ERROR,
+        PunctuationErrorCodes.PUNCTUATE_FAILED,
         e.message ?: "Punctuation failed",
         e
       )
@@ -559,8 +559,8 @@ class SherpaOnnxPunctuationHelper(
       outEntry.populate(
         outText,
         emptyArray(),
-        floatArrayOf(),
-        floatArrayOf(),
+        longArrayOf(),
+        longArrayOf(),
         "",
         "",
         ""
@@ -574,7 +574,7 @@ class SherpaOnnxPunctuationHelper(
     promise.resolve(m)
   }
 
-  fun unloadOfflinePunctuation(
+  fun destroyPunctuation(
     instanceId: String,
     promise: Promise
   ) {

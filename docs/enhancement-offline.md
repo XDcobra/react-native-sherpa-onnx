@@ -101,15 +101,15 @@ const result = await engine.enhance(input, audioOut, {
   preserveTiming: { fill: 'input' }, // default; or 'silence'
 });
 for (const seg of result.timeline ?? []) {
-  console.log(seg.inputStartMs, seg.inputEndMs, seg.outputStartSample, seg.skipped);
+  console.log(seg.inputStartUs, seg.inputEndUs, seg.outputStartSample, seg.skipped);
 }
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `preserveTiming` | off | `true` or `{ fill?, crossfadeMs? }`. |
+| `preserveTiming` | off | `true` or `{ fill?, crossfadeUs? }`. |
 | `fill` | `'input'` | What fills time no segment covers (and a skipped segment): the untouched input, so room tone between sentences stays, or `'silence'`. |
-| `crossfadeMs` | `10` | Crossfade at each seam between a segment and fill; `0` = hard cut. Overlapping segments are crossfaded over their overlap. |
+| `crossfadeUs` | `10000` (10 ms) | Crossfade at each seam between a segment and fill; `0` = hard cut. Overlapping segments are crossfaded over their overlap. |
 
 `result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and ms), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
 
@@ -303,7 +303,7 @@ More end-to-end patterns: [feature-pipelines.md#enhancement-offline-patterns](fe
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms) |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs) |
 
 Shapes: [Types](#types).
 
@@ -325,7 +325,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `EnhancementModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock' \| 'auto'` |
 | `ENHANCEMENT_MODEL_TYPES` | Readonly runtime list including `'auto'` |
 | `EnhancementConcreteModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock'` |
-| `EnhancementInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
+| `EnhancementInitializeOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `EnhancementAutoInitializeOptions` | Auto-init union (`modelSource` + `modelType`) |
 | `EnhancementCustomInitializeOptions` | Custom-init union (`initMode: 'custom'`, `customConfig`) |
 | `EnhancementInitializeOptions` | Auto or custom init |
@@ -333,15 +333,15 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `EnhanceSegmentationConfig` | `{ mode?: 'off' \| 'manual' \| 'auto'; policy?: SegmentationPolicy }` |
 | `EnhanceOptions` | `segmentation?`, `errorRecovery?`, `maxRetriesPerSegment?`, `retryExhaustedFallback?`, `onProgress?`, `overlapSamples?`, `preserveTiming?`, `signal?` |
 | `EnhancementResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |
-| `AudioPreserveTimingOptions` | `{ fill?: 'input' \| 'silence'; crossfadeMs? }` |
-| `AudioToAudioTimelineSegment` | `{ segmentIndex, inputStartSample, inputEndSample, inputStartMs, inputEndMs, outputStartSample, numSamples, skipped }` |
+| `AudioPreserveTimingOptions` | `{ fill?: 'input' \| 'silence'; crossfadeUs? }` |
+| `AudioToAudioTimelineSegment` | `{ segmentIndex, inputStartSample, inputEndSample, inputStartUs, inputEndUs, outputStartSample, numSamples, skipped }` |
 | `EnhancementLivePipelineOptions` | Live overload options — mandatory `continuous_frames` policy, optional `onSegment` |
 | `EnhancementEngine` | Union of `EnhancementEngineOf<F>` |
 | `EnhancementEngineOf<F>` | Family-typed engine |
 | `EnhancementEngineForInit<O>` | Maps `createEnhancement({ modelType })` onto `EnhancementEngineOf` |
 | `EnhancementCustomConfig` | Mapped path map: `{ model }` (GTCRN/DPDFNet) or `{ enrollModel, chunkModel }` (VoxLock) |
 | `EnhancementErrorCode` | Error code enum for enhancement operations |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Streaming types (`StreamingEnhancementEngine`, `EnhancementInitializeOptions`, `EnhancementPipelineHandle`): [enhancement-streaming.md](enhancement-streaming.md#types).
@@ -360,15 +360,15 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `ENHANCEMENT_INIT_ERROR` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_ERROR` | Generic runtime failure during enhancement or instance handling. |
+| `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `ENHANCEMENT_INIT_FAILED` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
+| `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement or instance handling. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `OFFLINE_OOM` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 For streaming and live-pipeline errors (`ONLINE_ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).
 

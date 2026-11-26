@@ -10,7 +10,7 @@ jest.mock('react-native', () => {
     renderVideoFrame: jest.fn(),
     renderVideoThumbnails: jest.fn(),
     createOfflineVideoBufferFromFile: jest.fn(),
-    releaseVideoBuffer: jest.fn(),
+    releasePipelineVideoBuffer: jest.fn(),
     getMaxConcurrentVideoDecoders: jest.fn(),
     cancelDecode: jest.fn(),
     configureCodecs: jest.fn(),
@@ -72,7 +72,7 @@ beforeEach(() => {
       state: 'finalized',
     };
   });
-  native.releaseVideoBuffer!.mockResolvedValue(undefined);
+  native.releasePipelineVideoBuffer!.mockResolvedValue(undefined);
   native.renderVideoFrame!.mockResolvedValue({ imageBufferId: 'img_1' });
 });
 
@@ -127,7 +127,7 @@ describe('layers wire format', () => {
       },
     ]);
     expect(c.pieces).toBeUndefined();
-    expect(native.releaseVideoBuffer).toHaveBeenCalledWith(
+    expect(native.releasePipelineVideoBuffer).toHaveBeenCalledWith(
       'vid_off_00000000-0000-0000-0000-000000000001'
     );
   });
@@ -139,7 +139,7 @@ describe('layers wire format', () => {
     await expect(
       exportVideo(OFF, dest, 'mp4', { layers: [layer()] })
     ).rejects.toThrow(/VIDEO_DECODER_BUDGET_EXCEEDED/);
-    expect(native.releaseVideoBuffer).toHaveBeenCalledTimes(1);
+    expect(native.releasePipelineVideoBuffer).toHaveBeenCalledTimes(1);
   });
 
   it('gives every layer its own source, shares images and segment files', async () => {
@@ -174,7 +174,7 @@ describe('layers wire format', () => {
     ]);
     expect(c.sources[4]).toEqual({ video: OTHER });
     expect(native.createOfflineVideoBufferFromFile).toHaveBeenCalledTimes(3);
-    expect(native.releaseVideoBuffer).toHaveBeenCalledTimes(3);
+    expect(native.releasePipelineVideoBuffer).toHaveBeenCalledTimes(3);
   });
 
   it('takes every form of the colour grammar for a border, and its source rectangle', async () => {
@@ -263,7 +263,7 @@ describe('layers wire format', () => {
     expect(
       native.renderVideoThumbnails!.mock.calls[0][2].composition.sources
     ).toHaveLength(1);
-    expect(native.releaseVideoBuffer).toHaveBeenCalledTimes(2);
+    expect(native.releasePipelineVideoBuffer).toHaveBeenCalledTimes(2);
   });
 });
 

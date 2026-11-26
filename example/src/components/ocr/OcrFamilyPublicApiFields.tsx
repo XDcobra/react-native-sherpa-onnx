@@ -3,7 +3,7 @@ import {
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
-  type OcrFamily,
+  type OcrConcreteModelType,
   type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrTaskOf,
@@ -15,8 +15,8 @@ import {
   PaddleocrVlMaxPixelsChips,
 } from '../modelInit';
 import {
-  isDbDetectorOcrFamily,
-  isVlmOcrFamily,
+  isDbDetectorOcrModelType,
+  isVlmOcrModelType,
 } from '../../utils/ocrModelCatalog';
 import { OcrChoiceRow } from './OcrChoiceRow';
 
@@ -42,7 +42,7 @@ export type OcrRecognizeInstructionState = {
 };
 
 type Props = {
-  family: OcrFamily | null;
+  family: OcrConcreteModelType | null;
   disabled?: boolean;
   maxNewTokens: number;
   onChangeMaxNewTokens: (value: number) => void;
@@ -79,14 +79,14 @@ export function OcrFamilyPublicApiFields({
   if (!family) {
     return (
       <Text style={styles.hint}>
-        Select a pack to show that family’s public createOCR / recognize fields.
+        Select a pack to show that family’s public createOcr / recognize fields.
       </Text>
     );
   }
 
   const capabilities = OCR_CAPABILITIES[family];
-  const showInitVlm = isVlmOcrFamily(family);
-  const showDb = isDbDetectorOcrFamily(family);
+  const showInitVlm = isVlmOcrModelType(family);
+  const showDb = isDbDetectorOcrModelType(family);
   const showRecognize = recognize != null;
   const granularities = capabilities.granularities;
 
@@ -94,11 +94,11 @@ export function OcrFamilyPublicApiFields({
     <View style={styles.block}>
       <Text style={styles.familyBadge}>Family {family}</Text>
       <Text style={styles.hint}>
-        Only public fields this family accepts. Re-init applies createOCR
+        Only public fields this family accepts. Re-init applies createOcr
         values; instruction / granularity apply on the next recognize.
       </Text>
 
-      <Text style={styles.subheading}>createOCR</Text>
+      <Text style={styles.subheading}>createOcr</Text>
       {showInitVlm ? (
         <DocVlmInitOptionChips
           maxNewTokens={maxNewTokens}
