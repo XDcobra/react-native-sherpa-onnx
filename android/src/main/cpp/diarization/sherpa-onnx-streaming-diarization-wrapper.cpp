@@ -103,8 +103,8 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
     result.success = false;
     result.error = st.message;
     result.errorCode = st.code == sherpaonnx::diarization::kErrInvalidArgument
-                           ? "INVALID_ARGUMENT"
-                           : "MODEL_LOAD_FAILED";
+                           ? "DIARIZATION_INVALID_ARGUMENT"
+                           : "DIARIZATION_INIT_ERROR";
     return result;
   }
 
@@ -154,7 +154,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "INFERENCE_FAILED";
+      result.errorCode = "DIARIZATION_ERROR";
       return result;
     }
 
@@ -196,7 +196,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "INFERENCE_FAILED";
+      result.errorCode = "DIARIZATION_ERROR";
       return result;
     }
     elapsed_samples_ += static_cast<int64_t>(audio_buffer_.size());
