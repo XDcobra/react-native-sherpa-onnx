@@ -1596,17 +1596,24 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
       liveEdgeUs?: number;
       seekableEndUs?: number;
     };
-    await exportVideo(finished, { kind: 'fs', path: exportPath }, 'mp4', {
-      includeAudio: false,
-    });
-    const reopened = await createOfflineVideoBufferFromFile({
-      kind: 'fs',
-      path: exportPath,
-    });
-    const back = await getVideoBufferInfo(reopened);
-    await releaseVideoBuffer(reopened);
+    // The export and its reopen: a failure is this case's result, not the step's.
+    let exportError: string | null = null;
+    let back: { frameCount: number; seekableEndUs?: number } | null = null;
+    try {
+      await exportVideo(finished, { kind: 'fs', path: exportPath }, 'mp4', {
+        includeAudio: false,
+      });
+      const reopened = await createOfflineVideoBufferFromFile({
+        kind: 'fs',
+        path: exportPath,
+      });
+      back = await getVideoBufferInfo(reopened);
+      await releaseVideoBuffer(reopened);
+    } catch (e) {
+      exportError = String(e);
+    }
     const edgeMs = (info.liveEdgeUs ?? -1) / 1000;
-    const exportedEndMs = (back.seekableEndUs ?? -1) / 1000;
+    const exportedEndMs = back ? (back.seekableEndUs ?? -1) / 1000 : null;
     out.push({
       name: 'live_bframe_finished_end',
       ok:
@@ -1614,15 +1621,18 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
         Math.abs(snap.durationMs - edgeMs) <= 0.001 &&
         info.seekableEndUs === info.liveEdgeUs &&
         Math.abs(snap.seekableRange.endMs - edgeMs) <= 0.001 &&
+        back != null &&
         back.frameCount === info.frameCount &&
+        exportedEndMs != null &&
         Math.abs(exportedEndMs - edgeMs) <= 1,
       frameCount: info.frameCount,
       liveEdgeMs: edgeMs,
       seekableEndMs: (info.seekableEndUs ?? -1) / 1000,
       previewDurationMs: snap.durationMs,
       previewSeekableEndMs: snap.seekableRange.endMs,
-      exportedFrameCount: back.frameCount,
+      exportedFrameCount: back?.frameCount ?? null,
       exportedEndMs,
+      exportError,
     });
   } finally {
     show(null);
