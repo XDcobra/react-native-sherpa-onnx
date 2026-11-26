@@ -106,6 +106,13 @@ class PreviewPlayer {
   PreviewSeekOutcome StepFrame(int direction, SeekDone done = {});
   PreviewSeekOutcome SeekToLiveEdge(SeekDone done = {});
 
+  /**
+   * Where the player reads the time: its pump, its live checks and the
+   * monotonic clocks it makes (the default one, and the one that takes over
+   * when the sound fails). The host's monotonic clock unless set; set it
+   * before Prepare (it replaces the clock with a monotonic one on `now`).
+   */
+  void SetTimeSource(TimeSource now);
   void SetClock(std::unique_ptr<IPlaybackClock> clock) {
     clock_ = std::move(clock);
   }
@@ -229,6 +236,8 @@ class PreviewPlayer {
 #endif
 
   std::string id_;
+  /** Empty: the host's monotonic clock (SetTimeSource). */
+  TimeSource now_;
   std::shared_ptr<VideoEntry> entry_;
   /** `entry_` when it is a live buffer (its edge and range are read each pump). */
   std::shared_ptr<LiveVideoEntry> live_;

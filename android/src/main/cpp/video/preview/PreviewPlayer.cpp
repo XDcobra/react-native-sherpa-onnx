@@ -22,38 +22,11 @@
 #include <optional>
 #include <sstream>
 
-#if defined(__APPLE__)
-#include <mach/mach_time.h>
-#endif
-#if defined(__linux__) || defined(__ANDROID__)
-#include <time.h>
-#endif
-
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
 
 namespace {
-
-int64_t HostNowNs() {
-#if defined(__APPLE__)
-  static mach_timebase_info_data_t tb;
-  static bool once = false;
-  if (!once) {
-    mach_timebase_info(&tb);
-    once = true;
-  }
-  return static_cast<int64_t>(mach_absolute_time() * tb.numer / tb.denom);
-#elif defined(__linux__) || defined(__ANDROID__)
-  struct timespec ts {};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
-#else
-  using namespace std::chrono;
-  return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch())
-      .count();
-#endif
-}
 
 /** `s` as the body of a JSON string. */
 std::string JsonEscape(const std::string& s) {
@@ -180,6 +153,12 @@ PreviewPlayer::PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
   clock_ = std::make_unique<MonotonicClock>();
 }
 
+void PreviewPlayer::SetTimeSource(TimeSource now) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  now_ = std::move(now);
+  clock_ = std::make_unique<MonotonicClock>(now_);
+}
+
 PreviewPlayer::~PreviewPlayer() {
   StopPump();
   FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
@@ -195,7 +174,9 @@ PreviewPlayer::~PreviewPlayer() {
 #endif
 }
 
-int64_t PreviewPlayer::NowNs() const { return HostNowNs(); }
+int64_t PreviewPlayer::NowNs() const {
+  return now_ ? now_() : HostMonotonicNs();
+}
 
 HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                                  int64_t nowNs) {
@@ -796,7 +777,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         starved_ = false;
         const int64_t at = state_.positionUs;
         if (!clock_ || !clock_->ContinueWithoutAudio(clockRate_, at)) {
-          auto mono = std::make_unique<MonotonicClock>();
+          auto mono = std::make_unique<MonotonicClock>(now_);
           mono->SetRate(clockRate_, at);
           clock_ = std::move(mono);
         }
