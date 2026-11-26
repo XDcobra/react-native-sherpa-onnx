@@ -613,7 +613,7 @@ JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` 
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy (`not-present`, `configure-failed`, `os-too-old`). | Do not retry the same policy. Default `preferHardware` already falls back to platform SW. Strict `hardware` on a SW-only device will keep failing. Bundled FFmpeg SW needs the `ffmpeg-vsw` variant. |
 | `VIDEO_ENCODER_BUSY` | Encoder exists; encode slot is full. | Serialize `exportVideo`. Wait for `slotFreed` on `hwVideoEncode`. |
 | `VIDEO_ENCODER_UNAVAILABLE` | No usable encoder for `codec` / policy. | Check `codec` (`h264` / `hevc`) and `encodePolicy`. Do not retry the same call. |
-| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot taken. | Release the other preview, or raise `hwVideoDisplay` (1–4). Audio-only play is still allowed. |
+| `VIDEO_PREVIEW_DECODER_BUSY` | Every display decoder slot a preview's view may use is taken. | Release the other preview, or raise `hwVideoDisplay` (1–4). The view attaches by itself when a slot frees; `play()` rejects until then. A preview without a view plays its sound. |
 | `VIDEO_DECODE_FAILED` / `VIDEO_ENCODE_FAILED` | Session died mid-stream (bad frame, encoder `NO_MEMORY`, mux). On iOS, VideoToolbox invalidates a decoder session in the background: frame access, iteration and export open the decoder again once and go on; only a session that is lost again right after being opened reports `VIDEO_DECODE_FAILED`. The software-tier preview does the same and re-seeks, and reports `VIDEO_DECODE_FAILED` in the error event if it keeps failing. | Not a budget miss. Releasing other work can help a one-shot retry; looping the same call will not. |
 
 ```ts

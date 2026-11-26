@@ -145,7 +145,7 @@ struct Factory {
   int calls = 0;
   VideoTrackInfo lastTrack;
   VideoRendererFactory Make() {
-    return [this](const VideoTrackInfo& track,
+    return [this](const sherpa_onnx::codec::Provider*, const VideoTrackInfo& track,
                   Status* st) -> std::unique_ptr<IVideoRenderer> {
       {
         std::lock_guard<std::mutex> l(mu);
@@ -297,7 +297,8 @@ TEST(PreviewEarlyView, AnOfflineClipMakesItsRendererAtOnce) {
   o.audioDecision = AudioDecision::Absent;
   auto p = Prepared(entry, o, "vprev_offline_attach", false);
   int calls = 0;
-  ASSERT_TRUE(p->AttachVideo([&](const VideoTrackInfo&, Status* st) {
+  ASSERT_TRUE(p->AttachVideo([&](const sherpa_onnx::codec::Provider*, const VideoTrackInfo&,
+                                 Status* st) {
                  ++calls;
                  *st = Status::Ok();
                  return std::make_unique<ConfigNeedingVideo>();

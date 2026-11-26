@@ -224,7 +224,7 @@ export interface VideoPreviewPlayer {
   readonly initialSnapshot: VideoPreviewSnapshot;
   /**
    * Start or resume playback.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — display decode slot is full.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — the mounted view has no decoder: every display decoder slot its decode policy allows is taken (it attaches by itself when one frees). Without a view the sound plays.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — play is not legal in the current state.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RENDER_FAILED` — first-frame or present failed.

@@ -181,6 +181,20 @@ int64_t PreviewPlayer::NowNs() const {
 HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                                  int64_t nowNs) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (input.kind == PreviewInputKind::Play && pendingVideo_ && !videoBusy_.ok) {
+    // The view waits for a display decoder: one more try (another preview
+    // may have let one go), then play() says why there is no picture.
+    lastBusyTryNs_ = 0;
+    AttachWaitingVideo();
+    if (pendingVideo_ && !videoBusy_.ok) {
+      VIDEO_LOGW("video.preview.reject id=%s input=play code=%s msg=%s", id_.c_str(),
+                 videoBusy_.errorCode.c_str(), videoBusy_.errorMessage.c_str());
+      HandleResult busy;
+      busy.state = state_;
+      busy.status = videoBusy_;
+      return busy;
+    }
+  }
   // Apply the latest setLoop even if it raced with this Post (JS can enable
   // loop while Playing; the pump may already be inside Handle/EOS).
   state_.loop = desiredLoop_.load();
@@ -222,6 +236,7 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     if (state_.state == PreviewState::Released) {
       FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
       pendingVideo_ = nullptr;
+      videoBusy_ = Status::Ok();
     }
   } else {
     VIDEO_LOGW("video.preview.reject id=%s input=%s state=%s code=%s msg=%s",
@@ -974,6 +989,7 @@ VideoTrackInfo PreviewPlayer::TrackNow() const {
 Status PreviewPlayer::AttachVideo(VideoRendererFactory make) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   pendingVideo_ = nullptr;
+  videoBusy_ = Status::Ok();
   if (live_ && !live_->HasCodecConfig() &&
       live_->state() == VideoBufferState::Recording) {
     // No codec config yet: no renderer can be configured (no format
@@ -990,11 +1006,28 @@ Status PreviewPlayer::AttachVideo(VideoRendererFactory make) {
 
 bool PreviewPlayer::videoWaitsForConfig() const {
   std::lock_guard<std::recursive_mutex> lock(mu_);
-  return static_cast<bool>(pendingVideo_);
+  return static_cast<bool>(pendingVideo_) && videoBusy_.ok;
+}
+
+bool PreviewPlayer::videoWaitsForDecoder() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return static_cast<bool>(pendingVideo_) && !videoBusy_.ok;
 }
 
 void PreviewPlayer::AttachWaitingVideo() {
-  if (!pendingVideo_ || !live_) return;
+  if (!pendingVideo_) return;
+  if (!videoBusy_.ok) {
+    constexpr int64_t kBusyRetryNs = 250'000'000;
+    const int64_t now = NowNs();
+    if (lastBusyTryNs_ != 0 && now - lastBusyTryNs_ < kBusyRetryNs) return;
+    lastBusyTryNs_ = now;
+    VideoRendererFactory make = std::move(pendingVideo_);
+    pendingVideo_ = nullptr;
+    // Still all taken: it waits again.
+    (void)MakeVideoRenderer(make);
+    return;
+  }
+  if (!live_) return;
   if (live_->HasCodecConfig()) {
     VideoRendererFactory make = std::move(pendingVideo_);
     pendingVideo_ = nullptr;
@@ -1085,13 +1118,31 @@ void PreviewPlayer::TrackUnderruns() {
 
 Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   Status st = Status::Ok();
-  std::unique_ptr<IVideoRenderer> r = make ? make(TrackNow(), &st) : nullptr;
+  std::unique_ptr<IVideoRenderer> r = MakeOnDisplayPlan(TrackNow(), make, &st);
   if (!r) {
     if (st.ok) st = Status::Fail(kErrPreviewRenderFailed, "no renderer");
+    if (st.errorCode == kErrPreviewDecoderBusy) {
+      // Every decoder it may use is taken: the view waits for one.
+      if (videoBusy_.ok) {
+        VIDEO_LOGW("video.preview id=%s view waits for a display decoder: %s", id_.c_str(),
+                   st.errorMessage.c_str());
+      }
+      pendingVideo_ = make;
+      videoBusy_ = st;
+      if (lastBusyTryNs_ == 0) lastBusyTryNs_ = NowNs();
+      EnsurePump();
+      return st;
+    }
     VIDEO_LOGW("video.preview id=%s no renderer for the view: %s %s", id_.c_str(),
                st.errorCode.c_str(), st.errorMessage.c_str());
     return st;
   }
+  if (!videoBusy_.ok) {
+    VIDEO_LOGI("video.preview id=%s a display decoder is free: the view attaches",
+               id_.c_str());
+  }
+  videoBusy_ = Status::Ok();
+  lastBusyTryNs_ = 0;
   vfeed_.reset();
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
@@ -1101,9 +1152,92 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   return Status::Ok();
 }
 
+std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeOnDisplayPlan(
+    const VideoTrackInfo& track, const VideoRendererFactory& make, Status* st) {
+  *st = Status::Ok();
+  if (!make) {
+    *st = Status::Fail(kErrPreviewRenderFailed, "no renderer");
+    return nullptr;
+  }
+  if (!entry_ || !entry_->packets()) return make(nullptr, track, st);
+  // The decoder is chosen for this track: a live buffer's codec and size are
+  // known once its producer set the codec config.
+  const auto req = MakeDisplayRequest(
+      track,
+      sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+          sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
+          entry_->decodePolicy()),
+      id_);
+  displayPlan_ = sherpa_onnx::codec::MakePlan(
+      req, sherpa_onnx::codec::CodecCatalog::Instance());
+  displayLease_.Reset();
+  std::vector<const sherpa_onnx::codec::PlanStep*> order;
+  // A preview that already switched decoders starts on the one that works.
+  for (const auto& step : displayPlan_.steps) {
+    if (step.provider && step.provider->name == fallbackProvider_) {
+      order.push_back(&step);
+    }
+  }
+  for (const auto& step : displayPlan_.steps) {
+    if (step.provider && step.provider->name != fallbackProvider_) {
+      order.push_back(&step);
+    }
+  }
+  auto& arbiter = sherpa_onnx::codec::CodecArbiter::Instance();
+  Status failure = Status::Ok();
+  std::string full;
+  for (const auto* step : order) {
+    auto lease = arbiter.TryAcquire(step->resource, id_);
+    if (!lease.ok()) {
+      std::string holders;
+      for (const auto& h : arbiter.Holders(step->resource)) {
+        if (!holders.empty()) holders += ",";
+        holders += h;
+      }
+      if (!full.empty()) full += "; ";
+      full += step->provider->name + " (" +
+              sherpa_onnx::codec::ResourceName(step->resource) +
+              " holders=" + holders + ")";
+      continue;
+    }
+    Status madeSt = Status::Ok();
+    auto made = make(step->provider, track, &madeSt);
+    if (!made) {
+      VIDEO_LOGW("video.preview decoder %s cannot open this stream: %s",
+                 step->provider->name.c_str(), madeSt.errorMessage.c_str());
+      failure = madeSt;
+      continue;
+    }
+    SetDisplayLease(std::move(lease.value));
+    displayDecision_ = sherpa_onnx::codec::Decision();
+    displayDecision_.tier = step->provider->tier;
+    displayDecision_.origin = step->provider->origin;
+    displayDecision_.provider = step->provider->name;
+    displayFallback_.MarkTried(step->provider->name);
+    VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
+               step->provider->tier == sherpa_onnx::codec::Tier::Hardware
+                   ? "hardware"
+                   : "software");
+    return made;
+  }
+  if (!full.empty()) {
+    // A decoder that could show the stream is taken (budget `hwVideoDisplay`,
+    // or the software decode slot): the view waits for one.
+    *st = Status::Fail(kErrPreviewDecoderBusy, "display decoder busy: " + full);
+    return nullptr;
+  }
+  if (!order.empty() && !failure.ok) {
+    *st = failure;
+    return nullptr;
+  }
+  // No catalog row: the platform's default decoder, as before.
+  return make(nullptr, track, st);
+}
+
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   pendingVideo_ = nullptr;
+  videoBusy_ = Status::Ok();
 #ifdef __ANDROID__
   rendererFailPending_.store(false);
 #endif
@@ -1169,74 +1303,10 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   video_ = nullptr;
   CloseHeld(ownedVideo_);
   window_ = AdoptWindow(window_, window, ANativeWindow_release);
-  return AttachVideo([this](const VideoTrackInfo& track, Status* st) {
-    return MakeDisplayRenderer(track, st);
+  return AttachVideo([this](const sherpa_onnx::codec::Provider* provider,
+                            const VideoTrackInfo& track, Status* st) {
+    return MakeSurfaceRenderer(provider, track, st);
   });
-}
-
-std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeDisplayRenderer(
-    const VideoTrackInfo& track, Status* st) {
-  *st = Status::Ok();
-  if (!entry_ || !entry_->packets()) {
-    auto m = std::make_unique<MediaCodecSurfaceRenderer>();
-    m->SetWindow(window_);
-    m->SetRefreshHz(refreshHz_);
-    return m;
-  }
-  // The decoder is chosen for this track: a live buffer's codec and size are
-  // known once its producer set the codec config.
-  const auto req = MakeDisplayRequest(
-      track,
-      sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-          sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
-          entry_->decodePolicy()),
-      id_);
-  displayPlan_ = sherpa_onnx::codec::MakePlan(
-      req, sherpa_onnx::codec::CodecCatalog::Instance());
-  displayLease_.Reset();
-  std::vector<const sherpa_onnx::codec::PlanStep*> order;
-  // A preview that already switched decoders starts on the one that works.
-  for (const auto& step : displayPlan_.steps) {
-    if (step.provider && step.provider->name == fallbackProvider_) {
-      order.push_back(&step);
-    }
-  }
-  for (const auto& step : displayPlan_.steps) {
-    if (step.provider && step.provider->name != fallbackProvider_) {
-      order.push_back(&step);
-    }
-  }
-  Status failure = Status::Ok();
-  for (const auto* step : order) {
-    auto lease = sherpa_onnx::codec::CodecArbiter::Instance().TryAcquire(
-        step->resource, id_);
-    if (!lease.ok()) continue;
-    Status madeSt = Status::Ok();
-    auto made = MakeSurfaceRenderer(step->provider, track, &madeSt);
-    if (!made) {
-      VIDEO_LOGW("video.preview decoder %s cannot open this stream: %s",
-                 step->provider->name.c_str(), madeSt.errorMessage.c_str());
-      failure = madeSt;
-      continue;
-    }
-    SetDisplayLease(std::move(lease.value));
-    displayDecision_ = sherpa_onnx::codec::Decision();
-    displayDecision_.tier = step->provider->tier;
-    displayDecision_.origin = step->provider->origin;
-    displayDecision_.provider = step->provider->name;
-    displayFallback_.MarkTried(step->provider->name);
-    VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
-               step->provider->tier == sherpa_onnx::codec::Tier::Hardware
-                   ? "hardware"
-                   : "software");
-    return made;
-  }
-  if (!order.empty() && !failure.ok) {
-    *st = failure;
-    return nullptr;
-  }
-  // No catalog row: MediaCodec's default decoder, as before.
-  return MakeSurfaceRenderer(nullptr, track, st);
 }
 
 /**
