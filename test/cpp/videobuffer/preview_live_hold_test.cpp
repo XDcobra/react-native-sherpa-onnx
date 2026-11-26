@@ -715,3 +715,23 @@ TEST(PreviewSeekOutcomeKinds, ASeekARendererRefusesStillSettles) {
   p->Post({PreviewInputKind::Release}, 0);
   VideoRegistry::Instance().Release(entry->id());
 }
+
+TEST(PreviewLiveHold, AClockThatStopsAtTheNewestFrameBuffersToo) {
+  // A clock that follows the sound stops where the sound ends: at the newest
+  // frame's time, a frame short of the edge (where that frame ends).
+  auto ev = Listen();
+  auto live = LiveBuffer();
+  AppendFrames(live.get(), 0, 30);
+  const int64_t newest = 29 * kFrameUs;
+  ASSERT_GT(live->Info().liveEdgeUs, newest);
+  int64_t now = 0;
+  auto p = Create(live, LiveOpts(true), "vprev_hold_pts", std::make_unique<ShowingVideo>(),
+                  &now);
+  Pump(p.get(), 3);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
+  now = newest;
+  Pump(p.get(), 2);
+  EXPECT_EQ(p->state().state, PreviewState::Buffering);
+  EXPECT_EQ(p->state().positionUs, newest);
+  Done(p.get());
+}

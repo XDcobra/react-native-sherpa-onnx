@@ -407,10 +407,12 @@ void PreviewPlayer::CheckLiveData(int64_t clockUs) {
   constexpr int64_t kResumeAheadUs = 300'000;
   const PreviewState st = state_.state;
   if (st == PreviewState::Playing && state_.isRecording) {
-    // The clock reached the newest frame the producer delivered (or there is
-    // none yet): hold there instead of running ahead of the data.
+    // The newest frame the producer delivered is due (or there is none yet):
+    // hold instead of running ahead of the data. Its time, not the edge (where
+    // it ends): a clock that follows the sound stops where the sound ends,
+    // which can be just short of the edge.
     const int64_t edgeUs = live_->LiveEdgeUs();
-    if (clockUs >= edgeUs) {
+    if (clockUs >= live_->NewestFramePtsUs()) {
       PreviewInput in;
       in.kind = PreviewInputKind::DataStarved;
       Post(in, std::max<int64_t>(std::min(clockUs, edgeUs), 0), NowNs());

@@ -149,6 +149,15 @@ int64_t LiveVideoEntry::LiveEdgeUs() const {
   return timeline_.endUs();
 }
 
+int64_t LiveVideoEntry::NewestFramePtsUs() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int64_t n = timeline_.frameCount();
+  if (n == 0) return 0;
+  SampleEntry s;
+  if (!timeline_.Get(n - 1, &s).ok) return timeline_.endUs();
+  return s.ptsUs;
+}
+
 bool LiveVideoEntry::SleepWhileRecording(int64_t us, uint64_t generationAtStart) {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait_for(lock, std::chrono::microseconds(us > 0 ? us : 0), [&] {

@@ -65,8 +65,10 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
 
   /** `Info().seekableRange` without the rest: what the ring and the spool still hold. */
   TimeRange SeekableRangeUs() const;
-  /** `Info().liveEdgeUs` without the rest: the newest frame's time. */
+  /** `Info().liveEdgeUs` without the rest: where the newest frame ends. */
   int64_t LiveEdgeUs() const;
+  /** The newest frame's presentation time (0 without frames). */
+  int64_t NewestFramePtsUs() const;
 
   /**
    * Waits `us` (a realtime ingest's pacing) unless the buffer stops recording
