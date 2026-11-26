@@ -21,6 +21,7 @@ import {
   subscribeLiveVideoBufferEvents,
   type LiveVideoBufferEvent,
   type LiveVideoBufferInfo,
+  type LiveVideoBufferRef,
   type OfflineVideoBufferRef,
   type VideoRetention,
 } from 'react-native-sherpa-onnx/videobuffer';
@@ -29,6 +30,7 @@ import {
   createEmptyLiveAudioBuffer,
   createOfflineAudioBufferFromLive,
   finalizeLiveAudioBuffer,
+  getLiveAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
@@ -406,6 +408,130 @@ async function primingChecks(clip: FileSource): Promise<CaseResult[]> {
   return cases;
 }
 
+/** The tap of a live buffer that holds the whole clip, its first samples read back. */
+async function tapHead(
+  live: LiveVideoBufferRef,
+  samples: number
+): Promise<{ mediaStartMs: number; head: number[]; total: number }> {
+  // A window longer than the clip: the tap buffer keeps its first samples.
+  const tap = await createLiveAudioBufferFromLiveVideo(live, {
+    targetSampleRateHz: 16000,
+    windowSeconds: 10,
+  });
+  try {
+    let total = 0;
+    for (let i = 0; i < 50; i++) {
+      await sleep(100);
+      const a = (await getPipelineAudioBufferInfo(tap.audio.bufferId)) as {
+        totalSamplesWritten?: number;
+      };
+      if ((a.totalSamplesWritten ?? 0) === total && total > 0) break;
+      total = a.totalSamplesWritten ?? 0;
+    }
+    const head = Array.from(
+      getLiveAudioBufferSamplesSlice(tap.audio, 0, samples)
+    );
+    return { mediaStartMs: tap.mediaStartMs, head, total };
+  } finally {
+    await tap.stop();
+    await releasePipelineAudioBuffer(tap.audio.bufferId).catch(() => undefined);
+  }
+}
+
+function rms(x: number[]): number {
+  return x.length ? Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length) : 0;
+}
+
+/**
+ * The priming on a live buffer. Without a spool (retention 'none') the audio
+ * is in the ring only, which used to drop the stream's first packet (the
+ * priming before 0) at the first frame: the tap then decoded the first frame
+ * without its pre-roll. Its PCM equals the spooled buffer's tap now, from the
+ * first frame on (the clip has sound from 0). A finished live buffer reports
+ * the audio as its file does: from 0 to 8 s, the buffer's one end.
+ */
+async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const ringOnly = await createEmptyLiveVideoBuffer({
+    ringSeconds: 10,
+    retention: 'none',
+  });
+  const spooled = await createEmptyLiveVideoBuffer({
+    ringSeconds: 10,
+    retention: 'session',
+  });
+  try {
+    for (const live of [ringOnly, spooled]) {
+      await ingestFileToLiveVideoBuffer(clip, live, {
+        pacing: 'asFast',
+        includeAudio: true,
+      });
+    }
+    const ringInfo = (await getVideoBufferInfo(
+      ringOnly
+    )) as LiveVideoBufferInfo;
+    // 2048 samples at 16 kHz: the first 128 ms (the first AAC frame is 341).
+    const a = await tapHead(ringOnly, 2048);
+    const b = await tapHead(spooled, 2048);
+    const first = 341;
+    let firstDiff = 0;
+    let restDiff = 0;
+    for (let i = 0; i < Math.min(a.head.length, b.head.length); i++) {
+      const d = Math.abs((a.head[i] ?? 0) - (b.head[i] ?? 0));
+      if (i < first) firstDiff = Math.max(firstDiff, d);
+      else restDiff = Math.max(restDiff, d);
+    }
+    const round = (v: number) => Math.round(v * 1e6) / 1e6;
+    cases.push({
+      name: 'priming_tap_ring_only_first_frame',
+      ok:
+        ringInfo.ringEvictedFrames === 0 &&
+        a.mediaStartMs === 0 &&
+        b.mediaStartMs === 0 &&
+        a.head.length === 2048 &&
+        b.head.length === 2048 &&
+        rms(b.head.slice(0, first)) > 0.01 &&
+        firstDiff < 1e-4 &&
+        restDiff < 1e-4 &&
+        a.total === b.total,
+      ringEvictedFrames: ringInfo.ringEvictedFrames,
+      mediaStartMs: [a.mediaStartMs, b.mediaStartMs],
+      firstFrameRms: [
+        round(rms(a.head.slice(0, first))),
+        round(rms(b.head.slice(0, first))),
+      ],
+      firstFrameMaxDiff: round(firstDiff),
+      restMaxDiff: round(restDiff),
+      tapSamples: [a.total, b.total],
+    });
+
+    const done = await finalizeLiveVideoBuffer(spooled);
+    const info = done.info;
+    const whole = await createOfflineAudioBufferFromVideo(done, {
+      targetSampleRateHz: 16000,
+    });
+    cases.push({
+      name: 'priming_finished_live_audio_range',
+      ok:
+        info.audio?.startMs === 0 &&
+        Math.abs((info.audio?.durationMs ?? 0) - 8000) < 0.5 &&
+        info.liveEdgeUs === 8_000_000 &&
+        whole.mediaStartMs === 0 &&
+        whole.audio.info.numSamples === 128000,
+      startMs: info.audio?.startMs,
+      durationMs: info.audio?.durationMs,
+      liveEdgeUs: info.liveEdgeUs,
+      mediaStartMs: whole.mediaStartMs,
+      numSamples: whole.audio.info.numSamples,
+    });
+    await releasePipelineAudioBuffer(whole.audio).catch(() => undefined);
+  } finally {
+    await releaseVideoBuffer(ringOnly).catch(() => undefined);
+    await releaseVideoBuffer(spooled).catch(() => undefined);
+  }
+  return cases;
+}
+
 /** Tap options: the clip's rate for 0, windowSeconds as the tap buffer's ring. */
 async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -700,6 +826,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('priming', async () => {
       cases.push(...(await primingChecks(clip)));
+    });
+    await step('live_priming', async () => {
+      cases.push(...(await livePrimingChecks(clip)));
     });
     await step('audio_retention', async () => {
       cases.push(...(await audioRetentionChecks()));
