@@ -290,7 +290,7 @@ const snap = await player.getSnapshot();
 
 Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
 
-`stats`: `framesRendered` frames shown, `framesDropped` frames that missed their time (Android: released too late; iOS: handed to the display more than a frame after their time), `audioUnderruns` how often the sound output ran dry while playing (Android: the AudioTrack's own count; iOS: the output played everything written before the sound's end), `avOffsetMs` how far the picture runs behind (negative) or ahead of the clock, averaged.
+`stats`: `framesRendered` frames shown, `framesDropped` frames that missed their time (Android: released too late; iOS: handed to the display more than a frame after their time), `audioUnderruns` how often the sound output ran dry while playing (Android: the AudioTrack's own count; iOS: the output played everything written before the sound's end and nothing new came for 50 ms), `avOffsetMs` how far the picture runs behind (negative) or ahead of the clock, averaged.
 
 ### `player.addListener(type, listener)`
 

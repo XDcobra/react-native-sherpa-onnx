@@ -664,6 +664,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         drainWaitSinceNs_ = 0;
         starved_ = false;
         starvedWritten_ = 0;
+        drySinceNs_ = 0;
         if (vfeed_) vfeed_->Flush(e.gen);
         if (afeed_) afeed_->Flush(e.gen);
         break;
@@ -1042,15 +1043,29 @@ void PreviewPlayer::TrackUnderruns() {
   if (outputCounts_) return;
   // An output without a count of its own: it played everything written to it
   // while playing, before the sound's end (a live tail whose sound stopped, a
-  // feeder that could not keep up). One per episode: it ends when more is
-  // written.
-  if (state_.state != PreviewState::Playing || state_.audioEos) return;
+  // feeder that could not keep up), and nothing new came for 50 ms (the
+  // clock passing the newest sound for a moment, just before the next write,
+  // does not count). One per episode: it ends when more is written.
+  if (state_.state != PreviewState::Playing || state_.audioEos) {
+    drySinceNs_ = 0;
+    return;
+  }
   const int64_t written = audio_->FramesWritten();
   if (starved_) {
     if (written > starvedWritten_) starved_ = false;
     return;
   }
-  if (written > 0 && audio_->PlayedOut()) {
+  if (written <= 0 || !audio_->PlayedOut()) {
+    drySinceNs_ = 0;
+    return;
+  }
+  if (drySinceNs_ == 0 || written != dryWritten_) {
+    drySinceNs_ = now;
+    dryWritten_ = written;
+    return;
+  }
+  constexpr int64_t kDryNs = 50'000'000;
+  if (now - drySinceNs_ >= kDryNs) {
     starved_ = true;
     starvedWritten_ = written;
     ++countedUnderruns_;

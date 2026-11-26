@@ -100,7 +100,7 @@ export interface VideoPreviewSnapshot {
     framesRendered: number;
     /** Frames that missed their time (Android: released too late; iOS: handed to the display more than a frame late). */
     framesDropped: number;
-    /** How often the sound output ran dry while playing (Android: the AudioTrack's count; iOS: it played everything written before the sound's end). */
+    /** How often the sound output ran dry while playing (Android: the AudioTrack's count; iOS: it played everything written before the sound's end and nothing new came for 50 ms). */
     audioUnderruns: number;
     /** How far the picture runs behind (negative) or ahead of the clock, averaged. */
     avOffsetMs: number;

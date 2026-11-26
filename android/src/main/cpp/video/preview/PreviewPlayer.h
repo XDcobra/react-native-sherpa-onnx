@@ -255,6 +255,9 @@ class PreviewPlayer {
   int64_t ownUnderrunsBase_ = 0;
   bool starved_ = false;
   int64_t starvedWritten_ = 0;
+  /** Since when the output has played everything written (0: it has not), and how much that was. */
+  int64_t drySinceNs_ = 0;
+  int64_t dryWritten_ = 0;
   int64_t lastUnderrunPollNs_ = 0;
   bool outputCounts_ = false;
   ControllerState state_;
