@@ -133,12 +133,12 @@ const buf = await createOfflineTextBufferFromText('Hello world.', {
 
 ### Offline buffer getters
 
-#### `getOfflineTextBufferTextSlice(buffer, startUtf16, maxUtf16)`
+#### `getOfflineTextBufferTextSlice(buffer, utf16Start, maxUtf16)`
 
 ```ts
 function getOfflineTextBufferTextSlice(
   buffer: OfflineTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string>;
 ```

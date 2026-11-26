@@ -276,12 +276,12 @@ console.log(finished);
 
 ### Live buffer readers and segment APIs
 
-#### `getLiveTextBufferPartialSlice(liveBuffer, startUtf16, maxUtf16)`
+#### `getLiveTextBufferPartialSlice(liveBuffer, utf16Start, maxUtf16)`
 
 ```ts
 function getLiveTextBufferPartialSlice(
   liveBuffer: LiveTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string>;
 ```
@@ -297,7 +297,7 @@ Convenience pull helpers for notify-only events:
 ```ts
 function readLiveTextPartial(
   event: LiveTextBufferPartialEvent,
-  options?: { startUtf16?: number; maxUtf16?: number }
+  options?: { utf16Start?: number; maxUtf16?: number }
 ): Promise<string>;
 
 function readLiveTextSegment(

@@ -66,8 +66,8 @@ struct WordSpec {
   int64_t fromUs = 0;
   int64_t toUs = 0;
   /** UTF-16 code unit range of the word in the text; resolved by `ParseTexts`. */
-  int start = -1;
-  int end = -1;
+  int utf16Start = -1;
+  int utf16End = -1;
 };
 
 struct HighlightSpec {
@@ -106,7 +106,7 @@ bool Utf8ToUtf16(const std::string& in, std::u16string* out);
 /**
  * Parses and validates the JSON array of texts the bridge hands over. Words
  * map to the text's whitespace-separated words in order (one entry each) unless
- * every entry carries an explicit UTF-16 `start` / `end`. Fails with
+ * every entry carries an explicit UTF-16 `utf16Start` / `utf16End`. Fails with
  * `VIDEO_INVALID_ARGUMENT` naming the entry and the field.
  */
 Result<std::vector<TextSpec>> ParseTexts(const std::string& json);

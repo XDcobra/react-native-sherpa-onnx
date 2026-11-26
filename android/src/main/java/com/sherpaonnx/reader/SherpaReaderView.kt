@@ -544,8 +544,8 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
           MarkerSpec(
             id = m.getString("id") ?: "",
             blockId = m.getString("blockId") ?: "",
-            start = if (m.hasKey("start")) m.getInt("start") else -1,
-            end = if (m.hasKey("end")) m.getInt("end") else -1,
+            start = if (m.hasKey("utf16Start")) m.getInt("utf16Start") else -1,
+            end = if (m.hasKey("utf16End")) m.getInt("utf16End") else -1,
           )
       }
     }
@@ -946,11 +946,11 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     ReaderEvents.dispatch(this, ReaderEvents.SELECTION_ACTION) {
       putString("itemId", itemId)
       putString("blockId", blockIdOf(block))
-      putInt("start", start)
-      putInt("end", end)
+      putInt("utf16Start", start)
+      putInt("utf16End", end)
       putString("text", text.substring(start, end))
-      putInt("sentenceStart", sentence.getOrElse(0) { start })
-      putInt("sentenceEnd", sentence.getOrElse(1) { end })
+      putInt("sentenceUtf16Start", sentence.getOrElse(0) { start })
+      putInt("sentenceUtf16End", sentence.getOrElse(1) { end })
     }
   }
 

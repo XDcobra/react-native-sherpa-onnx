@@ -1465,8 +1465,8 @@ export interface Spec extends TurboModule {
    */
   mapReaderTextRanges(
     documentId: string,
-    starts: number[],
-    ends: number[],
+    utf16Starts: number[],
+    utf16Ends: number[],
     /** "" = the document's text buffer; else a slice from createReaderTextSlice. */
     sliceBufferId: string
   ): Promise<string>;
@@ -1526,7 +1526,7 @@ export interface Spec extends TurboModule {
    */
   getOfflineTextBufferTextSlice(
     bufferId: string,
-    startUtf16: number,
+    utf16Start: number,
     maxUtf16: number
   ): Promise<string>;
 
@@ -1604,7 +1604,7 @@ export interface Spec extends TurboModule {
    */
   getLiveTextBufferPartialSlice(
     liveBufferId: string,
-    startUtf16: number,
+    utf16Start: number,
     maxUtf16: number
   ): Promise<string>;
 

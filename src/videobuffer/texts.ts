@@ -67,13 +67,13 @@ export interface VideoTextStyle {
 /**
  * One word for highlighting, `[fromUs, toUs)` on the output timeline. `words`
  * has one entry per whitespace-separated word of `text`, in order; or every
- * entry carries `start` / `end`, a UTF-16 code unit range of the text.
+ * entry carries `utf16Start` / `utf16End`, a UTF-16 code unit range of the text.
  */
 export interface VideoTextWord {
   fromUs: number;
   toUs: number;
-  start?: number;
-  end?: number;
+  utf16Start?: number;
+  utf16End?: number;
 }
 
 export interface VideoTextHighlight {

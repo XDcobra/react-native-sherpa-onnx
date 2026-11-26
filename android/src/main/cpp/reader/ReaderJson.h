@@ -47,7 +47,7 @@ std::string SliceJson(const ReaderSnapshot& snap, const ReaderTextSlice& slice,
                       const std::string& bufferId);
 
 /**
- * `[{blockId, index, start, end}]`: the sentences of each block in `blockIds`
+ * `[{blockId, index, utf16Start, utf16End}]`: the sentences of each block in `blockIds`
  * (see SplitSentences; UTF-16 offsets in the block, `index` from 0 per
  * block). Blocks without text add nothing. False with `*unknownId` set when a
  * block ID is unknown.

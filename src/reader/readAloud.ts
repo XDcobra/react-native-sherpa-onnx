@@ -26,8 +26,8 @@ export type ReadAloudUnit = {
   sentenceIndex: number;
   range: ReaderRange;
   /** UTF-16 range in the synthesized text (the slice, or the document's text buffer). */
-  textStart: number;
-  textEnd: number;
+  utf16Start: number;
+  utf16End: number;
   /** Position in the synthesized audio, in µs (from the samples). */
   startUs: number;
   endUs: number;
@@ -83,7 +83,8 @@ export type CreateReadAloudTimelineOptions = {
      */
     timing?: 'estimated' | { aligned: ReadAloudAlignedWord[] };
     /**
-     * Word splitter: UTF-16 [start, end) ranges inside a sentence. Default:
+     * Word splitter: `[utf16Start, utf16End]` pairs inside a sentence (UTF-16,
+     * end exclusive). Default:
      * whitespace-separated words without surrounding punctuation (for
      * languages without spaces, e.g. CJK, pass your own).
      */
@@ -140,8 +141,8 @@ function normalizeWord(s: string): string {
 type Pending = {
   kind: 'sentence' | 'word';
   sentenceIndex: number;
-  start: number; // UTF-16 in the synthesized text
-  end: number;
+  utf16Start: number; // UTF-16 in the synthesized text
+  utf16End: number;
   startSample: number;
   endSample: number;
 };
@@ -194,8 +195,8 @@ export async function createReadAloudTimeline(
       pending.push({
         kind: 'sentence',
         sentenceIndex: si,
-        start: a,
-        end: b,
+        utf16Start: a,
+        utf16End: b,
         startSample: s0,
         endSample: s1,
       });
@@ -216,8 +217,8 @@ export async function createReadAloudTimeline(
       wordPending.push({
         kind: 'word',
         sentenceIndex: si,
-        start: a + x,
-        end: a + y,
+        utf16Start: a + x,
+        utf16End: a + y,
         startSample: from,
         endSample: to,
       });
@@ -232,7 +233,7 @@ export async function createReadAloudTimeline(
   const all = [...pending, ...wordPending];
   const ranges = await mapTextRanges(
     doc,
-    all.map((u) => [base + u.start, base + u.end] as const),
+    all.map((u) => [base + u.utf16Start, base + u.utf16End] as const),
     { slice }
   );
 
@@ -247,8 +248,8 @@ export async function createReadAloudTimeline(
       index: list.length,
       sentenceIndex: u.sentenceIndex,
       range,
-      textStart: base + u.start,
-      textEnd: base + u.end,
+      utf16Start: base + u.utf16Start,
+      utf16End: base + u.utf16End,
       startUs: samplesToUs(u.startSample, rate),
       endUs: samplesToUs(u.endSample, rate),
     });
@@ -284,7 +285,7 @@ function applyAlignedWords(
     // Look a few words ahead so one missing / extra word does not derail the match.
     for (let k = j; k < Math.min(words.length, j + 6); k += 1) {
       const w = words[k]!;
-      if (normalizeWord(text.slice(w.start, w.end)) === key) {
+      if (normalizeWord(text.slice(w.utf16Start, w.utf16End)) === key) {
         w.startSample = unit.startSample;
         w.endSample = unit.endSample;
         j = k + 1;

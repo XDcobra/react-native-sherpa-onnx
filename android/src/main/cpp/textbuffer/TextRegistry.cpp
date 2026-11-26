@@ -271,7 +271,7 @@ bool txt_read_offline_text_with_lang(const std::string &bufferId, std::string *t
   return true;
 }
 
-bool txt_copy_offline_text_utf16_slice(const std::string &bufferId, int startUtf16, int maxUtf16,
+bool txt_copy_offline_text_utf16_slice(const std::string &bufferId, int utf16Start, int maxUtf16,
                                        std::string *out, std::string *error) {
   if (!out) {
     if (error) *error = "Output string is null";
@@ -282,11 +282,11 @@ bool txt_copy_offline_text_utf16_slice(const std::string &bufferId, int startUtf
     if (error) *error = "Offline text buffer not found";
     return false;
   }
-  *out = txt_utf16_slice(entry->text, startUtf16, maxUtf16);
+  *out = txt_utf16_slice(entry->text, utf16Start, maxUtf16);
   return true;
 }
 
-bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int startUtf16,
+bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int utf16Start,
                                         int maxUtf16, std::string *out, std::string *error) {
   if (!out) {
     if (error) *error = "Output string is null";
@@ -298,7 +298,7 @@ bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int sta
     return false;
   }
   try {
-    *out = txt_utf16_slice(live->snapshotText(), startUtf16, maxUtf16);
+    *out = txt_utf16_slice(live->snapshotText(), utf16Start, maxUtf16);
     return true;
   } catch (const std::exception &e) {
     if (error) *error = e.what();
@@ -309,7 +309,7 @@ bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int sta
   }
 }
 
-bool txt_copy_offline_text_utf16_units(const std::string &bufferId, int startUtf16, int maxUtf16,
+bool txt_copy_offline_text_utf16_units(const std::string &bufferId, int utf16Start, int maxUtf16,
                                        std::vector<uint16_t> *out, std::string *error) {
   if (!out) {
     if (error) *error = "Output vector is null";
@@ -320,11 +320,11 @@ bool txt_copy_offline_text_utf16_units(const std::string &bufferId, int startUtf
     if (error) *error = "Offline text buffer not found";
     return false;
   }
-  *out = txt_utf16_slice_units(entry->text, startUtf16, maxUtf16);
+  *out = txt_utf16_slice_units(entry->text, utf16Start, maxUtf16);
   return true;
 }
 
-bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int startUtf16,
+bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int utf16Start,
                                         int maxUtf16, std::vector<uint16_t> *out,
                                         std::string *error) {
   if (!out) {
@@ -337,7 +337,7 @@ bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int sta
     return false;
   }
   try {
-    *out = txt_utf16_slice_units(live->snapshotText(), startUtf16, maxUtf16);
+    *out = txt_utf16_slice_units(live->snapshotText(), utf16Start, maxUtf16);
     return true;
   } catch (const std::exception &e) {
     if (error) *error = e.what();

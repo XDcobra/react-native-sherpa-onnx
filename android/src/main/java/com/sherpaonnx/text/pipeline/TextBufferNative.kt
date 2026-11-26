@@ -74,10 +74,10 @@ internal object TextBufferNative {
   @JvmStatic external fun nativeReadOfflineText(bufferId: String): String?
 
   @JvmStatic
-  external fun nativeReadOfflineTextSlice(bufferId: String, startUtf16: Int, maxUtf16: Int): String?
+  external fun nativeReadOfflineTextSlice(bufferId: String, utf16Start: Int, maxUtf16: Int): String?
 
   @JvmStatic
-  external fun nativeSnapshotTextSlice(liveId: String, startUtf16: Int, maxUtf16: Int): String?
+  external fun nativeSnapshotTextSlice(liveId: String, utf16Start: Int, maxUtf16: Int): String?
 
   @JvmStatic
   external fun nativePopulateIfEmpty(

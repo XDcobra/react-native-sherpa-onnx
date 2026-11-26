@@ -84,7 +84,7 @@ bool SameMarkers(const std::vector<SherpaReaderViewMarkersStruct> &a,
   for (size_t i = 0; i < a.size(); ++i) {
     const auto &x = a[i];
     const auto &y = b[i];
-    if (x.id != y.id || x.blockId != y.blockId || x.start != y.start || x.end != y.end) {
+    if (x.id != y.id || x.blockId != y.blockId || x.utf16Start != y.utf16Start || x.utf16End != y.utf16End) {
       return false;
     }
   }
@@ -508,7 +508,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   std::vector<rdr::MarkerInput> inputs;
   inputs.reserve(_markerProps.size());
   for (const auto &m : _markerProps) {
-    inputs.push_back({m.id, m.blockId, m.start, m.end});
+    inputs.push_back({m.id, m.blockId, m.utf16Start, m.utf16End});
   }
   rdr::ResolvedMarkers next;
   if (_snap) next = rdr::ResolveMarkers(*_snap, inputs);

@@ -95,7 +95,7 @@ describe('read aloud timeline', () => {
   it('builds trimmed sentences with exact times and estimated words', async () => {
     const t = await createReadAloudTimeline(DOC, { text: 'txt', tts: TTS });
     expect(t.durationUs).toBe(1_500_000);
-    expect(t.sentences.map((s) => [s.textStart, s.textEnd])).toEqual([
+    expect(t.sentences.map((s) => [s.utf16Start, s.utf16End])).toEqual([
       [0, 17],
       [18, 29],
     ]);
@@ -103,7 +103,7 @@ describe('read aloud timeline', () => {
       [0, 1_000_000],
       [1_000_000, 1_500_000],
     ]);
-    expect(t.words.map((w) => TEXT.slice(w.textStart, w.textEnd))).toEqual([
+    expect(t.words.map((w) => TEXT.slice(w.utf16Start, w.utf16End))).toEqual([
       'Hello',
       'big',
       'world',
@@ -133,7 +133,7 @@ describe('read aloud timeline', () => {
     });
     expect(t.words).toEqual([]);
     expect(t.sentences[0]!.range.from.offset).toBe(500);
-    expect(t.sentences[1]!.textEnd).toBe(529);
+    expect(t.sentences[1]!.utf16End).toBe(529);
   });
 
   it('reads a text slice and maps through it', async () => {
@@ -153,7 +153,7 @@ describe('read aloud timeline', () => {
     expect(mockText.slice).toHaveBeenLastCalledWith('txt_off_slice', 0, 29);
     expect(mockMap.mock.calls[0]![1]![0]).toEqual([0, 17]);
     expect(mockMap.mock.calls[0]![2]).toEqual({ slice });
-    expect(t.sentences[0]!.textStart).toBe(0);
+    expect(t.sentences[0]!.utf16Start).toBe(0);
     await expect(
       createReadAloudTimeline(DOC, { tts: TTS } as never)
     ).rejects.toMatchObject({ code: 'READER_INVALID_ARGUMENT' });

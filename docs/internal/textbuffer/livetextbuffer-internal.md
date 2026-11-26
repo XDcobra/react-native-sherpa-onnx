@@ -190,8 +190,8 @@ Online Recognizer
 ## 5. Random Access
 
 ### Partial Text
-- **Sliced reads:** `getLiveTextBufferPartialSlice(buffer, startUtf16, maxUtf16)` returns a substring of the current partial.
-- **Full read:** Slice with `startUtf16=0, maxUtf16=windowMaxChars`.
+- **Sliced reads:** `getLiveTextBufferPartialSlice(buffer, utf16Start, maxUtf16)` returns a substring of the current partial.
+- **Full read:** Slice with `utf16Start=0, maxUtf16=windowMaxChars`.
 
 ### Segment Log (In-Memory)
 - **Index-based:** `getLiveTextBufferSegments(buffer, startIndex, maxCount)` returns segments by their monotonic index.
