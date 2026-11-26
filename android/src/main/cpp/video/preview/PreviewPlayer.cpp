@@ -418,6 +418,15 @@ void PreviewPlayer::RefreshLive(int64_t clockUs) {
 
 void PreviewPlayer::CheckLiveData(int64_t clockUs) {
   if (!live_ || !state_.isLive) return;
+  if (state_.isRecording && live_->state() != VideoBufferState::Recording) {
+    // The buffer finished since the last refresh: the controller learns it
+    // now, not up to 100 ms later. In between, a held preview went playing
+    // (the buffer's own state said there is no more to wait for) and straight
+    // back to holding (the controller's said it still records), pump after
+    // pump, and an end reached in a held moment was lost.
+    lastLiveRefreshNs_ = 0;
+    RefreshLive(clockUs);
+  }
   // How much must be buffered past the clock before a held preview plays on.
   constexpr int64_t kResumeAheadUs = 300'000;
   const PreviewState st = state_.state;

@@ -140,6 +140,9 @@ class SimOut : public IAudioRenderer {
 /**
  * A view's renderer: it takes every packet and shows the first displayable
  * one of each run at once (the seek's frame is the one the feeder picks).
+ * `eosAtClock`: like the platform renderers, the end of the stream is
+ * reported when the clock reaches the last frame queued (a display layer, a
+ * decoder that still holds frames), not when the feeder signals it.
  */
 class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
  public:
@@ -150,13 +153,29 @@ class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
       shown.push_back(pkt.ptsUs);
       if (onFirstFrameShown) onFirstFrameShown(gen, pkt.ptsUs);
     }
+    lastQueuedUs_ = std::max(lastQueuedUs_, pkt.ptsUs);
     return Status::Ok();
   }
   bool ReadyForMore() const override { return true; }
-  void Flush(uint64_t) override {}
-  void SignalEos(uint64_t gen) override {
-    if (onEos) onEos(gen);
+  void Flush(uint64_t) override {
+    eosPending_ = false;
+    lastQueuedUs_ = 0;
   }
+  void SignalEos(uint64_t gen) override {
+    if (!eosAtClock) {
+      if (onEos) onEos(gen);
+      return;
+    }
+    eosPending_ = true;
+    eosGen_ = gen;
+  }
+  void Drain(int64_t clockUs, int64_t, int64_t) override {
+    if (eosPending_ && clockUs >= lastQueuedUs_) {
+      eosPending_ = false;
+      if (onEos) onEos(eosGen_);
+    }
+  }
+  bool eosAtClock = false;
   sherpa_onnx::video::preview::VideoRenderStats stats() const override { return {}; }
   void Close() override {}
   /** The frame each run (seek) showed first. */
@@ -164,6 +183,9 @@ class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
 
  private:
   uint64_t shownGen_ = 0;
+  bool eosPending_ = false;
+  uint64_t eosGen_ = 0;
+  int64_t lastQueuedUs_ = 0;
 };
 
 /**

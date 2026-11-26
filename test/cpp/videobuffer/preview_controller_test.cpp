@@ -47,6 +47,40 @@ TEST(PreviewController, PrepareToReady) {
   EXPECT_TRUE(Has(r, PreviewEffectKind::ResolveCreate));
 }
 
+TEST(PreviewController, LeavingTheHoldWithTheEndReachedEnds) {
+  // The end of the picture and of the sound came while the preview held at
+  // the newest frame (a buffer finishing, a pump late under load): leaving the
+  // hold ends it. Before, it went on playing with a running clock and no
+  // input left to end it (22963 ms of an 8000 ms buffer).
+  for (PreviewInputKind leave :
+       {PreviewInputKind::BufferFinished, PreviewInputKind::DataAvailable}) {
+    ControllerState s;
+    s.state = PreviewState::Buffering;
+    s.isLive = true;
+    s.isRecording = true;
+    s.resumeAfter = true;
+    s.audioPlayable = true;
+    s.seekableEndUs = 8'000'000;
+    PreviewInput in;
+    in.kind = PreviewInputKind::VideoEos;
+    s = PlaybackController::Handle(s, in, 7'970'000).state;
+    in.kind = PreviewInputKind::AudioEos;
+    s = PlaybackController::Handle(s, in, 7'970'000).state;
+    s.audioDrained = true;  // drained in a moment it played
+    ASSERT_EQ(s.state, PreviewState::Buffering);
+    in.kind = leave;
+    in.tUs = 8'000'000;
+    auto r = PlaybackController::Handle(s, in, 7'970'000);
+    ASSERT_TRUE(r.status.ok);
+    EXPECT_EQ(r.state.state, PreviewState::Ended) << PreviewInputKindName(leave);
+    EXPECT_TRUE(Has(r, PreviewEffectKind::EmitEnded));
+    // With loop on it starts over instead.
+    s.loop = true;
+    r = PlaybackController::Handle(s, in, 7'970'000);
+    EXPECT_EQ(r.state.state, PreviewState::Seeking) << PreviewInputKindName(leave);
+  }
+}
+
 TEST(PreviewController, PlayWithNothingFedStartsTheFeedsWherePreviewStands) {
   // No view and no seek since the prepare: play starts the feeds there and
   // plays (the sound alone). With a view the attach's seek fed them.

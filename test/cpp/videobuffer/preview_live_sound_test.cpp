@@ -414,6 +414,103 @@ TEST(LiveResyncWithSound, WithAViewTheResyncShowsTheNewestFrameOnceAndHolds) {
   EXPECT_LE(finalPos, 3'000'000 + kFrameUs) << seq;
 }
 
+// ---- a following preview whose buffer finishes while it holds ----
+
+namespace {
+
+struct FinishRun {
+  std::string seq;
+  int changesAfterFinish = 0;
+  PreviewState state = PreviewState::Idle;
+  int64_t positionUs = 0;
+  int64_t endUs = 0;
+  int ended = 0;
+};
+
+/**
+ * The harness' live_follow_then_finish on fake time: a clip with sound put in
+ * at once, a preview following its edge with a view (`eosAtClock`: the end of
+ * the picture comes when the clock reaches the last frame queued), holding at
+ * the newest frame; then the buffer finishes. `pumpStepUs` is the pump period
+ * (a loaded device pumps late).
+ */
+FinishRun FollowThenFinish(int64_t pumpStepUs) {
+  FinishRun out;
+  Recorded rec;
+  Record(&rec);
+  SimTime t;
+  auto live = NewLive();
+  SimProducer prod(Fixture("av_h264_aac.mp4"), live.get());
+  EXPECT_TRUE(prod.opened().ok);
+  prod.Feed(60'000'000);  // all of it at once; the buffer keeps recording
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Track;
+  opts.controller.isLive = true;
+  opts.controller.liveStartAtEdge = true;
+  opts.controller.liveTargetLatencyUs = 500'000;
+  opts.controller.liveMaxLatencyUs = 2'500'000;
+  auto p = std::make_shared<PreviewPlayer>("vprev_sim_finish", live, opts);
+  p->StopPump();
+  p->SetTimeSource(t.Source());
+  p->TakeAudioRenderer(std::make_unique<SimOut>(&t));
+  EXPECT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  EXPECT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  EXPECT_TRUE(p->AttachVideo([](const sherpa_onnx::codec::Provider*, const VideoTrackInfo&,
+                                Status* st) {
+                *st = Status::Ok();
+                auto r = std::make_unique<preview_sim::SimVideo>();
+                r->eosAtClock = true;
+                return r;
+              }).ok);
+  auto pump = [&](int64_t forUs) {
+    for (int64_t done = 0; done < forUs; done += pumpStepUs) {
+      t.AdvanceUs(pumpStepUs);
+      p->PumpOnce();
+    }
+  };
+  pump(300'000);
+  EXPECT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
+  pump(2'000'000);  // plays into the newest frame and holds there
+  EXPECT_EQ(p->state().state, PreviewState::Buffering);
+  const size_t before = rec.events.size();
+  EXPECT_TRUE(live->Finish().ok);
+  pump(4'000'000);
+  for (size_t i = before; i < rec.events.size(); ++i) {
+    if (rec.events[i].first == "stateChanged") ++out.changesAfterFinish;
+  }
+  out.ended = rec.Count("ended");
+  out.seq = rec.States();
+  out.state = p->state().state;
+  out.positionUs = p->state().positionUs;
+  {
+    // The end of the clip: the picture's or the sound's, whichever is later
+    // (the end waits for the sound to play out).
+    const VideoBufferInfo info = live->Info();
+    out.endUs = std::max(info.seekableRange.endUs, info.audioRange.endUs);
+  }
+  Done(p, live);
+  return out;
+}
+
+}  // namespace
+
+TEST(LiveFinish, AFollowingPreviewThatHoldsEndsWhenTheBufferFinishes) {
+  // Round O's emulator run (and once on the simulator): after the finish the
+  // preview went playing on to 22963 ms of an 8000 ms buffer and never ended.
+  // Each pump period from a quiet device (5 ms) to a loaded one (40 ms).
+  for (int64_t stepUs : {5'000, 10'000, 20'000, 40'000}) {
+    const FinishRun r = FollowThenFinish(stepUs);
+    EXPECT_EQ(r.ended, 1) << "pump " << stepUs << " us: " << r.seq;
+    EXPECT_EQ(r.state, PreviewState::Ended) << "pump " << stepUs << " us: " << r.seq;
+    // Ended at the end: the clock runs on while the output plays out the sound
+    // it holds (tens of ms), not on and on.
+    EXPECT_LE(r.positionUs, r.endUs + 100'000) << "pump " << stepUs << " us: " << r.seq;
+    // Out of the hold once, not back and forth while the controller still
+    // thinks the buffer records.
+    EXPECT_LE(r.changesAfterFinish, 2) << "pump " << stepUs << " us: " << r.seq;
+  }
+}
+
 // ---- the progress event: the edge at the event's time ----
 
 TEST(LiveProgress, TheEventCarriesTheEdgeAtItsTime) {

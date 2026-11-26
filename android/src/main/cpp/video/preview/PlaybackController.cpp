@@ -170,6 +170,15 @@ void Supersede(const ControllerState& before, HandleResult* inner) {
 HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
                             PreviewState from) {
   std::vector<PreviewEffect> fx;
+  // The end of the picture and of the sound came while it held (they are
+  // only acted on while playing): it ends (or loops) now. Playing on, no
+  // input was left to end it and the clock ran past the end for good.
+  if (s.resumeAfter && EndReached(s)) {
+    if (s.loop) {
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+    }
+    return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
+  }
   if (s.resumeAfter) {
     s.state = PreviewState::Playing;
     PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
