@@ -237,6 +237,13 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
       FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
       pendingVideo_ = nullptr;
       videoBusy_ = Status::Ok();
+      // A released preview shows nothing more: its display decoder and slot
+      // go now (a view waiting for one takes it), not when the last
+      // reference to the player goes.
+      vfeed_.reset();
+      video_ = nullptr;
+      ownedVideo_.reset();
+      displayLease_.Reset();
     }
   } else {
     VIDEO_LOGW("video.preview.reject id=%s input=%s state=%s code=%s msg=%s",

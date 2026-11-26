@@ -202,6 +202,35 @@ TEST_F(PreviewDisplayBusy, WithoutAViewPlayNeedsNoDisplaySlot) {
   EXPECT_GT(player_->state().positionUs, 200'000);
 }
 
+TEST_F(PreviewDisplayBusy, ReleasingTheHolderFreesItsSlotWhileItIsStillReferenced) {
+  // The other preview is a real one, released through the registry while a
+  // reference to it lives on (a bridge call, a view): its slot goes at the
+  // release, and the waiting view takes it.
+  TakeSlot(codec::ResourceClass::SwVideoDecode);
+  PreviewPlayerOptions holderOpts;
+  holderOpts.audioDecision = AudioDecision::Absent;
+  auto holder = PreviewRegistry::Instance().Create(entry_, holderOpts);
+  holder->StopPump();
+  holder->SetTimeSource(t_.Source());
+  ASSERT_TRUE(holder->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(holder->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  Platform first;
+  ASSERT_TRUE(holder->AttachVideo(first.Make()).ok);
+  ASSERT_TRUE(holder->HoldsDisplayLease());
+  MakePlayer("vprev_busy_wait");
+  Platform platform;
+  const Status st = player_->AttachVideo(platform.Make());
+  EXPECT_EQ(st.errorCode, kErrPreviewDecoderBusy);
+  EXPECT_NE(st.errorMessage.find(holder->id()), std::string::npos) << st.errorMessage;
+  ASSERT_TRUE(PreviewRegistry::Instance().Release(holder->id()));
+  EXPECT_FALSE(holder->HoldsDisplayLease());
+  PumpMs(300);
+  ASSERT_EQ(platform.opened.size(), 1u);
+  EXPECT_EQ(platform.opened[0], "test.hw.h264");
+  EXPECT_TRUE(player_->state().videoAttached);
+  holder.reset();
+}
+
 TEST_F(PreviewDisplayBusy, ADetachEndsTheWait) {
   TakeSlot(codec::ResourceClass::HwVideoDecodeDisplay);
   TakeSlot(codec::ResourceClass::SwVideoDecode);
