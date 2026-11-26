@@ -50,6 +50,9 @@ export default function VideoPreviewScreen() {
   const [checkPlayer, setCheckPlayer] = useState<VideoPreviewPlayer | null>(
     null
   );
+  const [checkPlayer2, setCheckPlayer2] = useState<VideoPreviewPlayer | null>(
+    null
+  );
 
   useEffect(() => {
     previewChecksRequested()
@@ -58,7 +61,8 @@ export default function VideoPreviewScreen() {
         return requested
           ? runPreviewChecks(
               fileSourceFromBundledPath(BUNDLED_VIDEO),
-              setCheckPlayer
+              setCheckPlayer,
+              setCheckPlayer2
             )
           : undefined;
       })
@@ -192,6 +196,7 @@ export default function VideoPreviewScreen() {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Preview checks</Text>
             <VideoPreviewView player={checkPlayer} style={styles.checkView} />
+            <VideoPreviewView player={checkPlayer2} style={styles.checkView} />
           </View>
         ) : null}
 

@@ -34,6 +34,9 @@ internal object VideoPreviewNative {
 
   external fun nativeSetLoop(playerId: String, loop: Boolean)
 
+  /** Fault injection for the example app's device checks: false when there is no such player. */
+  external fun nativeTestFailAudioOutput(playerId: String, afterMs: Double): Boolean
+
   external fun nativeSnapshot(playerId: String): String
 
   external fun nativeRelease(playerId: String): Boolean

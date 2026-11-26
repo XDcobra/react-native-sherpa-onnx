@@ -10,6 +10,8 @@ export const TEST_VIDEO_FILES = {
   OCR_SUBTITLES_H264_AAC: 'test_videos/ocr_subtitles_h264_aac.mp4',
   /** Preview checks: 6 s with sound, no frames between 2 s and 3 s (a realtime ingest stalls 1 s). */
   PREVIEW_STALL_H264_AAC: 'test_videos/preview_stall_h264_aac.mp4',
+  /** Preview checks: the stall clip's first 3 s (no frames between 2 s and 3 s; the 3 s frame is the last). */
+  PREVIEW_GAPEND_H264_AAC: 'test_videos/preview_gapend_h264_aac.mp4',
   /** Preview checks: 4 s of picture, 1.5 s of sound. */
   PREVIEW_SHORTAUDIO_H264_AAC: 'test_videos/preview_shortaudio_h264_aac.mp4',
 } as const;

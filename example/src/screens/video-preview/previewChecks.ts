@@ -1,4 +1,5 @@
-import { Platform } from 'react-native';
+import { Platform, TurboModuleRegistry } from 'react-native';
+import type { TurboModule } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -29,6 +30,11 @@ import {
   ingestFileToLiveImageBuffer,
   releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
+import {
+  configureCodecs,
+  getCodecInfo,
+  type CodecResource,
+} from 'react-native-sherpa-onnx/codec';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import { TEST_VIDEO_CODEC_FILES, TEST_VIDEO_FILES } from '../../videoConfig';
 
@@ -220,6 +226,23 @@ async function clipChecks(
     await releaseVideoBuffer(buffer);
   }
   return out;
+}
+
+/**
+ * The native module's fault switch: the package exports no API for it (it is
+ * for these checks only). The player's sound output fails `afterMs` from now.
+ */
+interface PreviewFaultModule extends TurboModule {
+  videoPreviewTestFailAudioOutput(
+    playerId: string,
+    afterMs: number
+  ): Promise<void>;
+}
+
+function failAudioOutputAfter(playerId: string, afterMs: number) {
+  return TurboModuleRegistry.getEnforcing<PreviewFaultModule>(
+    'SherpaOnnx'
+  ).videoPreviewTestFailAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
@@ -1083,13 +1106,13 @@ async function audioFailWhilePausedCheck(
   clip: FileSource,
   show: ShowPlayer
 ): Promise<CaseResult> {
-  // The sound output fails while the preview is paused (a test-only fault:
-  // the output reports a failure 1.5 s after it opened). The preview stays
-  // paused where it was, says so in its snapshot, and plays on without sound.
+  // The sound output fails while the preview is paused (an injected fault:
+  // the output reports a failure 1.5 s after the player was made). The
+  // preview stays paused where it was, says so in its snapshot, and plays on
+  // without sound.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
-    __testFaults: { audioOutputFailAfterMs: 1500 },
-  } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
+  const player = await createVideoPreviewPlayer(buffer);
+  await failAudioOutputAfter(player.playerId, 1500);
   try {
     const unavailable = waitEvent(player, 'audioUnavailable', 6000);
     const first = waitEvent(player, 'firstFrameRendered', 8000);
@@ -1288,9 +1311,226 @@ async function keyframeSeekDropsCheck(
   }
 }
 
+async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
+  // WITH sound, a resync forced on purpose: a realtime producer whose picture
+  // stalls 1 s at 2 s and whose last frame is the one at 3 s (the buffer keeps
+  // recording). The preview 50 ms behind holds at 2 s, plays on when the 3 s
+  // frame arrives, is then more than its maximum latency (500 ms) behind the
+  // edge and goes back to it with its sound. Before the live-edge fix the
+  // edge read 4 s after that frame (3 s + the 1 s gap) and the resync went to
+  // 3950 ms, 917 ms past the real edge.
+  const clip = fileSourceFromBundledPath(
+    TEST_VIDEO_FILES.PREVIEW_GAPEND_H264_AAC
+  );
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
+    pacing: 'realtime',
+  });
+  await sleep(400);
+  const player = await createVideoPreviewPlayer(live, {
+    live: { startAt: 'liveEdge', targetLatencyMs: 50, maxLatencyMs: 500 },
+  });
+  const resyncs: Array<{ lagMs: number; newMs: number; audio?: string }> = [];
+  const offResync = player.addListener('liveEdgeResync', (e) => {
+    resyncs.push({ lagMs: e.lagMs, newMs: e.newMs });
+  });
+  const samples: Sample[] = [];
+  try {
+    show(player);
+    await sleep(300);
+    await player.play();
+    let maxPastEdgeMs = -Infinity;
+    let audioAfterResync = '';
+    for (let i = 0; i < 30; i++) {
+      await sleep(120);
+      const s = await player.getSnapshot();
+      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
+      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      if (resyncs.length > 0 && audioAfterResync === '') {
+        audioAfterResync = s.audio.status;
+      }
+      samples.push({
+        t: Date.now(),
+        state: s.state,
+        positionMs: s.positionMs,
+        edgeMs,
+      });
+    }
+    await ingest;
+    const last = samples[samples.length - 1]!;
+    const resync = resyncs[resyncs.length - 1] ?? null;
+    return {
+      name: 'live_resync_with_sound',
+      ok:
+        player.initialSnapshot.audio.status === 'playing' &&
+        resync != null &&
+        resync.newMs <= 3000 + FRAME_MS + 1 &&
+        audioAfterResync === 'playing' &&
+        maxPastEdgeMs <= FRAME_MS + 1 &&
+        last.positionMs >= 2900 &&
+        last.positionMs <= 3000 + FRAME_MS + 1 &&
+        last.edgeMs <= 3000 + FRAME_MS + 1,
+      initialAudio: player.initialSnapshot.audio.status,
+      resyncs,
+      audioAfterResync,
+      maxPastEdgeMs,
+      last,
+      rows: samples.map(
+        (r) =>
+          `${r.t - samples[0]!.t}:${Math.round(r.positionMs)}/${Math.round(
+            r.edgeMs
+          )}:${r.state}`
+      ),
+    };
+  } finally {
+    offResync();
+    show(null);
+    await sleep(200);
+    await player.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await ingest.catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
+function slot(
+  info: Awaited<ReturnType<typeof getCodecInfo>>,
+  resource: CodecResource
+) {
+  return info.slots.find((x) => x.resource === resource) ?? null;
+}
+
+async function decoderBusyCheck(
+  clip: FileSource,
+  show: ShowPlayer,
+  showSecond: ShowPlayer
+): Promise<CaseResult> {
+  // Two views with the software display decoder and a budget of one slot:
+  // the second view gets no decoder (VIDEO_PREVIEW_DECODER_BUSY), its play()
+  // rejects with the code, and it attaches by itself once the first preview
+  // is released.
+  const before = await getCodecInfo();
+  const prevSw = slot(before, 'swVideoDecode');
+  await configureCodecs({ budgets: { swVideoDecode: 1 } });
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const first = await createVideoPreviewPlayer(buffer, {
+    decodePolicy: 'software',
+    audio: { source: 'none' },
+  });
+  const second = await createVideoPreviewPlayer(buffer, {
+    decodePolicy: 'software',
+    audio: { source: 'none' },
+  });
+  let firstReleased = false;
+  try {
+    const firstShown = waitEvent(first, 'firstFrameRendered', 8000);
+    show(first);
+    const firstFrame = await firstShown.promise;
+    const held = await getCodecInfo();
+    showSecond(second);
+    await sleep(800);
+    const waiting = await second.getSnapshot();
+    let playError: string | null = null;
+    try {
+      await second.play();
+    } catch (e) {
+      playError = (e as { code?: string }).code ?? String(e);
+    }
+    const afterReject = await second.getSnapshot();
+    const secondShown = waitEvent(second, 'firstFrameRendered', 4000);
+    await first.release();
+    firstReleased = true;
+    const t0 = Date.now();
+    const secondFrame = await secondShown.promise;
+    const attachMs = Date.now() - t0;
+    const attached = await second.getSnapshot();
+    let playAfter: string | null = 'ok';
+    try {
+      await second.play();
+    } catch (e) {
+      playAfter = (e as { code?: string }).code ?? String(e);
+    }
+    await sleep(600);
+    const played = await second.getSnapshot();
+    const swHeld = slot(held, 'swVideoDecode');
+    return {
+      name: 'display_decoder_busy',
+      ok:
+        firstFrame != null &&
+        swHeld?.inUse === 1 &&
+        waiting.videoAttached === false &&
+        playError === 'VIDEO_PREVIEW_DECODER_BUSY' &&
+        afterReject.state !== 'playing' &&
+        secondFrame != null &&
+        attachMs < 2000 &&
+        attached.videoAttached === true &&
+        playAfter === 'ok' &&
+        played.state === 'playing' &&
+        played.positionMs > 300 &&
+        played.stats.framesRendered > 0,
+      swSlot: swHeld,
+      waiting: { videoAttached: waiting.videoAttached, state: waiting.state },
+      playError,
+      afterRejectState: afterReject.state,
+      attachedAfterRelease: secondFrame != null,
+      attachMs,
+      playAfter,
+      played: {
+        state: played.state,
+        positionMs: played.positionMs,
+        framesRendered: played.stats.framesRendered,
+      },
+    };
+  } finally {
+    showSecond(null);
+    show(null);
+    await sleep(200);
+    if (!firstReleased) await first.release().catch(() => undefined);
+    await second.release().catch(() => undefined);
+    await releaseVideoBuffer(buffer).catch(() => undefined);
+    await configureCodecs({
+      budgets: { swVideoDecode: prevSw?.max ?? 1 },
+    }).catch(() => undefined);
+  }
+}
+
+async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
+  // A preview with sound and no view: play() starts the sound (it needs no
+  // display slot) and the position moves in real time. Before, nothing fed
+  // the sound and the position stood at 0.
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const player = await createVideoPreviewPlayer(buffer);
+  try {
+    await player.play();
+    const t0 = Date.now();
+    await sleep(1000);
+    const s = await player.getSnapshot();
+    const elapsed = Date.now() - t0;
+    return {
+      name: 'play_without_view',
+      ok:
+        player.initialSnapshot.audio.status === 'playing' &&
+        s.state === 'playing' &&
+        s.audio.status === 'playing' &&
+        s.videoAttached === false &&
+        // Red was 0; the output's start-up and a loaded device cost some.
+        s.positionMs > 300 &&
+        s.positionMs < elapsed + 200,
+      state: s.state,
+      audio: s.audio.status,
+      positionMs: s.positionMs,
+      elapsedMs: elapsed,
+    };
+  } finally {
+    await player.release();
+    await releaseVideoBuffer(buffer).catch(() => undefined);
+  }
+}
+
 export async function runPreviewChecks(
   clip: FileSource,
-  show: ShowPlayer
+  show: ShowPlayer,
+  showSecond: ShowPlayer
 ): Promise<void> {
   const dir = baseDir();
   const cases: CaseResult[] = [];
@@ -1355,6 +1595,15 @@ export async function runPreviewChecks(
     });
     await step('keyframe_seek_no_drops', async () => {
       cases.push(await keyframeSeekDropsCheck(clip, show));
+    });
+    await step('live_resync_with_sound', async () => {
+      cases.push(await resyncWithSoundCheck(show));
+    });
+    await step('display_decoder_busy', async () => {
+      cases.push(await decoderBusyCheck(clip, show, showSecond));
+    });
+    await step('play_without_view', async () => {
+      cases.push(await playWithoutViewCheck(clip));
     });
   } catch (e) {
     error = String(e);

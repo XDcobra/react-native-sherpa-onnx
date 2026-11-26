@@ -225,19 +225,27 @@ describe('videopreview api', () => {
     );
   });
 
-  it('passes the test-only fault option through and leaves it out otherwise', async () => {
+  it('sends only the documented create options to native', async () => {
+    // Unknown keys (an old test-only fault option among them) stay in JS.
     await createVideoPreviewPlayer(OFF, {
       __testFaults: { audioOutputFailAfterMs: 1500 },
+      volume: 0.5,
     } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
-    expect(mockNative.createVideoPreviewPlayer).toHaveBeenLastCalledWith(
-      OFF,
-      expect.objectContaining({
-        __testFaults: { audioOutputFailAfterMs: 1500 },
-      })
+    const sent = mockNative.createVideoPreviewPlayer.mock.calls.at(-1)?.[1];
+    expect(sent).not.toHaveProperty('__testFaults');
+    expect(Object.keys(sent ?? {}).sort()).toEqual(
+      [
+        'audio',
+        'decodePolicy',
+        'live',
+        'loop',
+        'muted',
+        'pauseOnBackground',
+        'progressIntervalMs',
+        'startAtMs',
+        'volume',
+      ].sort()
     );
-    await createVideoPreviewPlayer(OFF, {});
-    const last = mockNative.createVideoPreviewPlayer.mock.calls.at(-1)?.[1];
-    expect(last).not.toHaveProperty('__testFaults');
   });
 
   it('rejects non-finite volume and live latencies', async () => {

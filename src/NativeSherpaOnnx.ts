@@ -3703,6 +3703,16 @@ export interface Spec extends TurboModule {
   videoPreviewSetLoop(playerId: string, loop: boolean): Promise<void>;
   videoPreviewSnapshot(playerId: string): Promise<Object>;
   releaseVideoPreviewPlayer(playerId: string): Promise<void>;
+  /**
+   * Not part of the package's API (no module exports it): fault injection for
+   * the example app's device checks. The player's sound output reports a
+   * failure `afterMs` from now, as a dead output does (`audioUnavailable`
+   * `outputFailed`, the picture goes on).
+   */
+  videoPreviewTestFailAudioOutput(
+    playerId: string,
+    afterMs: number
+  ): Promise<void>;
 
   /** Required by NativeEventEmitter on RN iOS/Android. */
   addListener(eventName: string): void;

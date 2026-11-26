@@ -186,7 +186,7 @@ For live buffers, `ref.info` from create/finalize is a snapshot — see [`info` 
 | `totalFramesWritten` | Session total, including evicted prefix. |
 | `ringEvictedFrames` | Frames that left the RAM ring. |
 | `hasActiveSpool` | `true` when retention is not `'none'`. |
-| `liveEdgeUs` | Last appended video PTS (recording). |
+| `liveEdgeUs` | Where the newest video frame ends: the latest PTS of the recent frames plus one frame interval (their shortest step, at most the nominal one). A gap in the picture or B-frame order does not move it past the newest frame. `seekableEndUs` is the same while the ring holds the newest frame. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
 | `audio` | Same shape as offline; `null` until the first audio packet. |
 

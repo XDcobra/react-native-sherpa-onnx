@@ -4,12 +4,26 @@ import type { VideoPreviewSnapshot } from './types';
 export const SMOOTH_POSITION_MAX_AHEAD_MS = 1000;
 
 /**
+ * The live edge of the last progress event: when it was the edge (its
+ * `nativeTimestampMs`), and whether it moved on since the event before it (a
+ * recording buffer that grows).
+ */
+export interface LiveEdgeReport {
+  atMs: number;
+  growing: boolean;
+}
+
+/**
  * The snapshot `useVideoPreviewStatus` returns. `positionAtMs` is the wall
  * time (`Date.now()`) at which `snap.positionMs` was the position: the
  * `nativeTimestampMs` of the progress event that reported it, or when another
  * event reported it. With `smoothPosition` and while `playing`, the position
  * moves on from there by the time since (playback rate 1), up to the end of
  * the clip or the live edge and at most one second past the last report.
+ * While the edge of a recording buffer grows (`edge.growing`), the edge moves
+ * on in real time from its report too: a producer in real time adds a frame
+ * per frame interval, so that edge runs at most one frame ahead of the real
+ * one, and a producer that stops makes the player hold and report `buffering`.
  *
  * useSyncExternalStore compares snapshots with Object.is: the same object is
  * returned while `snap` and `now` are unchanged (`now` only moves on a frame
@@ -24,7 +38,8 @@ export function snapshotForStatusHook(
     base: VideoPreviewSnapshot | null;
     out: VideoPreviewSnapshot | null;
     now?: number;
-  }
+  },
+  edge?: LiveEdgeReport | null
 ): VideoPreviewSnapshot | null {
   if (!snap) {
     cache.base = null;
@@ -46,8 +61,13 @@ export function snapshotForStatusHook(
     SMOOTH_POSITION_MAX_AHEAD_MS
   );
   let positionMs = snap.positionMs + elapsed * snap.playbackRate;
-  const endMs =
+  let endMs =
     snap.liveEdgeMs ?? snap.durationMs ?? snap.seekableRange.endMs ?? null;
+  if (snap.liveEdgeMs != null && snap.durationMs == null && edge?.growing) {
+    endMs =
+      snap.liveEdgeMs +
+      Math.min(Math.max(now - edge.atMs, 0), SMOOTH_POSITION_MAX_AHEAD_MS);
+  }
   if (endMs != null && Number.isFinite(endMs)) {
     positionMs = Math.min(positionMs, Math.max(endMs, snap.positionMs));
   }

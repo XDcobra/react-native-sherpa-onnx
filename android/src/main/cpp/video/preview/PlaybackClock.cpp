@@ -11,10 +11,7 @@ namespace sherpa_onnx {
 namespace video {
 namespace preview {
 
-int64_t MonotonicClock::NowNs() const {
-  if (nowNsOverride_ >= 0) {
-    return nowNsOverride_;
-  }
+int64_t HostMonotonicNs() {
 #if defined(__APPLE__)
   static mach_timebase_info_data_t tb;
   static bool init = false;
@@ -28,6 +25,13 @@ int64_t MonotonicClock::NowNs() const {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
 #endif
+}
+
+int64_t MonotonicClock::NowNs() const {
+  if (nowNsOverride_ >= 0) {
+    return nowNsOverride_;
+  }
+  return now_ ? now_() : HostMonotonicNs();
 }
 
 int64_t MonotonicClock::NowMediaUs() {

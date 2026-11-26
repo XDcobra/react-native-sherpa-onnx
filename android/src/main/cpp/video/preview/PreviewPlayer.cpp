@@ -22,38 +22,11 @@
 #include <optional>
 #include <sstream>
 
-#if defined(__APPLE__)
-#include <mach/mach_time.h>
-#endif
-#if defined(__linux__) || defined(__ANDROID__)
-#include <time.h>
-#endif
-
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
 
 namespace {
-
-int64_t HostNowNs() {
-#if defined(__APPLE__)
-  static mach_timebase_info_data_t tb;
-  static bool once = false;
-  if (!once) {
-    mach_timebase_info(&tb);
-    once = true;
-  }
-  return static_cast<int64_t>(mach_absolute_time() * tb.numer / tb.denom);
-#elif defined(__linux__) || defined(__ANDROID__)
-  struct timespec ts {};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
-#else
-  using namespace std::chrono;
-  return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch())
-      .count();
-#endif
-}
 
 /** `s` as the body of a JSON string. */
 std::string JsonEscape(const std::string& s) {
@@ -180,6 +153,12 @@ PreviewPlayer::PreviewPlayer(std::string id, std::shared_ptr<VideoEntry> entry,
   clock_ = std::make_unique<MonotonicClock>();
 }
 
+void PreviewPlayer::SetTimeSource(TimeSource now) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  now_ = std::move(now);
+  clock_ = std::make_unique<MonotonicClock>(now_);
+}
+
 PreviewPlayer::~PreviewPlayer() {
   StopPump();
   FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
@@ -195,11 +174,27 @@ PreviewPlayer::~PreviewPlayer() {
 #endif
 }
 
-int64_t PreviewPlayer::NowNs() const { return HostNowNs(); }
+int64_t PreviewPlayer::NowNs() const {
+  return now_ ? now_() : HostMonotonicNs();
+}
 
 HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                                  int64_t nowNs) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (input.kind == PreviewInputKind::Play && pendingVideo_ && !videoBusy_.ok) {
+    // The view waits for a display decoder: one more try (another preview
+    // may have let one go), then play() says why there is no picture.
+    lastBusyTryNs_ = 0;
+    AttachWaitingVideo();
+    if (pendingVideo_ && !videoBusy_.ok) {
+      VIDEO_LOGW("video.preview.reject id=%s input=play code=%s msg=%s", id_.c_str(),
+                 videoBusy_.errorCode.c_str(), videoBusy_.errorMessage.c_str());
+      HandleResult busy;
+      busy.state = state_;
+      busy.status = videoBusy_;
+      return busy;
+    }
+  }
   // Apply the latest setLoop even if it raced with this Post (JS can enable
   // loop while Playing; the pump may already be inside Handle/EOS).
   state_.loop = desiredLoop_.load();
@@ -241,6 +236,14 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
     if (state_.state == PreviewState::Released) {
       FailSeeks(Status::Fail(kErrPreviewReleased, "released"));
       pendingVideo_ = nullptr;
+      videoBusy_ = Status::Ok();
+      // A released preview shows nothing more: its display decoder and slot
+      // go now (a view waiting for one takes it), not when the last
+      // reference to the player goes.
+      vfeed_.reset();
+      video_ = nullptr;
+      ownedVideo_.reset();
+      displayLease_.Reset();
     }
   } else {
     VIDEO_LOGW("video.preview.reject id=%s input=%s state=%s code=%s msg=%s",
@@ -374,7 +377,10 @@ void PreviewPlayer::EmitProgress(bool force) {
     << MsJson(state_.seekableStartUs) << ",\"endMs\":"
     << MsJson(state_.seekableEndUs) << "},\"liveEdgeMs\":";
   if (state_.isLive) {
-    j << MsJson(state_.liveEdgeUs);
+    // The buffer's edge now, at `nativeTimestampMs` like the position (the
+    // controller's copy is up to 100 ms older): smoothPosition moves both on
+    // from there.
+    j << MsJson(live_ ? live_->LiveEdgeUs() : state_.liveEdgeUs);
   } else {
     j << "null";
   }
@@ -412,6 +418,15 @@ void PreviewPlayer::RefreshLive(int64_t clockUs) {
 
 void PreviewPlayer::CheckLiveData(int64_t clockUs) {
   if (!live_ || !state_.isLive) return;
+  if (state_.isRecording && live_->state() != VideoBufferState::Recording) {
+    // The buffer finished since the last refresh: the controller learns it
+    // now, not up to 100 ms later. In between, a held preview went playing
+    // (the buffer's own state said there is no more to wait for) and straight
+    // back to holding (the controller's said it still records), pump after
+    // pump, and an end reached in a held moment was lost.
+    lastLiveRefreshNs_ = 0;
+    RefreshLive(clockUs);
+  }
   // How much must be buffered past the clock before a held preview plays on.
   constexpr int64_t kResumeAheadUs = 300'000;
   const PreviewState st = state_.state;
@@ -599,7 +614,6 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       EnsurePump();
       return;
     }
-    if (audioOpenNs_ == 0) audioOpenNs_ = NowNs();
     if (entry_->audioTrack()->sampleRate > 0) {
       audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
     }
@@ -641,7 +655,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           int64_t head = audio_->HeadPosition();
           int64_t fp = 0;
           int64_t nt = 0;
-          if (audio_->Timestamp(&fp, &nt)) {
+          if (OutputTimestamp(&fp, &nt)) {
             head = fp;
           }
           if (entry_ && entry_->audioTrack() &&
@@ -668,6 +682,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         gen_.store(e.gen);
         if (video_) video_->Flush(e.gen);
         if (audio_) audio_->Flush(e.gen);
+        audioFlushNs_ = NowNs();
         audioDrain_.Reset();
         drainWaitSinceNs_ = 0;
         starved_ = false;
@@ -684,7 +699,9 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           incomingSeek_ = nullptr;
         }
         StartFeeds(e);
-        if (!video_) {
+        // Without a view nothing shows the seek's first frame: it is shown
+        // at once. (A play of the sound alone starts the feeds while playing.)
+        if (!video_ && state_.state == PreviewState::Seeking) {
           pendingShown.kind = PreviewInputKind::FirstFrameShown;
           pendingShown.gen = e.gen;
           pendingShown.shownPtsUs = e.tUs;
@@ -796,7 +813,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         starved_ = false;
         const int64_t at = state_.positionUs;
         if (!clock_ || !clock_->ContinueWithoutAudio(clockRate_, at)) {
-          auto mono = std::make_unique<MonotonicClock>();
+          auto mono = std::make_unique<MonotonicClock>(now_);
           mono->SetRate(clockRate_, at);
           clock_ = std::move(mono);
         }
@@ -829,13 +846,12 @@ void PreviewPlayer::PumpOnce() {
   if (rendererFailPending_.exchange(false)) HandleRendererFailure();
 #endif
   if (pendingVideo_) AttachWaitingVideo();
-  // Test-only: the output "fails" its time after it opened.
-  if (opts_.testAudioOutputFailAfterMs > 0 && !testFaultFired_ && audio_ &&
-      audioOpenNs_ > 0 && state_.audioPlayable &&
-      NowNs() - audioOpenNs_ >= opts_.testAudioOutputFailAfterMs * 1'000'000LL) {
-    testFaultFired_ = true;
+  // An injected failure (FailAudioOutputAfter) is due.
+  if (injectedAudioFailNs_ > 0 && audio_ && state_.audioPlayable &&
+      NowNs() >= injectedAudioFailNs_) {
+    injectedAudioFailNs_ = 0;
     audioFail_ = Status::Fail(kErrPreviewAudioOutputFailed,
-                              "test fault: the sound output failed");
+                              "injected fault: the sound output failed");
     audioFailPending_.store(true);
   }
   HandleAudioFailure();
@@ -848,7 +864,7 @@ void PreviewPlayer::PumpOnce() {
   if (!clockIsAudio && audio_ && state_.audioPlayable && !state_.audioEos &&
       state_.state == PreviewState::Playing) {
     int64_t fp = 0, nt = 0;
-    if (audio_->Timestamp(&fp, &nt)) {
+    if (OutputTimestamp(&fp, &nt)) {
       audioClock_.OnTimestamp(fp, nt);
     } else {
       audioClock_.OnHead(audio_->HeadPosition());
@@ -991,6 +1007,7 @@ VideoTrackInfo PreviewPlayer::TrackNow() const {
 Status PreviewPlayer::AttachVideo(VideoRendererFactory make) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   pendingVideo_ = nullptr;
+  videoBusy_ = Status::Ok();
   if (live_ && !live_->HasCodecConfig() &&
       live_->state() == VideoBufferState::Recording) {
     // No codec config yet: no renderer can be configured (no format
@@ -1007,11 +1024,28 @@ Status PreviewPlayer::AttachVideo(VideoRendererFactory make) {
 
 bool PreviewPlayer::videoWaitsForConfig() const {
   std::lock_guard<std::recursive_mutex> lock(mu_);
-  return static_cast<bool>(pendingVideo_);
+  return static_cast<bool>(pendingVideo_) && videoBusy_.ok;
+}
+
+bool PreviewPlayer::videoWaitsForDecoder() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return static_cast<bool>(pendingVideo_) && !videoBusy_.ok;
 }
 
 void PreviewPlayer::AttachWaitingVideo() {
-  if (!pendingVideo_ || !live_) return;
+  if (!pendingVideo_) return;
+  if (!videoBusy_.ok) {
+    constexpr int64_t kBusyRetryNs = 250'000'000;
+    const int64_t now = NowNs();
+    if (lastBusyTryNs_ != 0 && now - lastBusyTryNs_ < kBusyRetryNs) return;
+    lastBusyTryNs_ = now;
+    VideoRendererFactory make = std::move(pendingVideo_);
+    pendingVideo_ = nullptr;
+    // Still all taken: it waits again.
+    (void)MakeVideoRenderer(make);
+    return;
+  }
+  if (!live_) return;
   if (live_->HasCodecConfig()) {
     VideoRendererFactory make = std::move(pendingVideo_);
     pendingVideo_ = nullptr;
@@ -1026,6 +1060,22 @@ void PreviewPlayer::AttachWaitingVideo() {
     VIDEO_LOGW("video.preview id=%s live buffer finished without a codec config",
                id_.c_str());
   }
+}
+
+bool PreviewPlayer::OutputTimestamp(int64_t* framePosition, int64_t* nanoTime) {
+  if (!audio_ || !audio_->Timestamp(framePosition, nanoTime)) return false;
+  // One from before the last flush (some AudioTracks report it for a while
+  // after a seek) counts the frames played before the seek: anchored on it,
+  // the clock stood still until that much was written again. A position past
+  // what was written since the flush is one of those too.
+  return *nanoTime >= audioFlushNs_ && *framePosition <= audio_->FramesWritten();
+}
+
+void PreviewPlayer::FailAudioOutputAfter(int64_t afterMs) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  injectedAudioFailNs_ = NowNs() + std::max<int64_t>(afterMs, 0) * 1'000'000LL;
+  // The pump handles it, also while paused.
+  EnsurePump();
 }
 
 void PreviewPlayer::HandleAudioFailure() {
@@ -1086,13 +1136,31 @@ void PreviewPlayer::TrackUnderruns() {
 
 Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   Status st = Status::Ok();
-  std::unique_ptr<IVideoRenderer> r = make ? make(TrackNow(), &st) : nullptr;
+  std::unique_ptr<IVideoRenderer> r = MakeOnDisplayPlan(TrackNow(), make, &st);
   if (!r) {
     if (st.ok) st = Status::Fail(kErrPreviewRenderFailed, "no renderer");
+    if (st.errorCode == kErrPreviewDecoderBusy) {
+      // Every decoder it may use is taken: the view waits for one.
+      if (videoBusy_.ok) {
+        VIDEO_LOGW("video.preview id=%s view waits for a display decoder: %s", id_.c_str(),
+                   st.errorMessage.c_str());
+      }
+      pendingVideo_ = make;
+      videoBusy_ = st;
+      if (lastBusyTryNs_ == 0) lastBusyTryNs_ = NowNs();
+      EnsurePump();
+      return st;
+    }
     VIDEO_LOGW("video.preview id=%s no renderer for the view: %s %s", id_.c_str(),
                st.errorCode.c_str(), st.errorMessage.c_str());
     return st;
   }
+  if (!videoBusy_.ok) {
+    VIDEO_LOGI("video.preview id=%s a display decoder is free: the view attaches",
+               id_.c_str());
+  }
+  videoBusy_ = Status::Ok();
+  lastBusyTryNs_ = 0;
   vfeed_.reset();
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
@@ -1102,9 +1170,92 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   return Status::Ok();
 }
 
+std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeOnDisplayPlan(
+    const VideoTrackInfo& track, const VideoRendererFactory& make, Status* st) {
+  *st = Status::Ok();
+  if (!make) {
+    *st = Status::Fail(kErrPreviewRenderFailed, "no renderer");
+    return nullptr;
+  }
+  if (!entry_ || !entry_->packets()) return make(nullptr, track, st);
+  // The decoder is chosen for this track: a live buffer's codec and size are
+  // known once its producer set the codec config.
+  const auto req = MakeDisplayRequest(
+      track,
+      sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+          sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
+          entry_->decodePolicy()),
+      id_);
+  displayPlan_ = sherpa_onnx::codec::MakePlan(
+      req, sherpa_onnx::codec::CodecCatalog::Instance());
+  displayLease_.Reset();
+  std::vector<const sherpa_onnx::codec::PlanStep*> order;
+  // A preview that already switched decoders starts on the one that works.
+  for (const auto& step : displayPlan_.steps) {
+    if (step.provider && step.provider->name == fallbackProvider_) {
+      order.push_back(&step);
+    }
+  }
+  for (const auto& step : displayPlan_.steps) {
+    if (step.provider && step.provider->name != fallbackProvider_) {
+      order.push_back(&step);
+    }
+  }
+  auto& arbiter = sherpa_onnx::codec::CodecArbiter::Instance();
+  Status failure = Status::Ok();
+  std::string full;
+  for (const auto* step : order) {
+    auto lease = arbiter.TryAcquire(step->resource, id_);
+    if (!lease.ok()) {
+      std::string holders;
+      for (const auto& h : arbiter.Holders(step->resource)) {
+        if (!holders.empty()) holders += ",";
+        holders += h;
+      }
+      if (!full.empty()) full += "; ";
+      full += step->provider->name + " (" +
+              sherpa_onnx::codec::ResourceName(step->resource) +
+              " holders=" + holders + ")";
+      continue;
+    }
+    Status madeSt = Status::Ok();
+    auto made = make(step->provider, track, &madeSt);
+    if (!made) {
+      VIDEO_LOGW("video.preview decoder %s cannot open this stream: %s",
+                 step->provider->name.c_str(), madeSt.errorMessage.c_str());
+      failure = madeSt;
+      continue;
+    }
+    SetDisplayLease(std::move(lease.value));
+    displayDecision_ = sherpa_onnx::codec::Decision();
+    displayDecision_.tier = step->provider->tier;
+    displayDecision_.origin = step->provider->origin;
+    displayDecision_.provider = step->provider->name;
+    displayFallback_.MarkTried(step->provider->name);
+    VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
+               step->provider->tier == sherpa_onnx::codec::Tier::Hardware
+                   ? "hardware"
+                   : "software");
+    return made;
+  }
+  if (!full.empty()) {
+    // A decoder that could show the stream is taken (budget `hwVideoDisplay`,
+    // or the software decode slot): the view waits for one.
+    *st = Status::Fail(kErrPreviewDecoderBusy, "display decoder busy: " + full);
+    return nullptr;
+  }
+  if (!order.empty() && !failure.ok) {
+    *st = failure;
+    return nullptr;
+  }
+  // No catalog row: the platform's default decoder, as before.
+  return make(nullptr, track, st);
+}
+
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   pendingVideo_ = nullptr;
+  videoBusy_ = Status::Ok();
 #ifdef __ANDROID__
   rendererFailPending_.store(false);
 #endif
@@ -1170,74 +1321,10 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   video_ = nullptr;
   CloseHeld(ownedVideo_);
   window_ = AdoptWindow(window_, window, ANativeWindow_release);
-  return AttachVideo([this](const VideoTrackInfo& track, Status* st) {
-    return MakeDisplayRenderer(track, st);
+  return AttachVideo([this](const sherpa_onnx::codec::Provider* provider,
+                            const VideoTrackInfo& track, Status* st) {
+    return MakeSurfaceRenderer(provider, track, st);
   });
-}
-
-std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeDisplayRenderer(
-    const VideoTrackInfo& track, Status* st) {
-  *st = Status::Ok();
-  if (!entry_ || !entry_->packets()) {
-    auto m = std::make_unique<MediaCodecSurfaceRenderer>();
-    m->SetWindow(window_);
-    m->SetRefreshHz(refreshHz_);
-    return m;
-  }
-  // The decoder is chosen for this track: a live buffer's codec and size are
-  // known once its producer set the codec config.
-  const auto req = MakeDisplayRequest(
-      track,
-      sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-          sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
-          entry_->decodePolicy()),
-      id_);
-  displayPlan_ = sherpa_onnx::codec::MakePlan(
-      req, sherpa_onnx::codec::CodecCatalog::Instance());
-  displayLease_.Reset();
-  std::vector<const sherpa_onnx::codec::PlanStep*> order;
-  // A preview that already switched decoders starts on the one that works.
-  for (const auto& step : displayPlan_.steps) {
-    if (step.provider && step.provider->name == fallbackProvider_) {
-      order.push_back(&step);
-    }
-  }
-  for (const auto& step : displayPlan_.steps) {
-    if (step.provider && step.provider->name != fallbackProvider_) {
-      order.push_back(&step);
-    }
-  }
-  Status failure = Status::Ok();
-  for (const auto* step : order) {
-    auto lease = sherpa_onnx::codec::CodecArbiter::Instance().TryAcquire(
-        step->resource, id_);
-    if (!lease.ok()) continue;
-    Status madeSt = Status::Ok();
-    auto made = MakeSurfaceRenderer(step->provider, track, &madeSt);
-    if (!made) {
-      VIDEO_LOGW("video.preview decoder %s cannot open this stream: %s",
-                 step->provider->name.c_str(), madeSt.errorMessage.c_str());
-      failure = madeSt;
-      continue;
-    }
-    SetDisplayLease(std::move(lease.value));
-    displayDecision_ = sherpa_onnx::codec::Decision();
-    displayDecision_.tier = step->provider->tier;
-    displayDecision_.origin = step->provider->origin;
-    displayDecision_.provider = step->provider->name;
-    displayFallback_.MarkTried(step->provider->name);
-    VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
-               step->provider->tier == sherpa_onnx::codec::Tier::Hardware
-                   ? "hardware"
-                   : "software");
-    return made;
-  }
-  if (!order.empty() && !failure.ok) {
-    *st = failure;
-    return nullptr;
-  }
-  // No catalog row: MediaCodec's default decoder, as before.
-  return MakeSurfaceRenderer(nullptr, track, st);
 }
 
 /**

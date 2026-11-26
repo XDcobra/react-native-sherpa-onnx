@@ -99,6 +99,47 @@ describe('snapshotForStatusHook smoothPosition', () => {
     expect(smooth(live, 5000, 5400, cache).positionMs).toBe(8000);
   });
 
+  it('glides on near the edge of a recording buffer that grows', () => {
+    // Following 50 ms behind a producer in real time: the edge moves on with
+    // the clock between progress events, so the position does not stop at the
+    // last reported edge and jump at the next event.
+    const live = snap({
+      state: 'playing',
+      positionMs: 7950,
+      durationMs: null,
+      liveEdgeMs: 8000,
+      seekableRange: { startMs: 0, endMs: 8000 },
+    });
+    const edge = { atMs: 5000, growing: true };
+    const positions = [5020, 5100, 5200, 5240].map(
+      (now) =>
+        snapshotForStatusHook(
+          live,
+          5000,
+          now,
+          true,
+          { base: null, out: null },
+          edge
+        )!.positionMs
+    );
+    expect(positions).toEqual([7970, 8050, 8150, 8190]);
+  });
+
+  it('stops at the edge of a recording buffer that does not grow', () => {
+    const live = snap({
+      state: 'playing',
+      positionMs: 7950,
+      durationMs: null,
+      liveEdgeMs: 8000,
+      seekableRange: { startMs: 0, endMs: 8000 },
+    });
+    const cache = { base: null, out: null };
+    const still = { atMs: 5000, growing: false };
+    expect(
+      snapshotForStatusHook(live, 5000, 5200, true, cache, still)!.positionMs
+    ).toBe(8000);
+  });
+
   it('runs at most one second past the last report', () => {
     const cache = { base: null, out: null };
     const s = snap({ state: 'playing', positionMs: 1000, durationMs: 60000 });

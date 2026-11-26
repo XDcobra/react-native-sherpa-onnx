@@ -134,7 +134,7 @@ const snap = useVideoPreviewStatus(player);
 
 React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, sound underruns, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches.
 
-`smoothPosition: true` moves `positionMs` on every animation frame while `playing`: the last reported position plus the time since it was true (the progress event's `nativeTimestampMs`), up to the end of the clip or the live edge and at most one second past the last report. The frames read nothing from native. Paused, seeking, buffering and ended show the reported position.
+`smoothPosition: true` moves `positionMs` on every animation frame while `playing`: the last reported position plus the time since it was true (the progress event's `nativeTimestampMs`), up to the end of the clip or the live edge and at most one second past the last report. While a recording buffer grows (its edge moved on since the previous progress event), the edge moves on in real time from its last report as well, so a preview close behind it glides instead of stopping at the reported edge until the next event. A producer in real time adds one frame per frame interval, so that edge is at most one frame ahead of the real one; when the producer stops, the preview holds at its newest frame and reports `buffering`. The frames read nothing from native. Paused, seeking, buffering and ended show the reported position.
 
 ### `useVideoPreviewProgress(player)`
 
@@ -372,7 +372,7 @@ Preview takes one **display** slot (`hwVideoDisplay`). OCR, image-from-video, an
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot full (`inUse === max`) | `release()` the other preview, wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). **Audio-only play is still allowed.** |
+| `VIDEO_PREVIEW_DECODER_BUSY` | A view attached while every display decoder the `decodePolicy` allows is taken (each slot `inUse === max`; with `preferHardware` the hardware display slot and the software decode slot) | The view stays empty (`videoAttached: false`) and takes a decoder by itself when one is released; `play()` rejects with this code until then. `release()` the other preview (or unmount its view), wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). A preview without a mounted view needs no display slot and plays its sound. |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy | Do not retry the same `decodePolicy`. Default `preferHardware` already falls back. Strict `hardware` fails on SW-only devices. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decoded-frame RAM cap (process-wide) | Release other clips / ImageBuffers. Preview itself is usually small; parallel export / `'all'` sampling is the usual trigger. |
 
@@ -388,7 +388,7 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already released, or never created). |
 | `VIDEO_PREVIEW_RELEASED` | Any method after `release()` except another `release()` (idempotent). |
 | `VIDEO_PREVIEW_INVALID_STATE` | Command not legal in the current state (e.g. `seekToLiveEdge` on offline, `stepFrame` while the controller rejects it). Also the JS fallback when native returns an untyped code. |
-| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot full. `play()` rejects; `videoAttached` stays `false`. Audio-only play is still allowed. See [Decoder budget](#decoder-budget). |
+| `VIDEO_PREVIEW_DECODER_BUSY` | Every display decoder is taken while a view is attached: `play()` rejects, `videoAttached` stays `false`, and the view attaches by itself when a slot frees. Without a view the preview plays its sound. See [Decoder budget](#decoder-budget). |
 | `VIDEO_PREVIEW_RENDER_FAILED` | Surface / layer / sample submit failed (Android `MediaCodec` surface, iOS `SampleBuffer` / pixel pool). |
 | `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` | `audio.required: true` at create and the track is absent, not decodable, or output cannot open. |
 | `VIDEO_PREVIEW_AUDIO_OUTPUT_FAILED` | AudioTrack / renderer cannot open or died. Default: video continues, `audioUnavailable` / `audioInterrupted`. With `required: true` this becomes `error`. |

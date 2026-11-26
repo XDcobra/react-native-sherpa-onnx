@@ -1,8 +1,8 @@
 // A view attached to a live buffer before it has its codec config waits for
-// it; a realtime ingest delivers in real time with B-frames; a preview with
-// sound holds at a stalled producer and plays on in real time; a failed sound
+// it; a realtime ingest delivers in real time with B-frames; a failed sound
 // output leaves the clock where the play state says and the snapshot says so;
-// underruns are counted; iOS counts late and dropped frames.
+// underruns are counted; iOS counts late and dropped frames. (A preview
+// with sound behind a stalled producer: preview_live_sound_test.cpp.)
 #include "VideoRegistry.h"
 #include "live/LiveIngest.h"
 #include "live/LiveVideoEntry.h"
@@ -11,6 +11,7 @@
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/Renderers.h"
+#include "preview_sim.h"
 #include "synth.h"
 
 #include <algorithm>
@@ -144,7 +145,7 @@ struct Factory {
   int calls = 0;
   VideoTrackInfo lastTrack;
   VideoRendererFactory Make() {
-    return [this](const VideoTrackInfo& track,
+    return [this](const sherpa_onnx::codec::Provider*, const VideoTrackInfo& track,
                   Status* st) -> std::unique_ptr<IVideoRenderer> {
       {
         std::lock_guard<std::mutex> l(mu);
@@ -296,7 +297,8 @@ TEST(PreviewEarlyView, AnOfflineClipMakesItsRendererAtOnce) {
   o.audioDecision = AudioDecision::Absent;
   auto p = Prepared(entry, o, "vprev_offline_attach", false);
   int calls = 0;
-  ASSERT_TRUE(p->AttachVideo([&](const VideoTrackInfo&, Status* st) {
+  ASSERT_TRUE(p->AttachVideo([&](const sherpa_onnx::codec::Provider*, const VideoTrackInfo&,
+                                 Status* st) {
                  ++calls;
                  *st = Status::Ok();
                  return std::make_unique<ConfigNeedingVideo>();
@@ -472,7 +474,6 @@ AudioPreview PausedWithSound(const char* id, int64_t atUs,
   a.entry = opened.value;
   PreviewPlayerOptions opts;
   opts.audioDecision = AudioDecision::Track;
-  opts.testAudioOutputFailAfterMs = faultAfterMs;
   a.player = std::make_shared<PreviewPlayer>(id, a.entry, opts);
   if (clock) a.player->SetClock(std::move(clock));
   auto out = std::make_unique<TestOut>();
@@ -486,6 +487,7 @@ AudioPreview PausedWithSound(const char* id, int64_t atUs,
   seek.mode = SeekMode::Accurate;
   EXPECT_TRUE(a.player->Post(seek, 0).status.ok);
   EXPECT_EQ(a.player->state().state, PreviewState::Paused);
+  if (faultAfterMs > 0) a.player->FailAudioOutputAfter(faultAfterMs);
   return a;
 }
 
@@ -580,16 +582,7 @@ TEST(PreviewAudioFailure, AClockThatKeepsTimeWithoutSoundIsKept) {
   Release(a);
 }
 
-TEST(PreviewTestFaults, TheCreateOptionFailsTheOutputAfterItsTime) {
-  VideoBufferInfo info;
-  info.audio = AudioTrackInfo{};
-  info.audio->codec = AudioCodec::Aac;
-  info.audio->decodable = true;
-  const PreviewPlayerOptions o = ParsePreviewCreateOptions(
-      R"({"audio":{"source":"track"},"__testFaults":{"audioOutputFailAfterMs":150}})",
-      info);
-  EXPECT_EQ(o.testAudioOutputFailAfterMs, 150);
-  EXPECT_EQ(ParsePreviewCreateOptions("{}", info).testAudioOutputFailAfterMs, 0);
+TEST(PreviewTestFaults, TheInjectedFaultFailsTheOutputAfterItsTime) {
   auto ev = Listen();
   auto a = PausedWithSound("vprev_fault", 0, "av_h264_aac.mp4", nullptr, 150);
   EXPECT_EQ(ev->Count("audioUnavailable"), 0);
@@ -598,6 +591,39 @@ TEST(PreviewTestFaults, TheCreateOptionFailsTheOutputAfterItsTime) {
   EXPECT_EQ(Field(e, "reason"), "\"outputFailed\"") << e;
   EXPECT_EQ(a.player->state().state, PreviewState::Paused);
   Release(a);
+}
+
+TEST(PreviewTestFaults, TheCreateOptionsTakeNoFault) {
+  // The package's create options are what its types say: an old test-only
+  // `__testFaults` key is not read (fake time: one second of pumps).
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  const PreviewPlayerOptions opts = ParsePreviewCreateOptions(
+      R"({"audio":{"source":"track"},"__testFaults":{"audioOutputFailAfterMs":150}})",
+      entry->Info());
+  ASSERT_EQ(opts.audioDecision, AudioDecision::Track);
+  preview_sim::SimTime t;
+  auto ev = Listen();
+  auto p = std::make_shared<PreviewPlayer>("vprev_no_fault_option", entry, opts);
+  p->StopPump();
+  p->SetTimeSource(t.Source());
+  p->TakeAudioRenderer(std::make_unique<preview_sim::SimOut>(&t));
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  PreviewInput seek;
+  seek.kind = PreviewInputKind::Seek;
+  seek.tUs = 0;
+  ASSERT_TRUE(p->Post(seek, 0).status.ok);
+  for (int i = 0; i < 200; ++i) {
+    t.AdvanceUs(5000);
+    p->PumpOnce();
+  }
+  EXPECT_EQ(ev->Count("audioUnavailable"), 0);
+  EXPECT_TRUE(p->state().audioPlayable);
+  Done(p);
+  p.reset();
+  VideoRegistry::Instance().Release(entry->id());
 }
 
 // ---- underruns ----
@@ -664,103 +690,6 @@ TEST(PreviewUnderruns, AnOutputsOwnCountIsReported) {
   const std::string snap = a.player->SnapshotJson();
   EXPECT_EQ(Field(snap, "audioUnderruns"), "3") << snap;
   Release(a);
-}
-
-// ---- a stalled producer with sound: hold, play on, real-time speed after ----
-
-TEST(LiveAudioStall, APreviewWithSoundHoldsAtTheStallAndPlaysOnInRealTime) {
-  // The picture stalls 1 s at 2 s (that frame lasts 1 s); the sound goes on
-  // with continuing timestamps once the producer delivers again.
-  LiveVideoOptions lo;
-  lo.ringSeconds = 30;
-  lo.spool.mode = SpoolRetentionMode::None;
-  auto r = VideoRegistry::Instance().CreateLive(lo);
-  ASSERT_TRUE(r.ok());
-  auto live = r.value;
-  LiveIngestOptions rt;
-  rt.pacing = IngestPacing::Realtime;
-  rt.includeAudio = true;
-  auto run = std::async(std::launch::async, [&] {
-    return LiveIngest::Run(Fixture("av_stall_h264_aac.mp4").c_str(), live.get(), rt);
-  });
-  SleepMs(400);
-  ASSERT_NE(live->audioTrack(), nullptr);
-  std::mutex mu;
-  std::vector<std::pair<std::string, double>> states;
-  PreviewRegistry::Instance().SetEventSink(
-      [&](const std::string& type, const std::string&, const std::string& json) {
-        if (type != "stateChanged") return;
-        std::lock_guard<std::mutex> l(mu);
-        states.emplace_back(Field(json, "state"),
-                            std::atof(Field(json, "positionMs").c_str()));
-      });
-  PreviewPlayerOptions opts;
-  opts.audioDecision = AudioDecision::Track;
-  opts.controller.isLive = true;
-  opts.controller.liveStartAtEdge = true;
-  opts.controller.liveTargetLatencyUs = 50'000;
-  auto p = std::make_shared<PreviewPlayer>("vprev_audio_stall", live, opts);
-  p->TakeAudioRenderer(std::make_unique<TestOut>());
-  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
-  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
-  PreviewInput attach;
-  attach.kind = PreviewInputKind::SurfaceAttached;
-  ASSERT_TRUE(p->Post(attach, p->state().positionUs).status.ok);
-  ASSERT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
-  double maxPastEdgeMs = -1e9;
-  struct Sample {
-    int64_t ns;
-    double pos;
-    std::string state;
-  };
-  std::vector<Sample> samples;
-  const int64_t until = HostNs() + 4'500'000'000LL;
-  while (HostNs() < until) {
-    SleepMs(20);
-    const std::string snap = p->SnapshotJson();
-    const double pos = std::atof(Field(snap, "positionMs").c_str());
-    maxPastEdgeMs = std::max(maxPastEdgeMs, pos - live->LiveEdgeUs() / 1000.0);
-    samples.push_back({HostNs(), pos, Field(snap, "state")});
-  }
-  ASSERT_TRUE(live->Finish().ok);
-  EXPECT_TRUE(run.get().ok);
-  Done(p);
-  double heldAt = -1;
-  std::string seq;
-  {
-    std::lock_guard<std::mutex> l(mu);
-    for (const auto& s : states) {
-      seq += s.first + "@" + std::to_string(static_cast<int>(s.second)) + " ";
-      // The hold at the stall (one at the start, 50 ms behind the edge, may come first).
-      if (s.first == "\"buffering\"" && heldAt < 0 && s.second >= 1900.0) {
-        heldAt = s.second;
-      }
-    }
-  }
-  EXPECT_GE(heldAt, 1900.0) << "held at the stalled frame: " << seq;
-  EXPECT_LE(heldAt, 2034.0) << seq;
-  EXPECT_LE(maxPastEdgeMs, 34.0) << "never past the edge by more than a frame";
-  // The speed after it played on: from the first sample playing past the
-  // stall to the last one.
-  const Sample* from = nullptr;
-  for (const auto& s : samples) {
-    if (s.state == "\"playing\"" && s.pos > 2100) {
-      from = &s;
-      break;
-    }
-  }
-  std::string trace;
-  for (size_t i = 0; i < samples.size(); i += 5) {
-    trace += std::to_string((samples[i].ns - samples[0].ns) / 1000000) + "ms:" +
-             std::to_string(static_cast<int>(samples[i].pos)) + samples[i].state + " ";
-  }
-  ASSERT_NE(from, nullptr) << "it played on past the stall: " << seq << trace;
-  const Sample& last = samples.back();
-  ASSERT_GT(last.ns - from->ns, 500'000'000LL) << trace;
-  const double rate = (last.pos - from->pos) / ((last.ns - from->ns) / 1e6);
-  EXPECT_GT(rate, 0.9) << "slower than real time after the hold: " << trace;
-  EXPECT_LT(rate, 1.1);
-  VideoRegistry::Instance().Release(live->id());
 }
 
 // ---- iOS: frames dropped and the A/V offset of a display with its own timebase ----

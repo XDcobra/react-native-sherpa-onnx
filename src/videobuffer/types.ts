@@ -38,6 +38,7 @@ export interface LiveVideoBufferInfo {
   totalFramesWritten: number;
   ringEvictedFrames: number;
   hasActiveSpool: boolean;
+  /** Where the newest video frame ends: its PTS plus one frame interval of the recent frames (a picture gap is not its duration). */
   liveEdgeUs?: number;
   seekableStartUs?: number;
   seekableEndUs?: number;
