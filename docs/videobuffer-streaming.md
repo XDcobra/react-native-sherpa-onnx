@@ -453,7 +453,7 @@ const stopEvents = subscribeLiveVideoBufferEvents(live, (e) => {
 | Field | Meaning |
 | --- | --- |
 | `audio` | Live AudioBuffer ref. Release with `releasePipelineAudioBuffer` after `stop()`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0: the first real sample of the oldest audio packet the buffer held (encoder priming dropped). |
+| `mediaStartMs` | Video-timeline time of PCM sample 0: the first sample of the oldest audio packet the buffer held (at the clip's start, after the encoder priming when the container reports its length). |
 | `stop()` | Ends the tap and finalizes the live AudioBuffer. |
 
 No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`. When the native tap does not start, the tap's live AudioBuffer is released before the call rejects. One tap per live buffer: a second call stops the first one's reads.

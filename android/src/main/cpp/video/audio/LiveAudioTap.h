@@ -31,9 +31,10 @@ class LiveAudioTap {
 
   /**
    * `targetRate` <= 0 keeps the source rate. `mediaStartUs` (optional) gets
-   * the media time of PCM sample 0: the first real sample of the oldest
-   * packet held (the encoder priming dropped at the stream's start). Without
-   * any audio packet yet: the stream's first one.
+   * the media time of PCM sample 0: the first sample of the oldest packet held
+   * (at the stream's start the encoder priming is dropped when the demuxer
+   * reports its length, `initialPaddingSamples`). Without any audio packet
+   * yet: the stream's first one.
    */
   Status Start(std::shared_ptr<VideoEntry> entry, int targetRate, SamplesFn fn,
                int64_t* mediaStartUs = nullptr);

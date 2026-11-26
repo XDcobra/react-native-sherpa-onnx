@@ -264,8 +264,9 @@ async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
   });
   const session = await liveRetention(clip, 'session');
   // A buffer that kept everything: the tap starts at the clip's first audio
-  // sample (this clip carries no priming length, so its first packet at
-  // -21.333 ms is sound), and its PCM runs from there to the end of the clip.
+  // sample, and its PCM runs from there to the end of the clip. The SDK's
+  // FFmpeg (8.1.3) reports no AAC priming length for MP4 (initial_padding is
+  // set for Opus only), so the first packet at -21.333 ms is delivered as sound.
   // The offline extract (range from 0 by default) is recorded for reference.
   const sessionStart = session.tapMediaStartMs as number;
   cases.push({
