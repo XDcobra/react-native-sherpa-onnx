@@ -256,7 +256,7 @@ Creates `state: 'recording'` with no packets yet. A native camera/producer or `i
 | `ringSeconds` | `10` | Seconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
 | `retention: 'session'` | default | Spool for the JS session so finalize / OCR can see more than the ring. |
 | `retention: 'none'` | — | Ring only. Old PTS decode → `VIDEO_FRAME_EVICTED`. Lowest disk. |
-| `retention: { mode: 'maxSeconds', seconds }` | — | Spool keeps the newest `seconds` (`> 0`, else `VIDEO_INVALID_ARGUMENT`). Older data is deleted while recording in whole keyframe-aligned pieces of up to a quarter of `seconds`, so the spool holds up to about 1.25 × `seconds`. Each deletion → event `spoolOverflow`; `seekableStartUs` moves forward, and an older PTS → `VIDEO_FRAME_EVICTED`. |
+| `retention: { mode: 'maxSeconds', seconds }` | — | Spool keeps the newest `seconds` (`> 0`, else `VIDEO_INVALID_ARGUMENT`). Older data is deleted while recording in whole pieces that start on a keyframe and are a quarter of `seconds` long, or one keyframe interval if that is longer; the spool holds up to `seconds` plus one such piece (with a 2 s cap and a keyframe each second: 2 s to 3 s). Each deletion → event `spoolOverflow`; `seekableStartUs` moves forward, and an older PTS → `VIDEO_FRAME_EVICTED`. |
 | `retention: { mode: 'path', directory }` | — | Spool files under `directory`. |
 
 Decoder budgets and policies live in [`configureCodecs`](./codecs.md) (preview = `display`, OCR/export after finalize = `cpu`). See the [offline](videobuffer-offline.md) page.

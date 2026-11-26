@@ -19,9 +19,9 @@ struct SpoolOptions {
   SpoolRetentionMode mode = SpoolRetentionMode::Session;
   /**
    * MaxSeconds: the spool keeps at least the newest `maxSeconds` (> 0) and
-   * deletes older data in whole segments. Segments are then at most a quarter
-   * of the cap long (keyframe-aligned), so it holds up to about 1.25 × the cap
-   * plus one GOP.
+   * deletes older data in whole segments. A segment starts on the first
+   * keyframe a quarter of the cap after the previous one, so it holds up to
+   * the cap plus max(cap / 4, keyframe interval).
    */
   double maxSeconds = 0;
   std::string directory;
