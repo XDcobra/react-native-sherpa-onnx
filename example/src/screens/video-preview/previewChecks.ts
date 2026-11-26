@@ -585,6 +585,114 @@ async function ingestWhileLiveChecks(
   return out;
 }
 
+async function audioEdgeChecks(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult[]> {
+  // With the clip's sound (the default): the hold at a stalled edge, and a
+  // preview 50 ms behind a realtime producer that keeps reaching the edge
+  // between packets, holds, and plays on with its sound.
+  const out: CaseResult[] = [];
+  const sample = async (
+    p: VideoPreviewPlayer,
+    bufferId: string,
+    n: number,
+    everyMs: number
+  ) => {
+    let maxPastEdgeMs = -Infinity;
+    const rows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < n; i++) {
+      await sleep(everyMs);
+      const s = await p.getSnapshot();
+      const edgeMs = (await liveEdgeUs(bufferId)) / 1000;
+      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      rows.push({
+        state: s.state,
+        positionMs: s.positionMs,
+        edgeMs,
+        audio: s.audio.status,
+      });
+    }
+    return { maxPastEdgeMs, rows };
+  };
+
+  const stalled = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  await ingestFileToLiveVideoBuffer(clip, stalled, { pacing: 'asFast' });
+  const p1 = await createVideoPreviewPlayer(stalled, {
+    live: { startAt: 'liveEdge', targetLatencyMs: 500 },
+  });
+  try {
+    const states = new Set<string>();
+    const off = p1.addListener('stateChanged', (e) => states.add(e.state));
+    show(p1);
+    await sleep(600);
+    await p1.play();
+    const r = await sample(p1, stalled.bufferId, 8, 300);
+    off();
+    const lastRow = r.rows[r.rows.length - 1]!;
+    out.push({
+      name: 'live_audio_edge_hold',
+      ok:
+        p1.initialSnapshot.audio.status === 'playing' &&
+        states.has('buffering') &&
+        lastRow.state === 'buffering' &&
+        r.maxPastEdgeMs <= FRAME_MS + 1,
+      maxPastEdgeMs: r.maxPastEdgeMs,
+      statesSeen: [...states],
+      last: lastRow,
+    });
+  } finally {
+    show(null);
+    await sleep(200);
+    await p1.release();
+    await finalizeLiveVideoBuffer(stalled).catch(() => undefined);
+    await releaseVideoBuffer(stalled).catch(() => undefined);
+  }
+
+  const growing = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const ingest = ingestFileToLiveVideoBuffer(clip, growing, {
+    pacing: 'realtime',
+  });
+  await sleep(500);
+  const p2 = await createVideoPreviewPlayer(growing, {
+    live: { startAt: 'liveEdge', targetLatencyMs: 50 },
+  });
+  try {
+    const states: string[] = [];
+    const off = p2.addListener('stateChanged', (e) => states.push(e.state));
+    show(p2);
+    await sleep(400);
+    await p2.play();
+    const r = await sample(p2, growing.bufferId, 12, 250);
+    off();
+    const firstBuffering = states.indexOf('buffering');
+    const playedOn =
+      firstBuffering >= 0 && states.slice(firstBuffering).includes('playing');
+    const first = r.rows[0]!;
+    const lastRow = r.rows[r.rows.length - 1]!;
+    out.push({
+      name: 'live_audio_rebuffer',
+      ok:
+        playedOn &&
+        r.maxPastEdgeMs <= FRAME_MS + 1 &&
+        (lastRow.positionMs as number) - (first.positionMs as number) > 1000 &&
+        lastRow.audio === 'playing',
+      maxPastEdgeMs: r.maxPastEdgeMs,
+      states,
+      first,
+      last: lastRow,
+    });
+  } finally {
+    show(null);
+    await sleep(200);
+    await p2.release();
+    await finalizeLiveVideoBuffer(growing).catch(() => undefined);
+    await ingest.catch(() => undefined);
+    await releaseVideoBuffer(growing).catch(() => undefined);
+  }
+  return out;
+}
+
 async function evictionCheck(
   clip: FileSource,
   show: ShowPlayer
@@ -730,6 +838,9 @@ export async function runPreviewChecks(
     });
     await step('ingest_while_live', async () => {
       cases.push(...(await ingestWhileLiveChecks(clip, show)));
+    });
+    await step('audio_edge', async () => {
+      cases.push(...(await audioEdgeChecks(clip, show)));
     });
     await step('eviction', async () => {
       cases.push(await evictionCheck(clip, show));
