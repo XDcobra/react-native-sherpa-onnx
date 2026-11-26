@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include "AudioDecodeSession.h"
 
 #ifdef __APPLE__
@@ -192,4 +195,55 @@ TEST(AudioDecodeChunkFrames, StereoResampledChunkCountIsFrames) {
   EXPECT_NEAR(static_cast<double>(total), 1600.0, 32.0);
   EXPECT_EQ(d.result.totalFramesDecoded, total);
   EXPECT_EQ(d.samples.size(), static_cast<size_t>(total) * 2);
+}
+
+// Audio file decode drops the encoder priming the MP4 declares (libavcodec
+// honours the skip-samples side data libavformat puts on the first packet, in
+// FFmpeg 8 too): the click the fixtures have at media time 0 is the first sound.
+TEST(AudioDecodePriming, AnMp4EditListPrimingIsNotDecodedAsSound) {
+  const std::string dir = std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/'));
+  for (const char* f : {"av_clicks_aac.mp4", "av_clicks_aac_at.mp4"}) {
+    const std::string path = dir + "/../../fixtures/videobuffer/" + f;
+    if (!std::ifstream(path).good()) continue;
+    const Decoded d = Decode(path, /*forceMono=*/true, /*targetRate=*/0);
+    ASSERT_EQ(d.result.sourceSampleRate, 48000) << f;
+    size_t i = 0;
+    while (i < d.samples.size() && std::fabs(d.samples[i]) < 0.3f) ++i;
+    ASSERT_LT(i, d.samples.size()) << f;
+    EXPECT_LT(static_cast<double>(i) * 1e6 / 48000, 2500.0) << f << " the click at 0 is first";
+    // 3 s of declared audio; FFmpeg 8 also delivers the encoder's end padding
+    // of the last packet (up to one frame), FFmpeg 9 cuts it.
+    EXPECT_GE(d.samples.size(), 144000u) << f;
+    EXPECT_LT(d.samples.size(), 144000u + 2048u) << f;
+  }
+}
+
+// The same through a file descriptor (an Android content:// URI), where the
+// decoder rewinds an MP4 by a stream seek: it must start at the stream's first
+// packet, which carries the priming, not at the packet at 0. Started at 0, the
+// first frame decoded without the packet before it and the click at 0 was lost.
+TEST(AudioDecodePriming, AFileDescriptorDecodeKeepsThePrimingPacket) {
+  const std::string dir = std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/'));
+  for (const char* f : {"av_clicks_aac.mp4", "av_clicks_aac_at.mp4"}) {
+    const std::string path = dir + "/../../fixtures/videobuffer/" + f;
+    if (!std::ifstream(path).good()) continue;
+    const Decoded byPath = Decode(path, /*forceMono=*/true, /*targetRate=*/0);
+    const int fd = open(path.c_str(), O_RDONLY);
+    ASSERT_GE(fd, 0) << f;
+    sherpa::AudioDecodeConfig cfg;
+    cfg.forceMono = true;
+    cfg.targetSampleRate = 0;
+    std::vector<float> samples;
+    std::atomic<bool> cancel{false};
+    sherpa::decodeFile(
+        path.c_str(), fd, cfg,
+        [&](const float* s, int n) { samples.insert(samples.end(), s, s + n); }, nullptr,
+        nullptr, cancel);
+    close(fd);
+    size_t i = 0;
+    while (i < samples.size() && std::fabs(samples[i]) < 0.3f) ++i;
+    ASSERT_LT(i, samples.size()) << f;
+    EXPECT_LT(static_cast<double>(i) * 1e6 / 48000, 2500.0) << f << " the click at 0 is first";
+    EXPECT_EQ(samples.size(), byPath.samples.size()) << f;
+  }
 }

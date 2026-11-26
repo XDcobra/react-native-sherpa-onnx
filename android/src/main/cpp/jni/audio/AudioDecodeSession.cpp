@@ -1074,13 +1074,24 @@ AudioDecodeResult decodeFileFFmpeg(
       const int64_t avioPosBeforeSeek = avio_tell(fmtCtx->pb);
       int streamSeekRet = -1;
       if (audioIdx >= 0) {
-        streamSeekRet = av_seek_frame(fmtCtx, audioIdx, 0, AVSEEK_FLAG_BACKWARD);
+        // To the stream's first packet, not to 0: an MP4 edit list puts the
+        // packets that carry the encoder priming before 0. Started at 0, the
+        // decoder never got them (its first frame lacked the packet before it,
+        // and libavcodec had no priming to drop); from the first packet it gets
+        // them, with the skip-samples libavformat marks for it to drop.
+        AVStream* ast = fmtCtx->streams[audioIdx];
+        int64_t startTs = 0;
+        if (avformat_index_get_entries_count(ast) > 0) {
+          const AVIndexEntry* first = avformat_index_get_entry(ast, 0);
+          if (first != nullptr && first->timestamp < 0) startTs = first->timestamp;
+        }
+        streamSeekRet = av_seek_frame(fmtCtx, audioIdx, startTs, AVSEEK_FLAG_BACKWARD);
         if (streamSeekRet < 0) {
           streamSeekRet = avformat_seek_file(
               fmtCtx,
               audioIdx,
               INT64_MIN,
-              0,
+              startTs,
               INT64_MAX,
               AVSEEK_FLAG_BACKWARD);
         }
