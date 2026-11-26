@@ -25,6 +25,18 @@ class IVideoRenderer {
   virtual void Flush(uint64_t gen) = 0;
   /** Hide decoded frames with pts < tUs until the first displayable frame. */
   virtual void SetPrerollUntil(int64_t tUs) { (void)tUs; }
+  /**
+   * The frame an exact seek lands on (its pts), told before its first packet is
+   * submitted. A renderer that never sees its decoder's output (it hands the
+   * packets, in decode order, to a display that decodes them itself) reports
+   * this frame as the first one shown once its packet is queued. The first
+   * packet it queues for display is not that frame after a seek to a B-frame:
+   * it is the reference frame decoded ahead of the target and presented after
+   * it. Renderers that report decoded frames (in presentation order) ignore it.
+   * The flush before a seek clears it; a keyframe seek does not tell it (its
+   * first packet, the keyframe, is the first frame shown).
+   */
+  virtual void ExpectFirstFrame(int64_t ptsUs) { (void)ptsUs; }
   virtual void SignalEos(uint64_t gen) = 0;
   virtual void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
     (void)clockUs;

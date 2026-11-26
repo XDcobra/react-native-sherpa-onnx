@@ -88,7 +88,7 @@ Status SampleBufferVideoRenderer::Configure(const VideoTrackInfo& track) {
     return Status::Fail(kErrDecoderUnavailable, "format desc");
   }
   formatDesc_ = fmt;
-  firstShown_ = false;
+  ResetFirstFrame();
   VIDEO_LOGI("video.preview ios format %dx%d", track.codedWidth, track.codedHeight);
   return Status::Ok();
 }
@@ -143,12 +143,35 @@ Status SampleBufferVideoRenderer::Submit(const EncodedPacket& pkt, bool displayF
   if (displayFlag) {
     (void)late_.OnFrame(pkt.ptsUs, frameUs_, MachNowNs(), &stats_);
     if (!firstShown_) {
-      firstShown_ = true;
-      if (onFirstFrameShown) onFirstFrameShown(gen_, pkt.ptsUs);
+      if (!queuedForDisplay_ || pkt.ptsUs < lowestQueuedUs_) lowestQueuedUs_ = pkt.ptsUs;
+      queuedForDisplay_ = true;
+      // The layer shows frames in presentation order: the first one it shows
+      // is the lowest pts queued for display, known once the frame the seek
+      // lands on is in (every packet shown after it is at or after it).
+      // Without a target (a keyframe seek) the first packet is that frame.
+      if (!expectFirst_ || pkt.ptsUs <= expectFirstUs_) ReportFirstFrame();
     }
     if (onFrameShown) onFrameShown(gen_, pkt.ptsUs);
   }
   return Status::Ok();
+}
+
+void SampleBufferVideoRenderer::ExpectFirstFrame(int64_t ptsUs) {
+  expectFirst_ = true;
+  expectFirstUs_ = ptsUs;
+}
+
+void SampleBufferVideoRenderer::ReportFirstFrame() {
+  firstShown_ = true;
+  if (onFirstFrameShown) onFirstFrameShown(gen_, lowestQueuedUs_);
+}
+
+void SampleBufferVideoRenderer::ResetFirstFrame() {
+  firstShown_ = false;
+  expectFirst_ = false;
+  expectFirstUs_ = 0;
+  queuedForDisplay_ = false;
+  lowestQueuedUs_ = 0;
 }
 
 bool SampleBufferVideoRenderer::ReadyForMore() const {
@@ -162,7 +185,7 @@ bool SampleBufferVideoRenderer::ReadyForMore() const {
 
 void SampleBufferVideoRenderer::Flush(uint64_t gen) {
   gen_ = gen;
-  firstShown_ = false;
+  ResetFirstFrame();
   late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
@@ -177,6 +200,10 @@ void SampleBufferVideoRenderer::Flush(uint64_t gen) {
 
 void SampleBufferVideoRenderer::SignalEos(uint64_t gen) {
   gen_ = gen;
+  // The feed ended before the frame the seek lands on was queued (the buffer
+  // has no such packet): the lowest frame queued for display is shown first,
+  // and the seek settles on it.
+  if (!firstShown_ && queuedForDisplay_) ReportFirstFrame();
   eosPending_ = true;
   eosGen_ = gen;
 }
