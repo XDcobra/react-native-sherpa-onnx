@@ -193,7 +193,7 @@ class Report:
 
 def verify(d, outdir, preview=None):
     rep = Report()
-    paths = {n: os.path.join(outdir, n + ".mp4") for n in ("t_ref", "t_box", "t_word", "t_stroke")}
+    paths = {n: os.path.join(outdir, n + ".mp4") for n in ("t_ref", "t_box", "t_word", "t_word_range", "t_stroke")}
     for n, p in paths.items():
         print(n)
         if not os.path.exists(p):
@@ -290,7 +290,7 @@ def verify(d, outdir, preview=None):
         rep.check(right > 150, f"the Hebrew word is on the right of the emoji ({right} px right of the middle)")
 
     print("stills match the video frames")
-    for name, f, t in (("t_box", 45, 1_500_000), ("t_word", 30, 1_000_000), ("t_stroke", 45, 1_500_000)):
+    for name, f, t in (("t_box", 45, 1_500_000), ("t_word", 30, 1_000_000), ("t_word_range", 30, 1_000_000), ("t_stroke", 45, 1_500_000)):
         still = next((p for p in (os.path.join(outdir, name + ".still.png"),
                                   os.path.join(outdir, name + ".still.ppm")) if os.path.exists(p)), None)
         if still is None:
