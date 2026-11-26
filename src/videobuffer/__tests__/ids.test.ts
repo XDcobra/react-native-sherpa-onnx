@@ -197,6 +197,27 @@ describe('videobuffer public API mapping', () => {
     expect(resolveOfflineVideoBufferId(done)).toBe(LIVE);
   });
 
+  it('sends the maxSeconds retention cap to native', async () => {
+    rn.__mockNative.createEmptyLiveVideoBuffer.mockResolvedValue({
+      bufferId: LIVE,
+      kind: 'liveVideoBuffer',
+      state: 'recording',
+      frameCount: 0,
+      hasActiveSpool: 'true',
+    });
+    await createEmptyLiveVideoBuffer({
+      ringSeconds: 4,
+      retention: { mode: 'maxSeconds', seconds: 2.5 },
+    });
+    expect(rn.__mockNative.createEmptyLiveVideoBuffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ringSeconds: 4,
+        retentionMode: 2,
+        retentionSeconds: 2.5,
+      })
+    );
+  });
+
   it('maps ingest FileSource onto the native live id', async () => {
     const source = { kind: 'fs' as const, path: '/tmp/a.mp4' };
     rn.__mockNative.ingestFileToLiveVideoBuffer.mockResolvedValue({
@@ -238,6 +259,31 @@ describe('videobuffer public API mapping', () => {
     expect(seen).toEqual(['packetsAppended']);
     unsub();
     expect(rn.__listenerCount()).toBe(0);
+  });
+
+  it('reads the fields native sends in the event payload', () => {
+    const seen: Array<{ type: string; totalFramesWritten?: number }> = [];
+    const unsub = subscribeLiveVideoBufferEvents(LIVE, (e) => {
+      seen.push({ type: e.type, totalFramesWritten: e.totalFramesWritten });
+    });
+    // Both platforms wrap the native JSON as a string under `payload`.
+    rn.__emitVideo(
+      JSON.stringify({
+        type: 'spoolOverflow',
+        liveBufferId: LIVE,
+        payload: '{"totalFramesWritten":240}',
+      })
+    );
+    rn.__emitVideo({
+      type: 'packetsAppended',
+      liveBufferId: LIVE,
+      payload: '{}',
+    });
+    unsub();
+    expect(seen).toEqual([
+      { type: 'spoolOverflow', totalFramesWritten: 240 },
+      { type: 'packetsAppended', totalFramesWritten: undefined },
+    ]);
   });
 
   it('maps createOfflineAudioBufferFromVideo and defaults 16 kHz', async () => {

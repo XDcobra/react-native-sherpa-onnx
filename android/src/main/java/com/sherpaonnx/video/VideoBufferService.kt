@@ -64,12 +64,13 @@ internal object VideoBufferService : ComponentCallbacks2 {
   }
 
   fun createLive(
-    ringSeconds: Int,
+    ringSeconds: Double,
     retentionMode: Int,
+    retentionSeconds: Double,
     path: String?,
     decodePolicy: String? = null,
   ): Map<String, Any>? {
-    val map = VideoBufferNative.nativeCreateLive(ringSeconds, retentionMode, path)
+    val map = VideoBufferNative.nativeCreateLive(ringSeconds, retentionMode, retentionSeconds, path)
     val id = map?.get("bufferId") as? String
     if (!decodePolicy.isNullOrEmpty() && !id.isNullOrEmpty()) {
       VideoBufferNative.nativeSetDecodePolicy(id, decodePolicy)

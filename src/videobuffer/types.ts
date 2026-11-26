@@ -102,6 +102,14 @@ export type PipelineVideoBufferIdSource =
   | LiveVideoBufferHandle
   | string;
 
+/**
+ * Where a live video buffer keeps what left the RAM ring.
+ * - 'session' (default): a spool for the whole recording, deleted on release.
+ * - 'none': ring only.
+ * - { mode: 'maxSeconds', seconds }: a spool that keeps the newest `seconds`
+ *   (> 0) and deletes older data while recording (event `spoolOverflow`).
+ * - { mode: 'path', directory }: a spool in `directory`, kept after release.
+ */
 export type VideoRetention =
   | 'session'
   | 'none'

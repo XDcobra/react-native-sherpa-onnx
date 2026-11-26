@@ -43,6 +43,11 @@ void LiveAudioTap::Loop() {
   while (run_.load()) {
     auto pkt = reader.Next(50);
     if (!pkt.ok()) {
+      // The live buffer no longer holds this packet (a ring-only or capped
+      // buffer dropped it): go on from the oldest one it still holds.
+      if (pkt.status.errorCode == kErrFrameEvicted && reader.SkipEvicted()) {
+        continue;
+      }
       auto live = std::dynamic_pointer_cast<LiveVideoEntry>(entry_);
       if (!live || live->state() != VideoBufferState::Recording) break;
       continue;

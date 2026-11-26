@@ -353,20 +353,24 @@ export async function createOfflineVideoBufferFromFile(
 }
 
 /**
- * Create a recording live video ring (optional spool).
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected ring or retention options.
+ * Create a recording live video ring (optional spool). With
+ * `retention: { mode: 'maxSeconds', seconds }` the spool keeps the newest
+ * `seconds` and deletes older data while recording (event `spoolOverflow`).
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — native rejected the retention options (`seconds` not > 0, no `directory`).
  * @throws {Error} `VIDEO_INTERNAL` — native create failed.
  */
 export async function createEmptyLiveVideoBuffer(
   options?: CreateEmptyLiveVideoBufferOptions
 ): Promise<LiveVideoBufferRef> {
   let retentionMode = 0;
+  let retentionSeconds: number | undefined;
   let path: string | undefined;
   const ret = options?.retention;
   if (ret === 'none') {
     retentionMode = 1;
   } else if (ret && typeof ret === 'object' && ret.mode === 'maxSeconds') {
     retentionMode = 2;
+    retentionSeconds = ret.seconds;
   } else if (ret && typeof ret === 'object' && ret.mode === 'path') {
     retentionMode = 3;
     path = ret.directory;
@@ -374,6 +378,7 @@ export async function createEmptyLiveVideoBuffer(
   const raw = await getNative().createEmptyLiveVideoBuffer({
     ringSeconds: options?.ringSeconds ?? 10,
     retentionMode,
+    retentionSeconds,
     retentionPath: path,
     decodePolicy: options?.decodePolicy,
   });
@@ -601,6 +606,7 @@ export function subscribeLiveVideoBufferEvents(
     frameCount?: number;
     totalFramesWritten?: number;
     liveEdgeUs?: number;
+    payload?: unknown;
   };
   const sub = emitter.addListener('SherpaOnnxVideoEvent', (raw: unknown) => {
     let evt: LiveEventRaw | null = null;
@@ -614,9 +620,20 @@ export function subscribeLiveVideoBufferEvents(
       evt = raw as LiveEventRaw;
     }
     if (!evt || evt.liveBufferId !== id) return;
+    // Both platforms send the native event fields as a JSON string `payload`.
+    if (typeof evt.payload === 'string' && evt.payload.length > 0) {
+      try {
+        const fields = JSON.parse(evt.payload) as LiveEventRaw;
+        if (fields && typeof fields === 'object') {
+          evt = { ...fields, ...evt };
+        }
+      } catch {
+        // not JSON: keep the top-level fields
+      }
+    }
     onEvent({
       type: (evt.type as LiveVideoBufferEvent['type']) ?? 'packetsAppended',
-      liveBufferId: evt.liveBufferId,
+      liveBufferId: id,
       frameCount: evt.frameCount,
       totalFramesWritten: evt.totalFramesWritten,
       liveEdgeUs: evt.liveEdgeUs,
