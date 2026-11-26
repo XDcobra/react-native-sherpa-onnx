@@ -132,7 +132,13 @@ function wrapPlayer(
       return await fn();
     } catch (e) {
       const err = nativeErrorToPreview(e);
-      options?.onError?.(err);
+      // A seek still running when the app released the player rejects with
+      // VIDEO_PREVIEW_RELEASED; that is the app's own release, not an error.
+      const ownRelease =
+        released && err.code === VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED;
+      if (!ownRelease) {
+        options?.onError?.(err);
+      }
       throw err;
     }
   };

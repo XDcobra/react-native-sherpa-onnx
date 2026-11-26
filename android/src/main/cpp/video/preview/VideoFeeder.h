@@ -23,6 +23,7 @@ class VideoFeeder {
     eos_ = false;
     atTail_ = false;
     evicted_ = false;
+    submitFailed_ = false;
     pending_.reset();
     targetUs_ = tUs;
     requestedUs_ = tUs;
@@ -41,6 +42,8 @@ class VideoFeeder {
   bool atTail() const { return atTail_; }
   /** The next packet was dropped by the live ring before it could be fed. */
   bool evicted() const { return evicted_; }
+  /** The renderer refused a packet since the start (it cannot show this run). */
+  bool submitFailed() const { return submitFailed_; }
 
   /**
    * Offers packets until the renderer stops taking them (its decoder has no
@@ -135,6 +138,7 @@ class VideoFeeder {
                  static_cast<unsigned long long>(gen_), st.errorCode.c_str(),
                  st.errorMessage.c_str());
       pending_.reset();
+      submitFailed_ = true;
       return false;
     }
     pending_.reset();
@@ -153,6 +157,7 @@ class VideoFeeder {
   bool eos_ = false;
   bool atTail_ = false;
   bool evicted_ = false;
+  bool submitFailed_ = false;
   std::optional<EncodedPacket> pending_;
 };
 

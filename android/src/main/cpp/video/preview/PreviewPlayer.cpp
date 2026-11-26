@@ -805,6 +805,19 @@ void PreviewPlayer::PumpOnce() {
     EmitProgress(false);
   }
   if (vfeed_) vfeed_->Pump();
+  // A renderer that refuses the packets of a seek will show no frame for it:
+  // the seek ends where it was going (as without a view), so the command's
+  // promise settles instead of waiting for good.
+  if (vfeed_ && vfeed_->submitFailed() && state_.state == PreviewState::Seeking) {
+    VIDEO_LOGW("video.preview.seek ends without a frame id=%s targetUs=%lld (renderer refused it)",
+               id_.c_str(), static_cast<long long>(state_.pendingSeekUs));
+    PreviewInput shown;
+    shown.kind = PreviewInputKind::FirstFrameShown;
+    shown.gen = state_.gen;
+    shown.tUs = state_.pendingSeekUs;
+    shown.shownPtsUs = state_.pendingSeekUs;
+    Post(shown, state_.pendingSeekUs, NowNs());
+  }
   if (afeed_) afeed_->Pump();
   {
     // A failure the renderer met while the feeder submitted (a decoder that lost its

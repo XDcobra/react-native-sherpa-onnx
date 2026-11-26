@@ -672,3 +672,46 @@ TEST(PreviewAudioUnavailable, TheEventSaysTheDocumentedReasonAndCode) {
   Done(p.get());
   VideoRegistry::Instance().Release(entry->id());
 }
+
+namespace {
+
+/** A renderer that cannot take this stream (no codec config when it was made). */
+class RefusingVideo : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override {
+    return Status::Fail(kErrDecoderUnavailable, "no format");
+  }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+};
+
+}  // namespace
+
+TEST(PreviewSeekOutcomeKinds, ASeekARendererRefusesStillSettles) {
+  auto entry = Clip(90);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  auto p = std::make_shared<PreviewPlayer>("vprev_refused", entry, opts);
+  p->StopPump();
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  p->TakeVideoRenderer(std::make_unique<RefusingVideo>());
+  PreviewInput attach;
+  attach.kind = PreviewInputKind::SurfaceAttached;
+  ASSERT_TRUE(p->Post(attach, 0).status.ok);
+  std::vector<PreviewSeekOutcome> got;
+  ASSERT_TRUE(p->SeekTo(1'000'000, SeekMode::Accurate,
+                        [&](const PreviewSeekOutcome& o) { got.push_back(o); })
+                  .status.ok);
+  Pump(p.get(), 2);
+  ASSERT_EQ(got.size(), 1u) << "the promise does not wait for good";
+  EXPECT_TRUE(got[0].status.ok);
+  EXPECT_EQ(got[0].requestedUs, 1'000'000);
+  EXPECT_NE(p->state().state, PreviewState::Seeking);
+  p->Post({PreviewInputKind::Release}, 0);
+  VideoRegistry::Instance().Release(entry->id());
+}

@@ -295,6 +295,27 @@ describe('videopreview api', () => {
     await p.release();
   });
 
+  it('a release during a seek rejects it without onError', async () => {
+    const onError = jest.fn();
+    const p = await createVideoPreviewPlayer(OFF, { onError });
+    let rejectSeek: (e: unknown) => void = () => undefined;
+    mockNative.videoPreviewSeek.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSeek = reject;
+        })
+    );
+    const seek = p.seekTo(1000);
+    await p.release();
+    rejectSeek(
+      Object.assign(new Error('released'), { code: 'VIDEO_PREVIEW_RELEASED' })
+    );
+    await expect(seek).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED,
+    });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it('sends a fractional seek target unchanged', async () => {
     const p = await createVideoPreviewPlayer(OFF);
     mockNative.videoPreviewSeek.mockResolvedValueOnce({
