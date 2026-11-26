@@ -213,6 +213,12 @@ class PreviewPlayer {
    * output and drops the audio feeder.
    */
   void HandleAudioFailure();
+  /**
+   * The output's timestamp (frame presented, its host time), when it is one of
+   * the sound written since the last flush; false otherwise (the clock then
+   * reads the output's head position, which a flush resets).
+   */
+  bool OutputTimestamp(int64_t* framePosition, int64_t* nanoTime);
   /** Counts the times the output ran dry while playing; polls the output's own count. */
   void TrackUnderruns();
   /** The buffer's track now (a live buffer's is set by its producer). */
@@ -253,6 +259,8 @@ class PreviewPlayer {
   std::atomic<bool> audioFailPending_{false};
   Status audioFail_ = Status::Ok();
   std::string audioFailCode_;
+  /** When the sound output was last flushed (a seek): older timestamps are stale. */
+  int64_t audioFlushNs_ = 0;
   /** When the sound output was first opened (the test fault counts from it). */
   int64_t audioOpenNs_ = 0;
   bool testFaultFired_ = false;

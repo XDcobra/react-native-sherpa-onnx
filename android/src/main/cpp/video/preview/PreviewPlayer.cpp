@@ -622,7 +622,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           int64_t head = audio_->HeadPosition();
           int64_t fp = 0;
           int64_t nt = 0;
-          if (audio_->Timestamp(&fp, &nt)) {
+          if (OutputTimestamp(&fp, &nt)) {
             head = fp;
           }
           if (entry_ && entry_->audioTrack() &&
@@ -649,6 +649,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         gen_.store(e.gen);
         if (video_) video_->Flush(e.gen);
         if (audio_) audio_->Flush(e.gen);
+        audioFlushNs_ = NowNs();
         audioDrain_.Reset();
         drainWaitSinceNs_ = 0;
         starved_ = false;
@@ -829,7 +830,7 @@ void PreviewPlayer::PumpOnce() {
   if (!clockIsAudio && audio_ && state_.audioPlayable && !state_.audioEos &&
       state_.state == PreviewState::Playing) {
     int64_t fp = 0, nt = 0;
-    if (audio_->Timestamp(&fp, &nt)) {
+    if (OutputTimestamp(&fp, &nt)) {
       audioClock_.OnTimestamp(fp, nt);
     } else {
       audioClock_.OnHead(audio_->HeadPosition());
@@ -1007,6 +1008,15 @@ void PreviewPlayer::AttachWaitingVideo() {
     VIDEO_LOGW("video.preview id=%s live buffer finished without a codec config",
                id_.c_str());
   }
+}
+
+bool PreviewPlayer::OutputTimestamp(int64_t* framePosition, int64_t* nanoTime) {
+  if (!audio_ || !audio_->Timestamp(framePosition, nanoTime)) return false;
+  // One from before the last flush (some AudioTracks report it for a while
+  // after a seek) counts the frames played before the seek: anchored on it,
+  // the clock stood still until that much was written again. A position past
+  // what was written since the flush is one of those too.
+  return *nanoTime >= audioFlushNs_ && *framePosition <= audio_->FramesWritten();
 }
 
 void PreviewPlayer::HandleAudioFailure() {
