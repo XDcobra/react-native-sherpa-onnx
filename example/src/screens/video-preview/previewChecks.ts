@@ -590,8 +590,8 @@ async function audioEdgeChecks(
   show: ShowPlayer
 ): Promise<CaseResult[]> {
   // With the clip's sound (the default): the hold at a stalled edge, and a
-  // preview 50 ms behind a realtime producer that keeps reaching the edge
-  // between packets, holds, and plays on with its sound.
+  // preview 50 ms behind a realtime producer: never past the edge, holding
+  // and playing on with its sound when it reaches it.
   const out: CaseResult[] = [];
   const sample = async (
     p: VideoPreviewPlayer,
@@ -671,14 +671,19 @@ async function audioEdgeChecks(
     const first = r.rows[0]!;
     const lastRow = r.rows[r.rows.length - 1]!;
     out.push({
+      // A clock that follows the sound output (Android) stays behind the
+      // edge by the output's buffer and need not hold; one that does not
+      // (iOS) reaches the edge, holds and plays on. Either way: never past
+      // the edge, playing with sound.
       name: 'live_audio_rebuffer',
       ok:
-        playedOn &&
+        (playedOn || !states.includes('buffering')) &&
         r.maxPastEdgeMs <= FRAME_MS + 1 &&
         (lastRow.positionMs as number) - (first.positionMs as number) > 1000 &&
         lastRow.audio === 'playing',
       maxPastEdgeMs: r.maxPastEdgeMs,
       states,
+      heldAndPlayedOn: playedOn,
       first,
       last: lastRow,
     });
