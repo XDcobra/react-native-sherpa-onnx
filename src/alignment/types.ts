@@ -209,7 +209,7 @@ export type { OrchestrationProgress };
 export interface AlignTextToAudioFn {
   /**
    * Duration × text-weight. No model, no VAD.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
@@ -231,7 +231,7 @@ export interface AlignTextToAudioFn {
 
   /**
    * Use caller-supplied chunk sample counts.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `chunks` or options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_CHUNKS_MISSING` — native estimated path has no sample counts.
@@ -254,7 +254,7 @@ export interface AlignTextToAudioFn {
 
   /**
    * VAD-anchored timing, no CTC model.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `segmentation` is missing or malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_FAILED` — VAD helper failed or segmentation is missing.
@@ -277,7 +277,7 @@ export interface AlignTextToAudioFn {
 
   /**
    * wav2vec2 CTC (`accurate`). Linker / forced-CTC / native only on this path.
-   * @throws {Error} `ALIGNMENT_ENGINE_DESTROYED` — called after `destroy()`.
+   * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options or accurate segmentation are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — granularity is not valid for this accurate path.
    * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — custom paths or `modelSource` are invalid.
@@ -329,5 +329,5 @@ export type AlignmentErrorCode =
   | 'ALIGNMENT_FORCED_CTC_FAILED'
   | 'ALIGNMENT_FORCED_CTC_STUCK'
   | 'ALIGNMENT_NOT_IMPLEMENTED'
-  | 'ALIGNMENT_ENGINE_DESTROYED'
+  | 'ALIGNMENT_DESTROYED'
   | 'ALIGNMENT_INVALID_ARGUMENT';

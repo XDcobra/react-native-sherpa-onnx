@@ -253,6 +253,8 @@ export interface SttModelOptions {
 // ========== STT error codes ==========
 
 export const SttErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'STT_DESTROYED',
   INVALID_ARGUMENT: 'STT_INVALID_ARGUMENT',
   INSTANCE_NOT_FOUND: 'STT_INSTANCE_NOT_FOUND',
   NOT_INITIALIZED: 'STT_NOT_INITIALIZED',

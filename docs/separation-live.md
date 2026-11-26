@@ -175,6 +175,7 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
 | `SEPARATION_INVALID_ARGUMENT` | Live/offline overload mismatch, wrong stem count, etc. |
+| `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 | `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
 
 ## Use case examples

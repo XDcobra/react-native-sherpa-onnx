@@ -322,7 +322,7 @@ export function createAlignment(
   const guardNotDestroyed = () => {
     if (destroyed) {
       throw createAlignmentError(
-        'ALIGNMENT_ENGINE_DESTROYED',
+        'ALIGNMENT_DESTROYED',
         'AlignmentEngine has been destroyed and cannot be reused.'
       );
     }

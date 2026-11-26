@@ -8,6 +8,8 @@ import type { PunctuationConcreteModelType } from './types';
 import type { StreamingPunctuationConcreteModelType } from './streamingTypes';
 
 export const PunctuationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'PUNCTUATION_DESTROYED',
   INVALID_ARGUMENT: 'PUNCTUATION_INVALID_ARGUMENT',
 } as const;
 

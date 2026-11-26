@@ -460,7 +460,8 @@ export async function createTts(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'TTS_DESTROYED',
         `TTS instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

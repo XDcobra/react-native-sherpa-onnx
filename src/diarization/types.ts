@@ -27,6 +27,8 @@ export const DIARIZATION_MODEL_TYPES: readonly DiarizationModelType[] = [
 ] as const;
 
 export const DiarizationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'DIARIZATION_DESTROYED',
   INVALID_ARGUMENT: 'DIARIZATION_INVALID_ARGUMENT',
   INIT_FAILED: 'DIARIZATION_INIT_FAILED',
   NOT_INITIALIZED: 'DIARIZATION_NOT_INITIALIZED',

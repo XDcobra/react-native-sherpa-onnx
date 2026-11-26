@@ -376,6 +376,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_INVALID_STATE` | Pipeline already running for this engine |
 | `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
 | `STT_INVALID_ARGUMENT` | Model/options mismatch or unsupported setup |
+| `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | Unexpected native failure |
 
 ## Use case examples

@@ -405,7 +405,8 @@ export async function createStt(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'STT_DESTROYED',
         `STT instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

@@ -326,7 +326,8 @@ export async function createSpeakerIdentification(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_IDENTIFICATION_DESTROYED',
         `Speaker identification instance ${engine.instanceId} has been destroyed; cannot call methods on it.`
       );
     }

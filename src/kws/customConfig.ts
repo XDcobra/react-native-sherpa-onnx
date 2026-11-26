@@ -7,6 +7,8 @@ import {
 import type { KwsConcreteModelType } from './types';
 
 export const KwsErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'KWS_DESTROYED',
   INVALID_ARGUMENT: 'KWS_INVALID_ARGUMENT',
 } as const;
 

@@ -7,6 +7,8 @@ import {
 import type { SeparationConcreteModelType } from './types';
 
 export const SeparationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'SEPARATION_DESTROYED',
   INVALID_ARGUMENT: 'SEPARATION_INVALID_ARGUMENT',
 } as const;
 

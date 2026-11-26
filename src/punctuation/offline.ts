@@ -216,7 +216,8 @@ export async function createPunctuation(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'PUNCTUATION_DESTROYED',
         `Offline punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

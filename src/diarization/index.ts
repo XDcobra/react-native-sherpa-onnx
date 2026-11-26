@@ -313,7 +313,8 @@ export async function createDiarization(
   let computeConfidence = options.clustering?.computeConfidence === true;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'DIARIZATION_DESTROYED',
         `Diarization instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

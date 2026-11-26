@@ -479,6 +479,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on an engine or native instance that is not initialized. |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`). |
+| `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
 
 ---

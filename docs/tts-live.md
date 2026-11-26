@@ -209,6 +209,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
+| `TTS_DESTROYED` | A method was called after `destroy()`. |
 | `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
 | `TTS_*` / `TTS_DETECT_FAILED` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 

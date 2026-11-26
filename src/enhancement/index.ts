@@ -307,7 +307,8 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'ENHANCEMENT_DESTROYED',
         `Enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

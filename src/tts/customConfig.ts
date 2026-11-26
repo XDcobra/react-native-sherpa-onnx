@@ -10,6 +10,8 @@ import { resolveModelFileSources } from '../detect/resolveModelInput';
 import type { TtsConcreteModelType } from './types';
 
 export const TtsErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'TTS_DESTROYED',
   INVALID_ARGUMENT: 'TTS_INVALID_ARGUMENT',
 } as const;
 

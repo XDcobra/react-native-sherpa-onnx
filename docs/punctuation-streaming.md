@@ -333,6 +333,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | Code | Typical reason |
 | --- | --- |
 | `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
+| `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
 | `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |

@@ -310,7 +310,8 @@ export async function createSeparation(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SEPARATION_DESTROYED',
         `Separation instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

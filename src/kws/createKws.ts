@@ -23,6 +23,7 @@ import type {
   KwsInitializeOptions,
   KwsPipelineOptions,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /**
  * Read optional init keywordsPath for createStream override.
@@ -183,7 +184,8 @@ export async function createKws(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'KWS_DESTROYED',
         `Keyword spotting engine ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

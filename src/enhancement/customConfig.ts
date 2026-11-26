@@ -7,6 +7,8 @@ import {
 import type { EnhancementConcreteModelType } from './types';
 
 export const EnhancementErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'ENHANCEMENT_DESTROYED',
   INVALID_ARGUMENT: 'ENHANCEMENT_INVALID_ARGUMENT',
 } as const;
 

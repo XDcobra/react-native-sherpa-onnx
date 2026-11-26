@@ -249,6 +249,7 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
+| `SPEAKER_IDENTIFICATION_DESTROYED` | A method was called after `destroy()`. |
 | `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
 | `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
 | `PIPELINE_FAILED` | Fatal error during labeling; `completed` rejects with this `code`. |

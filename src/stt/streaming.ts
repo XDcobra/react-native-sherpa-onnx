@@ -10,6 +10,7 @@ import type {
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { resolvePipelineTextBufferId } from '../textbuffer';
+import { sdkError } from '../sdkError';
 
 let streamingSttInstanceCounter = 0;
 
@@ -125,7 +126,8 @@ export async function createStreamingStt(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'STT_DESTROYED',
         `Streaming STT engine ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

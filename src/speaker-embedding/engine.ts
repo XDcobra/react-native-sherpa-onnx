@@ -12,6 +12,7 @@ import {
   runWithSpeakerEmbeddingCancel,
   speakerEmbeddingAbortError,
 } from './cancel';
+import { sdkError } from '../sdkError';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -60,7 +61,8 @@ export async function createSpeakerEmbeddingEngine(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_EMBEDDING_DESTROYED',
         `Speaker embedding instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

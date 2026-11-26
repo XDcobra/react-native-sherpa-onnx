@@ -364,7 +364,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Marks the engine as destroyed. Methods throw `ALIGNMENT_ENGINE_DESTROYED` after this call.
+Marks the engine as destroyed. Methods throw `ALIGNMENT_DESTROYED` after this call.
 
 ```ts
 destroy(): Promise<void>;

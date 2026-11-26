@@ -298,3 +298,43 @@ describe('error code objects follow the rule (X-17)', () => {
     }
   });
 });
+
+describe('destroyed objects reject with <MODULE>_DESTROYED (X-17)', () => {
+  const root = path.resolve(__dirname, '..');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== '__tests__') walk(p);
+      } else if (/\.tsx?$/.test(e.name)) {
+        files.push(p);
+      }
+    }
+  };
+  walk(root);
+
+  it('no plain Error for a destroyed object', () => {
+    const hits = files
+      .filter((f) =>
+        /new Error\(\s*`[^`]*has been destroyed/.test(
+          fs.readFileSync(f, 'utf8')
+        )
+      )
+      .map((f) => path.relative(root, f));
+    expect(hits).toEqual([]);
+  });
+
+  it('every destroyed code is <MODULE>_DESTROYED', () => {
+    const codes = new Set<string>();
+    for (const f of files) {
+      const src = fs.readFileSync(f, 'utf8');
+      for (const m of src.matchAll(/['"`]([A-Z][A-Z0-9_]*_DESTROYED)['"`]/g)) {
+        codes.add(m[1]!);
+      }
+    }
+    expect([...codes].filter((c) => c.endsWith('_ENGINE_DESTROYED'))).toEqual(
+      []
+    );
+  });
+});

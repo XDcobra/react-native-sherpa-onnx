@@ -397,6 +397,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | Code | Typical reason |
 | --- | --- |
 | `KWS_INVALID_ARGUMENT` | Custom config / keywords override malformed or not a `FileSource` |
+| `KWS_DESTROYED` | A method was called after `destroy()`. |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
 | `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |

@@ -112,7 +112,8 @@ export async function createStreamingEnhancement<
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'ENHANCEMENT_DESTROYED',
         `Streaming enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }

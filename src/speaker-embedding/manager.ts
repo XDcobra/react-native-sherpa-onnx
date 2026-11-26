@@ -52,7 +52,8 @@ export async function createSpeakerEmbeddingManager(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_EMBEDDING_DESTROYED',
         `Speaker embedding manager ${managerId} has been destroyed; cannot call methods on it.`
       );
     }
