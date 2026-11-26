@@ -132,7 +132,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "NOT_INITIALIZED";
+    result.errorCode = "DIARIZATION_NOT_INITIALIZED";
     return result;
   }
 
@@ -184,7 +184,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "NOT_INITIALIZED";
+    result.errorCode = "DIARIZATION_NOT_INITIALIZED";
     return result;
   }
 

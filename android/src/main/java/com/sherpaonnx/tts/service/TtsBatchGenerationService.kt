@@ -92,11 +92,11 @@ internal class TtsBatchGenerationService(
   ) {
     try {
       val inst = repository[instanceId] ?: run {
-        promise.reject("TTS_GENERATE_ERROR", "TTS instance not found: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        promise.reject("TTS_GENERATE_ERROR", "TTS not initialized")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
         return
       }
 
@@ -159,7 +159,7 @@ internal class TtsBatchGenerationService(
 
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject("TTS_GENERATE_ERROR", "TTS instance released: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance released: $instanceId")
         return
       }
       val audioPair: Pair<FloatArray, Int> = try {

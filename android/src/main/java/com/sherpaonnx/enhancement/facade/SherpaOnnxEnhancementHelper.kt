@@ -117,7 +117,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_ERROR, "instanceId is required")
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val parsed = EnhancementInitOptionsParser.parse(options)
@@ -245,7 +245,7 @@ internal class SherpaOnnxEnhancementHelper(
     val inst = instances[instanceId]
     if (inst == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -309,7 +309,7 @@ internal class SherpaOnnxEnhancementHelper(
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_ERROR,
+          EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
           "Enhancement instance released: $instanceId",
         )
         return
@@ -355,7 +355,7 @@ internal class SherpaOnnxEnhancementHelper(
     val onlineInst = onlineInstances[instanceId]
     if (offlineInst == null && onlineInst == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -388,7 +388,7 @@ internal class SherpaOnnxEnhancementHelper(
       val gateKey = offlineInst?.gateKey() ?: onlineInst!!.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_ERROR,
+          EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
           "Enhancement instance released: $instanceId",
         )
         return
@@ -417,7 +417,7 @@ internal class SherpaOnnxEnhancementHelper(
   fun getSampleRate(instanceId: String, promise: Promise) {
     if (instances[instanceId] == null && onlineInstances[instanceId] == null) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -425,7 +425,7 @@ internal class SherpaOnnxEnhancementHelper(
     val sampleRate = nativeGetSampleRate(instanceId)
     if (sampleRate <= 0) {
       promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_ERROR,
+        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
         "Enhancement instance not found: $instanceId",
       )
       return
@@ -679,7 +679,7 @@ internal class SherpaOnnxEnhancementHelper(
   ) {
     try {
       if (instances[instanceId] == null) {
-        promise.reject(EnhancementErrorCodes.ENHANCEMENT_ERROR, "Enhancement instance not found: $instanceId")
+        promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, "Enhancement instance not found: $instanceId")
         return
       }
       val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)

@@ -338,7 +338,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | --- | --- |
 | `DETECT_ERROR` | Model detection failed or returned no usable result. |
 | `ENHANCEMENT_INIT_ERROR` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_ERROR` | Generic runtime failure during enhancement or instance handling. |
+| `ENHANCEMENT_ERROR` | Generic runtime failure during enhancement. |
+| `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |

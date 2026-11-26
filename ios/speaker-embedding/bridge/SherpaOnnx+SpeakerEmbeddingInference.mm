@@ -107,7 +107,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -208,11 +208,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioBufferId is required", nil);
     return;
   }
 
@@ -327,15 +327,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioBufferId is required", nil);
     return;
   }
 
@@ -465,11 +465,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {
@@ -477,7 +477,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioBufferId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioBufferId is required", nil);
     return;
   }
 
@@ -605,11 +605,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {
@@ -816,15 +816,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                            reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"instanceId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (audioInId == nil || [audioInId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_COMPUTE_ERROR", @"audioInId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioInId is required", nil);
     return;
   }
   if (segmentsInId == nil || [segmentsInId length] == 0) {
@@ -1065,7 +1065,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   const int32_t dimInt = (int32_t)dim;
@@ -1153,7 +1153,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1226,7 +1226,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                     reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1246,7 +1246,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                         reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   const std::string managerIdStr = [managerId UTF8String];
@@ -1272,7 +1272,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   if (managerId == nil) {
-    reject(@"SPEAKER_EMBEDDING_MANAGER_ERROR", @"managerId is required", nil);
+    reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"managerId is required", nil);
     return;
   }
   if (name == nil || [name length] == 0) {

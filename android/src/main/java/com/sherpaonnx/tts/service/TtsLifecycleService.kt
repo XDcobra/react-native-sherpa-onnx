@@ -42,12 +42,12 @@ internal class TtsLifecycleService(
     try {
       val inst = repository[instanceId] ?: run {
         Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
         Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchSampleRate().toDouble())
@@ -61,12 +61,12 @@ internal class TtsLifecycleService(
     try {
       val inst = repository[instanceId] ?: run {
         Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
         Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchNumSpeakers().toDouble())

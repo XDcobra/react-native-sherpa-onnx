@@ -95,11 +95,11 @@ TEST(StreamingDiarizationWrapperTest, UninitializedCallsReturnErrorSafely) {
   std::vector<float> samples(1024, 0.0f);
   auto res = wrapper.feed(samples.data(), samples.size());
   EXPECT_FALSE(res.success);
-  EXPECT_EQ(res.errorCode, "NOT_INITIALIZED");
+  EXPECT_EQ(res.errorCode, "DIARIZATION_NOT_INITIALIZED");
 
   auto flush_res = wrapper.flush();
   EXPECT_FALSE(flush_res.success);
-  EXPECT_EQ(flush_res.errorCode, "NOT_INITIALIZED");
+  EXPECT_EQ(flush_res.errorCode, "DIARIZATION_NOT_INITIALIZED");
 
   // Reset and release on uninitialized wrapper should be no-ops and safe
   wrapper.reset();
