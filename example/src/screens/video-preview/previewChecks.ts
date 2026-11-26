@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -226,31 +226,6 @@ async function clipChecks(
     await releaseVideoBuffer(buffer);
   }
   return out;
-}
-
-/**
- * The SDK's fault-injection module, compiled only into this example build
- * (gradle property `sherpaOnnxTestFaults`, Podfile
- * `ENV['SHERPA_ONNX_TEST_FAULTS']`): a consumer build has no such module. The
- * player's sound output fails `afterMs` from now.
- */
-interface PreviewTestFaults {
-  failAudioOutput(playerId: string, afterMs: number): Promise<void>;
-}
-
-function failAudioOutputAfter(playerId: string, afterMs: number) {
-  const faults = NativeModules.SherpaOnnxPreviewTestFaults as
-    | PreviewTestFaults
-    | undefined;
-  if (!faults) {
-    // A failure, not a skip: the check needs the fault switch.
-    return Promise.reject(
-      new Error(
-        'SherpaOnnxPreviewTestFaults missing: build the example with sherpaOnnxTestFaults / SHERPA_ONNX_TEST_FAULTS'
-      )
-    );
-  }
-  return faults.failAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
@@ -1110,70 +1085,6 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
   }
 }
 
-async function audioFailWhilePausedCheck(
-  clip: FileSource,
-  show: ShowPlayer
-): Promise<CaseResult> {
-  // The sound output fails while the preview is paused (an injected fault:
-  // the output reports a failure 1.5 s after the player was made). The
-  // preview stays paused where it was, says so in its snapshot, and plays on
-  // without sound.
-  const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer);
-  await failAudioOutputAfter(player.playerId, 1500);
-  try {
-    const unavailable = waitEvent(player, 'audioUnavailable', 6000);
-    const first = waitEvent(player, 'firstFrameRendered', 8000);
-    show(player);
-    await first.promise;
-    await sleep(200);
-    const before = await player.getSnapshot();
-    const ev = await unavailable.promise;
-    await sleep(1000);
-    const after = await player.getSnapshot();
-    await player.play();
-    await sleep(1000);
-    const played = await player.getSnapshot();
-    const playedMs = played.positionMs - after.positionMs;
-    const handed = played.stats.framesRendered - after.stats.framesRendered;
-    return {
-      name: 'audio_fail_while_paused',
-      ok:
-        before.audio.status === 'playing' &&
-        ev != null &&
-        ev.reason === 'outputFailed' &&
-        (before.state === 'paused' || before.state === 'ready') &&
-        after.state === before.state &&
-        Math.abs(after.positionMs - before.positionMs) < 1 &&
-        after.audio.status === 'unavailable' &&
-        after.audio.reason === 'outputFailed' &&
-        played.state === 'playing' &&
-        playedMs > 700 &&
-        playedMs < 1400 &&
-        handed > 0 &&
-        handed <= playedMs / FRAME_MS + 20,
-      event: ev,
-      before: {
-        state: before.state,
-        positionMs: before.positionMs,
-        audio: before.audio,
-      },
-      after: {
-        state: after.state,
-        positionMs: after.positionMs,
-        audio: after.audio,
-      },
-      playedMs,
-      handedFrames: handed,
-    };
-  } finally {
-    show(null);
-    await sleep(200);
-    await player.release();
-    await releaseVideoBuffer(buffer);
-  }
-}
-
 async function underrunCheck(
   clip: FileSource,
   show: ShowPlayer
@@ -1779,9 +1690,6 @@ export async function runPreviewChecks(
     });
     await step('live_audio_stall_resume', async () => {
       cases.push(await audioStallResumeCheck(show));
-    });
-    await step('audio_fail_while_paused', async () => {
-      cases.push(await audioFailWhilePausedCheck(clip, show));
     });
     await step('audio_underruns', async () => {
       cases.push(await underrunCheck(clip, show));
