@@ -20,7 +20,6 @@ using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
-using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
 
 @implementation VideoPreviewView {
   /** Player the renderer was created for (attach once per player). */
@@ -129,21 +128,26 @@ using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
             std::move(dec)));
       }
       *st = r->Configure(track);
+      if (!st->ok) return nullptr;
       return r;
     }
     auto r = std::make_unique<SampleBufferVideoRenderer>();
     r->SetLayer((__bridge void *)layer);
+    // Without the stream's parameter sets there is no format description:
+    // a renderer that cannot configure takes no packet.
     *st = r->Configure(track);
+    if (!st->ok) return nullptr;
     return r;
   };
-  // Pace the display layer by the player's clock: the audio clock, or the
-  // standalone clock of a clip without audio.
-  if (auto* audio =
-          dynamic_cast<SampleBufferAudioRenderer*>(p->audioRenderer())) {
-    audio->AttachVideoLayer((__bridge void *)self.displayLayer);
-  } else if (auto* clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
+  // Pace the display layer by the player's clock: the synchronizer of the
+  // audio renderer, or the standalone one of a preview without sound. The
+  // clock holds it, so the layer keeps its timebase when the sound output
+  // fails and the audio renderer goes away.
+  if (auto* clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
     clock->AttachVideoLayer((__bridge void *)self.displayLayer);
   }
+  // A live buffer without its codec config yet: the renderer is made when it
+  // arrives (the player keeps `make`).
   (void)p->AttachVideo(make);
 }
 

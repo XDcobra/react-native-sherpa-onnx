@@ -1,5 +1,6 @@
 #pragma once
 
+#include "preview/LateFrameCounter.h"
 #include "preview/Renderers.h"
 #include "decode/DecoderBackend.h"
 
@@ -46,6 +47,9 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   uint64_t gen_ = 0;
   bool firstShown_ = false;
   VideoRenderStats stats_{};
+  /** Frames handed to the layer after their time: shown late or dropped. */
+  LateFrameCounter late_;
+  int64_t frameUs_ = 33'333;
   // EOS waits until the clock has shown the last queued frame.
   int64_t lastQueuedPtsUs_ = 0;
   bool eosPending_ = false;

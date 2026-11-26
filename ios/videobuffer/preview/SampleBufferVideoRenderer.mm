@@ -7,6 +7,20 @@
 #include "VideoLog.h"
 #include "demux/BitstreamUtil.h"
 
+#include <mach/mach_time.h>
+
+namespace {
+int64_t MachNowNs() {
+  static mach_timebase_info_data_t tb;
+  static bool once = false;
+  if (!once) {
+    mach_timebase_info(&tb);
+    once = true;
+  }
+  return static_cast<int64_t>(mach_absolute_time() * tb.numer / tb.denom);
+}
+}  // namespace
+
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
@@ -31,6 +45,7 @@ void SampleBufferVideoRenderer::SetLayer(void* layer) {
 Status SampleBufferVideoRenderer::Configure(const VideoTrackInfo& track) {
   Close();
   track_ = track;
+  frameUs_ = LateFrameCounter::FrameUs(track);
   if (track.codec == VideoCodec::Vp9) {
     return Status::Fail(kErrDecoderUnavailable, "no VT VP9");
   }
@@ -126,7 +141,7 @@ Status SampleBufferVideoRenderer::Submit(const EncodedPacket& pkt, bool displayF
   CFRelease(sample);
   if (displayFlag && pkt.ptsUs > lastQueuedPtsUs_) lastQueuedPtsUs_ = pkt.ptsUs;
   if (displayFlag) {
-    ++stats_.rendered;
+    (void)late_.OnFrame(pkt.ptsUs, frameUs_, MachNowNs(), &stats_);
     if (!firstShown_) {
       firstShown_ = true;
       if (onFirstFrameShown) onFirstFrameShown(gen_, pkt.ptsUs);
@@ -148,6 +163,7 @@ bool SampleBufferVideoRenderer::ReadyForMore() const {
 void SampleBufferVideoRenderer::Flush(uint64_t gen) {
   gen_ = gen;
   firstShown_ = false;
+  late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
   auto* layer = (__bridge AVSampleBufferDisplayLayer*)layer_;
@@ -166,8 +182,8 @@ void SampleBufferVideoRenderer::SignalEos(uint64_t gen) {
 }
 
 void SampleBufferVideoRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
-  (void)nowNs;
   (void)vsyncNs;
+  late_.OnClock(clockUs, nowNs > 0 ? nowNs : MachNowNs());
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
   if (eosPending_ && clockUs >= lastQueuedPtsUs_) {

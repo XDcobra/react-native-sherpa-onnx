@@ -7,6 +7,20 @@
 
 #include <cstring>
 
+#include <mach/mach_time.h>
+
+namespace {
+int64_t MachNowNs() {
+  static mach_timebase_info_data_t tb;
+  static bool once = false;
+  if (!once) {
+    mach_timebase_info(&tb);
+    once = true;
+  }
+  return static_cast<int64_t>(mach_absolute_time() * tb.numer / tb.denom);
+}
+}  // namespace
+
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
@@ -31,6 +45,7 @@ void DecodedSampleBufferRenderer::SetDecoder(
 
 Status DecodedSampleBufferRenderer::Configure(const VideoTrackInfo& track) {
   track_ = track;
+  frameUs_ = LateFrameCounter::FrameUs(track);
   if (pool_) {
     CVPixelBufferPoolRelease((CVPixelBufferPoolRef)pool_);
     pool_ = nullptr;
@@ -110,7 +125,7 @@ Status DecodedSampleBufferRenderer::EnqueueFrame(const DecodedRawFrame& fr) {
   [layer enqueueSampleBuffer:sample];
   CFRelease(sample);
   if (fr.ptsUs > lastQueuedPtsUs_) lastQueuedPtsUs_ = fr.ptsUs;
-  ++stats_.rendered;
+  (void)late_.OnFrame(fr.ptsUs, frameUs_, MachNowNs(), &stats_);
   if (!firstShown_) {
     firstShown_ = true;
     if (onFirstFrameShown) onFirstFrameShown(gen_, fr.ptsUs);
@@ -188,6 +203,7 @@ bool DecodedSampleBufferRenderer::ReadyForMore() const {
 void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
   gen_ = gen;
   firstShown_ = false;
+  late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
   if (decoder_) decoder_->Flush();
@@ -202,8 +218,8 @@ void DecodedSampleBufferRenderer::SignalEos(uint64_t gen) {
 }
 
 void DecodedSampleBufferRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
-  (void)nowNs;
   (void)vsyncNs;
+  late_.OnClock(clockUs, nowNs > 0 ? nowNs : MachNowNs());
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
   if (eosPending_ && clockUs >= lastQueuedPtsUs_) {
