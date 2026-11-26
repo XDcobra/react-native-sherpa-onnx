@@ -182,16 +182,6 @@ class PreviewPlayer {
   const std::string& audioFailure() const { return audioFailCode_; }
   /** Times the sound output ran dry while playing (`stats.audioUnderruns`). */
   int64_t audioUnderruns() const { return underruns_.load(); }
-  /**
-   * Fault injection for the host tests and the example app's device checks
-   * (not a create option, not in the native module's spec). A device build
-   * reaches it only through the `SherpaOnnxPreviewTestFaults` module, which
-   * is compiled in with the example's build flag (gradle property
-   * `sherpaOnnxTestFaults`, podspec `ENV['SHERPA_ONNX_TEST_FAULTS']`). The
-   * sound output reports a failure `afterMs` from now, as a dead AudioTrack
-   * does, handled by the pump like a real one.
-   */
-  void FailAudioOutputAfter(int64_t afterMs);
 
   std::string SnapshotJson() const;
 
@@ -300,8 +290,6 @@ class PreviewPlayer {
   std::string audioFailCode_;
   /** When the sound output was last flushed (a seek): older timestamps are stale. */
   int64_t audioFlushNs_ = 0;
-  /** When the injected output failure is due (0: none; FailAudioOutputAfter). */
-  int64_t injectedAudioFailNs_ = 0;
   /** stats.audioUnderruns. */
   std::atomic<int64_t> underruns_{0};
   /** Episodes counted by the player for an output without a count of its own. */

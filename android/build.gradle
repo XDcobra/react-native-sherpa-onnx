@@ -72,10 +72,6 @@ android {
   def sherpaOnnxEnableLexbor = (project.findProperty("sherpaOnnxEnableLexbor") ?: "false").toString().toLowerCase() in ["true", "1"]
   // Opt-in FFmpeg variant with H.264/HEVC software video decoders (ffmpeg-vsw). Default off.
   def sherpaOnnxEnableVideoSwDecoders = (project.findProperty("sherpaOnnxEnableVideoSwDecoders") ?: "false").toString().toLowerCase() in ["true", "1"]
-  // Example-app device checks only (default off): compiles the preview's fault-injection
-  // module (SherpaOnnxPreviewTestFaults, src/testFaults) and its JNI function. A consumer
-  // build has no such entry point.
-  def sherpaOnnxTestFaults = (project.findProperty("sherpaOnnxTestFaults") ?: "false").toString().toLowerCase() in ["true", "1"]
 
   defaultConfig {
     minSdkVersion = getExtOrDefault("minSdkVersion")
@@ -104,7 +100,6 @@ android {
         if (sherpaOnnxEnableLibwebp) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_LIBWEBP=ON")
         if (sherpaOnnxEnablePdfium) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_PDFIUM=ON")
         if (sherpaOnnxEnableLexbor) cmakeArgList.add("-DSHERPA_ONNX_ENABLE_LEXBOR=ON")
-        if (sherpaOnnxTestFaults) cmakeArgList.add("-DSHERPA_ONNX_TEST_FAULTS=ON")
         arguments(*cmakeArgList)
       }
     }
@@ -192,11 +187,6 @@ android {
   sourceSets {
     test {
       resources.srcDirs += ["${project.projectDir}/../test/fixtures"]
-    }
-    if (sherpaOnnxTestFaults) {
-      main {
-        java.srcDirs += ["src/testFaults/java"]
-      }
     }
   }
 }

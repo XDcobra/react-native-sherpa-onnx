@@ -4,6 +4,7 @@
 #include "preview/Renderers.h"
 #include "decode/DecoderBackend.h"
 
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -27,9 +28,20 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   Status Submit(const EncodedPacket& pkt, bool displayFlag,
                 uint64_t gen) override;
   bool ReadyForMore() const override;
+  /** Hides decoded frames before tUs whose packet it was not told about. */
+  void SetPrerollUntil(int64_t tUs) override;
+  /**
+   * The frame an exact seek lands on: reported as the first frame shown once it
+   * is queued (the decoder may hand frames out in decode order).
+   */
+  void ExpectFirstFrame(int64_t ptsUs) override;
   void Flush(uint64_t gen) override;
+  /** Drains the frames the decoder still holds (it is told the stream ended). */
   void SignalEos(uint64_t gen) override;
-  /** Reports EOS once the clock reached the last queued frame (not on queue). */
+  /**
+   * Queues what the decoder finished since the last packet; reports EOS once the
+   * clock reached the last queued frame (not on queue).
+   */
   void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) override;
   VideoRenderStats stats() const override { return stats_; }
   void Close() override;
@@ -37,6 +49,12 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
 
  private:
   Status EnqueueFrame(const DecodedRawFrame& fr);
+  /**
+   * Hands what the decoder emitted to the layer, each frame shown or hidden by
+   * its pts (`waitForAll`: after the frames still in flight).
+   */
+  Status EnqueueDecoded(bool waitForAll = false);
+  void ReportFirstFrame();
   /** Keeps `st` for the player (`TakeFailure`) and returns it. */
   Status NoteFailure(Status st);
 
@@ -46,6 +64,16 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   VideoTrackInfo track_;
   uint64_t gen_ = 0;
   bool firstShown_ = false;
+  // Whether each submitted packet is shown, by pts, until its frame comes out.
+  std::map<int64_t, bool> displayByPts_;
+  int64_t prerollUntilUs_ = 0;
+  bool endSignaled_ = false;
+  // The first frame shown: the lowest pts queued since the flush, reported once
+  // the frame the seek lands on is queued (expectFirstUs_).
+  bool expectFirst_ = false;
+  int64_t expectFirstUs_ = 0;
+  bool queuedForDisplay_ = false;
+  int64_t lowestQueuedUs_ = 0;
   VideoRenderStats stats_{};
   /** Frames handed to the layer after their time: shown late or dropped. */
   LateFrameCounter late_;

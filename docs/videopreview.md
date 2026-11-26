@@ -201,7 +201,7 @@ seekTo(
 await player.seekTo(1500, { mode: 'closestKeyframe' });
 ```
 
-Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Resolves when the frame is shown: `completed`, or `clamped` when the target was outside the seekable window (it went to the nearest end). A seek command made before the frame is shown replaces it: the first one resolves `superseded` (its `actualMs` is where the newer one goes). `requestedMs` is the position asked for, `actualMs` the frame shown (an exact seek shows the frame nearest to the target). A `release()` while the seek runs rejects it with `VIDEO_PREVIEW_RELEASED`.
+Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Resolves when the frame is shown: `completed`, or `clamped` when the target was outside the seekable window (it went to the nearest end). A seek command made before the frame is shown replaces it: the first one resolves `superseded` (its `actualMs` is where the newer one goes). `requestedMs` is the position asked for, `actualMs` the frame shown (an exact seek shows the frame nearest to the target, on every platform and display decoder, also in a stream with B-frames whose frames are decoded in another order than they are shown). A `release()` while the seek runs rejects it with `VIDEO_PREVIEW_RELEASED`.
 
 ### `player.seekBy(deltaMs, options?)`
 

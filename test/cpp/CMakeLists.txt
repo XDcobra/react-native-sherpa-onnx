@@ -1512,6 +1512,28 @@ if(APPLE)
     "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
+
+  # The iOS preview renderers on a real B-frame clip: the demux, the timeline and the
+  # FFmpeg decoder of the demux target, the display layer of the host's AVFoundation.
+  if(TARGET videobuffer_demux_host_test)
+    set_source_files_properties("${VIDEOBUFFER_TEST_DIR}/sb_bframe_seek_test.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_sources(videobuffer_demux_host_test PRIVATE
+      "${VIDEOBUFFER_TEST_DIR}/sb_bframe_seek_test.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+    )
+    target_include_directories(videobuffer_demux_host_test PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
+      "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
+    )
+  endif()
 endif()
 
 else()

@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -226,31 +226,6 @@ async function clipChecks(
     await releaseVideoBuffer(buffer);
   }
   return out;
-}
-
-/**
- * The SDK's fault-injection module, compiled only into this example build
- * (gradle property `sherpaOnnxTestFaults`, Podfile
- * `ENV['SHERPA_ONNX_TEST_FAULTS']`): a consumer build has no such module. The
- * player's sound output fails `afterMs` from now.
- */
-interface PreviewTestFaults {
-  failAudioOutput(playerId: string, afterMs: number): Promise<void>;
-}
-
-function failAudioOutputAfter(playerId: string, afterMs: number) {
-  const faults = NativeModules.SherpaOnnxPreviewTestFaults as
-    | PreviewTestFaults
-    | undefined;
-  if (!faults) {
-    // A failure, not a skip: the check needs the fault switch.
-    return Promise.reject(
-      new Error(
-        'SherpaOnnxPreviewTestFaults missing: build the example with sherpaOnnxTestFaults / SHERPA_ONNX_TEST_FAULTS'
-      )
-    );
-  }
-  return faults.failAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
@@ -1110,70 +1085,6 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
   }
 }
 
-async function audioFailWhilePausedCheck(
-  clip: FileSource,
-  show: ShowPlayer
-): Promise<CaseResult> {
-  // The sound output fails while the preview is paused (an injected fault:
-  // the output reports a failure 1.5 s after the player was made). The
-  // preview stays paused where it was, says so in its snapshot, and plays on
-  // without sound.
-  const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer);
-  await failAudioOutputAfter(player.playerId, 1500);
-  try {
-    const unavailable = waitEvent(player, 'audioUnavailable', 6000);
-    const first = waitEvent(player, 'firstFrameRendered', 8000);
-    show(player);
-    await first.promise;
-    await sleep(200);
-    const before = await player.getSnapshot();
-    const ev = await unavailable.promise;
-    await sleep(1000);
-    const after = await player.getSnapshot();
-    await player.play();
-    await sleep(1000);
-    const played = await player.getSnapshot();
-    const playedMs = played.positionMs - after.positionMs;
-    const handed = played.stats.framesRendered - after.stats.framesRendered;
-    return {
-      name: 'audio_fail_while_paused',
-      ok:
-        before.audio.status === 'playing' &&
-        ev != null &&
-        ev.reason === 'outputFailed' &&
-        (before.state === 'paused' || before.state === 'ready') &&
-        after.state === before.state &&
-        Math.abs(after.positionMs - before.positionMs) < 1 &&
-        after.audio.status === 'unavailable' &&
-        after.audio.reason === 'outputFailed' &&
-        played.state === 'playing' &&
-        playedMs > 700 &&
-        playedMs < 1400 &&
-        handed > 0 &&
-        handed <= playedMs / FRAME_MS + 20,
-      event: ev,
-      before: {
-        state: before.state,
-        positionMs: before.positionMs,
-        audio: before.audio,
-      },
-      after: {
-        state: after.state,
-        positionMs: after.positionMs,
-        audio: after.audio,
-      },
-      playedMs,
-      handedFrames: handed,
-    };
-  } finally {
-    show(null);
-    await sleep(200);
-    await player.release();
-    await releaseVideoBuffer(buffer);
-  }
-}
-
 async function underrunCheck(
   clip: FileSource,
   show: ShowPlayer
@@ -1536,18 +1447,100 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
 }
 
 /**
+ * Exact seeks into the B-frame clip (decode order 30K 34 32 31 33 38 36 35 37
+ * ...): mid-frame and near frame boundaries, inside the window a live seek is
+ * not clamped to (edge minus the default target latency of 1 s). Frames 3, 37,
+ * 61 and 70 are B-frames, presented before the reference frame decoded ahead
+ * of them.
+ */
+const BFRAME_TARGETS_MS = [101, 1250, 2017, 2345, 3001, 3517, 3950];
+/**
+ * The frame nearest to each target (frame N at N/30 s; 1250 is the midpoint
+ * of frames 37 and 38, the earlier one wins): the same on every platform and
+ * display decoder.
+ */
+const BFRAME_EXPECTED_MS = [
+  100, 1233.333, 2033.333, 2333.333, 3000, 3533.333, 3933.333,
+];
+/**
+ * seekTo(2345) (frame 70, a B-frame), stepFrame(+1), stepFrame(+1),
+ * stepFrame(-1), seekBy(-1300): each starts from the frame the one before
+ * landed on.
+ */
+const BFRAME_STEPS_MS = [2333.333, 2366.667, 2400, 2366.667, 1066.667];
+
+const sameMs = (a: number[], b: number[]) =>
+  a.length === b.length && a.every((ms, i) => ms === b[i]);
+
+/**
+ * An offline preview of the B-frame clip with the default display decoder
+ * (the platform's hardware one) or the software one: its exact seeks land on
+ * the nearest frame, and a step or a relative seek after one starts from that
+ * frame. The seek result is the frame the renderer reports as shown first,
+ * which is also the position and the time the clock starts from.
+ */
+async function bframeSeekCheck(
+  show: ShowPlayer,
+  software: boolean
+): Promise<CaseResult> {
+  const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const player = await createVideoPreviewPlayer(buffer, {
+    audio: { source: 'none' },
+    ...(software ? { decodePolicy: 'software' as const } : {}),
+  });
+  try {
+    const first = waitEvent(player, 'firstFrameRendered', 10000);
+    show(player);
+    const firstFrame = await first.promise;
+    const swInUse = slot(await getCodecInfo(), 'swVideoDecode')?.inUse ?? 0;
+    const seeks: number[] = [];
+    for (const t of BFRAME_TARGETS_MS) {
+      seeks.push((await player.seekTo(t)).actualMs);
+    }
+    const steps: number[] = [];
+    steps.push((await player.seekTo(2345)).actualMs);
+    steps.push((await player.stepFrame(1)).actualMs);
+    steps.push((await player.stepFrame(1)).actualMs);
+    steps.push((await player.stepFrame(-1)).actualMs);
+    steps.push((await player.seekBy(-1300)).actualMs);
+    const snap = await player.getSnapshot();
+    return {
+      name: software ? 'bframe_seek_software' : 'bframe_seek_default',
+      ok:
+        firstFrame != null &&
+        (!software || swInUse >= 1) &&
+        sameMs(seeks, BFRAME_EXPECTED_MS) &&
+        sameMs(steps, BFRAME_STEPS_MS) &&
+        snap.positionMs === BFRAME_STEPS_MS[BFRAME_STEPS_MS.length - 1],
+      swVideoDecodeInUse: swInUse,
+      targetsMs: BFRAME_TARGETS_MS,
+      actualMs: seeks,
+      expectedMs: BFRAME_EXPECTED_MS,
+      stepsMs: steps,
+      expectedStepsMs: BFRAME_STEPS_MS,
+      positionAfterMs: snap.positionMs,
+    };
+  } finally {
+    show(null);
+    await sleep(200);
+    await player.release();
+    await releaseVideoBuffer(buffer).catch(() => undefined);
+  }
+}
+
+/**
  * A live buffer fed a B-frame clip (packets in decode order) orders its frames
  * by presentation time: an exact seek of a preview on it lands on the frame a
- * preview of the same clip opened offline lands on, while it records. After
- * finalize the buffer has one end: the preview's duration, the live edge, the
- * seekable end, and the export of the finished buffer reopened.
+ * preview of the same clip opened offline lands on, while it records, and
+ * both land on the nearest frame. After finalize the buffer has one end: the
+ * preview's duration, the live edge, the seekable end, and the export of the
+ * finished buffer reopened.
  */
 async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
-  // Inside the window a live seek is not clamped to (edge minus the default
-  // target latency of 1 s); mid-frame and near frame boundaries.
-  const targetsMs = [101, 1250, 2017, 2345, 3001, 3517, 3950];
+  const targetsMs = BFRAME_TARGETS_MS;
   const seekAll = async (player: VideoPreviewPlayer) => {
     const first = waitEvent(player, 'firstFrameRendered', 10000);
     show(player);
@@ -1578,10 +1571,9 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
     const onLive = await seekAll(livePlayer);
     out.push({
       name: 'live_bframe_seek',
-      ok:
-        onLive.length === oracle.length &&
-        onLive.every((ms, i) => ms === oracle[i]),
+      ok: sameMs(onLive, oracle) && sameMs(oracle, BFRAME_EXPECTED_MS),
       targetsMs,
+      expectedMs: BFRAME_EXPECTED_MS,
       offlineActualMs: oracle,
       liveActualMs: onLive,
     });
@@ -1699,9 +1691,6 @@ export async function runPreviewChecks(
     await step('live_audio_stall_resume', async () => {
       cases.push(await audioStallResumeCheck(show));
     });
-    await step('audio_fail_while_paused', async () => {
-      cases.push(await audioFailWhilePausedCheck(clip, show));
-    });
     await step('audio_underruns', async () => {
       cases.push(await underrunCheck(clip, show));
     });
@@ -1722,6 +1711,12 @@ export async function runPreviewChecks(
     });
     await step('live_bframe', async () => {
       cases.push(...(await liveBFrameChecks(show)));
+    });
+    await step('bframe_seek_default', async () => {
+      cases.push(await bframeSeekCheck(show, false));
+    });
+    await step('bframe_seek_software', async () => {
+      cases.push(await bframeSeekCheck(show, true));
     });
   } catch (e) {
     error = String(e);

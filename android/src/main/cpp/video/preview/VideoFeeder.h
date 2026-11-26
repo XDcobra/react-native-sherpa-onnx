@@ -85,6 +85,9 @@ class VideoFeeder {
       if (tl->Locate(requestedUs_, Timeline::Pick::Nearest, &at)) {
         targetUs_ = at.ptsUs;
         preroll_ = true;
+        // Also when a recording live buffer places the seek late: the
+        // renderer learns the frame before its first packet.
+        if (renderer_) renderer_->ExpectFirstFrame(targetUs_);
         (void)reader_.SeekToKeyframeOf(at);
         return true;
       }
