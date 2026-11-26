@@ -90,6 +90,10 @@ internal class TtsBatchGenerationService(
     options: ReadableMap?,
     promise: Promise
   ) {
+    if (instanceId.isBlank()) {
+      promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
+      return
+    }
     try {
       val inst = repository[instanceId] ?: run {
         promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")

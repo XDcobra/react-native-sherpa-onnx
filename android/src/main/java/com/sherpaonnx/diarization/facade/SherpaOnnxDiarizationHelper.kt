@@ -707,6 +707,13 @@ internal class SherpaOnnxDiarizationHelper(
       promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
+    if (!nativeHasStreamingDiarization(instanceId)) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
+        "Streaming diarization instance not found: $instanceId",
+      )
+      return
+    }
     if (audioInBufferId.isBlank() || !audioInBufferId.startsWith("live_")) {
       promise.reject(
         DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
@@ -999,6 +1006,11 @@ internal class SherpaOnnxDiarizationHelper(
     private external fun nativeFlushStreamingDiarization(
       instanceId: String,
     ): HashMap<String, Any>?
+
+    @JvmStatic
+    private external fun nativeHasStreamingDiarization(
+      instanceId: String,
+    ): Boolean
 
     @JvmStatic
     private external fun nativeResetStreamingDiarization(

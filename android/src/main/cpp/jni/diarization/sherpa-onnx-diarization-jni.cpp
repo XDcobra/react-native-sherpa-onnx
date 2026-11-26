@@ -817,6 +817,16 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
   return StreamingFeedResultToHashMap(env, res);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeHasStreamingDiarization(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jstring instanceId
+) {
+  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  return LookupStreamingDiarization(instanceIdStr) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeResetStreamingDiarization(
     JNIEnv* env,

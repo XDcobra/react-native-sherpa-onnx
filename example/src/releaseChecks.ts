@@ -306,6 +306,22 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
       () => native.getEnhancementSampleRate('enh_release_check_none'),
       'ENHANCEMENT_INVALID_ARGUMENT',
     ],
+    [
+      'tts_sample_rate_no_id',
+      () => native.getTtsSampleRate(''),
+      'TTS_INVALID_ARGUMENT',
+    ],
+    [
+      'diarization_stream_pipeline_unknown',
+      () =>
+        native.startStreamingDiarizationPipeline(
+          'diar_release_check_none',
+          'live_release_check_none',
+          'seg_live_release_check_none',
+          {}
+        ),
+      'DIARIZATION_NOT_INITIALIZED',
+    ],
   ];
   const cases: CaseResult[] = [];
   for (const [name, call, want] of expect) {
