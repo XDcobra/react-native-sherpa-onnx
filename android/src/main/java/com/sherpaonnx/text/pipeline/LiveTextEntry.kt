@@ -71,7 +71,8 @@ class LiveTextEntry(
       throw TextPipelineException(TextErrorCodes.INVALID_STATE, "writePartial failed for $bufferId")
     }
     // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
-    TextPipelineRegistry.notifyLivePartialWritten(this, "set")
+    // "replace": the documented source of a partial overwrite (as iOS sends it).
+    TextPipelineRegistry.notifyLivePartialWritten(this, "replace")
     notifyAppendListeners()
   }
 
