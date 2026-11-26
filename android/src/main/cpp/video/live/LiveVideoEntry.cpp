@@ -119,12 +119,43 @@ Status LiveVideoEntry::Finish() {
   return Status::Ok();
 }
 
+int64_t LiveVideoEntry::EdgeLocked() const {
+  const int64_t n = timeline_.frameCount();
+  if (n == 0) return 0;
+  // Deep enough for the reorder of a B-frame stream.
+  constexpr int64_t kRecent = 8;
+  int64_t latest = INT64_MIN;
+  int64_t step = 0;
+  int64_t prev = 0;
+  bool havePrev = false;
+  for (int64_t i = std::max<int64_t>(0, n - kRecent); i < n; ++i) {
+    SampleEntry s;
+    if (!timeline_.Get(i, &s).ok) continue;
+    latest = std::max(latest, s.ptsUs);
+    if (havePrev) {
+      const int64_t d = s.ptsUs > prev ? s.ptsUs - prev : prev - s.ptsUs;
+      if (d > 0 && (step == 0 || d < step)) step = d;
+    }
+    prev = s.ptsUs;
+    havePrev = true;
+  }
+  if (latest == INT64_MIN) return timeline_.endUs();
+  // The stream's own frame rate bounds it: the first frames of a B-frame
+  // stream have no step of one frame yet.
+  if (track_.nominalFps.num > 0 && track_.nominalFps.den > 0) {
+    const int64_t nominal =
+        1'000'000LL * track_.nominalFps.den / track_.nominalFps.num;
+    if (nominal > 0 && (step == 0 || nominal < step)) step = nominal;
+  }
+  return latest + (step > 0 ? step : 33333);
+}
+
 // What can still be read: the ring plus the spool. Frames the ring dropped
 // and the spool does not hold (retention 'none', or past a maxSeconds spool)
-// are not seekable; the end is the newest frame.
+// are not seekable; the end is the live edge.
 TimeRange LiveVideoEntry::SeekableLocked() const {
   TimeRange r;
-  r.endUs = timeline_.endUs();
+  r.endUs = EdgeLocked();
   r.startUs = timeline_.startUs();
   if (timeline_.frameCount() == 0) return r;
   const TimeRange ring = ring_.rangeUs();
@@ -146,7 +177,7 @@ TimeRange LiveVideoEntry::SeekableRangeUs() const {
 
 int64_t LiveVideoEntry::LiveEdgeUs() const {
   std::lock_guard<std::mutex> lock(mu_);
-  return timeline_.endUs();
+  return EdgeLocked();
 }
 
 int64_t LiveVideoEntry::NewestFramePtsUs() const {
@@ -199,7 +230,7 @@ VideoBufferInfo LiveVideoEntry::Info() const {
   i.seekableRange = SeekableLocked();
   i.ringRange = ring_.rangeUs();
   i.spoolRange = spool_.rangeUs();
-  i.liveEdgeUs = timeline_.endUs();
+  i.liveEdgeUs = EdgeLocked();
   i.totalFramesWritten = timeline_.frameCount() + ring_.droppedBeforeKey();
   i.ringEvictedFrames = ring_.evictedFrames();
   i.hasActiveSpool = spool_.active();

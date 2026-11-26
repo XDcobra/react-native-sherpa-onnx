@@ -65,9 +65,13 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
 
   /** `Info().seekableRange` without the rest: what the ring and the spool still hold. */
   TimeRange SeekableRangeUs() const;
-  /** `Info().liveEdgeUs` without the rest: where the newest frame ends. */
+  /**
+   * `Info().liveEdgeUs` without the rest: where the newest frame ends, which
+   * is its presentation time plus a frame interval of the frames before it
+   * (`EdgeLocked`).
+   */
   int64_t LiveEdgeUs() const;
-  /** The newest frame's presentation time (0 without frames). */
+  /** The presentation time of the frame delivered last (0 without frames). */
   int64_t NewestFramePtsUs() const;
   /** The producer set the stream's codec config (`SetCodecConfig`): a renderer can be made for it. */
   bool HasCodecConfig() const;
@@ -88,6 +92,17 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
 
  private:
   TimeRange SeekableLocked() const;
+  /**
+   * The live edge: the latest presentation time of the frames delivered last
+   * plus the shortest step between them. The timeline holds the frames as they
+   * came (decode order): with B-frames the frame delivered last is not the
+   * latest one, and the step from the frame before it is no frame's duration;
+   * after a gap in the picture (a stalled producer) the step before the
+   * newest frame is the gap. Either way the edge would run seconds or frames
+   * past the newest frame and fall back with the next one. The stream's
+   * nominal frame interval bounds the step; 33.333 ms without either.
+   */
+  int64_t EdgeLocked() const;
 
   LiveVideoOptions opts_;
   std::string cacheDir_;
