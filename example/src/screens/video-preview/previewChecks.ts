@@ -22,6 +22,8 @@ import {
   type VideoPreviewSeekResult,
 } from 'react-native-sherpa-onnx/videopreview';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
+import { TEST_VIDEO_CODEC_FILES, TEST_VIDEO_FILES } from '../../videoConfig';
 
 /**
  * Automated checks of the preview's create options, seek results and live
@@ -806,6 +808,379 @@ async function noAudioPacingCheck(
   }
 }
 
+async function attachBeforeConfigCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // The view attaches to an empty recording buffer: it has no codec config
+  // yet. The renderer waits for it and shows the first frame once the
+  // producer's first packets arrive, without an error.
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const player = await createVideoPreviewPlayer(live, {
+    audio: { source: 'none' },
+    live: { startAt: 'oldest' },
+  });
+  const errors: string[] = [];
+  const offErr = player.addListener('error', (e) =>
+    errors.push(`${e.code}: ${e.message}`)
+  );
+  try {
+    show(player);
+    await sleep(800);
+    const before = await player.getSnapshot();
+    const first = waitEvent(player, 'firstFrameRendered', 8000);
+    await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
+    const ev = await first.promise;
+    await sleep(300);
+    const shown = await player.getSnapshot();
+    await player.play();
+    await sleep(1000);
+    const played = await player.getSnapshot();
+    await player.pause();
+    const seek = await Promise.race([
+      player.seekTo(4000),
+      sleep(5000).then(() => null),
+    ]);
+    return {
+      name: 'attach_before_codec_config',
+      ok:
+        errors.length === 0 &&
+        ev != null &&
+        shown.videoAttached &&
+        shown.stats.framesRendered > 0 &&
+        played.positionMs > shown.positionMs + 500 &&
+        played.stats.framesRendered > shown.stats.framesRendered &&
+        seek != null &&
+        seek.status === 'completed',
+      errors,
+      beforeConfig: {
+        state: before.state,
+        videoAttached: before.videoAttached,
+        framesRendered: before.stats.framesRendered,
+      },
+      firstFrame: ev,
+      shown: {
+        state: shown.state,
+        videoAttached: shown.videoAttached,
+        framesRendered: shown.stats.framesRendered,
+      },
+      played: {
+        state: played.state,
+        positionMs: played.positionMs,
+        framesRendered: played.stats.framesRendered,
+      },
+      seek,
+    };
+  } finally {
+    offErr();
+    show(null);
+    await sleep(200);
+    await player.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
+type Sample = { t: number; state: string; positionMs: number; edgeMs: number };
+type StateAt = { t: number; state: string; positionMs: number };
+
+/** The media time advanced per wall time from the first play after a hold to the last sample. */
+function rateAfterHold(states: StateAt[], samples: Sample[]) {
+  const held = states.findIndex((s) => s.state === 'buffering');
+  const resumed =
+    held >= 0
+      ? states.slice(held).find((s) => s.state === 'playing') ?? null
+      : null;
+  const last = samples[samples.length - 1] ?? null;
+  if (resumed == null || last == null || last.t <= resumed.t + 500) {
+    return { resumed, rate: null };
+  }
+  return {
+    resumed,
+    rate: (last.positionMs - resumed.positionMs) / (last.t - resumed.t),
+  };
+}
+
+async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
+  // A realtime producer of a clip with B-frames, followed 50 ms behind: it
+  // delivers in real time (the ingest takes the clip's 5 s), so after its
+  // first hold at the edge the preview plays on at the speed of real time.
+  const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const t0 = Date.now();
+  let ingestMs = -1;
+  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
+    pacing: 'realtime',
+  }).then(() => {
+    ingestMs = Date.now() - t0;
+  });
+  await sleep(300);
+  const player = await createVideoPreviewPlayer(live, {
+    audio: { source: 'none' },
+    live: { startAt: 'liveEdge', targetLatencyMs: 50 },
+  });
+  const states: StateAt[] = [];
+  const off = player.addListener('stateChanged', (e) =>
+    states.push({ t: Date.now(), state: e.state, positionMs: e.positionMs })
+  );
+  const samples: Sample[] = [];
+  try {
+    show(player);
+    await sleep(300);
+    await player.play();
+    while (ingestMs < 0 && Date.now() - t0 < 12000) {
+      await sleep(100);
+      const s = await player.getSnapshot();
+      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
+      samples.push({
+        t: Date.now(),
+        state: s.state,
+        positionMs: s.positionMs,
+        edgeMs,
+      });
+    }
+    await ingest;
+    const { resumed, rate } = rateAfterHold(states, samples);
+    const holds = states.filter((s) => s.state === 'buffering').length;
+    const first = samples[0] ?? null;
+    const last = samples[samples.length - 1] ?? null;
+    const producerRate =
+      first && last && last.t > first.t
+        ? (last.edgeMs - first.edgeMs) / (last.t - first.t)
+        : null;
+    return {
+      name: 'catchup_after_hold',
+      ok:
+        ingestMs > 0 &&
+        ingestMs < 5800 &&
+        rate != null &&
+        rate >= 0.85 &&
+        rate <= 1.15,
+      ingestMs,
+      producerRate,
+      rateAfterHold: rate,
+      holds,
+      resumedAt: resumed,
+      lastSample: last,
+      samples: samples.length,
+    };
+  } finally {
+    off();
+    show(null);
+    await sleep(200);
+    await player.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
+async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
+  // WITH sound: a realtime producer whose picture stalls for 1 s at 2 s (the
+  // frame there lasts 1 s, timestamps go on). The preview 50 ms behind holds
+  // at the newest frame, plays on with its sound when the next one arrives,
+  // and keeps the speed of real time afterwards.
+  const clip = fileSourceFromBundledPath(
+    TEST_VIDEO_FILES.PREVIEW_STALL_H264_AAC
+  );
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const ingest = ingestFileToLiveVideoBuffer(clip, live, {
+    pacing: 'realtime',
+  });
+  await sleep(400);
+  const player = await createVideoPreviewPlayer(live, {
+    live: { startAt: 'liveEdge', targetLatencyMs: 50 },
+  });
+  const states: StateAt[] = [];
+  const off = player.addListener('stateChanged', (e) =>
+    states.push({ t: Date.now(), state: e.state, positionMs: e.positionMs })
+  );
+  const samples: Sample[] = [];
+  try {
+    show(player);
+    await sleep(300);
+    await player.play();
+    let maxPastEdgeMs = -Infinity;
+    let audioAtEnd = '';
+    for (let i = 0; i < 30; i++) {
+      await sleep(150);
+      const s = await player.getSnapshot();
+      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
+      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      audioAtEnd = s.audio.status;
+      samples.push({
+        t: Date.now(),
+        state: s.state,
+        positionMs: s.positionMs,
+        edgeMs,
+      });
+    }
+    const held = states.find((s) => s.state === 'buffering') ?? null;
+    const { resumed, rate } = rateAfterHold(states, samples);
+    const last = samples[samples.length - 1]!;
+    return {
+      name: 'live_audio_stall_resume',
+      ok:
+        player.initialSnapshot.audio.status === 'playing' &&
+        held != null &&
+        held.positionMs >= 1900 &&
+        held.positionMs <= 2034 &&
+        resumed != null &&
+        last.positionMs > 3200 &&
+        rate != null &&
+        rate >= 0.85 &&
+        rate <= 1.15 &&
+        maxPastEdgeMs <= FRAME_MS + 1 &&
+        audioAtEnd === 'playing',
+      initialAudio: player.initialSnapshot.audio.status,
+      heldAt: held,
+      resumedAt: resumed,
+      rateAfterHold: rate,
+      maxPastEdgeMs,
+      audioAtEnd,
+      states: states.map((s) => s.state),
+      last,
+    };
+  } finally {
+    off();
+    show(null);
+    await sleep(200);
+    await player.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await ingest.catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
+async function audioFailWhilePausedCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // The sound output fails while the preview is paused (a test-only fault:
+  // the output reports a failure 1.5 s after it opened). The preview stays
+  // paused where it was, says so in its snapshot, and plays on without sound.
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const player = await createVideoPreviewPlayer(buffer, {
+    __testFaults: { audioOutputFailAfterMs: 1500 },
+  } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
+  try {
+    const unavailable = waitEvent(player, 'audioUnavailable', 6000);
+    const first = waitEvent(player, 'firstFrameRendered', 8000);
+    show(player);
+    await first.promise;
+    await sleep(200);
+    const before = await player.getSnapshot();
+    const ev = await unavailable.promise;
+    await sleep(1000);
+    const after = await player.getSnapshot();
+    await player.play();
+    await sleep(1000);
+    const played = await player.getSnapshot();
+    const playedMs = played.positionMs - after.positionMs;
+    const handed = played.stats.framesRendered - after.stats.framesRendered;
+    return {
+      name: 'audio_fail_while_paused',
+      ok:
+        before.audio.status === 'playing' &&
+        ev != null &&
+        ev.reason === 'outputFailed' &&
+        (before.state === 'paused' || before.state === 'ready') &&
+        after.state === before.state &&
+        Math.abs(after.positionMs - before.positionMs) < 1 &&
+        after.audio.status === 'unavailable' &&
+        after.audio.reason === 'outputFailed' &&
+        played.state === 'playing' &&
+        playedMs > 700 &&
+        playedMs < 1400 &&
+        handed > 0 &&
+        handed <= playedMs / FRAME_MS + 20,
+      event: ev,
+      before: {
+        state: before.state,
+        positionMs: before.positionMs,
+        audio: before.audio,
+      },
+      after: {
+        state: after.state,
+        positionMs: after.positionMs,
+        audio: after.audio,
+      },
+      playedMs,
+      handedFrames: handed,
+    };
+  } finally {
+    show(null);
+    await sleep(200);
+    await player.release();
+    await releaseVideoBuffer(buffer);
+  }
+}
+
+async function underrunCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // Clean: play, pause, seek, play to the end; the output never runs dry.
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const clean = await createVideoPreviewPlayer(buffer);
+  let cleanUnderruns = -1;
+  let cleanEnded = false;
+  try {
+    const first = waitEvent(clean, 'firstFrameRendered', 8000);
+    show(clean);
+    await first.promise;
+    await clean.play();
+    await sleep(1500);
+    await clean.pause();
+    await clean.seekTo(6500);
+    const ended = waitEvent(clean, 'ended', 6000);
+    await clean.play();
+    cleanEnded = (await ended.promise) != null;
+    cleanUnderruns = (await clean.getSnapshot()).stats.audioUnderruns;
+  } finally {
+    show(null);
+    await sleep(200);
+    await clean.release();
+    await releaseVideoBuffer(buffer);
+  }
+  // Starved: a buffer that still records whose sound ends at 1.5 s while its
+  // picture goes on to 4 s: the output runs dry while playing.
+  const shortAudio = fileSourceFromBundledPath(
+    TEST_VIDEO_FILES.PREVIEW_SHORTAUDIO_H264_AAC
+  );
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  await ingestFileToLiveVideoBuffer(shortAudio, live, { pacing: 'asFast' });
+  const starvedPlayer = await createVideoPreviewPlayer(live, {
+    live: { startAt: 'oldest' },
+  });
+  try {
+    const first = waitEvent(starvedPlayer, 'firstFrameRendered', 8000);
+    show(starvedPlayer);
+    await first.promise;
+    await starvedPlayer.play();
+    await sleep(3000);
+    const s = await starvedPlayer.getSnapshot();
+    return {
+      name: 'audio_underruns',
+      ok: cleanEnded && cleanUnderruns === 0 && s.stats.audioUnderruns >= 1,
+      cleanEnded,
+      cleanUnderruns,
+      starvedUnderruns: s.stats.audioUnderruns,
+      starved: {
+        initialAudio: starvedPlayer.initialSnapshot.audio.status,
+        state: s.state,
+        positionMs: s.positionMs,
+        audio: s.audio.status,
+      },
+    };
+  } finally {
+    show(null);
+    await sleep(200);
+    await starvedPlayer.release();
+    await finalizeLiveVideoBuffer(live).catch(() => undefined);
+    await releaseVideoBuffer(live).catch(() => undefined);
+  }
+}
+
 export async function runPreviewChecks(
   clip: FileSource,
   show: ShowPlayer
@@ -852,6 +1227,21 @@ export async function runPreviewChecks(
     });
     await step('no_audio_paced', async () => {
       cases.push(await noAudioPacingCheck(clip, show));
+    });
+    await step('attach_before_codec_config', async () => {
+      cases.push(await attachBeforeConfigCheck(clip, show));
+    });
+    await step('catchup_after_hold', async () => {
+      cases.push(await catchUpCheck(show));
+    });
+    await step('live_audio_stall_resume', async () => {
+      cases.push(await audioStallResumeCheck(show));
+    });
+    await step('audio_fail_while_paused', async () => {
+      cases.push(await audioFailWhilePausedCheck(clip, show));
+    });
+    await step('audio_underruns', async () => {
+      cases.push(await underrunCheck(clip, show));
     });
   } catch (e) {
     error = String(e);

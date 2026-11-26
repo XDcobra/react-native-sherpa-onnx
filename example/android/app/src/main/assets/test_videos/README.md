@@ -8,6 +8,8 @@ Runtime access: `createOfflineVideoBufferFromFile({ kind: 'app', base: 'apkAsset
 |------|--------|-------|
 | `preview_h264_aac.mp4` | H.264 Baseline + AAC | 640×360, 30 fps, 8 s, stereo 48 kHz. `testsrc2` pattern + 440 Hz tone. |
 | `ocr_subtitles_h264_aac.mp4` | H.264 Baseline + AAC | 640×360, 30 fps, 8 s. Burned-in captions (2 s each): HELLO WORLD, OPEN SOURCE, SPEECH TO TEXT, VIDEO TO OCR. 440 Hz tone. |
+| `preview_stall_h264_aac.mp4` | H.264 Baseline + AAC | Preview checks: 640×360, 6 s, `testsrc2` + 440 Hz tone. No frames between 2 s and 3 s (the frame at 2 s lasts 1 s, variable frame rate): a realtime ingest stalls there for 1 s with continuing timestamps. |
+| `preview_shortaudio_h264_aac.mp4` | H.264 Baseline + AAC | Preview checks: 640×360, 30 fps, 4 s of picture, 1.5 s of 440 Hz tone. In a buffer that still records, the sound runs dry while the picture goes on. |
 | `sample.mp4` | H.264 Baseline + AAC | File I/O: 1 s, 256×144, 15 fps. |
 | `sample.mov` | H.264 Baseline + AAC | File I/O: 1 s, 256×144, 15 fps. |
 | `sample.mkv` | H.264 Baseline + Opus | File I/O: 1 s, 256×144, 15 fps. |
