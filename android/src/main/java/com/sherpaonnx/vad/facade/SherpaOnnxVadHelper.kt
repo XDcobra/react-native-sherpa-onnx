@@ -478,7 +478,7 @@ class SherpaOnnxVadHelper(
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
     val cfg = instances[instanceId]
     if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance not initialized: $instanceId")
+      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
       return
     }
     val oldPid = instancePipeline[instanceId]
@@ -531,7 +531,7 @@ class SherpaOnnxVadHelper(
   ) {
     val cfg = instances[instanceId]
     if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance not initialized: $instanceId")
+      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
       return
     }
     if (!audioInBufferId.startsWith("off_")) {
@@ -552,7 +552,7 @@ class SherpaOnnxVadHelper(
     val records = mutableListOf<SegmentRecord>()
     val gateKey = cfg.gateKey()
     if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(VadErrorCodes.MODEL_INIT_FAILED, "VAD instance released: $instanceId")
+      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance released: $instanceId")
       return
     }
     val stats = try {

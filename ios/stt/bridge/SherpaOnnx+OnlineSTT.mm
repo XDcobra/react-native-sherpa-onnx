@@ -62,7 +62,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                 reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INIT_FAILED", @"instanceId is required", nil);
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
 

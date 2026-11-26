@@ -24,6 +24,16 @@ struct LiveVideoOptions {
   SpoolOptions spool;
 };
 
+/**
+ * The bridges' `createEmptyLiveVideoBuffer` options. `retentionMode`: 0
+ * session, 1 none, 2 maxSeconds (`retentionSeconds` finite and > 0), 3 path
+ * (`retentionPath` not empty). `kErrInvalidArgument` for anything else.
+ */
+Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
+                             double retentionSeconds,
+                             const std::string& retentionPath,
+                             LiveVideoOptions* out);
+
 class LiveVideoEntry : public VideoEntry, public PacketSource {
  public:
   static std::shared_ptr<LiveVideoEntry> Create(const LiveVideoOptions& opts,

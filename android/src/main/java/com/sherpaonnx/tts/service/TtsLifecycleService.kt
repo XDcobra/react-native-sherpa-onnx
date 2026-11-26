@@ -39,15 +39,19 @@ internal class TtsLifecycleService(
   }
 
   fun getTtsSampleRate(instanceId: String, promise: Promise) {
+    if (instanceId.isBlank()) {
+      promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
+      return
+    }
     try {
       val inst = repository[instanceId] ?: run {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS instance not found: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS not initialized")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchSampleRate().toDouble())
@@ -58,15 +62,19 @@ internal class TtsLifecycleService(
   }
 
   fun getTtsNumSpeakers(instanceId: String, promise: Promise) {
+    if (instanceId.isBlank()) {
+      promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
+      return
+    }
     try {
       val inst = repository[instanceId] ?: run {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS instance not found: $instanceId")
-        promise.reject("TTS_ERROR", "TTS instance not found: $instanceId")
+        Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS instance not found: $instanceId")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
         return
       }
       if (!inst.hasEngine()) {
-        Log.e("SherpaOnnxTts", "TTS_ERROR: TTS not initialized")
-        promise.reject("TTS_ERROR", "TTS not initialized")
+        Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS not initialized")
+        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
         return
       }
       promise.resolve(inst.dispatchNumSpeakers().toDouble())

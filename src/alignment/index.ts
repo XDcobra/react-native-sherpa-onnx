@@ -81,7 +81,6 @@ export type {
   AlignmentMappingStrategy,
   AlignmentWarning,
   AlignmentWarningCode,
-  AlignmentTimestamp,
   AlignmentTimingMode,
   OrchestrationProgress,
 } from './types';

@@ -302,9 +302,13 @@ internal class TtsInitializationService(
     lengthScale: Double?,
     promise: Promise
   ) {
+    if (instanceId.isBlank()) {
+      promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
+      return
+    }
     val inst = repository[instanceId] ?: run {
-      Log.e("SherpaOnnxTts", "TTS_UPDATE_ERROR: TTS instance not found: $instanceId")
-      promise.reject("TTS_UPDATE_ERROR", "TTS instance not found: $instanceId")
+      Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS instance not found: $instanceId")
+      promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
       return
     }
     if (inst.ttsStreamRunning.get()) {
@@ -313,8 +317,8 @@ internal class TtsInitializationService(
       return
     }
     val state = inst.ttsInitState ?: run {
-      Log.e("SherpaOnnxTts", "TTS_UPDATE_ERROR: TTS not initialized")
-      promise.reject("TTS_UPDATE_ERROR", "TTS not initialized")
+      Log.e("SherpaOnnxTts", "TTS_NOT_INITIALIZED: TTS not initialized")
+      promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
       return
     }
 

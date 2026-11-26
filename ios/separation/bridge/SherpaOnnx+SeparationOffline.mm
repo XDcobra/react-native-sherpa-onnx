@@ -130,7 +130,7 @@ static NSString *const kOfflineSeparationOomMessage =
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SEPARATION_INIT_ERROR", @"instanceId is required", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -232,7 +232,7 @@ static NSString *const kOfflineSeparationOomMessage =
                              reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SEPARATION_ERROR", @"instanceId is required", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
@@ -260,7 +260,7 @@ static NSString *const kOfflineSeparationOomMessage =
     auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
     if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
         it->second->wrapper == nullptr) {
-      reject(@"SEPARATION_ERROR", @"Separation instance not found", nil);
+      reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
       return;
     }
     expectedStems = it->second->wrapper->getNumStems();
@@ -344,7 +344,7 @@ static NSString *const kOfflineSeparationOomMessage =
         auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
         if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
             it->second->wrapper == nullptr) {
-          reject(@"SEPARATION_ERROR", @"Separation instance not found", nil);
+          reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
           return;
         }
         processResult = it->second->wrapper->processMonoSamples(
@@ -406,7 +406,7 @@ static NSString *const kOfflineSeparationOomMessage =
                          reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SEPARATION_ERROR", @"instanceId is required", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   std::string instanceIdStr = [instanceId UTF8String];
@@ -414,7 +414,7 @@ static NSString *const kOfflineSeparationOomMessage =
   auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
   if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
       it->second->wrapper == nullptr) {
-    reject(@"SEPARATION_ERROR", @"Separation instance not found", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
     return;
   }
   resolve(@(it->second->wrapper->getSampleRate()));
@@ -425,7 +425,7 @@ static NSString *const kOfflineSeparationOomMessage =
                        reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SEPARATION_ERROR", @"instanceId is required", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   std::string instanceIdStr = [instanceId UTF8String];
@@ -433,7 +433,7 @@ static NSString *const kOfflineSeparationOomMessage =
   auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
   if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
       it->second->wrapper == nullptr) {
-    reject(@"SEPARATION_ERROR", @"Separation instance not found", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
     return;
   }
   resolve(@(it->second->wrapper->getNumStems()));
@@ -458,7 +458,7 @@ static NSString *const kOfflineSeparationOomMessage =
     auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
     if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
         it->second->wrapper == nullptr) {
-      reject(@"SEPARATION_ERROR", @"Separation instance not found", nil);
+      reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
       return;
     }
     expectedStems = it->second->wrapper->getNumStems();
@@ -563,7 +563,7 @@ static NSString *const kOfflineSeparationOomMessage =
                  reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SEPARATION_ERROR", @"instanceId is required", nil);
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];

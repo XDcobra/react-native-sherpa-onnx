@@ -8,9 +8,51 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <string>
 
 namespace sherpa_onnx {
 namespace video {
+
+Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
+                             double retentionSeconds,
+                             const std::string& retentionPath,
+                             LiveVideoOptions* out) {
+  LiveVideoOptions opts;
+  if (std::isfinite(ringSeconds) && ringSeconds >= 1) {
+    opts.ringSeconds = static_cast<int64_t>(ringSeconds);
+  }
+  switch (retentionMode) {
+    case 0:
+      opts.spool.mode = SpoolRetentionMode::Session;
+      break;
+    case 1:
+      opts.spool.mode = SpoolRetentionMode::None;
+      break;
+    case 2:
+      if (!std::isfinite(retentionSeconds) || retentionSeconds <= 0) {
+        return Status::Fail(kErrInvalidArgument,
+                            "retention.seconds must be a finite number > 0");
+      }
+      opts.spool.mode = SpoolRetentionMode::MaxSeconds;
+      opts.spool.maxSeconds = retentionSeconds;
+      break;
+    case 3:
+      if (retentionPath.empty()) {
+        return Status::Fail(kErrInvalidArgument,
+                            "retention.directory is required");
+      }
+      opts.spool.mode = SpoolRetentionMode::Path;
+      opts.spool.directory = retentionPath;
+      break;
+    default:
+      return Status::Fail(kErrInvalidArgument, "unknown retention mode");
+  }
+  if (out != nullptr) {
+    *out = opts;
+  }
+  return Status::Ok();
+}
 
 std::shared_ptr<LiveVideoEntry> LiveVideoEntry::Create(
     const LiveVideoOptions& opts, const std::string& cacheDir) {
@@ -67,11 +109,14 @@ Status LiveVideoEntry::AppendPacket(const EncodedPacket& pkt) {
   if (state_ != VideoBufferState::Recording) {
     return Status::Fail(kErrInvalidState, "append after finish");
   }
+  const int64_t framesBefore = timeline_.frameCount();
   auto st = ring_.Append(pkt, &timeline_);
   if (!st.ok) {
     return st;
   }
-  if (spool_.active()) {
+  // The spool holds what the timeline holds (index for index): not the
+  // packets the ring drops before the first keyframe.
+  if (timeline_.frameCount() > framesBefore && spool_.active()) {
     spool_.Enqueue(pkt);
   }
   ++appendGen_;
@@ -80,6 +125,15 @@ Status LiveVideoEntry::AppendPacket(const EncodedPacket& pkt) {
     eventFn_("packetsAppended");
   }
   VideoRegistry::Instance().Emit("packetsAppended", id_, "{}");
+  for (const auto& ev : spool_.TakeEvents()) {
+    if (eventFn_) {
+      eventFn_(ev.type);
+    }
+    const int64_t written = timeline_.frameCount() + ring_.droppedBeforeKey();
+    VideoRegistry::Instance().Emit(
+        ev.type, id_,
+        "{\"totalFramesWritten\":" + std::to_string(written) + "}");
+  }
   audioRing_.EvictBefore(ring_.rangeUs().startUs);
   return Status::Ok();
 }

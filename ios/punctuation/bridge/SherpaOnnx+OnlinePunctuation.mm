@@ -388,7 +388,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
                              reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || instanceId.length == 0) {
-    reject(kInitErr, @"instanceId is required", nil);
+    reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 

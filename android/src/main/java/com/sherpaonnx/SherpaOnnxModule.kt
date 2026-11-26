@@ -4550,8 +4550,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun createEmptyLiveVideoBuffer(options: ReadableMap?, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      val ring = if (options != null && options.hasKey("ringSeconds")) options.getInt("ringSeconds") else 10
+      val ring =
+        if (options != null && options.hasKey("ringSeconds") && !options.isNull("ringSeconds")) {
+          options.getDouble("ringSeconds")
+        } else {
+          10.0
+        }
       val retention = if (options != null && options.hasKey("retentionMode")) options.getInt("retentionMode") else 0
+      val retSeconds =
+        if (options != null && options.hasKey("retentionSeconds") && !options.isNull("retentionSeconds")) {
+          options.getDouble("retentionSeconds")
+        } else {
+          0.0
+        }
       val retPath = if (options != null && options.hasKey("retentionPath")) options.getString("retentionPath") else null
       val decodePolicy =
         if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
@@ -4559,11 +4570,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           null
         }
-      promise.resolve(
-        videoInfoToWritableMap(
-          com.sherpaonnx.video.VideoBufferService.createLive(ring, retention, retPath, decodePolicy)
-        )
-      )
+      val info =
+        com.sherpaonnx.video.VideoBufferService.createLive(ring, retention, retSeconds, retPath, decodePolicy)
+      val err = info?.get("errorCode") as? String
+      if (!err.isNullOrEmpty()) {
+        promise.reject(err, info?.get("errorMessage") as? String ?: err)
+      } else {
+        promise.resolve(videoInfoToWritableMap(info))
+      }
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL", e.message, e)
     }

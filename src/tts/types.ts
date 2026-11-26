@@ -666,6 +666,7 @@ export interface TtsEngine {
   /**
    * Update runtime synthesis params.
    * @throws {Error} `TTS_UPDATE_ERROR` — native rejected the new params.
+   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
    */
   updateParams(options: TtsUpdateOptions): Promise<{
     success: boolean;
@@ -675,11 +676,13 @@ export interface TtsEngine {
   /**
    * Model output sample rate.
    * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
    */
   getSampleRate(): Promise<number>;
   /**
    * Number of speakers in the loaded model.
    * @throws {Error} `TTS_ERROR` — native query failed.
+   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
    */
   getNumSpeakers(): Promise<number>;
   destroy(): Promise<void>;

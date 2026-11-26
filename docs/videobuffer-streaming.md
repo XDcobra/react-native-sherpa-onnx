@@ -256,7 +256,7 @@ Creates `state: 'recording'` with no packets yet. A native camera/producer or `i
 | `ringSeconds` | `10` | Seconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
 | `retention: 'session'` | default | Spool for the JS session so finalize / OCR can see more than the ring. |
 | `retention: 'none'` | — | Ring only. Old PTS decode → `VIDEO_FRAME_EVICTED`. Lowest disk. |
-| `retention: { mode: 'maxSeconds', seconds }` | — | Spool capped at `seconds` (plus the ring). Overflow → event `spoolOverflow`. |
+| `retention: { mode: 'maxSeconds', seconds }` | — | Spool keeps the newest `seconds` (`> 0`, else `VIDEO_INVALID_ARGUMENT`). Older data is deleted while recording in whole pieces that start on a keyframe and are a quarter of `seconds` long, or one keyframe interval if that is longer; the spool holds up to `seconds` plus one such piece (with a 2 s cap and a keyframe each second: 2 s to 3 s). Each deletion → event `spoolOverflow`; `seekableStartUs` moves forward, and an older PTS → `VIDEO_FRAME_EVICTED`. |
 | `retention: { mode: 'path', directory }` | — | Spool files under `directory`. |
 
 Decoder budgets and policies live in [`configureCodecs`](./codecs.md) (preview = `display`, OCR/export after finalize = `cpu`). See the [offline](videobuffer-offline.md) page.
@@ -348,7 +348,7 @@ Returns an unsubscribe function. Events for other live ids are ignored.
 | --- | --- | --- |
 | `packetsAppended` | Encoded packets appended | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
 | `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `spoolOverflow` | A `maxSeconds` spool deleted its oldest data | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (also expect `VIDEO_SPOOL_IO` on a later call) |
 | `finished` | After a successful finalize | `frameCount` |
 
@@ -398,7 +398,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 ```ts
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: { targetSampleRateHz?: number; windowSeconds?: number; startAt?: 'oldest' | 'liveEdge' }
+  options?: { targetSampleRateHz?: number; windowSeconds?: number }
 ): Promise<{ audio: LiveAudioBufferRef; mediaStartMs: number; stop(): Promise<void> }>;
 ```
 
@@ -436,7 +436,7 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | `targetSampleRateHz: 0` | — | Keep source rate. |
 | `targetSampleRateHz > 0` | — | Exact tap rate. |
 
-`windowSeconds` and `startAt` are accepted on the options object; only `targetSampleRateHz` changes the tap today.
+The tap starts at the oldest audio the live buffer still holds and reads on from there; audio the buffer drops before the tap reads it is skipped. `windowSeconds` is accepted and does not change the tap. A `startAt` option is rejected with `VIDEO_INVALID_ARGUMENT`.
 
 **Returns**
 
@@ -470,7 +470,7 @@ Live video does **not** push pixels to JS (notify scalars only). Native emits me
 | --- | --- | --- |
 | `packetsAppended` | Encoded packets appended to the ring | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
 | `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxSeconds`) | `totalFramesWritten` |
+| `spoolOverflow` | A `maxSeconds` spool deleted its oldest data | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (a later call may reject `VIDEO_SPOOL_IO`) |
 | `finished` | After a successful `finalizeLiveVideoBuffer` | `frameCount` |
 

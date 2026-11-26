@@ -67,7 +67,7 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val segmentationModel = options.getString("segmentationModel")?.trim().orEmpty()
@@ -157,7 +157,7 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     if (audioInBufferId.isBlank()) {
@@ -328,7 +328,7 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     executor.execute {
@@ -371,7 +371,7 @@ internal class SherpaOnnxDiarizationHelper(
 
   fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     executor.execute {
@@ -618,7 +618,7 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val model = options.getString("model")?.trim().orEmpty()
@@ -704,7 +704,14 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
+      return
+    }
+    if (!nativeHasStreamingDiarization(instanceId)) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
+        "Streaming diarization instance not found: $instanceId",
+      )
       return
     }
     if (audioInBufferId.isBlank() || !audioInBufferId.startsWith("live_")) {
@@ -772,7 +779,7 @@ internal class SherpaOnnxDiarizationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "instanceId is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val inEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
@@ -791,6 +798,7 @@ internal class SherpaOnnxDiarizationHelper(
           promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "Feed returned null")
           return@execute
         }
+        if (rejectMissingStreamingInstance(result, promise)) return@execute
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: Exception) {
         promise.reject(
@@ -810,6 +818,7 @@ internal class SherpaOnnxDiarizationHelper(
           promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "Flush returned null")
           return@execute
         }
+        if (rejectMissingStreamingInstance(result, promise)) return@execute
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: Exception) {
         promise.reject(
@@ -924,6 +933,16 @@ internal class SherpaOnnxDiarizationHelper(
       .emit("SherpaOnnxDiarizationEvent", map)
   }
 
+  /** An unknown or released instance rejects (as on iOS) instead of resolving `success: false`. */
+  private fun rejectMissingStreamingInstance(result: HashMap<String, Any>, promise: Promise): Boolean {
+    if (result["errorCode"] as? String != DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED) return false
+    promise.reject(
+      DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
+      result["error"] as? String ?: "Streaming diarization instance not found",
+    )
+    return true
+  }
+
   private fun processFeedResultToWritable(result: HashMap<String, Any>): WritableMap {
     val map = Arguments.createMap()
     map.putBoolean("success", result["success"] as? Boolean ?: false)
@@ -987,6 +1006,11 @@ internal class SherpaOnnxDiarizationHelper(
     private external fun nativeFlushStreamingDiarization(
       instanceId: String,
     ): HashMap<String, Any>?
+
+    @JvmStatic
+    private external fun nativeHasStreamingDiarization(
+      instanceId: String,
+    ): Boolean
 
     @JvmStatic
     private external fun nativeResetStreamingDiarization(

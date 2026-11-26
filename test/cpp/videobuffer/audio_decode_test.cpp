@@ -1,8 +1,15 @@
 #include "OfflineVideoEntry.h"
+#include "VideoRegistry.h"
 #include "audio/AudioPacketReader.h"
 #include "audio/FfmpegAudioDecoder.h"
+#include "audio/LiveAudioTap.h"
+#include "live/LiveIngest.h"
+#include "live/LiveVideoEntry.h"
 
+#include <atomic>
+#include <chrono>
 #include <fstream>
+#include <thread>
 #include <gtest/gtest.h>
 
 using namespace sherpa_onnx::video;
@@ -155,4 +162,36 @@ TEST(AudioDecode, FlushDoesNotReapplyPriming) {
   // Priming is not re-applied, so the first packet after flush yields PCM
   // (the same packet at start-of-stream is often entirely encoder delay).
   EXPECT_GT(afterFlush, 0);
+}
+
+// ---- the live audio tap reads past audio the live buffer no longer holds ----
+
+TEST(LiveAudioTapEvicted, ATapStartedAfterTheRingDroppedTheFirstAudioStillDelivers) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) {
+    GTEST_SKIP() << "missing av_h264_aac.mp4";
+  }
+  LiveVideoOptions opts;
+  opts.ringSeconds = 1;
+  opts.spool.mode = SpoolRetentionMode::None;
+  auto created = VideoRegistry::Instance().CreateLive(opts);
+  ASSERT_TRUE(created.ok());
+  auto live = created.value;
+  LiveIngestOptions fast;
+  fast.includeAudio = true;
+  ASSERT_TRUE(LiveIngest::Run(Fixture("av_h264_aac.mp4"), live.get(), fast).ok);
+  EncodedPacket probe;
+  ASSERT_FALSE(live->ReadAudioPacket(0, &probe).ok) << "audio 0 left the ring";
+  std::atomic<int> samples{0};
+  LiveAudioTap tap;
+  ASSERT_TRUE(tap.Start(live, 16000, [&](const float*, int n, int) {
+                   samples += n;
+                 }).ok);
+  const auto t0 = std::chrono::steady_clock::now();
+  while (samples.load() == 0 &&
+         std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  tap.Stop();
+  EXPECT_GT(samples.load(), 0) << "the tap moved to the oldest audio it holds";
+  VideoRegistry::Instance().Release(live->id());
 }
