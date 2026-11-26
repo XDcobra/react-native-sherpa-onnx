@@ -5241,6 +5241,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
+    // Reads and indexes every file: off the module queue, so other calls (and
+    // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
+    decodeExecutor.execute { createOfflineImageBufferFromFilesOnWorker(sources, options, promise) }
+  }
+
+  private fun createOfflineImageBufferFromFilesOnWorker(
+    sources: ReadableArray,
+    options: ReadableMap?,
+    promise: Promise
+  ) {
     try {
       if (sources.size() == 0) {
         promise.reject("ERR_IMAGE_INVALID_ARGUMENT", "sources required")
