@@ -731,7 +731,10 @@ TEST(LiveAudioStall, APreviewWithSoundHoldsAtTheStallAndPlaysOnInRealTime) {
     std::lock_guard<std::mutex> l(mu);
     for (const auto& s : states) {
       seq += s.first + "@" + std::to_string(static_cast<int>(s.second)) + " ";
-      if (s.first == "\"buffering\"" && heldAt < 0) heldAt = s.second;
+      // The hold at the stall (one at the start, 50 ms behind the edge, may come first).
+      if (s.first == "\"buffering\"" && heldAt < 0 && s.second >= 1900.0) {
+        heldAt = s.second;
+      }
     }
   }
   EXPECT_GE(heldAt, 1900.0) << "held at the stalled frame: " << seq;

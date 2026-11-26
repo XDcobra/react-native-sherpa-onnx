@@ -884,20 +884,30 @@ async function attachBeforeConfigCheck(
 type Sample = { t: number; state: string; positionMs: number; edgeMs: number };
 type StateAt = { t: number; state: string; positionMs: number };
 
-/** The media time advanced per wall time from the first play after a hold to the last sample. */
-function rateAfterHold(states: StateAt[], samples: Sample[]) {
-  const held = states.findIndex((s) => s.state === 'buffering');
+/**
+ * The media time advanced per wall time after the first hold at or past
+ * `fromMs`: from the first sample 300 ms after it played on (past the sound
+ * output's restart) to the last sample.
+ */
+function rateAfterHold(states: StateAt[], samples: Sample[], fromMs = 0) {
+  const held = states.findIndex(
+    (s) => s.state === 'buffering' && s.positionMs >= fromMs
+  );
   const resumed =
     held >= 0
       ? states.slice(held).find((s) => s.state === 'playing') ?? null
       : null;
+  const from =
+    resumed != null
+      ? samples.find((r) => r.t >= resumed.t + 300 && r.state === 'playing')
+      : undefined;
   const last = samples[samples.length - 1] ?? null;
-  if (resumed == null || last == null || last.t <= resumed.t + 500) {
+  if (from == null || last == null || last.t <= from.t + 500) {
     return { resumed, rate: null };
   }
   return {
     resumed,
-    rate: (last.positionMs - resumed.positionMs) / (last.t - resumed.t),
+    rate: (last.positionMs - from.positionMs) / (last.t - from.t),
   };
 }
 
@@ -1015,8 +1025,11 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
         edgeMs,
       });
     }
-    const held = states.find((s) => s.state === 'buffering') ?? null;
-    const { resumed, rate } = rateAfterHold(states, samples);
+    // The hold at the stall (one right at the start may come first).
+    const held =
+      states.find((s) => s.state === 'buffering' && s.positionMs >= 1900) ??
+      null;
+    const { resumed, rate } = rateAfterHold(states, samples, 1900);
     const last = samples[samples.length - 1]!;
     return {
       name: 'live_audio_stall_resume',
