@@ -1409,6 +1409,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_ingest_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_leftovers_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_live_sound_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
