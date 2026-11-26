@@ -1,0 +1,329 @@
+// The encoder priming an audio stream's container declares, and that every
+// decode path drops it: the shared rule (ResolveAudioPriming) and the fixtures
+// through the SDK's demuxer, decoder, offline extract and live tap.
+//
+// FFmpeg 8 (the SDK's build) reports the priming of an MP4 edit list only by
+// moving the first packets before the stream's start; FFmpeg 9 also reports it
+// as initial_padding. Run against both, the fixture tests expect the same.
+
+#include "OfflineVideoEntry.h"
+#include "VideoRegistry.h"
+#include "audio/AudioPacketReader.h"
+#include "audio/AudioPriming.h"
+#include "audio/FfmpegAudioDecoder.h"
+#include "audio/LiveAudioTap.h"
+#include "audio/VideoAudioExtractor.h"
+#include "core/Uuid.h"
+#include "live/LiveIngest.h"
+#include "live/LiveVideoEntry.h"
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace sherpa_onnx::video;
+
+namespace {
+
+std::string Fixture(const char* name) {
+  return std::string("test/fixtures/videobuffer/") + name;
+}
+
+bool Exists(const std::string& p) {
+  std::ifstream in(p);
+  return in.good();
+}
+
+AudioPrimingSignals Signals(int64_t initialPadding, int64_t firstTs,
+                            int64_t startTime, Rational tb, int rate = 48000) {
+  AudioPrimingSignals s;
+  s.sampleRate = rate;
+  s.initialPadding = initialPadding;
+  s.timeBase = tb;
+  s.firstTs = firstTs;
+  s.startTime = startTime;
+  return s;
+}
+
+constexpr Rational kTb48k{1, 48000};
+constexpr Rational kTbUs{1, 1000000};
+
+}  // namespace
+
+TEST(AudioPrimingRule, InitialPaddingIsTakenAsItIs) {
+  // Opus in Matroska: pre-skip 312, first packet at -7 ms (whole milliseconds,
+  // 336 samples): the declared 312, not the rounded pts.
+  const auto p = ResolveAudioPriming(Signals(312, -7000, 0, kTbUs));
+  EXPECT_EQ(p.samples, 312);
+  EXPECT_EQ(p.source, AudioPrimingSource::InitialPadding);
+}
+
+TEST(AudioPrimingRule, AnEditListMovesThePrimingBeforeTheStart) {
+  // What FFmpeg 8 exposes for an MP4 edit list: no initial_padding, the first
+  // packet before the stream's start by the priming (FFmpeg AAC 1024, Apple AAC
+  // 2112, LAME MP3 1105).
+  for (int64_t priming : {1024, 2112, 1105}) {
+    const auto p = ResolveAudioPriming(Signals(0, -priming, 0, kTb48k));
+    EXPECT_EQ(p.samples, priming);
+    EXPECT_EQ(p.source, AudioPrimingSource::EditList);
+  }
+  // No start_time (a container without an edit list): the start is 0.
+  EXPECT_EQ(ResolveAudioPriming(Signals(0, -1024, INT64_MIN, kTb48k)).samples, 1024);
+  // Another time base than the rate: rescaled, rounded.
+  EXPECT_EQ(ResolveAudioPriming(Signals(0, -21, INT64_MIN, {1, 1000})).samples, 1008);
+}
+
+TEST(AudioPrimingRule, AnEmptyEditIsLateAudioNotPriming) {
+  // Late audio, priming not marked: the first packet is at the start.
+  EXPECT_EQ(ResolveAudioPriming(Signals(0, 22976, 22976, kTb48k)).samples, 0);
+  // Late audio with the priming marked: 0.5 s of empty edit, media from 1024.
+  const auto p = ResolveAudioPriming(Signals(0, 22976, 24000, kTb48k));
+  EXPECT_EQ(p.samples, 1024);
+  EXPECT_EQ(p.source, AudioPrimingSource::EditList);
+}
+
+TEST(AudioPrimingRule, NothingDeclaredIsNoPriming) {
+  // AAC as a phone records it: first packet at 0, no tag. Nothing is guessed.
+  const auto p = ResolveAudioPriming(Signals(0, 0, INT64_MIN, kTb48k));
+  EXPECT_EQ(p.samples, 0);
+  EXPECT_EQ(p.source, AudioPrimingSource::None);
+  EXPECT_EQ(ResolveAudioPriming(Signals(0, INT64_MIN, INT64_MIN, kTb48k)).samples, 0);
+}
+
+TEST(AudioPrimingRule, TheITunSmpbTagWhenNothingElseSaysIt) {
+  auto s = Signals(0, 0, INT64_MIN, kTb48k);
+  s.iTunSmpb = " 00000000 00000840 000001C0 0000000000046E00 00000000 00000000";
+  const auto p = ResolveAudioPriming(s);
+  EXPECT_EQ(p.samples, 2112);
+  EXPECT_EQ(p.source, AudioPrimingSource::ITunSmpb);
+  // One answer, not a sum: the edit list comes first.
+  s.firstTs = -2112;
+  EXPECT_EQ(ResolveAudioPriming(s).samples, 2112);
+  EXPECT_EQ(ResolveAudioPriming(s).source, AudioPrimingSource::EditList);
+  // Out of range or not a tag: nothing.
+  EXPECT_EQ(ITunSmpbPrimingSamples(" 00000000 00004000 00000000 0000000000046E00"), 0);
+  EXPECT_EQ(ITunSmpbPrimingSamples("garbage"), 0);
+  EXPECT_EQ(ITunSmpbPrimingSamples(""), 0);
+}
+
+namespace {
+
+struct Case {
+  const char* fixture;
+  int64_t priming;       // samples the container declares
+  int64_t audioStartUs;  // media time of the first real sample
+};
+
+// av_clicks_aac: FFmpeg's AAC encoder, edit list from 1024. av_clicks_aac_at:
+// Apple's encoder, edit list from 2112. av_audio_late_elst: 0.5 s empty edit,
+// then media from 1024. av_clicks_aac_smpb: no edit list, iTunSMPB 1024 (the
+// first real sample is a priming length after the first packet, as FFmpeg
+// places it). av_clicks_aac_noedit / av_audio_late: nothing declared.
+const Case kCases[] = {
+    {"av_clicks_aac.mp4", 1024, 0},
+    {"av_clicks_aac_at.mp4", 2112, 0},
+    {"av_audio_late_elst.mp4", 1024, 500000},
+    {"av_clicks_aac_smpb.mp4", 1024, 21333},
+    {"av_clicks_aac_noedit.mp4", 0, 0},
+    {"av_audio_late.mp4", 0, 478667},
+    {"av_clicks_mp3.mp4", 1105, 0},
+    {"av_clicks_opus.mkv", 312, 0},
+};
+
+std::string TmpF32() { return std::string("/tmp/vid_prime_") + UuidV4() + ".f32"; }
+
+std::vector<float> ReadF32(const std::string& path) {
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  std::vector<float> v;
+  if (!in) return v;
+  v.resize(static_cast<size_t>(in.tellg()) / sizeof(float));
+  in.seekg(0);
+  in.read(reinterpret_cast<char*>(v.data()),
+          static_cast<std::streamsize>(v.size() * sizeof(float)));
+  return v;
+}
+
+/** Index of the first sample of the first click (|x| >= 0.3), or -1. */
+int64_t FirstLoud(const std::vector<float>& pcm) {
+  for (size_t i = 0; i < pcm.size(); ++i) {
+    if (std::fabs(pcm[i]) >= 0.3f) return static_cast<int64_t>(i);
+  }
+  return -1;
+}
+
+/** Frames a decode of the whole stream from its first packet delivers. */
+int64_t DecodeAllFrames(const std::shared_ptr<OfflineVideoEntry>& e, int64_t* firstPtsUs) {
+  AudioPacketReader reader(e);
+  reader.SetNextIndex(0);
+  FfmpegAudioDecoder dec;
+  EXPECT_TRUE(dec.Configure(*e->audioTrack(), 1).ok);
+  int64_t frames = 0;
+  *firstPtsUs = INT64_MIN;
+  auto drain = [&] {
+    PcmChunk c;
+    while (dec.Receive(&c)) {
+      if (*firstPtsUs == INT64_MIN) *firstPtsUs = c.ptsUs;
+      frames += c.frames;
+      dec.ReturnChunk(&c);
+    }
+  };
+  while (true) {
+    auto pkt = reader.Next(0);
+    if (!pkt.ok()) break;
+    EXPECT_TRUE(dec.Submit(pkt.value).ok);
+    drain();
+  }
+  EncodedPacket eos;
+  dec.Submit(eos);
+  drain();
+  return frames;
+}
+
+int64_t PacketCount(const std::shared_ptr<OfflineVideoEntry>& e) {
+  return e->audioTimeline()->size();
+}
+
+/** Samples per packet, from the mean packet spacing (FFmpeg 8 reports no frame
+ *  size for AAC in MP4; Matroska pts are whole milliseconds). */
+int64_t SamplesPerPacket(const std::shared_ptr<OfflineVideoEntry>& e) {
+  const AudioTimeline* tl = e->audioTimeline();
+  const int64_t n = tl->size();
+  AudioPacketEntry a;
+  AudioPacketEntry b;
+  if (n < 2 || !tl->Get(0, &a).ok || !tl->Get(n - 1, &b).ok) return 0;
+  const double us = static_cast<double>(b.ptsUs - a.ptsUs) / static_cast<double>(n - 1);
+  return std::llround(us * e->audioTrack()->sampleRate / 1e6);
+}
+
+}  // namespace
+
+TEST(AudioPrimingFixtures, TheDemuxerReportsThePrimingTheContainerDeclares) {
+  int checked = 0;
+  for (const auto& c : kCases) {
+    if (!Exists(Fixture(c.fixture))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(c.fixture), "/tmp");
+    ASSERT_TRUE(opened.ok()) << c.fixture << " " << opened.status.errorMessage;
+    const AudioTrackInfo* track = opened.value->audioTrack();
+    ASSERT_NE(track, nullptr) << c.fixture;
+    EXPECT_EQ(track->initialPaddingSamples, c.priming) << c.fixture;
+    // The track info's audio start (audio.startMs) is the first real sample.
+    const auto info = opened.value->Info();
+    EXPECT_NEAR(static_cast<double>(info.audioRange.startUs),
+                static_cast<double>(c.audioStartUs), 600.0)
+        << c.fixture;
+    ++checked;
+  }
+  EXPECT_EQ(checked, static_cast<int>(sizeof(kCases) / sizeof(kCases[0])));
+}
+
+// A decode from the stream's first packet drops the priming: its first sample is
+// at the first real sample's media time, and it delivers every packet's samples
+// but the priming.
+TEST(AudioPrimingFixtures, ADecodeFromTheFirstPacketDropsThePriming) {
+  int checked = 0;
+  for (const auto& c : kCases) {
+    if (!Exists(Fixture(c.fixture))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(c.fixture), "/tmp");
+    ASSERT_TRUE(opened.ok()) << c.fixture;
+    const int64_t perPacket = SamplesPerPacket(opened.value);
+    ASSERT_GT(perPacket, 0) << c.fixture;
+    int64_t firstPts = 0;
+    const int64_t frames = DecodeAllFrames(opened.value, &firstPts);
+    // Matroska pts are whole milliseconds: within half of one.
+    EXPECT_NEAR(static_cast<double>(firstPts), static_cast<double>(c.audioStartUs), 600.0)
+        << c.fixture;
+    EXPECT_EQ(frames, PacketCount(opened.value) * perPacket - c.priming) << c.fixture;
+    ++checked;
+  }
+  EXPECT_EQ(checked, static_cast<int>(sizeof(kCases) / sizeof(kCases[0])));
+}
+
+// createOfflineAudioBufferFromVideo: a whole-track extract of a clip whose
+// priming the edit list declares starts at media time 0 with the click that
+// the clip has at 0, and holds the decoded frames after the priming.
+TEST(AudioPrimingFixtures, AWholeTrackExtractStartsAtMediaTimeZero) {
+  for (const char* f : {"av_clicks_aac.mp4", "av_clicks_aac_at.mp4"}) {
+    if (!Exists(Fixture(f))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(f), "/tmp");
+    ASSERT_TRUE(opened.ok()) << f;
+    const std::string out = TmpF32();
+    AudioExtractOptions opts;
+    opts.rangeStartUs = -1000000;  // before everything: from the audio's start
+    opts.targetSampleRate = 0;
+    AudioExtractResult r;
+    ASSERT_TRUE(VideoAudioExtractor::Run(opened.value, opts, out, nullptr, nullptr, &r).ok)
+        << f;
+    EXPECT_EQ(r.mediaStartUs, 0) << f;
+    const auto pcm = ReadF32(out);
+    std::remove(out.c_str());
+    ASSERT_EQ(static_cast<int64_t>(pcm.size()), r.numSamples) << f;
+    const int64_t loud = FirstLoud(pcm);
+    ASSERT_GE(loud, 0) << f;
+    EXPECT_LT(static_cast<double>(loud) * 1e6 / r.sampleRate, 2500.0)
+        << f << " the click at 0 is the first sound";
+  }
+}
+
+namespace {
+
+int WaitSettled(const std::atomic<int>& samples) {
+  const auto t0 = std::chrono::steady_clock::now();
+  int last = -1;
+  while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const int now = samples.load();
+    if (now > 0 && now == last) break;
+    last = now;
+  }
+  return samples.load();
+}
+
+}  // namespace
+
+// The live audio tap on a buffer that holds the whole clip: it starts at media
+// time 0 with the click the clip has there, not at the priming before it.
+TEST(AudioPrimingFixtures, TheLiveTapOfAFullBufferStartsAtMediaTimeZero) {
+  if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP() << "missing fixture";
+  LiveVideoOptions opts;
+  opts.ringSeconds = 10;
+  opts.spool.mode = SpoolRetentionMode::Session;
+  auto created = VideoRegistry::Instance().CreateLive(opts);
+  ASSERT_TRUE(created.ok());
+  auto live = created.value;
+  LiveIngestOptions ingest;
+  ingest.includeAudio = true;
+  ASSERT_TRUE(LiveIngest::Run(Fixture("av_clicks_aac.mp4"), live.get(), ingest).ok);
+
+  std::mutex mu;
+  std::vector<float> pcm;
+  std::atomic<int> samples{0};
+  int64_t mediaStartUs = -1;
+  LiveAudioTap tap;
+  ASSERT_TRUE(tap.Start(live, 48000,
+                        [&](const float* s, int n, int) {
+                          std::lock_guard<std::mutex> lk(mu);
+                          pcm.insert(pcm.end(), s, s + n);
+                          samples += n;
+                        },
+                        &mediaStartUs)
+                  .ok);
+  WaitSettled(samples);
+  tap.Stop();
+  EXPECT_EQ(mediaStartUs, 0);
+  std::lock_guard<std::mutex> lk(mu);
+  const int64_t loud = FirstLoud(pcm);
+  ASSERT_GE(loud, 0);
+  EXPECT_LT(static_cast<double>(loud) * 1e6 / 48000, 2500.0)
+      << "the click at 0 is the first sound of the tap";
+  // Every packet's samples but the priming (142 packets of 1024, priming 1024).
+  EXPECT_EQ(static_cast<int64_t>(pcm.size()), 142 * 1024 - 1024);
+  VideoRegistry::Instance().Release(live->id());
+}

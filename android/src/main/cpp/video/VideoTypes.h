@@ -188,6 +188,8 @@ struct AudioTrackInfo {
   int channels = 0;
   uint64_t channelLayoutMask = 0;
   int frameSize = 0;
+  /** Encoder priming the container declares (ResolveAudioPriming): dropped at
+   *  the stream's start by every decode path. 0 when it declares none. */
   int64_t initialPaddingSamples = 0;
   /** pts of the first packet of the stream (the one that carries the priming);
    *  INT64_MIN when the demuxer did not set it. */

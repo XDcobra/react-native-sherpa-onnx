@@ -1,6 +1,7 @@
 #include "demux/FfmpegDemuxer.h"
 
 #include "VideoLog.h"
+#include "audio/AudioPriming.h"
 #include "core/FileIo.h"
 #include "demux/BitstreamUtil.h"
 
@@ -149,6 +150,32 @@ int64_t TbToUs(AVRational tb, int64_t ts) {
     return 0;
   }
   return av_rescale_q(ts, tb, {1, 1000000});
+}
+
+/** The encoder priming the container declares for audio stream `st`, whose first
+ *  packet is at `firstTs` (in `tb`), into `info->initialPaddingSamples`. */
+void ResolveAudioPrimingInto(AVFormatContext* fmt, AVStream* st, int64_t firstTs,
+                             AVRational tb, AudioTrackInfo* info) {
+  AudioPrimingSignals s;
+  s.sampleRate = st->codecpar->sample_rate;
+  s.initialPadding = st->codecpar->initial_padding;
+  s.timeBase = {tb.num, tb.den};
+  s.firstTs = firstTs;
+  if (st->start_time != AV_NOPTS_VALUE) {
+    s.startTime = av_rescale_q(st->start_time, st->time_base, tb);
+  }
+  const AVDictionaryEntry* smpb = av_dict_get(fmt->metadata, "iTunSMPB", nullptr, 0);
+  if (smpb == nullptr) {
+    smpb = av_dict_get(st->metadata, "iTunSMPB", nullptr, 0);
+  }
+  if (smpb != nullptr && smpb->value != nullptr) {
+    s.iTunSmpb = smpb->value;
+  }
+  const AudioPriming p = ResolveAudioPriming(s);
+  info->initialPaddingSamples = p.samples;
+  VIDEO_LOGI("video.audio priming=%lld source=%s (initial_padding=%d)",
+             static_cast<long long>(p.samples), AudioPrimingSourceName(p.source),
+             st->codecpar->initial_padding);
 }
 
 /** Luma bits per sample of the coded stream: 8 when the container is silent. */
@@ -956,6 +983,8 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
     const int sampleRate = audio_->sampleRate;
     if (!audio.empty()) {
       audio_->startUs = audio.front().ptsUs;
+      ResolveAudioPrimingInto(impl_->fmt, impl_->fmt->streams[impl_->audioStream],
+                              audio.front().ptsUs, {1, 1000000}, &*audio_);
     }
     for (size_t i = 0; i < audio.size(); ++i) {
       if (i + 1 < audio.size()) {
@@ -1154,11 +1183,15 @@ Status FfmpegDemuxer::BuildAudioIndex() {
 
   std::vector<AudioPacketEntry> entries;
   const int n = avformat_index_get_entries_count(st);
+  int64_t firstTs = INT64_MIN;
   if (n > 0) {
     entries.reserve(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) {
       const AVIndexEntry* e = avformat_index_get_entry(st, i);
       if (!e) continue;
+      if (firstTs == INT64_MIN || e->timestamp < firstTs) {
+        firstTs = e->timestamp;
+      }
       AudioPacketEntry a;
       a.ptsUs = TbToUs(st->time_base, e->timestamp);
       a.fileOffset = e->pos;
@@ -1172,6 +1205,10 @@ Status FfmpegDemuxer::BuildAudioIndex() {
     if (!entries.empty()) {
       audio_->startUs = entries.front().ptsUs;
     }
+    // FFmpeg 8 reports the priming of an MP4 edit list (AAC, MP3) only by
+    // moving the first packets before the stream's start, not as
+    // initial_padding: take it from there, for every path that decodes.
+    ResolveAudioPrimingInto(impl_->fmt, st, firstTs, st->time_base, &*audio_);
     for (size_t i = 0; i < entries.size(); ++i) {
       if (i + 1 < entries.size()) {
         entries[i].durationUs = static_cast<int32_t>(
