@@ -225,6 +225,21 @@ describe('videopreview api', () => {
     );
   });
 
+  it('passes the test-only fault option through and leaves it out otherwise', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      __testFaults: { audioOutputFailAfterMs: 1500 },
+    } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenLastCalledWith(
+      OFF,
+      expect.objectContaining({
+        __testFaults: { audioOutputFailAfterMs: 1500 },
+      })
+    );
+    await createVideoPreviewPlayer(OFF, {});
+    const last = mockNative.createVideoPreviewPlayer.mock.calls.at(-1)?.[1];
+    expect(last).not.toHaveProperty('__testFaults');
+  });
+
   it('rejects non-finite volume and live latencies', async () => {
     // NaN / Infinity cannot cross as JSON: the native side would lose every option.
     for (const options of [

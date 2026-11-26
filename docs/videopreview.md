@@ -48,6 +48,8 @@ When the buffer has no track, an unsupported codec (for example AC-3), or decode
 
 Strict mode: `audio: { source: 'track', required: true }` rejects create instead.
 
+When the decoder cannot open the track (`decodeFailed`) or the sound output fails while the preview runs (`outputFailed`), `audioUnavailable` fires and from then on the snapshot's `audio` is `{ status: 'unavailable', reason, code, codec }`. The preview keeps its play state: a paused preview stays where it is, a playing one plays on without sound from where the sound stopped. With `required: true` it goes to `error` instead.
+
 ## View
 
 | | ![Video preview player](./images/videobuffer-videopreview.png) | |
@@ -130,7 +132,9 @@ export function useVideoPreviewStatus(
 const snap = useVideoPreviewStatus(player);
 ```
 
-React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches. `smoothPosition: true` interpolates between native progress ticks.
+React snapshot for UI: `state`, `positionMs`, `durationMs`, `seekableRange`, `liveEdgeMs`, `audio`. Subscribes to `stateChanged` / `progress` / seek / `ended`. `stats` (frames shown / dropped, sound underruns, A/V offset), `audio` and `videoAttached` are refetched from the native snapshot on state changes, seeks, first frame and progress ticks (at most about 4 reads per second), so they stay current while playing and right after a view attaches.
+
+`smoothPosition: true` moves `positionMs` on every animation frame while `playing`: the last reported position plus the time since it was true (the progress event's `nativeTimestampMs`), up to the end of the clip or the live edge and at most one second past the last report. The frames read nothing from native. Paused, seeking, buffering and ended show the reported position.
 
 ### `useVideoPreviewProgress(player)`
 
@@ -157,6 +161,8 @@ export function VideoPreviewView(props: VideoPreviewViewProps): JSX.Element;
 ```
 
 Native surface bound to `player`. `resizeMode` is `contain` | `cover` | `stretch`. Android `androidViewType` is `surfaceView` (default) or `textureView` (overlays / rounded corners); iOS ignores it. `player={null}` renders an empty `View`.
+
+A view can attach to a live buffer before its producer delivered anything: the decoder is chosen and configured when the buffer gets its codec config (with the first packets), and the first frame then shows without an error. Until then `videoAttached` is `false`.
 
 ### `player.play()`
 
@@ -283,6 +289,8 @@ const snap = await player.getSnapshot();
 ```
 
 Fresh native snapshot (state, position, audio, stats). Prefer `useVideoPreviewStatus` in React; use this for a one-shot read.
+
+`stats`: `framesRendered` frames shown, `framesDropped` frames that missed their time (Android: released too late; iOS: handed to the display more than a frame after their time), `audioUnderruns` how often the sound output ran dry while playing (Android: the AudioTrack's own count; iOS: the output played everything written before the sound's end and nothing new came for 50 ms), `avOffsetMs` how far the picture runs behind (negative) or ahead of the clock, averaged.
 
 ### `player.addListener(type, listener)`
 

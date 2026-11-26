@@ -83,6 +83,13 @@ class IAudioRenderer {
    * An output without a notion of it reports true.
    */
   virtual bool PlayedOut() { return true; }
+  /**
+   * How often the platform output ran out of sound while it played (AudioTrack's
+   * underrun count), or -1 when the output keeps no such count: the player then
+   * counts the times it played out everything written while playing and
+   * nothing new came for 50 ms.
+   */
+  virtual int64_t UnderrunCount() { return -1; }
 
   std::function<void(Status)> onFailed;
 };

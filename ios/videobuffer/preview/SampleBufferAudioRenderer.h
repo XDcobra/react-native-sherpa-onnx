@@ -24,20 +24,18 @@ class SampleBufferAudioRenderer : public IAudioRenderer {
   int Write(const float* data, int frames, int64_t ptsUs) override;
   int64_t FramesWritten() override { return written_; }
   bool PlayedOut() override;
-  void Close() override;
   /**
-   * Drives `layer` (AVSampleBufferDisplayLayer) from this audio clock. Without
-   * it the layer has no timebase and shows every frame as soon as it is
-   * decoded (video races ahead, then freezes while the clock keeps running).
-   * Replaces a previously attached layer.
+   * Leaves the synchronizer (the player's SynchronizerClock keeps it and the
+   * display layer attached to it) and releases the renderer.
    */
-  void AttachVideoLayer(void* layer);
+  void Close() override;
 
  private:
   void* renderer_ = nullptr;
   void* synchronizer_ = nullptr;
-  void* attachedVideoRenderer_ = nullptr;  // retained sampleBufferRenderer
   const void* formatDesc_ = nullptr;  // CMAudioFormatDescriptionRef
+  /** The renderer reported its failure (once). */
+  bool failed_ = false;
   int sampleRate_ = 0;
   int channels_ = 0;
   int64_t queued_ = 0;
@@ -69,6 +67,12 @@ class SynchronizerClock : public IPlaybackClock {
   int64_t NowMediaUs() override;
   void SetRate(double rate, int64_t atMediaUs) override;
   bool audioMastered() const override { return audioMastered_; }
+  /**
+   * The synchronizer keeps time without its audio renderer, and the display
+   * layer stays on its timebase: it goes on as the clock of a preview
+   * without sound.
+   */
+  bool ContinueWithoutAudio(double rate, int64_t atMediaUs) override;
 
  private:
   void* synchronizer_ = nullptr;

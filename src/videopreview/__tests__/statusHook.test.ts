@@ -91,10 +91,13 @@ function fakePlayer(initial: VideoPreviewSnapshot) {
   };
 }
 
-function mount(player: VideoPreviewPlayer) {
+function mount(player: VideoPreviewPlayer, smoothPosition = false) {
   harness.i = 0;
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  useVideoPreviewStatus(player);
+  useVideoPreviewStatus(
+    player,
+    smoothPosition ? { smoothPosition } : undefined
+  );
   const store = harness.store!;
   const onChange = jest.fn();
   const unsub = store.subscribe(onChange);
@@ -210,5 +213,111 @@ describe('useVideoPreviewStatus stats refresh', () => {
     resolve(snap({ stats: stats(5) }));
     await flush();
     expect(m.read()).toBe(before);
+  });
+});
+
+describe('useVideoPreviewStatus smoothPosition', () => {
+  let frames: Array<() => void> = [];
+  const runFrame = () => {
+    const due = frames;
+    frames = [];
+    for (const cb of due) cb();
+  };
+  beforeEach(() => {
+    harness.refs = [];
+    harness.i = 0;
+    frames = [];
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+    (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame =
+      (cb: () => void) => {
+        frames.push(cb);
+        return frames.length;
+      };
+    (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame =
+      () => {
+        frames = [];
+      };
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    delete (globalThis as { requestAnimationFrame?: unknown })
+      .requestAnimationFrame;
+    delete (globalThis as { cancelAnimationFrame?: unknown })
+      .cancelAnimationFrame;
+  });
+
+  it('moves the position on each frame from the native time of the last progress', async () => {
+    const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
+    const m = mount(f.player, true);
+    await flush();
+    f.emit('progress', { ...progress(1000), nativeTimestampMs: 9_950 });
+    await flush();
+    f.getSnapshot.mockClear();
+    m.onChange.mockClear();
+    jest.setSystemTime(10_100);
+    runFrame();
+    expect(m.read().positionMs).toBe(1150);
+    expect(m.onChange).toHaveBeenCalled();
+    jest.setSystemTime(10_200);
+    runFrame();
+    expect(m.read().positionMs).toBe(1250);
+    // Frames do not read the native snapshot.
+    expect(f.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('holds the reported position while paused and stops ticking', async () => {
+    const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
+    const m = mount(f.player, true);
+    await flush();
+    f.emit('stateChanged', {
+      state: 'paused',
+      previousState: 'playing',
+      positionMs: 2000,
+    });
+    await flush();
+    jest.setSystemTime(10_500);
+    runFrame();
+    expect(m.read().positionMs).toBe(2000);
+    expect(frames.length).toBe(0);
+  });
+
+  it('a stats refresh does not move the base time of the position', async () => {
+    const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
+    const m = mount(f.player, true);
+    await flush();
+    f.emit('progress', { ...progress(1000), nativeTimestampMs: 10_000 });
+    jest.setSystemTime(10_300);
+    f.setNative(snap({ state: 'playing', stats: stats(42) }));
+    f.emit('firstFrameRendered', { positionMs: 1000 });
+    await flush();
+    runFrame();
+    expect(m.read().stats.framesRendered).toBe(42);
+    // firstFrameRendered reports 1000 at 10_300: 1000 + 0.
+    expect(m.read().positionMs).toBe(1000);
+    jest.setSystemTime(10_400);
+    runFrame();
+    expect(m.read().positionMs).toBe(1100);
+  });
+
+  it('stops ticking after unsubscribe', async () => {
+    const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
+    const m = mount(f.player, true);
+    await flush();
+    runFrame();
+    m.unsub();
+    runFrame();
+    expect(frames.length).toBe(0);
+  });
+
+  it('without smoothPosition the position only moves with events', async () => {
+    const f = fakePlayer(snap({ state: 'playing', positionMs: 0 }));
+    const m = mount(f.player);
+    await flush();
+    f.emit('progress', { ...progress(1000), nativeTimestampMs: 9_950 });
+    jest.setSystemTime(10_300);
+    runFrame();
+    expect(m.read().positionMs).toBe(1000);
+    expect(frames.length).toBe(0);
   });
 });

@@ -250,6 +250,12 @@ PreviewPlayerOptions ParsePreviewCreateOptions(const std::string& json,
   if (const std::string* policy = o.String("decodePolicy")) {
     popts.decodePolicy = sherpa_onnx::codec::ParsePolicy(*policy);
   }
+  // Test-only (the example's device checks): not part of the documented options.
+  if (const double* failAfter = o.Number("__testFaults.audioOutputFailAfterMs")) {
+    if (std::isfinite(*failAfter) && *failAfter > 0) {
+      popts.testAudioOutputFailAfterMs = static_cast<int64_t>(*failAfter);
+    }
+  }
   if (info.audio) {
     popts.codecName = info.audio->codecName.empty()
                           ? AudioCodecName(info.audio->codec)

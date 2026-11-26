@@ -238,7 +238,10 @@ TEST(LiveAudioHold, AFollowingPreviewWithSoundBuffersAtTheEdgeAndPlaysOn) {
   ASSERT_TRUE(p->Post({preview::PreviewInputKind::Play}, p->state().positionUs).status.ok);
   double maxPastEdgeMs = -1e9;
   double firstMs = -1, lastMs = -1;
-  const int64_t until = HostNs() + 2'500'000'000LL;
+  std::string trace;
+  const int64_t t0 = HostNs();
+  const int64_t until = t0 + 2'500'000'000LL;
+  int n = 0;
   while (HostNs() < until) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     const std::string snap = p->SnapshotJson();
@@ -247,6 +250,11 @@ TEST(LiveAudioHold, AFollowingPreviewWithSoundBuffersAtTheEdgeAndPlaysOn) {
     maxPastEdgeMs = std::max(maxPastEdgeMs, pos - edge);
     if (firstMs < 0) firstMs = pos;
     lastMs = pos;
+    if (n++ % 5 == 0) {
+      trace += std::to_string((HostNs() - t0) / 1000000) + "ms:" +
+               std::to_string(static_cast<int>(pos)) + "/" +
+               std::to_string(static_cast<int>(edge)) + Field(snap, "state") + " ";
+    }
   }
   ASSERT_TRUE(live->Finish().ok);
   EXPECT_TRUE(run.get().ok);
@@ -271,6 +279,6 @@ TEST(LiveAudioHold, AFollowingPreviewWithSoundBuffersAtTheEdgeAndPlaysOn) {
     for (const auto& s : states) seq += s + " ";
   }
   // Two holds of up to 300 ms each and the output's restart: it keeps going.
-  EXPECT_GT(lastMs - firstMs, 1000.0) << "it played on: " << seq;
+  EXPECT_GT(lastMs - firstMs, 1000.0) << "it played on: " << seq << trace;
   VideoRegistry::Instance().Release(live->id());
 }

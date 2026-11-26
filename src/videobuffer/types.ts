@@ -115,6 +115,11 @@ export interface CreateEmptyLiveVideoBufferOptions {
 }
 
 export interface IngestFileToLiveOptions {
+  /**
+   * `asFast` (default): as fast as the file reads. `realtime`: each packet is
+   * due when the newest frame so far is due, on the wall clock from the first
+   * (the ingest takes the clip's duration, also with B-frames).
+   */
   pacing?: 'realtime' | 'asFast';
   includeAudio?: boolean;
 }

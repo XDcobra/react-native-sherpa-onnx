@@ -317,6 +317,17 @@ std::string DecodePolicyFromOptions(NSDictionary *options) {
   return {};
 }
 
+// Live image buffer writes (append, single-image ingest, finalize): off the
+// module queue, one after the other in call order, as they ran there.
+dispatch_queue_t LiveImageQueue() {
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = dispatch_queue_create("com.sherpaonnx.liveimage", DISPATCH_QUEUE_SERIAL);
+  });
+  return queue;
+}
+
 }  // namespace
 
 @implementation SherpaOnnx (ImageBuffer)
@@ -777,6 +788,18 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                  base64Bytes:(NSString *)base64Bytes
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_appendLiveImageFrame:bufferId
+                           base64Bytes:base64Bytes
+                               resolve:resolve
+                                reject:reject];
+  });
+}
+
+- (void)so_appendLiveImageFrame:(NSString *)bufferId
+                         base64Bytes:(NSString *)base64Bytes
+                             resolve:(RCTPromiseResolveBlock)resolve
+                              reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   NSData *data = [[NSData alloc] initWithBase64EncodedString:base64Bytes options:0];
   if (!data) {
@@ -804,6 +827,20 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                            bufferId:(NSString *)bufferId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
+  // Reads the whole file: off the module queue, so other calls answer
+  // meanwhile; in call order with append / finalize (one serial queue).
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_ingestFileToLiveImageBuffer:source
+                                     bufferId:bufferId
+                                      resolve:resolve
+                                       reject:reject];
+  });
+}
+
+- (void)so_ingestFileToLiveImageBuffer:(NSDictionary *)source
+                                   bufferId:(NSString *)bufferId
+                                    resolve:(RCTPromiseResolveBlock)resolve
+                                     reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   NSString *errCode = nil;
   NSString *errMsg = nil;
@@ -852,6 +889,15 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
 - (void)finalizeLiveImageBuffer:(NSString *)bufferId
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject {
+  // After the appends and ingests called before it.
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_finalizeLiveImageBuffer:bufferId resolve:resolve reject:reject];
+  });
+}
+
+- (void)so_finalizeLiveImageBuffer:(NSString *)bufferId
+                                resolve:(RCTPromiseResolveBlock)resolve
+                                 reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   auto st = ImageRegistry::Instance().FinishLive([bufferId UTF8String]);
   if (!st.ok) {

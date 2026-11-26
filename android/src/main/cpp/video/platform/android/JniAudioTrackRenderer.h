@@ -34,6 +34,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   int64_t HeadPosition() override;
   int64_t FramesWritten() override { return written_.load(); }
   bool PlayedOut() override;
+  int64_t UnderrunCount() override;
 
  private:
   JNIEnv* Env();
@@ -52,6 +53,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   jmethodID timestamp_ = nullptr;
   jmethodID head_ = nullptr;
   jmethodID bufferFrames_ = nullptr;
+  jmethodID underruns_ = nullptr;
   jmethodID setVolume_ = nullptr;
   jmethodID release_ = nullptr;
   std::atomic<int64_t> written_{0};

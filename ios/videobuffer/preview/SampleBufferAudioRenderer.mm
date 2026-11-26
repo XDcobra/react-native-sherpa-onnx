@@ -16,11 +16,11 @@ namespace preview {
 SampleBufferAudioRenderer::SampleBufferAudioRenderer() = default;
 SampleBufferAudioRenderer::~SampleBufferAudioRenderer() { Close(); }
 
-// Open() runs again on every seek (AudioFeeder::Start). It only swaps the
+// Open() runs again on every seek (AudioFeeder::Configure). It only swaps the
 // audio renderer and its format. The synchronizer lives for the renderer's
-// whole lifetime: the player's SynchronizerClock and the attached video layer
-// both reference it, and a fresh synchronizer per seek left the video layer on
-// a dead timebase (picture frozen while the clock ran).
+// whole lifetime: the player's SynchronizerClock (which attaches the video
+// layer to it) references it, and a fresh synchronizer per seek left the
+// video layer on a dead timebase (picture frozen while the clock ran).
 Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
   if (synchronizer_ == nullptr) {
     AVSampleBufferRenderSynchronizer* created =
@@ -89,11 +89,6 @@ static bool AttachLayerToSynchronizer(void* synchronizer, void* layer,
   return false;
 }
 
-void SampleBufferAudioRenderer::AttachVideoLayer(void* layer) {
-  (void)AttachLayerToSynchronizer(synchronizer_, layer,
-                                  &attachedVideoRenderer_);
-}
-
 void SampleBufferAudioRenderer::Start() {
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
   if (sync) [sync setRate:1.0 time:sync.currentTime];
@@ -120,6 +115,19 @@ int SampleBufferAudioRenderer::Write(const float* data, int frames, int64_t ptsU
   auto* ar = (__bridge AVSampleBufferAudioRenderer*)renderer_;
   CMAudioFormatDescriptionRef fmt = (CMAudioFormatDescriptionRef)formatDesc_;
   if (ar == nil || fmt == nullptr || frames <= 0) return 0;
+  // A renderer that failed (its output went away, media services were reset)
+  // takes nothing more: the player goes on without sound (outputFailed).
+  if (ar.status == AVQueuedSampleBufferRenderingStatusFailed) {
+    if (!failed_) {
+      failed_ = true;
+      NSString* why = ar.error.localizedDescription ?: @"AVSampleBufferAudioRenderer failed";
+      VIDEO_LOGW("video.preview.audio ios renderer failed: %s", why.UTF8String);
+      if (onFailed) {
+        onFailed(Status::Fail(kErrPreviewAudioOutputFailed, why.UTF8String));
+      }
+    }
+    return -1;
+  }
   // Backpressure: the feeder retries a refused chunk. Accepting everything
   // queued the whole decoded track up front (memory grows with the duration).
   if (!ar.isReadyForMoreMediaData) return 0;
@@ -165,22 +173,20 @@ bool SampleBufferAudioRenderer::PlayedOut() {
 }
 
 void SampleBufferAudioRenderer::Close() {
-  if (attachedVideoRenderer_) {
-    auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
-    auto* prev = (__bridge AVSampleBufferVideoRenderer*)attachedVideoRenderer_;
+  auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+  if (renderer_) {
+    // Out of the synchronizer: a failed renderer left in it must not hold its
+    // time, and the synchronizer goes on as the clock without sound.
+    auto* ar = (__bridge AVSampleBufferAudioRenderer*)renderer_;
     if (sync != nil) {
-      [sync removeRenderer:prev atTime:sync.currentTime completionHandler:nil];
+      [sync removeRenderer:ar atTime:sync.currentTime completionHandler:nil];
     }
-    CFRelease(attachedVideoRenderer_);
-    attachedVideoRenderer_ = nullptr;
+    CFRelease(renderer_);
+    renderer_ = nullptr;
   }
   if (synchronizer_) {
     CFRelease(synchronizer_);
     synchronizer_ = nullptr;
-  }
-  if (renderer_) {
-    CFRelease(renderer_);
-    renderer_ = nullptr;
   }
   if (formatDesc_) {
     CFRelease((CMFormatDescriptionRef)formatDesc_);
@@ -235,6 +241,13 @@ int64_t SynchronizerClock::NowMediaUs() {
   CMTime t = sync.currentTime;
   if (!CMTIME_IS_VALID(t) || t.timescale == 0) return 0;
   return static_cast<int64_t>(CMTimeGetSeconds(t) * 1e6);
+}
+
+bool SynchronizerClock::ContinueWithoutAudio(double rate, int64_t atMediaUs) {
+  if (synchronizer_ == nullptr) return false;
+  audioMastered_ = false;
+  SetRate(rate, atMediaUs);
+  return true;
 }
 
 void SynchronizerClock::SetRate(double rate, int64_t atMediaUs) {

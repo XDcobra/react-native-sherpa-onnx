@@ -315,8 +315,13 @@ export async function createVideoPreviewPlayer(
     );
   }
   validateCreateOptions(options);
+  // Test-only (the example app's device checks), not a documented option:
+  // the native side then fails the sound output on purpose.
+  const testFaults = (options as { __testFaults?: unknown } | undefined)
+    ?.__testFaults;
   try {
     const raw = (await NativeSherpaOnnx.createVideoPreviewPlayer(bufferId, {
+      ...(testFaults != null ? { __testFaults: testFaults } : {}),
       audio: options?.audio ?? { source: 'track', required: false },
       startAtMs: options?.startAtMs,
       live: options?.live,

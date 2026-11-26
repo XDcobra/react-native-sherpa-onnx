@@ -147,8 +147,11 @@ internal object VideoPreviewService : LifecycleEventListener {
   }
 
   fun release(playerId: String) {
-    audioTracks.remove(playerId)?.release()
+    // The player first: its pump stops before the track goes, so it does not
+    // write to a released track (which it would report as an output failure,
+    // an audioUnavailable after the release).
     VideoPreviewNative.nativeRelease(playerId)
+    audioTracks.remove(playerId)?.release()
   }
 
   fun attachSurface(playerId: String, surface: Surface, refreshHz: Double) {
