@@ -587,13 +587,15 @@ static dispatch_queue_t VideoWorkQueue() {
   }
   std::string audioId = liveAudioBufferId ? [liveAudioBufferId UTF8String] : "";
   auto tap = std::make_unique<sherpa_onnx::video::LiveAudioTap>();
+  int64_t mediaStartUs = 0;
   auto st = tap->Start(entry, (int)targetSampleRateHz,
                        [audioId](const float *samples, int n, int sr) {
                          std::string code, msg;
                          pa_append_samples_to_live(audioId, samples,
                                                    static_cast<size_t>(n), sr,
                                                    &code, &msg);
-                       });
+                       },
+                       &mediaStartUs);
   if (!st.ok) {
     reject(@(st.errorCode.c_str()), @(st.errorMessage.c_str()), nil);
     return;
@@ -605,7 +607,8 @@ static dispatch_queue_t VideoWorkQueue() {
     if (it != gLiveAudioTaps.end()) it->second->Stop();
     gLiveAudioTaps[vid] = std::move(tap);
   }
-  resolve(nil);
+  // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
+  resolve(@{ @"mediaStartMs" : @(mediaStartUs / 1000.0) });
 }
 
 - (void)stopLiveVideoAudioTap:(NSString *)videoBufferId

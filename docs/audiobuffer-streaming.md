@@ -205,7 +205,7 @@ const textOut = await createLiveTextBuffer({
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: SAMPLE_RATE,
   channelCount: 1,
-  windowSeconds: 120,
+  ringSeconds: 120,
   streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
   onFramesAppended: (e) => {
     // cheap: enough for meters / progress (no PCM on the bridge)

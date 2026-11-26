@@ -3671,11 +3671,12 @@ export interface Spec extends TurboModule {
   configureCodecs(options?: Object): Promise<void>;
   getCodecInfo(): Promise<string>;
 
+  /** Resolves with the media time of the tap's PCM sample 0 (`mediaStartMs`). */
   startLiveVideoAudioTap(
     videoBufferId: string,
     liveAudioBufferId: string,
     targetSampleRateHz: number
-  ): Promise<void>;
+  ): Promise<{ mediaStartMs: number }>;
   stopLiveVideoAudioTap(videoBufferId: string): Promise<void>;
 
   createVideoPreviewPlayer(bufferId: string, options?: Object): Promise<Object>;

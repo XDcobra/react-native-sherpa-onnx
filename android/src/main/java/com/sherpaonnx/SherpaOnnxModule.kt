@@ -4734,7 +4734,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (!err.isNullOrEmpty()) {
         promise.reject(err, raw["errorMessage"] as? String ?: err)
       } else {
-        promise.resolve(null)
+        val map = Arguments.createMap()
+        // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
+        map.putDouble("mediaStartMs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble() / 1000.0)
+        promise.resolve(map)
       }
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL", e.message, e)
