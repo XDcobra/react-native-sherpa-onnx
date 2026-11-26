@@ -224,7 +224,8 @@ TEST(AudioDecodePriming, AnMp4EditListPrimingIsNotDecodedAsSound) {
 // first frame decoded without the packet before it and the click at 0 was lost.
 TEST(AudioDecodePriming, AFileDescriptorDecodeKeepsThePrimingPacket) {
   const std::string dir = std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/'));
-  for (const char* f : {"av_clicks_aac.mp4", "av_clicks_aac_at.mp4"}) {
+  for (const char* f : {"av_clicks_aac.mp4", "av_clicks_aac_at.mp4", "av_clicks_mp3.mp4",
+                        "av_clicks_aac_frag.mp4"}) {
     const std::string path = dir + "/../../fixtures/videobuffer/" + f;
     if (!std::ifstream(path).good()) continue;
     const Decoded byPath = Decode(path, /*forceMono=*/true, /*targetRate=*/0);

@@ -247,6 +247,11 @@ while off < len(data):
 open(dst, "wb").write(bytes(data))
 PY
 
+# The clicks as a fragmented MP4 (moov written after the first fragment, so it
+# keeps the edit list from 1024): FFmpeg indexes it without its edit-list code.
+"${FFMPEG[@]}" -i "$OUT/av_clicks_aac.mp4" -c copy -movflags +frag_keyframe+delay_moov \
+  "$OUT/av_clicks_aac_frag.mp4"
+
 # Late audio with the priming marked by the edit list (as an Apple encoder
 # writes it): an empty edit of 0.5 s, then media from 1024 on. The audio
 # edit list of av_audio_late.mp4 is rewritten in place (same entry count).

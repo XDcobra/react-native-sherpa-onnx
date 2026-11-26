@@ -123,13 +123,15 @@ struct Case {
 };
 
 // av_clicks_aac: FFmpeg's AAC encoder, edit list from 1024. av_clicks_aac_at:
-// Apple's encoder, edit list from 2112. av_audio_late_elst: 0.5 s empty edit,
+// Apple's encoder, edit list from 2112. av_clicks_aac_frag: fragmented, edit
+// list from 1024 (FFmpeg's simple edit-list path). av_audio_late_elst: 0.5 s empty edit,
 // then media from 1024. av_clicks_aac_smpb: no edit list, iTunSMPB 1024 (the
 // first real sample is a priming length after the first packet, as FFmpeg
 // places it). av_clicks_aac_noedit / av_audio_late: nothing declared.
 const Case kCases[] = {
     {"av_clicks_aac.mp4", 1024, 0},
     {"av_clicks_aac_at.mp4", 2112, 0},
+    {"av_clicks_aac_frag.mp4", 1024, 0},
     {"av_audio_late_elst.mp4", 1024, 500000},
     {"av_clicks_aac_smpb.mp4", 1024, 21333},
     {"av_clicks_aac_noedit.mp4", 0, 0},
