@@ -364,7 +364,7 @@ More end-to-end patterns: [feature-pipelines.md#stt-offline-patterns](feature-pi
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end. `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end; the one segment is the whole clip, so `currentSegmentDurationMs` is its audio duration (`elapsedMs` is the time taken). `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio |
 | `onSegment` | `SttSegmentResult` | each part finishes | not for skipped or failed segments; single pass: once with the whole text |
 
 Shapes: [Types](#types).

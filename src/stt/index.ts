@@ -495,7 +495,8 @@ export async function createSTT(
             totalSegments: 1,
             fraction: 0,
             elapsedMs: 0,
-            currentSegmentDurationMs: 0,
+            // The one segment is the whole clip: its audio duration.
+            currentSegmentDurationMs: audioDurationMs ?? 0,
             ...progressRange,
           });
         }
@@ -506,7 +507,7 @@ export async function createSTT(
             totalSegments: 1,
             fraction: 1,
             elapsedMs: Date.now() - startedAtMs,
-            currentSegmentDurationMs: Date.now() - startedAtMs,
+            currentSegmentDurationMs: audioDurationMs ?? 0,
             ...progressRange,
           });
         }
