@@ -11,6 +11,7 @@
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/Renderers.h"
+#include "preview_sim.h"
 #include "synth.h"
 
 #include <algorithm>
@@ -472,7 +473,6 @@ AudioPreview PausedWithSound(const char* id, int64_t atUs,
   a.entry = opened.value;
   PreviewPlayerOptions opts;
   opts.audioDecision = AudioDecision::Track;
-  opts.testAudioOutputFailAfterMs = faultAfterMs;
   a.player = std::make_shared<PreviewPlayer>(id, a.entry, opts);
   if (clock) a.player->SetClock(std::move(clock));
   auto out = std::make_unique<TestOut>();
@@ -486,6 +486,7 @@ AudioPreview PausedWithSound(const char* id, int64_t atUs,
   seek.mode = SeekMode::Accurate;
   EXPECT_TRUE(a.player->Post(seek, 0).status.ok);
   EXPECT_EQ(a.player->state().state, PreviewState::Paused);
+  if (faultAfterMs > 0) a.player->FailAudioOutputAfter(faultAfterMs);
   return a;
 }
 
@@ -580,16 +581,7 @@ TEST(PreviewAudioFailure, AClockThatKeepsTimeWithoutSoundIsKept) {
   Release(a);
 }
 
-TEST(PreviewTestFaults, TheCreateOptionFailsTheOutputAfterItsTime) {
-  VideoBufferInfo info;
-  info.audio = AudioTrackInfo{};
-  info.audio->codec = AudioCodec::Aac;
-  info.audio->decodable = true;
-  const PreviewPlayerOptions o = ParsePreviewCreateOptions(
-      R"({"audio":{"source":"track"},"__testFaults":{"audioOutputFailAfterMs":150}})",
-      info);
-  EXPECT_EQ(o.testAudioOutputFailAfterMs, 150);
-  EXPECT_EQ(ParsePreviewCreateOptions("{}", info).testAudioOutputFailAfterMs, 0);
+TEST(PreviewTestFaults, TheInjectedFaultFailsTheOutputAfterItsTime) {
   auto ev = Listen();
   auto a = PausedWithSound("vprev_fault", 0, "av_h264_aac.mp4", nullptr, 150);
   EXPECT_EQ(ev->Count("audioUnavailable"), 0);
@@ -598,6 +590,39 @@ TEST(PreviewTestFaults, TheCreateOptionFailsTheOutputAfterItsTime) {
   EXPECT_EQ(Field(e, "reason"), "\"outputFailed\"") << e;
   EXPECT_EQ(a.player->state().state, PreviewState::Paused);
   Release(a);
+}
+
+TEST(PreviewTestFaults, TheCreateOptionsTakeNoFault) {
+  // The package's create options are what its types say: an old test-only
+  // `__testFaults` key is not read (fake time: one second of pumps).
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_h264_aac.mp4"));
+  ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+  auto entry = opened.value;
+  const PreviewPlayerOptions opts = ParsePreviewCreateOptions(
+      R"({"audio":{"source":"track"},"__testFaults":{"audioOutputFailAfterMs":150}})",
+      entry->Info());
+  ASSERT_EQ(opts.audioDecision, AudioDecision::Track);
+  preview_sim::SimTime t;
+  auto ev = Listen();
+  auto p = std::make_shared<PreviewPlayer>("vprev_no_fault_option", entry, opts);
+  p->StopPump();
+  p->SetTimeSource(t.Source());
+  p->TakeAudioRenderer(std::make_unique<preview_sim::SimOut>(&t));
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  PreviewInput seek;
+  seek.kind = PreviewInputKind::Seek;
+  seek.tUs = 0;
+  ASSERT_TRUE(p->Post(seek, 0).status.ok);
+  for (int i = 0; i < 200; ++i) {
+    t.AdvanceUs(5000);
+    p->PumpOnce();
+  }
+  EXPECT_EQ(ev->Count("audioUnavailable"), 0);
+  EXPECT_TRUE(p->state().audioPlayable);
+  Done(p);
+  p.reset();
+  VideoRegistry::Instance().Release(entry->id());
 }
 
 // ---- underruns ----

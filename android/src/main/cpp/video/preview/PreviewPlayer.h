@@ -40,12 +40,6 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
-  /**
-   * Test-only fault (`__testFaults.audioOutputFailAfterMs` of the create
-   * options, for the device checks): the sound output reports a failure this
-   * long after it opened. 0: off.
-   */
-  int64_t testAudioOutputFailAfterMs = 0;
 };
 
 /**
@@ -178,6 +172,14 @@ class PreviewPlayer {
   const std::string& audioFailure() const { return audioFailCode_; }
   /** Times the sound output ran dry while playing (`stats.audioUnderruns`). */
   int64_t audioUnderruns() const { return underruns_.load(); }
+  /**
+   * Fault injection for the example app's device checks, reached through the
+   * native module's `videoPreviewTestFailAudioOutput`, which the package does
+   * not export (not a create option): the sound output reports a failure
+   * `afterMs` from now, as a dead AudioTrack does, handled by the pump like a
+   * real one.
+   */
+  void FailAudioOutputAfter(int64_t afterMs);
 
   std::string SnapshotJson() const;
 
@@ -261,9 +263,8 @@ class PreviewPlayer {
   std::string audioFailCode_;
   /** When the sound output was last flushed (a seek): older timestamps are stale. */
   int64_t audioFlushNs_ = 0;
-  /** When the sound output was first opened (the test fault counts from it). */
-  int64_t audioOpenNs_ = 0;
-  bool testFaultFired_ = false;
+  /** When the injected output failure is due (0: none; FailAudioOutputAfter). */
+  int64_t injectedAudioFailNs_ = 0;
   /** stats.audioUnderruns. */
   std::atomic<int64_t> underruns_{0};
   /** Episodes counted by the player for an output without a count of its own. */

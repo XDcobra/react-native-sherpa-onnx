@@ -580,7 +580,6 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       EnsurePump();
       return;
     }
-    if (audioOpenNs_ == 0) audioOpenNs_ = NowNs();
     if (entry_->audioTrack()->sampleRate > 0) {
       audioClock_.sampleRate = entry_->audioTrack()->sampleRate;
     }
@@ -811,13 +810,12 @@ void PreviewPlayer::PumpOnce() {
   if (rendererFailPending_.exchange(false)) HandleRendererFailure();
 #endif
   if (pendingVideo_) AttachWaitingVideo();
-  // Test-only: the output "fails" its time after it opened.
-  if (opts_.testAudioOutputFailAfterMs > 0 && !testFaultFired_ && audio_ &&
-      audioOpenNs_ > 0 && state_.audioPlayable &&
-      NowNs() - audioOpenNs_ >= opts_.testAudioOutputFailAfterMs * 1'000'000LL) {
-    testFaultFired_ = true;
+  // An injected failure (FailAudioOutputAfter) is due.
+  if (injectedAudioFailNs_ > 0 && audio_ && state_.audioPlayable &&
+      NowNs() >= injectedAudioFailNs_) {
+    injectedAudioFailNs_ = 0;
     audioFail_ = Status::Fail(kErrPreviewAudioOutputFailed,
-                              "test fault: the sound output failed");
+                              "injected fault: the sound output failed");
     audioFailPending_.store(true);
   }
   HandleAudioFailure();
@@ -1017,6 +1015,13 @@ bool PreviewPlayer::OutputTimestamp(int64_t* framePosition, int64_t* nanoTime) {
   // the clock stood still until that much was written again. A position past
   // what was written since the flush is one of those too.
   return *nanoTime >= audioFlushNs_ && *framePosition <= audio_->FramesWritten();
+}
+
+void PreviewPlayer::FailAudioOutputAfter(int64_t afterMs) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  injectedAudioFailNs_ = NowNs() + std::max<int64_t>(afterMs, 0) * 1'000'000LL;
+  // The pump handles it, also while paused.
+  EnsurePump();
 }
 
 void PreviewPlayer::HandleAudioFailure() {

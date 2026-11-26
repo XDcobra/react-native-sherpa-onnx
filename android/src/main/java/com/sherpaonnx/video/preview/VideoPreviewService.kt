@@ -146,6 +146,10 @@ internal object VideoPreviewService : LifecycleEventListener {
     return jsonToMap(json)
   }
 
+  /** Fault injection for the example app's device checks (see the native module's spec). */
+  fun testFailAudioOutput(playerId: String, afterMs: Double): Boolean =
+    VideoPreviewNative.nativeTestFailAudioOutput(playerId, afterMs)
+
   fun release(playerId: String) {
     // The player first: its pump stops before the track goes, so it does not
     // write to a released track (which it would report as an output failure,

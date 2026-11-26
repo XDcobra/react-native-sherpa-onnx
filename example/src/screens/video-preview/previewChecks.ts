@@ -1,4 +1,5 @@
-import { Platform } from 'react-native';
+import { Platform, TurboModuleRegistry } from 'react-native';
+import type { TurboModule } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -220,6 +221,23 @@ async function clipChecks(
     await releaseVideoBuffer(buffer);
   }
   return out;
+}
+
+/**
+ * The native module's fault switch: the package exports no API for it (it is
+ * for these checks only). The player's sound output fails `afterMs` from now.
+ */
+interface PreviewFaultModule extends TurboModule {
+  videoPreviewTestFailAudioOutput(
+    playerId: string,
+    afterMs: number
+  ): Promise<void>;
+}
+
+function failAudioOutputAfter(playerId: string, afterMs: number) {
+  return TurboModuleRegistry.getEnforcing<PreviewFaultModule>(
+    'SherpaOnnx'
+  ).videoPreviewTestFailAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
@@ -1083,13 +1101,13 @@ async function audioFailWhilePausedCheck(
   clip: FileSource,
   show: ShowPlayer
 ): Promise<CaseResult> {
-  // The sound output fails while the preview is paused (a test-only fault:
-  // the output reports a failure 1.5 s after it opened). The preview stays
-  // paused where it was, says so in its snapshot, and plays on without sound.
+  // The sound output fails while the preview is paused (an injected fault:
+  // the output reports a failure 1.5 s after the player was made). The
+  // preview stays paused where it was, says so in its snapshot, and plays on
+  // without sound.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
-    __testFaults: { audioOutputFailAfterMs: 1500 },
-  } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
+  const player = await createVideoPreviewPlayer(buffer);
+  await failAudioOutputAfter(player.playerId, 1500);
   try {
     const unavailable = waitEvent(player, 'audioUnavailable', 6000);
     const first = waitEvent(player, 'firstFrameRendered', 8000);

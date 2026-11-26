@@ -5143,6 +5143,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  // Fault injection for the example app's device checks (not exported by the package).
+  override fun videoPreviewTestFailAudioOutput(playerId: String, afterMs: Double, promise: Promise) {
+    try {
+      com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
+      if (com.sherpaonnx.video.preview.VideoPreviewService.testFailAudioOutput(playerId, afterMs)) {
+        promise.resolve(null)
+      } else {
+        promise.reject("VIDEO_PREVIEW_NOT_FOUND", "player not found")
+      }
+    } catch (e: Exception) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
+    }
+  }
+
   override fun releaseVideoPreviewPlayer(playerId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)

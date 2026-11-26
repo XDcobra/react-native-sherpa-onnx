@@ -344,6 +344,15 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
   if (p) p->SetLoop(loop == JNI_TRUE);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeTestFailAudioOutput(
+    JNIEnv* env, jclass, jstring jId, jdouble afterMs) {
+  auto p = Player(env, jId);
+  if (!p) return JNI_FALSE;
+  p->FailAudioOutputAfter(static_cast<int64_t>(afterMs));
+  return JNI_TRUE;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSnapshot(
     JNIEnv* env, jclass, jstring jId) {
