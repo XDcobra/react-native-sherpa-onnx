@@ -22,9 +22,13 @@ import {
 } from '@dr.pogodin/react-native-fs';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
+  appendOfflineToLiveAudioBuffer,
   createEmptyLiveAudioBuffer,
   createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromFile,
+  createOfflineAudioBufferFromOffline,
+  createOfflineAudioBufferFromRanges,
+  finalizeLiveAudioBuffer,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
@@ -32,14 +36,19 @@ import {
   createEmptyLiveTextBuffer,
   createEmptyOfflineTextBuffer,
   createOfflineTextBufferFromText,
+  getOfflineTextBufferSpatialSpansSlice,
   getOfflineTextBufferTextSlice,
+  getOfflineTextBufferTimestampsSlice,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import {
+  createEmptyLiveSegmentBuffer,
   createEmptyOfflineSegmentBuffer,
+  getLiveSegmentBufferSegments,
   getOfflineSegmentBufferSegments,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
+import { computeAudioVisualizationProfile } from 'react-native-sherpa-onnx/visualization';
 import {
   createOfflineImageBufferFromFiles,
   releasePipelineImageBuffer,
@@ -99,7 +108,10 @@ const checks: Record<string, (dir: string) => Promise<string>> = {
     try {
       const result = await engine.transcribe(audio, textOut);
       const text = await getOfflineTextBufferTextSlice(textOut, 0, 400);
-      return `status=${result.status} text="${text.trim()}"`;
+      const timesUs = await getOfflineTextBufferTimestampsSlice(textOut, 0, 4);
+      return `status=${
+        result.status
+      } text="${text.trim()}" timestampsUs=${JSON.stringify(timesUs)}`;
     } finally {
       await engine.destroy();
       await releasePipelineAudioBuffer(audio);
@@ -175,7 +187,8 @@ const checks: Record<string, (dir: string) => Promise<string>> = {
     try {
       const result = await engine.recognize(image, textOut);
       const text = await getOfflineTextBufferTextSlice(textOut, 0, 400);
-      return `modelType=${result.modelType} spans=${
+      const spans = await getOfflineTextBufferSpatialSpansSlice(textOut, 0, 1);
+      return `ptsUs=${spans[0]?.ptsUs} modelType=${result.modelType} spans=${
         result.spanCount
       } text="${text.trim()}"`;
     } finally {
@@ -257,6 +270,118 @@ const checks: Record<string, (dir: string) => Promise<string>> = {
       await releasePipelineAudioBuffer(audio);
       await releasePipelineSegmentBuffer(segmentOut);
     }
+  },
+  /** Microsecond ranges and durations through the audio buffer bridges. */
+  units: async (dir) => {
+    const audio = await speech16k(dir);
+    const parts: string[] = [];
+    const cut = await createOfflineAudioBufferFromOffline(audio, {
+      fromUs: 1_000_063,
+      toUs: 2_500_000,
+    });
+    const ranged = await createOfflineAudioBufferFromRanges(
+      audio,
+      [
+        { fromUs: 0, toUs: 500_000 },
+        { fromUs: 1_000_000, toUs: 1_250_031 },
+      ],
+      { gapUs: 100_000 }
+    );
+    try {
+      const cutInfo = await getPipelineAudioBufferInfo(cut);
+      parts.push(
+        `fromOffline durationUs=${cutInfo.durationUs} numSamples=${cutInfo.numSamples}`
+      );
+      const rangedInfo = await getPipelineAudioBufferInfo(ranged);
+      parts.push(
+        `fromRanges durationUs=${
+          rangedInfo.durationUs
+        } mapping=${JSON.stringify(ranged.mapping)}`
+      );
+      const viz = await computeAudioVisualizationProfile(audio, {
+        frameDurationUs: 250_000,
+      });
+      parts.push(
+        `viz durationUs=${viz.durationUs} frameDurationUs=${viz.frameDurationUs}`
+      );
+      return parts.join(' | ');
+    } finally {
+      await releasePipelineAudioBuffer(cut);
+      await releasePipelineAudioBuffer(ranged);
+      await releasePipelineAudioBuffer(audio);
+    }
+  },
+  /** A live audio buffer fed with the speech, live VAD into a live segment buffer. */
+  live: async (dir) => {
+    const engine = await createStreamingVad({
+      modelSource: getBundledModelFileSource('silero_vad_v5'),
+    });
+    const audio = await speech16k(dir);
+    const liveAudio = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 30_000,
+    });
+    const liveSegments = await createEmptyLiveSegmentBuffer({
+      sourceAudioBufferId: liveAudio,
+    });
+    try {
+      const handle = await engine.process({
+        audioIn: liveAudio,
+        segmentOut: liveSegments,
+      });
+      if (!('completed' in handle)) throw new Error('not a live handle');
+      await appendOfflineToLiveAudioBuffer(liveAudio, audio);
+      await finalizeLiveAudioBuffer(liveAudio);
+      const summary = await handle.completed;
+      const segments = await getLiveSegmentBufferSegments(liveSegments, 0, 2);
+      const info = await getPipelineAudioBufferInfo(liveAudio);
+      return `summary=${JSON.stringify(summary)} live durationUs=${
+        info.durationUs
+      } first=${JSON.stringify(segments[0] ?? null)}`;
+    } finally {
+      await engine.destroy();
+      await releasePipelineSegmentBuffer(liveSegments);
+      await releasePipelineAudioBuffer(liveAudio);
+      await releasePipelineAudioBuffer(audio);
+    }
+  },
+  /** Native rejections carry module-prefixed codes. */
+  codes: async (dir) => {
+    const seen: string[] = [];
+    const expectCode = async (what: string, run: () => Promise<unknown>) => {
+      try {
+        await run();
+        seen.push(`${what}: resolved`);
+      } catch (e) {
+        const code = (e as { code?: string }).code ?? '(none)';
+        const ok =
+          /^[A-Z]+(_[A-Z0-9]+)+$/.test(code) &&
+          (!code.endsWith('_ERROR') || code.endsWith('_INTERNAL_ERROR'));
+        seen.push(`${what}: ${code}${ok ? '' : ' OFF RULE'}`);
+        if (!ok) throw new Error(seen.join(', '));
+      }
+    };
+    await expectCode('stt bad path', () =>
+      createStt({ modelSource: fsSource(`${dir}/in/no-such-model`) })
+    );
+    await expectCode('decode missing file', () =>
+      createOfflineAudioBufferFromFile(fsSource(`${dir}/in/missing.wav`))
+    );
+    const engine = await createStt({
+      modelSource: getBundledModelFileSource('sherpa-onnx-whisper-tiny'),
+    });
+    await engine.destroy();
+    const audio = await speech16k(dir);
+    const textOut = await createEmptyOfflineTextBuffer();
+    try {
+      await expectCode('destroyed stt', () =>
+        engine.transcribe(audio, textOut)
+      );
+    } finally {
+      await releasePipelineAudioBuffer(audio);
+      await releasePipelineTextBuffer(textOut);
+    }
+    return seen.join(', ');
   },
 };
 
