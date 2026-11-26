@@ -336,20 +336,6 @@ void RemoveBackgroundObserverIfIdle() {
   resolve(JsonToId([NSString stringWithUTF8String:p->SnapshotJson().c_str()]));
 }
 
-// Fault injection for the example app's device checks (not exported by the package).
-- (void)videoPreviewTestFailAudioOutput:(NSString *)playerId
-                                afterMs:(double)afterMs
-                                resolve:(RCTPromiseResolveBlock)resolve
-                                 reject:(RCTPromiseRejectBlock)reject {
-  auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
-  if (!p) {
-    reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
-    return;
-  }
-  p->FailAudioOutputAfter(static_cast<int64_t>(afterMs));
-  resolve(nil);
-}
-
 - (void)releaseVideoPreviewPlayer:(NSString *)playerId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {

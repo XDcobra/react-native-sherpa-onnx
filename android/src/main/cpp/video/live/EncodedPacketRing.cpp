@@ -2,6 +2,8 @@
 
 #include "VideoLog.h"
 
+#include <algorithm>
+
 namespace sherpa_onnx {
 namespace video {
 
@@ -14,6 +16,7 @@ void EncodedPacketRing::Configure(int64_t ringSeconds, int64_t ringMaxBytes) {
 void EncodedPacketRing::Clear() {
   std::lock_guard<std::mutex> lock(mu_);
   packets_.clear();
+  maxPtsUs_ = 0;
   firstIndex_ = 0;
   bytes_ = 0;
   seenKey_ = false;
@@ -44,23 +47,23 @@ TimeRange EncodedPacketRing::rangeUs() const {
     return r;
   }
   r.startUs = packets_.front().ptsUs;
-  r.endUs = packets_.back().ptsUs;
+  r.endUs = maxPtsUs_;
   return r;
 }
 
-bool EncodedPacketRing::Contains(int64_t presentationIndex) const {
+bool EncodedPacketRing::Contains(int64_t decodeIndex) const {
   std::lock_guard<std::mutex> lock(mu_);
-  return presentationIndex >= firstIndex_ &&
-         presentationIndex < firstIndex_ + static_cast<int64_t>(packets_.size());
+  return decodeIndex >= firstIndex_ &&
+         decodeIndex < firstIndex_ + static_cast<int64_t>(packets_.size());
 }
 
-Status EncodedPacketRing::Read(int64_t presentationIndex, EncodedPacket* out) const {
+Status EncodedPacketRing::Read(int64_t decodeIndex, EncodedPacket* out) const {
   std::lock_guard<std::mutex> lock(mu_);
-  if (out == nullptr || presentationIndex < firstIndex_ ||
-      presentationIndex >= firstIndex_ + static_cast<int64_t>(packets_.size())) {
+  if (out == nullptr || decodeIndex < firstIndex_ ||
+      decodeIndex >= firstIndex_ + static_cast<int64_t>(packets_.size())) {
     return Status::Fail(kErrFrameEvicted, "not in ring");
   }
-  *out = packets_[static_cast<size_t>(presentationIndex - firstIndex_)];
+  *out = packets_[static_cast<size_t>(decodeIndex - firstIndex_)];
   return Status::Ok();
 }
 
@@ -72,7 +75,8 @@ void EncodedPacketRing::EvictLocked(int64_t keepSeconds, int64_t keepBytes) {
     if (bytes_ > keepBytes) {
       return true;
     }
-    const int64_t span = packets_.back().ptsUs - packets_.front().ptsUs;
+    // From the first frame held (a keyframe) to the latest one.
+    const int64_t span = maxPtsUs_ - packets_.front().ptsUs;
     return span > keepSeconds * 1000000;
   };
   while (over() && packets_.size() > 1) {
@@ -85,12 +89,7 @@ void EncodedPacketRing::EvictLocked(int64_t keepSeconds, int64_t keepBytes) {
       // Would split the only remaining GOP — stop (never below one GOP).
       break;
     }
-    for (size_t i = 0; i < end; ++i) {
-      bytes_ -= static_cast<int64_t>(packets_[i].payload.size());
-    }
-    packets_.erase(packets_.begin(), packets_.begin() + static_cast<std::ptrdiff_t>(end));
-    firstIndex_ += static_cast<int64_t>(end);
-    evictedFrames_ += static_cast<int64_t>(end);
+    DropFrontLocked(end);
     VIDEO_LOGI("video.live ring evict gop frames=%zu bytes=%lld", end,
                static_cast<long long>(bytes_));
   }
@@ -110,13 +109,22 @@ void EncodedPacketRing::TrimToNewestGop() {
   if (lastKey == 0) {
     return;
   }
-  for (size_t i = 0; i < lastKey; ++i) {
+  DropFrontLocked(lastKey);
+}
+
+void EncodedPacketRing::DropFrontLocked(size_t count) {
+  count = std::min(count, packets_.size());
+  for (size_t i = 0; i < count; ++i) {
     bytes_ -= static_cast<int64_t>(packets_[i].payload.size());
   }
-  evictedFrames_ += static_cast<int64_t>(lastKey);
-  firstIndex_ += static_cast<int64_t>(lastKey);
   packets_.erase(packets_.begin(),
-                 packets_.begin() + static_cast<std::ptrdiff_t>(lastKey));
+                 packets_.begin() + static_cast<std::ptrdiff_t>(count));
+  firstIndex_ += static_cast<int64_t>(count);
+  evictedFrames_ += static_cast<int64_t>(count);
+  maxPtsUs_ = 0;
+  for (size_t i = 0; i < packets_.size(); ++i) {
+    if (i == 0 || packets_[i].ptsUs > maxPtsUs_) maxPtsUs_ = packets_[i].ptsUs;
+  }
 }
 
 Status EncodedPacketRing::Append(const EncodedPacket& pkt, Timeline* timeline) {
@@ -128,6 +136,7 @@ Status EncodedPacketRing::Append(const EncodedPacket& pkt, Timeline* timeline) {
     }
     seenKey_ = true;
   }
+  if (packets_.empty() || pkt.ptsUs > maxPtsUs_) maxPtsUs_ = pkt.ptsUs;
   packets_.push_back(pkt);
   bytes_ += static_cast<int64_t>(pkt.payload.size());
   if (timeline) {

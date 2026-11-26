@@ -1,6 +1,7 @@
 #include "VideoFrameAccess.h"
 
 #include <algorithm>
+#include <cstdint>
 
 #include "VideoLog.h"
 #include "VideoRegistry.h"
@@ -141,11 +142,16 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
 
 VideoFrameIterator::VideoFrameIterator(std::shared_ptr<VideoEntry> entry,
                                        IterateRequest req,
-                                       std::vector<int64_t> selected)
-    : entry_(std::move(entry)),
-      req_(std::move(req)),
-      selected_(std::move(selected)) {
+                                       const std::vector<int64_t>& selected)
+    : entry_(std::move(entry)), req_(std::move(req)) {
   if (entry_) {
+    const Timeline* tl = entry_->timeline();
+    selectedPts_.reserve(selected.size());
+    for (int64_t pres : selected) {
+      SampleEntry s;
+      // An index past the timeline stays a miss (Next reports it).
+      selectedPts_.push_back(tl && tl->Get(pres, &s).ok ? s.ptsUs : INT64_MIN);
+    }
     session_ = entry_->StickySession();
   }
 }
@@ -169,14 +175,13 @@ Result<VideoFrameLease> VideoFrameIterator::Next() {
     r.status = Status::Fail(kErrFrameOutOfRange, "iterator done");
     return r;
   }
-  const int64_t pres = selected_[static_cast<size_t>(index_++)];
-  SampleEntry s;
-  if (entry_->timeline() == nullptr || !entry_->timeline()->Get(pres, &s).ok) {
+  const int64_t pts = selectedPts_[static_cast<size_t>(index_++)];
+  if (entry_->timeline() == nullptr || pts == INT64_MIN) {
     r.status = Status::Fail(kErrFrameOutOfRange, "sample");
     return r;
   }
   FrameRequest fr;
-  fr.ptsUs = s.ptsUs;
+  fr.ptsUs = pts;
   fr.mode = SeekMode::Accurate;
   fr.format = req_.format;
   fr.maxSide = req_.maxSide;

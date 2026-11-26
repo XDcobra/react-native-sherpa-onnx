@@ -261,10 +261,10 @@ bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
   *targetUs = direction < 0 ? fromUs - 1 : fromUs + 1;
   const Timeline* tl = entry_ ? entry_->timeline() : nullptr;
   if (tl) {
-    const int64_t toIdx = tl->NeighborSample(fromUs, direction, &atEdge);
-    SampleEntry s;
-    if (toIdx >= 0 && tl->Get(toIdx, &s).ok) {
-      *targetUs = s.ptsUs;
+    // The neighbor and its pts from one look (a live timeline moves).
+    int64_t pts = 0;
+    if (tl->NeighborPts(fromUs, direction, &pts, &atEdge)) {
+      *targetUs = pts;
     }
   }
   return !atEdge;

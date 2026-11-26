@@ -1,5 +1,4 @@
-import { Platform, TurboModuleRegistry } from 'react-native';
-import type { TurboModule } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -10,6 +9,7 @@ import {
 import {
   createEmptyLiveVideoBuffer,
   createOfflineVideoBufferFromFile,
+  exportVideo,
   finalizeLiveVideoBuffer,
   getVideoBufferInfo,
   ingestFileToLiveVideoBuffer,
@@ -229,20 +229,28 @@ async function clipChecks(
 }
 
 /**
- * The native module's fault switch: the package exports no API for it (it is
- * for these checks only). The player's sound output fails `afterMs` from now.
+ * The SDK's fault-injection module, compiled only into this example build
+ * (gradle property `sherpaOnnxTestFaults`, Podfile
+ * `ENV['SHERPA_ONNX_TEST_FAULTS']`): a consumer build has no such module. The
+ * player's sound output fails `afterMs` from now.
  */
-interface PreviewFaultModule extends TurboModule {
-  videoPreviewTestFailAudioOutput(
-    playerId: string,
-    afterMs: number
-  ): Promise<void>;
+interface PreviewTestFaults {
+  failAudioOutput(playerId: string, afterMs: number): Promise<void>;
 }
 
 function failAudioOutputAfter(playerId: string, afterMs: number) {
-  return TurboModuleRegistry.getEnforcing<PreviewFaultModule>(
-    'SherpaOnnx'
-  ).videoPreviewTestFailAudioOutput(playerId, afterMs);
+  const faults = NativeModules.SherpaOnnxPreviewTestFaults as
+    | PreviewTestFaults
+    | undefined;
+  if (!faults) {
+    // A failure, not a skip: the check needs the fault switch.
+    return Promise.reject(
+      new Error(
+        'SherpaOnnxPreviewTestFaults missing: build the example with sherpaOnnxTestFaults / SHERPA_ONNX_TEST_FAULTS'
+      )
+    );
+  }
+  return faults.failAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
@@ -1527,6 +1535,113 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
   }
 }
 
+/**
+ * A live buffer fed a B-frame clip (packets in decode order) orders its frames
+ * by presentation time: an exact seek of a preview on it lands on the frame a
+ * preview of the same clip opened offline lands on, while it records. After
+ * finalize the buffer has one end: the preview's duration, the live edge, the
+ * seekable end, and the export of the finished buffer reopened.
+ */
+async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
+  const out: CaseResult[] = [];
+  const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
+  // Inside the window a live seek is not clamped to (edge minus the default
+  // target latency of 1 s); mid-frame and near frame boundaries.
+  const targetsMs = [101, 1250, 2017, 2345, 3001, 3517, 3950];
+  const seekAll = async (player: VideoPreviewPlayer) => {
+    const first = waitEvent(player, 'firstFrameRendered', 10000);
+    show(player);
+    await first.promise;
+    const got: number[] = [];
+    for (const t of targetsMs) {
+      got.push((await player.seekTo(t)).actualMs);
+    }
+    show(null);
+    await sleep(200);
+    return got;
+  };
+  const offline = await createOfflineVideoBufferFromFile(clip);
+  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const exportPath = `${baseDir()}/bframe_export.mp4`;
+  try {
+    const offPlayer = await createVideoPreviewPlayer(offline, {
+      audio: { source: 'none' },
+    });
+    const oracle = await seekAll(offPlayer);
+    await offPlayer.release();
+
+    await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
+    const livePlayer = await createVideoPreviewPlayer(live, {
+      audio: { source: 'none' },
+      live: { startAt: 'oldest' },
+    });
+    const onLive = await seekAll(livePlayer);
+    out.push({
+      name: 'live_bframe_seek',
+      ok:
+        onLive.length === oracle.length &&
+        onLive.every((ms, i) => ms === oracle[i]),
+      targetsMs,
+      offlineActualMs: oracle,
+      liveActualMs: onLive,
+    });
+
+    const finished = await finalizeLiveVideoBuffer(live);
+    // The preview learns the finish at its next live refresh (100 ms).
+    await sleep(400);
+    const snap = await livePlayer.getSnapshot();
+    await livePlayer.release();
+    const info = (await getVideoBufferInfo(live.bufferId)) as {
+      frameCount: number;
+      liveEdgeUs?: number;
+      seekableEndUs?: number;
+    };
+    // The export and its reopen: a failure is this case's result, not the step's.
+    let exportError: string | null = null;
+    let back: { frameCount: number; seekableEndUs?: number } | null = null;
+    try {
+      await exportVideo(finished, { kind: 'fs', path: exportPath }, 'mp4', {
+        includeAudio: false,
+      });
+      const reopened = await createOfflineVideoBufferFromFile({
+        kind: 'fs',
+        path: exportPath,
+      });
+      back = await getVideoBufferInfo(reopened);
+      await releaseVideoBuffer(reopened);
+    } catch (e) {
+      exportError = String(e);
+    }
+    const edgeMs = (info.liveEdgeUs ?? -1) / 1000;
+    const exportedEndMs = back ? (back.seekableEndUs ?? -1) / 1000 : null;
+    out.push({
+      name: 'live_bframe_finished_end',
+      ok:
+        snap.durationMs != null &&
+        Math.abs(snap.durationMs - edgeMs) <= 0.001 &&
+        info.seekableEndUs === info.liveEdgeUs &&
+        Math.abs(snap.seekableRange.endMs - edgeMs) <= 0.001 &&
+        back != null &&
+        back.frameCount === info.frameCount &&
+        exportedEndMs != null &&
+        Math.abs(exportedEndMs - edgeMs) <= 1,
+      frameCount: info.frameCount,
+      liveEdgeMs: edgeMs,
+      seekableEndMs: (info.seekableEndUs ?? -1) / 1000,
+      previewDurationMs: snap.durationMs,
+      previewSeekableEndMs: snap.seekableRange.endMs,
+      exportedFrameCount: back?.frameCount ?? null,
+      exportedEndMs,
+      exportError,
+    });
+  } finally {
+    show(null);
+    await releaseVideoBuffer(live).catch(() => undefined);
+    await releaseVideoBuffer(offline).catch(() => undefined);
+  }
+  return out;
+}
+
 export async function runPreviewChecks(
   clip: FileSource,
   show: ShowPlayer,
@@ -1604,6 +1719,9 @@ export async function runPreviewChecks(
     });
     await step('play_without_view', async () => {
       cases.push(await playWithoutViewCheck(clip));
+    });
+    await step('live_bframe', async () => {
+      cases.push(...(await liveBFrameChecks(show)));
     });
   } catch (e) {
     error = String(e);

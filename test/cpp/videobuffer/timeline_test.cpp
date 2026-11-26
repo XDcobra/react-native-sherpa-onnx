@@ -1,5 +1,8 @@
 #include "core/Timeline.h"
 
+#include <cmath>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 using sherpa_onnx::video::kSampleKey;
@@ -122,4 +125,76 @@ TEST(Timeline, EditListOffset) {
   EXPECT_EQ(t.startUs(), 100000);
   EXPECT_EQ(t.SampleAtPts(100000), 0);
   EXPECT_EQ(t.SampleAtPts(120000), 0);
+}
+
+namespace {
+
+// Decode order I0 P3 B1 B2 P6 B4 B5: what a live producer delivers.
+constexpr int kBOrder[] = {0, 3, 1, 2, 6, 4, 5};
+
+void AppendBFrames(Timeline* t, bool dtsIsPts) {
+  for (int i = 0; i < 7; ++i) {
+    const int64_t pts = kBOrder[i] * 1000;
+    t->Append(Make(pts, dtsIsPts ? pts : (i - 1) * 1000, i == 0 ? kSampleKey : 0));
+  }
+}
+
+}  // namespace
+
+TEST(Timeline, LiveAppendKeepsPresentationOrderWithBFrames) {
+  Timeline t;
+  AppendBFrames(&t, false);
+  ASSERT_EQ(t.frameCount(), 7);
+  for (int p = 0; p < 7; ++p) {
+    SampleEntry s;
+    ASSERT_TRUE(t.Get(p, &s).ok);
+    EXPECT_EQ(s.ptsUs, p * 1000) << "presentation index " << p;
+  }
+  EXPECT_EQ(t.SampleAtPts(2500), 2);
+  EXPECT_EQ(t.SampleAtPts(6500), 6);
+  EXPECT_EQ(t.FirstSampleAtOrAfterMid(3400), 3);
+  EXPECT_EQ(t.FirstSampleAtOrAfterMid(5600), 6);
+  EXPECT_EQ(t.KeyframeAtOrBefore(5), 0);
+  EXPECT_EQ(t.endUs(), 7000);
+}
+
+TEST(Timeline, LiveDecodeOrderIsTheArrivalOrderWhateverTheDts) {
+  // A producer whose dts are its pts (or missing): the packets still decode
+  // in the order they came, not sorted by those dts.
+  for (bool dtsIsPts : {false, true}) {
+    Timeline t;
+    AppendBFrames(&t, dtsIsPts);
+    for (int d = 0; d < 7; ++d) {
+      EXPECT_EQ(t.PresentationOfDecode(d), kBOrder[d]) << "decode " << d << " dts=pts " << dtsIsPts;
+      EXPECT_EQ(t.DecodeIndexOf(kBOrder[d]), d) << "decode " << d << " dts=pts " << dtsIsPts;
+    }
+  }
+}
+
+TEST(Timeline, AnEightSecondLiveTimelineEndsAtEightSeconds) {
+  // 30 fps rounded to whole microseconds: steps of 33333 and 33334. A live
+  // timeline ends one frame interval (the shortest recent step) after its
+  // latest frame; an offline one keeps its last step (values unchanged).
+  Timeline live;
+  std::vector<SampleEntry> v;
+  for (int i = 0; i < 240; ++i) {
+    const int64_t pts = std::llround(i * 1e6 / 30);
+    live.Append(Make(pts, pts, i % 30 == 0 ? kSampleKey : 0));
+    v.push_back(Make(pts, pts, i % 30 == 0 ? kSampleKey : 0));
+  }
+  EXPECT_EQ(live.endUs(), 8'000'000);
+  EXPECT_EQ(live.FirstSampleAtOrAfterMid(8'000'000), 240);
+  EXPECT_EQ(live.FirstSampleAtOrAfterMid(7'983'333), 239);
+  Timeline offline;
+  offline.AssignImmutable(std::move(v));
+  EXPECT_EQ(offline.endUs(), 8'000'001);
+}
+
+TEST(Timeline, ALiveTimelineAfterAGapEndsOneFrameAfterItsLatestFrame) {
+  Timeline t;
+  for (int i = 0; i <= 60; ++i) {
+    t.Append(Make(i * 33333, i * 33333, i == 0 ? kSampleKey : 0));
+  }
+  t.Append(Make(90 * 33333, 90 * 33333, kSampleKey));
+  EXPECT_EQ(t.endUs(), 91 * 33333);
 }

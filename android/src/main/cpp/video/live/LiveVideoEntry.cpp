@@ -84,6 +84,13 @@ Status LiveVideoEntry::SetCodecConfig(VideoCodec codec,
   track_.codec = codec;
   track_.codecConfig = std::move(config);
   codecSet_ = true;
+  // Bounds the duration of the latest frame, so the edge (the timeline's
+  // end) is a frame interval after it from the first frames on.
+  int64_t nominalUs = 0;
+  if (track_.nominalFps.num > 0 && track_.nominalFps.den > 0) {
+    nominalUs = 1'000'000LL * track_.nominalFps.den / track_.nominalFps.num;
+  }
+  timeline_.SetNominalFrameIntervalUs(nominalUs);
   if (opts_.spool.mode != SpoolRetentionMode::None) {
     if (opts_.spool.directory.empty()) {
       opts_.spool.directory = cacheDir_;
@@ -203,36 +210,7 @@ Status LiveVideoEntry::Finish() {
   return Status::Ok();
 }
 
-int64_t LiveVideoEntry::EdgeLocked() const {
-  const int64_t n = timeline_.frameCount();
-  if (n == 0) return 0;
-  // Deep enough for the reorder of a B-frame stream.
-  constexpr int64_t kRecent = 8;
-  int64_t latest = INT64_MIN;
-  int64_t step = 0;
-  int64_t prev = 0;
-  bool havePrev = false;
-  for (int64_t i = std::max<int64_t>(0, n - kRecent); i < n; ++i) {
-    SampleEntry s;
-    if (!timeline_.Get(i, &s).ok) continue;
-    latest = std::max(latest, s.ptsUs);
-    if (havePrev) {
-      const int64_t d = s.ptsUs > prev ? s.ptsUs - prev : prev - s.ptsUs;
-      if (d > 0 && (step == 0 || d < step)) step = d;
-    }
-    prev = s.ptsUs;
-    havePrev = true;
-  }
-  if (latest == INT64_MIN) return timeline_.endUs();
-  // The stream's own frame rate bounds it: the first frames of a B-frame
-  // stream have no step of one frame yet.
-  if (track_.nominalFps.num > 0 && track_.nominalFps.den > 0) {
-    const int64_t nominal =
-        1'000'000LL * track_.nominalFps.den / track_.nominalFps.num;
-    if (nominal > 0 && (step == 0 || nominal < step)) step = nominal;
-  }
-  return latest + (step > 0 ? step : 33333);
-}
+int64_t LiveVideoEntry::EdgeLocked() const { return timeline_.endUs(); }
 
 // What can still be read: the ring plus the spool. Frames the ring dropped
 // and the spool does not hold (retention 'none', or past a maxSeconds spool)
@@ -268,8 +246,10 @@ int64_t LiveVideoEntry::NewestFramePtsUs() const {
   std::lock_guard<std::mutex> lock(mu_);
   const int64_t n = timeline_.frameCount();
   if (n == 0) return 0;
+  // The last in presentation order: the latest frame, not the one delivered
+  // last (with B-frames that is often an earlier one).
   SampleEntry s;
-  if (!timeline_.Get(n - 1, &s).ok) return timeline_.endUs();
+  if (!timeline_.Get(n - 1, &s).ok) return 0;
   return s.ptsUs;
 }
 
@@ -345,19 +325,19 @@ Status LiveVideoEntry::GetSample(int64_t decodeIndex, SampleEntry* out) const {
   return timeline_.Get(p, out);
 }
 
+// The ring and the spool hold the packets in the order they came, which is
+// the decode order: both are read by decode index.
 Status LiveVideoEntry::ReadPacket(int64_t decodeIndex, EncodedPacket* out) {
-  const int64_t p = timeline_.PresentationOfDecode(decodeIndex);
-  if (p < 0) {
+  // Past the newest packet is the live tail (more may come), not an eviction.
+  if (decodeIndex < 0 || decodeIndex >= timeline_.frameCount()) {
     return Status::Fail(kErrFrameOutOfRange, "decode index");
   }
-  if (ring_.Contains(p)) {
-    return ring_.Read(p, out);
+  if (ring_.Contains(decodeIndex)) {
+    return ring_.Read(decodeIndex, out);
   }
   if (spool_.active()) {
-    return spool_.Read(p, out);
+    return spool_.Read(decodeIndex, out);
   }
-  SampleEntry s;
-  timeline_.Get(p, &s);
   Status st = Status::Fail(kErrFrameEvicted, "evicted");
   st.errorMessage = "VIDEO_FRAME_EVICTED";
   return st;
