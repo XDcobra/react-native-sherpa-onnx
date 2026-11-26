@@ -377,3 +377,179 @@ TEST(AudioPrimingFixtures, AWholeTrackExtractHoldsTheDeclaredDuration) {
   }
   EXPECT_EQ(checked, static_cast<int>(sizeof(kEnds) / sizeof(kEnds[0])));
 }
+
+// A live buffer of a clip ingested as fast as it reads (the clip at once).
+namespace {
+
+std::shared_ptr<LiveVideoEntry> IngestLive(const char* fixture, SpoolRetentionMode mode,
+                                           int64_t ringSeconds) {
+  LiveVideoOptions opts;
+  opts.ringSeconds = ringSeconds;
+  opts.spool.mode = mode;
+  auto created = VideoRegistry::Instance().CreateLive(opts);
+  EXPECT_TRUE(created.ok());
+  if (!created.ok()) return nullptr;
+  LiveIngestOptions ingest;
+  ingest.pacing = IngestPacing::AsFast;
+  ingest.includeAudio = true;
+  EXPECT_TRUE(LiveIngest::Run(Fixture(fixture), created.value.get(), ingest).ok) << fixture;
+  return created.value;
+}
+
+struct TapRun {
+  int64_t mediaStartUs = INT64_MIN;
+  std::vector<float> pcm;
+};
+
+TapRun RunTap(const std::shared_ptr<LiveVideoEntry>& live) {
+  TapRun run;
+  std::mutex mu;
+  std::atomic<int> samples{0};
+  LiveAudioTap tap;
+  EXPECT_TRUE(tap.Start(live, 48000,
+                        [&](const float* s, int n, int) {
+                          std::lock_guard<std::mutex> lk(mu);
+                          run.pcm.insert(run.pcm.end(), s, s + n);
+                          samples += n;
+                        },
+                        &run.mediaStartUs)
+                  .ok);
+  WaitSettled(samples);
+  tap.Stop();
+  return run;
+}
+
+/** Index of the oldest audio packet the live buffer can still read, or -1. */
+int64_t OldestReadableAudio(const std::shared_ptr<LiveVideoEntry>& live, EncodedPacket* out) {
+  const int64_t n = live->audioTimeline()->size();
+  for (int64_t i = 0; i < n; ++i) {
+    if (live->ReadAudioPacket(i, out).ok) return i;
+  }
+  return -1;
+}
+
+}  // namespace
+
+// A live buffer without a spool (retention 'none') keeps its audio in the ring
+// only. The ring evicted the audio before the oldest frame, and with it the
+// stream's first packet (the AAC priming, before 0): the tap then decoded the
+// first real frame without the packet before it. The ring keeps that packet:
+// the tap of a ring-only buffer that still holds the whole clip delivers the
+// same PCM as the tap of a spooled one, from the click at 0 on.
+TEST(AudioPrimingLive, ARingOnlyBufferKeepsThePrimingItsFirstSampleNeeds) {
+  if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP() << "missing fixture";
+  VideoRegistry::Instance().SetCacheDir("/tmp");
+  auto ring = IngestLive("av_clicks_aac.mp4", SpoolRetentionMode::None, 10);
+  auto spooled = IngestLive("av_clicks_aac.mp4", SpoolRetentionMode::Session, 10);
+  ASSERT_TRUE(ring && spooled);
+  ASSERT_FALSE(ring->Info().hasActiveSpool);
+  EXPECT_EQ(ring->Info().ringEvictedFrames, 0) << "the ring holds the whole clip";
+  EncodedPacket first;
+  EXPECT_EQ(OldestReadableAudio(ring, &first), 0) << "the priming packet is kept";
+
+  const TapRun a = RunTap(ring);
+  const TapRun b = RunTap(spooled);
+  EXPECT_EQ(a.mediaStartUs, 0);
+  EXPECT_EQ(b.mediaStartUs, 0);
+  ASSERT_EQ(a.pcm.size(), b.pcm.size());
+  ASSERT_GE(a.pcm.size(), 2048u);
+  double firstDiff = 0, firstEnergyA = 0, firstEnergyB = 0;
+  for (size_t i = 0; i < 1024; ++i) {
+    firstDiff = std::max(firstDiff, static_cast<double>(std::fabs(a.pcm[i] - b.pcm[i])));
+    firstEnergyA += static_cast<double>(a.pcm[i]) * a.pcm[i];
+    firstEnergyB += static_cast<double>(b.pcm[i]) * b.pcm[i];
+  }
+  EXPECT_LT(firstDiff, 1e-6) << "the first frame (the click at 0) as the spooled tap decodes it";
+  EXPECT_NEAR(firstEnergyA, firstEnergyB, 1e-6 * firstEnergyB);
+  double restDiff = 0;
+  for (size_t i = 1024; i < a.pcm.size(); ++i) {
+    restDiff = std::max(restDiff, static_cast<double>(std::fabs(a.pcm[i] - b.pcm[i])));
+  }
+  EXPECT_LT(restDiff, 1e-6);
+  VideoRegistry::Instance().Release(ring->id());
+  VideoRegistry::Instance().Release(spooled->id());
+}
+
+// Further in, the ring keeps the packet that holds its oldest frame's time and
+// the one before it (the pre-roll a reader starts from, as AudioPacketReader::
+// SeekTo does); the tap of such a buffer starts at that pre-roll packet, which
+// is not the stream's start (nothing is dropped as priming there).
+TEST(AudioPrimingLive, AnEvictingRingKeepsThePreRollOfItsOldestFrame) {
+  if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "missing fixture";
+  VideoRegistry::Instance().SetCacheDir("/tmp");
+  // Keyframes every second, a ring of 1 s: the ring keeps the last GOPs only.
+  auto live = IngestLive("av_h264_aac.mp4", SpoolRetentionMode::None, 1);
+  ASSERT_TRUE(live);
+  const auto info = live->Info();
+  ASSERT_GT(info.ringEvictedFrames, 0);
+  const int64_t ringStartUs = info.ringRange.startUs;
+  ASSERT_GT(ringStartUs, 0);
+  EncodedPacket oldest;
+  const int64_t i = OldestReadableAudio(live, &oldest);
+  ASSERT_GT(i, 0);
+  AudioPacketEntry holder;
+  AudioPacketEntry after;
+  ASSERT_TRUE(live->audioTimeline()->Get(i + 1, &holder).ok);
+  ASSERT_TRUE(live->audioTimeline()->Get(i + 2, &after).ok);
+  EXPECT_LT(oldest.ptsUs, ringStartUs);
+  EXPECT_LE(holder.ptsUs, ringStartUs) << "the next packet holds the ring's start";
+  EXPECT_GT(after.ptsUs, ringStartUs);
+  const TapRun t = RunTap(live);
+  EXPECT_EQ(t.mediaStartUs, oldest.ptsUs);
+  VideoRegistry::Instance().Release(live->id());
+}
+
+// A finished live buffer reports its audio as the file it came from does: from
+// the first real sample (the priming of the first packet is not sound) to the
+// end of its newest packet, which the demuxer cut at the declared end. For a
+// clip whose sound and picture end together that is the buffer's one end (its
+// liveEdgeUs); a clip whose sound ends early keeps that earlier end. A
+// whole-track extract holds the declared samples, like the file's.
+TEST(AudioPrimingLive, AFinishedLiveBufferHasTheAudioRangeOfItsFile) {
+  struct Case {
+    const char* fixture;
+    int64_t audioEndUs;
+    int64_t liveEdgeUs;
+    int64_t samples;  // whole-track extract at the source rate
+  };
+  const Case kLive[] = {
+      {"av_clicks_aac.mp4", 3000000, 3000000, 144000},
+      {"av_h264_aac.mp4", 5000000, 5000000, 240000},
+      {"av_shortaudio_h264_aac.mp4", 1500000, 4000000, 72000},
+  };
+  VideoRegistry::Instance().SetCacheDir("/tmp");
+  int checked = 0;
+  for (const auto& c : kLive) {
+    if (!Exists(Fixture(c.fixture))) continue;
+    auto live = IngestLive(c.fixture, SpoolRetentionMode::Session, 10);
+    ASSERT_TRUE(live);
+    ASSERT_TRUE(live->Finish().ok);
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(c.fixture), "/tmp");
+    ASSERT_TRUE(opened.ok()) << c.fixture;
+    const auto li = live->Info();
+    const auto fi = opened.value->Info();
+    EXPECT_EQ(li.audioRange.startUs, fi.audioRange.startUs) << c.fixture;
+    EXPECT_EQ(li.audioRange.startUs, 0) << c.fixture;
+    EXPECT_EQ(li.audioRange.endUs, fi.audioRange.endUs) << c.fixture;
+    EXPECT_NEAR(static_cast<double>(li.audioRange.endUs), static_cast<double>(c.audioEndUs), 1.0)
+        << c.fixture;
+    EXPECT_EQ(li.liveEdgeUs, c.liveEdgeUs) << c.fixture;
+    for (const bool fromLive : {true, false}) {
+      const std::string out = TmpF32();
+      AudioExtractOptions opts;
+      opts.rangeStartUs = -1000000;
+      opts.targetSampleRate = 0;
+      AudioExtractResult r;
+      const std::shared_ptr<VideoEntry> e =
+          fromLive ? std::static_pointer_cast<VideoEntry>(live)
+                   : std::static_pointer_cast<VideoEntry>(opened.value);
+      ASSERT_TRUE(VideoAudioExtractor::Run(e, opts, out, nullptr, nullptr, &r).ok) << c.fixture;
+      std::remove(out.c_str());
+      EXPECT_EQ(r.mediaStartUs, 0) << c.fixture << (fromLive ? " live" : " file");
+      EXPECT_EQ(r.numSamples, c.samples) << c.fixture << (fromLive ? " live" : " file");
+    }
+    VideoRegistry::Instance().Release(live->id());
+    ++checked;
+  }
+  EXPECT_EQ(checked, 3);
+}

@@ -14,7 +14,8 @@ class AudioPacketRing {
  public:
   void Configure(int64_t ringSeconds, int64_t ringMaxBytes);
   Status Append(const EncodedPacket& pkt, AudioTimeline* timeline);
-  /** Drop packets with pts < keepStartUs (aligned to video ring start). */
+  /** Drop the packets before keepStartUs (the video ring's start) but the one
+   *  that holds it and one before that (the decode's pre-roll). */
   void EvictBefore(int64_t keepStartUs);
   Status Read(int64_t index, EncodedPacket* out) const;
   bool Contains(int64_t index) const;

@@ -300,7 +300,10 @@ VideoBufferInfo LiveVideoEntry::Info() const {
   i.hasActiveSpool = spool_.active();
   if (audio_) {
     i.audio = audio_;
-    i.audioRange.startUs = audioTimeline_.startUs();
+    // As for a file: the audio starts at its first real sample (the encoder
+    // priming of the stream's first packet is not sound) and ends where its
+    // newest packet ends.
+    i.audioRange.startUs = FirstRealAudioSampleUs(*audio_, audioTimeline_.startUs());
     i.audioRange.endUs = audioTimeline_.endUs();
     i.audioPacketsWritten = audioTimeline_.size();
   }

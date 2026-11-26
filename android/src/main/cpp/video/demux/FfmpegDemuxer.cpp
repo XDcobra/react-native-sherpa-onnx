@@ -1318,6 +1318,7 @@ Status FfmpegDemuxer::ReadAudioMov(int64_t index, EncodedPacket* out) {
   EncodedPacket pkt;
   pkt.ptsUs = e.ptsUs;
   pkt.dtsUs = e.ptsUs;
+  pkt.durationUs = e.durationUs;
   pkt.payload.resize(e.size);
   const int64_t n =
       DefaultFileIo().Pread(impl_->fd, pkt.payload.data(), e.size, e.fileOffset);
@@ -1369,6 +1370,8 @@ Status FfmpegDemuxer::ReadAudioMatroska(int64_t index, EncodedPacket* out) {
     EncodedPacket ep;
     ep.ptsUs = TbToUs(st->time_base, pkt->pts);
     ep.dtsUs = TbToUs(st->time_base, pkt->dts);
+    ep.durationUs = gst.ok ? target.durationUs
+                           : (pkt->duration > 0 ? TbToUs(st->time_base, pkt->duration) : 0);
     ep.payload.assign(pkt->data, pkt->data + pkt->size);
     if (!gst.ok) {
       AudioPacketEntry a;
