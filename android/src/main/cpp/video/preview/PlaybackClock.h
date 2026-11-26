@@ -1,10 +1,22 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
+
+/** The host's monotonic time in ns (mach_absolute_time / CLOCK_MONOTONIC). */
+int64_t HostMonotonicNs();
+
+/**
+ * Where a player and its clocks read the time (ns, monotonic). Empty: the
+ * host's monotonic clock. Host tests pass one they move by hand, so a run
+ * does not depend on how fast the machine is.
+ */
+using TimeSource = std::function<int64_t()>;
 
 class IPlaybackClock {
  public:
@@ -26,6 +38,8 @@ class IPlaybackClock {
 
 class MonotonicClock : public IPlaybackClock {
  public:
+  MonotonicClock() = default;
+  explicit MonotonicClock(TimeSource now) : now_(std::move(now)) {}
   void SetNowNsForTest(int64_t ns) { nowNsOverride_ = ns; }
   int64_t NowMediaUs() override;
   void SetRate(double rate, int64_t atMediaUs) override;
@@ -37,6 +51,7 @@ class MonotonicClock : public IPlaybackClock {
   int64_t anchorNs_ = 0;
   double rate_ = 0;
   int64_t nowNsOverride_ = -1;
+  TimeSource now_;
 };
 
 /** How long the clock waits for the output's first played frame before the wall clock since play takes over. */

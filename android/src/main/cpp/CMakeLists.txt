@@ -722,6 +722,11 @@ endif()
 if(USE_LEXBOR AND USE_LEXBOR_PREBUILT AND LEXBOR_INCLUDE_DIR)
     target_compile_definitions(sherpaonnx PRIVATE SHERPA_ONNX_HAS_LEXBOR=1)
 endif()
+# Example-app device checks only (gradle property sherpaOnnxTestFaults): the preview's
+# fault-injection JNI function. Off in a consumer build.
+if(SHERPA_ONNX_TEST_FAULTS)
+    target_compile_definitions(sherpaonnx PRIVATE SHERPA_ONNX_TEST_FAULTS=1)
+endif()
 
 # Link libraries (Kotlin API from AAR handles STT/TTS incl. Zipvoice)
 if(USE_FFMPEG)

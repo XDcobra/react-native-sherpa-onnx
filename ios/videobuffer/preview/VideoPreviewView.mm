@@ -6,15 +6,11 @@
 #include "SampleBufferAudioRenderer.h"
 #include "SampleBufferVideoRenderer.h"
 #include "VideoRegistry.h"
-#include "codec/CodecCatalog.h"
-#include "codec/CodecPolicy.h"
-#include "codec/CodecRuntime.h"
 #include "codec/CodecTypes.h"
 #include "decode/DecoderBackend.h"
 #include "preview/PreviewPlayer.h"
 
 using sherpa_onnx::video::OpenDecoderForProvider;
-using sherpa_onnx::video::VideoCodecName;
 using sherpa_onnx::video::preview::DecodedSampleBufferRenderer;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
@@ -88,41 +84,18 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
   if (!p) return;
   _attachedPlayerId = [self.playerId copy];
 
-  // The renderer is made for the buffer's track: the decoder choice and the
-  // format description come from it.
+  // The renderer is made for the buffer's track on the decoder the player
+  // picks from its display plan (it holds that decoder's slot in the codec
+  // arbiter; when every slot is taken the view waits for one).
   AVSampleBufferDisplayLayer *layer = self.displayLayer;
-  const std::string ownerKey = p->id();
-  const auto decodePolicy = p->options().decodePolicy;
-  const std::optional<sherpa_onnx::codec::Policy> bufferPolicy =
-      p->entry() ? p->entry()->decodePolicy() : std::nullopt;
-  auto make = [layer, ownerKey, decodePolicy, bufferPolicy](
-                  const sherpa_onnx::video::VideoTrackInfo &track,
-                  sherpa_onnx::video::Status *st)
+  auto make = [layer](const sherpa_onnx::codec::Provider *provider,
+                      const sherpa_onnx::video::VideoTrackInfo &track,
+                      sherpa_onnx::video::Status *st)
       -> std::unique_ptr<sherpa_onnx::video::preview::IVideoRenderer> {
-    bool software = false;
-    std::string providerName;
-    sherpa_onnx::codec::Request req;
-    req.media = sherpa_onnx::codec::Media::Video;
-    req.dir = sherpa_onnx::codec::Direction::Decode;
-    req.use = sherpa_onnx::codec::Use::Display;
-    req.stream.codec = VideoCodecName(track.codec);
-    req.stream.width = track.codedWidth;
-    req.stream.height = track.codedHeight;
-    req.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-        sherpa_onnx::codec::Use::Display, decodePolicy, bufferPolicy);
-    req.ownerKey = ownerKey;
-    const auto plan =
-        sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
-    for (const auto &step : plan.steps) {
-      if (!step.provider) continue;
-      providerName = step.provider->name;
-      software = step.provider->tier == sherpa_onnx::codec::Tier::Software;
-      break;
-    }
-    if (software) {
+    if (provider != nullptr && provider->tier == sherpa_onnx::codec::Tier::Software) {
       auto r = std::make_unique<DecodedSampleBufferRenderer>();
       r->SetLayer((__bridge void *)layer);
-      auto dec = OpenDecoderForProvider(providerName.empty() ? "vt.sw" : providerName);
+      auto dec = OpenDecoderForProvider(provider->name);
       if (dec) {
         r->SetDecoder(std::shared_ptr<sherpa_onnx::video::DecoderBackend>(
             std::move(dec)));
@@ -131,6 +104,7 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
       if (!st->ok) return nullptr;
       return r;
     }
+    // The system decoder (VideoToolbox hardware), also without a catalog row.
     auto r = std::make_unique<SampleBufferVideoRenderer>();
     r->SetLayer((__bridge void *)layer);
     // Without the stream's parameter sets there is no format description:
@@ -147,7 +121,8 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
     clock->AttachVideoLayer((__bridge void *)self.displayLayer);
   }
   // A live buffer without its codec config yet: the renderer is made when it
-  // arrives (the player keeps `make`).
+  // arrives (the player keeps `make`); the same when every display decoder is
+  // taken (VIDEO_PREVIEW_DECODER_BUSY), until one is released.
   (void)p->AttachVideo(make);
 }
 

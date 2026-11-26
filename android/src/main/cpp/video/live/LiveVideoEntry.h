@@ -75,9 +75,16 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
 
   /** `Info().seekableRange` without the rest: what the ring and the spool still hold. */
   TimeRange SeekableRangeUs() const;
-  /** `Info().liveEdgeUs` without the rest: where the newest frame ends. */
+  /**
+   * `Info().liveEdgeUs` without the rest: where the latest frame ends, which
+   * is its presentation time plus a frame interval of the frames before it
+   * (`EdgeLocked`).
+   */
   int64_t LiveEdgeUs() const;
-  /** The newest frame's presentation time (0 without frames). */
+  /**
+   * The presentation time of the latest frame (the last in presentation
+   * order; with B-frames not the one delivered last). 0 without frames.
+   */
   int64_t NewestFramePtsUs() const;
   /** The producer set the stream's codec config (`SetCodecConfig`): a renderer can be made for it. */
   bool HasCodecConfig() const;
@@ -102,6 +109,17 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
 
  private:
   TimeRange SeekableLocked() const;
+  /**
+   * The live edge, and for a finished buffer its one end: the timeline's end
+   * (`Timeline::endUs`), the latest frame's presentation time plus the
+   * shortest step among the latest frames, bounded by the stream's nominal
+   * frame interval (set with the codec config); 33.333 ms without either.
+   * With B-frames the frame delivered last is not the latest one, and after
+   * a gap in the picture (a stalled producer) the step before the newest
+   * frame is the gap; neither moves the edge past a frame after the latest
+   * frame. The export, frame access and the audio paths read the same end.
+   */
+  int64_t EdgeLocked() const;
   /** `{liveEdgeUs, frameCount[, totalFramesWritten]}` of the timeline now. */
   std::string CountsJsonLocked(bool withTotal) const;
   void EmitLocked(const std::string& type, const std::string& json);

@@ -344,6 +344,20 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
   if (p) p->SetLoop(loop == JNI_TRUE);
 }
 
+#ifdef SHERPA_ONNX_TEST_FAULTS
+// Fault injection for the example app's device checks, compiled only with the
+// gradle property sherpaOnnxTestFaults=true (android/src/testFaults): a
+// consumer build has no such entry point. False when there is no such player.
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_testfaults_SherpaOnnxTestFaultsNative_nativeFailAudioOutput(
+    JNIEnv* env, jclass, jstring jId, jdouble afterMs) {
+  auto p = Player(env, jId);
+  if (!p) return JNI_FALSE;
+  p->FailAudioOutputAfter(static_cast<int64_t>(afterMs));
+  return JNI_TRUE;
+}
+#endif
+
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSnapshot(
     JNIEnv* env, jclass, jstring jId) {

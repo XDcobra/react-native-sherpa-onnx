@@ -27,6 +27,8 @@ For immutable file-backed clips, see [Pipeline video buffers — offline](videob
 
 **Why this is fast:** JS sends **ids and control calls**. Encoded packets stay native. JS events carry metadata (`liveEdgeUs`, frame counts), not pixels.
 
+**Frame order:** packets arrive in decode order; the buffer orders the frames by presentation time, like an offline buffer of the same clip, so seeks, frames at a time, keyframe times and exports match it. With B-frames a frame that arrives after a later one takes its place before it, so while recording the `frameIndex` of the newest few frames can grow by one until the B-frames shown before them have arrived. Address a frame by its time (`ptsUs`), not by an index read earlier.
+
 | Containers (file ingest) | Video codecs (v1) | Rejects |
 | --- | --- | --- |
 | MP4, MOV, M4V, 3GP, MKV, WebM | H.264, HEVC, VP9 | Same as offline: `VIDEO_CODEC_UNSUPPORTED` / `VIDEO_NO_VIDEO_TRACK` / `VIDEO_CONTAINER_UNSUPPORTED`. |
@@ -186,7 +188,7 @@ For live buffers, `ref.info` from create/finalize is a snapshot — see [`info` 
 | `totalFramesWritten` | Session total, including evicted prefix. |
 | `ringEvictedFrames` | Frames that left the RAM ring. |
 | `hasActiveSpool` | `true` when retention is not `'none'`. |
-| `liveEdgeUs` | Last appended video PTS (recording). |
+| `liveEdgeUs` | Where the latest video frame ends: its PTS plus one frame interval (the shortest step among the latest frames, at most the nominal one). A gap in the picture or B-frame order does not move it past the latest frame. `seekableEndUs` is the same while the ring holds the latest frame. After finalize it is the buffer's one end: the preview's duration, `seekableEndUs`, an export's end and frame sampling to the end all use it. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
 | `audio` | Same shape as offline; `null` until the first audio packet. |
 

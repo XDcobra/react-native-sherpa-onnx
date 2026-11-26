@@ -8,6 +8,7 @@ import {
 import type { PipelineVideoBufferIdSource } from '../videobuffer/types';
 import { createVideoPreviewPlayer } from './player';
 import { snapshotForStatusHook } from './statusSnapshot';
+import type { LiveEdgeReport } from './statusSnapshot';
 import { createStatsRefresher, type StatsPatch } from './statsRefresh';
 import type {
   VideoPreviewPlayer,
@@ -91,8 +92,11 @@ function onNextFrame(cb: () => void): FrameHandle {
  * `smoothPosition: true`: while `playing`, `positionMs` moves on every
  * animation frame from the last reported position by the time since it was
  * true (the progress event's `nativeTimestampMs`), up to the end of the clip
- * or the live edge and at most one second past the last report. Frames read
- * nothing from native; paused, seeking, buffering and ended show the reported
+ * or the live edge and at most one second past the last report. The edge of a
+ * recording buffer that grows moves on in real time from its last report as
+ * well (at most a frame ahead of the real one), so the position glides close
+ * to it instead of stopping there until the next event. Frames read nothing
+ * from native; paused, seeking, buffering and ended show the reported
  * position.
  */
 export function useVideoPreviewStatus(
@@ -106,6 +110,8 @@ export function useVideoPreviewStatus(
   // When snapRef.current.positionMs was the position (wall clock).
   const nativeTsRef = useRef(Date.now());
   const nowRef = useRef(nativeTsRef.current);
+  // The live edge of the last progress event (smoothPosition).
+  const edgeRef = useRef<LiveEdgeReport | null>(null);
   const cacheRef = useRef<{
     base: VideoPreviewSnapshot | null;
     out: VideoPreviewSnapshot | null;
@@ -120,6 +126,7 @@ export function useVideoPreviewStatus(
     snapRef.current = player.initialSnapshot;
     nativeTsRef.current = Date.now();
     nowRef.current = nativeTsRef.current;
+    edgeRef.current = null;
     cacheRef.current = { base: null, out: null };
   }
 
@@ -197,6 +204,16 @@ export function useVideoPreviewStatus(
           refresher.request(true);
         }),
         player.addListener('progress', (e) => {
+          const prevEdgeMs = snapRef.current?.liveEdgeMs ?? null;
+          edgeRef.current =
+            e.liveEdgeMs != null
+              ? {
+                  atMs: Number.isFinite(e.nativeTimestampMs)
+                    ? e.nativeTimestampMs
+                    : Date.now(),
+                  growing: prevEdgeMs != null && e.liveEdgeMs > prevEdgeMs,
+                }
+              : null;
           patchSnap(
             {
               positionMs: e.positionMs,
@@ -244,7 +261,8 @@ export function useVideoPreviewStatus(
         nativeTsRef.current,
         nowRef.current,
         smoothPosition,
-        cacheRef.current
+        cacheRef.current,
+        edgeRef.current
       ),
     () => snapRef.current
   );

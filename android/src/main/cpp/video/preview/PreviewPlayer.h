@@ -40,21 +40,17 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
-  /**
-   * Test-only fault (`__testFaults.audioOutputFailAfterMs` of the create
-   * options, for the device checks): the sound output reports a failure this
-   * long after it opened. 0: off.
-   */
-  int64_t testAudioOutputFailAfterMs = 0;
 };
 
 /**
- * Makes and configures the view's renderer for `track` (the platform's
- * decoder choice for it); null with `*st` when it cannot.
+ * Makes and configures the view's renderer for `track` on the decoder
+ * `provider`, a step of the preview's display plan (null: the platform's
+ * default decoder, for a stream the catalog has no row for); null with `*st`
+ * when it cannot. The player walks the plan and holds the step's slot.
  */
-using VideoRendererFactory =
-    std::function<std::unique_ptr<IVideoRenderer>(const VideoTrackInfo& track,
-                                                  Status* st)>;
+using VideoRendererFactory = std::function<std::unique_ptr<IVideoRenderer>(
+    const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
+    Status* st)>;
 
 /**
  * What `seekTo`, `seekBy`, `stepFrame` and `seekToLiveEdge` resolve with
@@ -106,6 +102,13 @@ class PreviewPlayer {
   PreviewSeekOutcome StepFrame(int direction, SeekDone done = {});
   PreviewSeekOutcome SeekToLiveEdge(SeekDone done = {});
 
+  /**
+   * Where the player reads the time: its pump, its live checks and the
+   * monotonic clocks it makes (the default one, and the one that takes over
+   * when the sound fails). The host's monotonic clock unless set; set it
+   * before Prepare (it replaces the clock with a monotonic one on `now`).
+   */
+  void SetTimeSource(TimeSource now);
   void SetClock(std::unique_ptr<IPlaybackClock> clock) {
     clock_ = std::move(clock);
   }
@@ -130,15 +133,23 @@ class PreviewPlayer {
     video_ = ownedVideo_.get();
   }
   /**
-   * A view attached: its renderer is made by `make` and the preview seeks to
-   * show its frame. A live buffer without its codec config yet (the view
-   * attached before the producer's first packets) keeps `make` until the
-   * config arrives and makes the renderer then, on the pump thread; a detach,
-   * a release or a buffer that finishes without a config ends the wait.
+   * A view attached: its renderer is made by `make` on the display plan
+   * (MakeOnDisplayPlan) and the preview seeks to show its frame. A live
+   * buffer without its codec config yet (the view attached before the
+   * producer's first packets) keeps `make` until the config arrives and makes
+   * the renderer then, on the pump thread; a detach, a release or a buffer
+   * that finishes without a config ends the wait. When every decoder of the
+   * plan is taken the result is VIDEO_PREVIEW_DECODER_BUSY: the view keeps
+   * waiting (`videoAttached` false), the pump tries again every 250 ms and
+   * takes a decoder when one is released, and play() rejects with the code
+   * until then (it tries once more first). A preview without a view plays
+   * its sound without a display slot.
    */
   Status AttachVideo(VideoRendererFactory make);
   /** A view waits for the live buffer's codec config. */
   bool videoWaitsForConfig() const;
+  /** A view waits for a display decoder: every one its plan allows is taken. */
+  bool videoWaitsForDecoder() const;
   /**
    * The view's surface/layer is going away (unmount, off screen, other
    * player). Renderers draw into it without owning it, so the renderer and
@@ -171,6 +182,16 @@ class PreviewPlayer {
   const std::string& audioFailure() const { return audioFailCode_; }
   /** Times the sound output ran dry while playing (`stats.audioUnderruns`). */
   int64_t audioUnderruns() const { return underruns_.load(); }
+  /**
+   * Fault injection for the host tests and the example app's device checks
+   * (not a create option, not in the native module's spec). A device build
+   * reaches it only through the `SherpaOnnxPreviewTestFaults` module, which
+   * is compiled in with the example's build flag (gradle property
+   * `sherpaOnnxTestFaults`, podspec `ENV['SHERPA_ONNX_TEST_FAULTS']`). The
+   * sound output reports a failure `afterMs` from now, as a dead AudioTrack
+   * does, handled by the pump like a real one.
+   */
+  void FailAudioOutputAfter(int64_t afterMs);
 
   std::string SnapshotJson() const;
 
@@ -196,9 +217,26 @@ class PreviewPlayer {
    * (`Evicted`).
    */
   void CheckLiveData(int64_t clockUs);
-  /** Makes the view's renderer for the buffer's track and attaches it. */
+  /**
+   * Makes the view's renderer for the buffer's track and attaches it; when
+   * every display decoder is taken the view waits for one (`videoBusy_`).
+   */
   Status MakeVideoRenderer(const VideoRendererFactory& make);
-  /** A waiting view: its renderer once the codec config arrived, or the end of the wait. */
+  /**
+   * The view's renderer on the display plan for `track`: each step in turn
+   * (the decoder the preview switched to first), each on its slot in the
+   * codec arbiter, whose lease the player then holds. A step whose slot is
+   * full is skipped; when no step could be used and one of them was full the
+   * result is VIDEO_PREVIEW_DECODER_BUSY (with the holders). No plan: the
+   * platform's default decoder, without a slot.
+   */
+  std::unique_ptr<IVideoRenderer> MakeOnDisplayPlan(const VideoTrackInfo& track,
+                                                    const VideoRendererFactory& make,
+                                                    Status* st);
+  /**
+   * A waiting view: its renderer once the codec config arrived or a display
+   * decoder may be free again (every 250 ms), or the end of the wait.
+   */
   void AttachWaitingVideo();
   /**
    * The sound output reported a failure (inside a write, on the feeder's
@@ -206,6 +244,12 @@ class PreviewPlayer {
    * output and drops the audio feeder.
    */
   void HandleAudioFailure();
+  /**
+   * The output's timestamp (frame presented, its host time), when it is one of
+   * the sound written since the last flush; false otherwise (the clock then
+   * reads the output's head position, which a flush resets).
+   */
+  bool OutputTimestamp(int64_t* framePosition, int64_t* nanoTime);
   /** Counts the times the output ran dry while playing; polls the output's own count. */
   void TrackUnderruns();
   /** The buffer's track now (a live buffer's is set by its producer). */
@@ -222,13 +266,12 @@ class PreviewPlayer {
   std::unique_ptr<IVideoRenderer> MakeSurfaceRenderer(
       const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
       Status* st);
-  /** The surface renderer for `track` on the decoder the plan picks for it. */
-  std::unique_ptr<IVideoRenderer> MakeDisplayRenderer(const VideoTrackInfo& track,
-                                                      Status* st);
   void HandleRendererFailure();
 #endif
 
   std::string id_;
+  /** Empty: the host's monotonic clock (SetTimeSource). */
+  TimeSource now_;
   std::shared_ptr<VideoEntry> entry_;
   /** `entry_` when it is a live buffer (its edge and range are read each pump). */
   std::shared_ptr<LiveVideoEntry> live_;
@@ -238,15 +281,27 @@ class PreviewPlayer {
   /** The completion of the running seek command. */
   SeekDone pendingSeek_;
   std::string audioInterruption_;
-  /** The view waiting for the live buffer's codec config (AttachVideo). */
+  /** The view waiting for the live buffer's codec config or a display decoder (AttachVideo). */
   VideoRendererFactory pendingVideo_;
+  /** Not ok while the waiting view's decoders are all taken (VIDEO_PREVIEW_DECODER_BUSY). */
+  Status videoBusy_ = Status::Ok();
+  /** When the waiting view last tried for a decoder. */
+  int64_t lastBusyTryNs_ = 0;
+  sherpa_onnx::codec::Decision displayDecision_;
+  sherpa_onnx::codec::Plan displayPlan_;
+  // One switch per preview when the chosen decoder cannot show the stream
+  // (Android).
+  DisplayFallback displayFallback_;
+  // The decoder the preview switched to; a re-attached view starts there.
+  std::string fallbackProvider_;
   /** A failure of the sound output, handled by the next pump (HandleAudioFailure). */
   std::atomic<bool> audioFailPending_{false};
   Status audioFail_ = Status::Ok();
   std::string audioFailCode_;
-  /** When the sound output was first opened (the test fault counts from it). */
-  int64_t audioOpenNs_ = 0;
-  bool testFaultFired_ = false;
+  /** When the sound output was last flushed (a seek): older timestamps are stale. */
+  int64_t audioFlushNs_ = 0;
+  /** When the injected output failure is due (0: none; FailAudioOutputAfter). */
+  int64_t injectedAudioFailNs_ = 0;
   /** stats.audioUnderruns. */
   std::atomic<int64_t> underruns_{0};
   /** Episodes counted by the player for an output without a count of its own. */
@@ -297,12 +352,6 @@ class PreviewPlayer {
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
-  sherpa_onnx::codec::Decision displayDecision_;
-  sherpa_onnx::codec::Plan displayPlan_;
-  // One switch per preview when the chosen decoder cannot show the stream.
-  DisplayFallback displayFallback_;
-  // The decoder the preview switched to; a re-attached surface starts there.
-  std::string fallbackProvider_;
   std::atomic<bool> rendererFailPending_{false};
   Status rendererFail_ = Status::Ok();
 #endif
