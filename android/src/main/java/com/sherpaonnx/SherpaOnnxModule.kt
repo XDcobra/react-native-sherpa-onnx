@@ -1163,6 +1163,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "sherpa-audio-decode").apply { isDaemon = true }
   }
+  // Live image buffer writes (append, single-image ingest, finalize): off the
+  // module queue, one after the other in call order, as they ran there.
+  private val liveImageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "sherpa-live-image").apply { isDaemon = true }
+  }
 
   private data class FileIngestStatus(
     @Volatile var isRunning: Boolean = true,
@@ -4302,6 +4307,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun appendLiveImageFrame(bufferId: String, base64Bytes: String, promise: Promise) {
+    liveImageExecutor.execute { appendLiveImageFrameOnWorker(bufferId, base64Bytes, promise) }
+  }
+
+  private fun appendLiveImageFrameOnWorker(bufferId: String, base64Bytes: String, promise: Promise) {
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val bytes = android.util.Base64.decode(base64Bytes, android.util.Base64.DEFAULT)
@@ -4319,6 +4328,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun ingestFileToLiveImageBuffer(
+    source: ReadableMap,
+    bufferId: String,
+    promise: Promise,
+  ) {
+    // Reads the whole file (a content:// stream can be slow): off the module
+    // queue, so other calls answer meanwhile; in order with append / finalize.
+    liveImageExecutor.execute { ingestFileToLiveImageBufferOnWorker(source, bufferId, promise) }
+  }
+
+  private fun ingestFileToLiveImageBufferOnWorker(
     source: ReadableMap,
     bufferId: String,
     promise: Promise,
@@ -4350,6 +4369,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun finalizeLiveImageBuffer(bufferId: String, promise: Promise) {
+    // After the appends and ingests called before it.
+    liveImageExecutor.execute { finalizeLiveImageBufferOnWorker(bufferId, promise) }
+  }
+
+  private fun finalizeLiveImageBufferOnWorker(bufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.finishLive(bufferId)
