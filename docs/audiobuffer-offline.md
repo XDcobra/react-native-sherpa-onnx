@@ -471,6 +471,8 @@ Assertions check output sample rate, sample count (exact `Resampler` length form
 | --- | --- |
 | `wav`, `mp3`, `ogg`, `flac`, `mov` (m4a/mp4/mov/3gp), `matroska` (mkv/webm/mka), `aac` (ADTS) | `aac`, `mp3`, `vorbis`, `flac`, `opus`, `pcm_s16le`, `pcm_f32le`, `pcm_s32le`, `pcm_u8` |
 
+The encoder priming the file declares (an MP4 edit list or iTunSMPB tag, the Opus pre-skip, the MP3 encoder delay) is dropped: PCM sample 0 is the first real sample. The encoder padding inside an MP4's last AAC packet (less than one frame) is still delivered.
+
 Android stream-only `contentUri` is copied to a decode temp and deleted after decode (not `fileio_nofd`).
 
 Out of scope: video pixels (use [`videobuffer`](videobuffer-offline.md)), AC-3 / E-AC-3 / DTS, WMA, AMR, AVI / MPEG-TS as audio containers.

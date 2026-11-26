@@ -1,6 +1,7 @@
 #include "demux/FfmpegDemuxer.h"
 
 #include "VideoLog.h"
+#include "audio/AudioPriming.h"
 #include "core/FileIo.h"
 #include "demux/BitstreamUtil.h"
 
@@ -149,6 +150,59 @@ int64_t TbToUs(AVRational tb, int64_t ts) {
     return 0;
   }
   return av_rescale_q(ts, tb, {1, 1000000});
+}
+
+/** The encoder priming the container declares for audio stream `st`, whose first
+ *  packet is at `firstTs` (in `tb`), into `info->initialPaddingSamples`. */
+void ResolveAudioPrimingInto(AVFormatContext* fmt, AVStream* st, int64_t firstTs,
+                             AVRational tb, AudioTrackInfo* info) {
+  AudioPrimingSignals s;
+  s.sampleRate = st->codecpar->sample_rate;
+  s.initialPadding = st->codecpar->initial_padding;
+  s.timeBase = {tb.num, tb.den};
+  s.firstTs = firstTs;
+  if (st->start_time != AV_NOPTS_VALUE) {
+    s.startTime = av_rescale_q(st->start_time, st->time_base, tb);
+  }
+  const AVDictionaryEntry* smpb = av_dict_get(fmt->metadata, "iTunSMPB", nullptr, 0);
+  if (smpb == nullptr) {
+    smpb = av_dict_get(st->metadata, "iTunSMPB", nullptr, 0);
+  }
+  if (smpb != nullptr && smpb->value != nullptr) {
+    s.iTunSmpb = smpb->value;
+  }
+  const AudioPriming p = ResolveAudioPriming(s);
+  info->initialPaddingSamples = p.samples;
+  VIDEO_LOGI("video.audio priming=%lld source=%s (initial_padding=%d)",
+             static_cast<long long>(p.samples), AudioPrimingSourceName(p.source),
+             st->codecpar->initial_padding);
+}
+
+/**
+ * Duration of the last of `entries` (sorted audio packets): a whole frame (the
+ * codec's frame size, else the spacing of the packets before it: FFmpeg 8 sets
+ * no frame size for AAC in MP4), cut at `declaredEndUs` when the stream's
+ * declared end lies inside it (the encoder's padding after the last sample is
+ * not sound; FFmpeg 9 marks the same cut as discard padding). INT64_MIN: none.
+ */
+int32_t LastAudioPacketDurationUs(const std::vector<AudioPacketEntry>& entries,
+                                  int frameSize, int sampleRate,
+                                  int64_t declaredEndUs) {
+  if (entries.empty()) {
+    return 0;
+  }
+  int64_t whole = 0;
+  if (sampleRate > 0 && frameSize > 0) {
+    whole = (1000000LL * frameSize) / sampleRate;
+  } else if (entries.size() > 1) {
+    whole = entries.back().ptsUs - entries[entries.size() - 2].ptsUs;
+  }
+  const int64_t lastUs = entries.back().ptsUs;
+  if (declaredEndUs != INT64_MIN && declaredEndUs > lastUs &&
+      (whole <= 0 || declaredEndUs - lastUs < whole)) {
+    whole = declaredEndUs - lastUs;
+  }
+  return static_cast<int32_t>(std::max<int64_t>(whole, 0));
 }
 
 /** Luma bits per sample of the coded stream: 8 when the container is silent. */
@@ -956,15 +1010,16 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
     const int sampleRate = audio_->sampleRate;
     if (!audio.empty()) {
       audio_->startUs = audio.front().ptsUs;
+      ResolveAudioPrimingInto(impl_->fmt, impl_->fmt->streams[impl_->audioStream],
+                              audio.front().ptsUs, {1, 1000000}, &*audio_);
     }
-    for (size_t i = 0; i < audio.size(); ++i) {
-      if (i + 1 < audio.size()) {
-        audio[i].durationUs =
-            static_cast<int32_t>(audio[i + 1].ptsUs - audio[i].ptsUs);
-      } else if (sampleRate > 0 && frameSize > 0) {
-        audio[i].durationUs =
-            static_cast<int32_t>((1000000LL * frameSize) / sampleRate);
-      }
+    for (size_t i = 0; i + 1 < audio.size(); ++i) {
+      audio[i].durationUs =
+          static_cast<int32_t>(audio[i + 1].ptsUs - audio[i].ptsUs);
+    }
+    if (!audio.empty()) {
+      audio.back().durationUs =
+          LastAudioPacketDurationUs(audio, frameSize, sampleRate, INT64_MIN);
     }
     VIDEO_LOGI("video.audio scan packets=%zu", audio.size());
     audioTimeline_.AssignImmutable(std::move(audio));
@@ -1154,11 +1209,15 @@ Status FfmpegDemuxer::BuildAudioIndex() {
 
   std::vector<AudioPacketEntry> entries;
   const int n = avformat_index_get_entries_count(st);
+  int64_t firstTs = INT64_MIN;
   if (n > 0) {
     entries.reserve(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) {
       const AVIndexEntry* e = avformat_index_get_entry(st, i);
       if (!e) continue;
+      if (firstTs == INT64_MIN || e->timestamp < firstTs) {
+        firstTs = e->timestamp;
+      }
       AudioPacketEntry a;
       a.ptsUs = TbToUs(st->time_base, e->timestamp);
       a.fileOffset = e->pos;
@@ -1172,14 +1231,22 @@ Status FfmpegDemuxer::BuildAudioIndex() {
     if (!entries.empty()) {
       audio_->startUs = entries.front().ptsUs;
     }
-    for (size_t i = 0; i < entries.size(); ++i) {
-      if (i + 1 < entries.size()) {
-        entries[i].durationUs = static_cast<int32_t>(
-            entries[i + 1].ptsUs - entries[i].ptsUs);
-      } else if (info.sampleRate > 0 && info.frameSize > 0) {
-        entries[i].durationUs = static_cast<int32_t>(
-            (1000000LL * info.frameSize) / info.sampleRate);
-      }
+    // FFmpeg 8 reports the priming of an MP4 edit list (AAC, MP3) only by
+    // moving the first packets before the stream's start, not as
+    // initial_padding: take it from there, for every path that decodes.
+    ResolveAudioPrimingInto(impl_->fmt, st, firstTs, st->time_base, &*audio_);
+    for (size_t i = 0; i + 1 < entries.size(); ++i) {
+      entries[i].durationUs = static_cast<int32_t>(
+          entries[i + 1].ptsUs - entries[i].ptsUs);
+    }
+    // The track ends at its declared duration (the edit list's, else the
+    // sample table's), which may end inside the last packet.
+    const int64_t declaredEndUs = st->duration != AV_NOPTS_VALUE && st->duration > 0
+                                      ? TbToUs(st->time_base, st->duration)
+                                      : INT64_MIN;
+    if (!entries.empty()) {
+      entries.back().durationUs = LastAudioPacketDurationUs(
+          entries, info.frameSize, info.sampleRate, declaredEndUs);
     }
   }
   audioTimeline_.AssignImmutable(std::move(entries));
@@ -1251,6 +1318,7 @@ Status FfmpegDemuxer::ReadAudioMov(int64_t index, EncodedPacket* out) {
   EncodedPacket pkt;
   pkt.ptsUs = e.ptsUs;
   pkt.dtsUs = e.ptsUs;
+  pkt.durationUs = e.durationUs;
   pkt.payload.resize(e.size);
   const int64_t n =
       DefaultFileIo().Pread(impl_->fd, pkt.payload.data(), e.size, e.fileOffset);
@@ -1302,6 +1370,8 @@ Status FfmpegDemuxer::ReadAudioMatroska(int64_t index, EncodedPacket* out) {
     EncodedPacket ep;
     ep.ptsUs = TbToUs(st->time_base, pkt->pts);
     ep.dtsUs = TbToUs(st->time_base, pkt->dts);
+    ep.durationUs = gst.ok ? target.durationUs
+                           : (pkt->duration > 0 ? TbToUs(st->time_base, pkt->duration) : 0);
     ep.payload.assign(pkt->data, pkt->data + pkt->size);
     if (!gst.ok) {
       AudioPacketEntry a;

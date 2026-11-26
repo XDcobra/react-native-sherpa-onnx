@@ -1,5 +1,7 @@
 #include "live/AudioPacketRing.h"
 
+#include <algorithm>
+
 namespace sherpa_onnx {
 namespace video {
 
@@ -59,26 +61,40 @@ Status AudioPacketRing::Append(const EncodedPacket& pkt, AudioTimeline* timeline
   if (timeline) {
     AudioPacketEntry e;
     e.ptsUs = pkt.ptsUs;
+    e.durationUs = static_cast<int32_t>(std::max<int64_t>(pkt.durationUs, 0));
     e.size = static_cast<uint32_t>(pkt.payload.size());
     timeline->Append(e);
   }
-  while (!packets_.empty()) {
-    const int64_t span = packets_.back().ptsUs - packets_.front().ptsUs;
-    if (bytes_ <= ringMaxBytes_ && span <= ringSeconds_ * 1000000) break;
-    bytes_ -= static_cast<int64_t>(packets_.front().payload.size());
-    packets_.erase(packets_.begin());
-    ++firstIndex_;
+  // The byte cap is hard; the time window is ringSeconds back from the newest
+  // packet, with the pre-roll of its first packet (as EvictBefore keeps it).
+  while (!packets_.empty() && bytes_ > ringMaxBytes_) {
+    DropFrontLocked();
   }
+  DropBeforeLocked(packets_.empty() ? INT64_MIN
+                                    : packets_.back().ptsUs - ringSeconds_ * 1000000);
   return Status::Ok();
 }
 
 void AudioPacketRing::EvictBefore(int64_t keepStartUs) {
   std::lock_guard<std::mutex> lock(mu_);
-  while (!packets_.empty() && packets_.front().ptsUs < keepStartUs) {
-    bytes_ -= static_cast<int64_t>(packets_.front().payload.size());
-    packets_.erase(packets_.begin());
-    ++firstIndex_;
+  DropBeforeLocked(keepStartUs);
+}
+
+void AudioPacketRing::DropBeforeLocked(int64_t keepStartUs) {
+  // Kept: the packet that holds keepStartUs and the one before it, the
+  // pre-roll its decode needs (the reads start there too, AudioPacketReader::
+  // SeekTo). At the stream's start that is the packet with the encoder priming
+  // (AAC: before 0): without it the first real frame decodes without its
+  // pre-roll and a reader takes the packet after it for the stream's start.
+  while (packets_.size() >= 3 && packets_[2].ptsUs <= keepStartUs) {
+    DropFrontLocked();
   }
+}
+
+void AudioPacketRing::DropFrontLocked() {
+  bytes_ -= static_cast<int64_t>(packets_.front().payload.size());
+  packets_.erase(packets_.begin());
+  ++firstIndex_;
 }
 
 }  // namespace video

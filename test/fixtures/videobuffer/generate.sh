@@ -221,6 +221,52 @@ fi
   -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
   -shortest "$OUT/av_clicks_mp3.mp4"
 
+# The no-edit-list clicks with the priming declared only by an iTunSMPB tag
+# (priming 1024, remainder 384, 144000 samples), as iTunes-style encoders write
+# it: a moov-level udta/meta/ilst/---- box appended to the moov at the file's end.
+python3 - "$OUT/av_clicks_aac_noedit.mp4" "$OUT/av_clicks_aac_smpb.mp4" <<'PY'
+import struct, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = bytearray(open(src, "rb").read())
+def box(t, payload): return struct.pack(">I4s", 8 + len(payload), t) + payload
+def full(t, payload): return box(t, b"\0\0\0\0" + payload)
+smpb = b" 00000000 00000400 00000180 0000000000023280 00000000 00000000 00000000"
+item = box(b"----", full(b"mean", b"com.apple.iTunes") + full(b"name", b"iTunSMPB") +
+           box(b"data", struct.pack(">II", 1, 0) + smpb))
+hdlr = full(b"hdlr", b"\0\0\0\0" + b"mdir" + b"appl" + b"\0" * 8 + b"\0")
+udta = box(b"udta", full(b"meta", hdlr + box(b"ilst", item)))
+off = 0
+while off < len(data):
+    size, typ = struct.unpack(">I4s", data[off:off + 8])
+    if typ == b"moov":
+        assert off + size == len(data), "moov must be last (chunk offsets stay)"
+        struct.pack_into(">I", data, off, size + len(udta))
+        data += udta
+        break
+    off += size
+open(dst, "wb").write(bytes(data))
+PY
+
+# The clicks as a fragmented MP4 (moov written after the first fragment, so it
+# keeps the edit list from 1024): FFmpeg indexes it without its edit-list code.
+"${FFMPEG[@]}" -i "$OUT/av_clicks_aac.mp4" -c copy -movflags +frag_keyframe+delay_moov \
+  "$OUT/av_clicks_aac_frag.mp4"
+
+# Late audio with the priming marked by the edit list (as an Apple encoder
+# writes it): an empty edit of 0.5 s, then media from 1024 on. The audio
+# edit list of av_audio_late.mp4 is rewritten in place (same entry count).
+python3 - "$OUT/av_audio_late.mp4" "$OUT/av_audio_late_elst.mp4" <<'PY'
+import struct, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = bytearray(open(src, "rb").read())
+old = struct.pack(">Iii", 22976, -1, 0x10000) + struct.pack(">Iii", 73024, 0, 0x10000)
+new = struct.pack(">Iii", 24000, -1, 0x10000) + struct.pack(">Iii", 72000, 1024, 0x10000)
+at = data.find(old)
+assert at > 0 and data.find(old, at + 1) < 0, "audio edit list not found once"
+data[at:at + len(old)] = new
+open(dst, "wb").write(bytes(data))
+PY
+
 # AC-3 audio (unsupported in shipped FFmpeg) — skip if encoder missing
 "${FFMPEG[@]}" -f lavfi -i "color=c=black:s=160x120:r=30:d=1" \
   -f lavfi -i "sine=frequency=440:duration=1" \
