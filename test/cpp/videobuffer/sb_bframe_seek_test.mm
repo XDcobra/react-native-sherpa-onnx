@@ -9,6 +9,7 @@
 #include "SampleBufferAudioRenderer.h"
 #include "SampleBufferVideoRenderer.h"
 #include "VideoRegistry.h"
+#include "VideoToolboxDecoder.h"
 #include "decode/FfmpegVideoDecoder.h"
 #include "preview/VideoFeeder.h"
 
@@ -20,8 +21,10 @@ using namespace sherpa_onnx::video::preview;
 // result, the position and the time the clock starts from, so it must be the frame the
 // layer displays first: the lowest pts at or after the target (presentation order),
 // whatever order the packets go in. The hardware renderer hands packets to the display
-// layer, which decodes them itself; the software renderer decodes with a decoder whose
-// output lags its input (B-frame reorder, frame threads).
+// layer, which decodes them itself; the software renderer decodes with FFmpeg (output in
+// presentation order, lagging its input: B-frame reorder, frame threads) or with
+// VideoToolbox's software decoder (output in decode order, asynchronously; the default
+// display decoder on the simulator, which has no hardware decoder).
 //
 // Frame N of the clip is at N/30 s.
 namespace {
@@ -92,6 +95,7 @@ struct Rig {
     for (int i = 0; i < 400 && first < 0; ++i) {
       feeder.Pump();
       Spin(0.002);
+      renderer->Drain(tUs, 0, 0);  // the player's pump drains the renderer each tick
     }
     if (first >= 0) clock->SetRate(0, first);
     renderer->onFirstFrameShown = nullptr;
@@ -126,9 +130,11 @@ void HardwareRenderer(Rig* rig, SampleBufferVideoRenderer* r) {
   rig->renderer = r;
 }
 
-void SoftwareRenderer(Rig* rig, DecodedSampleBufferRenderer* r) {
+void SoftwareRenderer(Rig* rig, DecodedSampleBufferRenderer* r,
+                      std::shared_ptr<DecoderBackend> decoder =
+                          std::make_shared<FfmpegVideoDecoder>()) {
   r->SetLayer((__bridge void*)rig->layer);
-  r->SetDecoder(std::make_shared<FfmpegVideoDecoder>());
+  r->SetDecoder(std::move(decoder));
   ASSERT_TRUE(r->Configure(rig->track()).ok);
   rig->renderer = r;
 }
@@ -150,6 +156,22 @@ TEST(IosPreviewBFrameSeek, SoftwareRendererReportsTheTargetFrame) {
   DecodedSampleBufferRenderer renderer;
   ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &renderer));
   ExpectExactSeeksLandOnTheTargetFrame(&rig, "software");
+  renderer.Close();
+}
+
+TEST(IosPreviewBFrameSeek, SoftwareRendererOnVideoToolboxReportsTheTargetFrame) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  DecodedSampleBufferRenderer renderer;
+  ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(
+      &rig, &renderer,
+      std::make_shared<VideoToolboxDecoder>(VideoToolboxDecoder::Mode::Software)));
+  ExpectExactSeeksLandOnTheTargetFrame(&rig, "software (VideoToolbox)");
+  EXPECT_EQ(rig.Seek(1250000, SeekMode::ClosestKeyframe), FramePts(30))
+      << "software (VideoToolbox), keyframe seek";
+  EXPECT_NEAR(static_cast<double>(rig.Seek(4990000, SeekMode::Accurate)),
+              static_cast<double>(FramePts(149)), 1.0)
+      << "software (VideoToolbox), last frame";
   renderer.Close();
 }
 

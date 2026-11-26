@@ -1522,9 +1522,11 @@ if(APPLE)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
     )
     target_include_directories(videobuffer_demux_host_test PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
     )
     target_link_libraries(videobuffer_demux_host_test PRIVATE
       "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
