@@ -17,6 +17,11 @@ class AudioPacketReader {
   explicit AudioPacketReader(std::shared_ptr<VideoEntry> entry);
 
   Status SeekTo(int64_t tUs);
+  /** The next `Next` reads packet `index`. */
+  void SetNextIndex(int64_t index) {
+    index_ = index < 0 ? 0 : index;
+    eos_ = false;
+  }
   Result<EncodedPacket> Next(int timeoutMs);
   /**
    * After `Next` reported a packet the live ring dropped: moves to the oldest

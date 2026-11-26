@@ -1915,22 +1915,27 @@ static std::string pa_tempDir() {
 
     std::string spoolPath;
     bool isTemporary = false;
+    // 0: the spool keeps the whole session; > 0: the newest seconds (PaLiveEntry enforces it).
+    double spoolMaxSeconds = 0;
+    auto validCap = [](double v) { return std::isfinite(v) && v > 0; };
 
     if (retentionMode == "none") {
       // No spool
       spoolPath = "";
     } else if (retentionMode == "auto" || retentionMode == "session" || retentionMode == "maxSeconds") {
-      if (retentionMode == "maxSeconds" && retentionSec <= 0) {
-        reject(kPAErrInvalidArgument, @"retention.mode 'maxSeconds' requires seconds > 0", nil);
-        return;
+      if (retentionMode == "maxSeconds") {
+        if (!validCap(retentionSec)) {
+          reject(kPAErrInvalidArgument, @"retention.mode 'maxSeconds' requires a finite seconds > 0", nil);
+          return;
+        }
+        spoolMaxSeconds = retentionSec;
       }
-      // NOTE: Native trim enforcement for auto/maxSeconds is not implemented yet.
-      // These modes currently keep session-long spool data.
+      // 'auto' and 'session' keep the whole session.
       if (!retentionPath.empty()) {
         spoolPath = retentionPath;
       } else {
         NSString *tmpDir = NSTemporaryDirectory();
-        NSString *tmpFile = [NSString stringWithFormat:@"live_spool_%llu.wav", (unsigned long long)(CFAbsoluteTimeGetCurrent() * 1000.0)];
+        NSString *tmpFile = [NSString stringWithFormat:@"live_spool_%@.wav", [[NSUUID UUID] UUIDString]];
         spoolPath = [[tmpDir stringByAppendingPathComponent:tmpFile] UTF8String];
       }
       // Only a spool path the SDK chose is deleted on release; a caller's path is kept.
@@ -1941,10 +1946,11 @@ static std::string pa_tempDir() {
       std::string retentionTrim = retentionTrimNS ? [retentionTrimNS UTF8String] : "session";
       if (retentionTrim == "maxSeconds") {
         double trimMaxSec = options.retentionTrimMaxSeconds().has_value() ? options.retentionTrimMaxSeconds().value() : 0.0;
-        if (trimMaxSec <= 0) {
-          reject(kPAErrInvalidArgument, @"retention.trim.maxSeconds must be > 0", nil);
+        if (!validCap(trimMaxSec)) {
+          reject(kPAErrInvalidArgument, @"retention.trim.maxSeconds must be a finite number > 0", nil);
           return;
         }
+        spoolMaxSeconds = trimMaxSec;
       } else if (retentionTrim != "auto" && retentionTrim != "session") {
         reject(kPAErrInvalidArgument, @"retention.trim must be 'auto', 'session', or {maxSeconds}", nil);
         return;
@@ -1998,6 +2004,9 @@ static std::string pa_tempDir() {
     );
     if (isTemporary) {
       entry->isTemporarySpool = true;
+    }
+    if (entry->hasActiveSpool) {
+      entry->setSpoolMaxSeconds(spoolMaxSeconds);
     }
     {
       std::lock_guard<std::mutex> lock(g_pa_mutex);

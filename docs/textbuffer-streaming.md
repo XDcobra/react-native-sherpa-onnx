@@ -43,7 +43,6 @@ import {
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextPartial,
-  readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
@@ -59,15 +58,17 @@ const liveText = await createLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   // Notify-only partials: pull text when needed (no payload dump on the bridge).
   onPartial: async (event) => {
-    // cheap: enough to know a hypothesis changed / endpoint fired
-    if (!event.isEndpoint) {
-      // only when you need the hypothesis text:
-      const partial = await readLiveTextPartial(event);
-      if (partial.length > 0) console.log('[partial]', partial);
-      return;
-    }
+    // cheap: enough to know a hypothesis changed
+    // only when you need the hypothesis text:
+    const partial = await readLiveTextPartial(event);
+    if (partial.length > 0) console.log('[partial]', partial);
+  },
+  // Notify-only commits (an STT endpoint commits one) — pull body/meta with readLiveTextSegment.
+  onSegment: async (e) => {
+    // cheap: enough for UI timing / count
+    console.log(`committed #${e.segmentIndex}`, `total=${e.totalSegments}`);
 
-    // Endpoint is a good checkpoint to pull newly committed segments.
+    // A commit is a good checkpoint to pull every segment not printed yet.
     const total = await getLiveTextBufferSegmentCount(liveText);
     if (total <= lastSegmentIndex) return;
 
@@ -80,15 +81,6 @@ const liveText = await createLiveTextBuffer({
       console.log(`[segment ${segment.segmentIndex}]`, segment.text);
     }
     lastSegmentIndex = total;
-  },
-  // Notify-only commits — pull body/meta with readLiveTextSegment.
-  onSegment: async (e) => {
-    // cheap: enough for UI timing / count
-    console.log(`committed #${e.segmentIndex}`, `total=${e.totalSegments}`);
-
-    // only when you need richness:
-    const seg = await readLiveTextSegment(e);
-    console.log(`[onSegment ${e.segmentIndex}]`, seg?.text);
   },
 });
 
@@ -244,6 +236,8 @@ const unsub = subscribeLiveTextBufferEvents(live, {
 // later:
 unsub();
 ```
+
+`onError` is reserved: native does not send `pipelineLiveTextError` yet. Failures reject the call that failed, and a pipeline reports them in its `completed` result.
 
 Use this for the **advanced "two-level" event story** (shared with `audiobuffer`):
 1. **Default:** Pass callbacks to `createLiveTextBuffer` and use `live.unsubscribeEvents()`.
@@ -460,7 +454,7 @@ The following codes are the relevant runtime outcomes for live/streaming text-bu
 ## Use case examples
 
 <details>
-<summary>Event-driven partial rendering with endpoint-triggered segment reads</summary>
+<summary>Event-driven partial rendering with commit-triggered segment reads</summary>
 
 ```ts
 let last = 0;
@@ -468,8 +462,8 @@ const liveText = await createLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (event) => {
     console.log('[partial]', await readLiveTextPartial(event));
-    if (!event.isEndpoint) return;
-
+  },
+  onSegment: async () => {
     const total = await getLiveTextBufferSegmentCount(liveText);
     if (total <= last) return;
     const fresh = await getLiveTextBufferSegments(liveText, last, total - last);

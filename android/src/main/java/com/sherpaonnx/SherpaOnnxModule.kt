@@ -2845,9 +2845,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val persistence: com.sherpaonnx.audio.pipeline.PersistenceConfig? = when (retentionModeStr) {
         "none" -> null
         "auto" -> {
-          // Auto currently keeps session-long spool data (trim enforcement not implemented yet).
+          // Auto: a session spool in a temporary file the SDK deletes on release.
           val tempDir = reactApplicationContext.cacheDir
-          val tempPath = java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+          val tempPath = java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = tempPath,
             retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.AUTO,
@@ -2856,7 +2856,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "session" -> {
           val path = retentionPath ?: run {
             val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -2864,12 +2864,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           )
         }
         "maxSeconds" -> {
-          if (retentionSeconds <= 0.0) {
-            throw IllegalArgumentException("retention mode 'maxSeconds' requires retentionSeconds > 0")
+          if (!(retentionSeconds > 0.0 && retentionSeconds.isFinite())) {
+            throw IllegalArgumentException("retention mode 'maxSeconds' requires a finite retentionSeconds > 0")
           }
           val path = retentionPath ?: run {
             val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -2889,8 +2889,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           val trimMaxSeconds = if (trimStr == "maxSeconds" && options.hasKey("retentionTrimMaxSeconds") && !options.isNull("retentionTrimMaxSeconds"))
             options.getDouble("retentionTrimMaxSeconds") else 0.0
-          if (trimStr == "maxSeconds" && trimMaxSeconds <= 0.0) {
-            throw IllegalArgumentException("retentionTrim 'maxSeconds' requires retentionTrimMaxSeconds > 0")
+          if (trimStr == "maxSeconds" && !(trimMaxSeconds > 0.0 && trimMaxSeconds.isFinite())) {
+            throw IllegalArgumentException("retentionTrim 'maxSeconds' requires a finite retentionTrimMaxSeconds > 0")
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -4734,7 +4734,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (!err.isNullOrEmpty()) {
         promise.reject(err, raw["errorMessage"] as? String ?: err)
       } else {
-        promise.resolve(null)
+        val map = Arguments.createMap()
+        // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
+        map.putDouble("mediaStartMs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble() / 1000.0)
+        promise.resolve(map)
       }
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL", e.message, e)

@@ -276,11 +276,12 @@ export interface LiveTextBufferPartialEvent {
   /** Current partial window length in UTF-16 code units. */
   utf16Length: number;
   revision: number;
-  /** Present when online recognizer detects endpoint. */
-  isEndpoint?: boolean;
 }
 
-/** Live text buffer error event. */
+/**
+ * Live text buffer error event. Reserved: native does not send it yet (errors reject the
+ * call that failed, and a pipeline reports them in its `completed` result).
+ */
 export interface LiveTextBufferErrorEvent {
   liveBufferId?: string;
   message: string;
