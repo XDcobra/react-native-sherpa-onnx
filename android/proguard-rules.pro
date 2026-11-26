@@ -40,6 +40,7 @@
     boolean timestamp(long[]);
     long headPosition();
     long bufferFrames();
+    int underrunCount();
     void setVolume(float);
     void release();
 }

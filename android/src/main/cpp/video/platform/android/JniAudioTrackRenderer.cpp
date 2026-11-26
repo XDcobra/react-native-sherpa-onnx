@@ -45,6 +45,8 @@ void JniAudioTrackRenderer::Bind(JNIEnv* env, jobject track) {
   bufferFrames_ = env->GetMethodID(cls, "bufferFrames", "()J");
   setVolume_ = env->GetMethodID(cls, "setVolume", "(F)V");
   release_ = env->GetMethodID(cls, "release", "()V");
+  underruns_ = env->GetMethodID(cls, "underrunCount", "()I");
+  if (underruns_ == nullptr && env->ExceptionCheck()) env->ExceptionClear();
   env->DeleteLocalRef(cls);
 }
 
@@ -182,6 +184,12 @@ bool JniAudioTrackRenderer::Timestamp(int64_t* framePosition, int64_t* nanoTime)
   if (framePosition) *framePosition = vals[0];
   if (nanoTime) *nanoTime = vals[1];
   return true;
+}
+
+int64_t JniAudioTrackRenderer::UnderrunCount() {
+  JNIEnv* env = Env();
+  if (env == nullptr || track_ == nullptr || underruns_ == nullptr) return -1;
+  return static_cast<int64_t>(env->CallIntMethod(track_, underruns_));
 }
 
 int64_t JniAudioTrackRenderer::HeadPosition() {

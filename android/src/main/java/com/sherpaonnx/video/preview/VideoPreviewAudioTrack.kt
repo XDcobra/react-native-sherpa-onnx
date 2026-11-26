@@ -105,6 +105,12 @@ internal class VideoPreviewAudioTrack(
     return t.playbackHeadPosition.toLong() and 0xffffffffL
   }
 
+  /** How often the track ran out of sound while it played (since it was created); -1 without a track. */
+  fun underrunCount(): Int {
+    val t = track ?: return -1
+    return t.underrunCount
+  }
+
   fun setVolume(v: Float) {
     userVolume = v.coerceIn(0f, 1f)
     track?.setVolume(userVolume * duckedVolume)
