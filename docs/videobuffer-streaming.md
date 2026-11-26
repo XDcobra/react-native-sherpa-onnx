@@ -190,7 +190,7 @@ For live buffers, `ref.info` from create/finalize is a snapshot — see [`info` 
 | `hasActiveSpool` | `true` when retention is not `'none'`. |
 | `liveEdgeUs` | Where the latest video frame ends: its PTS plus one frame interval (the shortest step among the latest frames, at most the nominal one). A gap in the picture or B-frame order does not move it past the latest frame. `seekableEndUs` is the same while the ring holds the latest frame. After finalize it is the buffer's one end: the preview's duration, `seekableEndUs`, an export's end and frame sampling to the end all use it. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
-| `audio` | Same shape as offline; `null` until the first audio packet. |
+| `audio` | Same shape as offline; `null` until the first audio packet. `startMs` / `durationMs` run from the first real sample (after the encoder priming the container declares) to the end of the newest audio packet, so a finished buffer reports the audio its file does: a clip whose sound and picture end together ends its audio at `liveEdgeUs`; sound that ends earlier keeps its earlier end. |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -442,7 +442,7 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 
 A negative or non-finite rate, or a `windowSeconds` that is not a finite number > 0, rejects with `VIDEO_INVALID_ARGUMENT`. A `startAt` option is rejected with `VIDEO_INVALID_ARGUMENT`.
 
-The tap starts at the oldest audio the live buffer still holds and reads on from there: on a ring-only or `maxSeconds` buffer that is later than the clip's start, and `mediaStartMs` says where. Audio the buffer drops before the tap reads it is skipped, not filled with silence. Each skip of more than 1 ms emits an `audioTapGap` event on `subscribeLiveVideoBufferEvents`: from PCM sample `sampleIndex` on, the media time is `mediaTimeMs` (and runs on with the samples), and `skippedMs` of audio is missing before it. Sample `i` before the first gap is at `mediaStartMs + i / sampleRate × 1000`.
+The tap starts at the oldest audio the live buffer still holds and reads on from there: on a ring-only or `maxSeconds` buffer that is later than the clip's start, and `mediaStartMs` says where. A ring-only buffer keeps, of the audio before its oldest frame, the packet that holds that frame's time and the one before it (the decoder's pre-roll); at the clip's start that is the packet with the encoder priming, so the tap of a ring that still holds the whole clip delivers the same PCM as the tap of a spooled buffer. Audio the buffer drops before the tap reads it is skipped, not filled with silence. Each skip of more than 1 ms emits an `audioTapGap` event on `subscribeLiveVideoBufferEvents`: from PCM sample `sampleIndex` on, the media time is `mediaTimeMs` (and runs on with the samples), and `skippedMs` of audio is missing before it. Sample `i` before the first gap is at `mediaStartMs + i / sampleRate × 1000`.
 
 ```ts
 const stopEvents = subscribeLiveVideoBufferEvents(live, (e) => {
