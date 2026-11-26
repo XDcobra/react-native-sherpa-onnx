@@ -251,10 +251,7 @@
     "!android/src/main/jniLibs",
     "!android/src/main/jniLibs/**",
     "!android/src/main/cpp/include",
-    "!android/src/main/cpp/include/**",
-    "!android/src/testFaults",
-    "!android/src/testFaults/**",
-    "!ios/videobuffer/preview/SherpaOnnxPreviewTestFaults.mm"
+    "!android/src/main/cpp/include/**"
   ],
   "scripts": {
     "example": "yarn workspace react-native-sherpa-onnx-example",
