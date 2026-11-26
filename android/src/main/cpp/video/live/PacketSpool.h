@@ -41,21 +41,27 @@ class PacketSpool {
               const VideoTrackInfo& track, const SpoolOptions& opts,
               const AudioTrackInfo* audio = nullptr);
   /**
-   * Non-blocking enqueue of the next presentation index (the caller spools
-   * exactly the packets its timeline holds). Overflow drops until next key +
-   * discontinuity. A MaxSeconds spool deletes its oldest segments here
-   * (event `spoolOverflow`).
+   * Non-blocking enqueue of the next packet in decode order (the caller
+   * spools exactly the packets its timeline holds, in the order they came).
+   * Overflow drops until next key + discontinuity. A MaxSeconds spool
+   * deletes its oldest segments here (event `spoolOverflow`).
    */
   Status Enqueue(const EncodedPacket& pkt);
   Status EnqueueAudio(const EncodedPacket& pkt);
-  /** `kErrFrameEvicted` for an index a MaxSeconds spool deleted. */
-  Status Read(int64_t presentationIndex, EncodedPacket* out);
+  /**
+   * By decode index (the timeline's decode order). `kErrFrameEvicted` for an
+   * index a MaxSeconds spool deleted.
+   */
+  Status Read(int64_t decodeIndex, EncodedPacket* out);
   Status ReadAudio(int64_t index, EncodedPacket* out);
   int64_t audioCount() const;
   Status Finish();
   void CloseAndDelete();
   bool active() const;
-  /** Presentation times of the oldest and newest frame still held. */
+  /**
+   * Presentation times of the first frame still held (a keyframe) and the
+   * latest one (with B-frames not the last packet's).
+   */
   TimeRange rangeUs() const;
   bool Recover();
   std::vector<SpoolEvent> TakeEvents();
@@ -90,7 +96,7 @@ class PacketSpool {
   std::string uuid_;
   std::vector<Segment> segments_;
   // Per record still held: file offset and absolute segment number. Index 0
-  // is presentation `firstPres_` (audio: `firstAudio_`).
+  // is decode index `firstPres_` (audio: `firstAudio_`).
   std::vector<int64_t> offsets_;
   std::vector<int> segmentOf_;
   std::vector<int64_t> audioOffsets_;

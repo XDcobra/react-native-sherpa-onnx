@@ -355,8 +355,11 @@ TEST_F(LiveBFrameOrder, AFinishedBufferHasOneEnd) {
     EXPECT_EQ(end, info.liveEdgeUs) << path;
     EXPECT_EQ(end, info.seekableRange.endUs) << path;
     EXPECT_EQ(end, live->LiveEdgeUs()) << path;
-    // One frame after the latest one.
-    EXPECT_NEAR(static_cast<double>(end - live->NewestFramePtsUs()), 33333.0, 1.0) << path;
+    // One frame after the latest one (the mkv's pts are whole milliseconds:
+    // its shortest step is 33 ms, and 9.967 s + 33 ms is its 10 s).
+    const int64_t afterLatest = end - live->NewestFramePtsUs();
+    EXPECT_GE(afterLatest, 33000) << path;
+    EXPECT_LE(afterLatest, 33334) << path;
     // The range up to the end holds every frame, and one frame back from the
     // end holds the last one only.
     IterateRequest all;

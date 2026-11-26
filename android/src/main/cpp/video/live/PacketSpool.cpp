@@ -317,8 +317,9 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
     ++nextPres_;
     if (range_.endUs == 0 && range_.startUs == 0) {
       range_.startUs = toWrite.ptsUs;
+      range_.endUs = toWrite.ptsUs;
     }
-    range_.endUs = toWrite.ptsUs;
+    range_.endUs = std::max(range_.endUs, toWrite.ptsUs);
     EvictLocked();
     return Status::Ok();
   }
@@ -363,18 +364,20 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
   segmentOf_.push_back(firstSegmentNo_ + static_cast<int>(segments_.size() - 1));
   cur.bytes = off;
   cur.count++;
+  // The latest frame, not the last packet (with B-frames an earlier frame).
   if (nextPres_ == 0) {
     range_.startUs = pkt.ptsUs;
+    range_.endUs = pkt.ptsUs;
   }
-  range_.endUs = pkt.ptsUs;
+  range_.endUs = std::max(range_.endUs, pkt.ptsUs);
   ++nextPres_;
   EvictLocked();
   return Status::Ok();
 }
 
-Status PacketSpool::Read(int64_t presentationIndex, EncodedPacket* out) {
+Status PacketSpool::Read(int64_t decodeIndex, EncodedPacket* out) {
   std::lock_guard<std::mutex> lock(mu_);
-  const int64_t rel = presentationIndex - firstPres_;
+  const int64_t rel = decodeIndex - firstPres_;
   if (out == nullptr || rel < 0 ||
       static_cast<size_t>(rel) >= offsets_.size()) {
     return Status::Fail(kErrFrameEvicted, "spool index");

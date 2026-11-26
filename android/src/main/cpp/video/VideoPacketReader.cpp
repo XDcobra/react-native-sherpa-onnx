@@ -20,18 +20,21 @@ Status VideoPacketReader::SeekToKeyframe(int64_t tUs) {
   if (!entry_ || !entry_->timeline()) {
     return Status::Fail(kErrBufferNotFound, "reader");
   }
-  const int64_t pres = entry_->timeline()->ClosestKeyframe(tUs);
-  decodeIndex_ = entry_->timeline()->DecodeIndexOf(pres);
+  // The keyframe and its decode index from one look (a live timeline moves).
+  Timeline::Located key;
+  decodeIndex_ =
+      entry_->timeline()->Locate(tUs, Timeline::Pick::ClosestKeyframe, &key)
+          ? key.decodeIndex
+          : -1;
   eos_ = false;
   return Status::Ok();
 }
 
-Status VideoPacketReader::SeekToKeyframeAtOrBefore(int64_t sampleIdx) {
+Status VideoPacketReader::SeekToKeyframeOf(const Timeline::Located& frame) {
   if (!entry_ || !entry_->timeline()) {
     return Status::Fail(kErrBufferNotFound, "reader");
   }
-  const int64_t pres = entry_->timeline()->KeyframeAtOrBefore(sampleIdx);
-  decodeIndex_ = entry_->timeline()->DecodeIndexOf(pres);
+  decodeIndex_ = frame.keyDecodeIndex;
   eos_ = false;
   return Status::Ok();
 }

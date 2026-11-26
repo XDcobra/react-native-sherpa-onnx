@@ -79,13 +79,13 @@ class VideoFeeder {
       // The frame an exact seek shows is the one nearest to the target (the
       // same midpoint rule as an exported frame), not the first one that
       // starts after it. Decoding starts at the keyframe at or before it.
-      int64_t idx = tl->FirstSampleAtOrAfterMid(requestedUs_);
-      if (idx >= tl->frameCount()) idx = tl->frameCount() - 1;
-      SampleEntry s;
-      if (tl->Get(idx, &s).ok) {
-        targetUs_ = s.ptsUs;
+      // Frame and keyframe from one look: in a live buffer that records, a
+      // late B-frame moves the frames after it one index up.
+      Timeline::Located at;
+      if (tl->Locate(requestedUs_, Timeline::Pick::Nearest, &at)) {
+        targetUs_ = at.ptsUs;
         preroll_ = true;
-        (void)reader_.SeekToKeyframeAtOrBefore(idx);
+        (void)reader_.SeekToKeyframeOf(at);
         return true;
       }
     }

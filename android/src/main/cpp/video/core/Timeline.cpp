@@ -1,14 +1,25 @@
 #include "core/Timeline.h"
 
 #include <algorithm>
-#include <limits>
+#include <cstdlib>
+#include <numeric>
 
 namespace sherpa_onnx {
 namespace video {
 
+namespace {
+constexpr int64_t kDefaultFrameUs = 33333;
+// Deep enough for the reorder of a B-frame stream.
+constexpr int64_t kRecentFrames = 8;
+}  // namespace
+
 void Timeline::Reserve(size_t n) {
   std::lock_guard<std::mutex> lock(mu_);
-  current_.reserve(std::min(n, kChunk));
+  samples_.reserve(n);
+  if (!immutable_) {
+    decodeToPres_.reserve(n);
+    presToDecode_.reserve(n);
+  }
 }
 
 void Timeline::Append(const SampleEntry& sample) {
@@ -16,30 +27,54 @@ void Timeline::Append(const SampleEntry& sample) {
   if (immutable_) {
     return;
   }
-  if (current_.size() >= kChunk) {
-    chunks_.push_back(std::move(current_));
-    current_.clear();
-    current_.reserve(kChunk);
+  const int64_t d = CountLocked();
+  samples_.push_back(sample);
+  // Its presentation position: after every frame with a pts <= its own, so
+  // frames with the same pts keep the order they came in.
+  auto at = std::upper_bound(
+      presToDecode_.begin(), presToDecode_.end(), sample.ptsUs,
+      [this](int64_t pts, int64_t dec) {
+        return pts < samples_[static_cast<size_t>(dec)].ptsUs;
+      });
+  const auto p = static_cast<size_t>(at - presToDecode_.begin());
+  presToDecode_.insert(at, d);
+  decodeToPres_.push_back(static_cast<int64_t>(p));
+  // The frames presented after it moved one index up (a late B-frame: a few
+  // at the tail).
+  for (size_t i = p + 1; i < presToDecode_.size(); ++i) {
+    decodeToPres_[static_cast<size_t>(presToDecode_[i])] = static_cast<int64_t>(i);
   }
-  current_.push_back(sample);
-  ++total_;
   ++generation_;
-  decodeToPres_.clear();
 }
 
 void Timeline::AssignImmutable(std::vector<SampleEntry> presentationOrdered) {
   std::lock_guard<std::mutex> lock(mu_);
-  chunks_.clear();
-  current_ = std::move(presentationOrdered);
-  total_ = current_.size();
+  samples_ = std::move(presentationOrdered);
   immutable_ = true;
   ++generation_;
-  RebuildDecodeOrderLocked();
+  // Decode order follows the dts (equal dts: presentation order).
+  const size_t n = samples_.size();
+  decodeToPres_.resize(n);
+  std::iota(decodeToPres_.begin(), decodeToPres_.end(), 0);
+  std::stable_sort(decodeToPres_.begin(), decodeToPres_.end(),
+                   [this](int64_t a, int64_t b) {
+                     return samples_[static_cast<size_t>(a)].dtsUs <
+                            samples_[static_cast<size_t>(b)].dtsUs;
+                   });
+  presToDecode_.resize(n);
+  for (size_t d = 0; d < n; ++d) {
+    presToDecode_[static_cast<size_t>(decodeToPres_[d])] = static_cast<int64_t>(d);
+  }
+}
+
+void Timeline::SetNominalFrameIntervalUs(int64_t us) {
+  std::lock_guard<std::mutex> lock(mu_);
+  nominalFrameUs_ = us > 0 ? us : 0;
 }
 
 int64_t Timeline::frameCount() const {
   std::lock_guard<std::mutex> lock(mu_);
-  return static_cast<int64_t>(total_);
+  return CountLocked();
 }
 
 uint64_t Timeline::generation() const {
@@ -47,62 +82,42 @@ uint64_t Timeline::generation() const {
   return generation_;
 }
 
-Timeline::Snapshot Timeline::Snap() const {
-  Snapshot s;
-  s.generation = generation_;
-  s.total = total_;
-  s.chunks.reserve(chunks_.size() + 1);
-  for (const auto& c : chunks_) {
-    s.chunks.push_back(&c);
-  }
-  if (!current_.empty()) {
-    s.chunks.push_back(&current_);
-  }
-  return s;
+const SampleEntry& Timeline::AtLocked(int64_t i) const {
+  const auto p = static_cast<size_t>(i);
+  return immutable_ ? samples_[p]
+                    : samples_[static_cast<size_t>(presToDecode_[p])];
 }
 
-bool Timeline::GetAt(const Snapshot& snap, int64_t i, SampleEntry* out) const {
-  if (i < 0 || static_cast<size_t>(i) >= snap.total || out == nullptr) {
-    return false;
+int64_t Timeline::DecodeOfLocked(int64_t presentationIndex) const {
+  if (presentationIndex < 0 || presentationIndex >= CountLocked()) {
+    return -1;
   }
-  size_t remain = static_cast<size_t>(i);
-  for (const auto* c : snap.chunks) {
-    if (remain < c->size()) {
-      *out = (*c)[remain];
-      return true;
-    }
-    remain -= c->size();
-  }
-  return false;
+  return presToDecode_[static_cast<size_t>(presentationIndex)];
 }
 
 Status Timeline::Get(int64_t presentationIndex, SampleEntry* out) const {
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  if (!GetAt(snap, presentationIndex, out)) {
+  if (out == nullptr || presentationIndex < 0 ||
+      presentationIndex >= CountLocked()) {
     return Status::Fail(kErrFrameOutOfRange, "timeline index");
   }
+  *out = AtLocked(presentationIndex);
   return Status::Ok();
 }
 
-int64_t Timeline::SampleAtPts(int64_t tUs) const {
-  std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  if (snap.total == 0) {
+int64_t Timeline::CoveringLocked(int64_t tUs) const {
+  const int64_t n = CountLocked();
+  if (n == 0) {
     return -1;
   }
-  SampleEntry first;
-  GetAt(snap, 0, &first);
-  if (tUs < first.ptsUs) {
+  if (tUs < AtLocked(0).ptsUs) {
     return 0;
   }
   int64_t lo = 0;
-  int64_t hi = static_cast<int64_t>(snap.total) - 1;
+  int64_t hi = n - 1;
   while (lo < hi) {
     const int64_t mid = lo + (hi - lo + 1) / 2;
-    SampleEntry s;
-    GetAt(snap, mid, &s);
-    if (s.ptsUs <= tUs) {
+    if (AtLocked(mid).ptsUs <= tUs) {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -111,29 +126,49 @@ int64_t Timeline::SampleAtPts(int64_t tUs) const {
   return lo;
 }
 
-int64_t Timeline::FirstSampleAtOrAfterMid(int64_t tUs) const {
+int64_t Timeline::SampleAtPts(int64_t tUs) const {
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  const int64_t n = static_cast<int64_t>(snap.total);
+  return CoveringLocked(tUs);
+}
+
+int64_t Timeline::LastFrameDurLocked() const {
+  const int64_t n = CountLocked();
+  if (immutable_) {
+    if (n >= 2) {
+      const int64_t d = AtLocked(n - 1).ptsUs - AtLocked(n - 2).ptsUs;
+      if (d > 0) {
+        return d;
+      }
+    }
+    return kDefaultFrameUs;
+  }
+  int64_t step = 0;
+  for (int64_t i = std::max<int64_t>(1, n - kRecentFrames + 1); i < n; ++i) {
+    const int64_t d = AtLocked(i).ptsUs - AtLocked(i - 1).ptsUs;
+    if (d > 0 && (step == 0 || d < step)) {
+      step = d;
+    }
+  }
+  // The stream's own frame rate bounds it: the first frames of a B-frame
+  // stream have no step of one frame yet, and after a gap in the picture the
+  // step before the newest frame is the gap.
+  if (nominalFrameUs_ > 0 && (step == 0 || nominalFrameUs_ < step)) {
+    step = nominalFrameUs_;
+  }
+  return step > 0 ? step : kDefaultFrameUs;
+}
+
+int64_t Timeline::FirstAtOrAfterMidLocked(int64_t tUs) const {
+  const int64_t n = CountLocked();
   if (n == 0) {
     return 0;
   }
-  auto ptsAt = [&](int64_t i) {
-    SampleEntry s;
-    GetAt(snap, i, &s);
-    return s.ptsUs;
-  };
-  int64_t lastDur = 33333;
-  if (n >= 2) {
-    const int64_t d = ptsAt(n - 1) - ptsAt(n - 2);
-    if (d > 0) {
-      lastDur = d;
-    }
-  }
+  const int64_t lastDur = LastFrameDurLocked();
   // Midpoint doubled, so odd durations need no rounding.
   auto mid2 = [&](int64_t i) {
-    const int64_t dur = i + 1 < n ? ptsAt(i + 1) - ptsAt(i) : lastDur;
-    return 2 * ptsAt(i) + dur;
+    const int64_t pts = AtLocked(i).ptsUs;
+    const int64_t dur = i + 1 < n ? AtLocked(i + 1).ptsUs - pts : lastDur;
+    return 2 * pts + dur;
   };
   int64_t lo = 0;
   int64_t hi = n;
@@ -148,20 +183,24 @@ int64_t Timeline::FirstSampleAtOrAfterMid(int64_t tUs) const {
   return lo;
 }
 
-int64_t Timeline::NeighborSample(int64_t tUs, int dir, bool* atEdge) const {
+int64_t Timeline::FirstSampleAtOrAfterMid(int64_t tUs) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return FirstAtOrAfterMidLocked(tUs);
+}
+
+int64_t Timeline::NeighborLocked(int64_t tUs, int dir, bool* atEdge) const {
   if (atEdge) {
     *atEdge = false;
   }
-  const int64_t at = SampleAtPts(tUs);
+  const int64_t at = CoveringLocked(tUs);
   if (at < 0) {
     if (atEdge) {
       *atEdge = true;
     }
     return -1;
   }
-  const int64_t n = frameCount();
   const int64_t next = at + (dir < 0 ? -1 : 1);
-  if (next < 0 || next >= n) {
+  if (next < 0 || next >= CountLocked()) {
     if (atEdge) {
       *atEdge = true;
     }
@@ -170,70 +209,73 @@ int64_t Timeline::NeighborSample(int64_t tUs, int dir, bool* atEdge) const {
   return next;
 }
 
-int64_t Timeline::KeyframeAtOrBefore(int64_t sampleIdx) const {
+int64_t Timeline::NeighborSample(int64_t tUs, int dir, bool* atEdge) const {
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  if (snap.total == 0) {
+  return NeighborLocked(tUs, dir, atEdge);
+}
+
+bool Timeline::NeighborPts(int64_t tUs, int dir, int64_t* ptsUs,
+                           bool* atEdge) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int64_t i = NeighborLocked(tUs, dir, atEdge);
+  if (i < 0) {
+    return false;
+  }
+  if (ptsUs) *ptsUs = AtLocked(i).ptsUs;
+  return true;
+}
+
+int64_t Timeline::KeyAtOrBeforeLocked(int64_t i) const {
+  const int64_t n = CountLocked();
+  if (n == 0) {
     return -1;
   }
-  int64_t i = sampleIdx;
-  if (i < 0) {
-    i = 0;
-  }
-  if (static_cast<size_t>(i) >= snap.total) {
-    i = static_cast<int64_t>(snap.total) - 1;
-  }
+  i = std::min(std::max<int64_t>(i, 0), n - 1);
   for (; i >= 0; --i) {
-    SampleEntry s;
-    GetAt(snap, i, &s);
-    if (s.flags & kSampleKey) {
+    if (AtLocked(i).flags & kSampleKey) {
       return i;
     }
   }
   return 0;
 }
 
-int64_t Timeline::ClosestKeyframe(int64_t tUs) const {
-  const int64_t at = SampleAtPts(tUs);
+int64_t Timeline::KeyframeAtOrBefore(int64_t sampleIdx) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return KeyAtOrBeforeLocked(sampleIdx);
+}
+
+int64_t Timeline::ClosestKeyLocked(int64_t tUs) const {
+  const int64_t at = CoveringLocked(tUs);
   if (at < 0) {
     return -1;
   }
-  const int64_t before = KeyframeAtOrBefore(at);
-  SampleEntry kb;
-  SampleEntry ka;
+  const int64_t before = KeyAtOrBeforeLocked(at);
   int64_t after = -1;
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    auto snap = Snap();
-    for (int64_t i = at + 1; i < static_cast<int64_t>(snap.total); ++i) {
-      SampleEntry s;
-      GetAt(snap, i, &s);
-      if (s.flags & kSampleKey) {
-        after = i;
-        ka = s;
-        break;
-      }
+  for (int64_t i = at + 1; i < CountLocked(); ++i) {
+    if (AtLocked(i).flags & kSampleKey) {
+      after = i;
+      break;
     }
-    GetAt(snap, before, &kb);
   }
   if (after < 0) {
     return before;
   }
-  SampleEntry cur;
-  Get(at, &cur);
-  const int64_t dBefore = std::llabs(tUs - kb.ptsUs);
-  const int64_t dAfter = std::llabs(ka.ptsUs - tUs);
+  const int64_t dBefore = std::llabs(tUs - AtLocked(before).ptsUs);
+  const int64_t dAfter = std::llabs(AtLocked(after).ptsUs - tUs);
   return dAfter < dBefore ? after : before;
+}
+
+int64_t Timeline::ClosestKeyframe(int64_t tUs) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return ClosestKeyLocked(tUs);
 }
 
 std::vector<int64_t> Timeline::KeyframeTimes(int64_t fromUs, int64_t toUs,
                                              size_t maxCount) const {
   std::vector<int64_t> out;
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  for (int64_t i = 0; i < static_cast<int64_t>(snap.total); ++i) {
-    SampleEntry s;
-    GetAt(snap, i, &s);
+  for (int64_t i = 0; i < CountLocked(); ++i) {
+    const SampleEntry& s = AtLocked(i);
     if ((s.flags & kSampleKey) == 0) {
       continue;
     }
@@ -252,85 +294,91 @@ std::vector<int64_t> Timeline::KeyframeTimes(int64_t fromUs, int64_t toUs,
 }
 
 int64_t Timeline::startUs() const {
-  SampleEntry s;
-  if (!Get(0, &s).ok) {
-    return 0;
-  }
-  return s.ptsUs;
+  std::lock_guard<std::mutex> lock(mu_);
+  return CountLocked() == 0 ? 0 : AtLocked(0).ptsUs;
 }
 
 int64_t Timeline::endUs() const {
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  if (snap.total == 0) {
+  const int64_t n = CountLocked();
+  if (n == 0) {
     return 0;
   }
-  SampleEntry last;
-  GetAt(snap, static_cast<int64_t>(snap.total) - 1, &last);
-  int64_t dur = 33333;
-  if (snap.total >= 2) {
-    SampleEntry prev;
-    GetAt(snap, static_cast<int64_t>(snap.total) - 2, &prev);
-    const int64_t d = last.ptsUs - prev.ptsUs;
-    if (d > 0) {
-      dur = d;
-    }
-  }
-  return last.ptsUs + dur;
-}
-
-void Timeline::RebuildDecodeOrderLocked() {
-  decodeToPres_.resize(total_);
-  std::vector<int64_t> order(total_);
-  for (size_t i = 0; i < total_; ++i) {
-    order[i] = static_cast<int64_t>(i);
-  }
-  std::sort(order.begin(), order.end(), [&](int64_t a, int64_t b) {
-    SampleEntry sa;
-    SampleEntry sb;
-    GetAt(Snap(), a, &sa);
-    GetAt(Snap(), b, &sb);
-    if (sa.dtsUs != sb.dtsUs) {
-      return sa.dtsUs < sb.dtsUs;
-    }
-    return a < b;
-  });
-  for (size_t i = 0; i < order.size(); ++i) {
-    decodeToPres_[i] = order[i];
-  }
+  return AtLocked(n - 1).ptsUs + LastFrameDurLocked();
 }
 
 int64_t Timeline::PresentationOfDecode(int64_t decodeIndex) const {
   std::lock_guard<std::mutex> lock(mu_);
-  if (decodeToPres_.size() != total_) {
-    const_cast<Timeline*>(this)->RebuildDecodeOrderLocked();
-  }
-  if (decodeIndex < 0 || static_cast<size_t>(decodeIndex) >= decodeToPres_.size()) {
+  if (decodeIndex < 0 || decodeIndex >= CountLocked()) {
     return -1;
   }
   return decodeToPres_[static_cast<size_t>(decodeIndex)];
 }
 
 int64_t Timeline::DecodeIndexOf(int64_t presentationIndex) const {
-  // Samples are stored presentation-ordered. Decode order follows dts.
   std::lock_guard<std::mutex> lock(mu_);
-  auto snap = Snap();
-  if (presentationIndex < 0 ||
-      static_cast<size_t>(presentationIndex) >= snap.total) {
-    return -1;
+  return DecodeOfLocked(presentationIndex);
+}
+
+void Timeline::FillLocked(int64_t i, Located* out) const {
+  const SampleEntry& s = AtLocked(i);
+  out->index = i;
+  out->ptsUs = s.ptsUs;
+  out->flags = s.flags;
+  out->decodeIndex = DecodeOfLocked(i);
+  out->keyIndex = KeyAtOrBeforeLocked(i);
+  out->keyPtsUs = AtLocked(out->keyIndex).ptsUs;
+  out->keyDecodeIndex = DecodeOfLocked(out->keyIndex);
+}
+
+bool Timeline::Locate(int64_t tUs, Pick pick, Located* out) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int64_t n = CountLocked();
+  if (n == 0 || out == nullptr) {
+    return false;
   }
-  SampleEntry target;
-  GetAt(snap, presentationIndex, &target);
-  int64_t decode = 0;
-  for (int64_t i = 0; i < static_cast<int64_t>(snap.total); ++i) {
-    SampleEntry s;
-    GetAt(snap, i, &s);
-    if (s.dtsUs < target.dtsUs ||
-        (s.dtsUs == target.dtsUs && i < presentationIndex)) {
-      ++decode;
-    }
+  int64_t i = -1;
+  switch (pick) {
+    case Pick::Covering:
+      i = CoveringLocked(tUs);
+      break;
+    case Pick::Nearest:
+      i = std::min(FirstAtOrAfterMidLocked(tUs), n - 1);
+      break;
+    case Pick::KeyframeAtOrBefore:
+      i = KeyAtOrBeforeLocked(CoveringLocked(tUs));
+      break;
+    case Pick::ClosestKeyframe:
+      i = ClosestKeyLocked(tUs);
+      break;
   }
-  return decode;
+  if (i < 0 || i >= n) {
+    return false;
+  }
+  FillLocked(i, out);
+  return true;
+}
+
+bool Timeline::LocateIndex(int64_t presentationIndex, Located* out) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (out == nullptr || presentationIndex < 0 ||
+      presentationIndex >= CountLocked()) {
+    return false;
+  }
+  FillLocked(presentationIndex, out);
+  return true;
+}
+
+bool Timeline::CoveringFrame(int64_t tUs, int64_t* presentationIndex,
+                             int64_t* ptsUs) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int64_t i = CoveringLocked(tUs);
+  if (i < 0) {
+    return false;
+  }
+  if (presentationIndex) *presentationIndex = i;
+  if (ptsUs) *ptsUs = AtLocked(i).ptsUs;
+  return true;
 }
 
 }  // namespace video
