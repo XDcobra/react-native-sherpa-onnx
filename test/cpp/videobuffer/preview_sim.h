@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace preview_sim {
 
@@ -134,6 +135,35 @@ class SimOut : public IAudioRenderer {
   int64_t playedSinceFlush_ = 0;
   bool haveStale_ = false;
   int64_t staleFrame_ = 0, staleNs_ = 0;
+};
+
+/**
+ * A view's renderer: it takes every packet and shows the first displayable
+ * one of each run at once (the seek's frame is the one the feeder picks).
+ */
+class SimVideo : public sherpa_onnx::video::preview::IVideoRenderer {
+ public:
+  Status Configure(const sherpa_onnx::video::VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket& pkt, bool display, uint64_t gen) override {
+    if (display && gen != shownGen_) {
+      shownGen_ = gen;
+      shown.push_back(pkt.ptsUs);
+      if (onFirstFrameShown) onFirstFrameShown(gen, pkt.ptsUs);
+    }
+    return Status::Ok();
+  }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t gen) override {
+    if (onEos) onEos(gen);
+  }
+  sherpa_onnx::video::preview::VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+  /** The frame each run (seek) showed first. */
+  std::vector<int64_t> shown;
+
+ private:
+  uint64_t shownGen_ = 0;
 };
 
 /**

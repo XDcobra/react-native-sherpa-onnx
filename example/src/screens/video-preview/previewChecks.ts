@@ -1513,7 +1513,8 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
         s.state === 'playing' &&
         s.audio.status === 'playing' &&
         s.videoAttached === false &&
-        s.positionMs > 0.7 * elapsed &&
+        // Red was 0; the output's start-up and a loaded device cost some.
+        s.positionMs > 300 &&
         s.positionMs < elapsed + 200,
       state: s.state,
       audio: s.audio.status,

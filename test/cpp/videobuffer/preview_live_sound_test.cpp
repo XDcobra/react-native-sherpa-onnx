@@ -355,6 +355,65 @@ TEST(LiveResyncWithSound, ASlowOutputFallsBehindResyncsWithSoundAndNeverPassesTh
   EXPECT_LE(finalPos, 3'000'000 + kFrameUs) << seq;
 }
 
+TEST(LiveResyncWithSound, WithAViewTheResyncShowsTheNewestFrameOnceAndHolds) {
+  // The device check's case: a view shows the resync's frame. The frame
+  // nearest to edge - 50 ms is the one at 3 s (the 2 s one lasts 1 s): the
+  // preview shows it, holds there and does not resync again.
+  Recorded rec;
+  Record(&rec);
+  SimTime t;
+  auto live = NewLive();
+  SimProducer prod(Fixture("av_gapend_h264_aac.mp4"), live.get());
+  ASSERT_TRUE(prod.opened().ok) << prod.opened().errorMessage;
+  const int64_t start = t.Now();
+  while (t.Now() - start < 400'000'000LL) {
+    t.AdvanceUs(5000);
+    prod.Feed((t.Now() - start) / 1000);
+  }
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Track;
+  opts.controller.isLive = true;
+  opts.controller.liveStartAtEdge = true;
+  opts.controller.liveTargetLatencyUs = 50'000;
+  opts.controller.liveMaxLatencyUs = 500'000;
+  auto p = std::make_shared<PreviewPlayer>("vprev_sim_resync_view", live, opts);
+  p->StopPump();
+  p->SetTimeSource(t.Source());
+  p->TakeAudioRenderer(std::make_unique<SimOut>(&t));
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  preview_sim::SimVideo* view = nullptr;
+  ASSERT_TRUE(p->AttachVideo([&view](const sherpa_onnx::codec::Provider*,
+                                     const VideoTrackInfo&, Status* st) {
+                 *st = Status::Ok();
+                 auto r = std::make_unique<preview_sim::SimVideo>();
+                 view = r.get();
+                 return r;
+               }).ok);
+  ASSERT_NE(view, nullptr);
+  for (int i = 0; i < 20; ++i) Step(t, p.get(), &prod, start);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Play}, p->state().positionUs).status.ok);
+  int64_t worstUs = INT64_MIN;
+  const int64_t playNs = t.Now();
+  while (t.Now() - playNs < 4'000'000'000LL) {
+    Step(t, p.get(), &prod, start);
+    worstUs = std::max(worstUs, p->state().positionUs - (prod.newestPtsUs() + kFrameUs));
+  }
+  const int resyncs = rec.Count("liveEdgeResync");
+  const int64_t finalPos = p->state().positionUs;
+  const std::vector<int64_t> shown = view->shown;
+  const std::string seq = rec.States();
+  Done(p, live);
+  std::string frames;
+  for (int64_t f : shown) frames += std::to_string(f / 1000) + " ";
+  EXPECT_EQ(resyncs, 1) << seq << " shown: " << frames;
+  ASSERT_FALSE(shown.empty());
+  EXPECT_EQ(shown.back(), 3'000'000) << frames;
+  EXPECT_LE(worstUs, kFrameUs + 1) << seq;
+  EXPECT_GE(finalPos, 2'990'000) << seq;
+  EXPECT_LE(finalPos, 3'000'000 + kFrameUs) << seq;
+}
+
 // ---- the progress event: the edge at the event's time ----
 
 TEST(LiveProgress, TheEventCarriesTheEdgeAtItsTime) {
