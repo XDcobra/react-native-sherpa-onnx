@@ -178,7 +178,7 @@ Works for **live** buffers too (`kind: 'liveVideoBuffer'`). For a recording live
 | `codec` | Container codec name (`aac`, `opus`, `ac3`, …). |
 | `decodable` | `false` → extract / preview audio will fail (`VIDEO_AUDIO_CODEC_UNSUPPORTED`). Typical for AC-3, DTS, ALAC. |
 | `sampleRate` / `channels` | Source track. |
-| `startMs` / `durationMs` | Track timing on the video timeline. |
+| `startMs` / `durationMs` | Track timing on the video timeline: from the first real sample (after the encoder priming, see [`mediaStartMs`](#createofflineaudiobufferfromvideovideo-options)) to the end the container declares. |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -478,7 +478,7 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Offline AudioBuffer ref to pass into STT / enhancement. Release with `releasePipelineAudioBuffer`. |
-| `mediaStartMs` | Video-timeline time of PCM sample 0 (edit list, late audio, or `rangeMs.startMs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartMs` is the time of the first sound, not 21 ms before it. `audio.startMs` of the track info is that time too. |
+| `mediaStartMs` | Video-timeline time of PCM sample 0 (edit list, late audio, or `rangeMs.startMs`). The encoder priming the container declares is not sound and is dropped: an MP4 edit list (1024 samples for AAC from FFmpeg, 2112 from Apple's encoder, the MP3 encoder delay), else an iTunSMPB tag, and the Opus pre-skip / Matroska codec delay. A range that starts before the first real sample starts at that sample: for such a clip `mediaStartMs` is the time of the first sound (0), not 21 ms before it. `audio.startMs` of the track info is that time too. A clip that declares no priming (a typical phone recording) starts at its first packet; nothing is guessed from the codec. A whole-track extract ends where the container declares the track ends. |
 | `sourceCodec` / `sourceSampleRate` / `sourceChannels` | Container track before resample. |
 
 Preview playback of the same track is a separate API (`react-native-sherpa-onnx/videopreview`); it does not play through this AudioBuffer.
