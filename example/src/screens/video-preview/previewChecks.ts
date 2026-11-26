@@ -22,6 +22,13 @@ import {
   type VideoPreviewSeekResult,
 } from 'react-native-sherpa-onnx/videopreview';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import {
+  createEmptyLiveImageBuffer,
+  finalizeLiveImageBuffer,
+  getPipelineImageBufferInfo,
+  ingestFileToLiveImageBuffer,
+  releasePipelineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import { TEST_VIDEO_CODEC_FILES, TEST_VIDEO_FILES } from '../../videoConfig';
 
@@ -1202,6 +1209,83 @@ async function underrunCheck(
   }
 }
 
+async function liveImageOrderCheck(): Promise<CaseResult> {
+  // Single-image ingests run on a native worker now: three ingests and a
+  // finalize sent without waiting keep their order (frames 1, 2, 3, then
+  // finished with 3), and the module answers meanwhile.
+  const live = await createEmptyLiveImageBuffer({ ringFrames: 16 });
+  const img = fileSourceFromBundledPath('test_images/sample.jpg');
+  try {
+    const sent = [
+      ingestFileToLiveImageBuffer(img, live),
+      ingestFileToLiveImageBuffer(img, live),
+      ingestFileToLiveImageBuffer(img, live),
+    ];
+    const fin = finalizeLiveImageBuffer(live);
+    const t0 = Date.now();
+    const during = await getPipelineImageBufferInfo(live.bufferId).catch(
+      () => null
+    );
+    const infoMs = Date.now() - t0;
+    const counts = (await Promise.all(sent)).map((i) => i.frameCount);
+    const finished = await fin;
+    return {
+      name: 'live_image_ingest_order',
+      ok:
+        counts.join(',') === '1,2,3' &&
+        finished.info.state === 'finished' &&
+        finished.info.frameCount === 3 &&
+        during != null,
+      counts,
+      finished: {
+        state: finished.info.state,
+        frameCount: finished.info.frameCount,
+      },
+      infoMs,
+    };
+  } finally {
+    await releasePipelineImageBuffer(live.bufferId).catch(() => undefined);
+  }
+}
+
+async function keyframeSeekDropsCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // A keyframe seek shows a frame before its target while the clock stands at
+  // the target: that frame is not late (iOS counts frames handed late).
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const player = await createVideoPreviewPlayer(buffer, {
+    audio: { source: 'none' },
+  });
+  try {
+    const first = waitEvent(player, 'firstFrameRendered', 8000);
+    show(player);
+    await first.promise;
+    const r1 = await player.seekTo(2500, { mode: 'keyframe' });
+    const r2 = await player.seekTo(5600, { mode: 'keyframe' });
+    await player.play();
+    await sleep(700);
+    const s = await player.getSnapshot();
+    return {
+      name: 'keyframe_seek_no_drops',
+      ok:
+        r1.actualMs === 2000 &&
+        r2.actualMs === 5000 &&
+        s.stats.framesDropped === 0 &&
+        s.stats.framesRendered > 5,
+      first: r1,
+      second: r2,
+      stats: s.stats,
+    };
+  } finally {
+    show(null);
+    await sleep(200);
+    await player.release();
+    await releaseVideoBuffer(buffer);
+  }
+}
+
 export async function runPreviewChecks(
   clip: FileSource,
   show: ShowPlayer
@@ -1263,6 +1347,12 @@ export async function runPreviewChecks(
     });
     await step('audio_underruns', async () => {
       cases.push(await underrunCheck(clip, show));
+    });
+    await step('live_image_ingest_order', async () => {
+      cases.push(await liveImageOrderCheck());
+    });
+    await step('keyframe_seek_no_drops', async () => {
+      cases.push(await keyframeSeekDropsCheck(clip, show));
     });
   } catch (e) {
     error = String(e);

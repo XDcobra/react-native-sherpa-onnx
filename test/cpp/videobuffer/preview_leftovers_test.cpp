@@ -771,6 +771,14 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   const int64_t ns = 1'000'000'000;
   // No clock yet (a seek, paused): nothing is late.
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns, &st));
+  // A clock that stands still (a keyframe seek to 2.5 s shows the keyframe at
+  // 2 s; buffering): nothing is late.
+  c.OnClock(2'500'000, ns - 2'000'000);
+  c.OnClock(2'500'000, ns - 1'000'000);
+  EXPECT_TRUE(c.OnFrame(2'000'000, kFrameUs, ns, &st));
+  EXPECT_EQ(st.dropped, 0);
+  EXPECT_EQ(st.avOffsetMsMean, 0.0);
+  c.OnClock(995'000, ns - 1'000'000);
   c.OnClock(1'000'000, ns);
   // Ahead of the clock: shown when due, no offset.
   EXPECT_TRUE(c.OnFrame(1'100'000, kFrameUs, ns + 1'000'000, &st));
@@ -780,11 +788,12 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   EXPECT_NEAR(st.avOffsetMsMean, -2.0, 1e-9);
   // More than a frame late: a newer frame is due, this one is not shown.
   EXPECT_FALSE(c.OnFrame(900'000, kFrameUs, ns + 1'000'000, &st));
-  EXPECT_EQ(st.rendered, 3);
+  EXPECT_EQ(st.rendered, 4);
   EXPECT_EQ(st.dropped, 1);
   // A clock older than 50 ms (the player stopped draining): not late.
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns + 60'000'000, &st));
-  c.OnClock(2'000'000, ns + 70'000'000);
+  c.OnClock(2'000'000, ns + 69'000'000);
+  c.OnClock(2'001'000, ns + 70'000'000);
   c.Reset();
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns + 71'000'000, &st));
   EXPECT_EQ(st.dropped, 1);
@@ -792,4 +801,36 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   EXPECT_EQ(LateFrameCounter::FrameUs(t), 33'333);
   t.nominalFps = {25, 1};
   EXPECT_EQ(LateFrameCounter::FrameUs(t), 40'000);
+}
+
+TEST(PreviewAudioFailure, ATrackTheDecoderCannotOpenSaysDecodeFailed) {
+  // A live buffer whose producer gave an AAC config the decoder refuses.
+  auto ev = Listen();
+  auto live = EmptyLive();
+  GiveConfig(live.get());
+  AudioTrackInfo a;
+  a.codec = AudioCodec::Aac;
+  a.codecName = "aac";
+  a.decodable = true;
+  a.sampleRate = 48000;
+  a.channels = 2;
+  a.extradata = {0xff, 0xff, 0xff, 0xff};  // no valid AudioSpecificConfig
+  ASSERT_TRUE(live->SetAudioConfig(a).ok);
+  AppendFrames(live.get(), 0, 30);
+  PreviewPlayerOptions opts = LiveNoSound();
+  opts.audioDecision = AudioDecision::Track;
+  auto p = Prepared(live, opts, "vprev_decode_failed", false);
+  p->TakeAudioRenderer(std::make_unique<TestOut>());
+  PreviewInput attach;
+  attach.kind = PreviewInputKind::SurfaceAttached;
+  ASSERT_TRUE(p->Post(attach, 0).status.ok);
+  Pump(p.get(), 3);
+  ASSERT_EQ(ev->Count("audioUnavailable"), 1);
+  const std::string e = ev->Last("audioUnavailable");
+  EXPECT_EQ(Field(e, "reason"), "\"decodeFailed\"") << e;
+  EXPECT_EQ(Field(e, "code"), "\"VIDEO_AUDIO_DECODE_FAILED\"") << e;
+  const std::string audio = AudioOf(p->SnapshotJson());
+  EXPECT_NE(audio.find("\"reason\":\"decodeFailed\""), std::string::npos) << audio;
+  EXPECT_NE(p->state().state, PreviewState::Error);
+  Done(p);
 }
