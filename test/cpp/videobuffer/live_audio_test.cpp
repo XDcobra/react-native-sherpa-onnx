@@ -132,3 +132,18 @@ TEST(LiveAudio, TheTimelineKeepsThePacketLength) {
   }
   EXPECT_EQ(tl.endUs(), 2 * 21333 + 13333);
 }
+
+// The ring's own time window (ringSeconds back from the newest packet) keeps
+// the pre-roll of its first packet too, so a video ring of the same length
+// still has the audio its oldest frame needs.
+TEST(LiveAudio, TheRingWindowKeepsThePreRollOfItsStart) {
+  AudioPacketRing ring;
+  ring.Configure(1, 1024 * 1024);
+  AudioTimeline tl;
+  for (int i = 0; i < 100; ++i) {
+    ASSERT_TRUE(ring.Append(AudioPkt(i * 21333, 64), &tl).ok);
+  }
+  // Newest 2111967: the window starts at 1111967, inside packet 52 (1109316).
+  EXPECT_EQ(ring.firstIndex(), 51);
+  EXPECT_EQ(ring.lastIndex(), 99);
+}
