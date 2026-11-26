@@ -178,6 +178,33 @@ void ResolveAudioPrimingInto(AVFormatContext* fmt, AVStream* st, int64_t firstTs
              st->codecpar->initial_padding);
 }
 
+/**
+ * Duration of the last of `entries` (sorted audio packets): a whole frame (the
+ * codec's frame size, else the spacing of the packets before it: FFmpeg 8 sets
+ * no frame size for AAC in MP4), cut at `declaredEndUs` when the stream's
+ * declared end lies inside it (the encoder's padding after the last sample is
+ * not sound; FFmpeg 9 marks the same cut as discard padding). INT64_MIN: none.
+ */
+int32_t LastAudioPacketDurationUs(const std::vector<AudioPacketEntry>& entries,
+                                  int frameSize, int sampleRate,
+                                  int64_t declaredEndUs) {
+  if (entries.empty()) {
+    return 0;
+  }
+  int64_t whole = 0;
+  if (sampleRate > 0 && frameSize > 0) {
+    whole = (1000000LL * frameSize) / sampleRate;
+  } else if (entries.size() > 1) {
+    whole = entries.back().ptsUs - entries[entries.size() - 2].ptsUs;
+  }
+  const int64_t lastUs = entries.back().ptsUs;
+  if (declaredEndUs != INT64_MIN && declaredEndUs > lastUs &&
+      (whole <= 0 || declaredEndUs - lastUs < whole)) {
+    whole = declaredEndUs - lastUs;
+  }
+  return static_cast<int32_t>(std::max<int64_t>(whole, 0));
+}
+
 /** Luma bits per sample of the coded stream: 8 when the container is silent. */
 int StreamBitDepth(const AVCodecParameters* par) {
   if (par->bits_per_raw_sample > 0) {
@@ -986,14 +1013,13 @@ Status FfmpegDemuxer::EnsurePacketIndex() {
       ResolveAudioPrimingInto(impl_->fmt, impl_->fmt->streams[impl_->audioStream],
                               audio.front().ptsUs, {1, 1000000}, &*audio_);
     }
-    for (size_t i = 0; i < audio.size(); ++i) {
-      if (i + 1 < audio.size()) {
-        audio[i].durationUs =
-            static_cast<int32_t>(audio[i + 1].ptsUs - audio[i].ptsUs);
-      } else if (sampleRate > 0 && frameSize > 0) {
-        audio[i].durationUs =
-            static_cast<int32_t>((1000000LL * frameSize) / sampleRate);
-      }
+    for (size_t i = 0; i + 1 < audio.size(); ++i) {
+      audio[i].durationUs =
+          static_cast<int32_t>(audio[i + 1].ptsUs - audio[i].ptsUs);
+    }
+    if (!audio.empty()) {
+      audio.back().durationUs =
+          LastAudioPacketDurationUs(audio, frameSize, sampleRate, INT64_MIN);
     }
     VIDEO_LOGI("video.audio scan packets=%zu", audio.size());
     audioTimeline_.AssignImmutable(std::move(audio));
@@ -1209,14 +1235,18 @@ Status FfmpegDemuxer::BuildAudioIndex() {
     // moving the first packets before the stream's start, not as
     // initial_padding: take it from there, for every path that decodes.
     ResolveAudioPrimingInto(impl_->fmt, st, firstTs, st->time_base, &*audio_);
-    for (size_t i = 0; i < entries.size(); ++i) {
-      if (i + 1 < entries.size()) {
-        entries[i].durationUs = static_cast<int32_t>(
-            entries[i + 1].ptsUs - entries[i].ptsUs);
-      } else if (info.sampleRate > 0 && info.frameSize > 0) {
-        entries[i].durationUs = static_cast<int32_t>(
-            (1000000LL * info.frameSize) / info.sampleRate);
-      }
+    for (size_t i = 0; i + 1 < entries.size(); ++i) {
+      entries[i].durationUs = static_cast<int32_t>(
+          entries[i + 1].ptsUs - entries[i].ptsUs);
+    }
+    // The track ends at its declared duration (the edit list's, else the
+    // sample table's), which may end inside the last packet.
+    const int64_t declaredEndUs = st->duration != AV_NOPTS_VALUE && st->duration > 0
+                                      ? TbToUs(st->time_base, st->duration)
+                                      : INT64_MIN;
+    if (!entries.empty()) {
+      entries.back().durationUs = LastAudioPacketDurationUs(
+          entries, info.frameSize, info.sampleRate, declaredEndUs);
     }
   }
   audioTimeline_.AssignImmutable(std::move(entries));

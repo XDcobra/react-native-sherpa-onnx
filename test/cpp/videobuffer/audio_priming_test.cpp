@@ -292,6 +292,9 @@ int WaitSettled(const std::atomic<int>& samples) {
 // time 0 with the click the clip has there, not at the priming before it.
 TEST(AudioPrimingFixtures, TheLiveTapOfAFullBufferStartsAtMediaTimeZero) {
   if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP() << "missing fixture";
+  // A session buffer spools everything (the ring alone does not keep the
+  // audio before its oldest frame, the priming packet before 0).
+  VideoRegistry::Instance().SetCacheDir("/tmp");
   LiveVideoOptions opts;
   opts.ringSeconds = 10;
   opts.spool.mode = SpoolRetentionMode::Session;
@@ -326,4 +329,49 @@ TEST(AudioPrimingFixtures, TheLiveTapOfAFullBufferStartsAtMediaTimeZero) {
   // Every packet's samples but the priming (142 packets of 1024, priming 1024).
   EXPECT_EQ(static_cast<int64_t>(pcm.size()), 142 * 1024 - 1024);
   VideoRegistry::Instance().Release(live->id());
+}
+
+// The track ends where the container declares (the edit list's duration, else
+// the sample table's), which can be inside the last packet: a whole-track
+// extract holds exactly the declared samples, and the track info's audio end
+// is the declared end. FFmpeg 8 reports no frame size for AAC in MP4, so the
+// last packet's length comes from the packets, not from the codec.
+TEST(AudioPrimingFixtures, AWholeTrackExtractHoldsTheDeclaredDuration) {
+  struct End {
+    const char* fixture;
+    int64_t samples;  // declared, after the priming
+    int64_t endUs;    // media time of the declared end
+  };
+  // av_clicks_aac / av_clicks_mp3 / av_h264_aac: edit list of 3 s / 3 s / 5 s.
+  // av_clicks_aac_at: Apple's edit list says 144384. av_clicks_aac_noedit: the
+  // sample table, 145024. av_clicks_aac_smpb: the same table less the
+  // priming the tag declares, 144000 (the tag's own sample count).
+  const End kEnds[] = {
+      {"av_clicks_aac.mp4", 144000, 3000000},
+      {"av_clicks_aac_at.mp4", 144384, 3008000},
+      {"av_clicks_aac_noedit.mp4", 145024, 3021333},
+      {"av_clicks_aac_smpb.mp4", 144000, 3021333},
+      {"av_clicks_mp3.mp4", 144000, 3000000},
+      {"av_h264_aac.mp4", 240000, 5000000},
+  };
+  int checked = 0;
+  for (const auto& c : kEnds) {
+    if (!Exists(Fixture(c.fixture))) continue;
+    auto opened = OfflineVideoEntry::OpenFile(Fixture(c.fixture), "/tmp");
+    ASSERT_TRUE(opened.ok()) << c.fixture;
+    EXPECT_NEAR(static_cast<double>(opened.value->Info().audioRange.endUs),
+                static_cast<double>(c.endUs), 1.0)
+        << c.fixture;
+    const std::string out = TmpF32();
+    AudioExtractOptions opts;
+    opts.rangeStartUs = -1000000;
+    opts.targetSampleRate = 0;
+    AudioExtractResult r;
+    ASSERT_TRUE(VideoAudioExtractor::Run(opened.value, opts, out, nullptr, nullptr, &r).ok)
+        << c.fixture;
+    std::remove(out.c_str());
+    EXPECT_EQ(r.numSamples, c.samples) << c.fixture;
+    ++checked;
+  }
+  EXPECT_EQ(checked, static_cast<int>(sizeof(kEnds) / sizeof(kEnds[0])));
 }
