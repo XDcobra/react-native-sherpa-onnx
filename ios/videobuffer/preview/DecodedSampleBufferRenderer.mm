@@ -127,11 +127,26 @@ Status DecodedSampleBufferRenderer::EnqueueFrame(const DecodedRawFrame& fr) {
   if (fr.ptsUs > lastQueuedPtsUs_) lastQueuedPtsUs_ = fr.ptsUs;
   (void)late_.OnFrame(fr.ptsUs, frameUs_, MachNowNs(), &stats_);
   if (!firstShown_) {
-    firstShown_ = true;
-    if (onFirstFrameShown) onFirstFrameShown(gen_, fr.ptsUs);
+    if (!queuedForDisplay_ || fr.ptsUs < lowestQueuedUs_) lowestQueuedUs_ = fr.ptsUs;
+    queuedForDisplay_ = true;
+    // The layer shows frames in presentation order, but a decoder may hand
+    // them out in decode order (VideoToolbox does): the first frame shown is
+    // the lowest pts queued, known once the frame the seek lands on is in.
+    // Without a target (a keyframe seek) the first frame is that frame.
+    if (!expectFirst_ || fr.ptsUs <= expectFirstUs_) ReportFirstFrame();
   }
   if (onFrameShown) onFrameShown(gen_, fr.ptsUs);
   return Status::Ok();
+}
+
+void DecodedSampleBufferRenderer::ExpectFirstFrame(int64_t ptsUs) {
+  expectFirst_ = true;
+  expectFirstUs_ = ptsUs;
+}
+
+void DecodedSampleBufferRenderer::ReportFirstFrame() {
+  firstShown_ = true;
+  if (onFirstFrameShown) onFirstFrameShown(gen_, lowestQueuedUs_);
 }
 
 Status DecodedSampleBufferRenderer::Submit(const EncodedPacket& pkt,
@@ -174,9 +189,11 @@ Status DecodedSampleBufferRenderer::Submit(const EncodedPacket& pkt,
   return st;
 }
 
-Status DecodedSampleBufferRenderer::EnqueueDecoded() {
+Status DecodedSampleBufferRenderer::EnqueueDecoded(bool waitForAll) {
   DecodedRawFrame fr;
-  while (decoder_->Receive(&fr)) {
+  // ReceiveWait: an asynchronous decoder (VideoToolbox) first finishes the
+  // frames still in flight.
+  while (waitForAll ? decoder_->ReceiveWait(&fr, 0) : decoder_->Receive(&fr)) {
     bool display = true;
     auto it = displayByPts_.find(fr.ptsUs);
     if (it != displayByPts_.end()) {
@@ -226,13 +243,23 @@ bool DecodedSampleBufferRenderer::ReadyForMore() const {
 void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
   gen_ = gen;
   firstShown_ = false;
+  expectFirst_ = false;
+  expectFirstUs_ = 0;
+  queuedForDisplay_ = false;
+  lowestQueuedUs_ = 0;
   displayByPts_.clear();
   prerollUntilUs_ = 0;
   endSignaled_ = false;
   late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
-  if (decoder_) decoder_->Flush();
+  if (decoder_) {
+    decoder_->Flush();
+    // Frames of the old position the decoder still hands out (VideoToolbox's
+    // flush finishes the frames in flight and keeps them) are not shown.
+    DecodedRawFrame stale;
+    while (decoder_->Receive(&stale)) stale = DecodedRawFrame();
+  }
   AVSampleBufferDisplayLayer* layer =
       (__bridge AVSampleBufferDisplayLayer*)layer_;
   [layer flush];
@@ -245,17 +272,30 @@ void DecodedSampleBufferRenderer::SignalEos(uint64_t gen) {
   if (decoder_ && !endSignaled_) {
     endSignaled_ = true;
     (void)decoder_->SignalEnd();
-    auto st = EnqueueDecoded();
+    auto st = EnqueueDecoded(/*waitForAll=*/true);
     if (!st.ok) {
       VIDEO_LOGW("video.preview decoded-sbuf end: %s", st.errorMessage.c_str());
     }
   }
+  // Every frame is out and the one the seek lands on was not among them (the
+  // buffer has no such frame): the lowest frame queued is shown first, and the
+  // seek settles on it.
+  if (!firstShown_ && queuedForDisplay_) ReportFirstFrame();
   eosPending_ = true;
   eosGen_ = gen;
 }
 
 void DecodedSampleBufferRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
   (void)vsyncNs;
+  // Frames an asynchronous decoder finished since the last packet: to the
+  // layer now, not only with the next packet (the feeder may have none to
+  // give while the layer is full, and the seek's frame would wait).
+  if (decoder_ && !reopenFailed_) {
+    auto st = EnqueueDecoded();
+    if (!st.ok) {
+      VIDEO_LOGW("video.preview decoded-sbuf drain: %s", st.errorMessage.c_str());
+    }
+  }
   late_.OnClock(clockUs, nowNs > 0 ? nowNs : MachNowNs());
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
