@@ -164,15 +164,38 @@ Status DecodedSampleBufferRenderer::Submit(const EncodedPacket& pkt,
     return NoteFailure(Status::Fail(
         kErrDecodeFailed, "the decoder session was lost and was opened again"));
   }
-  if (!st.ok) return st;
+  if (!st.ok && st.errorCode != kErrTryAgain) return st;
+  // Shown or hidden by the frame's own packet: the frames that come out now
+  // are not this packet's (the decoder's output lags its input by the B-frame
+  // reorder and its frame threads).
+  if (st.ok) displayByPts_[pkt.ptsUs] = displayFlag;
+  const Status shown = EnqueueDecoded();
+  if (!shown.ok) return shown;
+  return st;
+}
+
+Status DecodedSampleBufferRenderer::EnqueueDecoded() {
   DecodedRawFrame fr;
   while (decoder_->Receive(&fr)) {
-    if (displayFlag) {
-      st = EnqueueFrame(fr);
+    bool display = true;
+    auto it = displayByPts_.find(fr.ptsUs);
+    if (it != displayByPts_.end()) {
+      display = it->second;
+      displayByPts_.erase(it);
+    } else if (prerollUntilUs_ > 0 && fr.ptsUs < prerollUntilUs_) {
+      display = false;
+    }
+    if (display) {
+      auto st = EnqueueFrame(fr);
       if (!st.ok) return st;
     }
+    fr = DecodedRawFrame();
   }
   return Status::Ok();
+}
+
+void DecodedSampleBufferRenderer::SetPrerollUntil(int64_t tUs) {
+  prerollUntilUs_ = tUs;
 }
 
 Status DecodedSampleBufferRenderer::NoteFailure(Status st) {
@@ -203,6 +226,9 @@ bool DecodedSampleBufferRenderer::ReadyForMore() const {
 void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
   gen_ = gen;
   firstShown_ = false;
+  displayByPts_.clear();
+  prerollUntilUs_ = 0;
+  endSignaled_ = false;
   late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
@@ -213,6 +239,17 @@ void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
 }
 
 void DecodedSampleBufferRenderer::SignalEos(uint64_t gen) {
+  // The decoder holds the last frames back (reorder, frame threads) until it
+  // is told the stream ended: without that, a seek to them never showed a
+  // frame and never settled.
+  if (decoder_ && !endSignaled_) {
+    endSignaled_ = true;
+    (void)decoder_->SignalEnd();
+    auto st = EnqueueDecoded();
+    if (!st.ok) {
+      VIDEO_LOGW("video.preview decoded-sbuf end: %s", st.errorMessage.c_str());
+    }
+  }
   eosPending_ = true;
   eosGen_ = gen;
 }
