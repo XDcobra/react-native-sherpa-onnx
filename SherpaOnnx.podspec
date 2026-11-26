@@ -278,11 +278,6 @@ Pod::Spec.new do |s|
   gcc_defs += ' HAVE_LIBARCHIVE=1' if has_libarchive
   gcc_defs += ' HAVE_LIBWEBP=1' if has_libwebp
   gcc_defs += ' HAVE_PDFIUM=1' if has_pdfium
-  # Example-app device checks only (default off): SHERPA_ONNX_TEST_FAULTS=1 compiles
-  # the preview's fault-injection module (SherpaOnnxPreviewTestFaults). A consumer
-  # build has no such entry point.
-  enable_test_faults = ENV['SHERPA_ONNX_TEST_FAULTS']
-  gcc_defs += ' SHERPA_ONNX_TEST_FAULTS=1' if enable_test_faults == '1' || enable_test_faults == 'true'
   gcc_defs += ' LIBYUV_DISABLE_JPEG=1 LIBYUV_DISABLE_SME=1 LIBYUV_DISABLE_SVE=1 LIBYUV_DISABLE_LSX=1 LIBYUV_DISABLE_LASX=1 LIBYUV_DISABLE_HVX=1 LIBYUV_DISABLE_RVV=1'
 
   ld_flags_base = '$(inherited)'
