@@ -398,7 +398,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 ```ts
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: { targetSampleRateHz?: number; windowSeconds?: number; startAt?: 'oldest' | 'liveEdge' }
+  options?: { targetSampleRateHz?: number; windowSeconds?: number }
 ): Promise<{ audio: LiveAudioBufferRef; mediaStartMs: number; stop(): Promise<void> }>;
 ```
 
@@ -436,7 +436,7 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | `targetSampleRateHz: 0` | — | Keep source rate. |
 | `targetSampleRateHz > 0` | — | Exact tap rate. |
 
-`windowSeconds` and `startAt` are accepted on the options object; only `targetSampleRateHz` changes the tap today. The tap starts at the oldest audio the live buffer still holds; audio the buffer drops before the tap reads it is skipped.
+The tap starts at the oldest audio the live buffer still holds and reads on from there; audio the buffer drops before the tap reads it is skipped. `windowSeconds` is accepted and does not change the tap. A `startAt` option is rejected with `VIDEO_INVALID_ARGUMENT`.
 
 **Returns**
 

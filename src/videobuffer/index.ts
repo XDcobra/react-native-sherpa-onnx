@@ -768,7 +768,8 @@ export async function createOfflineAudioBufferFromVideo(
 
 /**
  * Tap live-video audio into a recording AudioBuffer. `stop()` ends the tap and finalizes audio.
- * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id.
+ * The tap starts at the oldest audio the live buffer still holds.
+ * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id, or a `startAt` option (not supported).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
  * @throws {Error} `VIDEO_INTERNAL` — native tap failed.
  */
@@ -777,7 +778,6 @@ export async function createLiveAudioBufferFromLiveVideo(
   options?: {
     targetSampleRateHz?: number;
     windowSeconds?: number;
-    startAt?: 'oldest' | 'liveEdge';
   }
 ): Promise<{
   audio: LiveAudioBufferRef;
@@ -785,6 +785,11 @@ export async function createLiveAudioBufferFromLiveVideo(
   stop(): Promise<void>;
 }> {
   const id = resolveLiveVideoBufferId(live);
+  if ((options as { startAt?: unknown } | undefined)?.startAt !== undefined) {
+    throw new Error(
+      'VIDEO_INVALID_ARGUMENT: startAt is not supported; the tap starts at the oldest audio the live buffer holds'
+    );
+  }
   const target = options?.targetSampleRateHz ?? 16000;
   const audio = await createEmptyLiveAudioBuffer({
     sampleRate: target,

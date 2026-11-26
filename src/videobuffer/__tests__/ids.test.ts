@@ -50,6 +50,7 @@ jest.mock('react-native', () => {
 
 import {
   createEmptyLiveVideoBuffer,
+  createLiveAudioBufferFromLiveVideo,
   createOfflineAudioBufferFromVideo,
   createOfflineImageBufferFromVideo,
   createOfflineVideoBufferFromFile,
@@ -216,6 +217,14 @@ describe('videobuffer public API mapping', () => {
         retentionSeconds: 2.5,
       })
     );
+  });
+
+  it('rejects startAt on the live video audio tap', async () => {
+    await expect(
+      createLiveAudioBufferFromLiveVideo(LIVE, {
+        startAt: 'liveEdge',
+      } as never)
+    ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT: startAt/);
   });
 
   it('maps ingest FileSource onto the native live id', async () => {
