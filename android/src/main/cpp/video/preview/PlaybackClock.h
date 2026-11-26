@@ -12,6 +12,16 @@ class IPlaybackClock {
   virtual int64_t NowMediaUs() = 0;
   virtual void SetRate(double rate, int64_t atMediaUs) = 0;
   virtual bool audioMastered() const = 0;
+  /**
+   * The sound output failed: a clock that keeps time without it (the iOS
+   * synchronizer, which also paces the display layer) goes on at `rate` from
+   * `atMediaUs` and returns true. False: the player replaces it.
+   */
+  virtual bool ContinueWithoutAudio(double rate, int64_t atMediaUs) {
+    (void)rate;
+    (void)atMediaUs;
+    return false;
+  }
 };
 
 class MonotonicClock : public IPlaybackClock {

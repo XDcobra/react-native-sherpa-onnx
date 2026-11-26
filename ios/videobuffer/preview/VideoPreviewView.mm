@@ -89,10 +89,19 @@ using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
   if (!p) return;
   _attachedPlayerId = [self.playerId copy];
 
-  bool software = false;
-  std::string providerName;
-  if (p->entry() && p->entry()->packets()) {
-    const auto& track = p->entry()->packets()->track();
+  // The renderer is made for the buffer's track: the decoder choice and the
+  // format description come from it.
+  AVSampleBufferDisplayLayer *layer = self.displayLayer;
+  const std::string ownerKey = p->id();
+  const auto decodePolicy = p->options().decodePolicy;
+  const std::optional<sherpa_onnx::codec::Policy> bufferPolicy =
+      p->entry() ? p->entry()->decodePolicy() : std::nullopt;
+  auto make = [layer, ownerKey, decodePolicy, bufferPolicy](
+                  const sherpa_onnx::video::VideoTrackInfo &track,
+                  sherpa_onnx::video::Status *st)
+      -> std::unique_ptr<sherpa_onnx::video::preview::IVideoRenderer> {
+    bool software = false;
+    std::string providerName;
     sherpa_onnx::codec::Request req;
     req.media = sherpa_onnx::codec::Media::Video;
     req.dir = sherpa_onnx::codec::Direction::Decode;
@@ -101,39 +110,32 @@ using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
     req.stream.width = track.codedWidth;
     req.stream.height = track.codedHeight;
     req.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-        sherpa_onnx::codec::Use::Display, p->options().decodePolicy,
-        p->entry()->decodePolicy());
-    req.ownerKey = p->id();
+        sherpa_onnx::codec::Use::Display, decodePolicy, bufferPolicy);
+    req.ownerKey = ownerKey;
     const auto plan =
         sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
-    for (const auto& step : plan.steps) {
+    for (const auto &step : plan.steps) {
       if (!step.provider) continue;
       providerName = step.provider->name;
       software = step.provider->tier == sherpa_onnx::codec::Tier::Software;
       break;
     }
-  }
-
-  if (software) {
-    auto r = std::make_unique<DecodedSampleBufferRenderer>();
-    r->SetLayer((__bridge void *)self.displayLayer);
-    auto dec = OpenDecoderForProvider(providerName.empty() ? "vt.sw" : providerName);
-    if (dec) {
-      r->SetDecoder(std::shared_ptr<sherpa_onnx::video::DecoderBackend>(
-          std::move(dec)));
+    if (software) {
+      auto r = std::make_unique<DecodedSampleBufferRenderer>();
+      r->SetLayer((__bridge void *)layer);
+      auto dec = OpenDecoderForProvider(providerName.empty() ? "vt.sw" : providerName);
+      if (dec) {
+        r->SetDecoder(std::shared_ptr<sherpa_onnx::video::DecoderBackend>(
+            std::move(dec)));
+      }
+      *st = r->Configure(track);
+      return r;
     }
-    if (p->entry() && p->entry()->packets()) {
-      (void)r->Configure(p->entry()->packets()->track());
-    }
-    p->TakeVideoRenderer(std::move(r));
-  } else {
     auto r = std::make_unique<SampleBufferVideoRenderer>();
-    r->SetLayer((__bridge void *)self.displayLayer);
-    if (p->entry() && p->entry()->packets()) {
-      (void)r->Configure(p->entry()->packets()->track());
-    }
-    p->TakeVideoRenderer(std::move(r));
-  }
+    r->SetLayer((__bridge void *)layer);
+    *st = r->Configure(track);
+    return r;
+  };
   // Pace the display layer by the player's clock: the audio clock, or the
   // standalone clock of a clip without audio.
   if (auto* audio =
@@ -142,9 +144,7 @@ using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
   } else if (auto* clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
     clock->AttachVideoLayer((__bridge void *)self.displayLayer);
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::SurfaceAttached;
-  p->Post(in, p->state().positionUs);
+  (void)p->AttachVideo(make);
 }
 
 @end

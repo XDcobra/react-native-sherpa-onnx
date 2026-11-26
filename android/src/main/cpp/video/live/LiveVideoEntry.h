@@ -69,6 +69,10 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
   int64_t LiveEdgeUs() const;
   /** The newest frame's presentation time (0 without frames). */
   int64_t NewestFramePtsUs() const;
+  /** The producer set the stream's codec config (`SetCodecConfig`): a renderer can be made for it. */
+  bool HasCodecConfig() const;
+  /** A copy of the track, taken under the lock `SetCodecConfig` writes it with. */
+  VideoTrackInfo TrackSnapshot() const;
 
   /**
    * Waits `us` (a realtime ingest's pacing) unless the buffer stops recording

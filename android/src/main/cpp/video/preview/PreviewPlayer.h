@@ -40,7 +40,21 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
+  /**
+   * Test-only fault (`__testFaults.audioOutputFailAfterMs` of the create
+   * options, for the device checks): the sound output reports a failure this
+   * long after it opened. 0: off.
+   */
+  int64_t testAudioOutputFailAfterMs = 0;
 };
+
+/**
+ * Makes and configures the view's renderer for `track` (the platform's
+ * decoder choice for it); null with `*st` when it cannot.
+ */
+using VideoRendererFactory =
+    std::function<std::unique_ptr<IVideoRenderer>(const VideoTrackInfo& track,
+                                                  Status* st)>;
 
 /**
  * What `seekTo`, `seekBy`, `stepFrame` and `seekToLiveEdge` resolve with
@@ -116,6 +130,11 @@ class PreviewPlayer {
     video_ = ownedVideo_.get();
   }
   /**
+   * A view attached: its renderer is made by `make` (on this thread) and the
+   * preview seeks to show its frame.
+   */
+  Status AttachVideo(VideoRendererFactory make);
+  /**
    * The view's surface/layer is going away (unmount, off screen, other
    * player). Renderers draw into it without owning it, so the renderer and
    * the feeder that points at it are dropped before the surface dies; the pump
@@ -168,6 +187,10 @@ class PreviewPlayer {
    * (`Evicted`).
    */
   void CheckLiveData(int64_t clockUs);
+  /** Makes the view's renderer for the buffer's track and attaches it. */
+  Status MakeVideoRenderer(const VideoRendererFactory& make);
+  /** The buffer's track now (a live buffer's is set by its producer). */
+  VideoTrackInfo TrackNow() const;
   /** Runs one seek command: its completion is taken by the seek it starts. */
   PreviewSeekOutcome RunSeek(const PreviewInput& in, SeekDone done);
   /** Ends the running seek command (and one not yet started) with a failure. */
@@ -180,6 +203,9 @@ class PreviewPlayer {
   std::unique_ptr<IVideoRenderer> MakeSurfaceRenderer(
       const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
       Status* st);
+  /** The surface renderer for `track` on the decoder the plan picks for it. */
+  std::unique_ptr<IVideoRenderer> MakeDisplayRenderer(const VideoTrackInfo& track,
+                                                      Status* st);
   void HandleRendererFailure();
 #endif
 

@@ -158,6 +158,16 @@ int64_t LiveVideoEntry::NewestFramePtsUs() const {
   return s.ptsUs;
 }
 
+bool LiveVideoEntry::HasCodecConfig() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return codecSet_;
+}
+
+VideoTrackInfo LiveVideoEntry::TrackSnapshot() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return track_;
+}
+
 bool LiveVideoEntry::SleepWhileRecording(int64_t us, uint64_t generationAtStart) {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait_for(lock, std::chrono::microseconds(us > 0 ? us : 0), [&] {
