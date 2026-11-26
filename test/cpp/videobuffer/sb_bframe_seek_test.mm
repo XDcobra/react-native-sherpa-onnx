@@ -1,0 +1,191 @@
+#import <AVFoundation/AVFoundation.h>
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <vector>
+
+#include "DecodedSampleBufferRenderer.h"
+#include "SampleBufferAudioRenderer.h"
+#include "SampleBufferVideoRenderer.h"
+#include "VideoRegistry.h"
+#include "decode/FfmpegVideoDecoder.h"
+#include "preview/VideoFeeder.h"
+
+using namespace sherpa_onnx::video;
+using namespace sherpa_onnx::video::preview;
+
+// The iOS preview renderers on the B-frame clip (decode order 30K 34 32 31 33 38 36 35
+// 37 ...). The frame a renderer reports as the first one shown after a seek is the seek
+// result, the position and the time the clock starts from, so it must be the frame the
+// layer displays first: the lowest pts at or after the target (presentation order),
+// whatever order the packets go in. The hardware renderer hands packets to the display
+// layer, which decodes them itself; the software renderer decodes with a decoder whose
+// output lags its input (B-frame reorder, frame threads).
+//
+// Frame N of the clip is at N/30 s.
+namespace {
+
+constexpr const char* kClip = "test/fixtures/videobuffer/h264_720p_5s_b.mp4";
+
+struct Target {
+  int64_t requestUs;
+  int frame;  // the frame an exact seek lands on (Android's preview lands there too)
+};
+
+// Mid-frame and near frame boundaries; 3, 37, 61 and 70 are B-frames.
+const Target kExact[] = {{101000, 3},    {1250000, 37},  {2017000, 61},
+                         {2345000, 70},  {3001000, 90},  {3517000, 106},
+                         {3950000, 118}};
+
+int64_t FramePts(int n) { return n * 1000000LL / 30; }
+
+void Spin(double seconds) {
+  [[NSRunLoop currentRunLoop]
+      runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+/**
+ * A preview's picture path without the player: the display layer on a paused
+ * synchronizer clock (as the view attaches it), one renderer, and seeks run the
+ * way the player runs them (clock paused at the target, flush, a new feeder, the
+ * preroll, pumps until the renderer reports its first frame; the clock then
+ * moves to that frame).
+ */
+struct Rig {
+  AVSampleBufferDisplayLayer* layer = [[AVSampleBufferDisplayLayer alloc] init];
+  std::unique_ptr<SynchronizerClock> clock = SynchronizerClock::CreateStandalone();
+  std::shared_ptr<OfflineVideoEntry> entry;
+  IVideoRenderer* renderer = nullptr;
+  uint64_t gen = 0;
+  std::vector<int64_t> handed;  // frames the renderer gave the layer to display
+
+  bool Open() {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kClip);
+    if (!opened.ok()) return false;
+    entry = opened.value;
+    return clock != nullptr && clock->AttachVideoLayer((__bridge void*)layer);
+  }
+  ~Rig() {
+    if (entry) VideoRegistry::Instance().Release(entry->id());
+  }
+  const VideoTrackInfo& track() { return entry->packets()->track(); }
+
+  /** The first frame the renderer reports for a seek to `tUs`, or -1. */
+  int64_t Seek(int64_t tUs, SeekMode mode, int64_t* targetUs = nullptr) {
+    ++gen;
+    clock->SetRate(0, tUs);
+    renderer->Flush(gen);
+    int64_t first = -1;
+    const uint64_t g = gen;
+    renderer->onFirstFrameShown = [&first, g](uint64_t got, int64_t pts) {
+      if (got == g && first < 0) first = pts;
+    };
+    handed.clear();
+    renderer->onFrameShown = [this, g](uint64_t got, int64_t pts) {
+      if (got == g) handed.push_back(pts);
+    };
+    VideoFeeder feeder(entry, renderer);
+    feeder.Start(tUs, mode, gen);
+    renderer->SetPrerollUntil(mode == SeekMode::Accurate ? feeder.targetUs() : tUs);
+    if (targetUs) *targetUs = feeder.targetUs();
+    for (int i = 0; i < 400 && first < 0; ++i) {
+      feeder.Pump();
+      Spin(0.002);
+    }
+    if (first >= 0) clock->SetRate(0, first);
+    renderer->onFirstFrameShown = nullptr;
+    renderer->onFrameShown = nullptr;
+    return first;
+  }
+};
+
+/**
+ * Exact seeks: the reported first frame is the target, and nothing before it
+ * is handed to the layer.
+ */
+void ExpectExactSeeksLandOnTheTargetFrame(Rig* rig, const char* path) {
+  for (const Target& t : kExact) {
+    int64_t targetUs = -1;
+    const int64_t shown = rig->Seek(t.requestUs, SeekMode::Accurate, &targetUs);
+    EXPECT_NEAR(static_cast<double>(targetUs), static_cast<double>(FramePts(t.frame)), 1.0)
+        << path << " feeder target for " << t.requestUs;
+    EXPECT_EQ(shown, targetUs) << path << " seek to " << t.requestUs << " reported "
+                               << shown << " (frame " << (shown * 30 + 500000) / 1000000
+                               << "), the target is frame " << t.frame;
+    for (const int64_t pts : rig->handed) {
+      EXPECT_GE(pts, targetUs) << path << " handed a frame before the target "
+                               << "of the seek to " << t.requestUs;
+    }
+  }
+}
+
+void HardwareRenderer(Rig* rig, SampleBufferVideoRenderer* r) {
+  r->SetLayer((__bridge void*)rig->layer);
+  ASSERT_TRUE(r->Configure(rig->track()).ok);
+  rig->renderer = r;
+}
+
+void SoftwareRenderer(Rig* rig, DecodedSampleBufferRenderer* r) {
+  r->SetLayer((__bridge void*)rig->layer);
+  r->SetDecoder(std::make_shared<FfmpegVideoDecoder>());
+  ASSERT_TRUE(r->Configure(rig->track()).ok);
+  rig->renderer = r;
+}
+
+}  // namespace
+
+TEST(IosPreviewBFrameSeek, HardwareRendererReportsTheTargetFrame) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  SampleBufferVideoRenderer renderer;
+  ASSERT_NO_FATAL_FAILURE(HardwareRenderer(&rig, &renderer));
+  ExpectExactSeeksLandOnTheTargetFrame(&rig, "hardware");
+  renderer.Close();
+}
+
+TEST(IosPreviewBFrameSeek, SoftwareRendererReportsTheTargetFrame) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  DecodedSampleBufferRenderer renderer;
+  ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &renderer));
+  ExpectExactSeeksLandOnTheTargetFrame(&rig, "software");
+  renderer.Close();
+}
+
+// The last frames of the clip come out of a decoder with a reorder delay only once it is
+// told the stream ended: an exact seek to the last frame must still show it (and settle).
+TEST(IosPreviewBFrameSeek, ASeekToTheLastFrameShowsIt) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  SampleBufferVideoRenderer hw;
+  ASSERT_NO_FATAL_FAILURE(HardwareRenderer(&rig, &hw));
+  EXPECT_NEAR(static_cast<double>(rig.Seek(4990000, SeekMode::Accurate)),
+              static_cast<double>(FramePts(149)), 1.0)
+      << "hardware";
+  hw.Close();
+
+  DecodedSampleBufferRenderer sw;
+  ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &sw));
+  for (const int frame : {149, 148, 147}) {
+    const int64_t shown = rig.Seek(FramePts(frame) + 1000, SeekMode::Accurate);
+    EXPECT_NEAR(static_cast<double>(shown), static_cast<double>(FramePts(frame)), 1.0)
+        << "software, frame " << frame;
+  }
+  sw.Close();
+}
+
+// A keyframe seek shows the keyframe it decodes from (its first packet), as before.
+TEST(IosPreviewBFrameSeek, AKeyframeSeekShowsTheKeyframe) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  SampleBufferVideoRenderer hw;
+  ASSERT_NO_FATAL_FAILURE(HardwareRenderer(&rig, &hw));
+  EXPECT_EQ(rig.Seek(1250000, SeekMode::ClosestKeyframe), FramePts(30)) << "hardware";
+  EXPECT_EQ(rig.Seek(2400000, SeekMode::Keyframe), FramePts(60)) << "hardware";
+  hw.Close();
+  DecodedSampleBufferRenderer sw;
+  ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &sw));
+  EXPECT_EQ(rig.Seek(1250000, SeekMode::ClosestKeyframe), FramePts(30)) << "software";
+  sw.Close();
+}
