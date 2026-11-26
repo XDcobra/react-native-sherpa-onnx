@@ -1,5 +1,4 @@
-import { Platform, TurboModuleRegistry } from 'react-native';
-import type { TurboModule } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -229,20 +228,28 @@ async function clipChecks(
 }
 
 /**
- * The native module's fault switch: the package exports no API for it (it is
- * for these checks only). The player's sound output fails `afterMs` from now.
+ * The SDK's fault-injection module, compiled only into this example build
+ * (gradle property `sherpaOnnxTestFaults`, Podfile
+ * `ENV['SHERPA_ONNX_TEST_FAULTS']`): a consumer build has no such module. The
+ * player's sound output fails `afterMs` from now.
  */
-interface PreviewFaultModule extends TurboModule {
-  videoPreviewTestFailAudioOutput(
-    playerId: string,
-    afterMs: number
-  ): Promise<void>;
+interface PreviewTestFaults {
+  failAudioOutput(playerId: string, afterMs: number): Promise<void>;
 }
 
 function failAudioOutputAfter(playerId: string, afterMs: number) {
-  return TurboModuleRegistry.getEnforcing<PreviewFaultModule>(
-    'SherpaOnnx'
-  ).videoPreviewTestFailAudioOutput(playerId, afterMs);
+  const faults = NativeModules.SherpaOnnxPreviewTestFaults as
+    | PreviewTestFaults
+    | undefined;
+  if (!faults) {
+    // A failure, not a skip: the check needs the fault switch.
+    return Promise.reject(
+      new Error(
+        'SherpaOnnxPreviewTestFaults missing: build the example with sherpaOnnxTestFaults / SHERPA_ONNX_TEST_FAULTS'
+      )
+    );
+  }
+  return faults.failAudioOutput(playerId, afterMs);
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {

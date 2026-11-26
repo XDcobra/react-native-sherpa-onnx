@@ -183,11 +183,13 @@ class PreviewPlayer {
   /** Times the sound output ran dry while playing (`stats.audioUnderruns`). */
   int64_t audioUnderruns() const { return underruns_.load(); }
   /**
-   * Fault injection for the example app's device checks, reached through the
-   * native module's `videoPreviewTestFailAudioOutput`, which the package does
-   * not export (not a create option): the sound output reports a failure
-   * `afterMs` from now, as a dead AudioTrack does, handled by the pump like a
-   * real one.
+   * Fault injection for the host tests and the example app's device checks
+   * (not a create option, not in the native module's spec). A device build
+   * reaches it only through the `SherpaOnnxPreviewTestFaults` module, which
+   * is compiled in with the example's build flag (gradle property
+   * `sherpaOnnxTestFaults`, podspec `ENV['SHERPA_ONNX_TEST_FAULTS']`). The
+   * sound output reports a failure `afterMs` from now, as a dead AudioTrack
+   * does, handled by the pump like a real one.
    */
   void FailAudioOutputAfter(int64_t afterMs);
 
