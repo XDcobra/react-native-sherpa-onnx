@@ -28,12 +28,12 @@ describe('normalizeVideoTexts', () => {
         ...base,
         fromUs: 10.9,
         toUs: 99.9,
-        words: [{ fromUs: 10.2, toUs: 50.8, start: 0, end: 2 }],
+        words: [{ fromUs: 10.2, toUs: 50.8, utf16Start: 0, utf16End: 2 }],
       },
     ]);
     expect(out?.[0]).toMatchObject({ fromUs: 10, toUs: 99 });
     expect(out?.[0]?.words).toEqual([
-      { fromUs: 10, toUs: 50, start: 0, end: 2 },
+      { fromUs: 10, toUs: 50, utf16Start: 0, utf16End: 2 },
     ]);
   });
 

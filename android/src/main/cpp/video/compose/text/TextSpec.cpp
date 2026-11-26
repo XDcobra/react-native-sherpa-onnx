@@ -196,27 +196,27 @@ Status ReadWords(const JsonValue& arr, size_t i, TextSpec* spec) {
     if (b <= a) return Bad(i, "words", "needs fromUs < toUs");
     ws.fromUs = static_cast<int64_t>(a);
     ws.toUs = static_cast<int64_t>(b);
-    const JsonValue* s = w.find("start");
-    const JsonValue* e = w.find("end");
+    const JsonValue* s = w.find("utf16Start");
+    const JsonValue* e = w.find("utf16End");
     if ((s != nullptr) != (e != nullptr)) {
-      return Bad(i, "words", "start and end go together");
+      return Bad(i, "words", "utf16Start and utf16End go together");
     }
     if (s != nullptr) {
       double sv = 0;
       double ev = 0;
-      if (!Num(s, &sv) || !Num(e, &ev)) return Bad(i, "words", "start and end must be numbers");
+      if (!Num(s, &sv) || !Num(e, &ev)) return Bad(i, "words", "utf16Start and utf16End must be numbers");
       ++withRange;
-      ws.start = static_cast<int>(sv);
-      ws.end = static_cast<int>(ev);
-      if (ws.start < 0 || ws.end <= ws.start ||
-          static_cast<size_t>(ws.end) > spec->text16.size()) {
-        return Bad(i, "words", "start / end must be a UTF-16 range inside the text");
+      ws.utf16Start = static_cast<int>(sv);
+      ws.utf16End = static_cast<int>(ev);
+      if (ws.utf16Start < 0 || ws.utf16End <= ws.utf16Start ||
+          static_cast<size_t>(ws.utf16End) > spec->text16.size()) {
+        return Bad(i, "words", "utf16Start / utf16End must be a UTF-16 range inside the text");
       }
     }
     spec->words.push_back(ws);
   }
   if (withRange != 0 && withRange != spec->words.size()) {
-    return Bad(i, "words", "give start / end on every word or on none");
+    return Bad(i, "words", "give utf16Start / utf16End on every word or on none");
   }
   if (withRange == 0 && !spec->words.empty()) {
     const auto toks = Tokens(spec->text16);
@@ -227,8 +227,8 @@ Status ReadWords(const JsonValue& arr, size_t i, TextSpec* spec) {
                      std::to_string(spec->words.size()) + " given)");
     }
     for (size_t k = 0; k < toks.size(); ++k) {
-      spec->words[k].start = toks[k].first;
-      spec->words[k].end = toks[k].second;
+      spec->words[k].utf16Start = toks[k].first;
+      spec->words[k].utf16End = toks[k].second;
     }
   }
   return Status::Ok();

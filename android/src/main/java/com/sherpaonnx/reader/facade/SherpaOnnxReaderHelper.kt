@@ -100,13 +100,13 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
 
   fun mapReaderTextRanges(
     documentId: String,
-    starts: ReadableArray,
-    ends: ReadableArray,
+    utf16Starts: ReadableArray,
+    utf16Ends: ReadableArray,
     sliceBufferId: String,
     promise: Promise,
   ) {
-    val s = IntArray(starts.size()) { starts.getDouble(it).toInt() }
-    val e = IntArray(ends.size()) { ends.getDouble(it).toInt() }
+    val s = IntArray(utf16Starts.size()) { utf16Starts.getDouble(it).toInt() }
+    val e = IntArray(utf16Ends.size()) { utf16Ends.getDouble(it).toInt() }
     run(promise) { ReaderNative.nativeMapTextRanges(documentId, s, e, sliceBufferId) }
   }
 

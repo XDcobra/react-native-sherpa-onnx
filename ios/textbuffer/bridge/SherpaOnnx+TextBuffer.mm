@@ -673,14 +673,14 @@ static void txt_emit_live_text_segment_event(
 // ==================== Offline Getters ====================
 
 - (void)getOfflineTextBufferTextSlice:(NSString *)bufferId
-                            startUtf16:(double)startUtf16
+                            utf16Start:(double)utf16Start
                               maxUtf16:(double)maxUtf16
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
     @try {
         std::string bid = [bufferId UTF8String] ?: "";
-        int s = (int)startUtf16;
+        int s = (int)utf16Start;
         int m = (int)maxUtf16;
 
         if (s < 0 || m <= 0) {
@@ -947,14 +947,14 @@ static void txt_emit_live_text_segment_event(
 // ==================== Live Getters ====================
 
 - (void)getLiveTextBufferPartialSlice:(NSString *)liveBufferId
-                            startUtf16:(double)startUtf16
+                            utf16Start:(double)utf16Start
                               maxUtf16:(double)maxUtf16
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
     @try {
         std::string lid = [liveBufferId UTF8String] ?: "";
-        int s = (int)startUtf16;
+        int s = (int)utf16Start;
         int m = (int)maxUtf16;
 
         if (s < 0 || m <= 0) {

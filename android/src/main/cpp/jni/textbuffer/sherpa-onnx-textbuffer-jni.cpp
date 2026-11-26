@@ -323,10 +323,10 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineText(JNIEnv 
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineTextSlice(
-    JNIEnv *env, jclass, jstring bufferId, jint startUtf16, jint maxUtf16) {
+    JNIEnv *env, jclass, jstring bufferId, jint utf16Start, jint maxUtf16) {
   std::vector<uint16_t> units;
   std::string err;
-  if (!txt_copy_offline_text_utf16_units(jstringToUtf8(env, bufferId), startUtf16, maxUtf16, &units,
+  if (!txt_copy_offline_text_utf16_units(jstringToUtf8(env, bufferId), utf16Start, maxUtf16, &units,
                                          &err)) {
     return nullptr;
   }
@@ -335,10 +335,10 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineTextSlice(
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeSnapshotTextSlice(
-    JNIEnv *env, jclass, jstring liveId, jint startUtf16, jint maxUtf16) {
+    JNIEnv *env, jclass, jstring liveId, jint utf16Start, jint maxUtf16) {
   std::vector<uint16_t> units;
   std::string err;
-  if (!txt_copy_live_snapshot_utf16_units(jstringToUtf8(env, liveId), startUtf16, maxUtf16, &units,
+  if (!txt_copy_live_snapshot_utf16_units(jstringToUtf8(env, liveId), utf16Start, maxUtf16, &units,
                                           &err)) {
     return nullptr;
   }

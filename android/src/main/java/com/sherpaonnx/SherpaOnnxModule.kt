@@ -4257,11 +4257,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun mapReaderTextRanges(
     documentId: String,
-    starts: ReadableArray,
-    ends: ReadableArray,
+    utf16Starts: ReadableArray,
+    utf16Ends: ReadableArray,
     sliceBufferId: String,
     promise: Promise,
-  ) = readerHelper.mapReaderTextRanges(documentId, starts, ends, sliceBufferId, promise)
+  ) = readerHelper.mapReaderTextRanges(documentId, utf16Starts, utf16Ends, sliceBufferId, promise)
 
   override fun createReaderTextSlice(
     documentId: String,
@@ -6189,14 +6189,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun getOfflineTextBufferTextSlice(bufferId: String, startUtf16: Double, maxUtf16: Double, promise: Promise) {
+  override fun getOfflineTextBufferTextSlice(bufferId: String, utf16Start: Double, maxUtf16: Double, promise: Promise) {
     try {
       val entry = com.sherpaonnx.text.pipeline.TextPipelineRegistry.getOffline(bufferId)
       if (entry == null) {
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.BUFFER_NOT_FOUND, "Offline text buffer not found: $bufferId")
         return
       }
-      val s = startUtf16.toInt()
+      val s = utf16Start.toInt()
       val m = maxUtf16.toInt()
       if (s < 0 || m <= 0) {
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.SLICE_INVALID, "Invalid slice args: start=$s, max=$m")
@@ -6369,14 +6369,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun getLiveTextBufferPartialSlice(liveBufferId: String, startUtf16: Double, maxUtf16: Double, promise: Promise) {
+  override fun getLiveTextBufferPartialSlice(liveBufferId: String, utf16Start: Double, maxUtf16: Double, promise: Promise) {
     try {
       val entry = com.sherpaonnx.text.pipeline.TextPipelineRegistry.getLive(liveBufferId)
       if (entry == null) {
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.BUFFER_NOT_FOUND, "Live text buffer not found: $liveBufferId")
         return
       }
-      val s = startUtf16.toInt()
+      val s = utf16Start.toInt()
       val m = maxUtf16.toInt()
       if (s < 0 || m <= 0) {
         promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.SLICE_INVALID, "Invalid slice args")

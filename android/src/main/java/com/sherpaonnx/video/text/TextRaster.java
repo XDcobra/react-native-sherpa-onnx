@@ -103,7 +103,7 @@ public final class TextRaster {
   /**
    * Lays the text out and, with {@code render}, draws the layers.
    *
-   * @param words {@code [start0, end0, start1, end1, ...]} UTF-16 ranges
+   * @param words {@code [utf16Start0, utf16End0, utf16Start1, ...]} UTF-16 ranges
    */
   public static Out run(String text, String family, String file, double[] p, int[] words,
       boolean render) {

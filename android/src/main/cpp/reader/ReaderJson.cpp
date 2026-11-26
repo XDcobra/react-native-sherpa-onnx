@@ -124,8 +124,8 @@ std::string BlocksJson(const ReaderSnapshot& snap, int start, int max, bool incl
     if (b.headingLevel > 0) Field(&out, "headingLevel", b.headingLevel, &f);
     Field(&out, "textHash", b.textHash, &f);
     if (b.fromFile && b.utf16End > b.utf16Start) {
-      out += ",\"textRange\":{\"start\":" + std::to_string(b.utf16Start) +
-             ",\"end\":" + std::to_string(b.utf16End) + "}";
+      out += ",\"textRange\":{\"utf16Start\":" + std::to_string(b.utf16Start) +
+             ",\"utf16End\":" + std::to_string(b.utf16End) + "}";
     }
     if (b.type == ReaderBlockType::Image || b.type == ReaderBlockType::Page) {
       if (!b.imageHref.empty()) Field(&out, "imageHref", b.imageHref, &f);
@@ -146,7 +146,7 @@ std::string BlocksJson(const ReaderSnapshot& snap, int start, int max, bool incl
         for (size_t k = 0; k < b.styles.size(); ++k) {
           const TxtStyleRun& r = b.styles[k];
           if (k > 0) out.push_back(',');
-          out += "{\"start\":" + std::to_string(r.start) + ",\"end\":" + std::to_string(r.end);
+          out += "{\"utf16Start\":" + std::to_string(r.start) + ",\"utf16End\":" + std::to_string(r.end);
           if (r.flags & kTxtStyleItalic) out += ",\"italic\":true";
           if (r.flags & kTxtStyleBold) out += ",\"bold\":true";
           out.push_back('}');
@@ -298,7 +298,7 @@ bool SentencesJson(const ReaderSnapshot& snap, const std::vector<std::string>& b
       if (!first) out += ',';
       first = false;
       out += "{\"blockId\":" + JsonEscape(id) + ",\"index\":" + std::to_string(i) +
-             ",\"start\":" + std::to_string(sents[i].start) + ",\"end\":" +
+             ",\"utf16Start\":" + std::to_string(sents[i].start) + ",\"utf16End\":" +
              std::to_string(sents[i].end) + "}";
     }
   }

@@ -47,6 +47,14 @@ WORD_HIGHLIGHT = [{
               for i in range(len(WORDS))],
     "highlight": {"color": "#0a0a0a", "box": {"color": "#30d158", "padding": 0.12, "radius": 0.2}},
 }]
+# Explicit UTF-16 ranges: three phrases, not one entry per whitespace-separated word.
+_TEXT = " ".join(WORDS)
+PHRASES = [(0, len("Every spoken")), (len("Every spoken "), len("Every spoken word lights")),
+           (len("Every spoken word lights "), len(_TEXT))]
+PHRASE_US = [(200_000, 1_200_000), (1_200_000, 2_200_000), (2_200_000, 3_000_000)]
+WORD_RANGES = [dict(WORD_HIGHLIGHT[0], words=[
+    {"fromUs": a, "toUs": b, "utf16Start": x, "utf16End": y}
+    for (a, b), (x, y) in zip(PHRASE_US, PHRASES)])]
 TEXT_STROKE = [
     {"text": "Stroked title", "fromUs": 0, "toUs": 3_000_000,
      "style": {"size": 0.11, "weight": 900, "color": "#ffffff",
@@ -73,7 +81,8 @@ def case(name, texts, still_us):
 def make_cases(d):
     os.makedirs(d, exist_ok=True)
     cases = [case("t_ref", None, 1_500_000), case("t_box", CAPTIONS_BOX, 1_500_000),
-             case("t_word", WORD_HIGHLIGHT, 1_000_000), case("t_stroke", TEXT_STROKE, 1_500_000)]
+             case("t_word", WORD_HIGHLIGHT, 1_000_000), case("t_word_range", WORD_RANGES, 1_000_000),
+             case("t_stroke", TEXT_STROKE, 1_500_000)]
     json.dump({"cases": cases}, open(os.path.join(d, "request.json"), "w"), indent=1)
     os.makedirs(os.path.join(d, "texts"), exist_ok=True)
     lines = []
@@ -87,7 +96,7 @@ def make_cases(d):
     open(os.path.join(d, "cases.txt"), "w").write("\n".join(lines) + "\n")
     bench = []
     for name, texts, at in (("p_box", CAPTIONS_BOX, 1_500_000), ("p_word", WORD_HIGHLIGHT, 1_000_000),
-                            ("p_stroke", TEXT_STROKE, 1_500_000)):
+                            ("p_word_range", WORD_RANGES, 1_000_000), ("p_stroke", TEXT_STROKE, 1_500_000)):
         bench.append({"name": name, "clip": CLIP, "renderer": "compositor", "playMs": 1500,
                       "parityAtUs": at, "texts": texts})
     json.dump({"cases": bench}, open(os.path.join(d, "preview_request.json"), "w"), indent=1)
@@ -184,7 +193,7 @@ class Report:
 
 def verify(d, outdir, preview=None):
     rep = Report()
-    paths = {n: os.path.join(outdir, n + ".mp4") for n in ("t_ref", "t_box", "t_word", "t_stroke")}
+    paths = {n: os.path.join(outdir, n + ".mp4") for n in ("t_ref", "t_box", "t_word", "t_word_range", "t_stroke")}
     for n, p in paths.items():
         print(n)
         if not os.path.exists(p):
@@ -241,6 +250,25 @@ def verify(d, outdir, preview=None):
     c1, c2 = count_where(fr("t_word", f1), is_green)[1], count_where(fr("t_word", f2), is_green)[1]
     rep.check(c1 is not None and c2 is not None and abs(c1 - c2) < 2, f"one word, one place (frames {f1} and {f2})")
 
+    print("t_word_range: the highlight follows explicit utf16Start / utf16End ranges")
+    seen = []
+    for f in (3, 10, 25, 40, 50, 66, 80, 89):
+        t = round(f * 1_000_000 / 30)
+        k = next((i for i, (a, b) in enumerate(PHRASE_US) if a <= t < b), -1)
+        n, cx, cy, xmin, xmax = count_where(fr("t_word_range", f), is_green)
+        if k >= 0:
+            rep.check(n > 300, f"frame {f} ({t / 1e6:.3f} s): phrase {k} has its green box ({n} px)")
+            seen.append((k, cx, xmax - xmin))
+        else:
+            rep.check(n < 40, f"frame {f} ({t / 1e6:.3f} s): no phrase active, no green ({n} px)")
+    by = {}
+    for k, cx, w in seen:
+        by.setdefault(k, []).append((cx, w))
+    order = [sum(c for c, _ in v) / len(v) for k, v in sorted(by.items())]
+    rep.check(len(order) == 3 and order[0] < order[1] < order[2], f"the box moves right phrase by phrase: {[round(c) for c in order]}")
+    widths = [max(w for _, w in v) for k, v in sorted(by.items())]
+    rep.check(len(widths) == 3 and min(widths) > 100, f"each box spans a phrase, not a word: widths {widths}")
+
     print("t_stroke: stroke, shadow, emoji, right-to-left")
     a, b = fr("t_stroke", 45), fr("t_ref", 45)
     title = (0, int(0.3 * H), W, int(0.6 * H))
@@ -262,7 +290,7 @@ def verify(d, outdir, preview=None):
         rep.check(right > 150, f"the Hebrew word is on the right of the emoji ({right} px right of the middle)")
 
     print("stills match the video frames")
-    for name, f, t in (("t_box", 45, 1_500_000), ("t_word", 30, 1_000_000), ("t_stroke", 45, 1_500_000)):
+    for name, f, t in (("t_box", 45, 1_500_000), ("t_word", 30, 1_000_000), ("t_word_range", 30, 1_000_000), ("t_stroke", 45, 1_500_000)):
         still = next((p for p in (os.path.join(outdir, name + ".still.png"),
                                   os.path.join(outdir, name + ".still.ppm")) if os.path.exists(p)), None)
         if still is None:

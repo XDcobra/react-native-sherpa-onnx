@@ -23,6 +23,7 @@ import {
   markerHitSlop,
   markerSpecFor,
   nextMarkerWindow,
+  selectionActionFromNative,
   selectionMenuItemSpecFor,
   tapFromNative,
 } from '../ReaderView';
@@ -32,8 +33,8 @@ describe('markerSpecFor', () => {
     expect(markerSpecFor({ id: 'm1', blockId: 's0.b1' })).toEqual({
       id: 'm1',
       blockId: 's0.b1',
-      start: -1,
-      end: -1,
+      utf16Start: -1,
+      utf16End: -1,
     });
   });
 
@@ -42,17 +43,17 @@ describe('markerSpecFor', () => {
       markerSpecFor({
         id: 'm2',
         blockId: 's0.b2',
-        start: 4.7,
-        end: 12,
+        utf16Start: 4.7,
+        utf16End: 12,
         accessibilityLabel: '2 notes',
       })
-    ).toEqual({ id: 'm2', blockId: 's0.b2', start: 4, end: 12 });
+    ).toEqual({ id: 'm2', blockId: 's0.b2', utf16Start: 4, utf16End: 12 });
   });
 
   it('drops negative offsets', () => {
-    const spec = markerSpecFor({ id: 'm3', blockId: 's0.b3', start: -5 });
-    expect(spec.start).toBe(-1);
-    expect(spec.end).toBe(-1);
+    const spec = markerSpecFor({ id: 'm3', blockId: 's0.b3', utf16Start: -5 });
+    expect(spec.utf16Start).toBe(-1);
+    expect(spec.utf16End).toBe(-1);
   });
 });
 
@@ -185,6 +186,30 @@ describe('tapFromNative', () => {
     });
     expect(tapFromNative({ blockId: 's0.b4', offset: -1 })).toEqual({
       blockId: 's0.b4',
+    });
+  });
+});
+
+describe('selectionActionFromNative', () => {
+  it('carries the UTF-16 ranges under the utf16 names', () => {
+    expect(
+      selectionActionFromNative({
+        itemId: 'copy',
+        blockId: 's0.b2',
+        utf16Start: 4,
+        utf16End: 9,
+        text: 'quick',
+        sentenceUtf16Start: 0,
+        sentenceUtf16End: 20,
+      })
+    ).toEqual({
+      itemId: 'copy',
+      blockId: 's0.b2',
+      utf16Start: 4,
+      utf16End: 9,
+      text: 'quick',
+      sentenceUtf16Start: 0,
+      sentenceUtf16End: 20,
     });
   });
 });

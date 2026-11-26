@@ -35,10 +35,10 @@ type HighlightSpec = Readonly<{
 type MarkerSpec = Readonly<{
   id: string;
   blockId: string;
-  /** -1 with `end` -1: a marker for the whole block. */
-  start: CodegenTypes.Int32;
-  /** Exclusive; -1: see `start`. */
-  end: CodegenTypes.Int32;
+  /** -1 with `utf16End` -1: a marker for the whole block. */
+  utf16Start: CodegenTypes.Int32;
+  /** Exclusive; -1: see `utf16Start`. */
+  utf16End: CodegenTypes.Int32;
 }>;
 
 type SelectionMenuItemSpec = Readonly<{
@@ -51,11 +51,11 @@ type SelectionMenuItemSpec = Readonly<{
 type SelectionActionEvent = Readonly<{
   itemId: string;
   blockId: string;
-  start: CodegenTypes.Int32;
-  end: CodegenTypes.Int32;
+  utf16Start: CodegenTypes.Int32;
+  utf16End: CodegenTypes.Int32;
   text: string;
-  sentenceStart: CodegenTypes.Int32;
-  sentenceEnd: CodegenTypes.Int32;
+  sentenceUtf16Start: CodegenTypes.Int32;
+  sentenceUtf16End: CodegenTypes.Int32;
 }>;
 
 type MarkerWindowEvent = Readonly<{

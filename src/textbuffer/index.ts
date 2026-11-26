@@ -716,19 +716,19 @@ export async function releasePipelineTextBuffer(
  */
 async function readOfflineTextSliceUsingNativeChunks(
   nativeId: string,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const chunkCap = TEXT_MAX_SLICE_COUNT;
   if (maxUtf16 <= chunkCap) {
     return getNative().getOfflineTextBufferTextSlice(
       nativeId,
-      startUtf16,
+      utf16Start,
       maxUtf16
     );
   }
   let result = '';
-  let offset = startUtf16;
+  let offset = utf16Start;
   let remaining = maxUtf16;
   while (remaining > 0) {
     const requestLen = Math.min(remaining, chunkCap);
@@ -924,13 +924,13 @@ function mapNativeSpatialSpan(raw: {
  */
 export async function getOfflineTextBufferTextSlice(
   bufferId: OfflineTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const id = resolveOfflineTextBufferId(bufferId);
   return readOfflineTextSliceUsingNativeChunks(
     id,
-    Math.trunc(startUtf16),
+    Math.trunc(utf16Start),
     Math.trunc(maxUtf16)
   );
 }
@@ -1076,11 +1076,11 @@ export async function getOfflineTextBufferEvent(
  */
 export async function getLiveTextBufferPartialSlice(
   liveBufferId: LiveTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const id = resolveLiveTextBufferId(liveBufferId);
-  return getNative().getLiveTextBufferPartialSlice(id, startUtf16, maxUtf16);
+  return getNative().getLiveTextBufferPartialSlice(id, utf16Start, maxUtf16);
 }
 
 /**
@@ -1123,14 +1123,14 @@ export async function appendLiveTextSegment(
  */
 export async function readLiveTextPartial(
   event: LiveTextBufferPartialEvent,
-  options?: { startUtf16?: number; maxUtf16?: number }
+  options?: { utf16Start?: number; maxUtf16?: number }
 ): Promise<string> {
-  const startUtf16 = options?.startUtf16 ?? 0;
+  const utf16Start = options?.utf16Start ?? 0;
   const maxUtf16 =
-    options?.maxUtf16 ?? Math.max(0, event.utf16Length - startUtf16);
+    options?.maxUtf16 ?? Math.max(0, event.utf16Length - utf16Start);
   return getLiveTextBufferPartialSlice(
     event.liveBufferId,
-    startUtf16,
+    utf16Start,
     maxUtf16
   );
 }

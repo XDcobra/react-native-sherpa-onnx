@@ -153,10 +153,10 @@ TEST(ComposeText, DefaultsAndFullDescription) {
   EXPECT_DOUBLE_EQ(f.anchorY, 1.0);
   EXPECT_DOUBLE_EQ(f.opacity, 0.5);
   ASSERT_EQ(f.words.size(), 2u);
-  EXPECT_EQ(f.words[0].start, 0);
-  EXPECT_EQ(f.words[0].end, 1);
-  EXPECT_EQ(f.words[1].start, 2);
-  EXPECT_EQ(f.words[1].end, 3);
+  EXPECT_EQ(f.words[0].utf16Start, 0);
+  EXPECT_EQ(f.words[0].utf16End, 1);
+  EXPECT_EQ(f.words[1].utf16Start, 2);
+  EXPECT_EQ(f.words[1].utf16End, 3);
   ASSERT_TRUE(f.highlight);
   ASSERT_TRUE(f.highlight->box);
   EXPECT_NEAR(f.highlight->box->padding, 0.2, 1e-12);
@@ -167,14 +167,14 @@ TEST(ComposeText, WordsMapToWhitespaceSeparatedWordsOrExplicitRanges) {
   auto texts = Parse(R"([{"text":"a \ud83d\ude00  b\nc","fromUs":0,"toUs":900,
     "words":[{"fromUs":0,"toUs":1},{"fromUs":1,"toUs":2},{"fromUs":2,"toUs":3},{"fromUs":3,"toUs":4}]}])");
   ASSERT_EQ(texts[0].words.size(), 4u);
-  EXPECT_EQ(texts[0].words[1].start, 2);
-  EXPECT_EQ(texts[0].words[1].end, 4);
-  EXPECT_EQ(texts[0].words[2].start, 6);
-  EXPECT_EQ(texts[0].words[3].start, 8);
+  EXPECT_EQ(texts[0].words[1].utf16Start, 2);
+  EXPECT_EQ(texts[0].words[1].utf16End, 4);
+  EXPECT_EQ(texts[0].words[2].utf16Start, 6);
+  EXPECT_EQ(texts[0].words[3].utf16Start, 8);
 
   texts = Parse(R"([{"text":"abcdef","fromUs":0,"toUs":900,
-    "words":[{"fromUs":0,"toUs":1,"start":0,"end":3},{"fromUs":1,"toUs":2,"start":3,"end":6}]}])");
-  EXPECT_EQ(texts[0].words[1].start, 3);
+    "words":[{"fromUs":0,"toUs":1,"utf16Start":0,"utf16End":3},{"fromUs":1,"toUs":2,"utf16Start":3,"utf16End":6}]}])");
+  EXPECT_EQ(texts[0].words[1].utf16Start, 3);
 }
 
 TEST(ComposeText, RejectsBadDescriptionsNamingTheField) {
@@ -221,7 +221,7 @@ TEST(ComposeText, RejectsBadDescriptionsNamingTheField) {
                 .find("words"),
             std::string::npos);
   EXPECT_NE(ParseError(R"([{"text":"a","fromUs":0,"toUs":9,
-      "words":[{"fromUs":0,"toUs":1,"start":0,"end":9}]}])")
+      "words":[{"fromUs":0,"toUs":1,"utf16Start":0,"utf16End":9}]}])")
                 .find("words"),
             std::string::npos);
   // A highlight needs words and something to highlight with.

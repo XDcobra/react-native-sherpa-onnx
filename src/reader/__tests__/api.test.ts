@@ -227,9 +227,10 @@ describe('reader api', () => {
           type: 'paragraph',
           textHash: '0123456789abcdef',
           text: 'Plain italic and bold text.',
+          textRange: { utf16Start: 100, utf16End: 127 },
           styles: [
-            { start: 6, end: 12, italic: true },
-            { start: 17, end: 21, bold: true },
+            { utf16Start: 6, utf16End: 12, italic: true },
+            { utf16Start: 17, utf16End: 21, bold: true },
           ],
         },
         { id: 's0.b2', index: 1, text: 'No styles.' },
@@ -243,10 +244,11 @@ describe('reader api', () => {
     );
     const [styled, plain] = blocks;
     expect(styled?.styles).toEqual([
-      { start: 6, end: 12, italic: true },
-      { start: 17, end: 21, bold: true },
+      { utf16Start: 6, utf16End: 12, italic: true },
+      { utf16Start: 17, utf16End: 21, bold: true },
     ]);
     expect(styled?.text?.slice(6, 12)).toBe('italic');
+    expect(styled?.textRange).toEqual({ utf16Start: 100, utf16End: 127 });
     expect(plain?.styles).toBeUndefined();
   });
 
@@ -422,8 +424,8 @@ describe('reader api', () => {
 
   it('reads the sentences of blocks in one call', async () => {
     const sentences = [
-      { blockId: 's0.b1', index: 0, start: 0, end: 12 },
-      { blockId: 's0.b1', index: 1, start: 13, end: 30 },
+      { blockId: 's0.b1', index: 0, utf16Start: 0, utf16End: 12 },
+      { blockId: 's0.b1', index: 1, utf16Start: 13, utf16End: 30 },
     ];
     mockNative.getReaderSentences.mockResolvedValue(JSON.stringify(sentences));
     await expect(

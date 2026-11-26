@@ -56,7 +56,7 @@ TextRequest BuildTextRequest(const TextSpec& spec, int canvasW, int canvasH) {
     r.boxRadiusPx = spec.style.box->radius * r.sizePx;
   }
   for (const WordSpec& w : spec.words) {
-    r.words.emplace_back(w.start, w.end);
+    r.words.emplace_back(w.utf16Start, w.utf16End);
   }
   if (spec.highlight) {
     if (spec.highlight->color) {

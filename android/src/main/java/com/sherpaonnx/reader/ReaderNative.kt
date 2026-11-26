@@ -48,8 +48,8 @@ internal object ReaderNative {
 
   @JvmStatic external fun nativeMapTextRanges(
     documentId: String,
-    starts: IntArray,
-    ends: IntArray,
+    utf16Starts: IntArray,
+    utf16Ends: IntArray,
     sliceBufferId: String,
   ): Array<String>
 

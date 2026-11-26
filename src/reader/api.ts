@@ -468,11 +468,11 @@ export async function mapTextRanges(
   options?: { slice?: ReaderTextSlice | null }
 ): Promise<Array<ReaderRange | null>> {
   if (ranges.length === 0) return [];
-  const starts = ranges.map((r) => Math.trunc(r[0]));
-  const ends = ranges.map((r) => Math.trunc(r[1]));
+  const utf16Starts = ranges.map((r) => Math.trunc(r[0]));
+  const utf16Ends = ranges.map((r) => Math.trunc(r[1]));
   const sliceId = options?.slice ? String(options.slice.buffer) : '';
   const json = await callNative(() =>
-    getNative().mapReaderTextRanges(doc.id, starts, ends, sliceId)
+    getNative().mapReaderTextRanges(doc.id, utf16Starts, utf16Ends, sliceId)
   );
   return JSON.parse(json) as Array<ReaderRange | null>;
 }

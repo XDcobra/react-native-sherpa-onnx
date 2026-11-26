@@ -173,16 +173,16 @@ RCT_EXPORT_METHOD(findReaderBlockByHash : (NSString *)documentId textHash : (NSS
   });
 }
 
-RCT_EXPORT_METHOD(mapReaderTextRanges : (NSString *)documentId starts : (NSArray *)
-                      starts ends : (NSArray *)ends sliceBufferId : (NSString *)
+RCT_EXPORT_METHOD(mapReaderTextRanges : (NSString *)documentId utf16Starts : (NSArray *)
+                      utf16Starts utf16Ends : (NSArray *)utf16Ends sliceBufferId : (NSString *)
                           sliceBufferId resolve : (RCTPromiseResolveBlock)
                               resolve reject : (RCTPromiseRejectBlock)reject) {
   std::vector<int> s;
   std::vector<int> e;
-  s.reserve(starts.count);
-  e.reserve(ends.count);
-  for (id v in starts) s.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
-  for (id v in ends) e.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
+  s.reserve(utf16Starts.count);
+  e.reserve(utf16Ends.count);
+  for (id v in utf16Starts) s.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
+  for (id v in utf16Ends) e.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
   dispatch_async(ReaderQueue(), ^{
     std::string json;
     sherpa_onnx::reader::ReaderError err;

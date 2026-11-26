@@ -69,16 +69,16 @@ bool txt_read_offline_text(const std::string &bufferId, std::string *text,
                            std::string *error = nullptr);
 bool txt_read_offline_text_with_lang(const std::string &bufferId, std::string *text,
                                      std::string *lang, std::string *error = nullptr);
-bool txt_copy_offline_text_utf16_slice(const std::string &bufferId, int startUtf16, int maxUtf16,
+bool txt_copy_offline_text_utf16_slice(const std::string &bufferId, int utf16Start, int maxUtf16,
                                        std::string *out, std::string *error = nullptr);
-bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int startUtf16,
+bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int utf16Start,
                                         int maxUtf16, std::string *out,
                                         std::string *error = nullptr);
 /** UTF-16 units for mid-slice (JNI NewString without UTF-8 re-encode).
  * Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (D-A2). */
-bool txt_copy_offline_text_utf16_units(const std::string &bufferId, int startUtf16, int maxUtf16,
+bool txt_copy_offline_text_utf16_units(const std::string &bufferId, int utf16Start, int maxUtf16,
                                        std::vector<uint16_t> *out, std::string *error = nullptr);
-bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int startUtf16,
+bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int utf16Start,
                                         int maxUtf16, std::vector<uint16_t> *out,
                                         std::string *error = nullptr);
 

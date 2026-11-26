@@ -346,8 +346,8 @@ TEST(ReaderStyles, EpubItalicBoldRunsOnTheFinalText) {
   // JSON: only with text, flags as booleans.
   const int i = snap->BlockIndex("s0.b1");
   EXPECT_NE(BlocksJson(*snap, i, 1, true).find(
-                "\"styles\":[{\"start\":6,\"end\":12,\"italic\":true},"
-                "{\"start\":17,\"end\":21,\"bold\":true}]"),
+                "\"styles\":[{\"utf16Start\":6,\"utf16End\":12,\"italic\":true},"
+                "{\"utf16Start\":17,\"utf16End\":21,\"bold\":true}]"),
             std::string::npos);
   EXPECT_EQ(BlocksJson(*snap, i, 1, false).find("styles"), std::string::npos);
   ReaderRegistry::Instance().Release(id);
@@ -1244,7 +1244,7 @@ TEST(ReaderDocument, MapTextRangeSnapsOverGapsAndSkipsImages) {
             "[{\"from\":{\"sectionId\":\"s0\",\"blockId\":\"s0.b0\",\"offset\":0},"
             "\"to\":{\"sectionId\":\"s0\",\"blockId\":\"s0.b0\",\"offset\":4}},null]");
   const std::string blocks = BlocksJson(*snap, 0, 1, false);
-  EXPECT_NE(blocks.find("\"textRange\":{\"start\":" + std::to_string(b0.utf16Start) + ",\"end\":" +
+  EXPECT_NE(blocks.find("\"textRange\":{\"utf16Start\":" + std::to_string(b0.utf16Start) + ",\"utf16End\":" +
                         std::to_string(b0.utf16End) + "}"),
             std::string::npos);
   EXPECT_EQ(BlocksJson(*snap, snap->BlockIndex("s0.b4"), 1, false).find("textRange"), std::string::npos);
@@ -1691,9 +1691,9 @@ TEST(ReaderSentences, JsonPerBlockAndUnknownIds) {
   ASSERT_TRUE(SentencesJson(*snap, {"app:t.p0", "app:t.p1", "s0.b4"}, &json, &unknown));
   // s0.b4 is an image: no sentences.
   EXPECT_EQ(json,
-            "[{\"blockId\":\"app:t.p0\",\"index\":0,\"start\":0,\"end\":4},"
-            "{\"blockId\":\"app:t.p0\",\"index\":1,\"start\":5,\"end\":9},"
-            "{\"blockId\":\"app:t.p1\",\"index\":0,\"start\":0,\"end\":6}]");
+            "[{\"blockId\":\"app:t.p0\",\"index\":0,\"utf16Start\":0,\"utf16End\":4},"
+            "{\"blockId\":\"app:t.p0\",\"index\":1,\"utf16Start\":5,\"utf16End\":9},"
+            "{\"blockId\":\"app:t.p1\",\"index\":0,\"utf16Start\":0,\"utf16End\":6}]");
   EXPECT_FALSE(SentencesJson(*snap, {"app:t.p0", "s9.b9"}, &json, &unknown));
   EXPECT_EQ(unknown, "s9.b9");
   EXPECT_TRUE(BlockSentences(*snap, snap->BlockIndex("s0.b5")).empty());  // separator

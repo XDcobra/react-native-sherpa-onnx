@@ -156,7 +156,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeFindBlockByHash(JNIEnv* env, jclas
 
 JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_reader_ReaderNative_nativeMapTextRanges(JNIEnv* env, jclass, jstring docId,
-                                                            jintArray starts, jintArray ends,
+                                                            jintArray utf16Starts, jintArray utf16Ends,
                                                             jstring sliceId) {
   auto read = [env](jintArray a) {
     std::vector<int> v;
@@ -168,8 +168,8 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeMapTextRanges(JNIEnv* env, jclass,
   };
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeMapTextRanges(Std(env, docId), read(starts),
-                                                          read(ends), Std(env, sliceId), &json,
+  const bool ok = sherpa_onnx::reader::BridgeMapTextRanges(Std(env, docId), read(utf16Starts),
+                                                          read(utf16Ends), Std(env, sliceId), &json,
                                                           &err);
   return Result(env, ok, json, err);
 }
