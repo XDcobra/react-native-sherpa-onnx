@@ -68,6 +68,18 @@ export function useVideoPreviewPlayer(
   return player;
 }
 
+type FrameHandle = { cancel: () => void };
+
+/** The next animation frame (a 16 ms timer where there is none). */
+function onNextFrame(cb: () => void): FrameHandle {
+  if (typeof requestAnimationFrame === 'function') {
+    const id = requestAnimationFrame(cb);
+    return { cancel: () => cancelAnimationFrame(id) };
+  }
+  const id = setTimeout(cb, 16);
+  return { cancel: () => clearTimeout(id) };
+}
+
 /**
  * Live status of a preview player. Position, state and seekable range follow
  * the player events; frame counters, dropped frames, A/V offset, audio status
@@ -75,6 +87,13 @@ export function useVideoPreviewPlayer(
  * seeks, first frame and on progress ticks (at most about 4 reads per second),
  * so they stay current while the preview plays and right after a view attaches.
  * Reads stop when the hook unmounts or `player` changes.
+ *
+ * `smoothPosition: true`: while `playing`, `positionMs` moves on every
+ * animation frame from the last reported position by the time since it was
+ * true (the progress event's `nativeTimestampMs`), up to the end of the clip
+ * or the live edge and at most one second past the last report. Frames read
+ * nothing from native; paused, seeking, buffering and ended show the reported
+ * position.
  */
 export function useVideoPreviewStatus(
   player: VideoPreviewPlayer | null,
@@ -84,6 +103,7 @@ export function useVideoPreviewStatus(
   const snapRef = useRef<VideoPreviewSnapshot | null>(
     player?.initialSnapshot ?? null
   );
+  // When snapRef.current.positionMs was the position (wall clock).
   const nativeTsRef = useRef(Date.now());
   const nowRef = useRef(nativeTsRef.current);
   const cacheRef = useRef<{
@@ -113,15 +133,45 @@ export function useVideoPreviewStatus(
       if (!snapRef.current || snapRef.current.playerId !== player.playerId) {
         snapRef.current = player.initialSnapshot;
       }
+      let frame: FrameHandle | null = null;
+      let active = true;
       const notify = () => {
         nowRef.current = Date.now();
         onStoreChange();
       };
-      const patchSnap = (patch: Partial<VideoPreviewSnapshot>) => {
+      // One tick per animation frame while playing: the store moves `now` on,
+      // the position follows (snapshotForStatusHook). Stops by itself.
+      const tick = () => {
+        frame = null;
+        if (!active || snapRef.current?.state !== 'playing') return;
+        notify();
+        frame = onNextFrame(tick);
+      };
+      const ensureTicking = () => {
+        if (
+          smoothPosition &&
+          active &&
+          frame == null &&
+          snapRef.current?.state === 'playing'
+        ) {
+          frame = onNextFrame(tick);
+        }
+      };
+      // `positionAtMs`: when the patched positionMs was the position.
+      const patchSnap = (
+        patch: Partial<VideoPreviewSnapshot>,
+        positionAtMs?: number
+      ) => {
         if (!snapRef.current) return;
         snapRef.current = { ...snapRef.current, ...patch };
-        nativeTsRef.current = Date.now();
+        if (patch.positionMs != null) {
+          nativeTsRef.current =
+            positionAtMs != null && Number.isFinite(positionAtMs)
+              ? positionAtMs
+              : Date.now();
+        }
         notify();
+        ensureTicking();
       };
       // Frame counters, A/V offset, renderer readouts and the attach state
       // are not in the events: refetch them from the native snapshot.
@@ -147,11 +197,14 @@ export function useVideoPreviewStatus(
           refresher.request(true);
         }),
         player.addListener('progress', (e) => {
-          patchSnap({
-            positionMs: e.positionMs,
-            seekableRange: e.seekableRange,
-            liveEdgeMs: e.liveEdgeMs,
-          });
+          patchSnap(
+            {
+              positionMs: e.positionMs,
+              seekableRange: e.seekableRange,
+              liveEdgeMs: e.liveEdgeMs,
+            },
+            e.nativeTimestampMs
+          );
           refresher.request();
         }),
         player.addListener('firstFrameRendered', (e) => {
@@ -171,12 +224,16 @@ export function useVideoPreviewStatus(
       ];
       // The view may have attached after the initial snapshot was taken.
       refresher.request(true);
+      ensureTicking();
       return () => {
+        active = false;
+        frame?.cancel();
+        frame = null;
         refresher.dispose();
         for (const off of offs) off();
       };
     },
-    [player]
+    [player, smoothPosition]
   );
 
   return useSyncExternalStore(

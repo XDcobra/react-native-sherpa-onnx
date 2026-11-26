@@ -65,6 +65,11 @@ export type VideoPreviewAudioUnavailableEvent = {
   videoContinues: true;
 };
 
+/**
+ * The preview's sound. `unavailable`: there is none to play (no track, an
+ * unsupported codec) or it went away while the preview ran (the decoder could
+ * not open the track, the output failed); the picture goes on.
+ */
 export type VideoPreviewAudioStatus =
   | { status: 'playing'; codec: string; sampleRate: number; channels: number }
   | { status: 'muted'; codec: string; sampleRate: number; channels: number }
@@ -91,9 +96,13 @@ export interface VideoPreviewSnapshot {
   videoAttached: boolean;
   audio: VideoPreviewAudioStatus;
   stats: {
+    /** Frames shown. */
     framesRendered: number;
+    /** Frames that missed their time (Android: released too late; iOS: handed to the display more than a frame late). */
     framesDropped: number;
+    /** How often the sound output ran dry while playing (Android: the AudioTrack's count; iOS: it played everything written before the sound's end). */
     audioUnderruns: number;
+    /** How far the picture runs behind (negative) or ahead of the clock, averaged. */
     avOffsetMs: number;
   };
 }
