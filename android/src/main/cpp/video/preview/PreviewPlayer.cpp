@@ -591,6 +591,14 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
                        : Status::Fail(kErrAudioDecodeFailed, configured.errorMessage);
       audioFailPending_.store(true);
     }
+    if (!configured.ok) {
+      // Nothing to feed: its decoder or its output did not open (a feeder
+      // started like that read into an unconfigured ring and crashed). The
+      // next pump handles the failure.
+      afeed_.reset();
+      EnsurePump();
+      return;
+    }
     if (audioOpenNs_ == 0) audioOpenNs_ = NowNs();
     if (entry_->audioTrack()->sampleRate > 0) {
       audioClock_.sampleRate = entry_->audioTrack()->sampleRate;

@@ -15,22 +15,28 @@ namespace preview {
  * handed over after its time is shown late (its lateness is the A/V offset)
  * or, more than a frame late, misses its slot: dropped. Frames in time are
  * shown when they are due (offset 0). The clock is the one the player drains
- * the renderer with; while it does not drain (paused, held) nothing is late.
+ * the renderer with; while it does not drain (paused) or stands still
+ * (seeking, buffering: a keyframe seek shows a frame before its target)
+ * nothing is late.
  */
 class LateFrameCounter {
  public:
   /** The player's clock now (each Drain). */
   void OnClock(int64_t clockUs, int64_t nowNs) {
+    running_ = clockNs_ >= 0 && clockUs != clockUs_;
     clockUs_ = clockUs;
     clockNs_ = nowNs;
   }
   /** A seek or a flush: the clock is not known until the next Drain. */
-  void Reset() { clockNs_ = -1; }
+  void Reset() {
+    clockNs_ = -1;
+    running_ = false;
+  }
 
   /** A displayable frame handed over at `nowNs`; false: counted dropped. */
   bool OnFrame(int64_t ptsUs, int64_t frameUs, int64_t nowNs, VideoRenderStats* st) {
     constexpr int64_t kFreshNs = 50'000'000;
-    if (clockNs_ >= 0 && nowNs - clockNs_ < kFreshNs) {
+    if (running_ && clockNs_ >= 0 && nowNs - clockNs_ < kFreshNs) {
       const int64_t lateUs = clockUs_ - ptsUs;
       if (lateUs > (frameUs > 0 ? frameUs : 33'333)) {
         ++st->dropped;
@@ -54,6 +60,8 @@ class LateFrameCounter {
  private:
   int64_t clockUs_ = 0;
   int64_t clockNs_ = -1;
+  /** The clock moved between the last two drains. */
+  bool running_ = false;
 };
 
 }  // namespace preview
