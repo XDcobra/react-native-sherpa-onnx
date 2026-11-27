@@ -208,6 +208,14 @@ describe('bundled license CSVs', () => {
     )) {
       expect(r.confidence).toBe('medium');
     }
+    for (const r of allRows.filter((x) =>
+      x.asset_name!.startsWith('sherpa-onnx-moonshine-')
+    )) {
+      const english = /-(tiny|base)-en-/.test(r.asset_name!);
+      expect([r.license_type, r.commercial_use]).toEqual(
+        english ? ['mit', 'yes'] : ['custom-non-commercial', 'no']
+      );
+    }
   });
 });
 
