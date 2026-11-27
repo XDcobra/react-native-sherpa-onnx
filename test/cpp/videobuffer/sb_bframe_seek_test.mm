@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -242,4 +244,89 @@ TEST(IosPreviewBFrameSeek, ASeekBackShowsNoFrameOfTheOldPosition) {
     }
   }
   renderer.Close();
+}
+
+namespace {
+
+/** A decoder that loses the frames asked for: the frame an exact seek lands on never comes out. */
+class DroppingDecoder : public DecoderBackend {
+ public:
+  explicit DroppingDecoder(std::shared_ptr<DecoderBackend> inner) : inner_(std::move(inner)) {}
+  void Drop(std::vector<int64_t> ptsUs) { drop_ = std::move(ptsUs); }
+  Status Configure(const VideoTrackInfo& t) override { return inner_->Configure(t); }
+  Status Submit(const EncodedPacket& p) override { return inner_->Submit(p); }
+  Status Flush() override { return inner_->Flush(); }
+  Status SignalEnd() override { return inner_->SignalEnd(); }
+  bool Receive(DecodedRawFrame* out) override { return Filter(out, 0, false); }
+  bool ReceiveWait(DecodedRawFrame* out, int64_t timeoutUs) override {
+    return Filter(out, timeoutUs, true);
+  }
+  void Close() override { inner_->Close(); }
+  int submitCount() const override { return inner_->submitCount(); }
+  int flushCount() const override { return inner_->flushCount(); }
+  ColorRange OutputRange(const VideoTrackInfo& t) const override { return inner_->OutputRange(t); }
+
+ private:
+  bool Filter(DecodedRawFrame* out, int64_t timeoutUs, bool wait) {
+    for (;;) {
+      if (!(wait ? inner_->ReceiveWait(out, timeoutUs) : inner_->Receive(out))) return false;
+      bool dropped = false;
+      for (const int64_t d : drop_) dropped = dropped || std::llabs(out->ptsUs - d) <= 1;
+      if (!dropped) return true;
+      *out = DecodedRawFrame();
+    }
+  }
+  std::shared_ptr<DecoderBackend> inner_;
+  std::vector<int64_t> drop_;
+};
+
+}  // namespace
+
+// The decoder loses the frame an exact seek lands on (a corrupt or skipped frame, a
+// hardware decoder that drops one after a flush): the seek still settles, on the
+// nearest frame the layer is given, and nothing before the target is shown.
+TEST(IosPreviewBFrameSeek, ASeekSettlesWhenTheDecoderDropsTheTargetFrame) {
+  struct Case {
+    const char* name;
+    bool videoToolbox;
+  };
+  for (const Case c : {Case{"FFmpeg", false}, Case{"VideoToolbox software", true}}) {
+    Rig rig;
+    ASSERT_TRUE(rig.Open());
+    std::shared_ptr<DecoderBackend> real =
+        c.videoToolbox
+            ? std::shared_ptr<DecoderBackend>(std::make_shared<VideoToolboxDecoder>(
+                  VideoToolboxDecoder::Mode::Software))
+            : std::shared_ptr<DecoderBackend>(std::make_shared<FfmpegVideoDecoder>());
+    auto dropping = std::make_shared<DroppingDecoder>(real);
+    DecodedSampleBufferRenderer renderer;
+    ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &renderer, dropping));
+    struct Seek {
+      int frame;
+      std::vector<int> dropped;
+      int expected;
+    };
+    // 37 and 61 are B-frames; the last case loses three frames in a row.
+    for (const Seek& s :
+         {Seek{37, {37}, 38}, Seek{61, {61}, 62}, Seek{100, {100, 101, 102}, 103}}) {
+      std::vector<int64_t> d;
+      for (const int f : s.dropped) d.push_back(FramePts(f));
+      dropping->Drop(d);
+      const auto t0 = std::chrono::steady_clock::now();
+      const int64_t shown = rig.Seek(FramePts(s.frame) + 1000, SeekMode::Accurate);
+      const double ms =
+          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      EXPECT_NEAR(static_cast<double>(shown), static_cast<double>(FramePts(s.expected)), 1.0)
+          << c.name << " seek to frame " << s.frame << " (dropped) took " << ms << " ms";
+      EXPECT_LT(ms, 700.0) << c.name << " seek to frame " << s.frame;
+      for (const int64_t pts : rig.handed) {
+        EXPECT_GE(pts, FramePts(s.frame)) << c.name << " handed a frame before the target";
+      }
+    }
+    dropping->Drop({});
+    EXPECT_NEAR(static_cast<double>(rig.Seek(FramePts(37) + 1000, SeekMode::Accurate)),
+                static_cast<double>(FramePts(37)), 1.0)
+        << c.name << " a seek after the drops lands on its frame again";
+    renderer.Close();
+  }
 }
