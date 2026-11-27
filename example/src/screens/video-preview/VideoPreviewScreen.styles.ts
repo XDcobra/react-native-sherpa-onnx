@@ -102,5 +102,11 @@ export const styles = StyleSheet.create({
   checkView: {
     width: 320,
     height: 180,
+    marginTop: 8,
+  },
+  checksScreen: {
+    flex: 1,
+    padding: 16,
+    backgroundColor: '#FFFFFF',
   },
 });

@@ -404,6 +404,20 @@ export default function VideoPreviewScreen({ route }: Props) {
     );
   }
 
+  // While the preview checks run, their two views are the whole screen (no
+  // intro modal, no scrolling): a view scrolled out of sight is not drawn, and
+  // an iOS display layer that is not drawn stops taking frames once its queue
+  // is full (about 32), so the checks would measure the layout, not the player.
+  if (checks) {
+    return (
+      <View style={styles.checksScreen}>
+        <Text style={styles.sectionTitle}>Preview checks</Text>
+        <VideoPreviewView player={checkPlayer} style={styles.checkView} />
+        <VideoPreviewView player={checkPlayer2} style={styles.checkView} />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScreenIntroModal screenId="VideoPreview" />
@@ -553,14 +567,6 @@ export default function VideoPreviewScreen({ route }: Props) {
         {audioHint ? (
           <View style={styles.hintBox}>
             <Text style={styles.hintText}>{audioHint}</Text>
-          </View>
-        ) : null}
-
-        {checks ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Preview checks</Text>
-            <VideoPreviewView player={checkPlayer} style={styles.checkView} />
-            <VideoPreviewView player={checkPlayer2} style={styles.checkView} />
           </View>
         ) : null}
 
