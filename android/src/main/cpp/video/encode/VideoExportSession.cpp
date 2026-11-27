@@ -577,6 +577,10 @@ Status VideoExportSession::Run(const std::string& bufferId,
   // start is not the start of what can be read.
   const int64_t seekableStart = entry->Info().seekableRange.startUs;
   const bool droppedStart = seekableStart > tlStart;
+  if (droppedStart && toUs >= 0 && toUs <= seekableStart) {
+    return Status::Fail(kErrFrameEvicted, "toUs is not after the seekable start " +
+                                              std::to_string(seekableStart));
+  }
   if (fromUs < 0) {
     // Not given: the seekable start.
     fromUs = std::max(tlStart, seekableStart);

@@ -60,7 +60,9 @@ Status LiveAudioTap::Start(std::shared_ptr<VideoEntry> entry, int targetRate,
       // hold priming (an encoder whose priming spans more than one packet,
       // Apple's AAC: 2112 samples): the PCM starts at the first real sample, as
       // HeldAudioStartUs says, and the decoder drops what is left of the priming.
-      const int64_t firstRealUs = FirstRealAudioSampleUs(decodeTrack_, first_.ptsUs);
+      // The stream's first packet is the timeline's start, held or not (a producer
+      // that feeds packets leaves the track's own start time unset).
+      const int64_t firstRealUs = FirstRealAudioSampleUs(decodeTrack_, tl->startUs());
       const int rate = decodeTrack_.sampleRate;
       int64_t leftover = 0;
       if (firstRealUs > first_.ptsUs && rate > 0) {

@@ -541,7 +541,7 @@ Thrown / rejected as `VIDEO_…`.
 | `VIDEO_NO_AUDIO_TRACK` | Live audio tap but no audio packets. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9. |
 | `VIDEO_AUDIO_CODEC_UNSUPPORTED` | Tap/extract codec not in the SDK FFmpeg build. |
-| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled), or an audio extract of a finished buffer over a range whose audio it dropped. Raise `ringSeconds` or use `retention: 'session'` / `maxSeconds`. |
+| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled), an audio extract of a finished buffer over a range whose audio it dropped, or an `exportVideo` of a finished buffer whose `fromUs` is before `seekableStartUs` (or `toUs` at or before it). Raise `ringSeconds` or use `retention: 'session'` / `maxSeconds`. |
 | `VIDEO_SPOOL_IO` | Spool read/write failed (`retention` session/path/maxSeconds). |
 | `VIDEO_FILE_CORRUPT` | Ingest demux failed. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decode/RGB budget exceeded. See [offline — Budgets](videobuffer-offline.md#budgets). |
