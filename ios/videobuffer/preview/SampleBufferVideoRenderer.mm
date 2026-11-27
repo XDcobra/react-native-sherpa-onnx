@@ -9,6 +9,8 @@
 
 #include <mach/mach_time.h>
 
+#include "FirstFrameBound.h"
+
 namespace {
 int64_t MachNowNs() {
   static mach_timebase_info_data_t tb;
@@ -149,7 +151,13 @@ Status SampleBufferVideoRenderer::Submit(const EncodedPacket& pkt, bool displayF
       // is the lowest pts queued for display, known once the frame the seek
       // lands on is in (every packet shown after it is at or after it).
       // Without a target (a keyframe seek) the first packet is that frame.
-      if (!expectFirst_ || pkt.ptsUs <= expectFirstUs_) ReportFirstFrame();
+      if (expectFirst_ && pkt.ptsUs > expectFirstUs_) {
+        if (pastTargetQueued_++ == 0) pastTargetSinceNs_ = MachNowNs();
+      }
+      if (!expectFirst_ || pkt.ptsUs <= expectFirstUs_ ||
+          pastTargetQueued_ >= kFirstFrameMaxFramesPastTarget) {
+        ReportFirstFrame();
+      }
     }
     if (onFrameShown) onFrameShown(gen_, pkt.ptsUs);
   }
@@ -172,6 +180,8 @@ void SampleBufferVideoRenderer::ResetFirstFrame() {
   expectFirstUs_ = 0;
   queuedForDisplay_ = false;
   lowestQueuedUs_ = 0;
+  pastTargetQueued_ = 0;
+  pastTargetSinceNs_ = 0;
 }
 
 bool SampleBufferVideoRenderer::ReadyForMore() const {
@@ -210,7 +220,11 @@ void SampleBufferVideoRenderer::SignalEos(uint64_t gen) {
 
 void SampleBufferVideoRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
   (void)vsyncNs;
-  late_.OnClock(clockUs, nowNs > 0 ? nowNs : MachNowNs());
+  const int64_t now = nowNs > 0 ? nowNs : MachNowNs();
+  if (!firstShown_ && pastTargetQueued_ > 0 && now - pastTargetSinceNs_ >= kFirstFrameMaxWaitNs) {
+    ReportFirstFrame();
+  }
+  late_.OnClock(clockUs, now);
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
   if (eosPending_ && clockUs >= lastQueuedPtsUs_) {
