@@ -423,9 +423,9 @@ vits-piper-fr_FR-gilles-low-fp16.tar.bz2,cc0,yes,,,,https://huggingface.co/rhass
 vits-piper-hu_HU-anna-medium-fp16.tar.bz2,cc0,yes,,,,https://huggingface.co/rhasspy/piper-voices/tree/main,,high,manual
 vits-piper-hi_IN-rohan-medium.tar.bz2,unknown,unknown,,,,https://huggingface.co/rhasspy/piper-voices/blob/main/hi/hi_IN/rohan/medium/MODEL_CARD,,medium,manual
 vits-piper-fi_FI-harri-medium.tar.bz2,cc0,yes,,,,https://huggingface.co/csukuangfj/vits-piper-fi_FI-harri-medium,,high,huggingface_model_card
-vits-piper-hi_IN-rohan-medium-int8.tar.bz2,proprietary-restricted,no,,,,https://huggingface.co/rhasspy/piper-voices/tree/main,,high,manual
+vits-piper-hi_IN-rohan-medium-int8.tar.bz2,unknown,unknown,,,,https://huggingface.co/rhasspy/piper-voices/blob/main/hi/hi_IN/rohan/medium/MODEL_CARD,,high,manual
 vits-piper-fi_FI-harri-medium-int8.tar.bz2,cc0,yes,,,,https://huggingface.co/rhasspy/piper-voices/tree/main,,high,manual
-vits-piper-hi_IN-rohan-medium-fp16.tar.bz2,proprietary-restricted,no,,,,https://huggingface.co/rhasspy/piper-voices/tree/main,,high,manual
+vits-piper-hi_IN-rohan-medium-fp16.tar.bz2,unknown,unknown,,,,https://huggingface.co/rhasspy/piper-voices/blob/main/hi/hi_IN/rohan/medium/MODEL_CARD,,high,manual
 vits-piper-fi_FI-harri-medium-fp16.tar.bz2,cc0,yes,,,,https://huggingface.co/rhasspy/piper-voices/tree/main,,high,manual
 vits-piper-hi_IN-priyamvada-medium.tar.bz2,cc-by-nc-sa-4.0,no,,,,https://huggingface.co/csukuangfj/vits-piper-hi_IN-priyamvada-medium,,medium,huggingface_model_card
 vits-piper-fi_FI-harri-low.tar.bz2,cc0,yes,,,,https://huggingface.co/csukuangfj/vits-piper-fi_FI-harri-low,,high,huggingface_model_card
@@ -496,7 +496,7 @@ matcha-icefall-zh-en.tar.bz2,apache-2.0,yes,,,,https://modelscope.cn/models/deng
 sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,sherpa-onnx-pocket-tts-int8-2026-01-26/LICENSE,,high,archive_license_file
 sherpa-onnx-pocket-tts-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,sherpa-onnx-pocket-tts-2026-01-26/LICENSE,,high,archive_license_file
 sherpa-onnx-supertonic-tts-int8-2026-03-06.tar.bz2,openrail-m,yes,,,,https://huggingface.co/Supertone/supertonic-2/blob/main/LICENSE,,high,manual
-vits-piper-en_US-amy-medium.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,high,manual
+vits-piper-en_US-amy-medium.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,medium,manual
 vits-piper-en_US-amy-medium-int8.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,high,manual
 vits-piper-en_US-amy-medium-fp16.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,high,manual
 vits-piper-sq_AL-edon-medium.tar.bz2,cc0,yes,,,,https://huggingface.co/rhasspy/piper-voices/blob/main/sq/sq_AL/edon/medium/MODEL_CARD,,high,manual

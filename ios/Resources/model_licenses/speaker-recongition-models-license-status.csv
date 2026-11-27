@@ -18,5 +18,5 @@ wespeaker_en_voxceleb_resnet221_LM.onnx,cc-by-4.0,yes,,,,https://github.com/wene
 wespeaker_en_voxceleb_resnet293_LM.onnx,cc-by-4.0,yes,,,,https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md,,high,manual
 wespeaker_en_voxceleb_resnet34.onnx,cc-by-4.0,yes,,,,https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md,,high,manual
 wespeaker_en_voxceleb_resnet34_LM.onnx,cc-by-4.0,yes,,,,https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md,,high,manual
-wespeaker_zh_cnceleb_resnet34.onnx,cc-by-sa-4.0,yes,,,,https://openslr.org/82,,high,manual
-wespeaker_zh_cnceleb_resnet34_LM.onnx,cc-by-sa-4.0,yes,,,,https://openslr.org/82,,high,manual
+wespeaker_zh_cnceleb_resnet34.onnx,cc-by-sa-4.0,yes,,,,https://openslr.org/82,,medium,manual
+wespeaker_zh_cnceleb_resnet34_LM.onnx,cc-by-sa-4.0,yes,,,,https://openslr.org/82,,medium,manual
