@@ -61,6 +61,7 @@ Values with commas are not allowed in a cell (percent-encode them). A `manual` r
 | License type | `commercial_use` | Obligations | Reference |
 | :--- | :--- | :--- | :--- |
 | apache-2.0 | `yes` | license_notice | [Apache 2.0](https://opensource.org/license/apache-2-0/) |
+| bsd-2-clause, isc, zlib | `yes` | license_notice | [OSI licences](https://opensource.org/licenses) |
 | mit | `yes` | license_notice | [MIT](https://opensource.org/license/mit/) |
 | bsd-3-clause | `yes` | license_notice | [BSD 3-Clause](https://opensource.org/license/bsd-3-clause/) |
 | unlicense, public-domain | `yes` | none | [Unlicense](https://unlicense.org/) |
@@ -68,11 +69,12 @@ Values with commas are not allowed in a cell (percent-encode them). A `manual` r
 | cc-by, cc-by-3.0, cc-by-4.0 | `yes` | attribution | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | cc-by-sa, cc-by-sa-3.0-es, cc-by-sa-4.0 | `yes` | attribution, share_alike | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | gpl, gpl-2.0, gpl-3.0, lgpl, lgpl-2.1, lgpl-3.0, agpl-3.0 | `yes` | license_notice, copyleft | [GNU licences](https://www.gnu.org/licenses/) |
+| mpl-2.0 | `yes` | license_notice, copyleft | [MPL 2.0](https://www.mozilla.org/MPL/2.0/) |
 | nvidia-open-model-license | `yes` | attribution, license_notice, use_restrictions | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) |
 | openmdw-1.1 | `yes` | license_notice | [OpenMDW 1.1](https://openmdw.ai/) |
 | openrail-m | `yes` | license_notice, use_restrictions | [OpenRAIL-M](https://www.licenses.ai/ai-licenses) |
-| cc-by-nc-4.0, cc-by-nc-nd-4.0, cc-by-nc-sa-4.0 | `no` | none | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
-| custom-non-commercial, research-only | `no` | none | N/A |
+| cc-by-nc, cc-by-nc-4.0, cc-by-nc-nd-4.0, cc-by-nc-sa, cc-by-nc-sa-4.0 | `no` | none | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| custom-non-commercial, custom-research-only, research-only | `no` | none | N/A |
 | ngc-terms-of-use | `no` | none | [NVIDIA NGC terms](https://ngc.nvidia.com/legal/terms) |
 | no-license | `no` | none | No licence granted: all rights reserved. |
 | proprietary-restricted | `no` | none | Closed or custom licence with restrictions. |
