@@ -1,0 +1,70 @@
+# Model licenses
+
+Licence data for the prebuilt model assets, bundled with the library.
+
+**Import:** `react-native-sherpa-onnx/licenses`
+
+| Doc | Question it answers |
+| --- | --- |
+| **This page** | What does a model's licence allow, and who should be credited? |
+| [THIRD_PARTY_LICENSES/README.md](../THIRD_PARTY_LICENSES/README.md) | CSV columns, licence types and obligations table |
+
+> [!CAUTION]
+> Not legal advice. A row says `unknown` where the licence could not be verified. Check the licence for your use case.
+
+---
+
+## API reference
+
+### `getModelLicenses()`
+
+```ts
+getModelLicenses(): Promise<ModelLicense[]>
+```
+
+```ts
+import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
+
+const licenses = await getModelLicenses();
+const row = licenses.find((l) => l.asset_name === 'wespeaker_en_voxceleb_resnet34.onnx');
+```
+
+Reads all bundled licence files (about 2200 rows) and returns one record per asset. A file that cannot be read is skipped with a console warning.
+
+### `parseModelLicenseCsv()`
+
+```ts
+parseModelLicenseCsv(csv: string): ModelLicense[]
+```
+
+```ts
+const rows = parseModelLicenseCsv(csvText);
+```
+
+Parses one licence CSV (same format as the bundled files); columns are matched by header name.
+
+### `ModelLicense`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `asset_name` | `string` | Release asset name. |
+| `license_type` | `string` | Licence id, e.g. `cc-by-4.0`. |
+| `commercial_use` | `'yes' \| 'no' \| 'unknown'` | The licence permits commercial use when the obligations are met. |
+| `obligations` | `LicenseObligation[]` | `attribution`, `license_notice`, `share_alike`, `copyleft`, `use_restrictions`. |
+| `creator` | `string \| null` | Who made the model, if known. |
+| `source_url` | `string \| null` | Where the model comes from. |
+| `license_url` | `string \| null` | Where the licence was verified. |
+| `converted_by` | `string \| null` | Who converted it for sherpa-onnx. |
+| `confidence` | `string` | `high`, `medium` or `low`. |
+| `detection_source` | `string` | `manual` or the automatic source. |
+
+Empty CSV cells for `obligations`, `creator`, `source_url` and `converted_by` are derived from `license_type` and the asset name; a value in the CSV overrides the derived one. `null` means unknown, nothing is guessed.
+
+### Deciding what to allow
+
+`commercial_use` alone is not enough: `yes` still carries duties. A typical app policy allows `commercial_use === 'yes'` with `attribution`, `license_notice`, `use_restrictions` and `share_alike` (models used unchanged), shows the credit, and excludes `copyleft`, `no` and `unknown`.
+
+```ts
+const allowed = (l: ModelLicense) =>
+  l.commercial_use === 'yes' && !l.obligations.includes('copyleft');
+```
