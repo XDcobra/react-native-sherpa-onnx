@@ -4907,7 +4907,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (options != null && options.hasKey("fromUs") && !options.isNull("fromUs")) {
         options.getDouble("fromUs").toLong()
       } else {
-        0L
+        -1L
       }
     val toUs =
       if (options != null && options.hasKey("toUs") && !options.isNull("toUs")) {

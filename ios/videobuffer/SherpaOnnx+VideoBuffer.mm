@@ -836,7 +836,7 @@ static dispatch_queue_t VideoWorkQueue() {
   if ([options[@"bitrate"] respondsToSelector:@selector(intValue)]) {
     bitrate = [options[@"bitrate"] intValue];
   }
-  int64_t fromUs = 0;
+  int64_t fromUs = -1;
   int64_t toUs = -1;
   int maxSide = 0;
   if ([options[@"fromUs"] respondsToSelector:@selector(longLongValue)]) {

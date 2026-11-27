@@ -622,13 +622,28 @@ async function heldAudioChecks(
     // The export starts at the oldest frame (5 s); the sound it holds starts
     // 34.667 ms later: about 555 samples at 16 kHz of silence, then the tone
     // (RMS 0.0625 in the clip, as the export keeps it).
-    // The range is given: without fromUs the export starts at the timeline's
-    // start, which this buffer no longer holds (VIDEO_FRAME_EVICTED).
+    // No fromUs: the range starts at the seekable start. A fromUs before it
+    // asks for frames the buffer dropped (VIDEO_FRAME_EVICTED).
+    let belowSeekableCode = 'none';
+    try {
+      await exportVideo(
+        done,
+        {
+          kind: 'app',
+          base: 'cache',
+          path: `${DIR}/held_audio_export_old.mp4`,
+        },
+        'mp4',
+        { bitrate: 500_000, maxSide: 320, fromUs: 0 }
+      );
+    } catch (e) {
+      belowSeekableCode = codeOf(e);
+    }
     const out = await exportVideo(
       done,
       { kind: 'app', base: 'cache', path: `${DIR}/held_audio_export.mp4` },
       'mp4',
-      { bitrate: 500_000, maxSide: 320, fromUs: info.seekableStartUs }
+      { bitrate: 500_000, maxSide: 320 }
     );
     exported = await createOfflineVideoBufferFromFile(out as FileSource);
     const exportedTrack = (await getVideoBufferInfo(exported)).audio;
@@ -648,12 +663,14 @@ async function heldAudioChecks(
     cases.push({
       name: 'held_audio_capped_export',
       ok:
+        belowSeekableCode === 'VIDEO_FRAME_EVICTED' &&
         exportedTrack != null &&
         Math.abs(exportedSamples - 48000) <= 16 &&
         silenceRms >= 0 &&
         silenceRms < 0.005 &&
         toneRms > 0.055 &&
         toneRms < 0.07,
+      belowSeekableCode,
       exportedAudio: exportedTrack != null,
       exportedSamples,
       silenceRms,

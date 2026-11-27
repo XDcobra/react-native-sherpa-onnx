@@ -9,6 +9,8 @@
 
 #include <mach/mach_time.h>
 
+#include "FirstFrameBound.h"
+
 namespace {
 int64_t MachNowNs() {
   static mach_timebase_info_data_t tb;
@@ -133,7 +135,13 @@ Status DecodedSampleBufferRenderer::EnqueueFrame(const DecodedRawFrame& fr) {
     // them out in decode order (VideoToolbox does): the first frame shown is
     // the lowest pts queued, known once the frame the seek lands on is in.
     // Without a target (a keyframe seek) the first frame is that frame.
-    if (!expectFirst_ || fr.ptsUs <= expectFirstUs_) ReportFirstFrame();
+    if (expectFirst_ && fr.ptsUs > expectFirstUs_) {
+      if (pastTargetQueued_++ == 0) pastTargetSinceNs_ = MachNowNs();
+    }
+    if (!expectFirst_ || fr.ptsUs <= expectFirstUs_ ||
+        pastTargetQueued_ >= kFirstFrameMaxFramesPastTarget) {
+      ReportFirstFrame();
+    }
   }
   if (onFrameShown) onFrameShown(gen_, fr.ptsUs);
   return Status::Ok();
@@ -247,6 +255,8 @@ void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
   expectFirstUs_ = 0;
   queuedForDisplay_ = false;
   lowestQueuedUs_ = 0;
+  pastTargetQueued_ = 0;
+  pastTargetSinceNs_ = 0;
   displayByPts_.clear();
   prerollUntilUs_ = 0;
   endSignaled_ = false;
@@ -291,7 +301,12 @@ void DecodedSampleBufferRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t 
       VIDEO_LOGW("video.preview decoded-sbuf drain: %s", st.errorMessage.c_str());
     }
   }
-  late_.OnClock(clockUs, nowNs > 0 ? nowNs : MachNowNs());
+  const int64_t now = nowNs > 0 ? nowNs : MachNowNs();
+  // The frame the seek lands on did not come, the ones after it did.
+  if (!firstShown_ && pastTargetQueued_ > 0 && now - pastTargetSinceNs_ >= kFirstFrameMaxWaitNs) {
+    ReportFirstFrame();
+  }
+  late_.OnClock(clockUs, now);
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
   if (eosPending_ && clockUs >= lastQueuedPtsUs_) {

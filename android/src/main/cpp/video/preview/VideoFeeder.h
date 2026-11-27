@@ -42,6 +42,8 @@ class VideoFeeder {
   bool atTail() const { return atTail_; }
   /** The next packet was dropped by the live ring before it could be fed. */
   bool evicted() const { return evicted_; }
+  /** The feed reached the end of the stream (the renderer was told). */
+  bool eos() const { return eos_; }
   /** The renderer refused a packet since the start (it cannot show this run). */
   bool submitFailed() const { return submitFailed_; }
 

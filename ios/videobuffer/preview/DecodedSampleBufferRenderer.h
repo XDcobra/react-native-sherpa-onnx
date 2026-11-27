@@ -74,6 +74,10 @@ class DecodedSampleBufferRenderer : public IVideoRenderer {
   int64_t expectFirstUs_ = 0;
   bool queuedForDisplay_ = false;
   int64_t lowestQueuedUs_ = 0;
+  // Frames queued after the target while none at or before it was seen, and the
+  // time of the first (FirstFrameBound.h).
+  int pastTargetQueued_ = 0;
+  int64_t pastTargetSinceNs_ = 0;
   VideoRenderStats stats_{};
   /** Frames handed to the layer after their time: shown late or dropped. */
   LateFrameCounter late_;
