@@ -434,7 +434,7 @@ function readInstruction<F extends OcrInstructionModelType>(
       new Error(
         `instructionSpec model type ${decoded.modelType} does not match ${family}`
       ),
-      { code: OcrErrorCode.INSTRUCTION_FAMILY_MISMATCH }
+      { code: OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH }
     );
   }
   return decoded.instruction as OcrInstructionOf<F>;

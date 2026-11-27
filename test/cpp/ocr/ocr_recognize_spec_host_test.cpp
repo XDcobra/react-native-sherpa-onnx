@@ -23,7 +23,7 @@ using sherpa_onnx::ocr::PaddleocrVlTask;
 using sherpa_onnx::ocr::ParseOcrRecognizeSpec;
 using sherpa_onnx::ocr::SerializeOcrRecognizeSpec;
 using sherpa_onnx::ocr::ValidateRequest;
-using sherpa_onnx::ocr::kOcrErrInstructionFamilyMismatch;
+using sherpa_onnx::ocr::kOcrErrInstructionModelTypeMismatch;
 using sherpa_onnx::ocr::kOcrErrInstructionUnsupported;
 using sherpa_onnx::ocr::kOcrErrInvalidRecognizeSpec;
 using sherpa_onnx::ocr::kOcrErrInvalidRegion;
@@ -184,7 +184,7 @@ TEST(OcrCapabilities, DetectorWordRejected) {
   EXPECT_TRUE(doctr_line.ok);
 }
 
-TEST(OcrCapabilities, CropOutsideFrameAndFamilyMismatch) {
+TEST(OcrCapabilities, CropOutsideFrameAndModelTypeMismatch) {
   OcrRecognizeRequest req;
   req.instruction = DefaultInstructionForFamily("paddleocr_vl");
   req.crop = OcrPixelRect{800, 0, 200, 10};
@@ -198,7 +198,7 @@ TEST(OcrCapabilities, CropOutsideFrameAndFamilyMismatch) {
   const auto mismatch =
       ValidateRequest("paddleocr_vl", req, OcrGranularity::kLine, 900, 1200);
   EXPECT_FALSE(mismatch.ok);
-  EXPECT_EQ(mismatch.error_code, kOcrErrInstructionFamilyMismatch);
+  EXPECT_EQ(mismatch.error_code, kOcrErrInstructionModelTypeMismatch);
 }
 
 TEST(OcrRecognizeSpec, GraniteChartGatedRejected) {

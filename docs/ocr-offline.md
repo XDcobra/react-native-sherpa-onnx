@@ -500,7 +500,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_NOT_INITIALIZED` | Native engine not ready. |
 | `OCR_INSTANCE_NOT_FOUND` | `instanceId` missing or already **destroyed**. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
-| `OCR_INSTRUCTION_FAMILY_MISMATCH` | Recognize spec family does not match the loaded engine. |
+| `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH` | Recognize spec `modelType` does not match the loaded engine. |
 | `OCR_INSTRUCTION_UNSUPPORTED` | Task / combination not in `capabilities.tasks` (or crop + Granite region). |
 | `OCR_INVALID_REGION` | Region is empty or outside the (cropped) frame. |
 | `OCR_UNSUPPORTED_GRANULARITY` | Requested span level is not in `capabilities.granularities`. |
