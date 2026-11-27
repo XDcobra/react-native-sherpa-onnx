@@ -209,8 +209,17 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | --- | --- |
 | `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
+| `TTS_PIPELINE_INSTANCE_NOT_FOUND` | Unknown or destroyed TTS engine instance. |
+| `TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Input live text buffer id is missing or unknown. |
+| `TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Output live audio buffer id is missing or unknown. |
+| `TTS_PIPELINE_BUFFER_NOT_RECORDING` | The input text buffer or the output audio buffer is not recording. |
+| `TTS_PIPELINE_SAMPLE_RATE_MISMATCH` | Output buffer sample rate does not match the model. |
+| `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine. |
+| `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED` | Voice cloning in pipeline mode is only supported for Pocket TTS. |
+| `TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND` | Reference audio buffer is unknown or empty. |
+| `TTS_OFFLINE_LIVE_PIPELINE_ERROR` | The offline-model live pipeline could not be started. |
 | `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
-| `TTS_*` / `DETECT_ERROR` / `OFFLINE_OOM` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
+| Other `TTS_*` / `OFFLINE_OOM` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 
 ## Use case examples
 

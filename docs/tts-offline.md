@@ -572,6 +572,13 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
 | `TTS_LEXICON_MISSING` | `createTTS` (auto init) | A `zipvoice` model has lexicons but no English one (`lexicon-en*.txt` / `lexicon-*-en.txt`), so every English word would be skipped. The message names the file (`lexicon-en-us.txt`). Run `ensureModel` for a catalog model, or add the file to the model folder. Setting `lexiconLanguageId` skips the check |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
+| `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
+| `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |
+| `TTS_INIT_ERROR` | `createTTS` | Native init or model detection failed (Android: the message carries the reason) |
+| `TTS_UPDATE_ERROR` | `updateParams` | Android: update while streaming, re-detection failed, or the native update failed |
+| `TTS_ERROR` | `getSampleRate`, `getNumSpeakers` | Android: the native query failed |
+| `TTS_RELEASE_ERROR` | `destroy` | Android: releasing the native resources failed |
+| `TTS_CLEANUP_ERROR` | `destroy` | iOS: releasing the native resources failed |
 | `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |
 | `TTS_CANCELLED` | native `synthesizeTts` | The call was stopped through `cancelTtsSynthesis(operationId)`. `synthesize` reports it as `ORCHESTRATION_CANCELLED` |
 | `OFFLINE_OOM` | `synthesize`, `createTTS` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
