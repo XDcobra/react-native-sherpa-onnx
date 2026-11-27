@@ -6,9 +6,9 @@ export interface ModelCredit {
 }
 
 interface CreatorRule {
-  /** Matches the asset name. */
+  /** Must match the asset name (when set). */
   name?: RegExp;
-  /** Matches the licence URL (host/owner prefix). */
+  /** Must match the licence URL (when set). With `name`, both must match. */
   url?: RegExp;
   creator: string;
   source_url: string | null;
@@ -59,6 +59,131 @@ const CREATOR_RULES: CreatorRule[] = [
     name: /spleeter/i,
     creator: 'Deezer',
     source_url: 'https://github.com/deezer/spleeter',
+  },
+  // Families verified at the upstream model card or repository.
+  {
+    name: /moonshine/i,
+    creator: 'Moonshine AI',
+    source_url: 'https://github.com/moonshine-ai/moonshine',
+  },
+  {
+    name: /omnilingual/i,
+    creator: 'Meta (Omnilingual ASR team)',
+    source_url: 'https://github.com/facebookresearch/omnilingual-asr',
+  },
+  {
+    name: /fire-red-asr/i,
+    creator: 'FireRedTeam',
+    source_url: 'https://github.com/FireRedTeam',
+  },
+  {
+    name: /sense-voice/i,
+    creator: 'FunAudioLLM',
+    source_url: 'https://github.com/FunAudioLLM/SenseVoice',
+  },
+  {
+    // The trilingual cantonese packs are community fine-tunes: no rule.
+    name: /^(?!.*cantonese).*paraformer/i,
+    creator: 'FunASR (ModelScope)',
+    source_url: 'https://github.com/modelscope/FunASR',
+  },
+  {
+    url: /^https?:\/\/(www\.)?modelscope\.cn\/models\/iic\//i,
+    creator: 'FunASR (ModelScope)',
+    source_url: 'https://github.com/modelscope/FunASR',
+  },
+  {
+    name: /^wav2vec2-base-960h/i,
+    creator: 'Meta',
+    source_url: 'https://huggingface.co/facebook/wav2vec2-base-960h',
+  },
+  {
+    name: /pyannote/i,
+    creator: 'pyannote',
+    source_url: 'https://huggingface.co/pyannote/segmentation-3.0',
+  },
+  {
+    name: /^docvlm-granite/i,
+    creator: 'IBM Research (Granite)',
+    source_url: 'https://huggingface.co/ibm-granite/granite-docling-258M',
+  },
+  {
+    name: /^(doctr|docTR)/,
+    creator: 'Mindee (docTR)',
+    source_url: 'https://github.com/mindee/doctr',
+  },
+  {
+    name: /^(ppocrv|paddleocr-vl)/i,
+    creator: 'PaddlePaddle',
+    source_url: 'https://github.com/PaddlePaddle/PaddleOCR',
+  },
+  {
+    name: /^kokoro-/i,
+    creator: 'hexgrad (Kokoro)',
+    source_url: 'https://huggingface.co/hexgrad/Kokoro-82M',
+  },
+  {
+    name: /^kitten-/i,
+    creator: 'KittenML',
+    source_url: 'https://huggingface.co/KittenML',
+  },
+  {
+    name: /x-asr/i,
+    creator: 'X-ASR project (GilgameshWind)',
+    source_url: 'https://huggingface.co/GilgameshWind/X-ASR-zh-en',
+  },
+  {
+    name: /zipvoice/i,
+    creator: 'k2-fsa',
+    source_url: 'https://github.com/k2-fsa/ZipVoice',
+  },
+  {
+    name: /^icefall-asr-/i,
+    creator: 'k2-fsa (icefall)',
+    source_url: 'https://github.com/k2-fsa/icefall',
+  },
+  {
+    // Zipformer / conformer / LSTM packs trained with icefall and hosted by
+    // the icefall authors. Packs hosted by other users are not matched.
+    name: /(zipformer|conformer|lstm|tdnn)/i,
+    url: /^https?:\/\/huggingface\.co\/(csukuangfj|pkufool|k2-fsa|Zengwei)\//i,
+    creator: 'k2-fsa (icefall)',
+    source_url: 'https://github.com/k2-fsa/icefall',
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/k2-fsa\//i,
+    creator: 'k2-fsa',
+    source_url: 'https://github.com/k2-fsa',
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/rhasspy\/piper-voices/i,
+    creator: 'Piper voices (rhasspy)',
+    source_url: 'https://huggingface.co/rhasspy/piper-voices',
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/Qwen\//i,
+    creator: 'Qwen',
+    source_url: 'https://huggingface.co/Qwen',
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/CohereLabs\//i,
+    creator: 'Cohere Labs',
+    source_url: 'https://huggingface.co/CohereLabs',
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/Supertone\//i,
+    creator: 'Supertone',
+    source_url: 'https://huggingface.co/Supertone',
+  },
+  {
+    url: /^https?:\/\/github\.com\/myshell-ai\//i,
+    creator: 'MyShell',
+    source_url: 'https://github.com/myshell-ai',
+  },
+  {
+    url: /^https?:\/\/github\.com\/Xiaobin-Rong\/gtcrn/i,
+    creator: 'Xiaobin Rong (GTCRN)',
+    source_url: 'https://github.com/Xiaobin-Rong/gtcrn',
   },
   {
     url: /^https?:\/\/(huggingface\.co|www\.nvidia\.com|ngc\.nvidia\.com)\/(nvidia\/|en-us\/agreements|legal)/i,
@@ -147,8 +272,9 @@ export function deriveModelCredit(
 ): ModelCredit {
   const rule = CREATOR_RULES.find(
     (r) =>
-      (r.name !== undefined && r.name.test(assetName)) ||
-      (r.url !== undefined && r.url.test(licenseUrl))
+      (r.name !== undefined || r.url !== undefined) &&
+      (r.name === undefined || r.name.test(assetName)) &&
+      (r.url === undefined || r.url.test(licenseUrl))
   );
   return {
     creator: rule?.creator ?? null,

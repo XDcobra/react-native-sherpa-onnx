@@ -105,6 +105,29 @@ describe('license terms table', () => {
   });
 });
 
+describe('license detector script', () => {
+  const script = fs.readFileSync(
+    path.join(ROOT, 'scripts/ci/update_model_license_csv.sh'),
+    'utf8'
+  );
+  const body = script.slice(script.indexOf('detect_license() {'));
+  const detector = body.slice(0, body.indexOf('\n}\n'));
+  const emitted = [
+    ...detector.matchAll(/echo "([a-z0-9.-]+)\|(yes|no|unknown)\|/g),
+  ].map((m) => ({ type: m[1]!, use: m[2]! }));
+
+  it('emits a known set of types', () => {
+    expect(emitted.length).toBeGreaterThan(20);
+  });
+
+  it('has a terms entry, with the same commercial_use, for every type it can emit', () => {
+    for (const { type, use } of emitted) {
+      expect([type, type in LICENSE_TERMS]).toEqual([type, true]);
+      expect([type, getLicenseTerms(type).commercial_use]).toEqual([type, use]);
+    }
+  });
+});
+
 describe('bundled license CSVs', () => {
   it('has 13 files per platform with identical content', () => {
     expect(csvFiles).toHaveLength(13);
@@ -170,9 +193,21 @@ describe('bundled license CSVs', () => {
         'wespeaker/blob/master/docs/pretrained.md'
       );
     }
-    expect(
-      byName.get('vits-piper-hi_IN-rohan-medium.tar.bz2')!.commercial_use
-    ).toBe('unknown');
+    for (const suffix of ['', '-int8', '-fp16']) {
+      const rohan = byName.get(
+        `vits-piper-hi_IN-rohan-medium${suffix}.tar.bz2`
+      )!;
+      expect([rohan.license_type, rohan.commercial_use]).toEqual([
+        'unknown',
+        'unknown',
+      ]);
+      expect(rohan.detection_source).toBe('manual');
+    }
+    for (const r of allRows.filter((x) =>
+      x.asset_name!.startsWith('wespeaker_zh_cnceleb_')
+    )) {
+      expect(r.confidence).toBe('medium');
+    }
   });
 });
 
@@ -288,6 +323,99 @@ describe('deriveModelCredit', () => {
       source_url: sourceUrl,
       converted_by: convertedBy,
     });
+  });
+
+  const creatorOf = (name: string, url = '') =>
+    deriveModelCredit(name, url).creator;
+
+  it.each([
+    [
+      'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2',
+      '',
+      'FunAudioLLM',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-10-seconds-sense-voice-zh-en-ja-ko-yue-int8.tar.bz2',
+      '',
+      'FunAudioLLM',
+    ],
+    [
+      'sherpa-onnx-rk3588-10-seconds-paraformer-zh.tar.bz2',
+      '',
+      'FunASR (ModelScope)',
+    ],
+    [
+      'sherpa-onnx-ascend-910B-8.0-paraformer-zh.tar.bz2',
+      '',
+      'FunASR (ModelScope)',
+    ],
+    [
+      'sherpa-onnx-paraformer-trilingual-zh-cantonese-en.tar.bz2',
+      'https://www.modelscope.cn/models/dengcunqin/x',
+      null,
+    ],
+    ['sherpa-onnx-moonshine-base-en-int8.tar.bz2', '', 'Moonshine AI'],
+    [
+      'sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12.tar.bz2',
+      '',
+      'Meta (Omnilingual ASR team)',
+    ],
+    [
+      'sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16.tar.bz2',
+      '',
+      'FireRedTeam',
+    ],
+    ['wav2vec2-base-960h-int8.tar.bz2', '', 'Meta'],
+    ['wav2vec2-xlsr-53-dutch.tar.bz2', '', null],
+    ['sherpa-onnx-pyannote-segmentation-3-0.tar.bz2', '', 'pyannote'],
+    ['docvlm-granite-258m-fp16.tar.bz2', '', 'IBM Research (Granite)'],
+    ['doctr-default.tar.bz2', '', 'Mindee (docTR)'],
+    ['ppocrv6-medium.tar.bz2', '', 'PaddlePaddle'],
+    ['kokoro-multi-lang-v1_0.tar.bz2', '', 'hexgrad (Kokoro)'],
+    ['kitten-nano-en-v0_8-int8.tar.bz2', '', 'KittenML'],
+    [
+      'icefall-asr-zipformer-wenetspeech-20230615.tar.bz2',
+      '',
+      'k2-fsa (icefall)',
+    ],
+    [
+      'sherpa-onnx-zipformer-en-2023-06-26.tar.bz2',
+      'https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26',
+      'k2-fsa (icefall)',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8650-binary-streaming-zipformer-transducer-zh-en-int8.tar.bz2',
+      'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
+      'k2-fsa (icefall)',
+    ],
+    [
+      'sherpa-onnx-zipformer-thai-2024-06-20.tar.bz2',
+      'https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20',
+      null,
+    ],
+    [
+      'sherpa-onnx-qnn-SM8650-binary-x-asr-streaming-zipformer-transducer-zh-en-int8.tar.bz2',
+      'https://huggingface.co/GilgameshWind/X-ASR-zh-en',
+      'X-ASR project (GilgameshWind)',
+    ],
+    [
+      'vits-piper-cy_GB-bu_tts-medium.tar.bz2',
+      'https://huggingface.co/rhasspy/piper-voices/tree/main/cy/cy_GB/bu_tts',
+      'Piper voices (rhasspy)',
+    ],
+    [
+      'vits-piper-ne_NP-google-medium.tar.bz2',
+      'https://huggingface.co/csukuangfj/vits-piper-ne_NP-google-medium',
+      null,
+    ],
+    ['espeak-ng-data.tar.bz2', 'https://github.com/rhasspy/espeak-ng', null],
+    [
+      'sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2',
+      'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+      'Supertone',
+    ],
+  ])('creator of %s', (name, url, creator) => {
+    expect(creatorOf(name, url)).toBe(creator);
   });
 
   it('gives null fields for unknown families', () => {
