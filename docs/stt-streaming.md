@@ -366,14 +366,18 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_STREAM_INSTANCE_NOT_FOUND` | Unknown or destroyed STT engine instance |
-| `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid |
-| `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid |
+| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load) |
+| `STT_INVALID_ARGUMENT` | iOS: `instanceId` missing on create |
+| `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
+| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |
+| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is missing or unknown |
+| `STT_PIPELINE_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
+| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer is not recording |
+| `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
 | `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
-| `STT_INVALID_ARGUMENT` | Model/options mismatch or unsupported setup |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
-| `STT_INTERNAL_ERROR` | Unexpected native failure |
+| `STT_INTERNAL_ERROR` | The native destroy failed |
 
 ## Use case examples
 
