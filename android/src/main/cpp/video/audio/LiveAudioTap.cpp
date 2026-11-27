@@ -8,6 +8,7 @@
 #include "live/LiveVideoEntry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -55,8 +56,22 @@ Status LiveAudioTap::Start(std::shared_ptr<VideoEntry> entry, int targetRate,
     if (streamStart) {
       mediaStartUs_ = FirstRealAudioSampleUs(decodeTrack_, first_.ptsUs);
     } else {
-      decodeTrack_.initialPaddingSamples = 0;
-      mediaStartUs_ = first_.ptsUs;
+      // The buffer dropped the stream's first packet. A kept packet can still
+      // hold priming (an encoder whose priming spans more than one packet,
+      // Apple's AAC: 2112 samples): the PCM starts at the first real sample, as
+      // HeldAudioStartUs says, and the decoder drops what is left of the priming.
+      const int64_t firstRealUs = FirstRealAudioSampleUs(decodeTrack_, first_.ptsUs);
+      const int rate = decodeTrack_.sampleRate;
+      int64_t leftover = 0;
+      if (firstRealUs > first_.ptsUs && rate > 0) {
+        leftover = static_cast<int64_t>(std::llround(static_cast<double>(firstRealUs) * rate / 1e6)) -
+                   static_cast<int64_t>(std::llround(static_cast<double>(first_.ptsUs) * rate / 1e6));
+      }
+      decodeTrack_.initialPaddingSamples = static_cast<int32_t>(std::max<int64_t>(leftover, 0));
+      // The decoder cancels the priming of a decode that starts after the
+      // stream's start (`startUs`); this one starts inside it.
+      decodeTrack_.startUs = INT64_MIN;
+      mediaStartUs_ = std::max(first_.ptsUs, firstRealUs);
     }
   } else if (count == 0) {
     // No audio yet: the PCM starts with the stream's first packet.
