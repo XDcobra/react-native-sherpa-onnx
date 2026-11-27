@@ -716,6 +716,54 @@ TEST(PreviewSeekOutcomeKinds, ASeekARendererRefusesStillSettles) {
   VideoRegistry::Instance().Release(entry->id());
 }
 
+namespace {
+
+/** A renderer that takes every packet and never shows a frame (its decoder loses them all). */
+class SilentVideo : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override { return Status::Ok(); }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+};
+
+}  // namespace
+
+// The decoder lost every frame after the seek (or the frame it lands on was the last one and
+// was lost): the renderer never reports a first frame. The feed reached the end of the stream,
+// and the seek settles where it was going instead of waiting for good.
+TEST(PreviewSeekOutcomeKinds, ASeekThatShowsNoFrameSettlesAfterTheFeedEnded) {
+  auto entry = Clip(90);
+  PreviewPlayerOptions opts;
+  opts.audioDecision = AudioDecision::Absent;
+  auto p = std::make_shared<PreviewPlayer>("vprev_silent", entry, opts);
+  p->StopPump();
+  int64_t nowNs = 1'000'000'000;
+  p->SetTimeSource([&nowNs] { return nowNs; });
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+  ASSERT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+  p->TakeVideoRenderer(std::make_unique<SilentVideo>());
+  PreviewInput attach;
+  attach.kind = PreviewInputKind::SurfaceAttached;
+  ASSERT_TRUE(p->Post(attach, 0).status.ok);
+  std::vector<PreviewSeekOutcome> got;
+  ASSERT_TRUE(p->SeekTo(1'000'000, SeekMode::Accurate,
+                        [&](const PreviewSeekOutcome& o) { got.push_back(o); })
+                  .status.ok);
+  for (int i = 0; i < 30; ++i) {
+    Pump(p.get(), 1);
+    nowNs += 100'000'000;  // the whole feed and 2 s more
+  }
+  ASSERT_EQ(got.size(), 1u) << "the promise does not wait for good";
+  EXPECT_TRUE(got[0].status.ok);
+  EXPECT_NE(p->state().state, PreviewState::Seeking);
+  p->Post({PreviewInputKind::Release}, 0);
+  VideoRegistry::Instance().Release(entry->id());
+}
+
 TEST(PreviewLiveHold, AClockThatStopsAtTheNewestFrameBuffersToo) {
   // A clock that follows the sound stops where the sound ends: at the newest
   // frame's time, a frame short of the edge (where that frame ends).

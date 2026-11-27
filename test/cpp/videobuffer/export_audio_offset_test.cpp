@@ -498,6 +498,20 @@ TEST_F(ExportAudioOffsetTest, ARangeBelowTheSeekableStartOfACappedLiveBufferIsEv
   EXPECT_EQ(st.errorCode, kErrFrameEvicted);
   EXPECT_NE(st.errorMessage.find("seekable"), std::string::npos) << st.errorMessage;
   unlink(path.c_str());
+
+  // A range that ends before the seekable start holds no frame at all: the same code, also
+  // without a fromUs.
+  auto again = CappedLiveBuffer(src);
+  ASSERT_TRUE(again);
+  VideoExportOptions endsBefore;
+  endsBefore.bitrate = 500000;
+  endsBefore.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  endsBefore.toUs = info.seekableRange.startUs;
+  auto st2 = VideoExportSession::Run(again->id(), path, "mp4", endsBefore, nullptr, nullptr);
+  VideoRegistry::Instance().Release(again->id());
+  EXPECT_FALSE(st2.ok);
+  EXPECT_EQ(st2.errorCode, kErrFrameEvicted) << st2.errorMessage;
+  unlink(path.c_str());
 }
 
 // Audio that starts after the picture (an MP4 whose audio stream starts at 0.5 s):

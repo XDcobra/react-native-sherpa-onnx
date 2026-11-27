@@ -274,7 +274,7 @@ namespace {
 
 /** A recording live buffer holding the audio packets [first, last] of a file (the earlier ones dropped by the byte cap). */
 std::shared_ptr<LiveVideoEntry> HoldPackets(const std::shared_ptr<OfflineVideoEntry>& file,
-                                            int64_t first, int64_t last) {
+                                            int64_t first, int64_t last, bool unsetStart) {
   std::vector<EncodedPacket> pk;
   int64_t held = 0;
   for (int64_t i = 0; i <= last; ++i) {
@@ -291,7 +291,10 @@ std::shared_ptr<LiveVideoEntry> HoldPackets(const std::shared_ptr<OfflineVideoEn
   auto created = VideoRegistry::Instance().CreateLive(opts);
   if (!created.ok()) return nullptr;
   auto live = created.value;
-  if (!live->SetAudioConfig(*file->audioTrack()).ok) return nullptr;
+  // A producer that feeds packets does not know the stream's start time.
+  AudioTrackInfo track = *file->audioTrack();
+  if (unsetStart) track.startUs = INT64_MIN;
+  if (!live->SetAudioConfig(track).ok) return nullptr;
   for (const auto& p : pk) {
     if (!live->AppendAudioPacket(p).ok) return nullptr;
   }
@@ -310,8 +313,9 @@ TEST_F(LiveAudioHeld, AMultiPacketPrimingStaysOutOfATapThatStartsInsideIt) {
   ASSERT_TRUE(file);
   const auto* track = file->audioTrack();
   ASSERT_EQ(track->initialPaddingSamples, 2112);
-  for (int64_t firstHeld : {1, 2, 3}) {
-    auto live = HoldPackets(file, firstHeld, 12);
+  for (const bool unsetStart : {false, true})
+  for (int64_t firstHeld : {1, 2, 3, 6}) {
+    auto live = HoldPackets(file, firstHeld, 12, unsetStart);
     ASSERT_TRUE(live) << firstHeld;
     ids_.push_back(live->id());
     EncodedPacket oldest;
