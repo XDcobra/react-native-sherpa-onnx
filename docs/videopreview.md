@@ -563,7 +563,7 @@ Rejections are `VideoPreviewError` (`code` from `VideoPreviewErrorCode`, `messag
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`: change or drop them. |
 | `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor invariant failed (an SDK bug); recreating the player may help. |
 
-Native video codes outside `VideoPreviewErrorCode` reject as `VIDEO_PREVIEW_INVALID_STATE`; the original code is in `error.cause.code`. The `error` event carries them as they are. Typical ones: `VIDEO_BUFFER_NOT_FOUND` (create on a released buffer), `VIDEO_BUFFER_INVALID_STATE`, `VIDEO_CODEC_UNSUPPORTED` (not H.264 / HEVC / VP9), `VIDEO_SW_DECODER_DISABLED` (`software` without `ffmpeg-vsw`), `VIDEO_FRAME_EVICTED` (raise `ringMs` or use `retention: 'session'`), `VIDEO_MEMORY_BUDGET_EXCEEDED`. Clip open and ingest codes: [videobuffer-offline.md — Error codes](videobuffer-offline.md#error-codes).
+Native video codes outside `VideoPreviewErrorCode` reject as `VIDEO_PREVIEW_INVALID_STATE`; the original code is in `error.cause.code`. The `error` event carries them as they are. Typical ones: `VIDEO_BUFFER_NOT_FOUND` (create on a released buffer), `VIDEO_BUFFER_INVALID_STATE`, `VIDEO_CODEC_UNSUPPORTED` (not H.264 / HEVC / VP9; iOS has no system VP9 decoder, so VP9 plays through the bundled FFmpeg decoder), `VIDEO_SW_DECODER_DISABLED` (`software` without `ffmpeg-vsw`), `VIDEO_FRAME_EVICTED` (raise `ringMs` or use `retention: 'session'`), `VIDEO_MEMORY_BUDGET_EXCEEDED`. Clip open and ingest codes: [videobuffer-offline.md — Error codes](videobuffer-offline.md#error-codes).
 
 ## Types and constants
 

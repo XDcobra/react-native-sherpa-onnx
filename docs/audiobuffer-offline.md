@@ -343,6 +343,10 @@ function createOfflineAudioBufferFromOffline(
 ): Promise<OfflineAudioBufferRef>;
 ```
 
+```ts
+const forEnhancement = await createOfflineAudioBufferFromOffline(offline16k, { targetSampleRateHz: 48000 });
+```
+
 Creates a **new** offline buffer; the source stays valid and independent (no adopt/transfer). Use this to copy at the same rate or resample for a downstream model (e.g. 16 kHz STT snapshot → 48 kHz enhancement input).
 
 `targetSampleRateHz` semantics match from-live / fromSamples keep-source default:

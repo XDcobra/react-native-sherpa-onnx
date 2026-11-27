@@ -221,6 +221,8 @@ Creates a `recording` buffer with no packets, for a native producer or `ingestFi
 | `retention` | `'session'` | `'session'` \| `'none'` \| `{ mode: 'maxDuration', maxMs }` \| `{ mode: 'path', directory }`; see [Ring window vs spool retention](#ring-window-vs-spool-retention). A `maxMs` that is not `> 0` or a missing `directory` → `VIDEO_INVALID_ARGUMENT`. |
 | `decodePolicy` | `preferHardware` | Decoder cascade for the buffer's frames ([codecs.md](codecs.md)). |
 
+Decoder budgets and the default policies are set with [`configureCodecs`](codecs.md): a preview decodes as `video.display` (budget `hwVideoDisplay`), OCR / export after finalize as `video.decode` (budget `hwVideoDecode`) (see the [offline page](videobuffer-offline.md#budgets)).
+
 #### `ingestFileToLiveVideoBuffer(source, live, options?)`
 
 ```ts
@@ -297,7 +299,7 @@ Taps the audio of a **recording** buffer into a [live AudioBuffer](audiobuffer-s
 | `targetSampleRateHz` | `16000` | Tap rate; `0` keeps the clip's audio rate; `> 0` an exact rate. |
 | `ringMs` | `60000` | RAM ring of the tap's live AudioBuffer, in ms (its `ringMs`, as for `createEmptyLiveAudioBuffer`). |
 
-A negative or non-finite rate, or a `ringMs` that is not a finite number `> 0` → `VIDEO_INVALID_ARGUMENT`. No audio track → `VIDEO_NO_AUDIO_TRACK`; an audio codec the SDK cannot decode → `VIDEO_AUDIO_CODEC_UNSUPPORTED`. When the tap cannot start, its live AudioBuffer is released before the call rejects.
+A negative or non-finite rate, a `ringMs` that is not a finite number `> 0`, or a `startAt` option (the tap always starts at the oldest audio held) → `VIDEO_INVALID_ARGUMENT`. No audio track → `VIDEO_NO_AUDIO_TRACK`; an audio codec the SDK cannot decode → `VIDEO_AUDIO_CODEC_UNSUPPORTED`. When the tap cannot start, its live AudioBuffer is released before the call rejects.
 
 **Returns**
 
