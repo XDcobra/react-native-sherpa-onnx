@@ -13,6 +13,7 @@
 #include "live/LiveVideoEntry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <optional>
 #include <fcntl.h>
@@ -396,9 +397,15 @@ Status WriteVideoPacket(AVFormatContext* fmt, AVStream* vs,
   return Status::Ok();
 }
 
+/**
+ * Encodes the f32 PCM at `pcmPath` into `as`, after `leadSamples` of silence:
+ * output time 0 is the first exported frame, and sound that starts later than
+ * it (late audio, or a live buffer that holds its sound from a little after its
+ * oldest frame) keeps its time.
+ */
 Status MuxAudioFromPcm(AVFormatContext* fmt, AVStream* as, AVCodecContext* enc,
                        SwrContext* swr, const std::string& pcmPath,
-                       std::atomic<bool>* cancel) {
+                       int64_t leadSamples, std::atomic<bool>* cancel) {
   const int fd = open(pcmPath.c_str(), O_RDONLY);
   if (fd < 0) {
     return Status::Fail(kErrSpoolIo, "open pcm");
@@ -459,15 +466,26 @@ Status MuxAudioFromPcm(AVFormatContext* fmt, AVStream* as, AVCodecContext* enc,
       break;
     }
     const size_t want = static_cast<size_t>(frame->nb_samples) * sizeof(float);
-    const ssize_t n = read(fd, in.data(), want);
-    if (n < 0) {
-      fail = Status::Fail(kErrSpoolIo, "read pcm");
+    // Whole encoder frames: the silence first, then the PCM right after it.
+    size_t filled = 0;
+    if (leadSamples > 0) {
+      const int64_t z = std::min<int64_t>(leadSamples, frame->nb_samples);
+      std::fill(in.begin(), in.begin() + z, 0.f);
+      leadSamples -= z;
+      filled = static_cast<size_t>(z);
+    }
+    if (leadSamples == 0 && filled < static_cast<size_t>(frame->nb_samples)) {
+      const ssize_t n = read(fd, in.data() + filled, want - filled * sizeof(float));
+      if (n < 0) {
+        fail = Status::Fail(kErrSpoolIo, "read pcm");
+        break;
+      }
+      filled += static_cast<size_t>(n) / sizeof(float);
+    }
+    if (filled == 0) {
       break;
     }
-    if (n == 0) {
-      break;
-    }
-    const int inSamples = static_cast<int>(static_cast<size_t>(n) / sizeof(float));
+    const int inSamples = static_cast<int>(filled);
     const uint8_t* inPtr = reinterpret_cast<const uint8_t*>(in.data());
     uint8_t* outPtr = frame->data[0];
     const int got = swr_convert(swr, &outPtr, frame->nb_samples, &inPtr, inSamples);
@@ -872,6 +890,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   SwrContext* swr = nullptr;
   std::string pcmPath;
   int pcmRate = 0;
+  int64_t pcmLeadSamples = 0;
   struct AudioCleanup {
     AVCodecContext** aenc;
     SwrContext** swr;
@@ -908,6 +927,12 @@ Status VideoExportSession::Run(const std::string& bufferId,
       pcmPath.clear();
     } else {
       pcmRate = ares.sampleRate > 0 ? ares.sampleRate : aopts.targetSampleRate;
+      // The extract starts where the sound does, which can be after the
+      // range's start: the output has silence until then.
+      if (ares.mediaStartUs > audioFromUs) {
+        pcmLeadSamples = static_cast<int64_t>(std::llround(
+            static_cast<double>(ares.mediaStartUs - audioFromUs) * pcmRate / 1e6));
+      }
       const bool aac = FormatWantsAac(format);
       const AVCodec* codec =
           avcodec_find_encoder(aac ? AV_CODEC_ID_AAC : AV_CODEC_ID_OPUS);
@@ -1070,7 +1095,7 @@ Status VideoExportSession::Run(const std::string& bufferId,
   entry->DropStickySession();
 
   if (as && aenc && swr && !pcmPath.empty()) {
-    auto ast = MuxAudioFromPcm(av.fmt, as, aenc, swr, pcmPath, cancel);
+    auto ast = MuxAudioFromPcm(av.fmt, as, aenc, swr, pcmPath, pcmLeadSamples, cancel);
     if (!ast.ok) {
       return ast;
     }
