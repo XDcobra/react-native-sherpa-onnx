@@ -297,11 +297,11 @@ TEST(PreviewPlayerSurface, PausedPictureIsNotDrainedUntilPlay) {
 
 namespace {
 
-int64_t TestNowNs() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
+// The player's own host clock: the fake output's timestamps are compared with
+// the times the player reads from it. std::chrono::steady_clock is another
+// clock on macOS (it counts the time the Mac slept; mach_absolute_time does
+// not), which put the whole sleep time of the machine into the readout.
+int64_t TestNowNs() { return HostMonotonicNs(); }
 
 /** `"key":<number>` of a JSON object (-1 when absent). */
 double JsonNumber(const std::string& json, const std::string& key) {
