@@ -141,7 +141,7 @@ const liveText = await createLiveTextBuffer({
 });
 ```
 
-For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#observing-committed-segments).
+For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#quick-start).
 
 ---
 

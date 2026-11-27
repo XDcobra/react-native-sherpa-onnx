@@ -186,7 +186,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
 | `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
 
-Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#speech-to-text) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
 import { createSTT } from 'react-native-sherpa-onnx/stt';

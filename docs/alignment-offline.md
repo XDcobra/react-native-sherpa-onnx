@@ -678,7 +678,7 @@ Native OOM is passed through as `OFFLINE_OOM`. The SDK does not add extra guardr
 | --- | --- | --- |
 
 
-The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitestimestamps).
+The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitlestimestamps).
 
 ---
 

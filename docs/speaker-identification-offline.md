@@ -111,7 +111,7 @@ Segment APIs always need the **PCM** buffer. Empty speech ranges and non-`speech
 | `3d-speaker` | `*.onnx` (3D-Speaker embedding) | `model` |
 | `nemo` | `*.onnx` (NeMo speaker embedding) | `model` |
 
-Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#speaker-identification) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
+Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
 
 ## API reference
 

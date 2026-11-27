@@ -121,7 +121,7 @@ const run = sep.separate(mixed, [vocalsOut, accompOut], {
 | `spleeter` | `vocals` + `accompaniment` ONNX paths | `vocals`, `accompaniment` |
 | `uvr` | single `model` ONNX path | `model` |
 
-Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#source-separation) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
+Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
 
 ```ts
 import { createSeparation } from 'react-native-sherpa-onnx/separation';

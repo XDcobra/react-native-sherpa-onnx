@@ -94,7 +94,7 @@ After **`finalizeLiveImageBuffer`**, the same `img_live_*` id is a valid **`Offl
 
 | Function | On a live buffer |
 | --- | --- |
-| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
+| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframeinfobuffer-frameindex) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
 | [`ensureOfflineImageBufferFrame`](imagebuffer-offline.md#ensureofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
 | [`exportOfflineImageBufferFrame`](imagebuffer-offline.md#exportofflineimagebufferframebuffer-frameindex-output-options) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
 | [`OfflineImageBufferFrameView`](imagebuffer-offline.md#offlineimagebufferframeview) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
