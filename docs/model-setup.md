@@ -254,7 +254,7 @@ After extract → `{ kind: 'fs', path: '<sandbox>/models/<modelId>' }`. See [ext
 > [!CAUTION]
 > **Custom init (`initMode: 'custom'`)** does **not** require a detectable folder layout. You pass explicit `FileSource` per file instead. See [Init modes](model-detect.md#init-modes-auto-vs-custom).
 
-Required files per model type: feature docs (e.g. [STT required files](stt-offline.md#validation-required-files)) and [model-detect.md — Required files](model-detect.md#required-files-per-feature).
+Required files per model type: feature docs (e.g. [STT required files](stt-offline.md#models)) and [model-detect.md — Required files](model-detect.md#required-files-per-feature).
 
 ---
 
@@ -388,7 +388,7 @@ Fetch workflow: [model-delivery-pad-odr.md](model-delivery-pad-odr.md).
 | Bundled resolution fails | Verify folder exists; use `bundledModelFileSource('models/…')` |
 | `getAssetPackPath` returns `null` | Run `fetchAssetPack` + `ensureAssetPackReady` first — [model-delivery-pad-odr.md](model-delivery-pad-odr.md) |
 | `FILEIO_NOT_FOUND` with `kind: 'auto'` | No location in `tryOrder` matched; check each target path |
-| `detect*Model` says missing files | Folder layout doesn't match expected files — see feature [required files](stt-offline.md#validation-required-files) table |
+| `detect*Model` says missing files | Folder layout doesn't match expected files — see feature [required files](stt-offline.md#models) table |
 | Wrong `hint` from listing | Hint is naming heuristic only; run feature detect for definitive type |
 
 ---

@@ -121,7 +121,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 | `ced` | CED ONNX + `class_labels_indices.csv` | `model`, `labels` |
 | `zipformer` | Zipformer AT ONNX + `class_labels_indices.csv` | `model`, `labels` |
 
-Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#audio-tagging) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
+Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
 
 ## API reference
 

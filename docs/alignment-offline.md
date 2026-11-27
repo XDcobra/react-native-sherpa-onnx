@@ -678,7 +678,7 @@ Native OOM is passed through as `ALIGNMENT_OUT_OF_MEMORY`. The SDK does not add 
 | --- | --- | --- |
 
 
-The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitestimestamps).
+The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitlestimestamps).
 
 ---
 

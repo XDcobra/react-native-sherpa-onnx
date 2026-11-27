@@ -106,7 +106,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 | --- | --- | --- |
 | `whisper` | `encoder` + `decoder` ONNX (same layout as STT Whisper) | `encoder`, `decoder` |
 
-Validate category: **`languageId`**. Overview: [README — Spoken Language Identification](../README.md#spoken-language-identification) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.LanguageId`).
+Validate category: **`languageId`**. Overview: [README — Spoken Language Identification](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.LanguageId`).
 
 ## API reference
 
