@@ -251,6 +251,9 @@ std::string Command(const std::string& id, const std::string& command, double ar
   auto p = m->player();
   if (!p) {
     const std::string preview = PreviewOf(id);
+    // A mixer that never played is not playing: pause changes nothing, as on a
+    // paused one. In a preview the preview's controls drive it.
+    if (command == "pause" && preview.empty()) return StatusJson(id);
     return ErrorJson(kErrMixOutputFailed,
                      preview.empty() ? "the mixer has no audio output"
                                      : "the mixer plays in preview " + preview +

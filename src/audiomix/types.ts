@@ -211,8 +211,15 @@ export interface AudioMixer {
   measureLevels(
     ranges: Array<{ fromUs: number; toUs: number }>
   ): Promise<MixLevels[]>;
-  /** Plays the mix through the device output (created on first play). */
+  /**
+   * Plays the mix through the device output (created on first play). Resolves
+   * without an error and changes nothing when the mix already plays.
+   */
   play(): Promise<AudioMixerStatus>;
+  /**
+   * Pauses the live output. Resolves without an error and changes nothing when
+   * the mix is not playing (before the first play, paused or ended).
+   */
   pause(): Promise<AudioMixerStatus>;
   seekTo(positionUs: number): Promise<AudioMixerStatus>;
   setVolume(volume: number): Promise<AudioMixerStatus>;

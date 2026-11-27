@@ -165,7 +165,7 @@ function play(): Promise<void>;
 await player.play();
 ```
 
-Starts or resumes playback; after `ended` it plays again from the start. Rejects with `VIDEO_PREVIEW_DECODER_BUSY` while a mounted view has no display decoder (see [Decoder budget](#decoder-budget)).
+Starts or resumes playback; after `ended` it plays again from the start. Calling it while the preview already plays resolves without an error and changes nothing. Rejects with `VIDEO_PREVIEW_DECODER_BUSY` while a mounted view has no display decoder (see [Decoder budget](#decoder-budget)); otherwise it rejects only on a failed preview and after `destroy()` (`VIDEO_PREVIEW_DESTROYED`).
 
 ### `player.pause()`
 
@@ -177,7 +177,7 @@ function pause(): Promise<void>;
 await player.pause();
 ```
 
-Pauses at the current position. A no-op when already paused.
+Pauses at the current position. Calling it while the preview is not playing (ready, paused or ended) resolves without an error and changes nothing. It rejects only on a failed preview and after `destroy()` (`VIDEO_PREVIEW_DESTROYED`).
 
 ### `player.seekTo(positionUs, options?)`
 

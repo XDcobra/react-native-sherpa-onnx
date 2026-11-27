@@ -294,6 +294,53 @@ TEST(AudioMixPlayer, OnlyPlayStartsAgainAfterTheEnd) {
   pa_release_buffer(id);
 }
 
+// `play` on a playing mix and `pause` on a paused or ended one change nothing:
+// no restart, no flush, the position stays where it was.
+TEST(AudioMixPlayer, PlayWhilePlayingAndPauseWhilePausedChangeNothing) {
+  const std::string id = Buffer(RampSamples(kRate / 2));  // 500 ms
+  auto mixer = Mixer(id, kRate / 2);
+  std::vector<float> ref(static_cast<size_t>(kRate / 2));
+  RenderMix(*mixer->plan(), 0, static_cast<int>(ref.size()), ref.data());
+  auto* out = new FakeOutput();
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().positionUs > 100000; }, 2000));
+  const int flushes = out->flushes;
+  const int64_t before = player.Stats().positionUs;
+  player.Play();
+  player.Play();
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(player.Stats().state, "playing");
+  EXPECT_GT(player.Stats().positionUs, before) << "a second play restarted the mix";
+  EXPECT_EQ(out->flushes, flushes);
+
+  player.Pause();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "paused"; }, 1000));
+  const int64_t at = player.Stats().positionUs;
+  player.Pause();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(player.Stats().state, "paused");
+  EXPECT_EQ(player.Stats().positionUs, at);
+  EXPECT_EQ(out->flushes, flushes);
+
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000));
+  const size_t atEnd = out->CapturedSize();
+  player.Pause();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(player.Stats().state, "ended") << "a pause after the end changed the state";
+  EXPECT_EQ(player.Stats().positionUs, 500000);
+  EXPECT_EQ(out->CapturedSize(), atEnd);
+  player.Stop();
+  // The mix went out once, in order: neither the second play nor the second
+  // pause started it over.
+  ASSERT_GE(out->captured.size(), ref.size());
+  EXPECT_TRUE(std::equal(ref.begin(), ref.end(), out->captured.begin()));
+  EXPECT_EQ(out->flushes, flushes);
+  pa_release_buffer(id);
+}
+
 // A longer plan published while the output already holds the end's silence:
 // the player plays on to the new end instead of stopping at the old one.
 TEST(AudioMixPlayer, ALongerPlanNearTheEndPlaysOnToTheNewEnd) {
@@ -359,6 +406,40 @@ TEST(AudioMixBridge, JsonCallsCoverTheMixerLifecycle) {
   bridge::Release(mid);
   EXPECT_NE(bridge::StatusJson(mid).find("AUDIO_MIX_NOT_FOUND"), std::string::npos);
   EXPECT_EQ(bridge::ErrorJson("X", "a \"q\"\n"), "{\"errorCode\":\"X\",\"message\":\"a \\\"q\\\"\\n\"}");
+  pa_release_buffer(id);
+}
+
+// A mixer that never played is not playing: `pause` resolves with its status
+// and changes nothing, as on a paused one. Seek and volume still need the
+// output the first `play` opens.
+TEST(AudioMixBridge, PauseBeforeTheFirstPlayChangesNothing) {
+  const std::string id = Buffer(std::vector<float>(kRate, 0.5f));
+  MixPlan p;
+  Clip c;
+  c.id = "a";
+  c.source.ref = id;
+  c.sourceOutUs = 500'000;
+  p.clips = {c};
+  std::vector<double> nums;
+  std::vector<std::string> strs;
+  EncodeMixPlanWire(p, &nums, &strs);
+  const std::string created = bridge::Create(nums, strs, "");
+  ASSERT_EQ(created.find("errorCode"), std::string::npos) << created;
+  const auto at = created.find("mix_");
+  const std::string mid = created.substr(at, created.find('"', at) - at);
+  for (int i = 0; i < 2; ++i) {
+    const std::string paused = bridge::Command(mid, "pause", 0);
+    EXPECT_EQ(paused.find("errorCode"), std::string::npos) << paused;
+    EXPECT_NE(paused.find("\"state\":\"idle\""), std::string::npos) << paused;
+    EXPECT_NE(paused.find("\"positionUs\":0"), std::string::npos) << paused;
+  }
+  EXPECT_FALSE(bridge::HasPlayer(mid)) << "pause opened no output";
+  EXPECT_NE(bridge::Command(mid, "seek", 100'000).find("AUDIO_MIX_OUTPUT_FAILED"),
+            std::string::npos);
+  EXPECT_NE(bridge::Command(mid, "volume", 0.5).find("AUDIO_MIX_OUTPUT_FAILED"),
+            std::string::npos);
+  bridge::Release(mid);
+  EXPECT_NE(bridge::Command(mid, "pause", 0).find("AUDIO_MIX_NOT_FOUND"), std::string::npos);
   pa_release_buffer(id);
 }
 

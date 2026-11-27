@@ -70,10 +70,10 @@ function configurePipelineAudioSession(config: {
   - iOS: keep `AVAudioSession` active when no owners are active
   - Android: keep AudioFocus when no owners are active
 
-### `setPipelineAudioRoutePreference(route)`
+### `setPipelineAudioRoutePreference(preference)`
 
 ```ts
-function setPipelineAudioRoutePreference(route: {
+function setPipelineAudioRoutePreference(preference: {
   inputDeviceId?: string | null;
   outputDeviceId?: string | null;
 }): Promise<void>;
@@ -171,7 +171,6 @@ import type {
 | `AUDIO_SESSION_CONFIG_FAILED` | Session policy/configuration could not be applied |
 | `AUDIO_SESSION_ROUTE_FAILED` | Route preference failed (device unavailable or not selectable) |
 | `AUDIO_SESSION_STATE_FAILED` | Session state snapshot could not be read |
-| `AUDIO_SESSION_INVALID_ARGUMENT` | Invalid route/config argument passed to the session API |
 
 Other `AUDIO_*` errors may still surface from dependent mic/playback operations outside this coordinator API.
 

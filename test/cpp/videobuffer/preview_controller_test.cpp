@@ -471,3 +471,65 @@ TEST(PreviewController, SoundEndingBeforeThePictureStillLoops) {
   EXPECT_TRUE(r.state.resumeAfter);
   EXPECT_TRUE(Has(r, PreviewEffectKind::FlushAll));
 }
+
+TEST(PreviewController, PlayWhilePlayingIsANoOp) {
+  auto s = Playing();
+  PreviewInput in;
+  in.kind = PreviewInputKind::Play;
+  auto r = PlaybackController::Handle(s, in, 1000);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Playing);
+  EXPECT_EQ(r.state.gen, s.gen);
+  EXPECT_TRUE(Has(r, PreviewEffectKind::ResolvePlay));
+  EXPECT_FALSE(Has(r, PreviewEffectKind::AudioStart));
+  EXPECT_FALSE(Has(r, PreviewEffectKind::ClockSetRate));
+  EXPECT_FALSE(Has(r, PreviewEffectKind::EmitStateChanged));
+  // Twice in a row, still fine.
+  r = PlaybackController::Handle(r.state, in, 2000);
+  EXPECT_TRUE(r.status.ok);
+}
+
+TEST(PreviewController, PauseWhileNotPlayingIsANoOp) {
+  PreviewInput in;
+  in.kind = PreviewInputKind::Pause;
+  for (PreviewState st :
+       {PreviewState::Paused, PreviewState::Ready, PreviewState::Ended}) {
+    ControllerState s = ReadyPaused();
+    s.state = st;
+    auto r = PlaybackController::Handle(s, in, 1000);
+    ASSERT_TRUE(r.status.ok) << PreviewStateName(st);
+    EXPECT_EQ(r.state.state, st);
+    EXPECT_TRUE(Has(r, PreviewEffectKind::ResolvePause));
+    EXPECT_FALSE(Has(r, PreviewEffectKind::AudioPause));
+    EXPECT_FALSE(Has(r, PreviewEffectKind::EmitStateChanged));
+  }
+  // Play, pause, pause: both pauses succeed.
+  ControllerState s = Playing();
+  auto r = PlaybackController::Handle(s, in, 1000);
+  ASSERT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Paused);
+  r = PlaybackController::Handle(r.state, in, 1100);
+  EXPECT_TRUE(r.status.ok);
+  EXPECT_EQ(r.state.state, PreviewState::Paused);
+}
+
+TEST(PreviewController, PlayPauseStillRejectBeforePrepareAndAfterFailure) {
+  PreviewInput play;
+  play.kind = PreviewInputKind::Play;
+  PreviewInput pause;
+  pause.kind = PreviewInputKind::Pause;
+  for (PreviewState st :
+       {PreviewState::Idle, PreviewState::Preparing, PreviewState::Error}) {
+    ControllerState s;
+    s.state = st;
+    EXPECT_FALSE(PlaybackController::Handle(s, play, 0).status.ok)
+        << PreviewStateName(st);
+    EXPECT_FALSE(PlaybackController::Handle(s, pause, 0).status.ok)
+        << PreviewStateName(st);
+  }
+  ControllerState rel;
+  rel.state = PreviewState::Released;
+  auto r = PlaybackController::Handle(rel, play, 0);
+  EXPECT_FALSE(r.status.ok);
+  EXPECT_FALSE(PlaybackController::Handle(rel, pause, 0).status.ok);
+}

@@ -369,7 +369,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_STREAM_INSTANCE_NOT_FOUND` | Unknown or destroyed STT engine instance |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid |
-| `STT_INVALID_STATE` | Pipeline already running for this engine |
+| `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
 | `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
 | `STT_INVALID_ARGUMENT` | Model/options mismatch or unsupported setup |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
