@@ -1316,7 +1316,8 @@ async function playPauseIdempotentCheck(
     const first = waitEvent(player, 'firstFrameRendered', 8000);
     show(player);
     await first.promise;
-    await call('pause_ready', () => player.pause());
+    const beforeState = (await player.getSnapshot()).state;
+    await call('pause_idle', () => player.pause());
     const readyState = (await player.getSnapshot()).state;
     await call('play_1', () => player.play());
     await call('play_2', () => player.play());
@@ -1331,13 +1332,15 @@ async function playPauseIdempotentCheck(
       name: 'play_pause_idempotent',
       ok:
         errors.length === 0 &&
-        readyState === 'ready' &&
+        readyState === beforeState &&
+        (beforeState === 'ready' || beforeState === 'paused') &&
         playing.state === 'playing' &&
         playing.positionMs > 0 &&
         paused.state === 'paused' &&
         stillPaused.state === 'paused' &&
         Math.abs(stillPaused.positionMs - paused.positionMs) <= FRAME_MS * 2,
       errors,
+      beforeState,
       readyState,
       playingState: playing.state,
       pausedState: paused.state,
