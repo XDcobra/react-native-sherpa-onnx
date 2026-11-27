@@ -54,8 +54,9 @@ const CREATOR_RULES: CreatorRule[] = [
   },
   {
     name: /^UVR/,
-    creator: 'Ultimate Vocal Remover (Anjok07)',
-    source_url: 'https://github.com/anjok07/ultimatevocalremovergui',
+    creator: 'Ultimate Vocal Remover (Anjok07, aufr33)',
+    source_url: 'https://github.com/Anjok07/ultimatevocalremovergui',
+    converted_by: 'k2-fsa/sherpa-onnx',
   },
   {
     name: /spleeter/i,

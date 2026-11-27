@@ -216,6 +216,15 @@ describe('bundled license CSVs', () => {
         english ? ['mit', 'yes'] : ['custom-non-commercial', 'no']
       );
     }
+    const uvr = allRows.filter((x) => x.asset_name!.startsWith('UVR'));
+    expect(uvr).toHaveLength(18);
+    for (const r of uvr) {
+      expect([r.license_type, r.commercial_use, r.obligations]).toEqual([
+        'mit',
+        'yes',
+        'attribution|license_notice',
+      ]);
+    }
     const kroko = allRows.filter((x) => x.asset_name!.includes('-kroko-'));
     expect(kroko).toHaveLength(4);
     for (const r of kroko) {
@@ -323,9 +332,9 @@ describe('deriveModelCredit', () => {
     [
       'UVR_MDXNET_Main.onnx',
       '',
-      'Ultimate Vocal Remover (Anjok07)',
-      'https://github.com/anjok07/ultimatevocalremovergui',
-      null,
+      'Ultimate Vocal Remover (Anjok07, aufr33)',
+      'https://github.com/Anjok07/ultimatevocalremovergui',
+      'k2-fsa/sherpa-onnx',
     ],
     [
       'dpdfnet2.onnx',
