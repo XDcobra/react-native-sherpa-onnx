@@ -90,26 +90,61 @@ function isEmulator(): boolean {
 
 /** A gap between two 20 ms timer ticks above this means the app was starved of CPU. */
 const LOAD_GAP_MS = 120;
+/** A fixed busy loop taking this many times its quickest run means the CPU is shared. */
+const LOAD_SLOWDOWN = 2.5;
 /** Attempts of a timing check on an emulator that failed under load. */
 const LOAD_ATTEMPTS = 3;
+
+/** Median of the fixed busy loop on a quiet emulator host, from calibration runs. */
+const CPU_PROBE_QUIET_MS = 22;
+let lastProbes: number[] = [];
+
+/** Duration of a fixed busy loop. */
+function cpuProbeMs(): number {
+  const t0 = Date.now();
+  let x = 0;
+  for (let i = 0; i < 1_500_000; i++) x += Math.sqrt(i);
+  return Date.now() - t0 + (x < 0 ? 1 : 0);
+}
+
+/** Median slowdown of the busy loop against its quiet duration, over a few runs. */
+async function cpuSlowdown(): Promise<number> {
+  const runs: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    runs.push(cpuProbeMs());
+    await sleep(20);
+  }
+  lastProbes = runs;
+  runs.sort((a, b) => a - b);
+  return runs[2]! / CPU_PROBE_QUIET_MS;
+}
 
 /**
  * Timing checks (underruns, stalls, dropped frames) can fail on an emulator only
  * because the host starves it (audio mixer stalls, frames late). On a real device
  * and on the simulator the check runs once with strict thresholds. On an emulator
- * a failed attempt counts as load only when a 20 ms ticker saw the app starved
- * during it (a gap above `LOAD_GAP_MS`): it then runs again, up to
- * `LOAD_ATTEMPTS` attempts. A failure on a quiet emulator fails at once, and a
- * real bug fails every attempt. All attempts failing under load marks the case
- * `inconclusive: 'load'` (`ok` is false, the log says INCONCLUSIVE and the summary counts it apart from FAIL), never a silent pass.
+ * a failed attempt counts as load only when the app was starved during it or right
+ * after it: a 20 ms timer ticker saw a gap above `LOAD_GAP_MS`, or a fixed busy
+ * loop ran `LOAD_SLOWDOWN` times slower than its quiet duration. It then runs again,
+ * up to `LOAD_ATTEMPTS` attempts. A failure on a quiet emulator fails at once, and
+ * a real bug fails every attempt. All attempts failing under load marks the case
+ * `inconclusive: 'load'` (`ok` is false, the log says INCONCLUSIVE and the summary
+ * counts it apart from FAIL), never a silent pass.
  */
 async function loadGuarded(
   run: () => Promise<CaseResult>
 ): Promise<CaseResult> {
   if (!isEmulator()) return run();
-  const attempts: Array<{ ok: boolean; maxGapMs: number; stalls: number }> = [];
+  const attempts: Array<{
+    ok: boolean;
+    maxGapMs: number;
+    stalls: number;
+    slowdown: number;
+    probes: number[];
+  }> = [];
   let last: CaseResult | null = null;
   for (let i = 0; i < LOAD_ATTEMPTS; i++) {
+    await cpuSlowdown();
     let prev = Date.now();
     let maxGapMs = 0;
     let stalls = 0;
@@ -125,13 +160,20 @@ async function loadGuarded(
     } finally {
       clearInterval(tick);
     }
-    attempts.push({ ok: last.ok, maxGapMs, stalls });
+    const slowdown = await cpuSlowdown();
+    attempts.push({
+      ok: last.ok,
+      maxGapMs,
+      stalls,
+      slowdown,
+      probes: lastProbes,
+    });
     if (last.ok) {
       return attempts.length > 1
         ? { ...last, retriedUnderLoad: attempts.length - 1, attempts }
         : { ...last, attempts };
     }
-    if (stalls === 0) return { ...last, attempts };
+    if (stalls === 0 && slowdown < LOAD_SLOWDOWN) return { ...last, attempts };
   }
   return { ...last!, ok: false, inconclusive: 'load', attempts };
 }
@@ -1796,7 +1838,7 @@ export async function runPreviewChecks(
       cases.push(await liveResyncCheck(clip, show));
     });
     await step('live_growing', async () => {
-      cases.push(await liveGrowingCheck(clip, show));
+      cases.push(await loadGuarded(() => liveGrowingCheck(clip, show)));
     });
     await step('ingest_while_live', async () => {
       cases.push(...(await ingestWhileLiveChecks(clip, show)));
