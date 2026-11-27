@@ -153,7 +153,7 @@ const engine = await createStreamingSTT({
 | `paraformer` | `encoder*.onnx`, `decoder*.onnx`, `tokens.txt` | `encoder`, `decoder`, `tokens` |
 | `zipformer2_ctc`, `nemo_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `model`, `tokens` |
 
-Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#speech-to-text) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
 import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
@@ -376,7 +376,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_STREAM_INSTANCE_NOT_FOUND` | Unknown or destroyed STT engine instance |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid |
-| `STT_INVALID_STATE` | Pipeline already running for this engine |
+| `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
 | `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
 | `STT_INVALID_ARGUMENT` | Model/options mismatch or unsupported setup |
 | `STT_INTERNAL_ERROR` | Unexpected native failure |

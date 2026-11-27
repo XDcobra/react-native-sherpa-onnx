@@ -301,18 +301,18 @@ Each feature doc has the full per-`modelType` table. Summary of where to look:
 
 | Feature | Doc | Detect function | Validate category |
 | --- | --- | --- | --- |
-| STT offline | [stt-offline.md](stt-offline.md#validation-required-files) | `detectSttModel` | `stt` |
-| STT streaming | [stt-streaming.md](stt-streaming.md#validation-required-files) | `detectSttModel` | `stt_streaming` |
-| Keyword spotting | [kws-streaming.md](kws-streaming.md#validation-required-files) | `detectKwsModel` | `kws` |
-| Audio tagging | [audio-tagging-offline.md](audio-tagging-offline.md#models-and-required-files) | `detectAudioTaggingModel` | `audioTagging` |
-| TTS | [tts-offline.md](tts-offline.md#validation-required-files) | `detectTtsModel` | `tts` |
-| VAD | [vad-streaming.md](vad-streaming.md#validation-required-files) | `detectVadModel` | `vad` |
-| Enhancement | [enhancement-offline.md](enhancement-offline.md#validation-required-files) | `detectEnhancementModel` | `enhancement` |
-| Separation | [separation-offline.md](separation-offline.md#validation-required-files) | `detectSeparationModel` | `separation` |
-| Speaker identification | [speaker-identification-offline.md](speaker-identification-offline.md#models-and-required-files) | `detectSpeakerEmbeddingModel` | `speakerEmbedding` |
-| Punctuation offline | [punctuation-offline.md](punctuation-offline.md#validation-required-files) | `detectPunctuationModel` | `punctuation` |
-| Punctuation streaming | [punctuation-streaming.md](punctuation-streaming.md#validation-required-files) | `detectPunctuationModel` | `punctuation` |
-| Alignment | [alignment-offline.md](alignment-offline.md#validation-required-files) | `detectAlignmentModel` | `alignment` |
+| STT offline | [stt-offline.md](stt-offline.md#models) | `detectSttModel` | `stt` |
+| STT streaming | [stt-streaming.md](stt-streaming.md#models) | `detectSttModel` | `stt_streaming` |
+| Keyword spotting | [kws-streaming.md](kws-streaming.md#models) | `detectKwsModel` | `kws` |
+| Audio tagging | [audio-tagging-offline.md](audio-tagging-offline.md#models) | `detectAudioTaggingModel` | `audioTagging` |
+| TTS | [tts-offline.md](tts-offline.md#models) | `detectTtsModel` | `tts` |
+| VAD | [vad-streaming.md](vad-streaming.md#models) | `detectVadModel` | `vad` |
+| Enhancement | [enhancement-offline.md](enhancement-offline.md#models) | `detectEnhancementModel` | `enhancement` |
+| Separation | [separation-offline.md](separation-offline.md#models) | `detectSeparationModel` | `separation` |
+| Speaker identification | [speaker-identification-offline.md](speaker-identification-offline.md#models) | `detectSpeakerEmbeddingModel` | `speakerEmbedding` |
+| Punctuation offline | [punctuation-offline.md](punctuation-offline.md#models) | `detectPunctuationModel` | `punctuation` |
+| Punctuation streaming | [punctuation-streaming.md](punctuation-streaming.md#models) | `detectPunctuationModel` | `punctuation` |
+| Alignment | [alignment-offline.md](alignment-offline.md#models) | `detectAlignmentModel` | `alignment` |
 | Segmentation VAD policy | [segmentation-engine.md](segmentation-engine.md#custom-model-path-initmode-custom) | `detectVadModel` (auto) | `vad` (custom) |
 
 **How native detection picks files:** scans the resolved directory recursively, maps filenames to engine roles, lists all matching families in `detectedModels`, then validates the highest-probability one as `modelType`. Same rules as `create*` with `modelType: 'auto'`.
@@ -536,17 +536,17 @@ Full payloads (`success`, `error`, `detectedModels`, `paths`, `detectionSources`
 
 | Feature | Function | Guide |
 | --- | --- | --- |
-| STT offline | `detectSttModel` | [stt-offline.md — Detection](stt-offline.md#detection-and-factory) |
-| STT streaming | `detectSttModel` | [stt-streaming.md](stt-streaming.md#model-detection) |
+| STT offline | `detectSttModel` | [stt-offline.md — Detection](stt-offline.md#detectsttmodelsource-options) |
+| STT streaming | `detectSttModel` | [stt-streaming.md](stt-streaming.md#detectsttmodelsource-options) |
 | Keyword spotting | `detectKwsModel` | [kws-streaming.md](kws-streaming.md) |
 | Audio tagging | `detectAudioTaggingModel` | [audio-tagging-offline.md](audio-tagging-offline.md) |
-| TTS | `detectTtsModel` | [tts-offline.md — Model detection](tts-offline.md#model-detection) |
-| VAD | `detectVadModel` | [vad-streaming.md — Model detection](vad-streaming.md#model-detection) |
-| Punctuation | `detectPunctuationModel` | [punctuation-offline.md](punctuation-offline.md#model-detection) |
-| Enhancement | `detectEnhancementModel` | [enhancement-offline.md](enhancement-offline.md#model-detection) |
-| Separation | `detectSeparationModel` | [separation-offline.md](separation-offline.md#model-detection) |
-| Speaker identification | `detectSpeakerEmbeddingModel` | [speaker-identification-offline.md](speaker-identification-offline.md#detection) |
-| Alignment | `detectAlignmentModel` | [alignment-offline.md](alignment-offline.md#model-detection) |
+| TTS | `detectTtsModel` | [tts-offline.md — Model detection](tts-offline.md#detectttsmodelsource-options) |
+| VAD | `detectVadModel` | [vad-streaming.md — Model detection](vad-streaming.md#detectvadmodelsource-options) |
+| Punctuation | `detectPunctuationModel` | [punctuation-offline.md](punctuation-offline.md#detectpunctuationmodelsource-options) |
+| Enhancement | `detectEnhancementModel` | [enhancement-offline.md](enhancement-offline.md#detectenhancementmodelsource-options) |
+| Separation | `detectSeparationModel` | [separation-offline.md](separation-offline.md#detectseparationmodelsource-options) |
+| Speaker identification | `detectSpeakerEmbeddingModel` | [speaker-identification-offline.md](speaker-identification-offline.md#detectspeakerembeddingmodelsource-options) |
+| Alignment | `detectAlignmentModel` | [alignment-offline.md](alignment-offline.md#detectalignmentmodelsource-options) |
 
 The download module uses unified batch detection internally. App catalog code should prefer `detect` over calling multiple `detect*Model` APIs in sequence.
 

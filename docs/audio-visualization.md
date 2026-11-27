@@ -150,7 +150,7 @@ Parameters:
   - `FileSource`
   - `{ kind: 'file', source: FileSource }`
   - `{ kind: 'offline', buffer: PipelineAudioBufferIdSource }`
-  - `{ kind: 'live', handle: LiveAudioBufferHandleFinished }`
+  - `{ kind: 'live', handle: LiveBufferHandleFinished }`
 - `options`: `AudioVisualizationOptions`
   - `kind?: 'spectrum_bars'` (default: `spectrum_bars`)
   - `barCount?: number` (default `96`, range `8..512`)

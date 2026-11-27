@@ -139,7 +139,7 @@ More patterns: [feature-pipelines.md#separation-live-overload-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `SeparationLiveSegmentEvent` | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
+| `onSegment` | `SpeechSegment` | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
 
 `separate(..., { onSegment })` is the usual product path (maps live-audio notify → `SpeechSegment` via `liveAudioNotifyToSpeechSegment`). Stem **audio** progress uses live audio buffer events (`onFramesAppended` — scalar metadata, no PCM dump). Raw audio `onSegment` is **notify + pull**. See [audiobuffer-streaming](audiobuffer-streaming.md#live-buffer-callbacks-onframesappended-vs-onsegment).
 

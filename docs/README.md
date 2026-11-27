@@ -100,7 +100,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [alignment-offline.md](./alignment-offline.md) | `createAlignment` — `proportional`, `estimated`, `accurate` modes; `generateSpeechWithTimestamps()` |
+| [alignment-offline.md](./alignment-offline.md) | `createAlignment` — `proportional`, `estimated`, `accurate` modes; `alignTextToAudio()` |
 
 > Streaming alignment is not yet available. `alignment-offline.md` is the sole alignment surface.
 

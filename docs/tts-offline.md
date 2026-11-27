@@ -715,7 +715,7 @@ The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/
 - [execution-providers.md](execution-providers.md) — ORT execution providers
 - [download-manager.md](download-manager.md) — downloading TTS models (`ModelCategory.Tts`)
 - [model-languages.md](model-languages.md) — language hint helpers and `detectTtsModel(...).languages`
-- [README — Breaking changes](../README.md#breaking-changes-upgrading-to-100)
+- [README — SDK 1.0 breaking changes](../README.md)
 
 
 ## Native crash diagnostics
