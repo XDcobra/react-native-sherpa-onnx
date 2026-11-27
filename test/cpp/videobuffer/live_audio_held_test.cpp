@@ -269,3 +269,80 @@ TEST_F(LiveAudioHeld, AnEvictedBufferExtractsTheAudioItHolds) {
     EXPECT_EQ(gone.status.errorCode, kErrFrameEvicted) << c.name;
   }
 }
+
+namespace {
+
+/** A recording live buffer holding the audio packets [first, last] of a file (the earlier ones dropped by the byte cap). */
+std::shared_ptr<LiveVideoEntry> HoldPackets(const std::shared_ptr<OfflineVideoEntry>& file,
+                                            int64_t first, int64_t last) {
+  std::vector<EncodedPacket> pk;
+  int64_t held = 0;
+  for (int64_t i = 0; i <= last; ++i) {
+    EncodedPacket p;
+    if (!file->ReadAudioPacket(i, &p).ok) return nullptr;
+    if (i >= first) held += static_cast<int64_t>(p.payload.size());
+    pk.push_back(std::move(p));
+  }
+  LiveVideoOptions opts;
+  opts.ringSeconds = 60;
+  // The audio ring's byte cap is a quarter of the ring's: the packets from `first` fit, the one before does not.
+  const int64_t firstSize = static_cast<int64_t>(pk[static_cast<size_t>(first - 1)].payload.size());
+  opts.ringMaxBytes = (held + firstSize / 2) * 4;
+  auto created = VideoRegistry::Instance().CreateLive(opts);
+  if (!created.ok()) return nullptr;
+  auto live = created.value;
+  if (!live->SetAudioConfig(*file->audioTrack()).ok) return nullptr;
+  for (const auto& p : pk) {
+    if (!live->AppendAudioPacket(p).ok) return nullptr;
+  }
+  return live;
+}
+
+}  // namespace
+
+// Apple's AAC encoder primes with 2112 samples = two packets and 64 samples. A
+// buffer that dropped packet 0 but holds packet 1 still holds priming: the tap
+// starts where the extract does (the first real sample), the PCM starts with it,
+// and the priming left in the held packets is not in the PCM.
+TEST_F(LiveAudioHeld, AMultiPacketPrimingStaysOutOfATapThatStartsInsideIt) {
+  if (!Exists(Fixture("av_clicks_aac_at.mp4"))) GTEST_SKIP() << "missing fixture";
+  auto file = File("av_clicks_aac_at.mp4");
+  ASSERT_TRUE(file);
+  const auto* track = file->audioTrack();
+  ASSERT_EQ(track->initialPaddingSamples, 2112);
+  for (int64_t firstHeld : {1, 2, 3}) {
+    auto live = HoldPackets(file, firstHeld, 12);
+    ASSERT_TRUE(live) << firstHeld;
+    ids_.push_back(live->id());
+    EncodedPacket oldest;
+    ASSERT_EQ(OldestReadableAudio(live, &oldest), firstHeld) << "dropped packets";
+    LiveAudioTap tap;
+    int64_t startUs = INT64_MIN;
+    std::vector<float> pcm;
+    std::mutex mu;
+    ASSERT_TRUE(tap.Start(live, 0,
+                          [&](const float* s, int n, int) {
+                            std::lock_guard<std::mutex> l(mu);
+                            pcm.insert(pcm.end(), s, s + n);
+                          },
+                          &startUs)
+                    .ok);
+    const auto t0 = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3)) {
+      {
+        std::lock_guard<std::mutex> l(mu);
+        if (static_cast<int64_t>(pcm.size()) >= 12 * 1024 - 2112) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    tap.Stop();
+    ASSERT_TRUE(live->Finish().ok);
+    const int64_t heldStartUs = HeldAudioStartUs(*live);
+    const Extracted ex = Extract(live, 0);
+    ASSERT_TRUE(ex.status.ok) << ex.status.errorMessage;
+    EXPECT_EQ(startUs, heldStartUs) << firstHeld;
+    EXPECT_EQ(startUs, ex.result.mediaStartUs) << firstHeld;
+    ASSERT_EQ(static_cast<int64_t>(pcm.size()), ex.result.numSamples) << firstHeld;
+    EXPECT_LT(MaxDiff(pcm, ex.pcm, 0), 1e-6) << firstHeld << ": the same samples as the extract";
+  }
+}
