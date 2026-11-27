@@ -279,7 +279,8 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`). Same `FileSource` resolver
 
 ```ts
 function createOfflineVideoBufferFromFile(
-  source: FileSource
+  source: FileSource,
+  options?: { decodePolicy?: CodecPolicy }
 ): Promise<OfflineVideoBufferRef>;
 ```
 

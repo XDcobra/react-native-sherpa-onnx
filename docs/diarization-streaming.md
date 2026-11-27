@@ -370,7 +370,7 @@ Same contract as offline — each speaker turn appended to `segmentOut` is `kind
 | Source / feature | Buffer or handle | Notes |
 | --- | --- | --- |
 | Mic live ingestion | `LiveAudioBuffer` (`live_*`) | Microphone feeds audio directly to input buffer |
-| File live ingestion | `startFileIngestToLiveAudioBuffer` | Real-time file playback into live buffer |
+| File live ingestion | `ingestFileToLiveAudioBuffer` | Real-time file playback into live buffer |
 | Denoised audio | `StreamingEnhancementEngine` | Clean speech output feeds diarization input |
 
 ### Typical downstream

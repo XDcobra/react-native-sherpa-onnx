@@ -252,10 +252,11 @@ const player = await createPcmPlayer(audioBuffer, {
 | --- | --- |
 | `PCM_PLAYER_NOT_FOUND` | Player id not found in native registry |
 | `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startMs`, a non-boolean `autoplay`, or a buffer with more than one channel: playback is mono-only on both platforms) or the native backend could not be set up |
-| `PCM_PLAYER_INVALID_STATE` | Operation not valid in current player state |
+| `PCM_PLAYER_DESTROYED` | Player was already destroyed |
+| `PCM_PLAYER_ERROR` | A native call failed (create, pause, resume, seek, restart, position read, output-device enumeration) |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
-| `PCM_PLAYER_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
-| `PCM_PLAYER_BUFFER_INCOMPATIBLE_STATE` | Buffer state cannot be used for requested player operation |
+| `AUDIO_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
+| `AUDIO_INVALID_ARGUMENT` | Audio buffer id is malformed |
 | `OFFLINE_OOM` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 Other error codes may surface from dependent audio/session layers when playback pipelines are composed with additional modules.

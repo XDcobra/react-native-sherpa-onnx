@@ -177,7 +177,7 @@ import type {
   OfflineSegmentBufferInfo, // offline segment buffer metadata
   OfflineSegmentBufferIdSource, // ref/handle/id accepted by offline APIs
   OfflineSegmentBufferFromLiveMode, // conversion mode from live to offline
-  SegmentMeta, // returned segment metadata union (speech/alignment)
+  SegmentMeta, // returned segment metadata union (speech/alignment/diarization)
   SpeechSegmentMeta, // speech segment metadata subtype
   AlignmentSegmentMeta, // alignment segment metadata subtype
   SpeechSegmentPayload, // strict payload contract for speech segments
