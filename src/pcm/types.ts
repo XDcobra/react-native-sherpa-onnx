@@ -70,7 +70,7 @@ export interface PcmPlayer {
   readonly playerId: string;
 
   /**
-   * Pause playback. Buffered samples are retained — resume() continues from current position.
+   * Pause playback. Buffered samples are retained — resume() continues from current position. Resolves without an error when already paused.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native pause failed.
@@ -78,7 +78,7 @@ export interface PcmPlayer {
   pause(): Promise<void>;
 
   /**
-   * Resume paused playback. No-op if not paused.
+   * Resume paused playback. Resolves without an error and changes nothing when the player already plays.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native resume failed.

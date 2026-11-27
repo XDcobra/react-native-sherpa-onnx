@@ -146,6 +146,8 @@ await player.pause();
 
 Stops the output and keeps the position; no `onPosition` events fire while paused.
 
+Pausing a paused player resolves without an error and changes nothing.
+
 ### `player.resume()`
 
 ```ts
@@ -157,6 +159,8 @@ await player.resume();
 ```
 
 Continues from the current position (also the start of a player created with `autoplay: false`).
+
+Resuming a player that already plays resolves without an error and changes nothing (the playback does not restart or stutter).
 
 ### `player.seekTo(positionUs)`
 
@@ -261,11 +265,11 @@ const player = await createPcmPlayer(audioBuffer, {
 | --- | --- |
 | `PCM_PLAYER_NOT_FOUND` | Player id not found in native registry |
 | `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startAtUs` or seek position, a non-boolean `autoplay`, or a buffer with more than one channel: playback is mono-only on both platforms) or the native backend could not be set up |
-| `PCM_PLAYER_INVALID_STATE` | Operation not valid in current player state |
 | `PCM_PLAYER_DESTROYED` | A method was called after `destroy()` |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
-| `PCM_PLAYER_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
-| `PCM_PLAYER_BUFFER_INCOMPATIBLE_STATE` | Buffer state cannot be used for requested player operation |
+| `PCM_PLAYER_FAILED` | A native call failed (create, pause, resume, seek, restart, status read, output-device enumeration) |
+| `AUDIO_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
+| `AUDIO_INVALID_ARGUMENT` | Audio buffer id is malformed |
 | `PCM_PLAYER_OUT_OF_MEMORY` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 Other error codes may surface from dependent audio/session layers when playback pipelines are composed with additional modules.

@@ -261,6 +261,12 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         fx.push_back(Eff(PreviewEffectKind::ResolvePlay));
         return Ok(s, std::move(fx), from);
       }
+      if (from == PreviewState::Playing) {
+        // Already playing: nothing to change, the call succeeds.
+        std::vector<PreviewEffect> fx;
+        fx.push_back(Eff(PreviewEffectKind::ResolvePlay));
+        return Ok(s, std::move(fx), from);
+      }
       if (from != PreviewState::Ready && from != PreviewState::Paused) {
         return Illegal(s, input.kind);
       }
@@ -303,6 +309,14 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
     case PreviewInputKind::Pause: {
       if (from == PreviewState::Seeking) {
         s.resumeAfter = false;
+        std::vector<PreviewEffect> fx;
+        fx.push_back(Eff(PreviewEffectKind::ResolvePause));
+        return Ok(s, std::move(fx), from);
+      }
+      // Not playing (ready, paused or ended): nothing to change, the call
+      // succeeds.
+      if (from == PreviewState::Ready || from == PreviewState::Paused ||
+          from == PreviewState::Ended) {
         std::vector<PreviewEffect> fx;
         fx.push_back(Eff(PreviewEffectKind::ResolvePause));
         return Ok(s, std::move(fx), from);

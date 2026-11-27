@@ -166,7 +166,7 @@ Before releasing your app with on-device speech:
 - [ ] **Test the smallest device** you intend to ship on; OOM only shows up under real constraints.
 - [ ] **Release engines promptly** — call `engine.destroy()` as soon as a session or job is done.
 - [ ] **Release buffers promptly** — call the corresponding `release*` function after reading results.
-- [ ] **Prefer int8 quantized models** — always set `preferInt8: true` or use `modelType: 'auto'` (default).
+- [ ] **Prefer int8 quantized models** — set `quantization: 'int8'` when initializing, or leave `modelType: 'auto'` (default).
 - [ ] **Avoid simultaneous large models** — Whisper large + Kokoro + alignment on an older device will OOM.
 - [ ] **Use file-based input** for large audio files — avoids double-buffering PCM in RAM.
 - [ ] **Stream when possible** for long sessions — streaming audio/text buffers are ring-bounded; offline buffers are unbounded.

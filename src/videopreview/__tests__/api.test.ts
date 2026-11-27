@@ -273,6 +273,33 @@ describe('videopreview api', () => {
     });
   });
 
+  it('play twice and pause twice resolve without error and without onError', async () => {
+    const onError = jest.fn();
+    const p = await createVideoPreviewPlayer(OFF, { onError });
+    await expect(p.play()).resolves.toBeUndefined();
+    await expect(p.play()).resolves.toBeUndefined();
+    await expect(p.pause()).resolves.toBeUndefined();
+    await expect(p.pause()).resolves.toBeUndefined();
+    expect(mockNative.videoPreviewPlay).toHaveBeenCalledTimes(2);
+    expect(mockNative.videoPreviewPause).toHaveBeenCalledTimes(2);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('play and pause on a failed or destroyed player still reject', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewPlay.mockRejectedValueOnce({
+      code: 'VIDEO_PREVIEW_INVALID_STATE',
+      message: 'cannot play in state error',
+    });
+    await expect(p.play()).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
+    });
+    await p.destroy();
+    await expect(p.pause()).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_DESTROYED,
+    });
+  });
+
   it('fires onAudioUnavailable for create-time unsupported audio', async () => {
     mockNative.createVideoPreviewPlayer.mockResolvedValue(
       snapshot({

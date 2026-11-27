@@ -163,8 +163,8 @@ export interface StreamingDiarizationEngine {
   reset(): Promise<void>;
 
   /**
-   * Release native resources and unload model.
-   * @throws {Error} `DIARIZATION_FAILED` — native release failed.
+   * Destroy the native engine and unload the model.
+   * @throws {Error} `DIARIZATION_FAILED` — native destroy failed.
    */
   destroy(): Promise<void>;
 }

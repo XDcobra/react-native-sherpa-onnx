@@ -390,7 +390,7 @@ for (const archive of archives) {
 ```ts
 import { listBundledArchives, extractArchive } from 'react-native-sherpa-onnx/extraction';
 import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
-import { fileModelPath, listModelsAtPath } from 'react-native-sherpa-onnx/utils';
+import { listModelsAtPath } from 'react-native-sherpa-onnx/utils';
 import { createStt, detectSttModel } from 'react-native-sherpa-onnx/stt';
 
 const downloadsDir = `${DocumentDirectoryPath}/downloads`;
@@ -407,7 +407,7 @@ const sttModel = (await listModelsAtPath(modelsDir, true)).find(
   (m) => m.hint === 'stt'
 );
 if (sttModel) {
-  const mp = fileModelPath(`${modelsDir}/${sttModel.folder}`);
+  const mp = { kind: 'fs' as const, path: `${modelsDir}/${sttModel.folder}` };
   const detection = await detectSttModel(mp);
   if (detection.success) {
     const stt = await createStt({ modelSource: mp, modelType: 'auto' });
