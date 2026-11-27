@@ -7,6 +7,9 @@
 # Behavior:
 # - Reads existing CSV if present; preserves rows and manual edits.
 # - Merges in all assets from asset-list.txt (release); adds new rows with empty license_type.
+# Columns: asset_name,license_type,commercial_use,obligations,creator,source_url,license_url,converted_by,
+#   confidence,detection_source. Auto-detected rows leave obligations/creator/source_url/converted_by empty
+#   (derived by the SDK from license_type and the asset name); manual rows keep whatever is set.
 # - Skips any asset with detection_source `manual` (hand-maintained row; never overwritten).
 # - Skips any asset whose license_type and commercial_use are both set and neither is `unknown`
 #   (case-insensitive). Rows with empty or `unknown` license_type and/or empty or `unknown`
@@ -23,7 +26,7 @@
 #   (---\nlicense: …). First successful source wins (HF before ModelScope). Only if HF has no license but
 #   README.md links to modelscope.cn/models/…, fetch that /summary HTML and read License from
 #   window.__detail_data__ JSON (\"License\":\"…\").
-#   license_file = HF repo URL or ModelScope summary URL; detection_source = huggingface_model_card or
+#   license_url = HF repo URL or ModelScope summary URL; detection_source = huggingface_model_card or
 #   modelscope_detail_json. Release tarball names must match HF repo names or fetch 404s.
 # - QNN binary stream (see --stream-id asr-models-qnn-binary, or QNN in asset name, or qnn-*-license-status.csv):
 #   after archive scan + HF fallback still yield nothing, last resort looks up a matching row in
@@ -91,17 +94,21 @@ declare -A existing_license_type
 declare -A existing_commercial_use
 declare -A existing_confidence
 declare -A existing_detection_source
-declare -A existing_license_file
+declare -A existing_license_url
+declare -A existing_obligations
+declare -A existing_creator
+declare -A existing_source_url
+declare -A existing_converted_by
 
 read_csv() {
   local csv_path="$1"
   if [[ ! -f "$csv_path" ]]; then return; fi
   
   local is_header=1
-  while IFS=, read -r asset_name license_type commercial_use confidence detection_source license_file remainder; do
+  while IFS=, read -r asset_name license_type commercial_use obligations creator source_url license_url converted_by confidence detection_source remainder; do
     # Remove carriage returns
     asset_name="${asset_name%$'\r'}"
-    license_file="${license_file%$'\r'}"
+    detection_source="${detection_source%$'\r'}"
     if [[ "$is_header" -eq 1 ]]; then
       is_header=0
       continue
@@ -124,8 +131,13 @@ read_csv() {
     detection_source="${detection_source%\"}"; detection_source="${detection_source#\"}"
     existing_detection_source["$asset_name"]="$detection_source"
     
-    license_file="${license_file%\"}"; license_file="${license_file#\"}"
-    existing_license_file["$asset_name"]="$license_file"
+    license_url="${license_url%\"}"; license_url="${license_url#\"}"
+    existing_license_url["$asset_name"]="$license_url"
+
+    existing_obligations["$asset_name"]="${obligations//\"/}"
+    existing_creator["$asset_name"]="${creator//\"/}"
+    existing_source_url["$asset_name"]="${source_url//\"/}"
+    existing_converted_by["$asset_name"]="${converted_by//\"/}"
   done < "$csv_path"
 }
 
@@ -164,7 +176,7 @@ if [[ -f "$ASSET_LIST" ]]; then
         existing_commercial_use["$name"]=""
         existing_confidence["$name"]=""
         existing_detection_source["$name"]=""
-        existing_license_file["$name"]=""
+        existing_license_url["$name"]=""
       fi
     fi
   done < "$ASSET_LIST"
@@ -185,13 +197,25 @@ get_safe_name() {
   echo "$name"
 }
 
+# Auto-detected rows carry no hand-written overrides: obligations, creator,
+# source_url and converted_by are derived from license_type / asset name by the
+# SDK (src/licensing) when the cells are empty.
+clear_credit_columns() {
+  local name="$1"
+  existing_obligations["$name"]=""
+  existing_creator["$name"]=""
+  existing_source_url["$name"]=""
+  existing_converted_by["$name"]=""
+}
+
 set_exhausted() {
   local name="$1"
   existing_license_type["$name"]="$LICENSE_EXHAUSTED"
   existing_commercial_use["$name"]="unknown"
   existing_confidence["$name"]="high"
   existing_detection_source["$name"]="scan_exhausted"
-  existing_license_file["$name"]=""
+  clear_credit_columns "$name"
+  existing_license_url["$name"]=""
 }
 
 set_detected() {
@@ -204,7 +228,8 @@ set_detected() {
   existing_commercial_use["$name"]="$c_use"
   existing_confidence["$name"]="$conf"
   existing_detection_source["$name"]="archive_license_file"
-  existing_license_file["$name"]="$file"
+  existing_license_url["$name"]="$file"
+  clear_credit_columns "$name"
 }
 
 set_hf_model_card() {
@@ -218,7 +243,8 @@ set_hf_model_card() {
   existing_commercial_use["$name"]="$c_use"
   existing_confidence["$name"]="$conf"
   existing_detection_source["$name"]="$detection_src"
-  existing_license_file["$name"]="$page_url"
+  existing_license_url["$name"]="$page_url"
+  clear_credit_columns "$name"
 }
 
 # Prints file body to stdout; returns 0 on HTTP success. Suppresses curl stderr (expected 404 on MODEL_CARD).
@@ -448,27 +474,27 @@ asr_license_csv_row_for_asset_name() {
   ' "$csv"
 }
 
-# Apply ASR CSV line to QNN asset (same 6 columns as our CSV; keeps QNN asset_name as row key).
+# Apply ASR CSV line to QNN asset (same columns as our CSV; keeps QNN asset_name as row key).
 apply_asr_license_line_to_qnn_asset() {
   local qnn_asset="$1"
   local line="$2"
   line="${line%$'\r'}"
-  local asr_asset license_type commercial_use confidence detection_source license_file remainder
-  IFS=',' read -r asr_asset license_type commercial_use confidence detection_source license_file remainder <<< "$line"
-  # Join excess fields when license_file contains commas; ignore trailing empty CSV columns.
-  if [[ -n "${remainder:-}" && "${remainder//,/}" != "" ]]; then
-    license_file="${license_file},${remainder}"
-  fi
+  local asr_asset license_type commercial_use obligations creator source_url license_url converted_by confidence detection_source remainder
+  IFS=',' read -r asr_asset license_type commercial_use obligations creator source_url license_url converted_by confidence detection_source remainder <<< "$line"
   license_type="${license_type%\"}"; license_type="${license_type#\"}"
   commercial_use="${commercial_use%\"}"; commercial_use="${commercial_use#\"}"
   confidence="${confidence%\"}"; confidence="${confidence#\"}"
   detection_source="${detection_source%\"}"; detection_source="${detection_source#\"}"
-  license_file="${license_file%\"}"; license_file="${license_file#\"}"
+  license_url="${license_url%\"}"; license_url="${license_url#\"}"
   existing_license_type["$qnn_asset"]="$license_type"
   existing_commercial_use["$qnn_asset"]="$commercial_use"
   existing_confidence["$qnn_asset"]="$confidence"
   existing_detection_source["$qnn_asset"]="$detection_source"
-  existing_license_file["$qnn_asset"]="$license_file"
+  existing_license_url["$qnn_asset"]="$license_url"
+  existing_obligations["$qnn_asset"]="${obligations//\"/}"
+  existing_creator["$qnn_asset"]="${creator//\"/}"
+  existing_source_url["$qnn_asset"]="${source_url//\"/}"
+  existing_converted_by["$qnn_asset"]="${converted_by//\"/}"
 }
 
 # Set on successful try_qnn_asr_license_fallback (do not capture that function in $(…): subshell drops assoc-array updates).
@@ -520,15 +546,15 @@ detect_license() {
   elif [[ "$t" == *"isc license"* ]]; then echo "isc|yes|medium"
   elif [[ "$t" == *"the unlicense"* ]]; then echo "unlicense|yes|medium"
   elif [[ "$t" == *"zlib license"* ]]; then echo "zlib|yes|medium"
-  elif [[ "$t" == *"gnu affero general public license"* ]]; then echo "agpl-3.0|conditional|high"
+  elif [[ "$t" == *"gnu affero general public license"* ]]; then echo "agpl-3.0|yes|high"
   elif [[ "$t" == *"gnu lesser general public license"* ]]; then
-    if [[ "$t" == *"version 2.1"* ]]; then echo "lgpl-2.1|conditional|high"
-    elif [[ "$t" == *"version 3"* ]]; then echo "lgpl-3.0|conditional|high"
-    else echo "lgpl|conditional|medium"; fi
+    if [[ "$t" == *"version 2.1"* ]]; then echo "lgpl-2.1|yes|high"
+    elif [[ "$t" == *"version 3"* ]]; then echo "lgpl-3.0|yes|high"
+    else echo "lgpl|yes|medium"; fi
   elif [[ "$t" == *"gnu general public license"* ]]; then
-    if [[ "$t" == *"version 3"* ]]; then echo "gpl-3.0|conditional|high"
-    elif [[ "$t" == *"version 2"* ]]; then echo "gpl-2.0|conditional|high"
-    else echo "gpl|conditional|medium"; fi
+    if [[ "$t" == *"version 3"* ]]; then echo "gpl-3.0|yes|high"
+    elif [[ "$t" == *"version 2"* ]]; then echo "gpl-2.0|yes|high"
+    else echo "gpl|yes|medium"; fi
   elif [[ "$t" == *"creative commons"* && "$t" == *"noncommercial"* ]]; then
     if [[ "$t" == *"4.0"* ]]; then echo "cc-by-nc-4.0|no|high"
     else echo "cc-by-nc|no|medium"; fi
@@ -703,14 +729,29 @@ for asset_name in "${release_assets[@]}"; do
   echo "  $asset_name — detected license_type=$l_res commercial_use=$c_res confidence=$conf_res file=$used_file"
 done
 
+# Column order of the bundled model licence CSVs (see THIRD_PARTY_LICENSES/README.md).
+CSV_HEADER="asset_name,license_type,commercial_use,obligations,creator,source_url,license_url,converted_by,confidence,detection_source"
+
+# One CSV row for an asset. Commas inside values would shift columns, so they are percent-encoded.
+csv_row() {
+  local n="$1" f v out="$1"
+  for f in existing_license_type existing_commercial_use existing_obligations existing_creator existing_source_url existing_license_url existing_converted_by existing_confidence existing_detection_source; do
+    local -n col="$f"
+    v="${col["$n"]:-}"
+    out+=",${v//,/%2C}"
+    unset -n col
+  done
+  echo "$out"
+}
+
 echo "--- writing CSV ---"
 mkdir -p "$(dirname "$CSV_FILE")"
-echo "asset_name,license_type,commercial_use,confidence,detection_source,license_file" > "$CSV_FILE"
+echo "$CSV_HEADER" > "$CSV_FILE"
 
 declare -A out_seen=()
 for name in "${release_assets[@]}"; do
   if [[ -z "${out_seen["$name"]:-}" ]]; then
-    echo "${name},${existing_license_type["$name"]:-},${existing_commercial_use["$name"]:-},${existing_confidence["$name"]:-},${existing_detection_source["$name"]:-},${existing_license_file["$name"]:-}" >> "$CSV_FILE"
+    csv_row "$name" >> "$CSV_FILE"
     out_seen["$name"]=1
   fi
 done
@@ -731,7 +772,7 @@ if [[ ${#remaining[@]} -gt 0 ]]; then
   echo "Appending ${#remaining[@]} asset(s) present in CSV but not in current release asset list."
   mapfile -t remaining_sorted < <(printf "%s\n" "${remaining[@]}" | sort)
   for name in "${remaining_sorted[@]}"; do
-    echo "${name},${existing_license_type["$name"]:-},${existing_commercial_use["$name"]:-},${existing_confidence["$name"]:-},${existing_detection_source["$name"]:-},${existing_license_file["$name"]:-}" >> "$CSV_FILE"
+    csv_row "$name" >> "$CSV_FILE"
   done
 fi
 

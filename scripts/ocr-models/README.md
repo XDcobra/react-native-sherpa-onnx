@@ -34,7 +34,7 @@ File: `scripts/ocr-models/sources.csv`
 | `rec_config_url` | doctr | OnnxTR rec `config.json` (vocab + preprocess → `ocr_manifest.json`). Empty for `doc_vlm` / `nemotron_parse` / `paddleocr_vl` |
 | `license` | no | Optional URL for license text; downloaded as `<id>/LICENSE` |
 | `license_type` | yes | SPDX-style label (e.g. `apache-2.0`, `openmdw-1.1`) |
-| `commercial_use` | yes | `yes`, `no`, or `conditional` (OpenMDW / copyleft house convention) |
+| `commercial_use` | yes | `yes`, `no`, or `unknown` (obligations such as OpenMDW notices or copyleft are derived from `license_type`) |
 | `languages` | no | Comma-separated ISO codes for catalog hints. Empty = not curated. |
 | `hf_repo` | doc_vlm, nemotron_parse, paddleocr_vl | Hugging Face `owner/name` (no scheme). The script owns the file list and flattens one Hub folder into the pack root. Must be empty for `ppocr` and `doctr` |
 
@@ -139,7 +139,7 @@ canonical, so no external-data rewrite.
 | `nemotron-3.5-parse-fp16` | `XDcobra/Nemotron-3.5-Parse-ONNX` | `onnx/fp16` | MOSCAR → 124 ISO codes (`en` first) |
 | `nemotron-3.5-parse-int8` | same | `onnx/int8` (official e5) | same |
 
-Weights: **OpenMDW-1.1**, `commercial_use=conditional` (same house label as Nemotron ASR). Tokenizer is MIT; the NVIDIA `LICENSE` points at `TOKENIZER_ATTRIBUTION.md`. Do not pack Hub `onnx/fp16`+`onnx/int8` as one archive. Q4F16 is not a release pack.
+Weights: **OpenMDW-1.1**, `commercial_use=yes` (notice obligation derived from `license_type`). Tokenizer is MIT; the NVIDIA `LICENSE` points at `TOKENIZER_ATTRIBUTION.md`. Do not pack Hub `onnx/fp16`+`onnx/int8` as one archive. Q4F16 is not a release pack.
 
 Language hints are NVIDIA MOSCAR coverage (163 language/script entries → unique ISO 639-1 plus `yue`). MOSCAR is synthetic; NVIDIA does not treat it as a real-document guarantee. IndicVisionBench real pages: `bn`, `gu`, `hi`, `kn`, `ml`, `mr`, `or`, `pa`, `ta`, `te`.
 

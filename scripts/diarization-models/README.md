@@ -25,9 +25,9 @@ Columns:
 | --- | --- | --- |
 | `id` | yes | Directory name inside archive and archive base name (`<id>.tar.bz2`) |
 | `onnx_url` | yes | Direct URL to the ONNX model file (saved as `<id>/model.onnx`) |
-| `license` | no | Optional URL for license text; downloaded as `<id>/LICENSE`; also written to `license_file` in `diarization-models-license-status.csv` |
+| `license` | no | Optional URL for license text; downloaded as `<id>/LICENSE`; also written to `license_url` in `diarization-models-license-status.csv` |
 | `license_type` | yes | SPDX/license label (e.g. `nvidia-open-model-license`, `openmdw-1.1`) for app license screens |
-| `commercial_use` | yes | `yes`, `no`, or `conditional` (OpenMDW), same convention as other `*-models-license-status.csv` files |
+| `commercial_use` | yes | `yes`, `no`, or `unknown`, same convention as other `*-models-license-status.csv` files |
 | `metadata` | no | Optional URL or relative path to model metadata JSON (e.g. `metadata/<id>.json`); copied as `<id>/metadata.json`. If omitted, automatically checks `scripts/diarization-models/metadata/<id>.json`. |
 | `onnx_data_url` | no | Optional URL for ONNX external data; saved as `<id>/model.onnx_data` next to the graph (required for Nemotron FP16/INT8 Hub packs). |
 
@@ -35,8 +35,8 @@ Example rows:
 
 ```text
 diar_streaming_sortformer_4spk-v2.1;https://huggingface.co/…/diar_streaming_sortformer_4spk-v2.1.onnx;https://huggingface.co/…/LICENSE;nvidia-open-model-license;yes;metadata/diar_streaming_sortformer_4spk-v2.1.json;
-diar_streaming_nemotron3_sortformer_8spk;https://huggingface.co/…/onnx/fp32/model.onnx;https://huggingface.co/…/LICENSE;openmdw-1.1;conditional;metadata/diar_streaming_nemotron3_sortformer_8spk.json;
-diar_streaming_nemotron3_sortformer_8spk-fp16;https://huggingface.co/…/onnx/fp16/model.onnx;https://huggingface.co/…/LICENSE;openmdw-1.1;conditional;metadata/diar_streaming_nemotron3_sortformer_8spk-fp16.json;https://huggingface.co/…/onnx/fp16/model.onnx_data
+diar_streaming_nemotron3_sortformer_8spk;https://huggingface.co/…/onnx/fp32/model.onnx;https://huggingface.co/…/LICENSE;openmdw-1.1;yes;metadata/diar_streaming_nemotron3_sortformer_8spk.json;
+diar_streaming_nemotron3_sortformer_8spk-fp16;https://huggingface.co/…/onnx/fp16/model.onnx;https://huggingface.co/…/LICENSE;openmdw-1.1;yes;metadata/diar_streaming_nemotron3_sortformer_8spk-fp16.json;https://huggingface.co/…/onnx/fp16/model.onnx_data
 ```
 
 ### `checksum.txt`
@@ -50,7 +50,7 @@ The workflow **Publish diarization model assets** runs `sync_diarization_license
 - `android/src/main/assets/model_licenses/diarization-models-license-status.csv`
 - `ios/Resources/model_licenses/diarization-models-license-status.csv`
 
-Columns: `asset_name`, `license_type`, `commercial_use`, `confidence` (`high`), `detection_source` (`manual`), `license_file` (from the `license` column). The job commits and pushes when those files change.
+Columns: `asset_name`, `license_type`, `commercial_use`, `confidence` (`high`), `detection_source` (`manual`), `license_url` (from the `license` column); `obligations`, `creator`, `source_url` and `converted_by` stay empty and are derived by the SDK. The job commits and pushes when those files change.
 
 ## Archive layout
 

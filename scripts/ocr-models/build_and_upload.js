@@ -640,10 +640,10 @@ async function readSources(csvPath) {
     if (
       commercialUse !== 'yes' &&
       commercialUse !== 'no' &&
-      commercialUse !== 'conditional'
+      commercialUse !== 'unknown'
     ) {
       throw new Error(
-        `Line ${lineNumber}: commercial_use must be "yes", "no", or "conditional" (got "${row[10]}")`
+        `Line ${lineNumber}: commercial_use must be "yes", "no", or "unknown" (got "${row[10]}")`
       );
     }
     if (seen.has(modelId)) {
