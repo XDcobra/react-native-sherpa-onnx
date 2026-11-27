@@ -29,6 +29,10 @@ class IngestSlot {
   bool held_;
 };
 
+// Audio goes in up to this far ahead of the frame just appended, so the sound
+// of a frame is there when the frame is.
+constexpr int64_t kAudioLeadUs = 50000;
+
 }  // namespace
 
 Status LiveIngest::Run(const std::string& path, LiveVideoEntry* live,
@@ -123,7 +127,7 @@ Status LiveIngest::Run(const std::string& path, LiveVideoEntry* live,
         EncodedPacket ap;
         auto ast = demux.ReadAudioPacket(audioIndex, &ap);
         if (!ast.ok) break;
-        if (ap.ptsUs > pkt.ptsUs + 50000) break;
+        if (ap.ptsUs > pkt.ptsUs + kAudioLeadUs) break;
         st = live->AppendAudioPacket(ap);
         if (!st.ok) {
           if (auto s = stopped()) return *s;
@@ -133,7 +137,35 @@ Status LiveIngest::Run(const std::string& path, LiveVideoEntry* live,
       }
     }
   }
-  VIDEO_LOGI("video.live ingest done frames=%lld", static_cast<long long>(n));
+  // The audio after the last frame: with a frame interval above the lead (a
+  // clip under about 14 fps), or sound that goes on after the picture. A
+  // realtime ingest appends it at its time, with the same lead.
+  if (opts.includeAudio && demux.hasAudio()) {
+    while (true) {
+      if (auto s = stopped()) return *s;
+      EncodedPacket ap;
+      if (!demux.ReadAudioPacket(audioIndex, &ap).ok) break;
+      if (opts.pacing == IngestPacing::Realtime) {
+        const int64_t dueUs = ap.ptsUs - kAudioLeadUs - firstPts;
+        const int64_t elapsedUs =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                SteadyClock::now() - wallStart)
+                .count();
+        if (dueUs > elapsedUs &&
+            !live->SleepWhileRecording(dueUs - elapsedUs, generation)) {
+          if (auto s = stopped()) return *s;
+        }
+      }
+      st = live->AppendAudioPacket(ap);
+      if (!st.ok) {
+        if (auto s = stopped()) return *s;
+        return st;
+      }
+      ++audioIndex;
+    }
+  }
+  VIDEO_LOGI("video.live ingest done frames=%lld audio=%lld",
+             static_cast<long long>(n), static_cast<long long>(audioIndex));
   return Status::Ok();
 }
 

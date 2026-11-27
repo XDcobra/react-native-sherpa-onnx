@@ -14,6 +14,8 @@ export const TEST_VIDEO_FILES = {
   PREVIEW_GAPEND_H264_AAC: 'test_videos/preview_gapend_h264_aac.mp4',
   /** Preview checks: 4 s of picture, 1.5 s of sound. */
   PREVIEW_SHORTAUDIO_H264_AAC: 'test_videos/preview_shortaudio_h264_aac.mp4',
+  /** Release checks: 10 fps, 2 s of picture, 3 s of sound. */
+  TAIL_10FPS_H264_AAC: 'test_videos/tail_10fps_h264_aac.mp4',
 } as const;
 
 /** 1 s / 144p File I/O samples. Containers are H.264 unless the key says otherwise. */

@@ -417,6 +417,11 @@ int64_t PacketSpool::audioCount() const {
   return static_cast<int64_t>(audioOffsets_.size());
 }
 
+int64_t PacketSpool::firstAudioIndex() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return firstAudio_;
+}
+
 Status PacketSpool::EnqueueAudio(const EncodedPacket& pkt) {
   std::lock_guard<std::mutex> lock(mu_);
   if (!active_ || segments_.empty()) return Status::Ok();

@@ -17,6 +17,8 @@ class AudioPacketReader {
   explicit AudioPacketReader(std::shared_ptr<VideoEntry> entry);
 
   Status SeekTo(int64_t tUs);
+  /** The packet the next `Next` reads. */
+  int64_t nextIndex() const { return index_; }
   /** The next `Next` reads packet `index`. */
   void SetNextIndex(int64_t index) {
     index_ = index < 0 ? 0 : index;

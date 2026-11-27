@@ -302,9 +302,11 @@ VideoBufferInfo LiveVideoEntry::Info() const {
     i.audio = audio_;
     // As for a file: the audio starts at its first real sample (the encoder
     // priming of the stream's first packet is not sound) and ends where its
-    // newest packet ends.
-    i.audioRange.startUs = FirstRealAudioSampleUs(*audio_, audioTimeline_.startUs());
+    // newest packet ends. Audio the buffer dropped is not in the range: it then
+    // starts at the oldest packet it holds.
     i.audioRange.endUs = audioTimeline_.endUs();
+    const int64_t heldUs = HeldAudioStartUs(*this);
+    i.audioRange.startUs = heldUs != INT64_MIN ? heldUs : i.audioRange.endUs;
     i.audioPacketsWritten = audioTimeline_.size();
   }
   if (!lastDecision_.provider.empty()) {
@@ -321,6 +323,17 @@ Status LiveVideoEntry::ReadAudioPacket(int64_t index, EncodedPacket* out) {
     return spool_.ReadAudio(index, out);
   }
   return Status::Fail(kErrFrameEvicted, "audio evicted");
+}
+
+int64_t LiveVideoEntry::OldestAudioPacketIndex() const {
+  int64_t oldest = audioTimeline_.size();
+  if (audioRing_.lastIndex() >= audioRing_.firstIndex()) {
+    oldest = std::min(oldest, audioRing_.firstIndex());
+  }
+  if (spool_.active() && spool_.audioCount() > 0) {
+    oldest = std::min(oldest, spool_.firstAudioIndex());
+  }
+  return oldest;
 }
 
 Status LiveVideoEntry::GetSample(int64_t decodeIndex, SampleEntry* out) const {

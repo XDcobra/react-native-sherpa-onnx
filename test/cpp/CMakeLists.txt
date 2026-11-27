@@ -1410,6 +1410,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/live_audio_held_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_ingest_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_leftovers_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_live_sound_test.cpp"
@@ -1520,6 +1521,7 @@ if(APPLE)
       PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_sources(videobuffer_demux_host_test PRIVATE
       "${VIDEOBUFFER_TEST_DIR}/sb_bframe_seek_test.mm"
+      "${VIDEOBUFFER_TEST_DIR}/vt_flush_test.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"

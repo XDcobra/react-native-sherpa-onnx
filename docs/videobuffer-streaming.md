@@ -190,7 +190,7 @@ For live buffers, `ref.info` from create/finalize is a snapshot — see [`info` 
 | `hasActiveSpool` | `true` when retention is not `'none'`. |
 | `liveEdgeUs` | Where the latest video frame ends: its PTS plus one frame interval (the shortest step among the latest frames, at most the nominal one). A gap in the picture or B-frame order does not move it past the latest frame. `seekableEndUs` is the same while the ring holds the latest frame. After finalize it is the buffer's one end: the preview's duration, `seekableEndUs`, an export's end and frame sampling to the end all use it. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
-| `audio` | Same shape as offline; `null` until the first audio packet. `startMs` / `durationMs` run from the first real sample (after the encoder priming the container declares) to the end of the newest audio packet, so a finished buffer reports the audio its file does: a clip whose sound and picture end together ends its audio at `liveEdgeUs`; sound that ends earlier keeps its earlier end. |
+| `audio` | Same shape as offline; `null` until the first audio packet. `startMs` / `durationMs` run from the first real sample (after the encoder priming the container declares) to the end of the newest audio packet, so a finished buffer reports the audio its file does: a clip whose sound and picture end together ends its audio at `liveEdgeUs`; sound that ends earlier keeps its earlier end, and sound that goes on after the picture keeps its later end. A buffer that dropped its first audio (a ring-only or `maxSeconds` buffer) reports the audio it still holds: `startMs` is then the start of its oldest audio packet, where the [tap](#createliveaudiobufferfromlivevideolive-options) and the offline extract start too. |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -320,7 +320,7 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 | --- | --- | --- |
 | `pacing: 'asFast'` | default | Writes packets as fast as demux allows (tests, catch-up). |
 | `pacing: 'realtime'` | — | Each packet is due when the newest frame so far is due, on the wall clock from the first: the ingest takes the clip's duration, also with B-frames (preview looks like playback). |
-| `includeAudio` | `true` | When `false`, video-only; live audio tap / preview audio will be absent. |
+| `includeAudio` | `true` | When `false`, video-only; live audio tap / preview audio will be absent. When `true`, all of the file's audio goes in, also the sound after the last frame (a low frame rate, or sound longer than the picture); with `'realtime'` it comes in at its own time. |
 
 #### `subscribeLiveVideoBufferEvents(live, onEvent)`
 
@@ -541,7 +541,7 @@ Thrown / rejected as `VIDEO_…`.
 | `VIDEO_NO_AUDIO_TRACK` | Live audio tap but no audio packets. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9. |
 | `VIDEO_AUDIO_CODEC_UNSUPPORTED` | Tap/extract codec not in the SDK FFmpeg build. |
-| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled). Raise `ringSeconds` or use `retention: 'session'` / `maxSeconds`. |
+| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled), or an audio extract of a finished buffer over a range whose audio it dropped. Raise `ringSeconds` or use `retention: 'session'` / `maxSeconds`. |
 | `VIDEO_SPOOL_IO` | Spool read/write failed (`retention` session/path/maxSeconds). |
 | `VIDEO_FILE_CORRUPT` | Ingest demux failed. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decode/RGB budget exceeded. See [offline — Budgets](videobuffer-offline.md#budgets). |

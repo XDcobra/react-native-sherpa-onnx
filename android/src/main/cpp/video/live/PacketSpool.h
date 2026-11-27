@@ -54,7 +54,9 @@ class PacketSpool {
    */
   Status Read(int64_t decodeIndex, EncodedPacket* out);
   Status ReadAudio(int64_t index, EncodedPacket* out);
+  /** Audio records held (after MaxSeconds deletions), from `firstAudioIndex`. */
   int64_t audioCount() const;
+  int64_t firstAudioIndex() const;
   Status Finish();
   void CloseAndDelete();
   bool active() const;

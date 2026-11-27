@@ -20,6 +20,8 @@
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
 #include "encode/VideoExportSession.h"
+#include "live/LiveIngest.h"
+#include "live/LiveVideoEntry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -258,9 +260,11 @@ class ExportAudioOffsetTest : public ::testing::Test {
   /**
    * Exports [fromUs, toUs) of `fixture` as `format` and checks every click of
    * the source that lies inside the range against the output, absolutely.
+   * `bufferId`: a buffer made from `fixture` to export instead of the file.
    */
   void ExpectClicksAt(const char* fixture, const std::string& format,
-                      int64_t fromUs, int64_t toUs, bool nominal = true) {
+                      int64_t fromUs, int64_t toUs, bool nominal = true,
+                      const std::string& bufferId = "") {
     const std::string src = Fixture(fixture);
     if (!Exists(src)) {
       GTEST_SKIP() << "missing " << fixture;
@@ -277,8 +281,12 @@ class ExportAudioOffsetTest : public ::testing::Test {
 
     MemoryBudget::Instance().SetLimitBytes(
         MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
-    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
-    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    std::string id = bufferId;
+    if (id.empty()) {
+      auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
+      ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+      id = opened.value->id();
+    }
     const std::string path = std::string(::testing::TempDir()) +
                              "sherpa_export_audio_offset." + format;
     unlink(path.c_str());
@@ -288,14 +296,13 @@ class ExportAudioOffsetTest : public ::testing::Test {
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     opts.fromUs = fromUs;
     opts.toUs = toUs;
-    auto st = VideoExportSession::Run(opened.value->id(), path, format, opts,
-                                      nullptr, nullptr);
+    auto st = VideoExportSession::Run(id, path, format, opts, nullptr, nullptr);
     if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
-      VideoRegistry::Instance().Release(opened.value->id());
+      VideoRegistry::Instance().Release(id);
       GTEST_SKIP() << "no software decoder";
     }
     ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
-    VideoRegistry::Instance().Release(opened.value->id());
+    VideoRegistry::Instance().Release(id);
 
     Placed got;
     ASSERT_TRUE(DecodePlaced(path, &got)) << "exported file has no audio";
@@ -381,6 +388,72 @@ TEST_F(ExportAudioOffsetTest, Mp3RangeToMkv) {
 
 // The decoder itself: the first sample it returns is at the time the container
 // gives it, not at the pts of the packet that carried the priming.
+// A finished live buffer whose spool kept only the last part of the clip (its
+// first audio dropped): the export of what it holds has the sound, each click at
+// its place. The sound it holds starts a little after its oldest frame (the
+// packets around that frame went with the older segment), so the output's sound
+// starts that much after the picture.
+TEST_F(ExportAudioOffsetTest, ACappedLiveBufferExportsTheSoundItHolds) {
+  const std::string src = Fixture("av_clicks_aac.mp4");
+  if (!Exists(src)) GTEST_SKIP() << "missing fixture";
+  for (const char* format : {"mp4", "mkv"}) {
+    LiveVideoOptions lo;
+    lo.ringSeconds = 1;
+    lo.spool.mode = SpoolRetentionMode::MaxSeconds;
+    lo.spool.maxSeconds = 1;
+    auto created = VideoRegistry::Instance().CreateLive(lo);
+    ASSERT_TRUE(created.ok());
+    LiveIngestOptions ingest;
+    ingest.includeAudio = true;
+    ASSERT_TRUE(LiveIngest::Run(src, created.value.get(), ingest).ok);
+    ASSERT_TRUE(created.value->Finish().ok);
+    const auto info = created.value->Info();
+    ASSERT_GT(info.seekableRange.startUs, 0) << "the spool dropped the start";
+    // The export releases the buffer.
+    ExpectClicksAt("av_clicks_aac.mp4", format, info.seekableRange.startUs, -1, true,
+                   created.value->id());
+    if (HasFatalFailure()) return;
+  }
+}
+
+// Audio that starts after the picture (an MP4 whose audio stream starts at 0.5 s):
+// the export keeps its sound at its time, it does not move it to the picture's
+// start.
+TEST_F(ExportAudioOffsetTest, LateAudioKeepsItsStart) {
+  const std::string src = Fixture("av_audio_late.mp4");
+  if (!Exists(src)) GTEST_SKIP() << "missing fixture";
+  Placed ref;
+  ASSERT_TRUE(DecodePlaced(src, &ref));
+  auto firstLoudUs = [](const Placed& p) {
+    for (size_t i = 0; i < p.samples.size(); ++i) {
+      if (std::fabs(p.samples[i]) >= 0.1f) {
+        return (static_cast<double>(p.firstSample) + static_cast<double>(i)) * 1e6 / p.rate;
+      }
+    }
+    return -1.0;
+  };
+  const double srcUs = firstLoudUs(ref);
+  ASSERT_GT(srcUs, 400000.0);
+  MemoryBudget::Instance().SetLimitBytes(
+      MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+  for (const char* format : {"mp4", "mkv"}) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(src);
+    ASSERT_TRUE(opened.ok());
+    const std::string path = std::string(::testing::TempDir()) + "sherpa_export_late." + format;
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st = VideoExportSession::Run(opened.value->id(), path, format, opts, nullptr, nullptr);
+    VideoRegistry::Instance().Release(opened.value->id());
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    Placed got;
+    ASSERT_TRUE(DecodePlaced(path, &got)) << format << " has no audio";
+    unlink(path.c_str());
+    EXPECT_NEAR(firstLoudUs(got), srcUs, 1000.0) << format;
+  }
+}
+
 TEST(AudioDecodeAbsolute, FirstSampleAfterPrimingIsAtItsPresentationTime) {
   const std::string src = Fixture("av_clicks_aac.mp4");
   if (!Exists(src)) {
