@@ -6,6 +6,7 @@ import {
   buildSourceModelsFromGithubReleaseAssets,
   parseChecksumTxt,
 } from '../github-common';
+import { fetchReleaseAssets } from '../github-release-assets';
 import type { SourceProvider } from '../types';
 
 const DEFAULT_BASE =
@@ -48,14 +49,11 @@ export const githubXdcobraProvider: SourceProvider = {
   async listModels(category, ctx) {
     const tag = getXdcobraCategoryTag(category);
     const base = ctx.baseUrl ?? DEFAULT_BASE;
-    const { response } = await sourceFetch(makeTagUrl(base, tag), ctx);
-
-    const body = (await response.json()) as { assets?: unknown[] };
-    const assets = Array.isArray(body.assets)
-      ? (body.assets as Parameters<
-          typeof buildSourceModelsFromGithubReleaseAssets
-        >[1])
-      : [];
+    const assets = await fetchReleaseAssets(
+      [tag],
+      (t) => makeTagUrl(base, t),
+      ctx
+    );
     return buildSourceModelsFromGithubReleaseAssets(category, assets);
   },
   async getChecksums(category, ctx) {

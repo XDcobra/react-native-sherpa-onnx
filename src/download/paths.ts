@@ -4,6 +4,11 @@ import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 type CategoryConfig = {
   tag: string;
+  /**
+   * Further release tags of the same category. GitHub caps a release at 1000
+   * assets, so upstream continues a long list in numbered tags.
+   */
+  extraTags?: readonly string[];
   cacheFile: string;
   baseDir: string;
 };
@@ -53,6 +58,7 @@ export const CATEGORY_CONFIG: Record<ModelCategory, CategoryConfig> = {
   },
   [ModelCategory.Qnn]: {
     tag: 'asr-models-qnn-binary',
+    extraTags: ['asr-models-qnn-binary-2', 'asr-models-qnn-binary-3'],
     cacheFile: 'qnn-models.json',
     baseDir: `${DocumentDirectoryPath}/sherpa-onnx/models/qnn`,
   },
@@ -87,6 +93,12 @@ export const CATEGORY_CONFIG: Record<ModelCategory, CategoryConfig> = {
 
 export function getCategoryTag(category: ModelCategory): string {
   return CATEGORY_CONFIG[category].tag;
+}
+
+/** The primary tag followed by the continuation tags of a category. */
+export function getCategoryTags(category: ModelCategory): string[] {
+  const config = CATEGORY_CONFIG[category];
+  return [config.tag, ...(config.extraTags ?? [])];
 }
 
 export function getCacheDir(): string {
