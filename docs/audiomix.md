@@ -107,7 +107,7 @@ function pause(): Promise<AudioMixerStatus>;
 await mixer.play();
 ```
 
-Plays the mix through the device output. The first `play()` opens the output; `play()` after the end starts over. See [Playback semantics](#playback-semantics).
+Plays the mix through the device output. The first `play()` opens the output; `play()` after the end starts over. `play()` on a playing mix and `pause()` on one that is not playing (before the first `play()`, paused or ended) resolve without an error and change nothing. See [Playback semantics](#playback-semantics).
 
 ### `mixer.seekTo(positionUs)`
 
@@ -267,8 +267,9 @@ A changed speed is paid for when the plan is prepared (`createAudioMixer`, `upda
 
 ## Playback semantics
 
-- The live output opens with the first `play()`. Before it, `seekTo`, `pause` and `setVolume` reject with `AUDIO_MIX_OUTPUT_FAILED`.
+- The live output opens with the first `play()`. Before it, `seekTo` and `setVolume` reject with `AUDIO_MIX_OUTPUT_FAILED`; `pause` resolves and changes nothing.
 - `state` is `idle` until the output opens, then `playing`, `paused` or `ended`. `play()` after the end starts over.
+- `play()` while playing and `pause()` while not playing change nothing (no restart, the position stays).
 - A new plan reaches a playing mix without a restart and crossfaded over 10 ms.
 - `underruns` counts the times the output ran dry while playing (the mix was late); `aheadMs` is the audio queued ahead of the playhead.
 - While the mixer is the sound of a preview, the preview's controls drive it; the mixer's own `play` / `pause` / `seekTo` / `setVolume` reject with `AUDIO_MIX_OUTPUT_FAILED`.
@@ -290,7 +291,7 @@ The mixer sends no JS events. Read the live output's position and readouts with 
 | `AUDIO_MIX_INVALID_PLAN` | Malformed plan: unknown or duplicate ids, bad ranges, gains or pan out of range, crossfade clips that do not meet, a changed rate or channel count in `updatePlan`, a `speed` outside 0.25–4; also a volume outside 0–1. |
 | `AUDIO_MIX_SOURCE_FAILED` | A source cannot be read: missing or undecodable file, a buffer that is not mono or stereo, a video without a decodable audio track. |
 | `AUDIO_MIX_NOT_FOUND` | The mixer was destroyed. |
-| `AUDIO_MIX_OUTPUT_FAILED` | The audio output cannot be opened, the mixer plays in a preview (use the preview's controls), or `seekTo` / `pause` / `setVolume` before the first `play()`. |
+| `AUDIO_MIX_OUTPUT_FAILED` | The audio output cannot be opened, the mixer plays in a preview (use the preview's controls), or `seekTo` / `setVolume` before the first `play()`. |
 | `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` | `attachToPreview` on a preview whose clip has no playable audio track. |
 | `VIDEO_SPOOL_IO` | A spool file (decoded file or video range, a changed-speed clip, a render to a buffer) cannot be written or mapped: the cache folder is full or not writable. |
 | `VIDEO_CANCELLED` | The export the mix is part of was cancelled while its sound was prepared. |
