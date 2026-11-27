@@ -16,7 +16,8 @@ namespace video {
 struct VideoExportOptions {
   VideoCodec codec = VideoCodec::H264;
   int bitrate = 2'000'000;
-  int64_t fromUs = 0;
+  /** Start of the range; negative = not given (the seekable start). */
+  int64_t fromUs = -1;
   int64_t toUs = -1;
   int maxSide = 0;
   bool includeAudio = true;

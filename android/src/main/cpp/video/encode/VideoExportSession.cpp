@@ -572,7 +572,18 @@ Status VideoExportSession::Run(const std::string& bufferId,
   int64_t toUs = opts.toUs;
   const int64_t tlStart = entry->timeline()->startUs();
   const int64_t tlEnd = entry->timeline()->endUs();
-  if (fromUs < tlStart) {
+  // What the buffer still holds. A live buffer's timeline keeps the entries of
+  // the frames it dropped (the ring moved on, the spool was capped), so its
+  // start is not the start of what can be read.
+  const int64_t seekableStart = entry->Info().seekableRange.startUs;
+  const bool droppedStart = seekableStart > tlStart;
+  if (fromUs < 0) {
+    // Not given: the seekable start.
+    fromUs = std::max(tlStart, seekableStart);
+  } else if (droppedStart && fromUs < seekableStart) {
+    return Status::Fail(kErrFrameEvicted, "fromUs is before the seekable start " +
+                                              std::to_string(seekableStart));
+  } else if (fromUs < tlStart) {
     fromUs = tlStart;
   }
   if (toUs < 0) {
