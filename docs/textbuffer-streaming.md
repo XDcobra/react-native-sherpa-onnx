@@ -426,7 +426,7 @@ import {
 
 ## Error codes
 
-The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineFromLive`, `release`).
+The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
 
 | Code | Meaning |
 | --- | --- |

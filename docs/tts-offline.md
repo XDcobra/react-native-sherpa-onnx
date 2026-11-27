@@ -548,7 +548,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | Type | Description |
 | --- | --- |
 | `OfflineAudioBufferRef` | `{ info: OfflineAudioBufferInfo; bufferId: OfflineBufferHandle }` |
-| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationMs }` |
+| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationUs }` |
 | `OfflineBufferHandle` | Branded string `off_*` |
 | `OfflineTextBufferRef` | `{ info: OfflineTextBufferInfo; bufferId: OfflineTextBufferHandle }` |
 | `OfflineTextBufferHandle` | Branded string `txt_off_*` |

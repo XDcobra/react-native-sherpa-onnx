@@ -64,7 +64,7 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
   },
   threshold: 0.5,
   onLabeled: (e) => {
-    console.log('[sid labeled]', e.segmentIndex, e.speakerName, `${e.durationMs}ms`);
+    console.log('[sid labeled]', e.segmentIndex, e.speakerName, `${e.durationUs / 1000} ms`);
   },
 });
 

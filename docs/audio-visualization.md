@@ -124,8 +124,8 @@ const frameAt = (positionUs: number): Float32Array | null => {
 ```
 
 ```tsx
-// Animated bars or pseudo-3D: pass frameAt(playheadMs) to your renderer
-const frameLevels = frameAt(playheadMs);
+// Animated bars or pseudo-3D: pass frameAt(playheadUs) to your renderer
+const frameLevels = frameAt(playheadUs);
 if (frameLevels) {
   <SpectrumBarsView levels={frameLevels} />;
 }

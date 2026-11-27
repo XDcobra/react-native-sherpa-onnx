@@ -98,11 +98,11 @@ Buffers accumulate audio or text data in native memory.
 
 | Buffer type | Memory grows when | Release trigger |
 |------------|-------------------|-----------------|
-| `OfflineAudioBuffer` | PCM samples are appended | `releaseOfflineAudioBuffer()` |
+| `OfflineAudioBuffer` | PCM samples are appended | `releasePipelineAudioBuffer()` |
 | `OfflineTextBuffer` | Text segments are written | `releasePipelineTextBuffer()` |
 | `LiveAudioBuffer` (streaming) | Upstream writes faster than downstream reads | Bounded by ring capacity |
 | `LiveTextBuffer` (streaming) | Upstream writes faster than downstream reads | Bounded by ring capacity |
-| `OfflineSegmentBuffer` | Segments are linked | `releaseOfflineSegmentBuffer()` |
+| `OfflineSegmentBuffer` | Segments are linked | `releasePipelineSegmentBuffer()` |
 | `LiveSegmentBuffer` (streaming) | Segments are linked | Evicted per ring policy |
 
 For large audio files (> 10 minutes, > 50 MB PCM), use `createOfflineAudioBufferFromFile()` with a `FileSource` instead of appending chunks — the native layer can avoid a full in-memory copy when the source is a file path.

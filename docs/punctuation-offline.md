@@ -34,7 +34,7 @@ if (!det.success) {
   throw new Error(det.error ?? 'Punctuation detection failed');
 }
 
-// Load the native OfflinePunctuation (ct_transformer only inside native).
+// Load the offline punctuation model (ct_transformer).
 const punct = await createPunctuation({
   modelSource: modelPath,
   modelType: 'auto', // native init uses ct_transformer — never picks CNN for this engine

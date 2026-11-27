@@ -370,7 +370,7 @@ Same contract as offline — each speaker turn appended to `segmentOut` is `kind
 | Source / feature | Buffer or handle | Notes |
 | --- | --- | --- |
 | Mic live ingestion | `LiveAudioBuffer` (`live_*`) | Microphone feeds audio directly to input buffer |
-| File live ingestion | `startFileIngestToLiveAudioBuffer` | Real-time file playback into live buffer |
+| File live ingestion | `ingestFileToLiveAudioBuffer` | Real-time file playback into live buffer |
 | Denoised audio | `StreamingEnhancementEngine` | Clean speech output feeds diarization input |
 
 ### Typical downstream
@@ -417,7 +417,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // only when you need richness (speaker cluster):
     const meta = await readLiveSegment(e);

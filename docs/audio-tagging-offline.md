@@ -308,7 +308,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 | `AudioTaggingTagOptions` | Optional `topK`, segmentation, `onProgress`, `onSegment`, `targetSegmentBuffer`, `errorRecovery`, `signal` |
 | `AudioTaggingEvent` | `{ name: string; index: number; prob: number }` |
 | `AudioTaggingResult` | `{ events, primary?, audioDurationUs, elapsedMs, topK }` |
-| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }` |
+| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startUs, endUs, durationUs, result }` |
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
