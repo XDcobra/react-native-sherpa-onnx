@@ -28,7 +28,7 @@
 #   window.__detail_data__ JSON (\"License\":\"…\").
 #   license_url = HF repo URL or ModelScope summary URL; detection_source = huggingface_model_card or
 #   modelscope_detail_json. Release tarball names must match HF repo names or fetch 404s.
-# - QNN binary stream (see --stream-id asr-models-qnn-binary, or QNN in asset name, or qnn-*-license-status.csv):
+# - QNN binary streams (see --stream-id asr-models-qnn-binary, -2 or -3; all write qnn-asr-models-license-status.csv, rows of the other tags are kept), or QNN in asset name, or qnn-*-license-status.csv):
 #   after archive scan + HF fallback still yield nothing, last resort looks up a matching row in
 #   asr-models-license-status.csv (default: same directory as --csv). Strip prefix
 #   sherpa-onnx-qnn-<soc>-binary-<n>-seconds- from the QNN asset name, then try a few derived filenames
@@ -444,7 +444,7 @@ try_hf_model_card_fallback() {
 
 # QNN binary assets: mirror license row from asr-models-license-status.csv (last resort).
 qnn_license_fallback_context() {
-  [[ "${STREAM_ID:-}" == "asr-models-qnn-binary" ]] && return 0
+  case "${STREAM_ID:-}" in asr-models-qnn-binary | asr-models-qnn-binary-2 | asr-models-qnn-binary-3) return 0 ;; esac
   [[ "$(basename "$CSV_FILE")" == "qnn-asr-models-license-status.csv" ]] && return 0
   [[ "$1" == *[Qq][Nn][Nn]* ]] && return 0
   return 1
