@@ -418,6 +418,19 @@ describe('deriveModelCredit', () => {
     expect(creatorOf(name, url)).toBe(creator);
   });
 
+  it('credits Pocket TTS to Kyutai and the onnx export', () => {
+    expect(
+      deriveModelCredit(
+        'sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2',
+        'https://huggingface.co/kyutai/pocket-tts'
+      )
+    ).toEqual({
+      creator: 'Kyutai',
+      source_url: 'https://huggingface.co/kyutai/pocket-tts',
+      converted_by: 'KevinAHM/pocket-tts-onnx',
+    });
+  });
+
   it('gives null fields for unknown families', () => {
     expect(
       deriveModelCredit('mystery-model.onnx', 'https://example.org/x')

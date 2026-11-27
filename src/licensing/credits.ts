@@ -12,6 +12,8 @@ interface CreatorRule {
   url?: RegExp;
   creator: string;
   source_url: string | null;
+  /** Overrides the default `converted_by` of the asset. */
+  converted_by?: string;
 }
 
 /**
@@ -131,6 +133,13 @@ const CREATOR_RULES: CreatorRule[] = [
     name: /x-asr/i,
     creator: 'X-ASR project (GilgameshWind)',
     source_url: 'https://huggingface.co/GilgameshWind/X-ASR-zh-en',
+  },
+  {
+    name: /pocket-tts/i,
+    creator: 'Kyutai',
+    source_url: 'https://huggingface.co/kyutai/pocket-tts',
+    // ONNX export; sherpa-onnx only packages it.
+    converted_by: 'KevinAHM/pocket-tts-onnx',
   },
   {
     name: /zipvoice/i,
@@ -279,8 +288,8 @@ export function deriveModelCredit(
   return {
     creator: rule?.creator ?? null,
     source_url: rule?.source_url ?? null,
-    converted_by: SHERPA_RELEASE_ASSET.test(assetName)
-      ? SHERPA_ONNX_CONVERTER
-      : null,
+    converted_by:
+      rule?.converted_by ??
+      (SHERPA_RELEASE_ASSET.test(assetName) ? SHERPA_ONNX_CONVERTER : null),
   };
 }

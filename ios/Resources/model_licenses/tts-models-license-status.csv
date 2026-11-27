@@ -493,8 +493,8 @@ vits-piper-es_AR-daniela-high-fp16.tar.bz2,cc-by-sa-4.0,yes,,,,https://huggingfa
 sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2,apache-2.0,yes,,,,https://huggingface.co/k2-fsa/ZipVoice,,high,manual
 sherpa-onnx-zipvoice-distill-fp32-zh-en-emilia.tar.bz2,apache-2.0,yes,,,,https://huggingface.co/k2-fsa/ZipVoice,,high,manual
 matcha-icefall-zh-en.tar.bz2,apache-2.0,yes,,,,https://modelscope.cn/models/dengcunqin/matcha_tts_zh_en_20251010/summary,,high,manual
-sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,sherpa-onnx-pocket-tts-int8-2026-01-26/LICENSE,,high,archive_license_file
-sherpa-onnx-pocket-tts-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,sherpa-onnx-pocket-tts-2026-01-26/LICENSE,,high,archive_license_file
+sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,https://huggingface.co/kyutai/pocket-tts,,high,manual
+sherpa-onnx-pocket-tts-2026-01-26.tar.bz2,cc-by-4.0,yes,,,,https://huggingface.co/kyutai/pocket-tts,,high,manual
 sherpa-onnx-supertonic-tts-int8-2026-03-06.tar.bz2,openrail-m,yes,,,,https://huggingface.co/Supertone/supertonic-2/blob/main/LICENSE,,high,manual
 vits-piper-en_US-amy-medium.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,medium,manual
 vits-piper-en_US-amy-medium-int8.tar.bz2,cc-by-sa-4.0,yes,,,,https://github.com/MycroftAI/mimic3-voices,,high,manual
