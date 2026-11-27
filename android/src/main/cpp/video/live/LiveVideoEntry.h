@@ -59,6 +59,8 @@ class LiveVideoEntry : public VideoEntry, public PacketSource {
     return audio_ ? &audioTimeline_ : nullptr;
   }
   Status ReadAudioPacket(int64_t index, EncodedPacket* out) override;
+  /** The oldest audio packet the ring or the spool still holds. */
+  int64_t OldestAudioPacketIndex() const override;
 
   const VideoTrackInfo& track() const override { return track_; }
   int64_t sampleCount() const override { return timeline_.frameCount(); }

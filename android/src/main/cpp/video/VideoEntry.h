@@ -37,6 +37,13 @@ class VideoEntry {
   virtual const AudioTrackInfo* audioTrack() const { return nullptr; }
   virtual const AudioTimeline* audioTimeline() const { return nullptr; }
   virtual Status ReadAudioPacket(int64_t index, EncodedPacket* out);
+  /**
+   * Index of the oldest audio packet the entry still holds; the audio
+   * timeline's size when it holds none. A file holds all of them (0); a live
+   * buffer drops its oldest audio with a ring that moves on or a maxSeconds
+   * spool.
+   */
+  virtual int64_t OldestAudioPacketIndex() const { return 0; }
 
   void SetDecodePolicy(std::optional<sherpa_onnx::codec::Policy> p);
   std::optional<sherpa_onnx::codec::Policy> decodePolicy() const;
@@ -80,6 +87,15 @@ class VideoEntry {
   bool midstreamUsed_ = false;
   mutable std::mutex mu_;
 };
+
+/**
+ * Media time of the first sample of the audio `entry` holds. While it holds the
+ * stream's first packet, that is the first real sample (after the encoder
+ * priming the container declares). A live buffer that dropped its first audio
+ * holds it from its oldest packet on, decoded without the packet before it
+ * (where the live tap starts, too). INT64_MIN when it holds no audio.
+ */
+int64_t HeldAudioStartUs(const VideoEntry& entry);
 
 }  // namespace video
 }  // namespace sherpa_onnx
