@@ -210,6 +210,20 @@ CLICK_A="aevalsrc='if(lt(mod(t\,0.1)\,0.002)\,0.8*sin(2*PI*4000*t)\,0)':s=48000:
 "${FFMPEG[@]}" -f lavfi -i "$CLICK_V" -f lavfi -i "$CLICK_A" \
   -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a libmp3lame -ac 1 -ar 48000 -b:a 96k \
   -shortest "$OUT/av_clicks_mp3.mkv"
+
+# Audio a live file ingest must not cut: the clicks at 10 fps (a frame each 100 ms,
+# more than the 50 ms the ingest reads audio ahead of a frame), and the clicks
+# 1 s past the last frame (2 s of picture at 30 fps, 3 s of sound).
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=160x120:r=10:d=3,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 10 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -shortest -movflags +faststart "$OUT/av_clicks_aac_10fps.mp4"
+"${FFMPEG[@]}" -f lavfi \
+  -i "color=c=black:s=160x120:r=30:d=2,format=yuv420p,geq=lum='16+mod(N*7\,220)':cb=128:cr=128" \
+  -f lavfi -i "$CLICK_A" \
+  -c:v libx264 -g 30 -bf 2 -crf 30 -pix_fmt yuv420p -c:a aac -ac 1 -ar 48000 -b:a 64k \
+  -movflags +faststart "$OUT/av_longaudio_aac.mp4"
 # AAC from the Apple encoder (what an iPhone writes): priming 2112 samples,
 # two packets and a bit. macOS builds of ffmpeg only.
 if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q " aac_at "; then

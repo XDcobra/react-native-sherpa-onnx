@@ -211,3 +211,35 @@ TEST(IosPreviewBFrameSeek, AKeyframeSeekShowsTheKeyframe) {
   EXPECT_EQ(rig.Seek(1250000, SeekMode::ClosestKeyframe), FramePts(30)) << "software";
   sw.Close();
 }
+
+// A seek back while the decoder still holds frames of the old position (packets
+// of the following GOP fed after the last seek's first frame, as playback goes
+// on): none of them is handed to the layer, and the seek lands on its target.
+// VideoToolbox finishes such frames asynchronously, in the flush the seek starts
+// with.
+TEST(IosPreviewBFrameSeek, ASeekBackShowsNoFrameOfTheOldPosition) {
+  Rig rig;
+  ASSERT_TRUE(rig.Open());
+  auto vt = std::make_shared<VideoToolboxDecoder>(VideoToolboxDecoder::Mode::Software);
+  DecodedSampleBufferRenderer renderer;
+  ASSERT_NO_FATAL_FAILURE(SoftwareRenderer(&rig, &renderer, vt));
+  const Timeline* tl = rig.entry->timeline();
+  Timeline::Located gop;
+  ASSERT_TRUE(tl->Locate(FramePts(120), Timeline::Pick::KeyframeAtOrBefore, &gop));
+  ASSERT_EQ(gop.keyPtsUs, FramePts(120));
+  for (const int later : {106, 118, 90}) {
+    ASSERT_EQ(rig.Seek(FramePts(later) + 1000, SeekMode::Accurate), FramePts(later));
+    for (int64_t d = gop.keyDecodeIndex; d < gop.keyDecodeIndex + 6; ++d) {
+      EncodedPacket pkt;
+      ASSERT_TRUE(rig.entry->packets()->ReadPacket(d, &pkt).ok);
+      ASSERT_TRUE(vt->Submit(pkt).ok);
+    }
+    const int64_t shown = rig.Seek(101000, SeekMode::Accurate);
+    EXPECT_EQ(shown, FramePts(3)) << "seek back from frame " << later;
+    for (const int64_t pts : rig.handed) {
+      EXPECT_LT(pts, FramePts(30)) << "seek back from frame " << later << " handed frame "
+                                   << (pts * 30 + 500000) / 1000000 << " of the old position";
+    }
+  }
+  renderer.Close();
+}
