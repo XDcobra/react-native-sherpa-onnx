@@ -111,7 +111,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [ocr-offline.md](./ocr-offline.md) | Offline OCR — `createOcr` / `recognize` (ImageBuffer → TextBuffer + spatial spans); family `ppocr` · `doctr` · `doc_vlm` |
+| [ocr-offline.md](./ocr-offline.md) | Offline OCR — `createOcr` / `recognize` (ImageBuffer → TextBuffer + spatial spans); `modelType` `ppocr` · `doctr` · `doc_vlm` |
 | [pdf-offline.md](./pdf-offline.md) | Offline PDF text-layer extract + page raster → ImageBuffer (opt-in PDFium); OCR stays explicit |
 | [document-offline.md](./document-offline.md) | Offline e-documents (EPUB/FB2/MOBI markup → TextBuffer; CBZ/CBR / image-only → ImageBuffer); OCR stays explicit |
 

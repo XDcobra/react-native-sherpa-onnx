@@ -109,7 +109,7 @@ import {
   listModelsAtPath,
   getAssetPackPath,
 } from 'react-native-sherpa-onnx/utils';
-import { listDownloadedModelsByCategory, ModelCategory } from 'react-native-sherpa-onnx/download';
+import { listDownloadedModels, ModelCategory } from 'react-native-sherpa-onnx/download';
 
 // Bundled
 const bundled = await listAssetModels();
@@ -119,7 +119,7 @@ const packPath = await getAssetPackPath('core_models');
 const packModels = packPath ? await listModelsAtPath(packPath, true) : [];
 
 // Downloaded
-const downloaded = await listDownloadedModelsByCategory(ModelCategory.Stt);
+const downloaded = await listDownloadedModels(ModelCategory.Stt);
 ```
 
 ### `kind: 'auto'` — probe multiple locations

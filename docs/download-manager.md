@@ -312,8 +312,7 @@ flowchart LR
 - Progress continues in phase `downloading` from the archive bytes; `assetIndex` / `assetCount` include the supplements.
 - SHA-256 is checked like the archive's (`verifyChecksum`, `onChecksumMismatch`). The file is written as `<name>.part` and moved into place only after the check.
 - Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
-- A catalog cached before this existed has no `supplements`; `refreshModels` adds them.
-- Tests run both stages over every recorded upstream TTS pack (`test/fixtures/tts-models-structure.txt` with `tts-models-catalog-hints.csv`); new upstream packs show up as a snapshot change.
+- A cached catalog without `supplements` gets them with `refreshModels`.
 
 ## Registry
 
