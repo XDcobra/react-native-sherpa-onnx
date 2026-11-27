@@ -373,7 +373,7 @@ describe('createStreamingDiarization', () => {
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
       code: 'DIARIZATION_NOT_INITIALIZED',
     });
-    await engine.release();
+    await engine.destroy();
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
       code: 'DIARIZATION_NOT_INITIALIZED',
     });

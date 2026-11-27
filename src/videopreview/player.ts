@@ -261,7 +261,7 @@ function wrapPlayer(
       }
       return off;
     },
-    release: async () => {
+    destroy: async () => {
       if (released) {
         return;
       }

@@ -117,7 +117,7 @@ export function useVideoPreviewPlayer(
 const player = useVideoPreviewPlayer(video, { loop: true });
 ```
 
-Creates the player when `source` is set and `release()`s it on unmount or when the buffer id changes. `null` source yields `null`. Create failures go to `options.onError`.
+Creates the player when `source` is set and `destroy()`s it on unmount or when the buffer id changes. `null` source yields `null`. Create failures go to `options.onError`.
 
 ### `useVideoPreviewStatus(player, options?)`
 
@@ -201,7 +201,7 @@ seekTo(
 await player.seekTo(1500, { mode: 'closestKeyframe' });
 ```
 
-Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Resolves when the frame is shown: `completed`, or `clamped` when the target was outside the seekable window (it went to the nearest end). A seek command made before the frame is shown replaces it: the first one resolves `superseded` (its `actualMs` is where the newer one goes). `requestedMs` is the position asked for, `actualMs` the frame shown (an exact seek shows the frame nearest to the target, on every platform and display decoder, also in a stream with B-frames whose frames are decoded in another order than they are shown). A `release()` while the seek runs rejects it with `VIDEO_PREVIEW_RELEASED`. A seek always settles: if the decoder loses the frame an exact seek lands on, the nearest frame it still shows is the result (on iOS the software display decoder reports it after 16 later frames or 250 ms), and if it shows no frame at all, the seek settles one second after the whole stream was fed, `actualMs` being the target.
+Seeks to `positionMs`. Modes: `exact` (default), `keyframe`, `closestKeyframe` (use while scrubbing; `exact` on release). Resolves when the frame is shown: `completed`, or `clamped` when the target was outside the seekable window (it went to the nearest end). A seek command made before the frame is shown replaces it: the first one resolves `superseded` (its `actualMs` is where the newer one goes). `requestedMs` is the position asked for, `actualMs` the frame shown (an exact seek shows the frame nearest to the target, on every platform and display decoder, also in a stream with B-frames whose frames are decoded in another order than they are shown). A `destroy()` while the seek runs rejects it with `VIDEO_PREVIEW_RELEASED`. A seek always settles: if the decoder loses the frame an exact seek lands on, the nearest frame it still shows is the result (on iOS the software display decoder reports it after 16 later frames or 250 ms), and if it shows no frame at all, the seek settles one second after the whole stream was fed, `actualMs` being the target.
 
 ### `player.seekBy(deltaMs, options?)`
 
@@ -307,17 +307,17 @@ const off = player.addListener('progress', (e) => console.log(e.positionMs));
 
 Subscribes to one event type. Returns an unsubscribe. Create-time `onAudioUnavailable` / `onError` avoid a listener race; see [JS Events](#js-events).
 
-### `player.release()`
+### `player.destroy()`
 
 ```ts
-release(): Promise<void>;
+destroy(): Promise<void>;
 ```
 
 ```ts
-await player.release();
+await player.destroy();
 ```
 
-Destroys the native session and frees the display decoder slot. Idempotent. Release the player before `releaseVideoBuffer`.
+Destroys the native session and frees the display decoder slot. Idempotent. Destroy the player before `releaseVideoBuffer`.
 
 ## JS Events
 
@@ -372,7 +372,7 @@ Preview takes one **display** slot (`hwVideoDisplay`). OCR, image-from-video, an
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `VIDEO_PREVIEW_DECODER_BUSY` | A view attached while every display decoder the `decodePolicy` allows is taken (each slot `inUse === max`; with `preferHardware` the hardware display slot and the software decode slot) | The view stays empty (`videoAttached: false`) and takes a decoder by itself when one is released; `play()` rejects with this code until then. `release()` the other preview (or unmount its view), wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). A preview without a mounted view needs no display slot and plays its sound. |
+| `VIDEO_PREVIEW_DECODER_BUSY` | A view attached while every display decoder the `decodePolicy` allows is taken (each slot `inUse === max`; with `preferHardware` the hardware display slot and the software decode slot) | The view stays empty (`videoAttached: false`) and takes a decoder by itself when one is released; `play()` rejects with this code until then. `destroy()` the other preview (or unmount its view), wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay` (still 1–4). A preview without a mounted view needs no display slot and plays its sound. |
 | `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy | Do not retry the same `decodePolicy`. Default `preferHardware` already falls back. Strict `hardware` fails on SW-only devices. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decoded-frame RAM cap (process-wide) | Release other clips / ImageBuffers. Preview itself is usually small; parallel export / `'all'` sampling is the usual trigger. |
 
@@ -386,7 +386,7 @@ Missing or unsupported **audio** does not reject `create` / `play` unless `audio
 | --- | --- |
 | `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: non-finite `startAtMs` / seek / latency, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`. |
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown `playerId` (already released, or never created). |
-| `VIDEO_PREVIEW_RELEASED` | Any method after `release()` except another `release()` (idempotent). |
+| `VIDEO_PREVIEW_RELEASED` | Any method after `destroy()` except another `destroy()` (idempotent). |
 | `VIDEO_PREVIEW_INVALID_STATE` | Command not legal in the current state (e.g. `seekToLiveEdge` on offline, `stepFrame` while the controller rejects it). Also the JS fallback when native returns an untyped code. |
 | `VIDEO_PREVIEW_DECODER_BUSY` | Every display decoder is taken while a view is attached: `play()` rejects, `videoAttached` stays `false`, and the view attaches by itself when a slot frees. Without a view the preview plays its sound. See [Decoder budget](#decoder-budget). |
 | `VIDEO_PREVIEW_RENDER_FAILED` | Surface / layer / sample submit failed (Android `MediaCodec` surface, iOS `SampleBuffer` / pixel pool). |

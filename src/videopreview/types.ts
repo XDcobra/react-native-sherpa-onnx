@@ -305,9 +305,9 @@ export interface VideoPreviewPlayer {
     listener: (e: VideoPreviewEventOf<T>) => void
   ): () => void;
   /**
-   * Release native player resources. Idempotent in JS; typically does not throw.
+   * Destroy the native player and free its resources. Idempotent in JS; typically does not throw.
    */
-  release(): Promise<void>;
+  destroy(): Promise<void>;
 }
 
 export interface VideoPreviewViewProps extends ViewProps {
