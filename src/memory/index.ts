@@ -1,5 +1,5 @@
 /**
- * Memory-pressure event (E14) — public API for react-native-sherpa-onnx/memory.
+ * Memory-pressure event — public API for react-native-sherpa-onnx/memory.
  *
  * The OS tells the app when memory runs low: Android `onTrimMemory` levels,
  * iOS `UIApplicationDidReceiveMemoryWarningNotification` and the

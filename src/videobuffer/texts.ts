@@ -1,9 +1,10 @@
 import { assertFileSourceSupportedOnPlatform } from '../fileio/platformValidation';
 import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
+import { VideoBufferErrorCode } from './types';
 
 /**
- * Burned-in text and captions (E26). The description crosses the bridge as is;
+ * Burned-in text and captions. The description crosses the bridge as is;
  * the platform's text engine (CoreText on iOS, `StaticLayout` on Android) lays
  * it out and draws it on the GPU compositor, for the preview and for the
  * export alike. Nothing is rasterised in JS.
@@ -109,7 +110,7 @@ function isFiniteNumber(v: unknown): v is number {
 }
 
 function fail(at: string, what: string): never {
-  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at}${what}`);
+  throw sdkError(VideoBufferErrorCode.INVALID_ARGUMENT, `${at}${what}`);
 }
 
 /**

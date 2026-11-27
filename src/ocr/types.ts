@@ -45,7 +45,7 @@ export type OcrInstructionModelType =
   | 'nemotron_parse'
   | 'paddleocr_vl';
 
-/** Phase 0 lock: Granite `element/chart` emits `<unknown>` on 3/3 HF fixtures. */
+/** Granite `element/chart` emits `<unknown>` on 3/3 HF fixtures. */
 export type OcrDocVlmElement = 'table' | 'formula' | 'code';
 export type OcrDocVlmInstruction =
   | { task: 'page' }
@@ -53,7 +53,7 @@ export type OcrDocVlmInstruction =
   | { task: 'regionText'; region: OcrPixelRect }
   | { task: 'identifyElement'; region: OcrPixelRect };
 
-/** Phase 0 lock: only `markdown_none_pic` is in the public union. */
+/** Only `markdown_none_pic` is in the public union. */
 export type OcrNemotronParseLayout = 'none';
 export type OcrNemotronParseOutput = {
   text: 'markdown';
@@ -97,7 +97,7 @@ export interface OcrCapabilitiesOf<F extends OcrConcreteModelType> {
   producesElements: boolean;
 }
 
-/** Phase 1 native table. createOcr checks native reports a subset of these. */
+/** The native table. createOcr checks native reports a subset of these. */
 export const OCR_CAPABILITIES = {
   ppocr: {
     modelType: 'ppocr',
@@ -521,7 +521,7 @@ export const OcrErrorCode = {
   ALREADY_POPULATED: 'OCR_ALREADY_POPULATED',
   INTERNAL_ERROR: 'OCR_INTERNAL_ERROR',
   BUSY: 'OCR_BUSY',
-  INSTRUCTION_FAMILY_MISMATCH: 'OCR_INSTRUCTION_FAMILY_MISMATCH',
+  INSTRUCTION_MODEL_TYPE_MISMATCH: 'OCR_INSTRUCTION_MODEL_TYPE_MISMATCH',
   INSTRUCTION_UNSUPPORTED: 'OCR_INSTRUCTION_UNSUPPORTED',
   INVALID_REGION: 'OCR_INVALID_REGION',
   UNSUPPORTED_GRANULARITY: 'OCR_UNSUPPORTED_GRANULARITY',

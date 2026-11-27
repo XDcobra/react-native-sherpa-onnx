@@ -383,6 +383,8 @@ import type {
 
 ## Error codes
 
+The codes are the `VideoBufferErrorCode` constants (`VideoBufferErrorCode.BUFFER_NOT_FOUND` is `VIDEO_BUFFER_NOT_FOUND`), see [offline — Error codes](videobuffer-offline.md#error-codes).
+
 | Code | Meaning |
 | --- | --- |
 | `VIDEO_INVALID_ARGUMENT` | Malformed id; bad `ringMs`, retention, pacing or tap rate; a string path. |

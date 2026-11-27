@@ -176,7 +176,7 @@ describe('computeAudioPeaks request', () => {
     const opId = native.computeAudioPeaks.mock.calls[0][0].operationId;
     expect(native.cancelAudioPeaks).toHaveBeenCalledWith(opId);
     resolveNative(reply());
-    // The native side finished anyway: the result is released, the call rejects.
+    // The native side finished anyway: the result is destroyed, the call rejects.
     await expect(pending).rejects.toMatchObject({
       code: 'AUDIO_PEAKS_CANCELLED',
     });

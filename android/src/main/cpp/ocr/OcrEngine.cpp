@@ -175,8 +175,8 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
       return out;
     }
     if (parsed.family != out.family) {
-      out.errorCode = kOcrErrInstructionFamilyMismatch;
-      out.errorMessage = "instruction family does not match loaded backend";
+      out.errorCode = kOcrErrInstructionModelTypeMismatch;
+      out.errorMessage = "instruction model type does not match loaded backend";
       OCR_LOGI("instruction reject code=%s reason=%s", out.errorCode.c_str(),
                out.errorMessage.c_str());
       return out;

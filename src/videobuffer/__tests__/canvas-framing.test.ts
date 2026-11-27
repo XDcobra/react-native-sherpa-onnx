@@ -262,7 +262,7 @@ describe('getExportOutputSize and probeVideo', () => {
       displayWidth: 1080,
       displayHeight: 1920,
       rotation: 90,
-      // E25 added the curve and the bit depth (here named from the H.273 code).
+      // The curve and the bit depth, named from the H.273 code.
       color: {
         primaries: 1,
         transfer: 1,

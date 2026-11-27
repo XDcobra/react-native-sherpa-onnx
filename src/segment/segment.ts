@@ -1,5 +1,5 @@
 /**
- * Phase 1a Segmentation Contract: canonical segment types.
+ * Segmentation contract: canonical segment types.
  *
  * Design intent:
  * - Segment = boundary within a single domain (text OR speech)

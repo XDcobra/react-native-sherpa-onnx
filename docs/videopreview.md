@@ -542,14 +542,14 @@ Live ring events (frames appended, eviction, finish) are on the video buffer: [v
 
 ## Error codes
 
-Rejections are `VideoPreviewError` (`code` from `VideoPreviewErrorCode`, `message`). A missing or unsupported **audio** track does not reject `create` / `play` unless `audio: { source: 'track', required: true }`; it emits `audioUnavailable` and the picture continues.
+Rejections are `VideoPreviewError` (`code`: a `VideoPreviewErrorCode`, or a `VideoBufferErrorCode` that reached the preview from the buffer; `message`). A missing or unsupported **audio** track does not reject `create` / `play` unless `audio: { source: 'track', required: true }`; it emits `audioUnavailable` and the picture continues.
 
 | Code | Meaning |
 | --- | --- |
 | `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: a non-finite `startAtUs`, seek position or latency, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`; a malformed `composition`, a composition on a live buffer, `renderer: 'legacy'` with a composition, canvas or texts; `captureFrame` `compareTo` of another size. |
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown player (never created, or already destroyed natively). |
 | `VIDEO_PREVIEW_DESTROYED` | A method after `destroy()` (another `destroy()` is a no-op). |
-| `VIDEO_PREVIEW_INVALID_STATE` | A command not legal in the current state (`seekToLiveEdge` on an offline buffer, `captureFrame` without a view or frame, `updateComposition` the compositor could not take). Also the code of every native video code not listed in this table (see below). |
+| `VIDEO_PREVIEW_INVALID_STATE` | A command not legal in the current state (`seekToLiveEdge` on an offline buffer, `captureFrame` without a view or frame, `updateComposition` the compositor could not take). Also the code of a native error code the preview does not know (see below). |
 | `VIDEO_PREVIEW_DECODER_BUSY` | Every display decoder is taken while a view is attached. See [Decoder budget](#decoder-budget). |
 | `VIDEO_PREVIEW_RENDER_FAILED` | The view's surface or the first present failed, or the decoder was lost repeatedly (iOS background). |
 | `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` | `required: true` and the track is absent, not decodable, or its output cannot open; `attachToPreview` on a clip without a playable track. |
@@ -563,7 +563,7 @@ Rejections are `VideoPreviewError` (`code` from `VideoPreviewErrorCode`, `messag
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`: change or drop them. |
 | `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor invariant failed (an SDK bug); recreating the player may help. |
 
-Native video codes outside `VideoPreviewErrorCode` reject as `VIDEO_PREVIEW_INVALID_STATE`; the original code is in `error.cause.code`. The `error` event carries them as they are. Typical ones: `VIDEO_BUFFER_NOT_FOUND` (create on a released buffer), `VIDEO_BUFFER_INVALID_STATE`, `VIDEO_CODEC_UNSUPPORTED` (not H.264 / HEVC / VP9; iOS has no system VP9 decoder, so VP9 plays through the bundled FFmpeg decoder), `VIDEO_SW_DECODER_DISABLED` (`software` without `ffmpeg-vsw`), `VIDEO_FRAME_EVICTED` (raise `ringMs` or use `retention: 'session'`), `VIDEO_MEMORY_BUDGET_EXCEEDED`. Clip open and ingest codes: [videobuffer-offline.md — Error codes](videobuffer-offline.md#error-codes).
+Video buffer codes (`VideoBufferErrorCode`) reach the preview as they are, in rejections and in the `error` event, so `error.code === 'VIDEO_BUFFER_NOT_FOUND'` works: `VIDEO_BUFFER_NOT_FOUND` (create on a released buffer), `VIDEO_BUFFER_INVALID_STATE`, `VIDEO_CODEC_UNSUPPORTED` (not H.264 / HEVC / VP9; iOS has no system VP9 decoder, so VP9 plays through the bundled FFmpeg decoder), `VIDEO_SW_DECODER_DISABLED` (`software` without `ffmpeg-vsw`), `VIDEO_FRAME_EVICTED` (raise `ringMs` or use `retention: 'session'`), `VIDEO_MEMORY_BUDGET_EXCEEDED`. A bad description from the shared export checks (`VIDEO_INVALID_ARGUMENT`, `AUDIO_MIX_INVALID_PLAN`) rejects as `VIDEO_PREVIEW_INVALID_ARGUMENT`. Any other code is `VIDEO_PREVIEW_INVALID_STATE`, with the original in `error.cause.code`. Clip open and ingest codes: [videobuffer-offline.md — Error codes](videobuffer-offline.md#error-codes).
 
 ## Types and constants
 
@@ -587,6 +587,7 @@ import type {
   VideoPreviewEvent, // union of every event payload
   VideoPreviewEventType, // VideoPreviewEvent['type']
   VideoPreviewEventOf, // payload of one event type
+  VideoPreviewErrorCodeValue, // VideoPreviewErrorCode | VideoBufferErrorCodeValue: `VideoPreviewError.code` and the `error` event's `code`
   VideoPreviewAudioUnavailableEvent, // audioUnavailable / onAudioUnavailable payload
   VideoPreviewViewProps, // player, resizeMode, androidViewType (+ ViewProps)
 } from 'react-native-sherpa-onnx/videopreview';

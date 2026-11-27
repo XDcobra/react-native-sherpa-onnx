@@ -1,4 +1,6 @@
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
+import type { VideoPreviewErrorCodeValue } from './types';
+import { VideoBufferErrorCode } from '../videobuffer/types';
 import type { VideoPreviewPlayerOptions } from './types';
 import { normalizeVideoTexts } from '../videobuffer/texts';
 
@@ -122,10 +124,25 @@ export function validateVolume(volume: number): void {
 }
 
 /** Codes of the shared description checks (export and preview) that mean a bad argument here. */
-const ARGUMENT_CODES = new Set([
-  'VIDEO_INVALID_ARGUMENT',
+const ARGUMENT_CODES = new Set<string>([
+  VideoBufferErrorCode.INVALID_ARGUMENT,
   'AUDIO_MIX_INVALID_PLAN',
 ]);
+
+const KNOWN_CODES: ReadonlySet<string> = new Set<string>([
+  ...Object.values(VideoPreviewErrorCode),
+  ...Object.values(VideoBufferErrorCode),
+]);
+
+/**
+ * A native error code as the preview reports it: a preview or video buffer code
+ * stays as it is, anything else is `VIDEO_PREVIEW_INVALID_STATE`.
+ */
+export function toPreviewErrorCode(code: unknown): VideoPreviewErrorCodeValue {
+  return typeof code === 'string' && KNOWN_CODES.has(code)
+    ? (code as VideoPreviewErrorCodeValue)
+    : VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE;
+}
 
 export function nativeErrorToPreview(e: unknown): VideoPreviewError {
   if (e instanceof VideoPreviewError) {
@@ -146,19 +163,12 @@ export function nativeErrorToPreview(e: unknown): VideoPreviewError {
       e
     );
   }
-  const code = (raw ??
-    VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE) as (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode];
-  const known = Object.values(VideoPreviewErrorCode) as string[];
-  if (known.includes(code)) {
-    return new VideoPreviewError(
-      code as (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode],
-      err.message ?? code,
-      e
-    );
-  }
+  // Codes of the preview and of the video buffer pass through as they are;
+  // anything else (an unknown native code) is an invalid state, the original
+  // stays in `cause`.
   return new VideoPreviewError(
-    VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
-    err.message ?? 'video preview failed',
+    toPreviewErrorCode(raw),
+    err.message ?? raw ?? 'video preview failed',
     e
   );
 }

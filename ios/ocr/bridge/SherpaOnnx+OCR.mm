@@ -37,8 +37,8 @@ static NSString *kOcrInternal = @"OCR_INTERNAL_ERROR";
 static NSString *kOcrCancelled = @"OCR_CANCELLED";
 static NSString *kOcrRecognizeFailed = @"OCR_RECOGNIZE_FAILED";
 static NSString *kOcrAlreadyPopulated = @"OCR_ALREADY_POPULATED";
-static NSString *kOcrInstructionFamilyMismatch =
-    @"OCR_INSTRUCTION_FAMILY_MISMATCH";
+static NSString *kOcrInstructionModelTypeMismatch =
+    @"OCR_INSTRUCTION_MODEL_TYPE_MISMATCH";
 static NSString *kOcrInstructionUnsupported = @"OCR_INSTRUCTION_UNSUPPORTED";
 static NSString *kOcrInvalidRegion = @"OCR_INVALID_REGION";
 static NSString *kOcrUnsupportedGranularity = @"OCR_UNSUPPORTED_GRANULARITY";

@@ -64,7 +64,7 @@ beforeEach(() => {
   native.releasePipelineVideoBuffer!.mockResolvedValue(undefined);
 });
 
-describe('color wire (E25)', () => {
+describe('color wire', () => {
   it('sends nothing for an export without color options', async () => {
     await exportVideo(OFF, dest, 'mp4');
     expect(lastExportOptions().composition).toBeUndefined();
@@ -205,7 +205,7 @@ describe('color wire (E25)', () => {
   });
 });
 
-describe('probeVideo color (E25)', () => {
+describe('probeVideo color', () => {
   it('reads the curve, bit depth, Dolby Vision and the HDR metadata', async () => {
     native.probeVideoFileContainer!.mockResolvedValue({
       displayWidth: 640,
@@ -257,7 +257,7 @@ describe('probeVideo color (E25)', () => {
   });
 });
 
-describe('getHdrExportSupport (E25)', () => {
+describe('getHdrExportSupport', () => {
   it('returns the native answer as booleans and strings', async () => {
     native.getHdrExportSupport!.mockResolvedValue({
       hlg: true,

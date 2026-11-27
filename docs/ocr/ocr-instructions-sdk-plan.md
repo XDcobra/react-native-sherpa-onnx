@@ -139,7 +139,7 @@ if (engine.family === 'paddleocr_vl') {
 - **`ppocr` / `doctr`:** `OcrRecognizeOptionsOf<'ppocr' | 'doctr'>` has **no** `instruction` key. An object literal with `instruction` fails the excess-property check. A wider-typed variable can still slip through, and native rejects it with `OCR_INSTRUCTION_UNSUPPORTED`.
 - **Runtime still checks.** Casts and plain JS bypass the types.
   - TS checks before the bridge: `instruction.task` must be in `engine.capabilities.tasks`, and `instruction` is not allowed on ppocr / doctr. Otherwise it throws `OCR_INSTRUCTION_UNSUPPORTED`.
-  - Native checks again: a spec family different from the loaded backend gives `OCR_INSTRUCTION_FAMILY_MISMATCH`, and an unknown task gives `OCR_INSTRUCTION_UNSUPPORTED`.
+  - Native checks again: a spec `modelType` different from the loaded backend gives `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH`, and an unknown task gives `OCR_INSTRUCTION_UNSUPPORTED`.
   - There is no fallback to the default.
 
 ### 2.1  Geometry (shared)
@@ -514,7 +514,7 @@ The crop and translation logic exists only here.
 ### 6.7  Errors
 
 There is one native error enum, mirrored once in `OcrErrorCodes.kt` and the iOS bridge (existing pattern). New codes:
-- `OCR_INSTRUCTION_FAMILY_MISMATCH`
+- `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH`
 - `OCR_INSTRUCTION_UNSUPPORTED`
 - `OCR_INVALID_REGION`
 - `OCR_UNSUPPORTED_GRANULARITY`

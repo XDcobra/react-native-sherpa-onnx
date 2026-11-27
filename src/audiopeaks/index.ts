@@ -1,5 +1,5 @@
 /**
- * Audio peaks (E11) — public API for react-native-sherpa-onnx/audiopeaks.
+ * Audio peaks — public API for react-native-sherpa-onnx/audiopeaks.
  *
  * `computeAudioPeaks` streams the decode and keeps only the min / max per
  * bucket, natively; JavaScript gets a small description and copies slices into
@@ -10,7 +10,7 @@ import { TurboModuleRegistry } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
 import { requireJsi } from '../audiobuffer/jsi';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { resolveOfflineVideoBufferId } from '../videobuffer';
+import { resolveOfflineVideoBufferId } from '../videobuffer/ids';
 import type {
   AudioPeaks,
   AudioPeaksSource,
@@ -189,11 +189,11 @@ export async function computeAudioPeaks(
   const bucketCount = Number(raw.bucketCount ?? 0);
   const ch: 1 | 2 = Number(raw.channels ?? 1) === 2 ? 2 : 1;
   const floatsPerBucket = ch * 2;
-  let released = false;
+  let destroyed = false;
   const live = () => {
-    if (released) {
+    if (destroyed) {
       throw Object.assign(
-        sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were released'),
+        sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were destroyed'),
         { code: 'AUDIO_PEAKS_NOT_FOUND' }
       );
     }
@@ -274,15 +274,15 @@ export async function computeAudioPeaks(
       };
     },
     async destroy() {
-      if (released) return;
-      released = true;
+      if (destroyed) return;
+      destroyed = true;
       await native.destroyAudioPeaks(peaksId);
     },
   };
   return peaks;
 }
 
-/** Native memory held by computed peaks that are not yet released. */
+/** Native memory held by computed peaks that are not yet destroyed. */
 export async function getAudioPeaksStats(): Promise<AudioPeaksStats> {
   const raw = (await getNative().getAudioPeaksStats()) as Record<
     string,

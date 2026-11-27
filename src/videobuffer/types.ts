@@ -5,6 +5,48 @@
  * LiveVideoBuffer: recording → finished (CAS, never back).
  */
 
+/**
+ * Error codes of the video buffer calls (`VIDEO_...`), as the `code` of a
+ * rejection. Preview codes (`VIDEO_PREVIEW_...`) are `VideoPreviewErrorCode`.
+ */
+export const VideoBufferErrorCode = {
+  INVALID_ARGUMENT: 'VIDEO_INVALID_ARGUMENT',
+  BUFFER_NOT_FOUND: 'VIDEO_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'VIDEO_BUFFER_KIND_MISMATCH',
+  BUFFER_INVALID_STATE: 'VIDEO_BUFFER_INVALID_STATE',
+  FFMPEG_DISABLED: 'VIDEO_FFMPEG_DISABLED',
+  CONTAINER_UNSUPPORTED: 'VIDEO_CONTAINER_UNSUPPORTED',
+  NO_VIDEO_TRACK: 'VIDEO_NO_VIDEO_TRACK',
+  NO_AUDIO_TRACK: 'VIDEO_NO_AUDIO_TRACK',
+  CODEC_UNSUPPORTED: 'VIDEO_CODEC_UNSUPPORTED',
+  AUDIO_CODEC_UNSUPPORTED: 'VIDEO_AUDIO_CODEC_UNSUPPORTED',
+  AUDIO_DECODE_FAILED: 'VIDEO_AUDIO_DECODE_FAILED',
+  DURATION_UNKNOWN: 'VIDEO_DURATION_UNKNOWN',
+  FILE_CORRUPT: 'VIDEO_FILE_CORRUPT',
+  DECODE_FAILED: 'VIDEO_DECODE_FAILED',
+  FRAME_OUT_OF_RANGE: 'VIDEO_FRAME_OUT_OF_RANGE',
+  FRAME_EVICTED: 'VIDEO_FRAME_EVICTED',
+  SPOOL_IO: 'VIDEO_SPOOL_IO',
+  DECODER_BUSY: 'VIDEO_DECODER_BUSY',
+  DECODER_UNAVAILABLE: 'VIDEO_DECODER_UNAVAILABLE',
+  DECODER_BUDGET_EXCEEDED: 'VIDEO_DECODER_BUDGET_EXCEEDED',
+  SW_DECODER_DISABLED: 'VIDEO_SW_DECODER_DISABLED',
+  SW_ENCODER_DISABLED: 'VIDEO_SW_ENCODER_DISABLED',
+  ENCODER_BUSY: 'VIDEO_ENCODER_BUSY',
+  ENCODER_UNAVAILABLE: 'VIDEO_ENCODER_UNAVAILABLE',
+  ENCODE_FAILED: 'VIDEO_ENCODE_FAILED',
+  HDR_EXPORT_UNSUPPORTED: 'VIDEO_HDR_EXPORT_UNSUPPORTED',
+  GPU_UNAVAILABLE: 'VIDEO_GPU_UNAVAILABLE',
+  COMPOSE_TEXT_FAILED: 'VIDEO_COMPOSE_TEXT_FAILED',
+  COMPOSE_INTERNAL_ERROR: 'VIDEO_COMPOSE_INTERNAL_ERROR',
+  MEMORY_BUDGET_EXCEEDED: 'VIDEO_MEMORY_BUDGET_EXCEEDED',
+  CANCELLED: 'VIDEO_CANCELLED',
+  INTERNAL_ERROR: 'VIDEO_INTERNAL_ERROR',
+} as const;
+
+export type VideoBufferErrorCodeValue =
+  (typeof VideoBufferErrorCode)[keyof typeof VideoBufferErrorCode];
+
 export type PipelineVideoBufferKind = 'offlineVideoBuffer' | 'liveVideoBuffer';
 
 export type OfflineVideoBufferState = 'immutable';
@@ -178,7 +220,7 @@ export type LiveVideoBufferEventType =
  * - `audioTapGap`: the audio tap of {@link createLiveAudioBufferFromLiveVideo} skipped
  *   audio the buffer had dropped; `sampleIndex`, `mediaTimeUs`, `skippedUs`.
  *
- * `frameCount` is the frames the buffer holds in its timeline (as `getVideoBufferInfo`).
+ * `frameCount` is the frames the buffer holds in its timeline (as `getPipelineVideoBufferInfo`).
  */
 export interface LiveVideoBufferEvent {
   type: LiveVideoBufferEventType;
@@ -222,15 +264,15 @@ export interface ExportVideoFrameOptions {
   fromUs?: number;
   toUs?: number;
   overlays?: ExportVideoOverlay[];
-  /** Canvas, default fit and crop, as for `exportVideo` (E23). */
+  /** Canvas, default fit and crop, as for `exportVideo`. */
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
-  /** Texts and captions drawn on the compositor (E26), as for `exportVideo`. */
+  /** Texts and captions drawn on the compositor, as for `exportVideo`. */
   texts?: import('./texts').VideoText[];
-  /** Layers (E24), as for `exportVideo`. */
+  /** Layers, as for `exportVideo`. */
   layers?: ExportVideoLayer[];
-  /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
+  /** The looks of the export (always SDR; `dynamicRange` does not apply). */
   colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
@@ -247,13 +289,13 @@ export interface RenderVideoThumbnailsOptions {
   segments?: ExportVideoSegment[];
   fromUs?: number;
   toUs?: number;
-  /** Canvas, default fit and crop, as for `exportVideo` (E23). */
+  /** Canvas, default fit and crop, as for `exportVideo`. */
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
-  /** Layers (E24), as for `exportVideo` (a strip of a composition shows them). */
+  /** Layers, as for `exportVideo` (a strip of a composition shows them). */
   layers?: ExportVideoLayer[];
-  /** E25: the looks of the export (always SDR; `dynamicRange` does not apply). */
+  /** The looks of the export (always SDR; `dynamicRange` does not apply). */
   colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
@@ -286,7 +328,7 @@ export type VideoExportContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
 
 /**
- * How a picture meets the canvas (E23).
+ * How a picture meets the canvas.
  * - `fill`: the picture covers the canvas and the overflow is cropped (the
  *   default once a `canvas`, `fit` or `crop` is given).
  * - `fit`: the whole picture fits inside the canvas, centred; the canvas
@@ -294,7 +336,7 @@ export type VideoExportCodec = 'h264' | 'hevc' | 'vp9';
  */
 export type ExportVideoFit = 'fill' | 'fit';
 
-/** The part of the picture that is shown (E23), see `ExportVideoClipSegment.crop`. */
+/** The part of the picture that is shown, see `ExportVideoClipSegment.crop`. */
 export interface ExportVideoCrop {
   /** Centre of the visible part, 0..1 of the picture's width (default 0.5). */
   x?: number;
@@ -305,7 +347,7 @@ export interface ExportVideoCrop {
 }
 
 /**
- * What fills the canvas where the picture does not (E23).
+ * What fills the canvas where the picture does not.
  * - `{ blur: { radius } }`: a blurred copy of the same picture covering the
  *   canvas. `radius` is the Gaussian sigma as a fraction of the canvas's
  *   shorter side (0..0.25; 0.03 is a soft background), so it keeps its look
@@ -318,7 +360,7 @@ export type ExportVideoCanvasBackground =
   | { color: string; blur?: never };
 
 /**
- * The picture's frame (E23): the exported video is `width` x `height` pixels
+ * The picture's frame: the exported video is `width` x `height` pixels
  * (each 1..16384, made even; `maxSide` then scales both). Without a canvas
  * the export has the upright size of the clip. A picture of another aspect is
  * placed by `fit` and `crop`; the blank segments are the background colour.
@@ -336,7 +378,7 @@ export interface ExportOutputSize {
 }
 
 /**
- * E25: how the compositor reads a picture's signal.
+ * How the compositor reads a picture's signal.
  * - `sdr`: BT.709 / BT.601 / sRGB-style SDR video.
  * - `hlg`, `pq`: BT.2100 HDR (Dolby Vision 8.4 reads as its HLG base, 8.1 as HDR10).
  * - `appleLog`: Apple Log (Apple's white paper curve, BT.2020 primaries).
@@ -353,7 +395,7 @@ export type VideoColorCurve =
   | 'log'
   | 'unknown';
 
-/** E25: the colour of a video file (`probeVideo(...).color`). */
+/** The colour of a video file (`probeVideo(...).color`). */
 export interface VideoProbeColor {
   /** ITU-T H.273 codes as declared (container, else the HEVC VUI); 2 = unspecified. */
   primaries: number;
@@ -374,7 +416,7 @@ export interface VideoProbeColor {
 }
 
 /**
- * E25 `colorOverride`: what the file says about its colour is replaced, for
+ * `colorOverride`: what the file says about its colour is replaced, for
  * wrongly tagged clips and log footage tagged as Rec.709 (for example Samsung
  * Log: `{ curve: 'log' }` with the maker's LUT).
  */
@@ -385,7 +427,7 @@ export interface VideoColorOverride {
 }
 
 /**
- * E25: a `.cube` LUT (1D, 3D or both; up to 65^3; DOMAIN_MIN / MAX and
+ * A `.cube` LUT (1D, 3D or both; up to 65^3; DOMAIN_MIN / MAX and
  * Resolve's input ranges). The SDK bundles no looks.
  * `inputSpace` is what the LUT reads:
  * - `rec709` (default): the picture rendered to SDR Rec.709 (HDR tone mapped
@@ -405,14 +447,14 @@ export interface VideoLut {
   inputSpace?: 'rec709' | 'appleLog' | 'linear' | 'source';
 }
 
-/** E25: the colour look of a segment or a layer. */
+/** The colour look of a segment or a layer. */
 export interface VideoColorLook {
   colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
 
 /**
- * E25 output: `sdr` (default) tone maps HDR and Log clips to 8-bit BT.709
+ * Output: `sdr` (default) tone maps HDR and Log clips to 8-bit BT.709
  * with our own operator (BT.2390 EETF on the largest channel; BT.2020 ->
  * BT.709 keeps colours inside BT.709 as they are and moves the others
  * towards grey to its edge). `keepHdr` writes 10-bit HEVC Main10,
@@ -422,7 +464,7 @@ export interface VideoColorLook {
  */
 export type VideoDynamicRange = 'sdr' | 'keepHdr';
 
-/** E25: what this device can export with `dynamicRange: 'keepHdr'`. */
+/** What this device can export with `dynamicRange: 'keepHdr'`. */
 export interface HdrExportSupport {
   hlg: boolean;
   pq: boolean;
@@ -443,7 +485,7 @@ export interface VideoProbe {
   displayHeight: number;
   /** Clockwise rotation the player applies: 0, 90, 180 or 270. */
   rotation: number;
-  /** The colour description the file declares and how the compositor reads it (E25). */
+  /** The colour description the file declares and how the compositor reads it. */
   color: VideoProbeColor;
   /** Size of the coded frames, before the rotation. */
   codedWidth: number;
@@ -463,7 +505,7 @@ export interface ExportVideoClipSegment {
   blankUs?: never;
   durationUs?: never;
   /**
-   * E15: a range of another video instead of the exported clip (`fromUs` /
+   * A range of another video instead of the exported clip (`fromUs` /
    * `toUs` are then on that video's timeline). Default: the exported clip.
    * The output keeps the exported clip's frame rate and, without a canvas,
    * its size; another video fills the frame (`fit: 'fill'`) unless `fit`
@@ -479,9 +521,9 @@ export interface ExportVideoClipSegment {
   crop?: ExportVideoCrop;
   /** How the picture meets the canvas, see `ExportVideoFit`. Overrides `ExportVideoOptions.fit`. */
   fit?: ExportVideoFit;
-  /** E25: overrides `ExportVideoOptions.colorOverride` for this segment. */
+  /** Overrides `ExportVideoOptions.colorOverride` for this segment. */
   colorOverride?: VideoColorOverride;
-  /** E25: overrides `ExportVideoOptions.lut` for this segment (`null`: none). */
+  /** Overrides `ExportVideoOptions.lut` for this segment (`null`: none). */
   lut?: VideoLut | null;
 }
 
@@ -504,7 +546,7 @@ export interface ExportVideoBlankSegment {
 }
 
 /**
- * E16: an image shown for `durationUs` (µs, > 0), rounded to whole output
+ * An image shown for `durationUs` (µs, > 0), rounded to whole output
  * frames like a blank; silent with `audio: { source: 'track' }`. The image
  * meets the frame like a clip segment (`fit`, `crop`; default `fill`).
  */
@@ -525,7 +567,7 @@ export type ExportVideoSegment =
   | ExportVideoStillSegment;
 
 /**
- * A video of a composition (E15 / E24): a file, opened natively for the call
+ * A video of a composition: a file, opened natively for the call
  * (for a preview: for the player's lifetime), or an offline VideoBuffer the
  * app already opened. Each video decodes in a session of its own; how many run
  * at once is `getMaxConcurrentVideoDecoders`.
@@ -538,7 +580,7 @@ export type ExportVideoVideoSource = {
 };
 
 /**
- * An image of a composition (E16 / E24): JPEG, PNG, HEIC, WebP, … decoded
+ * An image of a composition: JPEG, PNG, HEIC, WebP, … decoded
  * natively (Android `ImageDecoder` / `BitmapFactory`, iOS ImageIO) with its
  * EXIF orientation applied, straight into a texture.
  */
@@ -571,7 +613,7 @@ export interface ExportVideoSourceRect {
 }
 
 /**
- * E24: a video or an image drawn over the segments for `[fromUs, toUs)` of the
+ * A video or an image drawn over the segments for `[fromUs, toUs)` of the
  * output timeline. Layouts (side by side, grids, picture in picture) are boxes
  * the app computes. Layers draw above the segment's picture in order of `z`
  * (lower first; equal `z` keeps the list order), below `overlays`; `texts` are
@@ -609,7 +651,7 @@ export interface ExportVideoLayer {
    * (0..4, default 1; 0 = silent). Ignored for images and other `audio` sources.
    */
   volume?: number;
-  /** E25: the layer's own colour (not inherited from the options). */
+  /** The layer's own colour (not inherited from the options). */
   colorOverride?: VideoColorOverride;
   lut?: VideoLut;
 }
@@ -714,12 +756,12 @@ export interface ExportVideoReport {
     matrix: number;
     range: number;
   };
-  /** E25: what the file is: `sdr`, `hlg` or `pq`, at `bitDepth` bits. */
+  /** What the file is: `sdr`, `hlg` or `pq`, at `bitDepth` bits. */
   dynamicRange: 'sdr' | 'hlg' | 'pq';
   bitDepth: number;
-  /** E25: Dolby Vision written: `none` or `8.4`. */
+  /** Dolby Vision written: `none` or `8.4`. */
   dolbyVision: string;
-  /** E25: static HDR metadata written (PQ). */
+  /** Static HDR metadata written (PQ). */
   masteringDisplay?: { maxLuminance: number; minLuminance: number };
   contentLight?: { maxCll: number; maxFall: number };
   width: number;
@@ -737,7 +779,7 @@ export interface ExportVideoReport {
   /** Frames the export waited for from the decoder. */
   decodeWaits: number;
   decodedFrames: number;
-  /** Video decoders open at once at the peak (E24: one per video shown together). */
+  /** Video decoders open at once at the peak (one per video shown together). */
   decoders: number;
   decoderSeeks: number;
   configAfterFrames: number;
@@ -779,7 +821,7 @@ export interface ExportVideoOptions {
   segments?: ExportVideoSegment[];
   maxSide?: number;
   /**
-   * The frame of the picture (E23): size and background. See
+   * The frame of the picture: size and background. See
    * `ExportVideoCanvas`; `getExportOutputSize` tells the resulting size.
    */
   canvas?: ExportVideoCanvas;
@@ -793,30 +835,30 @@ export interface ExportVideoOptions {
   audio?: ExportVideoAudio;
   /** Images blended over the picture before encoding (e.g. burned-in captions). */
   overlays?: ExportVideoOverlay[];
-  /** E24: videos and images over the segments (picture in picture, side by side, grids). */
+  /** Videos and images over the segments (picture in picture, side by side, grids). */
   layers?: ExportVideoLayer[];
   /**
-   * E25: the default colour look of every clip segment (a segment's own
+   * The default colour look of every clip segment (a segment's own
    * `colorOverride` / `lut` wins). Layers carry their own.
    */
   colorOverride?: VideoColorOverride;
   lut?: VideoLut;
   /**
-   * E25: `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC,
+   * `sdr` (default; HDR and Log tone mapped) or `keepHdr` (10-bit HEVC,
    * see `VideoDynamicRange`). Without an encoder that writes it the export
    * fails with `VIDEO_HDR_EXPORT_UNSUPPORTED` (see `getHdrExportSupport()`).
    */
   dynamicRange?: VideoDynamicRange;
-  /** E25, `keepHdr`: `hlg` or `pq` (default: the main clip's own; HLG for Apple Log and Dolby Vision 8.4). */
+  /** With `keepHdr`: `hlg` or `pq` (default: the main clip's own; HLG for Apple Log and Dolby Vision 8.4). */
   hdrFormat?: 'hlg' | 'pq';
   /**
-   * E25: Dolby Vision of the source is always dropped (its base layer is
+   * Dolby Vision of the source is always dropped (its base layer is
    * shown). `regenerate` (keep-HDR HLG, Apple, `getHdrExportSupport().dolbyVision`)
    * writes Dolby Vision 8.4 metadata VideoToolbox derives from the picture.
    */
   dolbyVision?: 'drop' | 'regenerate';
   /**
-   * Texts and captions burned into the picture (E26): laid out and drawn
+   * Texts and captions burned into the picture: laid out and drawn
    * natively on the GPU compositor, so the preview (`createVideoPreviewPlayer`
    * `texts`) shows the same picture. Word highlighting follows `words[]`.
    * Times are on the output timeline.

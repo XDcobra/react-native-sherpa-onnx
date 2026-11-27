@@ -31,7 +31,8 @@ jest.mock('react-native', () => {
   };
 });
 
-import { createAudioMixer, encodeMixPlan } from '../index';
+import { createAudioMixer } from '../index';
+import { encodeMixPlan } from '../wire';
 import type { MixPlan } from '../types';
 import { exportVideo } from '../../videobuffer';
 

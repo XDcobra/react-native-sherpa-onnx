@@ -94,8 +94,8 @@ struct OcrRecognizeRequest {
   OcrVlmRawMode raw_mode = OcrVlmRawMode::kAccepted;
 };
 
-inline constexpr const char* kOcrErrInstructionFamilyMismatch =
-    "OCR_INSTRUCTION_FAMILY_MISMATCH";
+inline constexpr const char* kOcrErrInstructionModelTypeMismatch =
+    "OCR_INSTRUCTION_MODEL_TYPE_MISMATCH";
 inline constexpr const char* kOcrErrInstructionUnsupported =
     "OCR_INSTRUCTION_UNSUPPORTED";
 inline constexpr const char* kOcrErrInvalidRegion = "OCR_INVALID_REGION";

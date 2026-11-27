@@ -220,8 +220,7 @@ export interface AudioMixer {
   /**
    * Makes the mix the sound of a video preview instead of the clip's track
    * (the preview's position is the mix position; its own output stops).
-   * `null` gives the preview its track back. Segments, blanks and drift
-   * checks come with E5.
+   * `null` gives the preview its track back.
    * @throws {Error} `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` — the preview's clip has no playable audio track.
    */
   attachToPreview(

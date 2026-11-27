@@ -3,7 +3,7 @@ import {
   flattenExportSegments,
   normalizeExportOverlays,
   normalizeExportSegments,
-} from '../videobuffer';
+} from '../videobuffer/exportComposition';
 import { buildFraming, canvasColorOf } from '../videobuffer/framing';
 import { normalizeExportLayers } from '../videobuffer/layers';
 import type {
@@ -23,9 +23,9 @@ export interface NativeComposition {
   segments: number[];
   overlays: ExportVideoOverlay[];
   audio: 'track' | 'none' | 'mix';
-  /** E23: canvas and one look per segment (`exportVideo`'s framing), or none. */
+  /** Canvas and one look per segment (`exportVideo`'s framing), or none. */
   framing?: number[];
-  /** E23: `canvas.background.color` as written (parsed natively), or none. */
+  /** `canvas.background.color` as written (parsed natively), or none. */
   canvasColor?: string;
 }
 

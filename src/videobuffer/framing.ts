@@ -5,6 +5,7 @@ import type {
   ExportVideoSegment,
 } from './types';
 import { sdkError } from '../sdkError';
+import { VideoBufferErrorCode } from './types';
 
 /** The largest canvas blur, a fraction of the canvas's shorter side. */
 const MAX_BLUR_RADIUS = 0.25;
@@ -19,7 +20,10 @@ export function normalizeFit(
 ): ExportVideoFit | undefined {
   if (fit === undefined) return undefined;
   if (fit !== 'fill' && fit !== 'fit') {
-    throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} must be 'fill' or 'fit'`);
+    throw sdkError(
+      VideoBufferErrorCode.INVALID_ARGUMENT,
+      `${at} must be 'fill' or 'fit'`
+    );
   }
   return fit;
 }
@@ -30,7 +34,10 @@ export function normalizeCrop(
 ): ExportVideoCrop | undefined {
   if (crop === undefined) return undefined;
   if (crop === null || typeof crop !== 'object') {
-    throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} must be an object`);
+    throw sdkError(
+      VideoBufferErrorCode.INVALID_ARGUMENT,
+      `${at} must be an object`
+    );
   }
   const x = crop.x ?? 0.5;
   const y = crop.y ?? 0.5;
@@ -42,16 +49,22 @@ export function normalizeCrop(
     y < 0 ||
     y > 1
   ) {
-    throw sdkError('VIDEO_INVALID_ARGUMENT', `${at}.x and .y must be 0..1`);
+    throw sdkError(
+      VideoBufferErrorCode.INVALID_ARGUMENT,
+      `${at}.x and .y must be 0..1`
+    );
   }
   if (!isFiniteNumber(crop.zoom) || crop.zoom < 1 || crop.zoom > 32) {
-    throw sdkError('VIDEO_INVALID_ARGUMENT', `${at}.zoom must be 1..32`);
+    throw sdkError(
+      VideoBufferErrorCode.INVALID_ARGUMENT,
+      `${at}.zoom must be 1..32`
+    );
   }
   return { x, y, zoom: crop.zoom };
 }
 
 /**
- * Native wire format of the canvas and the framing (E23), or `undefined` when
+ * Native wire format of the canvas and the framing, or `undefined` when
  * the options ask for none (the export is then exactly what it was before):
  * `[width, height, background (0 none, 1 blur, 2 color), blurRadius]` (the
  * blur in pixels of the canvas as declared), then
@@ -90,7 +103,10 @@ export function buildFraming(
   let radius = 0;
   if (canvas !== undefined) {
     if (canvas === null || typeof canvas !== 'object') {
-      throw sdkError('VIDEO_INVALID_ARGUMENT', 'canvas must be an object');
+      throw sdkError(
+        VideoBufferErrorCode.INVALID_ARGUMENT,
+        'canvas must be an object'
+      );
     }
     for (const [name, v] of [
       ['width', canvas.width],
@@ -98,7 +114,7 @@ export function buildFraming(
     ] as const) {
       if (!isFiniteNumber(v) || v < 1 || v > 16384) {
         throw sdkError(
-          'VIDEO_INVALID_ARGUMENT',
+          VideoBufferErrorCode.INVALID_ARGUMENT,
           `canvas.${name} must be a number 1..16384`
         );
       }
@@ -109,21 +125,21 @@ export function buildFraming(
     if (background !== undefined) {
       if (background === null || typeof background !== 'object') {
         throw sdkError(
-          'VIDEO_INVALID_ARGUMENT',
+          VideoBufferErrorCode.INVALID_ARGUMENT,
           'canvas.background must be an object'
         );
       }
       if (background.blur !== undefined) {
         if (background.color !== undefined) {
           throw sdkError(
-            'VIDEO_INVALID_ARGUMENT',
+            VideoBufferErrorCode.INVALID_ARGUMENT,
             'canvas.background is either { blur } or { color }'
           );
         }
         const r = background.blur?.radius;
         if (!isFiniteNumber(r) || r < 0 || r > MAX_BLUR_RADIUS) {
           throw sdkError(
-            'VIDEO_INVALID_ARGUMENT',
+            VideoBufferErrorCode.INVALID_ARGUMENT,
             `canvas.background.blur.radius must be 0..${MAX_BLUR_RADIUS} (of the canvas's shorter side)`
           );
         }
@@ -134,7 +150,7 @@ export function buildFraming(
         bg = 2;
       } else {
         throw sdkError(
-          'VIDEO_INVALID_ARGUMENT',
+          VideoBufferErrorCode.INVALID_ARGUMENT,
           'canvas.background is either { blur } or { color }'
         );
       }

@@ -1,5 +1,5 @@
 /**
- * Native audio mixer (E21) — public API for react-native-sherpa-onnx/audiomix.
+ * Native audio mixer — public API for react-native-sherpa-onnx/audiomix.
  *
  * JavaScript sends a mix plan and gets small values back; the sources and
  * the mixed audio stay in native memory.
@@ -100,11 +100,11 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
   )) as Record<string, unknown>;
   let info = parseInfo(raw, plan);
   const mixerId = info.mixerId;
-  let released = false;
+  let destroyed = false;
   const live = () => {
-    if (released) {
+    if (destroyed) {
       throw Object.assign(
-        sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was released'),
+        sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was destroyed'),
         {
           code: 'AUDIO_MIX_NOT_FOUND',
         }
@@ -231,16 +231,14 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
       );
     },
     async destroy() {
-      if (released) return;
-      released = true;
+      if (destroyed) return;
+      destroyed = true;
       await native.destroyAudioMixer(mixerId);
     },
   };
   return mixer;
 }
 
-export { encodeMixPlan } from './wire';
-export type { MixPlanWire } from './wire';
 export type {
   AudioMixer,
   AudioMixerInfo,

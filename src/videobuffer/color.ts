@@ -2,15 +2,18 @@ import type { FileSource } from '../fileio/types';
 import type {
   ExportVideoLayer,
   ExportVideoSegment,
+  VideoColorCurve,
   VideoColorLook,
   VideoColorOverride,
   VideoDynamicRange,
   VideoLut,
+  VideoProbeColor,
 } from './types';
 import { sdkError } from '../sdkError';
+import { VideoBufferErrorCode } from './types';
 
 /**
- * E25: the colour of a composition, checked, and its native wire object
+ * The colour of a composition, checked, and its native wire object
  * (`compose::ColourSpec`): `{ dynamicRange, hdrFormat, dolbyVision, luts,
  * pieces }` with one look per segment and the layers' looks. LUT files go as
  * FileSources the bridge resolves to paths; nothing is parsed here.
@@ -40,7 +43,7 @@ export type PreparedColor = {
 };
 
 function fail(at: string, what: string): never {
-  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} ${what}`);
+  throw sdkError(VideoBufferErrorCode.INVALID_ARGUMENT, `${at} ${what}`);
 }
 
 function isFileSource(v: unknown): v is FileSource {
@@ -217,4 +220,60 @@ export function prepareColor(
   if (o.dolbyVision !== undefined) wire.dolbyVision = o.dolbyVision;
   if (pieces) wire.pieces = pieces;
   return { wire, layers: layerLooks };
+}
+
+const PROBE_CURVES: readonly VideoColorCurve[] = [
+  'sdr',
+  'hlg',
+  'pq',
+  'appleLog',
+  'log',
+  'unknown',
+];
+
+/** The probe's colour: H.273 codes plus the native extras (`colorJson`). */
+export function parseProbeColor(
+  color: Record<string, unknown>,
+  extrasJson: unknown
+): VideoProbeColor {
+  let x: Record<string, unknown> = {};
+  if (typeof extrasJson === 'string' && extrasJson.length > 0) {
+    try {
+      x = JSON.parse(extrasJson) as Record<string, unknown>;
+    } catch {
+      x = {};
+    }
+  }
+  const transfer = Number(color.transfer ?? 2);
+  // Without the native extras (an older bridge), the curve the H.273 code names.
+  const fromTransfer: VideoColorCurve =
+    transfer === 16
+      ? 'pq'
+      : transfer === 18
+      ? 'hlg'
+      : [1, 2, 6, 7, 13, 14, 15].includes(transfer)
+      ? 'sdr'
+      : 'unknown';
+  const curve = PROBE_CURVES.includes(x.curve as VideoColorCurve)
+    ? (x.curve as VideoColorCurve)
+    : fromTransfer;
+  const out: VideoProbeColor = {
+    primaries: Number(color.primaries ?? 2),
+    transfer: Number(color.transfer ?? 2),
+    matrix: Number(color.matrix ?? 2),
+    range: Number(color.range ?? 0),
+    curve,
+    bitDepth: typeof x.bitDepth === 'number' ? x.bitDepth : 8,
+  };
+  if (x.dolbyVision && typeof x.dolbyVision === 'object') {
+    out.dolbyVision = x.dolbyVision as VideoProbeColor['dolbyVision'];
+  }
+  if (x.masteringDisplay && typeof x.masteringDisplay === 'object') {
+    out.masteringDisplay =
+      x.masteringDisplay as VideoProbeColor['masteringDisplay'];
+  }
+  if (x.contentLight && typeof x.contentLight === 'object') {
+    out.contentLight = x.contentLight as VideoProbeColor['contentLight'];
+  }
+  return out;
 }

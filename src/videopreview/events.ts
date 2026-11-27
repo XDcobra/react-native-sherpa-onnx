@@ -6,6 +6,7 @@ import type {
   VideoPreviewEventType,
   VideoPreviewSeekResult,
 } from './types';
+import { toPreviewErrorCode } from './validate';
 
 const SEEK_STATUSES: ReadonlyArray<VideoPreviewSeekResult['status']> = [
   'completed',
@@ -190,7 +191,7 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
     case 'error':
       return {
         type: 'error',
-        code: (p.code as never) ?? 'VIDEO_PREVIEW_INVALID_STATE',
+        code: toPreviewErrorCode(p.code),
         message: String(p.message ?? ''),
       };
     default:
