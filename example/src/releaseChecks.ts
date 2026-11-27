@@ -620,7 +620,8 @@ async function heldAudioChecks(
     });
 
     // The export starts at the oldest frame (5 s); the sound it holds starts
-    // 34.667 ms later: about 555 samples at 16 kHz of silence, then the tone.
+    // 34.667 ms later: about 555 samples at 16 kHz of silence, then the tone
+    // (RMS 0.0625 in the clip, as the export keeps it).
     // The range is given: without fromUs the export starts at the timeline's
     // start, which this buffer no longer holds (VIDEO_FRAME_EVICTED).
     const out = await exportVideo(
@@ -651,8 +652,8 @@ async function heldAudioChecks(
         Math.abs(exportedSamples - 48000) <= 16 &&
         silenceRms >= 0 &&
         silenceRms < 0.005 &&
-        toneRms > 0.08 &&
-        toneRms < 0.1,
+        toneRms > 0.055 &&
+        toneRms < 0.07,
       exportedAudio: exportedTrack != null,
       exportedSamples,
       silenceRms,
