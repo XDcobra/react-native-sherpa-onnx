@@ -47,7 +47,7 @@ export function useVideoPreviewPlayer(
     void createVideoPreviewPlayer(resolved, optionsRef.current)
       .then((p) => {
         if (cancelled) {
-          void p.release();
+          void p.destroy();
           return;
         }
         created = p;
@@ -60,7 +60,7 @@ export function useVideoPreviewPlayer(
     return () => {
       cancelled = true;
       if (created) {
-        void created.release();
+        void created.destroy();
       }
       setPlayer(null);
     };

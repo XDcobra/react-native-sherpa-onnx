@@ -65,7 +65,7 @@ function createDiarizationPipelineHandle(
 }
 
 /**
- * Create an online speaker-diarization engine. Call `release()` when finished.
+ * Create an online speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or the model is an offline one.
  * @throws {Error} `DIARIZATION_INIT_ERROR` — the model path could not be resolved or native init failed.
  */
@@ -236,7 +236,7 @@ export async function createStreamingDiarization(
       await SherpaOnnx.resetStreamingDiarization(instanceId);
     },
 
-    async release(): Promise<void> {
+    async destroy(): Promise<void> {
       if (released) return;
       released = true;
       await SherpaOnnx.releaseStreamingDiarization(instanceId);

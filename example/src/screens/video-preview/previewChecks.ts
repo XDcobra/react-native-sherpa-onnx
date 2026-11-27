@@ -222,7 +222,7 @@ async function clipChecks(
   } finally {
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await releaseVideoBuffer(buffer);
   }
   return out;
@@ -255,7 +255,7 @@ async function liveStartChecks(
     const o = oldest.initialSnapshot;
     const toEdge = await oldest.seekToLiveEdge();
     const afterEdge = await oldest.getSnapshot();
-    await oldest.release();
+    await oldest.destroy();
     out.push({
       name: 'seekToLiveEdge_result',
       ok:
@@ -352,7 +352,7 @@ async function liveStartChecks(
     });
     show(null);
     await sleep(200);
-    await atEdge.release();
+    await atEdge.destroy();
   } finally {
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -398,7 +398,7 @@ async function liveResyncCheck(
       },
     };
   } finally {
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -482,7 +482,7 @@ async function liveGrowingCheck(
     };
   } finally {
     for (const off of offs) off();
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -593,7 +593,7 @@ async function ingestWhileLiveChecks(
   } finally {
     show(null);
     await sleep(200);
-    await player?.release();
+    await player?.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -659,7 +659,7 @@ async function audioEdgeChecks(
   } finally {
     show(null);
     await sleep(200);
-    await p1.release();
+    await p1.destroy();
     await finalizeLiveVideoBuffer(stalled).catch(() => undefined);
     await releaseVideoBuffer(stalled).catch(() => undefined);
   }
@@ -705,7 +705,7 @@ async function audioEdgeChecks(
   } finally {
     show(null);
     await sleep(200);
-    await p2.release();
+    await p2.destroy();
     await finalizeLiveVideoBuffer(growing).catch(() => undefined);
     await ingest.catch(() => undefined);
     await releaseVideoBuffer(growing).catch(() => undefined);
@@ -771,7 +771,7 @@ async function evictionCheck(
   } finally {
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -815,7 +815,7 @@ async function noAudioPacingCheck(
   } finally {
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -888,7 +888,7 @@ async function attachBeforeConfigCheck(
     offErr();
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -992,7 +992,7 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
     off();
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -1078,7 +1078,7 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
     off();
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await ingest.catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
@@ -1109,7 +1109,7 @@ async function underrunCheck(
   } finally {
     show(null);
     await sleep(200);
-    await clean.release();
+    await clean.destroy();
     await releaseVideoBuffer(buffer);
   }
   // Starved: a buffer that still records whose sound ends at 1.5 s while its
@@ -1145,7 +1145,7 @@ async function underrunCheck(
   } finally {
     show(null);
     await sleep(200);
-    await starvedPlayer.release();
+    await starvedPlayer.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
   }
@@ -1225,7 +1225,7 @@ async function keyframeSeekDropsCheck(
   } finally {
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await releaseVideoBuffer(buffer);
   }
 }
@@ -1305,7 +1305,7 @@ async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
     offResync();
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await ingest.catch(() => undefined);
     await releaseVideoBuffer(live).catch(() => undefined);
@@ -1357,7 +1357,7 @@ async function decoderBusyCheck(
     }
     const afterReject = await second.getSnapshot();
     const secondShown = waitEvent(second, 'firstFrameRendered', 4000);
-    await first.release();
+    await first.destroy();
     firstReleased = true;
     const t0 = Date.now();
     const secondFrame = await secondShown.promise;
@@ -1404,8 +1404,8 @@ async function decoderBusyCheck(
     showSecond(null);
     show(null);
     await sleep(200);
-    if (!firstReleased) await first.release().catch(() => undefined);
-    await second.release().catch(() => undefined);
+    if (!firstReleased) await first.destroy().catch(() => undefined);
+    await second.destroy().catch(() => undefined);
     await releaseVideoBuffer(buffer).catch(() => undefined);
     await configureCodecs({
       budgets: { swVideoDecode: prevSw?.max ?? 1 },
@@ -1441,7 +1441,7 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
       elapsedMs: elapsed,
     };
   } finally {
-    await player.release();
+    await player.destroy();
     await releaseVideoBuffer(buffer).catch(() => undefined);
   }
 }
@@ -1524,7 +1524,7 @@ async function bframeSeekCheck(
   } finally {
     show(null);
     await sleep(200);
-    await player.release();
+    await player.destroy();
     await releaseVideoBuffer(buffer).catch(() => undefined);
   }
 }
@@ -1561,7 +1561,7 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
       audio: { source: 'none' },
     });
     const oracle = await seekAll(offPlayer);
-    await offPlayer.release();
+    await offPlayer.destroy();
 
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
     const livePlayer = await createVideoPreviewPlayer(live, {
@@ -1582,7 +1582,7 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
     // The preview learns the finish at its next live refresh (100 ms).
     await sleep(400);
     const snap = await livePlayer.getSnapshot();
-    await livePlayer.release();
+    await livePlayer.destroy();
     const info = (await getVideoBufferInfo(live.bufferId)) as {
       frameCount: number;
       liveEdgeUs?: number;

@@ -97,7 +97,7 @@ export default function VideoPreviewScreen() {
         const currentPlayer = playerLocal;
         playerLocal = null;
         try {
-          await currentPlayer.release();
+          await currentPlayer.destroy();
         } catch {
           // ignore
         }

@@ -144,7 +144,7 @@ describe('videopreview api', () => {
       'vprev_1',
       true
     );
-    await p.release();
+    await p.destroy();
     await expect(p.play()).rejects.toMatchObject({
       code: VideoPreviewErrorCode.VIDEO_PREVIEW_RELEASED,
     });
@@ -191,7 +191,7 @@ describe('videopreview api', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mockNative.videoPreviewPlay).toHaveBeenCalled();
-    await p.release();
+    await p.destroy();
   });
 
   it('does not replay on ended when loop is off', async () => {
@@ -206,7 +206,7 @@ describe('videopreview api', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mockNative.videoPreviewPlay).not.toHaveBeenCalled();
-    await p.release();
+    await p.destroy();
   });
 
   it('sends startAtMs, live and volume to the native create', async () => {
@@ -289,7 +289,7 @@ describe('videopreview api', () => {
       actualMs: 2533,
     });
     await expect(p.stepFrame(1)).resolves.toMatchObject({ actualMs: 2533 });
-    await p.release();
+    await p.destroy();
   });
 
   it('passes clamped and superseded seek results through, times as numbers', async () => {
@@ -315,7 +315,7 @@ describe('videopreview api', () => {
       requestedMs: -500,
       actualMs: 0,
     });
-    await p.release();
+    await p.destroy();
   });
 
   it('a release during a seek rejects it without onError', async () => {
@@ -329,7 +329,7 @@ describe('videopreview api', () => {
         })
     );
     const seek = p.seekTo(1000);
-    await p.release();
+    await p.destroy();
     rejectSeek(
       Object.assign(new Error('released'), { code: 'VIDEO_PREVIEW_RELEASED' })
     );
@@ -358,7 +358,7 @@ describe('videopreview api', () => {
       false,
       expect.any(String)
     );
-    await p.release();
+    await p.destroy();
   });
 
   it('delivers liveEdgeResync with the lag and the new position', async () => {
@@ -374,7 +374,7 @@ describe('videopreview api', () => {
       { type: 'liveEdgeResync', lagMs: 4400, newMs: 4500 },
     ]);
     off();
-    await p.release();
+    await p.destroy();
   });
 });
 

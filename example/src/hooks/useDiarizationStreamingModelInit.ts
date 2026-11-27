@@ -192,7 +192,7 @@ export function useDiarizationStreamingModelInit(
   const releaseCurrentEngine = useCallback(async () => {
     const previous = engineRef.current;
     if (!previous) return;
-    await previous.release().catch(() => {});
+    await previous.destroy().catch(() => {});
     engineRef.current = null;
     clearDiarizationStreamingCache();
   }, []);
@@ -363,7 +363,7 @@ export function useDiarizationStreamingModelInit(
     const engine = engineRef.current;
     if (engine) {
       try {
-        await engine.release();
+        await engine.destroy();
       } catch (err) {
         console.error(
           'useDiarizationStreamingModelInit: Failed to release:',
