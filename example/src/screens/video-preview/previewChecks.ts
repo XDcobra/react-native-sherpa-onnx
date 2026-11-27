@@ -4,6 +4,7 @@ import {
   ExternalDirectoryPath,
   exists,
   moveFile,
+  readFile,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import {
@@ -20,6 +21,8 @@ import {
   type VideoPreviewEventOf,
   type VideoPreviewEventType,
   type VideoPreviewPlayer,
+  type VideoPreviewPlayerOptions,
+  type VideoPreviewRendererMode,
   type VideoPreviewSeekResult,
 } from 'react-native-sherpa-onnx/videopreview';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -65,6 +68,38 @@ export async function previewChecksRequested(): Promise<boolean> {
 
 type CaseResult = { name: string; ok: boolean; [key: string]: unknown };
 
+/**
+ * The request's `renderer` (`'auto'`, `'compositor'` or `'legacy'`), passed to
+ * every preview the checks make; unset: the player's default (`'auto'`).
+ */
+let requestedRenderer: VideoPreviewRendererMode | undefined;
+
+/** `createVideoPreviewPlayer` with the request's renderer. */
+function createCheckPlayer(
+  source: Parameters<typeof createVideoPreviewPlayer>[0],
+  options?: VideoPreviewPlayerOptions
+): Promise<VideoPreviewPlayer> {
+  return createVideoPreviewPlayer(
+    source,
+    requestedRenderer ? { ...options, renderer: requestedRenderer } : options
+  );
+}
+
+/** The renderer named in `request.json`, or undefined (any other value too). */
+async function readRequestedRenderer(
+  dir: string
+): Promise<VideoPreviewRendererMode | undefined> {
+  try {
+    const raw = JSON.parse(await readFile(`${dir}/request.json`, 'utf8')) as {
+      renderer?: unknown;
+    };
+    const r = raw?.renderer;
+    return r === 'auto' || r === 'compositor' || r === 'legacy' ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Mounts a `VideoPreviewView` for the player (null unmounts it). */
 export type ShowPlayer = (player: VideoPreviewPlayer | null) => void;
 
@@ -109,7 +144,7 @@ async function clipChecks(
 ): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
+  const player = await createCheckPlayer(buffer, {
     startAtUs: 1_500_000,
   });
   try {
@@ -247,11 +282,11 @@ async function liveStartChecks(
     // The clip goes in at once; the buffer keeps recording until finalize.
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
     const edgeAtCreateUs = await liveEdgeUs(live.bufferId);
-    const atEdge = await createVideoPreviewPlayer(live, {
+    const atEdge = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'liveEdge', targetLatencyMs: 500 },
     });
-    const oldest = await createVideoPreviewPlayer(live, {
+    const oldest = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'oldest' },
     });
@@ -370,7 +405,7 @@ async function liveResyncCheck(
   // The preview follows an empty recording buffer, then the producer delivers
   // the whole clip at once: the edge is far ahead of the playhead.
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'liveEdge', targetLatencyMs: 500, maxLatencyMs: 1500 },
   });
@@ -416,7 +451,7 @@ async function liveGrowingCheck(
   // the preview follows from the start. The ingest runs on a native worker,
   // so the preview's snapshot and the buffer's edge are read while it runs.
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
   });
   const progress: Array<{ positionUs: number; liveEdgeUs: number | null }> = [];
@@ -482,6 +517,7 @@ async function liveGrowingCheck(
         liveEdgeUs: snap.liveEdgeUs,
         framesRendered: snap.stats.framesRendered,
         framesDropped: snap.stats.framesDropped,
+        renderer: snap.stats.renderer,
       },
     };
   } finally {
@@ -523,7 +559,7 @@ async function ingestWhileLiveChecks(
     const during = await getPipelineVideoBufferInfo(live.bufferId);
     const infoMs = Date.now() - t0;
     const t1 = Date.now();
-    player = await createVideoPreviewPlayer(live, {
+    player = await createCheckPlayer(live, {
       live: { startAt: 'liveEdge', targetLatencyMs: 500 },
     });
     const createMs = Date.now() - t1;
@@ -638,7 +674,7 @@ async function audioEdgeChecks(
 
   const stalled = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(clip, stalled, { pacing: 'asFast' });
-  const p1 = await createVideoPreviewPlayer(stalled, {
+  const p1 = await createCheckPlayer(stalled, {
     live: { startAt: 'liveEdge', targetLatencyMs: 500 },
   });
   try {
@@ -674,7 +710,7 @@ async function audioEdgeChecks(
     pacing: 'realtime',
   });
   await sleep(500);
-  const p2 = await createVideoPreviewPlayer(growing, {
+  const p2 = await createCheckPlayer(growing, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
   try {
@@ -735,7 +771,7 @@ async function evictionCheck(
     pacing: 'realtime',
   });
   await sleep(500);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
@@ -792,7 +828,7 @@ async function noAudioPacingCheck(
   // display about as fast as the position moves), it does not race ahead.
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
@@ -835,7 +871,7 @@ async function attachBeforeConfigCheck(
   // yet. The renderer waits for it and shows the first frame once the
   // producer's first packets arrive, without an error.
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
@@ -938,7 +974,7 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
   // hold the preview plays on at the speed of real time.
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
@@ -1018,7 +1054,7 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
     pacing: 'realtime',
   });
   await sleep(400);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
   const states: StateAt[] = [];
@@ -1099,7 +1135,7 @@ async function underrunCheck(
 ): Promise<CaseResult> {
   // Clean: play, pause, seek, play to the end; the output never runs dry.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const clean = await createVideoPreviewPlayer(buffer);
+  const clean = await createCheckPlayer(buffer);
   let cleanUnderruns = -1;
   let cleanEnded = false;
   try {
@@ -1127,7 +1163,7 @@ async function underrunCheck(
   );
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(shortAudio, live, { pacing: 'asFast' });
-  const starvedPlayer = await createVideoPreviewPlayer(live, {
+  const starvedPlayer = await createCheckPlayer(live, {
     live: { startAt: 'oldest' },
   });
   try {
@@ -1205,7 +1241,7 @@ async function keyframeSeekDropsCheck(
   // A keyframe seek shows a frame before its target while the clock stands at
   // the target: that frame is not late (iOS counts frames handed late).
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
+  const player = await createCheckPlayer(buffer, {
     audio: { source: 'none' },
   });
   try {
@@ -1254,7 +1290,7 @@ async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
     pacing: 'realtime',
   });
   await sleep(400);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50, maxLatencyMs: 500 },
   });
   const resyncs: Array<{ lagMs: number; newUs: number; audio?: string }> = [];
@@ -1340,11 +1376,11 @@ async function decoderBusyCheck(
   const prevSw = slot(before, 'swVideoDecode');
   await configureCodecs({ budgets: { swVideoDecode: 1 } });
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const first = await createVideoPreviewPlayer(buffer, {
+  const first = await createCheckPlayer(buffer, {
     decodePolicy: 'software',
     audio: { source: 'none' },
   });
-  const second = await createVideoPreviewPlayer(buffer, {
+  const second = await createCheckPlayer(buffer, {
     decodePolicy: 'software',
     audio: { source: 'none' },
   });
@@ -1426,7 +1462,7 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
   // display slot) and the position moves in real time. Before, nothing fed
   // the sound and the position stood at 0.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer);
+  const player = await createCheckPlayer(buffer);
   try {
     await player.play();
     const t0 = Date.now();
@@ -1495,7 +1531,7 @@ async function bframeSeekCheck(
 ): Promise<CaseResult> {
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
+  const player = await createCheckPlayer(buffer, {
     audio: { source: 'none' },
     ...(software ? { decodePolicy: 'software' as const } : {}),
   });
@@ -1567,14 +1603,14 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
   const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   const exportPath = `${baseDir()}/bframe_export.mp4`;
   try {
-    const offPlayer = await createVideoPreviewPlayer(offline, {
+    const offPlayer = await createCheckPlayer(offline, {
       audio: { source: 'none' },
     });
     const oracle = await seekAll(offPlayer);
     await offPlayer.destroy();
 
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
-    const livePlayer = await createVideoPreviewPlayer(live, {
+    const livePlayer = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'oldest' },
     });
@@ -1652,10 +1688,17 @@ export async function runPreviewChecks(
   const dir = baseDir();
   const cases: CaseResult[] = [];
   let error: string | null = null;
+  requestedRenderer = await readRequestedRenderer(dir);
+  const renderer = requestedRenderer ?? 'auto';
+  console.log(`[PREVIEW-CHECKS] renderer ${renderer}`);
   const save = () =>
     writeFile(
       `${dir}/result.json`,
-      JSON.stringify({ platform: Platform.OS, cases, error }, null, 2),
+      JSON.stringify(
+        { platform: Platform.OS, renderer, cases, error },
+        null,
+        2
+      ),
       'utf8'
     );
   const step = async (name: string, run: () => Promise<void>) => {
