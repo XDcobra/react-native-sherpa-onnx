@@ -21,7 +21,7 @@
  */
 import type { FileSource } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { resolveOfflineVideoBufferId } from '../videobuffer';
+import { resolveOfflineVideoBufferId } from '../videobuffer/ids';
 import type { MixClip, MixFadeCurve, MixPlan } from './types';
 import { sdkError } from '../sdkError';
 

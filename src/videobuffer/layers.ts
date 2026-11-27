@@ -8,9 +8,10 @@ import type {
   ExportVideoVideoSource,
 } from './types';
 import { sdkError } from '../sdkError';
+import { VideoBufferErrorCode } from './types';
 
 /**
- * E24 / E15 / E16: the sources and layers of a composition, checked, and the
+ * The sources and layers of a composition, checked, and the
  * native wire object `{ sources, pieces, layers }` (`compose::CompositionSpec`).
  * Videos given as files are opened as offline VideoBuffers for the call (the
  * preview keeps them for its lifetime); images go as FileSources the bridge
@@ -26,7 +27,7 @@ function isFraction(v: unknown): v is number {
 }
 
 function fail(at: string, what: string): never {
-  throw sdkError('VIDEO_INVALID_ARGUMENT', `${at} ${what}`);
+  throw sdkError(VideoBufferErrorCode.INVALID_ARGUMENT, `${at} ${what}`);
 }
 
 function isBufferSource(v: unknown): boolean {
@@ -80,7 +81,10 @@ export function normalizeExportLayers(
 ): ExportVideoLayer[] | undefined {
   if (layers === undefined) return undefined;
   if (!Array.isArray(layers)) {
-    throw sdkError('VIDEO_INVALID_ARGUMENT', 'layers must be an array');
+    throw sdkError(
+      VideoBufferErrorCode.INVALID_ARGUMENT,
+      'layers must be an array'
+    );
   }
   return layers.map((l, i) => {
     const at = `layers[${i}]`;
@@ -185,7 +189,7 @@ export function normalizeExportLayers(
     };
     if (sourceRect) out.sourceRect = sourceRect;
     if (border) out.border = border;
-    // E25: checked by `prepareColor`.
+    // Checked by `prepareColor`.
     if (l.colorOverride !== undefined) out.colorOverride = l.colorOverride;
     if (l.lut !== undefined) out.lut = l.lut;
     return out;
@@ -197,7 +201,7 @@ export type CompositionWire = {
   sources: Array<{ video: string } | { image: FileSource }>;
   pieces?: number[];
   layers?: Array<Record<string, unknown>>;
-  /** E25 (`color.ts`). */
+  /** The colour wire object (`color.ts`). */
   color?: ColorWire;
 };
 

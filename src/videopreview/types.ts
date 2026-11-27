@@ -1,6 +1,7 @@
 import type { ViewProps } from 'react-native';
 import type {
   PipelineVideoBufferKind,
+  VideoBufferErrorCodeValue,
   ExportVideoLayer,
   ExportVideoCanvas,
   ExportVideoFit,
@@ -28,9 +29,6 @@ export type VideoPreviewAudioOption =
  * seeks, steps, loop and the end are in output time. It needs the compositor
  * (`renderer` `'auto'` or `'compositor'`; `'legacy'` is refused, the legacy
  * renderers cannot composite) and an offline buffer.
- *
- * Canvas and framing, layers, text and colour join this object as those
- * features reach the export.
  */
 export interface VideoPreviewComposition {
   /**
@@ -41,7 +39,7 @@ export interface VideoPreviewComposition {
   /** Images blended over the picture on the output timeline, as `exportVideo`'s. */
   overlays?: ExportVideoOverlay[];
   /**
-   * E24: videos and images over the segments, as `exportVideo`'s `layers`
+   * Videos and images over the segments, as `exportVideo`'s `layers`
    * (and `segments[].source`). Their files are opened for the player's
    * lifetime (until the composition is replaced or the player destroyed). The
    * preview keeps one decoder per video of the composition open:
@@ -49,14 +47,14 @@ export interface VideoPreviewComposition {
    */
   layers?: ExportVideoLayer[];
   /**
-   * E23: the frame of the picture and how each segment meets it, as
+   * The frame of the picture and how each segment meets it, as
    * `exportVideo`'s. Default: the player's `canvas` / `fit` / `crop`.
    */
   canvas?: ExportVideoCanvas;
   fit?: ExportVideoFit;
   crop?: ExportVideoCrop;
   /**
-   * E25: the default colour look of the clip segments (a segment's own
+   * The default colour look of the clip segments (a segment's own
    * `colorOverride` / `lut` wins), as `exportVideo`'s. The preview shows the
    * SDR picture of the export (HDR and Log tone mapped).
    */
@@ -75,7 +73,7 @@ export interface VideoPreviewComposition {
     | { source?: 'mix'; mix: MixPlan | AudioMixer };
 }
 
-/** A/V sync readouts of a composition preview (S1). */
+/** A/V sync readouts of a composition preview. */
 export interface VideoPreviewSyncStats {
   /**
    * Audio minus picture when a frame is handed to the display, from the audio
@@ -265,7 +263,7 @@ export type VideoPreviewEvent =
   | VideoPreviewAudioUnavailableEvent
   | { type: 'audioInterrupted'; reason: 'focusLoss' | 'sessionInterruption' }
   | { type: 'ended' }
-  | { type: 'error'; code: VideoPreviewErrorCode; message: string };
+  | { type: 'error'; code: VideoPreviewErrorCodeValue; message: string };
 
 export type VideoPreviewEventType = VideoPreviewEvent['type'];
 export type VideoPreviewEventOf<T extends VideoPreviewEventType> = Extract<
@@ -300,10 +298,24 @@ export const VideoPreviewErrorCode = {
 export type VideoPreviewErrorCode =
   (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode];
 
+/**
+ * What `VideoPreviewError.code` and the `error` event carry: a preview code, or
+ * a video buffer code (`VideoBufferErrorCode`: `VIDEO_BUFFER_NOT_FOUND`,
+ * `VIDEO_CODEC_UNSUPPORTED`, `VIDEO_FRAME_EVICTED`, ...) that reached the preview
+ * from the buffer.
+ */
+export type VideoPreviewErrorCodeValue =
+  | VideoPreviewErrorCode
+  | VideoBufferErrorCodeValue;
+
 export class VideoPreviewError extends Error {
-  readonly code: VideoPreviewErrorCode;
+  readonly code: VideoPreviewErrorCodeValue;
   readonly cause?: unknown;
-  constructor(code: VideoPreviewErrorCode, message: string, cause?: unknown) {
+  constructor(
+    code: VideoPreviewErrorCodeValue,
+    message: string,
+    cause?: unknown
+  ) {
     super(message);
     this.name = 'VideoPreviewError';
     this.code = code;
@@ -350,16 +362,16 @@ export interface VideoPreviewPlayerOptions {
    */
   renderer?: VideoPreviewRendererMode;
   /**
-   * E25: `'sdr'` (default) shows an HDR / Log clip as the export's SDR
+   * `'sdr'` (default) shows an HDR / Log clip as the export's SDR
    * picture (tone mapped on the compositor). `'keepHdr'` shows it as HDR where
    * the display and the surface can (iOS 16+ on an EDR screen: an EDR
    * `CAMetalLayer` in BT.2100 HLG or PQ); everywhere else, and on Android for
-   * now, it stays SDR. `stats().renderer.dynamicRange` reports the result and
+   * now, it stays SDR. `getStatus().stats.renderer.dynamicRange` reports the result and
    * `dynamicRangeReason` why.
    */
   dynamicRange?: 'sdr' | 'keepHdr';
   /**
-   * The picture's frame, as for `exportVideo` (E23): the preview shows the
+   * The picture's frame, as for `exportVideo`: the preview shows the
    * clip on this canvas with `fit` and `crop`, exactly what an export of the
    * same options shows. A framed preview needs the compositor: `'auto'`
    * resolves to it, `'legacy'` is rejected.
@@ -369,12 +381,12 @@ export interface VideoPreviewPlayerOptions {
   crop?: import('../videobuffer/types').ExportVideoCrop;
   /**
    * The size of the picture changed or became known: the canvas, or the
-   * clip's upright size (E23). Called with the initial size right after the
+   * clip's upright size. Called with the initial size right after the
    * player is created, and again from native code when it changes.
    */
   onVideoSizeChanged?: (size: { width: number; height: number }) => void;
   /**
-   * Texts and captions drawn over the picture (E26), the same description and
+   * Texts and captions drawn over the picture, the same description and
    * the same native text engine as `exportVideo({ texts })`, so the preview
    * shows what the export burns in. Times are on the clip's own timeline (0 =
    * its first frame), or with a `composition` on its output timeline. Only the compositor draws them: `'auto'` then means the
@@ -393,9 +405,9 @@ export interface VideoPreviewRendererDecoder {
   provider: string;
   /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the legacy MediaCodec renderer. */
   path: string;
-  /** E24: the composition source it decodes (0 = the clip; a layer or a segment of another video). */
+  /** The composition source it decodes (0 = the clip; a layer or a segment of another video). */
   source?: number;
-  /** E24: `'hardware'` or `'software'`, as the decoder budget opened it (further sources). */
+  /** `'hardware'` or `'software'`, as the decoder budget opened it (further sources). */
   tier?: string;
 }
 
@@ -427,9 +439,9 @@ export interface VideoPreviewRendererStats {
   view: { width: number; height: number } | null;
   /** The decoder was switched once to software after the first one failed. */
   fellBack: boolean;
-  /** E25: what the preview shows (`'sdr'`, or `'hlg'` / `'pq'` on an HDR display). */
+  /** What the preview shows (`'sdr'`, or `'hlg'` / `'pq'` on an HDR display). */
   dynamicRange: 'sdr' | 'hlg' | 'pq';
-  /** E25: why (`'the clip is SDR'`, `'HDR display'`, `'legacy renderer'`, ...). */
+  /** Why (`'the clip is SDR'`, `'HDR display'`, `'legacy renderer'`, ...). */
   dynamicRangeReason: string;
 }
 

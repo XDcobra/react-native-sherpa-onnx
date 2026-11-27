@@ -38,7 +38,7 @@ type SherpaOnnxJSI = {
   ): void;
   takeVisualizationFrames(transferId: string): ArrayBuffer;
   /**
-   * Audio peaks (E11): copies `bucketCount` buckets (`channels * 2` floats
+   * Audio peaks: copies `bucketCount` buckets (`channels * 2` floats
    * each) of a native peaks result into `dest`; `mergeBuckets` > 1 merges
    * neighbours. Returns the buckets written.
    */

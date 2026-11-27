@@ -3524,7 +3524,7 @@ export interface Spec extends TurboModule {
     codedWidth: number;
     codedHeight: number;
     audioCodecName?: string;
-    /** Upright size, rotation (clockwise degrees) and the declared colour (E23). */
+    /** Upright size, rotation (clockwise degrees) and the declared colour. */
     displayWidth: number;
     displayHeight: number;
     rotation: number;
@@ -3534,12 +3534,12 @@ export interface Spec extends TurboModule {
       matrix: number;
       range: number;
     };
-    /** E25: `{ curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }` as JSON. */
+    /** `{ curve, bitDepth, dolbyVision?, masteringDisplay?, contentLight? }` as JSON. */
     colorJson?: string;
   }>;
 
   /**
-   * The size of an export of `options` (E23): `{ maxSide, framing }` with the
+   * The size of an export of `options`: `{ maxSide, framing }` with the
    * canvas in the wire format of `exportVideo` (`framing`), against the clip
    * of `bufferId`. Resolves `{ width, height }`.
    * JS wrapper: `getExportOutputSize` from `react-native-sherpa-onnx/videobuffer`.
@@ -3550,7 +3550,7 @@ export interface Spec extends TurboModule {
   ): Promise<{ width: number; height: number }>;
 
   /**
-   * The decoder budget for a stream (E24): `{ codec, width, height, fps }` in,
+   * The decoder budget for a stream: `{ codec, width, height, fps }` in,
    * `{ max, hardware, software, byMemory, bytesPerDecoder, memoryBudgetBytes,
    * limitedBy, capacity: { present, instances, fps, source } }` out.
    * JS wrapper: `getMaxConcurrentVideoDecoders` / `getVideoDecoderBudget` from
@@ -3559,7 +3559,7 @@ export interface Spec extends TurboModule {
   getMaxConcurrentVideoDecoders(options: Object): Promise<Object>;
 
   /**
-   * E25: what `exportVideo({ dynamicRange: 'keepHdr' })` can write on this
+   * What `exportVideo({ dynamicRange: 'keepHdr' })` can write on this
    * device: `{ hlg, pq, dolbyVision, encoder, reason }`. JS wrapper:
    * `getHdrExportSupport` from `react-native-sherpa-onnx/videobuffer`.
    */
@@ -3671,7 +3671,7 @@ export interface Spec extends TurboModule {
   ): Promise<{ imageBufferId: string }>;
 
   /**
-   * renderVideoThumbnails (G6): the composition's frames at `timesUs` (output
+   * renderVideoThumbnails: the composition's frames at `timesUs` (output
    * times; clip times without a composition), rendered small on the GPU into
    * one image buffer (frame i = thumbnail i). Options: segments as
    * `[from, to, blank]` triples, fromUs, toUs, maxSide (default 160),
@@ -3729,7 +3729,7 @@ export interface Spec extends TurboModule {
 
   createVideoPreviewPlayer(bufferId: string, options?: Object): Promise<Object>;
   /**
-   * E5: the composition a preview plays (segments as `[fromUs, toUs, blankUs]`
+   * The composition a preview plays (segments as `[fromUs, toUs, blankUs]`
    * triples, overlays like `exportVideo`'s, `audio`: `track` | `none` | `mix`).
    * Also the update while it plays. Returns the new snapshot.
    */
@@ -3760,7 +3760,7 @@ export interface Spec extends TurboModule {
   videoPreviewSetLoop(playerId: string, loop: boolean): Promise<void>;
   getVideoPreviewPlayerStatus(playerId: string): Promise<Object>;
   /**
-   * G6: reads back the compositor preview's last presented canvas into a new
+   * Reads back the compositor preview's last presented canvas into a new
    * image buffer. `options.compareTo`: an image buffer id to measure the
    * difference against. Resolves `{ imageBufferId, width, height,
    * sourcePtsUs, sourceFrameIndex, outputPtsUs, psnrDb?, maxError?, meanError? }` or
@@ -3769,7 +3769,7 @@ export interface Spec extends TurboModule {
   videoPreviewCaptureFrame(playerId: string, options: Object): Promise<Object>;
   destroyVideoPreviewPlayer(playerId: string): Promise<void>;
 
-  // ==================== Audio mixer (E21) ====================
+  // ==================== Audio mixer ====================
 
   /**
    * Prepares a mix plan (`plan` is the wire form from src/audiomix/wire.ts:
@@ -3798,7 +3798,7 @@ export interface Spec extends TurboModule {
   destroyAudioMixer(mixerId: string): Promise<void>;
 
   /**
-   * Peaks of one source (E11). `request`: `{ kind, ref?, file?, numbers,
+   * Peaks of one source. `request`: `{ kind, ref?, file?, numbers,
    * operationId }`, see src/audiopeaks/index.ts. Resolves a small description
    * (`peaksId`, `bucketCount`, `bucketUs`, `channels`, `byteLength`, `computeMs`,
    * …); the peaks stay native, `copyAudioPeaksInto` (JSI) reads them.

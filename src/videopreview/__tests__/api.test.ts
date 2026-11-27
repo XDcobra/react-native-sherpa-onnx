@@ -1,4 +1,4 @@
-jest.mock('../../videobuffer', () => ({
+jest.mock('../../videobuffer/ids', () => ({
   resolvePipelineVideoBufferId: (source: unknown) => {
     if (typeof source === 'string') return source;
     const s = source as { bufferId?: string };
@@ -626,7 +626,7 @@ describe('videopreview events', () => {
   });
 });
 
-describe('videopreview canvas and video size (E23)', () => {
+describe('videopreview canvas and video size', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     __resetVideoPreviewEventsForTests();

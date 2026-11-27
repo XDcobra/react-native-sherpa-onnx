@@ -67,11 +67,13 @@ import {
   probeVideoFileContainer,
   probeVideoFileDuration,
   ingestFileToLiveVideoBuffer,
+  subscribeLiveVideoBufferEvents,
+} from '../index';
+import {
   resolveLiveVideoBufferId,
   resolveOfflineVideoBufferId,
   resolvePipelineVideoBufferId,
-  subscribeLiveVideoBufferEvents,
-} from '../index';
+} from '../ids';
 
 const OFF = 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const LIVE = 'vid_live_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';

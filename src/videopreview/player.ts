@@ -5,12 +5,12 @@ import type {
   PipelineVideoBufferIdSource,
   PipelineVideoBufferKind,
 } from '../videobuffer/types';
-import { resolvePipelineVideoBufferId } from '../videobuffer';
+import { resolvePipelineVideoBufferId } from '../videobuffer/ids';
 import { buildFraming, canvasColorOf } from '../videobuffer/framing';
 import { createAudioMixer } from '../audiomix';
 import type { AudioMixer } from '../audiomix/types';
 import { encodeComposition } from './composition';
-import { prepareExportComposition } from '../videobuffer';
+import { prepareExportComposition } from '../videobuffer/exportComposition';
 import { prepareColor } from '../videobuffer/color';
 import type { PreparedComposition } from '../videobuffer/layers';
 import { videoTextsToJson } from '../videobuffer/texts';
@@ -136,7 +136,7 @@ function parseCompositionInfo(raw: unknown): VideoPreviewStatus['composition'] {
 interface CompositionMixState {
   owned: AudioMixer | null;
   attached: AudioMixer | null;
-  /** E24: the clip's buffer, and the VideoBuffers opened for the composition's files. */
+  /** The clip's buffer, and the VideoBuffers opened for the composition's files. */
   bufferId: string;
   sources: PreparedComposition | null;
   defaults: import('./composition').CompositionFramingDefaults;
@@ -479,7 +479,7 @@ async function applyComposition(
   mixState: CompositionMixState
 ): Promise<Record<string, unknown>> {
   const wire = encodeComposition(composition, mixState.defaults);
-  // E24: the composition's video files open as VideoBuffers for as long as it
+  // The composition's video files open as VideoBuffers for as long as it
   // plays. A bad look or layer is a bad argument of this call.
   let sources: PreparedComposition;
   try {
@@ -560,10 +560,11 @@ async function applyComposition(
 /**
  * Create a video preview player for a pipeline video buffer.
  * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — missing or malformed buffer id, or invalid options.
- * @throws {VideoPreviewError} `VIDEO_BUFFER_NOT_FOUND` — buffer is not in the registry (may remap to `VIDEO_PREVIEW_INVALID_STATE`).
+ * @throws {VideoPreviewError} `VIDEO_BUFFER_NOT_FOUND` — buffer is not in the registry (released or unknown).
  * @throws {VideoPreviewError} `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` — `audio.required` is true but the track is absent or not playable.
  * @throws {VideoPreviewError} `VIDEO_PREVIEW_AUDIO_OUTPUT_FAILED` — audio renderer could not open an output.
- * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — native create failed or an unknown code was remapped.
+ * @throws {VideoPreviewError} Other `VideoBufferErrorCode` codes (`VIDEO_CODEC_UNSUPPORTED`, `VIDEO_BUFFER_INVALID_STATE`, `VIDEO_DECODER_BUDGET_EXCEEDED`, ...) as they are.
+ * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — native create failed with a code the preview does not know (the original is in `cause`).
  */
 export async function createVideoPreviewPlayer(
   source: PipelineVideoBufferIdSource,

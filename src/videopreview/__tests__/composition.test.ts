@@ -1,10 +1,13 @@
-jest.mock('../../videobuffer', () => {
-  const actual = jest.requireActual('../../videobuffer');
+jest.mock('../../videobuffer/ids', () => ({
+  resolvePipelineVideoBufferId: (source: unknown) => String(source),
+}));
+
+jest.mock('../../videobuffer/exportComposition', () => {
+  const actual = jest.requireActual('../../videobuffer/exportComposition');
   return {
     normalizeExportSegments: actual.normalizeExportSegments,
     flattenExportSegments: actual.flattenExportSegments,
     normalizeExportOverlays: actual.normalizeExportOverlays,
-    resolvePipelineVideoBufferId: (source: unknown) => String(source),
     prepareExportComposition: jest.fn(
       async (
         _main: string,
@@ -234,7 +237,7 @@ describe('createVideoPreviewPlayer with a composition', () => {
   });
 });
 
-describe('E24 layers in a composition preview', () => {
+describe('layers in a composition preview', () => {
   beforeEach(() => {
     mockPrepared.length = 0;
     native.createVideoPreviewPlayer.mockResolvedValue(snap());
@@ -262,7 +265,7 @@ describe('E24 layers in a composition preview', () => {
     });
     const wire = native.videoPreviewSetComposition.mock.calls[0][1];
     expect(wire.composition.layers).toHaveLength(1);
-    // The player's canvas, one look for the one segment (P6 framing in a composition).
+    // The player's canvas, one look for the one segment.
     expect(wire.framing.slice(0, 3)).toEqual([1080, 1920, 2]);
     expect(wire.framing).toHaveLength(4 + 5);
     expect(wire.canvasColor).toBe('#ff8000');

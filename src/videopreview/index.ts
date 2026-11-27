@@ -15,6 +15,7 @@ export type {
   VideoPreviewAudioStatus,
   VideoPreviewAudioUnavailableEvent,
   VideoPreviewComposition,
+  VideoPreviewErrorCodeValue,
   VideoPreviewEvent,
   VideoPreviewEventOf,
   VideoPreviewEventType,

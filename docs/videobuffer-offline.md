@@ -945,7 +945,10 @@ import type {
   VideoColorOverride, // { curve?, primaries? }
   VideoLut, // { source, strength?, inputSpace? }
   VideoColorLook, // { colorOverride?, lut? } of an export, segment or layer
+  VideoBufferErrorCodeValue, // union of the VideoBufferErrorCode values
 } from 'react-native-sherpa-onnx/videobuffer';
+
+import { VideoBufferErrorCode } from 'react-native-sherpa-onnx/videobuffer'; // runtime constants for error-code checks
 ```
 
 Live buffer types (`LiveVideoBufferRef`, `LiveVideoBufferInfo`, `VideoRetention`, …): [videobuffer-streaming.md](videobuffer-streaming.md#types-and-constants).
@@ -1060,7 +1063,7 @@ subscribeCodecEvents((e) => {
 
 ## Error codes
 
-Rejections are an `Error` whose `code` is the `VIDEO_…` code, from JS checks and native code alike (the message starts with `VIDEO_…: `). Budget codes: [Budgets](#budgets).
+Rejections are an `Error` whose `code` is the `VIDEO_…` code, from JS checks and native code alike (the message starts with `VIDEO_…: `). `VideoBufferErrorCode` holds these codes for checks (`error.code === VideoBufferErrorCode.BUFFER_NOT_FOUND`); its keys are the code without the `VIDEO_` prefix. Budget codes: [Budgets](#budgets).
 
 | Code | Typical cause |
 | --- | --- |
