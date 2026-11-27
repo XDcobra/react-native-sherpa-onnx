@@ -497,7 +497,9 @@ async function runFunctionChecks(
   await check('plays to the end', async () => {
     const s0 = await snap();
     await player.seekTo((s0.durationUs ?? 0) - 400_000, { mode: 'exact' });
-    await player.play();
+    // A seek made while playing settles when its frame is shown and the
+    // preview plays on: `play()` is only legal from ready or paused.
+    if ((await snap()).state !== 'playing') await player.play();
     await sleep(1500);
     const s = await snap();
     return s.state === 'ended' ? true : `${s.state} ${logMs(s.positionUs)}`;
