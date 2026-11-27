@@ -373,13 +373,22 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_STREAM_INSTANCE_NOT_FOUND` | Unknown or destroyed STT engine instance |
-| `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid |
-| `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid |
+| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load) |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
+| `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
+| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |
+| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is missing or unknown |
+| `STT_PIPELINE_BUFFER_KIND_MISMATCH` | The input buffer is not a live audio buffer |
+| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
+| `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The input buffer sample rate does not match the recognizer |
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
-| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
-| `STT_INVALID_ARGUMENT` | Model/options mismatch or unsupported setup |
-| `STT_INTERNAL_ERROR` | Unexpected native failure |
+| `BUFFER_INVALIDATED` | iOS: the input live audio buffer was transferred and is invalidated |
+| `STREAMING_PIPELINE_ERROR` | Android: the native stream or worker could not be started; for a running pipeline `completed` rejects with this `code` when the worker fails |
+| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id (status on both platforms; iOS also stop, flush and reset) |
+| `PIPELINE_ERROR`, `PIPELINE_FLUSH_ERROR`, `PIPELINE_RESET_ERROR` | Stop, flush or reset of the pipeline failed natively |
+| `STT_INTERNAL_ERROR` | The native destroy failed |
+
+Calling a method after `destroy()` throws a plain `Error` (no `code`).
 
 ## Use case examples
 
