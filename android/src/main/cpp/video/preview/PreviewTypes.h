@@ -44,7 +44,7 @@ inline const char* PreviewStateName(PreviewState s) {
     case PreviewState::Error:
       return "error";
     case PreviewState::Released:
-      return "released";
+      return "destroyed";
   }
   return "idle";
 }
@@ -70,6 +70,8 @@ enum class PreviewInputKind : uint8_t {
   RendererFailed,
   BufferFinished,
   SeekLiveEdge,
+  /** The live buffer's edge and seekable range now (the player checks them while it runs). */
+  LiveUpdate,
   Release,
 };
 
@@ -115,6 +117,8 @@ inline const char* PreviewInputKindName(PreviewInputKind k) {
       return "bufferFinished";
     case PreviewInputKind::SeekLiveEdge:
       return "seekToLiveEdge";
+    case PreviewInputKind::LiveUpdate:
+      return "liveUpdate";
     case PreviewInputKind::Release:
       return "release";
   }
@@ -139,6 +143,8 @@ enum class PreviewEffectKind : uint8_t {
   EmitAudioUnavailable,
   EmitPositionEvicted,
   EmitSeekClamped,
+  /** `liveEdgeResynced`: `tUs` is the lag that triggered it, `actualUs` the new position. */
+  EmitLiveEdgeResync,
   EmitStateChanged,
   ResolveCreate,
   ResolvePlay,
@@ -166,6 +172,11 @@ struct PreviewInput {
   int64_t shownPtsUs = 0;
 };
 
+/**
+ * The seek effects (`EmitSeekCompleted`, `ResolveSeek`, `EmitSuperseded`)
+ * carry the seek's result: `tUs` the request, `actualUs` where it went,
+ * `code` its status (`completed`, `clamped`, `superseded`), `mode` its mode.
+ */
 struct PreviewEffect {
   PreviewEffectKind kind = PreviewEffectKind::OpenReaders;
   int64_t tUs = 0;
@@ -225,6 +236,14 @@ struct ControllerState {
   AudioDecision audioDecision = AudioDecision::Track;
   int64_t pendingSeekUs = 0;
   SeekMode pendingSeekMode = SeekMode::Accurate;
+  /**
+   * What the running seek was asked for (`requestedUs` of its result): the
+   * call's target before the clamp, kept when the player restarts the seek
+   * itself (a view attaching, a decoder retry, an eviction).
+   */
+  int64_t seekRequestedUs = 0;
+  /** The running seek's target was clamped to the seekable range (result `clamped`). */
+  bool seekClamped = false;
 };
 
 struct HandleResult {

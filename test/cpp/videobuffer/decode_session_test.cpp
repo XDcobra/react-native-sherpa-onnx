@@ -33,9 +33,11 @@ struct SessionBundle {
   }
 };
 
+// The full-size NV12 key of frame `index` of test::FillIpp (33333 us apart).
 CacheKey StoredKeyForTest(int64_t index) {
   CacheKey k;
   k.presentationIndex = index;
+  k.ptsUs = index * 33333;
   return k;
 }
 

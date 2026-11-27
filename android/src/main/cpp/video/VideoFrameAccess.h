@@ -18,11 +18,16 @@ std::vector<int64_t> SelectPresentationIndices(const Timeline& timeline,
 class VideoFrameIterator {
  public:
   VideoFrameIterator() = default;
+  /**
+   * `selected`: presentation indices (SelectPresentationIndices). The
+   * iterator keeps their pts at once: in a live buffer that records, a late
+   * B-frame moves the frames after it one index up.
+   */
   VideoFrameIterator(std::shared_ptr<VideoEntry> entry, IterateRequest req,
-                     std::vector<int64_t> selected);
+                     const std::vector<int64_t>& selected);
   Result<VideoFrameLease> Next();
-  bool done() const { return index_ >= static_cast<int64_t>(selected_.size()); }
-  int64_t size() const { return static_cast<int64_t>(selected_.size()); }
+  bool done() const { return index_ >= static_cast<int64_t>(selectedPts_.size()); }
+  int64_t size() const { return static_cast<int64_t>(selectedPts_.size()); }
   int64_t index() const { return index_; }
   int seekCount() const { return seekCount_; }
   /**
@@ -37,7 +42,7 @@ class VideoFrameIterator {
  private:
   std::shared_ptr<VideoEntry> entry_;
   IterateRequest req_;
-  std::vector<int64_t> selected_;
+  std::vector<int64_t> selectedPts_;  // timeline pts of the selected frames
   int64_t index_ = 0;
   int seekCount_ = 0;
   std::shared_ptr<DecodeSession> session_;

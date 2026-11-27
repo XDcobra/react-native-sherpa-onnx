@@ -19,12 +19,49 @@ internal object AudioBufferNative {
 
   @JvmStatic external fun nativeCreateEmptyOffline(sampleRate: Int, channelCount: Int): String?
 
+  /** Routes the C++ live entries' framesAppended events to [onNativeFramesAppended]. */
+  @JvmStatic external fun nativeInstallFramesAppendedSink()
+
+  /**
+   * Called by C++ for appends no Kotlin LiveEntry made (JS append, offline append, the
+   * live video tap). Enum values in the C++ order (PaLiveAppendKind, PaLiveIngressSource,
+   * PaLivePipelineWriter).
+   */
+  @JvmStatic
+  fun onNativeFramesAppended(
+    bufferId: String,
+    sampleRate: Int,
+    appendKind: Int,
+    ingressSource: Int,
+    pipelineWriter: Int,
+    frameCount: Int,
+    totalSamplesWritten: Long,
+  ) {
+    val kind = LiveAudioAppendKind.values().getOrElse(appendKind) { LiveAudioAppendKind.MIXED }
+    val event = LiveFramesAppendedEvent(
+      liveBufferId = bufferId,
+      appendKind = kind,
+      ingressSource =
+        if (kind == LiveAudioAppendKind.INGRESS) LiveAudioIngressSource.values().getOrNull(ingressSource) else null,
+      pipelineWriter =
+        if (kind == LiveAudioAppendKind.PIPELINE) LiveAudioPipelineWriter.values().getOrNull(pipelineWriter) else null,
+      sampleRate = sampleRate,
+      frameCount = frameCount,
+      totalSamplesWritten = totalSamplesWritten,
+    )
+    PipelineAudioRegistry.dispatchNativeFramesAppended(event)
+  }
+
   @JvmStatic
   external fun nativeCreateLive(
     sampleRate: Int,
     channelCount: Int,
     windowSec: Double,
     spoolPath: String?,
+    /** Delete the spool file on release (a path the SDK chose). */
+    temporarySpool: Boolean,
+    /** 0: keep the whole session; > 0: keep at least the newest seconds. */
+    spoolMaxSeconds: Double,
     emitEvents: Boolean,
     minIntervalMs: Int,
   ): String?
@@ -161,6 +198,9 @@ internal object AudioBufferNative {
   @JvmStatic external fun nativeSeekCursor(liveBufferId: String, cursorId: Int, absolutePos: Long)
   @JvmStatic external fun nativeLiveSampleRate(liveBufferId: String): Int
   @JvmStatic external fun nativeLiveTotalSamples(liveBufferId: String): Long
+  /** Samples a read sees: the ring window while recording, the session after finalize. */
+  @JvmStatic external fun nativeLiveNumSamples(liveBufferId: String): Long
+  @JvmStatic external fun nativeLiveRingEvictedSamples(liveBufferId: String): Long
   @JvmStatic external fun nativeLiveState(liveBufferId: String): Int
   @JvmStatic external fun nativeLiveHasActiveSpool(liveBufferId: String): Boolean
   @JvmStatic external fun nativeLiveSpoolPath(liveBufferId: String): String?

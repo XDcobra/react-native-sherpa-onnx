@@ -90,7 +90,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                            reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"KWS_INIT_FAILED", @"instanceId is required", nil);
+    reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 

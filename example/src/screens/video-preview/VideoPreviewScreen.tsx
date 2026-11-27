@@ -42,6 +42,7 @@ import {
 } from 'react-native-sherpa-onnx/videobuffer';
 import { benchRequestExists, runPreviewBench } from './previewBench';
 import { styles } from './VideoPreviewScreen.styles';
+import { previewChecksRequested, runPreviewChecks } from './previewChecks';
 
 /** Clips of both orientations, and the rotated fixtures (E23). */
 const CLIPS = [
@@ -199,6 +200,29 @@ export default function VideoPreviewScreen({ route }: Props) {
     null
   );
   const [benchRunning, setBenchRunning] = useState(false);
+  // Automated preview checks (a request file): they run instead of the clip.
+  const [checks, setChecks] = useState<boolean | null>(null);
+  const [checkPlayer, setCheckPlayer] = useState<VideoPreviewPlayer | null>(
+    null
+  );
+  const [checkPlayer2, setCheckPlayer2] = useState<VideoPreviewPlayer | null>(
+    null
+  );
+
+  useEffect(() => {
+    previewChecksRequested()
+      .then((requested) => {
+        setChecks(requested);
+        return requested
+          ? runPreviewChecks(
+              fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC),
+              setCheckPlayer,
+              setCheckPlayer2
+            )
+          : undefined;
+      })
+      .catch(() => setChecks(false));
+  }, []);
 
   const onError = useCallback((error: VideoPreviewError) => {
     setPlayError(`${error.code}: ${error.message}`);
@@ -221,6 +245,7 @@ export default function VideoPreviewScreen({ route }: Props) {
   const status = useVideoPreviewStatus(shown);
 
   useEffect(() => {
+    if (checks !== false) return;
     let cancelled = false;
     let playerLocal: VideoPreviewPlayer | null = null;
     let bufferLocal: OfflineVideoBufferRef | null = null;
@@ -299,6 +324,7 @@ export default function VideoPreviewScreen({ route }: Props) {
     // `canvas` is rebuilt from the three choices below on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    checks,
     onAudioUnavailable,
     onError,
     renderer,
@@ -527,6 +553,14 @@ export default function VideoPreviewScreen({ route }: Props) {
         {audioHint ? (
           <View style={styles.hintBox}>
             <Text style={styles.hintText}>{audioHint}</Text>
+          </View>
+        ) : null}
+
+        {checks ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Preview checks</Text>
+            <VideoPreviewView player={checkPlayer} style={styles.checkView} />
+            <VideoPreviewView player={checkPlayer2} style={styles.checkView} />
           </View>
         ) : null}
 

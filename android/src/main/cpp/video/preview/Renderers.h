@@ -25,6 +25,18 @@ class IVideoRenderer {
   virtual void Flush(uint64_t gen) = 0;
   /** Hide decoded frames with pts < tUs until the first displayable frame. */
   virtual void SetPrerollUntil(int64_t tUs) { (void)tUs; }
+  /**
+   * The frame an exact seek lands on (its pts), told before its first packet is
+   * submitted. A renderer that never sees its decoder's output (it hands the
+   * packets, in decode order, to a display that decodes them itself) reports
+   * this frame as the first one shown once its packet is queued. The first
+   * packet it queues for display is not that frame after a seek to a B-frame:
+   * it is the reference frame decoded ahead of the target and presented after
+   * it. Renderers that report decoded frames (in presentation order) ignore it.
+   * The flush before a seek clears it; a keyframe seek does not tell it (its
+   * first packet, the keyframe, is the first frame shown).
+   */
+  virtual void ExpectFirstFrame(int64_t ptsUs) { (void)ptsUs; }
   virtual void SignalEos(uint64_t gen) = 0;
   virtual void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) {
     (void)clockUs;
@@ -111,8 +123,6 @@ class IAudioRenderer {
   }
   virtual int64_t HeadPosition() { return 0; }
   virtual int64_t FramesWritten() { return 0; }
-  /** Underruns the platform output counted itself; -1 when it does not tell. */
-  virtual int64_t UnderrunCount() { return -1; }
   /**
    * The output has played everything written to it (the end of the sound reached the
    * speaker). Asked while the clip's sound ended before the picture does, or where
@@ -120,6 +130,13 @@ class IAudioRenderer {
    * An output without a notion of it reports true.
    */
   virtual bool PlayedOut() { return true; }
+  /**
+   * How often the platform output ran out of sound while it played (AudioTrack's
+   * underrun count), or -1 when the output keeps no such count: the player then
+   * counts the times it played out everything written while playing and
+   * nothing new came for 50 ms.
+   */
+  virtual int64_t UnderrunCount() { return -1; }
 
   std::function<void(Status)> onFailed;
 };

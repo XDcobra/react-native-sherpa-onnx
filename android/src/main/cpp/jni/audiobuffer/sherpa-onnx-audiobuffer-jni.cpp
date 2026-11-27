@@ -9,6 +9,37 @@
 
 namespace {
 
+JavaVM *gAudioVm = nullptr;
+jclass gAudioNativeClass = nullptr;
+jmethodID gFramesAppendedMid = nullptr;
+
+void ForwardFramesAppended(const std::string &bufferId, int sampleRate,
+                           const PaLiveFramesAppendedPayload &p) {
+  if (gAudioVm == nullptr || gAudioNativeClass == nullptr || gFramesAppendedMid == nullptr) return;
+  JNIEnv *env = nullptr;
+  bool attached = false;
+  const jint got = gAudioVm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
+  if (got == JNI_EDETACHED) {
+    if (gAudioVm->AttachCurrentThread(&env, nullptr) != 0) return;
+    attached = true;
+  } else if (got != JNI_OK) {
+    return;
+  }
+  jstring jid = sherpaonnx::NewJStringUtf8(env, bufferId);
+  env->CallStaticVoidMethod(gAudioNativeClass, gFramesAppendedMid, jid, (jint)sampleRate,
+                            (jint)p.appendKind, (jint)p.ingressSource, (jint)p.pipelineWriter,
+                            (jint)p.frameCount, (jlong)p.totalSamplesWritten);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  env->DeleteLocalRef(jid);
+  if (attached) gAudioVm->DetachCurrentThread();
+}
+
+// The Kotlin LiveEntry sends the event of its own appends (with the mic / pipeline origin).
+struct CallerSendsAppendEvent {
+  CallerSendsAppendEvent() { pa_live_append_event_from_caller = true; }
+  ~CallerSendsAppendEvent() { pa_live_append_event_from_caller = false; }
+};
+
 std::string jstringToUtf8(JNIEnv *env, jstring s) {
   if (!s) return {};
   const char *chars = env->GetStringUTFChars(s, nullptr);
@@ -42,6 +73,21 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInit(JNIEnv *env, jcl
   pa_configure_threshold((uint64_t)totalRamBytes);
   pa_sweepOrphanedTempFiles();
   pa_cleanupOrphanedOrchestrationFiles();
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInstallFramesAppendedSink(JNIEnv *env,
+                                                                                    jclass cls) {
+  if (gAudioNativeClass != nullptr) return;
+  env->GetJavaVM(&gAudioVm);
+  gAudioNativeClass = static_cast<jclass>(env->NewGlobalRef(cls));
+  gFramesAppendedMid = env->GetStaticMethodID(gAudioNativeClass, "onNativeFramesAppended",
+                                              "(Ljava/lang/String;IIIIIJ)V");
+  if (gFramesAppendedMid == nullptr) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return;
+  }
+  pa_set_live_frames_appended_sink(ForwardFramesAppended);
 }
 
 JNIEXPORT jlong JNICALL
@@ -81,10 +127,14 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateEmptyOffline(
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateLive(
     JNIEnv *env, jclass, jint sampleRate, jint channelCount, jdouble windowSec, jstring spoolPath,
-    jboolean emitEvents, jint minIntervalMs) {
+    jboolean temporarySpool, jdouble spoolMaxSeconds, jboolean emitEvents, jint minIntervalMs) {
   std::string id, errCode, errMsg;
-  if (!pa_create_live(sampleRate, channelCount, windowSec, jstringToUtf8(env, spoolPath),
-                      emitEvents == JNI_TRUE, minIntervalMs, &id, &errCode, &errMsg)) {
+  PaLiveSpoolOptions spool;
+  spool.path = jstringToUtf8(env, spoolPath);
+  spool.temporary = temporarySpool == JNI_TRUE;
+  spool.maxSeconds = spoolMaxSeconds;
+  if (!pa_create_live(sampleRate, channelCount, windowSec, spool, emitEvents == JNI_TRUE,
+                      minIntervalMs, &id, &errCode, &errMsg)) {
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -104,8 +154,11 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLive(
   jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(samples, nullptr));
   if (!elems) return JNI_FALSE;
   std::string errCode, errMsg;
-  const bool ok =
-      pa_append_samples_to_live(id, elems, (size_t)n, sampleRate, &errCode, &errMsg);
+  bool ok = false;
+  {
+    CallerSendsAppendEvent callerSends;
+    ok = pa_append_samples_to_live(id, elems, (size_t)n, sampleRate, &errCode, &errMsg);
+  }
   env->ReleasePrimitiveArrayCritical(samples, elems, JNI_ABORT);
   return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -124,9 +177,12 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToL
   jshort *elems = static_cast<jshort *>(env->GetPrimitiveArrayCritical(samples, nullptr));
   if (!elems) return JNI_FALSE;
   std::string errCode, errMsg;
-  const bool ok =
-      pa_append_int16_samples_to_live(id, reinterpret_cast<const int16_t *>(elems), (size_t)n,
-                                      sampleRate, &errCode, &errMsg);
+  bool ok = false;
+  {
+    CallerSendsAppendEvent callerSends;
+    ok = pa_append_int16_samples_to_live(id, reinterpret_cast<const int16_t *>(elems),
+                                         (size_t)n, sampleRate, &errCode, &errMsg);
+  }
   env->ReleasePrimitiveArrayCritical(samples, elems, JNI_ABORT);
   return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -454,6 +510,20 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveTotalSamples(JNIE
                                                                             jstring liveBufferId) {
   auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
   return live ? (jlong)live->totalSamplesWritten : -1;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveNumSamples(JNIEnv *env, jclass,
+                                                                          jstring liveBufferId) {
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  return live ? (jlong)live->numSamples() : -1;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveRingEvictedSamples(
+    JNIEnv *env, jclass, jstring liveBufferId) {
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  return live ? (jlong)live->totalSamplesDropped : -1;
 }
 
 JNIEXPORT jint JNICALL

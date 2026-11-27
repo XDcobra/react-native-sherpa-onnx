@@ -326,13 +326,9 @@ import {
 const textOut = await createEmptyLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (e) => {
-    // cheap: enough to know a hypothesis changed / endpoint fired
-    if (!e.isEndpoint) {
-      // only when you need the hypothesis text:
-      console.log('[partial]', await readLiveTextPartial(e));
-      return;
-    }
-    console.log('[endpoint]', e.utf16Length);
+    // cheap: enough to know a hypothesis changed (an endpoint commits a segment: onSegment)
+    // only when you need the hypothesis text:
+    console.log('[partial]', await readLiveTextPartial(e));
   },
   onSegment: async (e) => {
     // cheap: enough for UI timing / count

@@ -80,7 +80,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     audioOutBufferId
   );
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
@@ -189,7 +189,7 @@ static NSString *const kOfflineEnhancementOomMessage =
       std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
       auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
       if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() || it->second->wrapper == nullptr) {
-        reject(@"ENHANCEMENT_FAILED", @"Enhancement instance not found", nil);
+        reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
         return;
       }
       enhancedResult = it->second->wrapper->runSamples(
@@ -230,7 +230,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                            reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (bufferId == nil || [bufferId length] == 0) {
@@ -299,7 +299,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   }
 
   if (!found) {
-    reject(@"ENHANCEMENT_FAILED", @"Enhancement instance not found", nil);
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
     return;
   }
   if (!setResult.success) {
@@ -317,7 +317,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                            reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   std::string instanceIdStr = [instanceId UTF8String];
@@ -337,7 +337,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     return;
   }
 
-  reject(@"ENHANCEMENT_FAILED", @"Enhancement instance not found", nil);
+  reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
   return;
 }
 
@@ -377,7 +377,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
     auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
     if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() || it->second->wrapper == nullptr) {
-      reject(@"ENHANCEMENT_FAILED", @"Enhancement instance not found", nil);
+      reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
       return;
     }
   }

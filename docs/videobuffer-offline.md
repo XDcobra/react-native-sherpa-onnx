@@ -179,7 +179,7 @@ Works for **live** buffers too (`kind: 'liveVideoBuffer'`). For a recording live
 | `codec` | Container codec name (`aac`, `opus`, `ac3`, …). |
 | `decodable` | `false` → extract / preview audio will fail (`VIDEO_AUDIO_CODEC_UNSUPPORTED`). Typical for AC-3, DTS, ALAC. |
 | `sampleRate` / `channels` | Source track. |
-| `startUs` / `durationUs` | Track timing on the video timeline (µs). |
+| `startUs` / `durationUs` | Track timing on the video timeline (µs): from the first real sample (after the encoder priming, see [`mediaStartUs`](#createofflineaudiobufferfromvideovideo-options)) to the end the container declares. |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -622,8 +622,8 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 | `format` | required | `'mp4'` \| `'mov'` \| `'mkv'` \| `'webm'`. Default `codec: 'h264'` still writes H.264/HEVC in a Matroska/WebM shell. Real VP9 WebM is `format: 'webm'` + `codec: 'vp9'`. |
 | `codec` | `'h264'` | `'h264'` \| `'hevc'` \| `'vp9'`. `'vp9'` only with `'webm'` or `'mkv'`. |
 | `bitrate` | `2_000_000` | Video encoder bitrate (bits/s). |
-| `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. Not together with `segments`. |
-| `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (µs), with the same rule as `fromUs` / `toUs`; any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. Every segment lasts whole frames, see **Segment seams** below. |
+| `fromUs` / `toUs` | seekable start / end | Half-open range `[fromUs, toUs)` on the video timeline (µs). A source frame is in the range when its midpoint (`ptsUs` + half a frame) is, so the output holds `(toUs - fromUs)` rounded to whole frames, and two ranges that share a boundary hold every frame exactly once. A range shorter than one frame keeps the frame at `fromUs`. The output starts at time 0 with the first kept frame, and the audio is cut at the edges of those frames. `toUs` must be `> fromUs` when both are set. Not together with `segments`. A finished live buffer that dropped its start (ring moved on, capped spool): without `fromUs` the range starts at `seekableStartUs`; a `fromUs` before it, or a `toUs` at or before it, rejects with `VIDEO_FRAME_EVICTED`. |
+| `segments` | — | `[{ fromUs, toUs } \| { blankUs }]` placed back to back in this order. `{ fromUs, toUs }`: a range of the clip (µs), with the same rule as `fromUs` / `toUs`; any order, repeats allowed; clamped to the clip, a range outside the clip → `VIDEO_INVALID_ARGUMENT`; a range of the clip that starts before the `seekableStartUs` of a live buffer that dropped its start → `VIDEO_FRAME_EVICTED`. `{ blankUs }`: a gap of `blankUs` µs (≥ 1), see **Blanks** below. Every segment lasts whole frames, see **Segment seams** below. |
 | `maxSide` | no cap (`0`) | Longest-edge cap before encode; applies to the canvas when there is one. |
 | `canvas` | — | `{ width, height, background? }`: the picture's frame, see **Canvas and framing**. Without it the output has the clip's upright size. |
 | `fit` / `crop` | `'fill'` once a canvas or crop is set | How the clip meets the canvas and which part of it shows; the defaults of every clip segment, overridden per segment (`segments[].fit`, `segments[].crop`). |
@@ -639,7 +639,7 @@ How many videos of a stream (default H.264 1280×720 at 30 fps) this device deco
 | `background` | — | iOS 26+: `{ identifier, title?, subtitle? }`, run as a `BGContinuedProcessingTask`, see **iOS background**. |
 | `signal` | — | Abort → `VIDEO_CANCELLED`. |
 
-Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
+Audio follows the container: **mp4/mov → AAC** (at the source rate when AAC supports it, else 48 kHz), **mkv/webm → Opus** (48 kHz), with the sound's channels: mono or stereo (a stereo clip, buffer or mix stays stereo). All three sound sources are mixes inside: the clip's track is one clip per segment, a buffer a one-clip plan, so they share the mixer's frame rule (see [audiomix.md](./audiomix.md)). Audio packets are written alongside the video. Each sound keeps its time against the first kept frame: sound that starts after it (late audio, or a finished live buffer that holds its sound from a little after its oldest frame) follows silence up to its start. No audio track → video-only file. Missing encoder → `VIDEO_ENCODER_UNAVAILABLE` / `VIDEO_CODEC_UNSUPPORTED`. Encode slot full → `VIDEO_ENCODER_BUSY`. CPU decoder busy → `VIDEO_DECODER_BUSY`. Decode cache over budget → `VIDEO_MEMORY_BUDGET_EXCEEDED`. An overlay file that cannot be decoded → `VIDEO_INVALID_ARGUMENT`.
 
 A cancel is seen within milliseconds also while the decoder is slow or stuck (the wait on the decoder checks the flag). A failed or cancelled export (`VIDEO_CANCELLED` included) leaves **no file** at the output path: the trailer is written only for a complete export and the partial output is removed.
 
@@ -789,7 +789,7 @@ const { audio, mediaStartUs } = await createOfflineAudioBufferFromVideo(video, {
 //       sampleRate: 16000,
 //       channelCount: 1,
 //       numSamples: 160000,
-//       durationMs: 10000,
+//       durationUs: 10000000,
 //       storageKind: 'ram',
 //     },
 //   },
@@ -821,7 +821,7 @@ No audio track → `VIDEO_NO_AUDIO_TRACK`. `info.audio.decodable === false` → 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Offline AudioBuffer ref to pass into STT / enhancement. Release with `releasePipelineAudioBuffer`. |
-| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs: edit list, late audio, or `fromUs`). A range that starts before the first real sample (the encoder priming before 0 in AAC, MP3 and Opus is not sound) starts at that sample: for a clip with priming `mediaStartUs` is the time of the first sound, not 21 ms before it. `audio.startUs` of the track info is that time too. |
+| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs: edit list, late audio, or `fromUs`). The encoder priming the container declares is not sound and is dropped: an MP4 edit list (1024 samples for AAC from FFmpeg, 2112 from Apple's encoder, the MP3 encoder delay), else an iTunSMPB tag, and the Opus pre-skip / Matroska codec delay. A range that starts before the first real sample starts at that sample: for such a clip `mediaStartUs` is the time of the first sound (0), not 21 ms before it. `audio.startUs` of the track info is that time too. A clip that declares no priming (a typical phone recording) starts at its first packet; nothing is guessed from the codec. A whole-track extract ends where the container declares the track ends. A finished live buffer that dropped its first audio (a ring-only or `maxDuration` buffer) holds its audio from its oldest packet on: the extract starts there (decoded without the packet before it), `mediaStartUs` is that packet's time, and a range that ends before it rejects with `VIDEO_FRAME_EVICTED`. |
 | `sourceCodec` / `sourceSampleRate` / `sourceChannels` | Container track before resample. |
 
 Preview playback of the same track is a separate API (`react-native-sherpa-onnx/videopreview`); it does not play through this AudioBuffer.
@@ -987,7 +987,7 @@ JS throws `Error` with message `VIDEO_…: …`. Read the prefix. `codecReason` 
 | `VIDEO_DECODER_UNAVAILABLE` | No usable decoder for the resolved policy (`not-present`, `configure-failed`, `os-too-old`). | Do not retry the same policy. Default `preferHardware` already falls back to platform SW. Strict `hardware` on a SW-only device will keep failing. Bundled FFmpeg SW needs the `ffmpeg-vsw` variant. |
 | `VIDEO_ENCODER_BUSY` | Encoder exists; encode slot is full. | Serialize `exportVideo`. Wait for `slotFreed` on `hwVideoEncode`. |
 | `VIDEO_ENCODER_UNAVAILABLE` | No usable encoder for `codec` / policy. | Check `codec` (`h264` / `hevc`) and `encodePolicy`. Do not retry the same call. |
-| `VIDEO_PREVIEW_DECODER_BUSY` | Display slot taken. | Release the other preview, or raise `hwVideoDisplay` (1–4). Audio-only play is still allowed. |
+| `VIDEO_PREVIEW_DECODER_BUSY` | Every display decoder slot a preview's view may use is taken. | Destroy the other preview, or raise `hwVideoDisplay` (1–4). The view attaches by itself when a slot frees; `play()` rejects until then. A preview without a view plays its sound. |
 | `VIDEO_DECODE_FAILED` / `VIDEO_ENCODE_FAILED` | Session died mid-stream (bad frame, encoder `NO_MEMORY`, mux). On iOS, VideoToolbox invalidates a decoder session in the background: frame access, iteration and export open the decoder again once and go on; only a session that is lost again right after being opened reports `VIDEO_DECODE_FAILED`. The software-tier preview does the same and re-seeks, and reports `VIDEO_DECODE_FAILED` in the error event if it keeps failing. | Not a budget miss. Releasing other work can help a one-shot retry; looping the same call will not. |
 
 ```ts

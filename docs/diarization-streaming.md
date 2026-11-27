@@ -475,10 +475,11 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | --- | --- |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
 | `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
-| `DIARIZATION_FAILED` | General streaming runtime error (e.g. pipeline start failure, invalid state transition). |
+| `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
+| `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
-| `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on an engine or native instance that is not initialized. |
-| `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`). |
+| `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
+| `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
 

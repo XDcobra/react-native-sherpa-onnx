@@ -20,18 +20,21 @@ Status VideoPacketReader::SeekToKeyframe(int64_t tUs) {
   if (!entry_ || !entry_->timeline()) {
     return Status::Fail(kErrBufferNotFound, "reader");
   }
-  const int64_t pres = entry_->timeline()->ClosestKeyframe(tUs);
-  decodeIndex_ = entry_->timeline()->DecodeIndexOf(pres);
+  // The keyframe and its decode index from one look (a live timeline moves).
+  Timeline::Located key;
+  decodeIndex_ =
+      entry_->timeline()->Locate(tUs, Timeline::Pick::ClosestKeyframe, &key)
+          ? key.decodeIndex
+          : -1;
   eos_ = false;
   return Status::Ok();
 }
 
-Status VideoPacketReader::SeekToKeyframeAtOrBefore(int64_t sampleIdx) {
+Status VideoPacketReader::SeekToKeyframeOf(const Timeline::Located& frame) {
   if (!entry_ || !entry_->timeline()) {
     return Status::Fail(kErrBufferNotFound, "reader");
   }
-  const int64_t pres = entry_->timeline()->KeyframeAtOrBefore(sampleIdx);
-  decodeIndex_ = entry_->timeline()->DecodeIndexOf(pres);
+  decodeIndex_ = frame.keyDecodeIndex;
   eos_ = false;
   return Status::Ok();
 }
@@ -59,6 +62,12 @@ Result<EncodedPacket> VideoPacketReader::Next(int timeoutMs) {
       if (live->state() == VideoBufferState::Finished) {
         eos_ = true;
         r.status = Status::Fail(kErrCancelled, "EOS");
+        return r;
+      }
+      // Past the last packet of a buffer that still records: the next one has
+      // not arrived yet. Not an end; the caller asks again.
+      if (st.errorCode == kErrFrameOutOfRange) {
+        r.status = Status::Fail(kErrTryAgain, "live tail");
         return r;
       }
     }

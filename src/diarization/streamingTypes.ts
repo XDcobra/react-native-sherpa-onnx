@@ -135,6 +135,8 @@ export interface StreamingDiarizationEngine {
    * chunks stops before the next chunk.
    * @throws {Error} `DIARIZATION_FAILED` — native feed failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `DIARIZATION_DESTROYED` — the engine was destroyed.
+   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — its native instance is gone.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   feed(
@@ -146,7 +148,8 @@ export interface StreamingDiarizationEngine {
    * Flush remaining buffered audio, returning final detected segments.
    * `options.signal` is checked before the native call.
    * @throws {Error} `DIARIZATION_FAILED` — native flush failed.
-   * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `DIARIZATION_DESTROYED` — the engine was destroyed.
+   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — its native instance is gone.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   flush(

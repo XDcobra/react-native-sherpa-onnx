@@ -389,7 +389,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
       return;
     }
     cfg = it->second;
@@ -507,7 +507,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
       return;
     }
     cfg = it->second;
@@ -785,7 +785,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
       return;
     }
     auto pit = g_vad_instance_to_pipeline.find(iid);
@@ -804,7 +804,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
     if (it == g_vad_instances.end()) {
-      reject(@"VAD_INIT_FAILED", @"VAD instance not initialized", nil);
+      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
       return;
     }
     if (it->second.runtime) {

@@ -331,6 +331,184 @@ describe('videopreview api', () => {
     expect(mockNative.videoPreviewPlay).not.toHaveBeenCalled();
     await p.destroy();
   });
+
+  it('sends startAtUs, live and volume to the native create', async () => {
+    await createVideoPreviewPlayer(OFF, {
+      startAtUs: 1_500_000,
+      live: { startAt: 'oldest', targetLatencyMs: 500, maxLatencyMs: 1500 },
+      volume: 0.25,
+    });
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenCalledWith(
+      OFF,
+      expect.objectContaining({
+        startAtUs: 1_500_000,
+        live: { startAt: 'oldest', targetLatencyMs: 500, maxLatencyMs: 1500 },
+        volume: 0.25,
+      })
+    );
+  });
+
+  it('sends only the documented create options to native', async () => {
+    // Unknown keys stay in JS.
+    await createVideoPreviewPlayer(OFF, {
+      notAnOption: true,
+      volume: 0.5,
+    } as unknown as Parameters<typeof createVideoPreviewPlayer>[1]);
+    const sent = mockNative.createVideoPreviewPlayer.mock.calls.at(-1)?.[1];
+    expect(sent).not.toHaveProperty('notAnOption');
+    expect(Object.keys(sent ?? {}).sort()).toEqual(
+      [
+        'audio',
+        'canvasColor',
+        'decodePolicy',
+        'dynamicRange',
+        'framing',
+        'live',
+        'loop',
+        'muted',
+        'pauseOnBackground',
+        'progressIntervalMs',
+        'renderer',
+        'startAtUs',
+        'textsJson',
+        'volume',
+      ].sort()
+    );
+  });
+
+  it('rejects non-finite volume and live latencies', async () => {
+    // NaN / Infinity cannot cross as JSON: the native side would lose every option.
+    for (const options of [
+      { volume: Number.NaN },
+      { live: { targetLatencyMs: Number.NaN } },
+      { live: { maxLatencyMs: Number.POSITIVE_INFINITY } },
+    ]) {
+      await expect(
+        createVideoPreviewPlayer(OFF, options)
+      ).rejects.toMatchObject({
+        code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      });
+    }
+    expect(mockNative.createVideoPreviewPlayer).not.toHaveBeenCalled();
+  });
+
+  it('resolves the native seek results of seekBy and stepFrame', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'completed',
+      requestedUs: 2_500_000,
+      actualUs: 2_500_000,
+    });
+    await expect(p.seekBy(500_000)).resolves.toEqual({
+      status: 'completed',
+      requestedUs: 2_500_000,
+      actualUs: 2_500_000,
+    });
+    expect(mockNative.videoPreviewSeek).toHaveBeenCalledWith(
+      'vprev_1',
+      500_000,
+      'exact',
+      true,
+      expect.any(String)
+    );
+    mockNative.videoPreviewStepFrame.mockResolvedValueOnce({
+      status: 'completed',
+      requestedUs: 2_533_333,
+      actualUs: 2_533_333,
+    });
+    await expect(p.stepFrame(1)).resolves.toMatchObject({
+      actualUs: 2_533_333,
+    });
+    await p.destroy();
+  });
+
+  it('passes clamped and superseded seek results through, times as numbers', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'superseded',
+      requestedUs: 1_000_000,
+      actualUs: 2_000_000,
+    });
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'clamped',
+      requestedUs: '-500000',
+      actualUs: '0',
+    });
+    const [first, second] = await Promise.all([
+      p.seekTo(1_000_000),
+      p.seekTo(-500_000),
+    ]);
+    expect(first).toEqual({
+      status: 'superseded',
+      requestedUs: 1_000_000,
+      actualUs: 2_000_000,
+    });
+    expect(second).toEqual({
+      status: 'clamped',
+      requestedUs: -500_000,
+      actualUs: 0,
+    });
+    await p.destroy();
+  });
+
+  it('a destroy during a seek rejects it without onError', async () => {
+    const onError = jest.fn();
+    const p = await createVideoPreviewPlayer(OFF, { onError });
+    let rejectSeek: (e: unknown) => void = () => undefined;
+    mockNative.videoPreviewSeek.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSeek = reject;
+        })
+    );
+    const seek = p.seekTo(1_000_000);
+    await p.destroy();
+    rejectSeek(
+      Object.assign(new Error('destroyed'), { code: 'VIDEO_PREVIEW_DESTROYED' })
+    );
+    await expect(seek).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_DESTROYED,
+    });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('sends a fractional seek target unchanged', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    mockNative.videoPreviewSeek.mockResolvedValueOnce({
+      status: 'completed',
+      requestedUs: 1_533_333,
+      actualUs: 1_533_333,
+    });
+    await expect(p.seekTo(1_533_333.5)).resolves.toEqual({
+      status: 'completed',
+      requestedUs: 1_533_333,
+      actualUs: 1_533_333,
+    });
+    expect(mockNative.videoPreviewSeek).toHaveBeenCalledWith(
+      'vprev_1',
+      1_533_333.5,
+      'exact',
+      false,
+      expect.any(String)
+    );
+    await p.destroy();
+  });
+
+  it('delivers liveEdgeResynced with the lag and the new position', async () => {
+    const p = await createVideoPreviewPlayer(OFF);
+    const seen: unknown[] = [];
+    const off = p.addListener('liveEdgeResynced', (e) => seen.push(e));
+    rn.__emit({
+      playerId: 'vprev_1',
+      type: 'liveEdgeResynced',
+      payload: { lagMs: 4400, newUs: 4_500_000 },
+    });
+    expect(seen).toEqual([
+      { type: 'liveEdgeResynced', lagMs: 4400, newUs: 4_500_000 },
+    ]);
+    off();
+    await p.destroy();
+  });
 });
 
 describe('videopreview events', () => {
@@ -360,6 +538,70 @@ describe('videopreview events', () => {
         }),
       })
     ).toMatchObject({ type: 'audioUnavailable', reason: 'absent' });
+  });
+
+  it('parses seekCompleted with the request, the status and the mode', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'seekCompleted',
+        payload: JSON.stringify({
+          result: { status: 'clamped', requestedUs: -500_000, actualUs: 0 },
+          mode: 'keyframe',
+        }),
+      })
+    ).toEqual({
+      type: 'seekCompleted',
+      result: { status: 'clamped', requestedUs: -500_000, actualUs: 0 },
+      mode: 'keyframe',
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'seekCompleted',
+        payload: {
+          result: {
+            status: 'completed',
+            requestedUs: 1_010_000,
+            actualUs: 999_990,
+          },
+        },
+      })
+    ).toEqual({
+      type: 'seekCompleted',
+      result: {
+        status: 'completed',
+        requestedUs: 1_010_000,
+        actualUs: 999_990,
+      },
+      mode: 'exact',
+    });
+  });
+
+  it('parses buffering states and positionEvicted', () => {
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'stateChanged',
+        payload: {
+          state: 'buffering',
+          previousState: 'playing',
+          positionUs: 7_966_567,
+        },
+      })
+    ).toEqual({
+      type: 'stateChanged',
+      state: 'buffering',
+      previousState: 'playing',
+      positionUs: 7_966_567,
+    });
+    expect(
+      mapNative({
+        playerId: 'p',
+        type: 'positionEvicted',
+        payload: { previousUs: 0, newUs: 2_999_970 },
+      })
+    ).toEqual({ type: 'positionEvicted', previousUs: 0, newUs: 2_999_970 });
   });
 
   it('drops unknown types', () => {

@@ -789,7 +789,9 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     sherpaonnx::StreamingDiarizationFeedResult res;
     res.success = false;
     res.error = errMsg.empty() ? "Offline audio buffer not found" : errMsg;
-    res.errorCode = errCode.empty() ? "AUDIO_BUFFER_NOT_FOUND" : errCode;
+    // The module's code (the audio registry's own code stays in the message).
+    res.errorCode = "DIARIZATION_BUFFER_NOT_FOUND";
+    if (!errCode.empty()) res.error = errCode + ": " + res.error;
     return StreamingFeedResultToHashMap(env, res);
   }
 
@@ -815,6 +817,16 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
 
   auto res = wrapper->flush();
   return StreamingFeedResultToHashMap(env, res);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeHasStreamingDiarization(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jstring instanceId
+) {
+  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  return LookupStreamingDiarization(instanceIdStr) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

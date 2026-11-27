@@ -429,6 +429,7 @@ set(SOURCES
     video/preview/FrameScheduler.cpp
     video/preview/PreviewPlayer.cpp
     video/preview/PreviewDynamicRange.cpp
+    video/preview/PreviewOptions.cpp
     video/preview/DisplayDecoderChoice.cpp
     video/preview/SurfaceCodecRenderer.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp

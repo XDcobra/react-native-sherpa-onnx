@@ -205,6 +205,34 @@ bool pa_create_live(int sampleRate, int channelCount, double windowSec,
                     int appendEventMinIntervalMs, std::string *bufferIdOut,
                     std::string *errorCode, std::string *errorMessage);
 
+/** The spool of a live buffer: where, whether the SDK owns the file, how much it keeps. */
+struct PaLiveSpoolOptions {
+  /** Empty: no spool (ring only). */
+  std::string path;
+  /** Delete the file on release (a path the SDK chose). */
+  bool temporary = false;
+  /** 0: keep everything; > 0: keep at least the newest maxSeconds (see PaLiveEntry). */
+  double maxSeconds = 0;
+};
+
+/**
+ * Receives the framesAppended events of live buffers made with pa_create_live (Android:
+ * the JNI forwards them to Kotlin; iOS gives each entry its own callback instead).
+ */
+using PaLiveFramesAppendedSink =
+    std::function<void(const std::string &bufferId, int sampleRate,
+                       const PaLiveFramesAppendedPayload &payload)>;
+void pa_set_live_frames_appended_sink(PaLiveFramesAppendedSink sink);
+
+/** A spool cap is 0 (none) or a finite number > 0. */
+bool pa_valid_spool_max_seconds(double maxSeconds);
+
+/** `AUDIO_INVALID_ARGUMENT` for a bad rate, channel count, window or cap. */
+bool pa_create_live(int sampleRate, int channelCount, double windowSec,
+                    const PaLiveSpoolOptions &spool, bool emitAppendEvents,
+                    int appendEventMinIntervalMs, std::string *bufferIdOut,
+                    std::string *errorCode, std::string *errorMessage);
+
 bool pa_finalize_live(const std::string &liveBufferId, std::string *errorCode,
                       std::string *errorMessage);
 

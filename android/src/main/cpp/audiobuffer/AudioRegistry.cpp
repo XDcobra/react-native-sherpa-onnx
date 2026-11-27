@@ -1026,15 +1026,58 @@ bool pa_create_live(int sampleRate, int channelCount, double windowSec,
                     const std::string &spoolPathOrEmpty, bool emitAppendEvents,
                     int appendEventMinIntervalMs, std::string *bufferIdOut,
                     std::string *errorCode, std::string *errorMessage) {
-  if (sampleRate <= 0 || channelCount != 1 || windowSec <= 0) {
+  PaLiveSpoolOptions spool;
+  spool.path = spoolPathOrEmpty;
+  return pa_create_live(sampleRate, channelCount, windowSec, spool, emitAppendEvents,
+                        appendEventMinIntervalMs, bufferIdOut, errorCode, errorMessage);
+}
+
+namespace {
+std::mutex g_pa_frames_sink_mutex;
+PaLiveFramesAppendedSink g_pa_frames_sink;
+}  // namespace
+
+void pa_set_live_frames_appended_sink(PaLiveFramesAppendedSink sink) {
+  std::lock_guard<std::mutex> lock(g_pa_frames_sink_mutex);
+  g_pa_frames_sink = std::move(sink);
+}
+
+bool pa_valid_spool_max_seconds(double maxSeconds) {
+  return maxSeconds == 0 || (std::isfinite(maxSeconds) && maxSeconds > 0);
+}
+
+bool pa_create_live(int sampleRate, int channelCount, double windowSec,
+                    const PaLiveSpoolOptions &spool, bool emitAppendEvents,
+                    int appendEventMinIntervalMs, std::string *bufferIdOut,
+                    std::string *errorCode, std::string *errorMessage) {
+  if (sampleRate <= 0 || channelCount != 1 || !(windowSec > 0)) {
     if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
     if (errorMessage) *errorMessage = "Invalid live buffer args";
     return false;
   }
+  if (!pa_valid_spool_max_seconds(spool.maxSeconds)) {
+    if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
+    if (errorMessage) *errorMessage = "retention maxMs must be a finite number > 0";
+    return false;
+  }
   std::string bufferId = pa_generate_id("live");
+  // JS append, offline append and the live video tap write here without a platform
+  // wrapper: the entry sends their framesAppended events to the registry's sink.
+  auto onFrames = [bufferId, sampleRate](const PaLiveFramesAppendedPayload &payload) {
+    PaLiveFramesAppendedSink sink;
+    {
+      std::lock_guard<std::mutex> lock(g_pa_frames_sink_mutex);
+      sink = g_pa_frames_sink;
+    }
+    if (sink) sink(bufferId, sampleRate, payload);
+  };
   auto entry = std::make_shared<PaLiveEntry>(bufferId, sampleRate, channelCount, windowSec,
-                                            spoolPathOrEmpty, emitAppendEvents,
-                                            appendEventMinIntervalMs, nullptr);
+                                            spool.path, emitAppendEvents,
+                                            appendEventMinIntervalMs, onFrames);
+  if (entry->hasActiveSpool) {
+    entry->isTemporarySpool = spool.temporary;
+    entry->setSpoolMaxSeconds(spool.maxSeconds);
+  }
   {
     std::lock_guard<std::mutex> lock(g_pa_mutex);
     g_pa_live[bufferId] = entry;

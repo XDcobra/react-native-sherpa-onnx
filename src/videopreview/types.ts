@@ -95,6 +95,11 @@ export interface VideoPreviewSyncStats {
   frameMs: number;
 }
 
+/**
+ * `buffering`: playing a recording live buffer, the clock reached its newest
+ * frame and holds there (the last frame stays, sound paused) until about 300 ms
+ * more arrived or the buffer finished; then it plays on.
+ */
 export type VideoPreviewState =
   | 'idle'
   | 'preparing'
@@ -109,9 +114,25 @@ export type VideoPreviewState =
 
 export type VideoPreviewSeekMode = 'exact' | 'keyframe' | 'closestKeyframe';
 
+/**
+ * How a seek ended. A seek command resolves when its frame is shown, or when a
+ * newer seek command replaced it. Times are microseconds, the same on Android
+ * and iOS, like every time of the preview's status and events.
+ */
 export interface VideoPreviewSeekResult {
+  /**
+   * `completed`: the frame is shown. `clamped`: the target was outside the
+   * seekable range and the preview went to its nearest end (or the live ring
+   * dropped it during the seek). `superseded`: a newer seek command replaced
+   * this one before its frame was shown.
+   */
   status: 'completed' | 'clamped' | 'superseded';
+  /** The position the call asked for (for `seekBy`: the current position plus the delta). */
   requestedUs: number;
+  /**
+   * Where the preview went: the frame shown (an exact seek shows the frame
+   * nearest to the target). `superseded`: where the newer seek goes.
+   */
   actualUs: number;
 }
 
@@ -129,6 +150,11 @@ export type VideoPreviewAudioUnavailableEvent = {
   videoContinues: true;
 };
 
+/**
+ * The preview's sound. `unavailable`: there is none to play (no track, an
+ * unsupported codec) or it went away while the preview ran (the decoder could
+ * not open the track, the output failed); the picture goes on.
+ */
 export type VideoPreviewAudioStatus =
   | { status: 'playing'; codec: string; sampleRate: number; channels: number }
   | { status: 'muted'; codec: string; sampleRate: number; channels: number }
@@ -156,9 +182,13 @@ export interface VideoPreviewStatus {
   videoAttached: boolean;
   audio: VideoPreviewAudioStatus;
   stats: {
+    /** Frames shown. */
     framesRendered: number;
+    /** Frames that missed their time (Android: released too late; iOS: handed to the display more than a frame late). */
     framesDropped: number;
+    /** How often the sound output ran dry while playing (Android: the AudioTrack's count; iOS: it played everything written before the sound's end and nothing new came for 50 ms). */
     audioUnderruns: number;
+    /** How far the picture runs behind (negative) or ahead of the clock, averaged. */
     avOffsetMs: number;
     /** The renderer in use and its readouts; null before a view attached. */
     renderer: VideoPreviewRendererStats | null;
@@ -194,7 +224,9 @@ export type VideoPreviewEvent =
       type: 'progress';
       positionUs: number;
       seekableRange: { startUs: number; endUs: number };
+      /** The live buffer's edge when the event was sent (`null` offline). */
       liveEdgeUs: number | null;
+      /** When `positionUs` and `liveEdgeUs` were true (wall clock, `Date.now()` scale). */
       nativeTimestampMs: number;
     }
   | { type: 'firstFrameRendered'; positionUs: number }
@@ -210,8 +242,26 @@ export type VideoPreviewEvent =
       actualUs: number;
       reason: 'beforeStart' | 'afterLiveEdge';
     }
-  | { type: 'positionEvicted'; previousUs: number; newUs: number }
-  | { type: 'liveEdgeResynced'; lagMs: number; newUs: number }
+  | {
+      /**
+       * A bounded live buffer (`retention: 'none'` or a `maxDuration` spool)
+       * dropped the data under the playhead: the preview moved to the oldest
+       * keyframe it still holds and kept playing or stayed paused.
+       */
+      type: 'positionEvicted';
+      /** Where the playhead was. */
+      previousUs: number;
+      /** The oldest keyframe the buffer still holds. */
+      newUs: number;
+    }
+  | {
+      /** A preview following a recording live buffer fell more than `live.maxLatencyMs` behind its edge and jumped back to it. */
+      type: 'liveEdgeResynced';
+      /** How far behind the edge it was (ms, compared with `live.maxLatencyMs`). */
+      lagMs: number;
+      /** The new position: the live edge minus `live.targetLatencyMs`. */
+      newUs: number;
+    }
   | VideoPreviewAudioUnavailableEvent
   | { type: 'audioInterrupted'; reason: 'focusLoss' | 'sessionInterruption' }
   | { type: 'ended' }
@@ -264,13 +314,18 @@ export class VideoPreviewError extends Error {
 export interface VideoPreviewPlayerOptions {
   decodePolicy?: import('../codec/types').CodecPolicy;
   audio?: VideoPreviewAudioOption;
-  /** Where playback starts, microseconds on the preview's timeline. */
+  /** Where an offline clip (or a finished live buffer) starts, µs on the preview's timeline, clamped to the clip. Default `0`. */
   startAtUs?: number;
+  /** A live buffer that is still recording. */
   live?: {
+    /** `'liveEdge'` (default): the edge minus `targetLatencyMs`, following it. `'oldest'`: the oldest frame kept. */
     startAt?: 'liveEdge' | 'oldest';
+    /** How far behind the edge it plays while following. Default `1000`. */
     targetLatencyMs?: number;
+    /** Lag at which a following preview jumps back to the edge (`liveEdgeResynced`). Default `targetLatencyMs + 2000`. */
     maxLatencyMs?: number;
   };
+  /** Linear gain `0…1` of the preview's sound. Default `1`. */
   volume?: number;
   muted?: boolean;
   loop?: boolean;
@@ -403,7 +458,7 @@ export interface VideoPreviewPlayer {
   readonly initialStatus: VideoPreviewStatus;
   /**
    * Start or resume playback.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — display decode slot is full.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — the mounted view has no decoder: every display decoder slot its decode policy allows is taken (it attaches by itself when one frees). Without a view the sound plays.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — play is not legal in the current state.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RENDER_FAILED` — first-frame or present failed.
@@ -418,15 +473,18 @@ export interface VideoPreviewPlayer {
   pause(): Promise<void>;
   /**
    * Seek to an absolute position on the preview's timeline, in microseconds.
+   * Resolves when the frame is shown (`completed` / `clamped`) or a newer
+   * seek command replaced this one (`superseded`).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `positionUs` is not finite.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed (also while the seek ran).
    */
   seekTo(
     positionUs: number,
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
-   * Seek by a relative delta, in microseconds.
+   * Seek by a relative delta, in microseconds. `requestedUs` of the result is
+   * the target (current position plus `deltaUs`), `actualUs` where it went.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `deltaUs` is not finite.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
@@ -435,13 +493,16 @@ export interface VideoPreviewPlayer {
     options?: { mode?: VideoPreviewSeekMode }
   ): Promise<VideoPreviewSeekResult>;
   /**
-   * Seek to the live edge (minus target latency).
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — seek target is not usable.
+   * Seek to the live edge (minus target latency) and follow it again.
+   * `requestedUs` of the result is the live edge, `actualUs` the edge minus the
+   * target latency.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the buffer is not a live buffer.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */
   seekToLiveEdge(): Promise<VideoPreviewSeekResult>;
   /**
-   * Step one frame forward (`1`) or backward (`-1`).
+   * Step one frame forward (`1`) or backward (`-1`). The result's `requestedUs`
+   * and `actualUs` are the frame it steps to (the current one at the clip's ends).
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `direction` is not `1` or `-1`.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */

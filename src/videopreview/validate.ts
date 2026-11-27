@@ -48,10 +48,15 @@ export function validateCreateOptions(
       );
     }
   }
-  if (options.volume != null && (options.volume < 0 || options.volume > 1)) {
+  if (
+    options.volume != null &&
+    (!Number.isFinite(options.volume) ||
+      options.volume < 0 ||
+      options.volume > 1)
+  ) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'volume must be in [0, 1]'
+      'volume must be a finite number in [0, 1]'
     );
   }
   if (options.progressIntervalMs != null) {
@@ -66,19 +71,26 @@ export function validateCreateOptions(
       );
     }
   }
+  // Finite numbers only: NaN / Infinity cannot cross as JSON, and the native
+  // side would then read none of the options.
   if (
     options.live?.targetLatencyMs != null &&
-    options.live.targetLatencyMs < 0
+    (!Number.isFinite(options.live.targetLatencyMs) ||
+      options.live.targetLatencyMs < 0)
   ) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'live.targetLatencyMs must be >= 0'
+      'live.targetLatencyMs must be a finite number >= 0'
     );
   }
-  if (options.live?.maxLatencyMs != null && options.live.maxLatencyMs < 0) {
+  if (
+    options.live?.maxLatencyMs != null &&
+    (!Number.isFinite(options.live.maxLatencyMs) ||
+      options.live.maxLatencyMs < 0)
+  ) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'live.maxLatencyMs must be >= 0'
+      'live.maxLatencyMs must be a finite number >= 0'
     );
   }
   const target = options.live?.targetLatencyMs ?? 1000;

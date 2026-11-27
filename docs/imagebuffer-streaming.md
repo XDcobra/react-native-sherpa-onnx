@@ -155,7 +155,7 @@ const info = await ingestFileToLiveImageBuffer(
 );
 ```
 
-Reads one [`FileSource`](fileio.md) and appends its bytes as a compressed frame. Same contract as `appendLiveImageFrame`: recording only, returns a fresh info snapshot.
+Reads one [`FileSource`](fileio.md) and appends its bytes as a compressed frame. Same contract as `appendLiveImageFrame`: recording only, returns a fresh info snapshot. Appends, file ingests and `finalizeLiveImageBuffer` run on one native worker in the order they were called; other calls answer meanwhile.
 
 ### Lifecycle / events
 

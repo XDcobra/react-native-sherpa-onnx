@@ -23,6 +23,20 @@ Status AudioPacketReader::SeekTo(int64_t tUs) {
   return Status::Ok();
 }
 
+bool AudioPacketReader::SkipEvicted() {
+  const AudioTimeline* tl = entry_ ? entry_->audioTimeline() : nullptr;
+  if (tl == nullptr) return false;
+  EncodedPacket probe;
+  for (int64_t i = index_ + 1; i < tl->size(); ++i) {
+    if (entry_->ReadAudioPacket(i, &probe).ok) {
+      index_ = i;
+      eos_ = false;
+      return true;
+    }
+  }
+  return false;
+}
+
 Result<EncodedPacket> AudioPacketReader::Next(int timeoutMs) {
   Result<EncodedPacket> r;
   if (!entry_) {
@@ -46,6 +60,13 @@ Result<EncodedPacket> AudioPacketReader::Next(int timeoutMs) {
       if (live->state() == VideoBufferState::Finished) {
         eos_ = true;
         r.status = Status::Fail(kErrCancelled, "EOS");
+        return r;
+      }
+      // Past the last packet of a buffer that still records (the live entry
+      // reports any missing audio packet as evicted): not an end, ask again.
+      const AudioTimeline* tl = entry_->audioTimeline();
+      if (tl != nullptr && index_ >= tl->size()) {
+        r.status = Status::Fail(kErrTryAgain, "live tail");
         return r;
       }
     }

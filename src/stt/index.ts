@@ -500,6 +500,7 @@ export async function createStt(
             totalSegments: 1,
             fraction: 0,
             elapsedMs: 0,
+            // The one segment is the whole clip: its audio duration.
             currentSegmentDurationUs: audioDurationUs ?? 0,
             ...progressRange,
           });

@@ -52,7 +52,6 @@ using sherpa_onnx::video::LiveVideoOptions;
 using sherpa_onnx::video::RegisterDecoderFactory;
 using sherpa_onnx::video::SamplingMode;
 using sherpa_onnx::video::SetVideoLogEnabled;
-using sherpa_onnx::video::SpoolRetentionMode;
 using sherpa_onnx::video::VideoBufferInfo;
 using sherpa_onnx::video::VideoBufferState;
 using sherpa_onnx::video::VideoKind;
@@ -438,6 +437,12 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
+// Long video work (file opens, probes, ingests) off the module's queue. Not
+// serial: an ingest that runs for the length of its clip must not hold the others.
+static dispatch_queue_t VideoWorkQueue() {
+  return dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+}
+
 @implementation SherpaOnnx (VideoBuffer)
 
 - (void)runVideoFileProbe:(NSDictionary *)source
@@ -469,55 +474,58 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
            errMsg ?: @"FileSource is not a readable file", nil);
     return;
   }
-  sherpa_onnx::video::VideoFileProbe probe;
-  auto st = sherpa_onnx::video::ProbeVideoFile([path UTF8String], &probe);
-  [readHandle cleanup];
-  if ([FileIOResolver isNofdCachePath:path]) {
-    [FileIOResolver unpinNofdPath:path];
-  }
-  if (!st.ok) {
-    reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL_ERROR",
-           [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
-           nil);
-    return;
-  }
-  if (durationOnly) {
-    resolve(@{
-      @"durationUs" : @(probe.durationUs),
-      @"isExact" : @(probe.durationExact),
-    });
-    return;
-  }
-  NSMutableDictionary *dict = [@{
-    @"inputFormatName" : [NSString stringWithUTF8String:probe.inputFormatName.c_str()]
-        ?: @"unknown",
-    @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
-    @"codedWidth" : @(probe.codedWidth),
-    @"codedHeight" : @(probe.codedHeight),
-    @"displayWidth" : @(probe.displayWidth),
-    @"displayHeight" : @(probe.displayHeight),
-    @"rotation" : @(probe.rotation),
-    @"color" : @{
-      @"primaries" : @(probe.color.primaries),
-      @"transfer" : @(probe.color.transfer),
-      @"matrix" : @(probe.color.matrix),
-      @"range" : @(probe.color.range),
-    },
-  } mutableCopy];
-  if (probe.audioCodecName && !probe.audioCodecName->empty()) {
-    dict[@"audioCodecName"] =
-        [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
-  }
-  // E25: Apple's own reading of the log transfer function (iOS 17.2+), in
-  // case a file carries it where the sample entry's `logs` atom parse does not
-  // look; the C++ detection covers every other OS version and Android.
-  if (probe.log == sherpa_onnx::video::StreamLogCurve::None) {
-    probe.log = SherpaAppleLogCurve(path);
-  }
-  // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
-  dict[@"colorJson"] =
-      [NSString stringWithUTF8String:sherpa_onnx::video::ProbeColourJson(probe).c_str()] ?: @"{}";
-  resolve(dict);
+  // Off the module queue (as on Android): the probe opens and reads the file.
+  dispatch_async(VideoWorkQueue(), ^{
+    sherpa_onnx::video::VideoFileProbe probe;
+    auto st = sherpa_onnx::video::ProbeVideoFile([path UTF8String], &probe);
+    [readHandle cleanup];
+    if ([FileIOResolver isNofdCachePath:path]) {
+      [FileIOResolver unpinNofdPath:path];
+    }
+    if (!st.ok) {
+      reject([NSString stringWithUTF8String:st.errorCode.c_str()] ?: @"VIDEO_INTERNAL_ERROR",
+             [NSString stringWithUTF8String:st.errorMessage.c_str()] ?: @"probe failed",
+             nil);
+      return;
+    }
+    if (durationOnly) {
+      resolve(@{
+        @"durationUs" : @(probe.durationUs),
+        @"isExact" : @(probe.durationExact),
+      });
+      return;
+    }
+    NSMutableDictionary *dict = [@{
+      @"inputFormatName" : [NSString stringWithUTF8String:probe.inputFormatName.c_str()]
+          ?: @"unknown",
+      @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
+      @"codedWidth" : @(probe.codedWidth),
+      @"codedHeight" : @(probe.codedHeight),
+      @"displayWidth" : @(probe.displayWidth),
+      @"displayHeight" : @(probe.displayHeight),
+      @"rotation" : @(probe.rotation),
+      @"color" : @{
+        @"primaries" : @(probe.color.primaries),
+        @"transfer" : @(probe.color.transfer),
+        @"matrix" : @(probe.color.matrix),
+        @"range" : @(probe.color.range),
+      },
+    } mutableCopy];
+    if (probe.audioCodecName && !probe.audioCodecName->empty()) {
+      dict[@"audioCodecName"] =
+          [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
+    }
+    // E25: Apple's own reading of the log transfer function (iOS 17.2+), in
+    // case a file carries it where the sample entry's `logs` atom parse does not
+    // look; the C++ detection covers every other OS version and Android.
+    if (probe.log == sherpa_onnx::video::StreamLogCurve::None) {
+      probe.log = SherpaAppleLogCurve(path);
+    }
+    // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
+    dict[@"colorJson"] =
+        [NSString stringWithUTF8String:sherpa_onnx::video::ProbeColourJson(probe).c_str()] ?: @"{}";
+    resolve(dict);
+  });
 }
 
 - (void)probeVideoFileDuration:(NSDictionary *)source
@@ -564,55 +572,59 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   VIDEO_LOGI("video.file createOfflineFromFile kind=%s path=%s",
              [[source[@"kind"] description] UTF8String] ?: "?",
              [path UTF8String]);
-  auto r = VideoRegistry::Instance().CreateOfflineFromFile([path UTF8String]);
-  [readHandle cleanup];
-  if (!r.ok()) {
-    if ([FileIOResolver isNofdCachePath:path]) {
-      [FileIOResolver unpinNofdPath:path];
+  const auto policy = PolicyFromDict(options, @"decodePolicy");
+  // The open reads the whole file's packet index: off the module queue, so
+  // other calls (and previews) are not held while a long file is indexed.
+  dispatch_async(VideoWorkQueue(), ^{
+    auto r = VideoRegistry::Instance().CreateOfflineFromFile([path UTF8String]);
+    [readHandle cleanup];
+    if (!r.ok()) {
+      if ([FileIOResolver isNofdCachePath:path]) {
+        [FileIOResolver unpinNofdPath:path];
+      }
+      resolve(VideoError(r.status.errorCode.c_str(), r.status.errorMessage));
+      return;
     }
-    resolve(VideoError(r.status.errorCode.c_str(), r.status.errorMessage));
-    return;
-  }
-  if ([FileIOResolver isNofdCachePath:path]) {
-    NSString *bid = [NSString stringWithUTF8String:r.value->id().c_str()];
-    [FileIOResolver retainNofdPinForBuffer:bid path:path];
-  }
-  r.value->SetDecodePolicy(PolicyFromDict(options, @"decodePolicy"));
-  resolve(VideoInfoDict(r.value->Info()));
+    if ([FileIOResolver isNofdCachePath:path]) {
+      NSString *bid = [NSString stringWithUTF8String:r.value->id().c_str()];
+      [FileIOResolver retainNofdPinForBuffer:bid path:path];
+    }
+    r.value->SetDecodePolicy(policy);
+    resolve(VideoInfoDict(r.value->Info()));
+  });
 }
 
 - (void)createEmptyLiveVideoBuffer:(NSDictionary *)options
                            resolve:(RCTPromiseResolveBlock)resolve
                             reject:(RCTPromiseRejectBlock)reject {
   BindVideoModule(self);
+  // The capacities cross in ms (policy); the rings keep µs.
+  const double ringMs =
+      [options[@"ringMs"] respondsToSelector:@selector(doubleValue)]
+          ? [options[@"ringMs"] doubleValue]
+          : 0;
+  const double retentionMs =
+      [options[@"retentionMs"] respondsToSelector:@selector(doubleValue)]
+          ? [options[@"retentionMs"] doubleValue]
+          : 0;
+  const std::string retentionPath =
+      [options[@"retentionPath"] isKindOfClass:[NSString class]]
+          ? std::string([options[@"retentionPath"] UTF8String])
+          : std::string();
   LiveVideoOptions opts;
-  // The ring capacity crosses in ms (policy); the rings keep µs.
-  if ([options[@"ringMs"] respondsToSelector:@selector(longLongValue)]) {
-    const long long ringMs = [options[@"ringMs"] longLongValue];
-    if (ringMs > 0) opts.ringUs = static_cast<int64_t>(ringMs) * 1000;
-  }
-  const int retention = [options[@"retentionMode"] intValue];
-  switch (retention) {
-    case 1:
-      opts.spool.mode = SpoolRetentionMode::None;
-      break;
-    case 2:
-      opts.spool.mode = SpoolRetentionMode::MaxSeconds;
-      break;
-    case 3:
-      opts.spool.mode = SpoolRetentionMode::Path;
-      if ([options[@"retentionPath"] isKindOfClass:[NSString class]]) {
-        opts.spool.directory = [options[@"retentionPath"] UTF8String];
-      }
-      break;
-    default:
-      opts.spool.mode = SpoolRetentionMode::Session;
-      break;
+  auto parsed = sherpa_onnx::video::ParseLiveVideoOptions(
+      ringMs, [options[@"retentionMode"] intValue], retentionMs,
+      retentionPath, &opts);
+  if (!parsed.ok) {
+    reject(@(parsed.errorCode.c_str()), @(parsed.errorMessage.c_str()), nil);
+    return;
   }
   auto r = VideoRegistry::Instance().CreateLive(opts);
-  if (r.ok() && r.value) {
-    r.value->SetDecodePolicy(PolicyFromDict(options, @"decodePolicy"));
+  if (!r.ok() || !r.value) {
+    reject(@"VIDEO_INTERNAL_ERROR", @"live video create failed", nil);
+    return;
   }
+  r.value->SetDecodePolicy(PolicyFromDict(options, @"decodePolicy"));
   resolve(VideoInfoDict(r.value->Info()));
 }
 
@@ -664,16 +676,22 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
              liveBufferId ? [liveBufferId UTF8String] : "",
              [[source[@"kind"] description] UTF8String] ?: "?",
              [path UTF8String]);
-  auto st = LiveIngest::Run([path UTF8String], live.get(), opts);
-  [readHandle cleanup];
-  if ([FileIOResolver isNofdCachePath:path]) {
-    [FileIOResolver unpinNofdPath:path];
-  }
-  if (!st.ok) {
-    resolve(VideoError(st.errorCode.c_str(), st.errorMessage));
-    return;
-  }
-  resolve(VideoInfoDict(live->Info()));
+  // A realtime ingest takes as long as the clip: it runs on a worker and
+  // resolves when it is done (or stopped by finalize / release), so the
+  // module queue (getVideoBufferInfo, createVideoPreviewPlayer, finalize)
+  // stays free meanwhile.
+  dispatch_async(VideoWorkQueue(), ^{
+    auto st = LiveIngest::Run([path UTF8String], live.get(), opts);
+    [readHandle cleanup];
+    if ([FileIOResolver isNofdCachePath:path]) {
+      [FileIOResolver unpinNofdPath:path];
+    }
+    if (!st.ok) {
+      resolve(VideoError(st.errorCode.c_str(), st.errorMessage));
+      return;
+    }
+    resolve(VideoInfoDict(live->Info()));
+  });
 }
 
 - (void)finalizeLiveVideoBuffer:(NSString *)liveBufferId
@@ -794,13 +812,15 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   }
   std::string audioId = liveAudioBufferId ? [liveAudioBufferId UTF8String] : "";
   auto tap = std::make_unique<sherpa_onnx::video::LiveAudioTap>();
+  int64_t mediaStartUs = 0;
   auto st = tap->Start(entry, (int)targetSampleRateHz,
                        [audioId](const float *samples, int n, int sr) {
                          std::string code, msg;
                          pa_append_samples_to_live(audioId, samples,
                                                    static_cast<size_t>(n), sr,
                                                    &code, &msg);
-                       });
+                       },
+                       &mediaStartUs);
   if (!st.ok) {
     reject(@(st.errorCode.c_str()), @(st.errorMessage.c_str()), nil);
     return;
@@ -812,7 +832,8 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     if (it != gLiveAudioTaps.end()) it->second->Stop();
     gLiveAudioTaps[vid] = std::move(tap);
   }
-  resolve(nil);
+  // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
+  resolve(@{ @"mediaStartUs" : @((double)mediaStartUs) });
 }
 
 - (void)stopLiveVideoAudioTap:(NSString *)videoBufferId
@@ -1037,7 +1058,7 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
   if ([options[@"bitrate"] respondsToSelector:@selector(intValue)]) {
     bitrate = [options[@"bitrate"] intValue];
   }
-  int64_t fromUs = 0;
+  int64_t fromUs = -1;
   int64_t toUs = -1;
   int maxSide = 0;
   if ([options[@"fromUs"] respondsToSelector:@selector(longLongValue)]) {

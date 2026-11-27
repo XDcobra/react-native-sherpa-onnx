@@ -79,7 +79,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(INIT_FAILED, "instanceId is required")
+      promise.reject(INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val parsed = SpeakerEmbeddingInitOptionsParser.parse(options)
@@ -437,11 +437,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(COMPUTE_FAILED, "instanceId is required")
+      promise.reject(INVALID_ARGUMENT, "instanceId is required")
       return
     }
     if (managerId.isBlank()) {
-      promise.reject(MANAGER_FAILED, "managerId is required")
+      promise.reject(INVALID_ARGUMENT, "managerId is required")
       return
     }
     if (name.isBlank()) {
@@ -603,7 +603,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (managerId.isBlank()) {
-      promise.reject(MANAGER_FAILED, "managerId is required")
+      promise.reject(INVALID_ARGUMENT, "managerId is required")
       return
     }
     val dimInt = dim.toInt()
@@ -782,11 +782,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(COMPUTE_FAILED, "instanceId is required")
+      promise.reject(INVALID_ARGUMENT, "instanceId is required")
       return
     }
     if (managerId.isBlank()) {
-      promise.reject(MANAGER_FAILED, "managerId is required")
+      promise.reject(INVALID_ARGUMENT, "managerId is required")
       return
     }
 

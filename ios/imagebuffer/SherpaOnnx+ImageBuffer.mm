@@ -317,6 +317,17 @@ std::string DecodePolicyFromOptions(NSDictionary *options) {
   return {};
 }
 
+// Live image buffer writes (append, single-image ingest, finalize): off the
+// module queue, one after the other in call order, as they ran there.
+dispatch_queue_t LiveImageQueue() {
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = dispatch_queue_create("com.sherpaonnx.liveimage", DISPATCH_QUEUE_SERIAL);
+  });
+  return queue;
+}
+
 }  // namespace
 
 @implementation SherpaOnnx (ImageBuffer)
@@ -421,125 +432,129 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                   options:(NSDictionary *)options
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
-  EnsureImageRegistryInit();
-  if (sources.count == 0) {
-    reject(@"IMAGE_INVALID_ARGUMENT", @"sources required", nil);
-    return;
-  }
-  int maxSide = MaxSideFromOptions(options);
-  int hotFrames = HotFramesFromOptions(options);
-  NSString *operationId = options[@"operationId"];
-  if (operationId.length > 0) SetCancel(operationId, false);
-
-  NSInteger total = sources.count;
-  std::vector<std::string> paths;
-  std::vector<std::vector<uint8_t>> blobs;
-  BOOL allFiles = YES;
-  for (NSInteger i = 0; i < total; ++i) {
-    if (IsCancelled(operationId)) {
-      SetCancel(operationId, false);
-      reject(@"IMAGE_CANCELLED", @"cancelled", nil);
+  // Reads and indexes every file: off the module queue, so other calls (and
+  // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    EnsureImageRegistryInit();
+    if (sources.count == 0) {
+      reject(@"IMAGE_INVALID_ARGUMENT", @"sources required", nil);
       return;
     }
-    EmitProgress(self, operationId, (int)i, (int)total, @"index");
+    int maxSide = MaxSideFromOptions(options);
+    int hotFrames = HotFramesFromOptions(options);
+    NSString *operationId = options[@"operationId"];
+    if (operationId.length > 0) SetCancel(operationId, false);
 
-    id item = sources[i];
-    if (![item isKindOfClass:[NSDictionary class]]) {
-      reject(@"IMAGE_INVALID_ARGUMENT",
-             [NSString stringWithFormat:@"source[%ld] must be a FileSource map", (long)i], nil);
-      return;
-    }
-    NSDictionary *source = (NSDictionary *)item;
-    NSString *errCode = nil;
-    NSString *errMsg = nil;
-    FileIOReadHandle *readHandle = [FileIOResolver resolveSource:source
-                                                           error:&errCode
-                                                         message:&errMsg];
-    if (!readHandle) {
-      reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
-      return;
-    }
-
-    if (readHandle.isFilePath && readHandle.filePath.length > 0) {
-      paths.push_back([readHandle.filePath UTF8String]);
-    } else {
-      allFiles = NO;
-      NSData *data = nil;
-      if (readHandle.stream != nil) {
-        [readHandle.stream open];
-        NSMutableData *buf = [NSMutableData data];
-        uint8_t chunk[65536];
-        NSInteger n;
-        while ((n = [readHandle.stream read:chunk maxLength:sizeof(chunk)]) > 0) {
-          [buf appendBytes:chunk length:(NSUInteger)n];
-        }
-        data = buf;
-      }
-      [readHandle cleanup];
-      if (!data || data.length == 0) {
-        reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+    NSInteger total = sources.count;
+    std::vector<std::string> paths;
+    std::vector<std::vector<uint8_t>> blobs;
+    BOOL allFiles = YES;
+    for (NSInteger i = 0; i < total; ++i) {
+      if (IsCancelled(operationId)) {
+        SetCancel(operationId, false);
+        reject(@"IMAGE_CANCELLED", @"cancelled", nil);
         return;
       }
-      const auto *bytes = (const uint8_t *)data.bytes;
-      blobs.emplace_back(bytes, bytes + data.length);
-      continue;
-    }
-    [readHandle cleanup];
-  }
+      EmitProgress(self, operationId, (int)i, (int)total, @"index");
 
-  DecodeOptions opts;
-  opts.maxSide = maxSide;
-  opts.hotFrames = hotFrames;
-  opts.decodePolicy = DecodePolicyFromOptions(options);
-  ImageRegistry::CreateResult created;
-  if (allFiles && paths.size() == static_cast<size_t>(total)) {
-    created = ImageRegistry::Instance().CreateFromFiles(paths, opts);
-  } else {
-    blobs.clear();
-    for (NSInteger i = 0; i < total; ++i) {
-      NSDictionary *source = sources[i];
+      id item = sources[i];
+      if (![item isKindOfClass:[NSDictionary class]]) {
+        reject(@"IMAGE_INVALID_ARGUMENT",
+               [NSString stringWithFormat:@"source[%ld] must be a FileSource map", (long)i], nil);
+        return;
+      }
+      NSDictionary *source = (NSDictionary *)item;
       NSString *errCode = nil;
       NSString *errMsg = nil;
       FileIOReadHandle *readHandle = [FileIOResolver resolveSource:source
                                                              error:&errCode
                                                            message:&errMsg];
       if (!readHandle) {
-        reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource",
-               nil);
+        reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource", nil);
         return;
       }
-      NSData *data = nil;
+
       if (readHandle.isFilePath && readHandle.filePath.length > 0) {
-        data = [NSData dataWithContentsOfFile:readHandle.filePath];
-      } else if (readHandle.stream != nil) {
-        [readHandle.stream open];
-        NSMutableData *buf = [NSMutableData data];
-        uint8_t chunk[65536];
-        NSInteger n;
-        while ((n = [readHandle.stream read:chunk maxLength:sizeof(chunk)]) > 0) {
-          [buf appendBytes:chunk length:(NSUInteger)n];
+        paths.push_back([readHandle.filePath UTF8String]);
+      } else {
+        allFiles = NO;
+        NSData *data = nil;
+        if (readHandle.stream != nil) {
+          [readHandle.stream open];
+          NSMutableData *buf = [NSMutableData data];
+          uint8_t chunk[65536];
+          NSInteger n;
+          while ((n = [readHandle.stream read:chunk maxLength:sizeof(chunk)]) > 0) {
+            [buf appendBytes:chunk length:(NSUInteger)n];
+          }
+          data = buf;
         }
-        data = buf;
+        [readHandle cleanup];
+        if (!data || data.length == 0) {
+          reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+          return;
+        }
+        const auto *bytes = (const uint8_t *)data.bytes;
+        blobs.emplace_back(bytes, bytes + data.length);
+        continue;
       }
       [readHandle cleanup];
-      if (!data || data.length == 0) {
-        reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
-        return;
-      }
-      const auto *bytes = (const uint8_t *)data.bytes;
-      blobs.emplace_back(bytes, bytes + data.length);
     }
-    created = ImageRegistry::Instance().CreateFromBytesList(
-        blobs, opts, ImageThresholdPathType::FileOrigin);
-  }
-  if (!created.ok) {
-    reject(@(created.errorCode.c_str()), @(created.errorMessage.c_str()), nil);
+
+    DecodeOptions opts;
+    opts.maxSide = maxSide;
+    opts.hotFrames = hotFrames;
+    opts.decodePolicy = DecodePolicyFromOptions(options);
+    ImageRegistry::CreateResult created;
+    if (allFiles && paths.size() == static_cast<size_t>(total)) {
+      created = ImageRegistry::Instance().CreateFromFiles(paths, opts);
+    } else {
+      blobs.clear();
+      for (NSInteger i = 0; i < total; ++i) {
+        NSDictionary *source = sources[i];
+        NSString *errCode = nil;
+        NSString *errMsg = nil;
+        FileIOReadHandle *readHandle = [FileIOResolver resolveSource:source
+                                                               error:&errCode
+                                                             message:&errMsg];
+        if (!readHandle) {
+          reject(errCode ?: @"IMAGE_DECODE_FAILED", errMsg ?: @"Failed to resolve FileSource",
+                 nil);
+          return;
+        }
+        NSData *data = nil;
+        if (readHandle.isFilePath && readHandle.filePath.length > 0) {
+          data = [NSData dataWithContentsOfFile:readHandle.filePath];
+        } else if (readHandle.stream != nil) {
+          [readHandle.stream open];
+          NSMutableData *buf = [NSMutableData data];
+          uint8_t chunk[65536];
+          NSInteger n;
+          while ((n = [readHandle.stream read:chunk maxLength:sizeof(chunk)]) > 0) {
+            [buf appendBytes:chunk length:(NSUInteger)n];
+          }
+          data = buf;
+        }
+        [readHandle cleanup];
+        if (!data || data.length == 0) {
+          reject(@"IMAGE_DECODE_FAILED", @"empty or unreadable FileSource", nil);
+          return;
+        }
+        const auto *bytes = (const uint8_t *)data.bytes;
+        blobs.emplace_back(bytes, bytes + data.length);
+      }
+      created = ImageRegistry::Instance().CreateFromBytesList(
+          blobs, opts, ImageThresholdPathType::FileOrigin);
+    }
+    if (!created.ok) {
+      reject(@(created.errorCode.c_str()), @(created.errorMessage.c_str()), nil);
+      SetCancel(operationId, false);
+      return;
+    }
+    EmitProgress(self, operationId, (int)total, (int)total, @"done");
     SetCancel(operationId, false);
-    return;
-  }
-  EmitProgress(self, operationId, (int)total, (int)total, @"done");
-  SetCancel(operationId, false);
-  resolve(InfoDict(created.info));
+    resolve(InfoDict(created.info));
+  });
 }
 
 - (void)createOfflineImageBufferFromBase64:(NSArray *)base64List
@@ -661,73 +676,76 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                               options:(NSDictionary *)options
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject {
-  EnsureImageRegistryInit();
+  // Decode, encode and write off the module queue (as on Android).
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    EnsureImageRegistryInit();
 
-  NSString *formatStr = [(options[@"format"] ?: @"jpeg") lowercaseString];
-  int quality = options[@"quality"] != nil ? [options[@"quality"] intValue] : 85;
-  int maxSide = options[@"maxSide"] != nil ? [options[@"maxSide"] intValue] : 0;
-  NSString *encodePolicy = [options[@"encodePolicy"] isKindOfClass:[NSString class]]
-                               ? options[@"encodePolicy"]
-                               : nil;
+    NSString *formatStr = [(options[@"format"] ?: @"jpeg") lowercaseString];
+    int quality = options[@"quality"] != nil ? [options[@"quality"] intValue] : 85;
+    int maxSide = options[@"maxSide"] != nil ? [options[@"maxSide"] intValue] : 0;
+    NSString *encodePolicy = [options[@"encodePolicy"] isKindOfClass:[NSString class]]
+                                 ? options[@"encodePolicy"]
+                                 : nil;
 
-  sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
-  if (!sherpa_onnx::image::ParseExportFormat([formatStr UTF8String], &format)) {
-    reject(@"IMAGE_INVALID_ARGUMENT", @"unsupported export format", nil);
-    return;
-  }
+    sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
+    if (!sherpa_onnx::image::ParseExportFormat([formatStr UTF8String], &format)) {
+      reject(@"IMAGE_INVALID_ARGUMENT", @"unsupported export format", nil);
+      return;
+    }
 
-  NSString *errCode = nil;
-  NSString *errMsg = nil;
-  FileIOWriteHandle *wh =
-      [FileIOResolver resolveDestination:destination
-                               overwrite:YES
-                  createParentDirectories:YES
-                                    error:&errCode
-                                  message:&errMsg];
-  if (!wh || wh.filePath.length == 0) {
-    reject(errCode ?: @"IMAGE_INVALID_ARGUMENT",
-           errMsg ?: @"Failed to resolve FileDestination", nil);
-    return;
-  }
+    NSString *errCode = nil;
+    NSString *errMsg = nil;
+    FileIOWriteHandle *wh =
+        [FileIOResolver resolveDestination:destination
+                                 overwrite:YES
+                    createParentDirectories:YES
+                                      error:&errCode
+                                    message:&errMsg];
+    if (!wh || wh.filePath.length == 0) {
+      reject(errCode ?: @"IMAGE_INVALID_ARGUMENT",
+             errMsg ?: @"Failed to resolve FileDestination", nil);
+      return;
+    }
 
-  sherpa_onnx::image::ExportOptions opts;
-  opts.format = format;
-  opts.quality = quality;
-  opts.maxSide = maxSide;
-  if (encodePolicy.length > 0) {
-    opts.encodePolicy = [encodePolicy UTF8String];
-  }
+    sherpa_onnx::image::ExportOptions opts;
+    opts.format = format;
+    opts.quality = quality;
+    opts.maxSide = maxSide;
+    if (encodePolicy.length > 0) {
+      opts.encodePolicy = [encodePolicy UTF8String];
+    }
 
-  const auto result = sherpa_onnx::image::ExportFrameToFile(
-      [bufferId UTF8String], (int)frameIndex, [wh.filePath UTF8String], opts);
-  if (!result.ok) {
+    const auto result = sherpa_onnx::image::ExportFrameToFile(
+        [bufferId UTF8String], (int)frameIndex, [wh.filePath UTF8String], opts);
+    if (!result.ok) {
+      [wh cleanup];
+      [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
+      reject([NSString stringWithUTF8String:result.errorCode.c_str()],
+             [NSString stringWithUTF8String:result.errorMessage.c_str()], nil);
+      return;
+    }
+
+    NSString *resultPath = wh.resultPath.length > 0 ? wh.resultPath : wh.filePath;
     [wh cleanup];
-    [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
-    reject([NSString stringWithUTF8String:result.errorCode.c_str()],
-           [NSString stringWithUTF8String:result.errorMessage.c_str()], nil);
-    return;
-  }
-
-  NSString *resultPath = wh.resultPath.length > 0 ? wh.resultPath : wh.filePath;
-  [wh cleanup];
-  NSMutableDictionary *out = [@{
-    @"outputKind" : @"fs",
-    @"outputPath" : resultPath ?: wh.filePath,
-  } mutableCopy];
-  if (!result.codecProvider.empty()) {
-    out[@"codecProvider"] =
-        [NSString stringWithUTF8String:result.codecProvider.c_str()];
-  }
-  if (!result.codecTier.empty()) {
-    out[@"codecTier"] = [NSString stringWithUTF8String:result.codecTier.c_str()];
-  }
-  if (!result.codecOrigin.empty()) {
-    out[@"codecOrigin"] =
-        [NSString stringWithUTF8String:result.codecOrigin.c_str()];
-  }
-  NSLog(@"[SherpaOnnx:image] exportFrame format=%@ provider=%@ tier=%@ origin=%@",
-        formatStr, out[@"codecProvider"], out[@"codecTier"], out[@"codecOrigin"]);
-  resolve(out);
+    NSMutableDictionary *out = [@{
+      @"outputKind" : @"fs",
+      @"outputPath" : resultPath ?: wh.filePath,
+    } mutableCopy];
+    if (!result.codecProvider.empty()) {
+      out[@"codecProvider"] =
+          [NSString stringWithUTF8String:result.codecProvider.c_str()];
+    }
+    if (!result.codecTier.empty()) {
+      out[@"codecTier"] = [NSString stringWithUTF8String:result.codecTier.c_str()];
+    }
+    if (!result.codecOrigin.empty()) {
+      out[@"codecOrigin"] =
+          [NSString stringWithUTF8String:result.codecOrigin.c_str()];
+    }
+    NSLog(@"[SherpaOnnx:image] exportFrame format=%@ provider=%@ tier=%@ origin=%@",
+          formatStr, out[@"codecProvider"], out[@"codecTier"], out[@"codecOrigin"]);
+    resolve(out);
+  });
 }
 
 - (void)emitLiveImageAppendEvents:(NSString *)bufferId
@@ -770,6 +788,18 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                  base64Bytes:(NSString *)base64Bytes
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_appendLiveImageFrame:bufferId
+                           base64Bytes:base64Bytes
+                               resolve:resolve
+                                reject:reject];
+  });
+}
+
+- (void)so_appendLiveImageFrame:(NSString *)bufferId
+                         base64Bytes:(NSString *)base64Bytes
+                             resolve:(RCTPromiseResolveBlock)resolve
+                              reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   NSData *data = [[NSData alloc] initWithBase64EncodedString:base64Bytes options:0];
   if (!data) {
@@ -797,6 +827,20 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                            bufferId:(NSString *)bufferId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
+  // Reads the whole file: off the module queue, so other calls answer
+  // meanwhile; in call order with append / finalize (one serial queue).
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_ingestFileToLiveImageBuffer:source
+                                     bufferId:bufferId
+                                      resolve:resolve
+                                       reject:reject];
+  });
+}
+
+- (void)so_ingestFileToLiveImageBuffer:(NSDictionary *)source
+                                   bufferId:(NSString *)bufferId
+                                    resolve:(RCTPromiseResolveBlock)resolve
+                                     reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   NSString *errCode = nil;
   NSString *errMsg = nil;
@@ -845,6 +889,15 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
 - (void)finalizeLiveImageBuffer:(NSString *)bufferId
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject {
+  // After the appends and ingests called before it.
+  dispatch_async(LiveImageQueue(), ^{
+    [self so_finalizeLiveImageBuffer:bufferId resolve:resolve reject:reject];
+  });
+}
+
+- (void)so_finalizeLiveImageBuffer:(NSString *)bufferId
+                                resolve:(RCTPromiseResolveBlock)resolve
+                                 reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   auto st = ImageRegistry::Instance().FinishLive([bufferId UTF8String]);
   if (!st.ok) {

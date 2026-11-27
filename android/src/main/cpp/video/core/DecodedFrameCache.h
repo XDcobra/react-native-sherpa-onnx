@@ -16,15 +16,23 @@
 namespace sherpa_onnx {
 namespace video {
 
+/**
+ * A cached frame: its presentation index and its timeline pts. In a live
+ * buffer a late B-frame moves the frames after it one index up, so the index
+ * alone could name another frame than the one stored under it; with the pts
+ * a stale entry is never hit (it ages out), and `frameIndex` of a hit is the
+ * frame's index now.
+ */
 struct CacheKey {
   int64_t presentationIndex = -1;
+  int64_t ptsUs = 0;  // the timeline's pts of the frame
   int maxSideBucket = 0;
   VideoPixelFormat format = VideoPixelFormat::Nv12;
   bool applyTransform = true;
   bool packed = false;
 
   bool operator==(const CacheKey& o) const {
-    return presentationIndex == o.presentationIndex &&
+    return presentationIndex == o.presentationIndex && ptsUs == o.ptsUs &&
            maxSideBucket == o.maxSideBucket && format == o.format &&
            applyTransform == o.applyTransform && packed == o.packed;
   }
@@ -33,6 +41,7 @@ struct CacheKey {
 struct CacheKeyHash {
   size_t operator()(const CacheKey& k) const {
     size_t h = std::hash<int64_t>{}(k.presentationIndex);
+    h ^= std::hash<int64_t>{}(k.ptsUs) + 0x9e3779b9 + (h << 6) + (h >> 2);
     h ^= std::hash<int>{}(k.maxSideBucket) + 0x9e3779b9 + (h << 6) + (h >> 2);
     h ^= std::hash<int>{}(static_cast<int>(k.format)) + 0x9e3779b9 + (h << 6) +
          (h >> 2);

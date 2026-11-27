@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace sherpa_onnx {
@@ -242,15 +243,40 @@ Status VideoExportSession::Run(const std::string& bufferId,
       return st;
     }
   }
+  // What the buffer still holds. A live buffer's timeline keeps the entries of
+  // the frames it dropped (the ring moved on, the spool was capped), so its
+  // start is not the start of what can be read.
+  const int64_t seekableStart = entry->Info().seekableRange.startUs;
+  const bool droppedStart = seekableStart > tlStart;
   std::vector<ExportRange> ranges = opts.segments;
   if (ranges.empty()) {
     ExportRange r;
-    r.fromUs = std::max(opts.fromUs, tlStart);
+    if (droppedStart && opts.toUs >= 0 && opts.toUs <= seekableStart) {
+      return Status::Fail(kErrFrameEvicted, "toUs is not after the seekable start " +
+                                                std::to_string(seekableStart));
+    }
+    if (opts.fromUs < 0) {
+      // Not given: the seekable start.
+      r.fromUs = std::max(tlStart, seekableStart);
+    } else if (droppedStart && opts.fromUs < seekableStart) {
+      return Status::Fail(kErrFrameEvicted, "fromUs is before the seekable start " +
+                                                std::to_string(seekableStart));
+    } else {
+      r.fromUs = std::max(opts.fromUs, tlStart);
+    }
     r.toUs = opts.toUs < 0 ? tlEnd : opts.toUs;
     if (r.toUs <= r.fromUs) {
       return Status::Fail(kErrInvalidArgument, "empty export range");
     }
     ranges.push_back(r);
+  } else if (droppedStart) {
+    // A segment of the buffer's own clip that starts on a frame it dropped.
+    for (const ExportRange& r : ranges) {
+      if (!r.isBlank() && r.source == 0 && r.fromUs < seekableStart) {
+        return Status::Fail(kErrFrameEvicted, "segment fromUs is before the seekable start " +
+                                                  std::to_string(seekableStart));
+      }
+    }
   }
   const VideoTrackInfo& srcTrack = entry->packets()->track();
   const int fps = compose::ExportFps(entry->timeline(), srcTrack.nominalFps);

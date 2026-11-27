@@ -21,6 +21,12 @@ object PipelineAudioRegistry {
 
   private val offlineEntries = ConcurrentHashMap<String, OfflineEntry>()
   private val liveEntries = ConcurrentHashMap<String, LiveEntry>()
+  private val framesSinkInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+  /** A framesAppended event C++ sent for an append no Kotlin LiveEntry made. */
+  internal fun dispatchNativeFramesAppended(event: LiveFramesAppendedEvent) {
+    liveEntries[event.liveBufferId]?.dispatchNativeFramesAppended(event)
+  }
 
   @Volatile
   var cacheDir: File? = null
@@ -312,13 +318,24 @@ object PipelineAudioRegistry {
     require(channelCount == 1) { "Only mono (channelCount=1) is supported" }
     require(windowSeconds > 0) { "windowSeconds must be > 0" }
 
+    if (framesSinkInstalled.compareAndSet(false, true)) {
+      AudioBufferNative.nativeInstallFramesAppendedSink()
+    }
     val spoolPath = persistence?.filePath
+    // A cap only for the modes that have one; the C++ entry enforces it.
+    val spoolMaxSeconds =
+      if (persistence?.retentionMode == RetentionMode.MAX_SECONDS) persistence.retentionSeconds else 0.0
+    require(spoolMaxSeconds == 0.0 || (spoolMaxSeconds.isFinite() && spoolMaxSeconds > 0.0)) {
+      "retention maxMs must be a finite number > 0"
+    }
     val id =
       AudioBufferNative.nativeCreateLive(
         sampleRate,
         channelCount,
         windowSeconds,
         spoolPath,
+        spoolPath != null && isTemporarySpool,
+        spoolMaxSeconds,
         appendEventConfig.enabled,
         appendEventConfig.minIntervalMs,
       ) ?: throw IllegalStateException("Failed to create live buffer")

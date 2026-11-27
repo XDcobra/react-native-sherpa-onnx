@@ -54,7 +54,6 @@ using sherpa_onnx::video::LiveIngest;
 using sherpa_onnx::video::LiveIngestOptions;
 using sherpa_onnx::video::LiveVideoOptions;
 using sherpa_onnx::video::MemoryPressureLevel;
-using sherpa_onnx::video::SpoolRetentionMode;
 using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::SetVideoLogEnabled;
 
@@ -388,29 +387,27 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateOfflineFromFile(
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(JNIEnv* env, jclass,
-                                                            jlong ringMs,
-                                                            jint retentionMode,
-                                                            jstring jPath) {
+Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
+    JNIEnv* env, jclass, jdouble ringMs, jint retentionMode,
+    jdouble retentionMs, jstring jPath) {
   LiveVideoOptions opts;
-  // The ring capacity crosses in ms (policy); the rings keep µs.
-  opts.ringUs = ringMs > 0 ? static_cast<int64_t>(ringMs) * 1000 : 10000000;
-  switch (retentionMode) {
-    case 1:
-      opts.spool.mode = SpoolRetentionMode::None;
-      break;
-    case 2:
-      opts.spool.mode = SpoolRetentionMode::MaxSeconds;
-      break;
-    case 3:
-      opts.spool.mode = SpoolRetentionMode::Path;
-      opts.spool.directory = JstringToStd(env, jPath);
-      break;
-    default:
-      opts.spool.mode = SpoolRetentionMode::Session;
-      break;
+  const auto parsed = sherpa_onnx::video::ParseLiveVideoOptions(
+      ringMs, retentionMode, retentionMs, JstringToStd(env, jPath), &opts);
+  if (!parsed.ok) {
+    jmethodID put = nullptr;
+    jobject map = NewHashMap(env, &put);
+    PutString(env, map, put, "errorCode", parsed.errorCode);
+    PutString(env, map, put, "errorMessage", parsed.errorMessage);
+    return map;
   }
   auto r = VideoRegistry::Instance().CreateLive(opts);
+  if (!r.ok() || !r.value) {
+    jmethodID put = nullptr;
+    jobject map = NewHashMap(env, &put);
+    PutString(env, map, put, "errorCode", "VIDEO_INTERNAL_ERROR");
+    PutString(env, map, put, "errorMessage", "live video create failed");
+    return map;
+  }
   return InfoToMap(env, r.value->Info());
 }
 
@@ -653,6 +650,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
     return map;
   }
   auto tap = std::make_unique<sherpa_onnx::video::LiveAudioTap>();
+  int64_t mediaStartUs = 0;
   auto st = tap->Start(
       entry, targetRate,
       [audioId](const float* samples, int n, int sr) {
@@ -661,7 +659,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
         std::string errMsg;
         pa_append_samples_to_live(audioId, samples, static_cast<size_t>(n), sr,
                                   &errCode, &errMsg);
-      });
+      },
+      &mediaStartUs);
   if (!st.ok) {
     PutString(env, map, put, "errorCode", st.errorCode);
     PutString(env, map, put, "errorMessage", st.errorMessage);
@@ -674,6 +673,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
     gTaps[videoId] = std::move(tap);
   }
   PutString(env, map, put, "ok", "true");
+  PutLong(env, map, put, "mediaStartUs", mediaStartUs);
   return map;
 }
 

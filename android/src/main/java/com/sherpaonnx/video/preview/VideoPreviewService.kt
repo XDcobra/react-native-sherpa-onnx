@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.Surface
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
@@ -107,19 +108,60 @@ internal object VideoPreviewService : LifecycleEventListener {
     return snapshotFromRaw(raw)
   }
 
-  fun seek(playerId: String, positionUs: Double, mode: String, relative: Boolean): WritableMap {
-    val raw = VideoPreviewNative.nativeSeek(playerId, positionUs.toLong(), mode, relative) ?: emptyMap()
-    val map = Arguments.createMap()
-    val err = raw["errorCode"] as? String
-    if (!err.isNullOrEmpty()) {
-      map.putString("errorCode", err)
-      map.putString("message", raw["message"] as? String ?: err)
-      return map
+  /**
+   * Seek commands resolve when the seek ends (its frame is shown, a newer seek
+   * replaced it, or the player went away), not when they are posted: the
+   * promise waits here under its request id until [onSeekSettled].
+   */
+  private val pendingSeeks = ConcurrentHashMap<String, Promise>()
+
+  fun seek(
+    playerId: String,
+    positionUs: Double,
+    mode: String,
+    relative: Boolean,
+    requestId: String,
+    promise: Promise,
+  ) {
+    pendingSeeks[requestId] = promise
+    val raw = VideoPreviewNative.nativeSeek(playerId, positionUs, mode, relative, requestId)
+    rejectIfRefused(requestId, raw)
+  }
+
+  /** `stepFrame` / `seekToLiveEdge`: settled like [seek]. */
+  fun seekCommand(playerId: String, command: String, arg: String, requestId: String, promise: Promise) {
+    pendingSeeks[requestId] = promise
+    val raw = VideoPreviewNative.nativeSeekCommand(playerId, command, arg, requestId)
+    rejectIfRefused(requestId, raw)
+  }
+
+  private fun rejectIfRefused(requestId: String, raw: Map<String, Any>?) {
+    val err = raw?.get("errorCode") as? String ?: if (raw == null) "VIDEO_PREVIEW_INVALID_STATE" else null
+    if (err.isNullOrEmpty()) return
+    pendingSeeks.remove(requestId)?.reject(err, raw?.get("message") as? String ?: err)
+  }
+
+  /** Called by the native player (any thread) when the seek of [requestId] ended. */
+  @JvmStatic
+  fun onSeekSettled(
+    requestId: String,
+    status: String,
+    requestedUs: Long,
+    actualUs: Long,
+    errorCode: String,
+    message: String,
+  ) {
+    val promise = pendingSeeks.remove(requestId) ?: return
+    if (errorCode.isNotEmpty()) {
+      promise.reject(errorCode, message.ifEmpty { errorCode })
+      return
     }
-    map.putString("status", raw["status"] as? String ?: "completed")
-    map.putDouble("requestedUs", (raw["requestedUs"] as? String)?.toDoubleOrNull() ?: positionUs)
-    map.putDouble("actualUs", (raw["actualUs"] as? String)?.toDoubleOrNull() ?: positionUs)
-    return map
+    val map = Arguments.createMap()
+    map.putString("status", status)
+    // µs, as the events and the status (and iOS).
+    map.putDouble("requestedUs", requestedUs.toDouble())
+    map.putDouble("actualUs", actualUs.toDouble())
+    promise.resolve(map)
   }
 
   fun setVolume(playerId: String, volume: Double) {
@@ -148,8 +190,11 @@ internal object VideoPreviewService : LifecycleEventListener {
   }
 
   fun release(playerId: String) {
-    audioTracks.remove(playerId)?.release()
+    // The player first: its pump stops before the track goes, so it does not
+    // write to a released track (which it would report as an output failure,
+    // an audioUnavailable after the release).
     VideoPreviewNative.nativeRelease(playerId)
+    audioTracks.remove(playerId)?.release()
   }
 
   fun attachSurface(playerId: String, surface: Surface, refreshHz: Double) {

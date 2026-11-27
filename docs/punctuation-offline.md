@@ -330,7 +330,7 @@ More end-to-end patterns: [feature-pipelines.md#punctuation-offline-patterns](fe
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. Text input: no `currentSegmentStartUs` / `currentSegmentEndUs` |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented only (`mode: 'auto'`); single-pass: none. Text input: `currentSegmentDurationUs` is `0`, no `currentSegmentStartUs` / `currentSegmentEndUs` |
 
 Shapes: [Types](#types).
 
@@ -387,6 +387,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `PUNCTUATION_INIT_FAILED` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
+| `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call. |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |
 | `TEXT_BUFFER_KIND_MISMATCH` | Not an **offline** buffer id (`txt_off_*` required). |
 | `TEXT_BUFFER_EMPTY` | `textIn` is not populated (input must have text). |

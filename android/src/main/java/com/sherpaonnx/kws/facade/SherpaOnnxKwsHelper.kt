@@ -36,7 +36,7 @@ internal class SherpaOnnxKwsHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(ERROR_INIT, "instanceId is required")
+      promise.reject("KWS_INVALID_ARGUMENT", "instanceId is required")
       return
     }
 

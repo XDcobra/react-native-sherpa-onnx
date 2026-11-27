@@ -162,7 +162,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
         return;
     }
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_GENERATE_FAILED", @"instanceId is required", nil);
+        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     if (textInBufferId == nil || [textInBufferId length] == 0) {
@@ -191,12 +191,12 @@ static dispatch_queue_t TtsSynthesisQueue() {
         }
     }
     if (wrapperRef == nullptr || engineMutex == nullptr) {
-        reject(@"TTS_GENERATE_FAILED", @"TTS not initialized. Call initializeTts() first.", nil);
+        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
     std::lock_guard<std::mutex> engineLock(*engineMutex);
     if (!wrapperRef->isInitialized()) {
-        reject(@"TTS_GENERATE_FAILED", @"TTS not initialized. Call initializeTts() first.", nil);
+        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
     sherpaonnx::TtsWrapper *wrapper = wrapperRef.get();

@@ -34,7 +34,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
                       reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_FAILED", @"instanceId is required", nil);
+    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -102,7 +102,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
                          reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_IDENTIFY_FAILED", @"instanceId is required", nil);
+    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
@@ -252,7 +252,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
                                 reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_FAILED", @"instanceId is required", nil);
+    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioInId == nil || [audioInId length] == 0) {

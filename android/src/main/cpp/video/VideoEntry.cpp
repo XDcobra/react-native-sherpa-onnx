@@ -1,5 +1,7 @@
 #include "VideoEntry.h"
 
+#include <algorithm>
+
 #include "VideoLog.h"
 #include "codec/CodecCatalog.h"
 #include "codec/CodecLog.h"
@@ -15,6 +17,20 @@ Status VideoEntry::ReadAudioPacket(int64_t index, EncodedPacket* out) {
   (void)index;
   (void)out;
   return Status::Fail(kErrNoAudioTrack, "no audio track");
+}
+
+int64_t HeldAudioStartUs(const VideoEntry& entry) {
+  const AudioTrackInfo* track = entry.audioTrack();
+  const AudioTimeline* tl = entry.audioTimeline();
+  if (track == nullptr || tl == nullptr || tl->empty()) return INT64_MIN;
+  const int64_t firstReal = FirstRealAudioSampleUs(*track, tl->startUs());
+  const int64_t oldest = entry.OldestAudioPacketIndex();
+  if (oldest <= 0) return firstReal;
+  AudioPacketEntry p;
+  if (oldest >= tl->size() || !tl->Get(oldest, &p).ok) return INT64_MIN;
+  // A packet that still carries some of the priming (an encoder whose priming is
+  // longer than one packet) holds sound only from the first real sample on.
+  return std::max(firstReal, p.ptsUs);
 }
 
 void VideoEntry::SetDecodePolicy(std::optional<sherpa_onnx::codec::Policy> p) {
