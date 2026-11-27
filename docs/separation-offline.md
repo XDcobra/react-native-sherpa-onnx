@@ -121,7 +121,7 @@ const run = sep.separate(mixed, [vocalsOut, accompOut], {
 | `spleeter` | `vocals` + `accompaniment` ONNX paths | `vocals`, `accompaniment` |
 | `uvr` | single `model` ONNX path | `model` |
 
-Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#source-separation) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
+Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
 
 ```ts
 import { createSeparation } from 'react-native-sherpa-onnx/separation';
@@ -290,7 +290,7 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
 });
 ```
 
-`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeUs`, default 10). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
+`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeUs`, default `10000`, 10 ms). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 

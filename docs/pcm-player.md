@@ -81,19 +81,6 @@ console.log(finished.info.durationUs);
 
 ### `createPcmPlayer(audioBuffer, options?)`
 
-Creates a native playback session that consumes from a pipeline audio buffer. By default it starts playing at once from the start of the buffer; `startAtUs` and `autoplay` change where and whether it starts. Positions are microseconds from the start of the buffer.
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `audioBuffer` | `OfflineAudioBufferRef \| LiveAudioBufferRef \| OfflineBufferHandle \| LiveBufferHandle \| string` | required | Buffer ref/handle or raw `bufferId` |
-| `options.volume` | `number` | `1.0` | Volume scale in range `[0, 1]` |
-| `options.startAtUs` | `number` | start of buffer | Start position in microseconds. The player seeks here before any audio is played. Clamped like `seekTo` (offline: the buffer's length; live: retained ring window). Must be finite and `>= 0`, else rejects with `PCM_PLAYER_INVALID_CONFIG`. |
-| `options.autoplay` | `boolean` | `true` | `false` creates the player paused at `startAtUs`; `resume()` starts it. |
-| `options.onEnded` | `(event: { playerId: string; bufferId: string }) => void` | `undefined` | Called once when playback run reaches EOF |
-| `options.onPosition` | `(event: { playerId: string; bufferId: string; positionUs: number }) => void` | `undefined` | Native playhead push while PLAYING (~50 ms). Prefer this over polling `getStatus` for UI. |
-
-To choose playback hardware for this pipeline, enumerate devices via `react-native-sherpa-onnx/audio` and then set `outputDeviceId` through `setPipelineAudioRoutePreference(...)`.
-
 ```ts
 function createPcmPlayer(
   audioBuffer:
@@ -117,12 +104,22 @@ function createPcmPlayer(
 ```
 
 ```ts
-const player = await createPcmPlayer(audioBuffer, {
-  volume: 1.0,
-  onEnded: (event) => console.log(event.playerId, event.bufferId),
-  onPosition: (event) => console.log('pos', event.positionUs),
-});
+const player = await createPcmPlayer(audioBuffer, { onPosition: (e) => setPlayhead(e.positionUs) });
 ```
+
+Plays an offline or live pipeline audio buffer through the device output, for listening to a decoded file, a TTS result or a recording while it grows. By default it starts at once from the start of the buffer; `startAtUs` and `autoplay` change where and whether it starts. Positions are microseconds from the start of the buffer.
+
+**`options`** (`PcmPlayerOptions`)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `volume` | `1.0` | Volume scale in `[0, 1]`. |
+| `startAtUs` | start of buffer | Start position (µs). The player seeks here before any audio is played. Clamped like `seekTo` (offline: the buffer's length; live: retained ring window). Must be finite and `>= 0`, else rejects with `PCM_PLAYER_INVALID_CONFIG`. |
+| `autoplay` | `true` | `false` creates the player paused at `startAtUs`; `resume()` starts it. |
+| `onEnded` | — | `PcmPlayerEndedEvent`; called once when a playback run reaches the end. |
+| `onPosition` | — | `PcmPlayerPositionEvent`; native playhead push while playing (~50 ms). Prefer this over polling `getStatus` for UI. |
+
+To choose the playback device, enumerate devices via `react-native-sherpa-onnx/audio` and set `outputDeviceId` through `setPipelineAudioRoutePreference(...)`.
 
 Start paused at a position, then play:
 
@@ -147,6 +144,8 @@ function pause(): Promise<void>;
 await player.pause();
 ```
 
+Stops the output and keeps the position; no `onPosition` events fire while paused.
+
 ### `player.resume()`
 
 ```ts
@@ -156,6 +155,8 @@ function resume(): Promise<void>;
 ```ts
 await player.resume();
 ```
+
+Continues from the current position (also the start of a player created with `autoplay: false`).
 
 ### `player.seekTo(positionUs)`
 
@@ -167,6 +168,8 @@ function seekTo(positionUs: number): Promise<void>;
 await player.seekTo(1_200_000);
 ```
 
+Jumps to a position (µs) for a scrubber or skip buttons; play / pause intent is kept. Clamping and the live-buffer window: [Playback Semantics](#playback-semantics).
+
 ### `player.restart()`
 
 ```ts
@@ -176,6 +179,8 @@ function restart(): Promise<void>;
 ```ts
 await player.restart();
 ```
+
+Plays again from the start (live buffer: the oldest retained sample) and clears the ended state.
 
 ### `player.getStatus()`
 
@@ -200,6 +205,8 @@ function destroy(): Promise<void>;
 await player.destroy();
 ```
 
+Stops playback and frees the native player; the buffer stays valid. Later calls reject with `PCM_PLAYER_DESTROYED`.
+
 ## Playback Semantics
 
 ### Start position and autoplay
@@ -207,7 +214,7 @@ await player.destroy();
 - `startAtUs` is applied before the first audio is written (Android) or scheduled (iOS), so nothing before it is heard and the first `onPosition` event reports `startAtUs`, not 0.
 - `startAtUs` is clamped like `seekTo`; a `startAtUs` at or past the end behaves like a seek to the end.
 - With `autoplay: false` the player is created paused: `getStatus()` reports `paused` at `startAtUs`, no `onPosition` events fire, and `resume()` starts playback from `startAtUs`. `seekTo` while paused keeps it paused.
-- Without `startAtUs` a live buffer starts where a new read cursor starts (the oldest sample it can read), as before.
+- Without `startAtUs` a live buffer starts where a new read cursor starts (the oldest sample it can read).
 
 ### Offline buffer
 
@@ -255,6 +262,7 @@ const player = await createPcmPlayer(audioBuffer, {
 | `PCM_PLAYER_NOT_FOUND` | Player id not found in native registry |
 | `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startAtUs` or seek position, a non-boolean `autoplay`, or a buffer with more than one channel: playback is mono-only on both platforms) or the native backend could not be set up |
 | `PCM_PLAYER_INVALID_STATE` | Operation not valid in current player state |
+| `PCM_PLAYER_DESTROYED` | A method was called after `destroy()` |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
 | `PCM_PLAYER_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
 | `PCM_PLAYER_BUFFER_INCOMPATIBLE_STATE` | Buffer state cannot be used for requested player operation |
@@ -273,6 +281,7 @@ import type {
   PcmPlayerAudioBuffer, // accepted audio-buffer id source for player input
   PcmPlayerEndedEvent, // onEnded callback payload
   PcmPlayerPositionEvent, // onPosition callback payload
+  PcmPlayerStatus, // getStatus() result { playerId, bufferId, state, positionUs }
 } from 'react-native-sherpa-onnx/pcm';
 ```
 

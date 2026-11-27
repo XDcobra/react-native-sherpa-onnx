@@ -111,7 +111,7 @@ for (const seg of result.timeline ?? []) {
 | `fill` | `'input'` | What fills time no segment covers (and a skipped segment): the untouched input, so room tone between sentences stays, or `'silence'`. |
 | `crossfadeUs` | `10000` (10 ms) | Crossfade at each seam between a segment and fill; `0` = hard cut. Overlapping segments are crossfaded over their overlap. |
 
-`result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and ms), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
+`result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and `inputStartUs` / `inputEndUs`), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
 
 ### Cancel
 

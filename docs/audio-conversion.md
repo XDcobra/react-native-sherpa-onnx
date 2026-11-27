@@ -283,7 +283,7 @@ Input: pipeline buffer **or** `FileSource` (same decode list as [audiobuffer-off
 
 Out of scope: ALAC (not in public `AudioOutputFormat`), video encode.
 
-The container is chosen from `format`, not from the file name, so the output path can have any extension. `aac` needs FFmpeg's `adts` muxer, which the SDK prebuilts include from `9.1-2` on; with an FFmpeg build without it, `aac` rejects with `AUDIO_SAVE_ENCODE_FAILED: ENCODE_FORMAT_UNSUPPORTED: … adts …` (use `m4a`).
+The container is chosen from `format`, not from the file name, so the output path can have any extension. `aac` needs FFmpeg's `adts` muxer, which the SDK's prebuilt FFmpeg includes; with a custom FFmpeg build without it, `aac` rejects with `AUDIO_SAVE_ENCODE_FAILED: ENCODE_FORMAT_UNSUPPORTED: … adts …` (use `m4a`).
 
 ## Sample-rate semantics
 
