@@ -223,18 +223,18 @@ export interface VideoPreviewPlayer {
   readonly bufferId: string;
   readonly initialSnapshot: VideoPreviewSnapshot;
   /**
-   * Start or resume playback.
+   * Start or resume playback. Resolves without an error and changes nothing when the preview already plays.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — the mounted view has no decoder: every display decoder slot its decode policy allows is taken (it attaches by itself when one frees). Without a view the sound plays.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — play is not legal in the current state.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the preview is not prepared yet or it failed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RENDER_FAILED` — first-frame or present failed.
    */
   play(): Promise<void>;
   /**
-   * Pause playback.
+   * Pause playback. Resolves without an error and changes nothing when the preview is not playing.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RELEASED` — player was already released.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_NOT_FOUND` — native player id is unknown.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — pause is not legal in the current state.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the preview is not prepared yet or it failed.
    */
   pause(): Promise<void>;
   /**

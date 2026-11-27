@@ -174,7 +174,7 @@ play(): Promise<void>;
 await player.play();
 ```
 
-Starts or resumes playback. After `ended`, restarts from the beginning (or loops when `setLoop(true)`).
+Starts or resumes playback. After `ended`, restarts from the beginning (or loops when `setLoop(true)`). Calling it while the preview already plays resolves without an error and changes nothing. It rejects only before the preview is ready, after it failed, and after `destroy()`.
 
 ### `player.pause()`
 
@@ -186,7 +186,7 @@ pause(): Promise<void>;
 await player.pause();
 ```
 
-Pauses at the current position. No-op if already paused or released.
+Pauses at the current position. Calling it while the preview is not playing (ready, paused or ended) resolves without an error and changes nothing. It rejects after `destroy()` with `VIDEO_PREVIEW_RELEASED`, and on a failed preview.
 
 ### `player.seekTo(positionMs, options?)`
 

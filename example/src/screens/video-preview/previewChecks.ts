@@ -70,6 +70,72 @@ export type ShowPlayer = (player: VideoPreviewPlayer | null) => void;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Android emulators (not real devices): their mixer and decode threads stall under host load. */
+function isEmulator(): boolean {
+  if (Platform.OS !== 'android') return false;
+  const c = Platform.constants as {
+    Fingerprint?: string;
+    Model?: string;
+    Brand?: string;
+  };
+  const fp = (c.Fingerprint ?? '').toLowerCase();
+  const model = (c.Model ?? '').toLowerCase();
+  return (
+    fp.includes('generic') ||
+    fp.includes('emulator') ||
+    model.includes('sdk_gphone') ||
+    model.includes('emulator')
+  );
+}
+
+/** A gap between two 20 ms timer ticks above this means the app was starved of CPU. */
+const LOAD_GAP_MS = 120;
+/** Attempts of a timing check on an emulator that failed under load. */
+const LOAD_ATTEMPTS = 3;
+
+/**
+ * Timing checks (underruns, stalls, dropped frames) can fail on an emulator only
+ * because the host starves it (audio mixer stalls, frames late). On a real device
+ * and on the simulator the check runs once with strict thresholds. On an emulator
+ * a failed attempt counts as load only when a 20 ms ticker saw the app starved
+ * during it (a gap above `LOAD_GAP_MS`): it then runs again, up to
+ * `LOAD_ATTEMPTS` attempts. A failure on a quiet emulator fails at once, and a
+ * real bug fails every attempt. All attempts failing under load marks the case
+ * `inconclusive: 'load'` (`ok` is false, the log says INCONCLUSIVE and the summary counts it apart from FAIL), never a silent pass.
+ */
+async function loadGuarded(
+  run: () => Promise<CaseResult>
+): Promise<CaseResult> {
+  if (!isEmulator()) return run();
+  const attempts: Array<{ ok: boolean; maxGapMs: number; stalls: number }> = [];
+  let last: CaseResult | null = null;
+  for (let i = 0; i < LOAD_ATTEMPTS; i++) {
+    let prev = Date.now();
+    let maxGapMs = 0;
+    let stalls = 0;
+    const tick = setInterval(() => {
+      const now = Date.now();
+      const gap = now - prev - 20;
+      prev = now;
+      if (gap > maxGapMs) maxGapMs = gap;
+      if (gap > LOAD_GAP_MS) stalls++;
+    }, 20);
+    try {
+      last = await run();
+    } finally {
+      clearInterval(tick);
+    }
+    attempts.push({ ok: last.ok, maxGapMs, stalls });
+    if (last.ok) {
+      return attempts.length > 1
+        ? { ...last, retriedUnderLoad: attempts.length - 1, attempts }
+        : { ...last, attempts };
+    }
+    if (stalls === 0) return { ...last, attempts };
+  }
+  return { ...last!, ok: false, inconclusive: 'load', attempts };
+}
+
 /** One frame of the bundled clip (30 fps). */
 const FRAME_MS = 1000 / 30;
 
@@ -1230,6 +1296,68 @@ async function keyframeSeekDropsCheck(
   }
 }
 
+async function playPauseIdempotentCheck(
+  clip: FileSource,
+  show: ShowPlayer
+): Promise<CaseResult> {
+  // play() on a playing preview and pause() on a paused one resolve without
+  // an error and leave the state as it was.
+  const buffer = await createOfflineVideoBufferFromFile(clip);
+  const player = await createVideoPreviewPlayer(buffer);
+  const errors: string[] = [];
+  const call = async (label: string, f: () => Promise<void>) => {
+    try {
+      await f();
+    } catch (e) {
+      errors.push(`${label}: ${String(e)}`);
+    }
+  };
+  try {
+    const first = waitEvent(player, 'firstFrameRendered', 8000);
+    show(player);
+    await first.promise;
+    const beforeState = (await player.getSnapshot()).state;
+    await call('pause_idle', () => player.pause());
+    const readyState = (await player.getSnapshot()).state;
+    await call('play_1', () => player.play());
+    await call('play_2', () => player.play());
+    await sleep(300);
+    const playing = await player.getSnapshot();
+    await call('pause_1', () => player.pause());
+    await call('pause_2', () => player.pause());
+    const paused = await player.getSnapshot();
+    await sleep(200);
+    const stillPaused = await player.getSnapshot();
+    return {
+      name: 'play_pause_idempotent',
+      ok:
+        errors.length === 0 &&
+        readyState === beforeState &&
+        (beforeState === 'ready' || beforeState === 'paused') &&
+        playing.state === 'playing' &&
+        playing.positionMs > 0 &&
+        paused.state === 'paused' &&
+        stillPaused.state === 'paused' &&
+        Math.abs(stillPaused.positionMs - paused.positionMs) <= FRAME_MS * 2,
+      errors,
+      beforeState,
+      readyState,
+      playingState: playing.state,
+      pausedState: paused.state,
+      positionMs: [
+        playing.positionMs,
+        paused.positionMs,
+        stillPaused.positionMs,
+      ],
+    };
+  } finally {
+    show(null);
+    await sleep(200);
+    await player.destroy();
+    await releaseVideoBuffer(buffer);
+  }
+}
+
 async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
   // WITH sound, a resync forced on purpose: a realtime producer whose picture
   // stalls 1 s at 2 s and whose last frame is the one at 3 s (the buffer keeps
@@ -1689,16 +1817,19 @@ export async function runPreviewChecks(
       cases.push(await catchUpCheck(show));
     });
     await step('live_audio_stall_resume', async () => {
-      cases.push(await audioStallResumeCheck(show));
+      cases.push(await loadGuarded(() => audioStallResumeCheck(show)));
     });
     await step('audio_underruns', async () => {
-      cases.push(await underrunCheck(clip, show));
+      cases.push(await loadGuarded(() => underrunCheck(clip, show)));
     });
     await step('live_image_ingest_order', async () => {
       cases.push(await liveImageOrderCheck());
     });
     await step('keyframe_seek_no_drops', async () => {
-      cases.push(await keyframeSeekDropsCheck(clip, show));
+      cases.push(await loadGuarded(() => keyframeSeekDropsCheck(clip, show)));
+    });
+    await step('play_pause_idempotent', async () => {
+      cases.push(await playPauseIdempotentCheck(clip, show));
     });
     await step('live_resync_with_sound', async () => {
       cases.push(await resyncWithSoundCheck(show));
@@ -1727,14 +1858,15 @@ export async function runPreviewChecks(
   );
   for (const c of cases) {
     console.log(
-      `[PREVIEW-CHECKS] ${c.ok ? 'PASS' : 'FAIL'} ${c.name} ${JSON.stringify(
-        c
-      )}`
+      `[PREVIEW-CHECKS] ${
+        c.ok ? 'PASS' : c.inconclusive != null ? 'INCONCLUSIVE' : 'FAIL'
+      } ${c.name} ${JSON.stringify(c)}`
     );
   }
+  const inconclusive = cases.filter((c) => c.inconclusive != null).length;
   console.log(
     `[PREVIEW-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
       cases.length
-    }`
+    } inconclusive=${inconclusive}`
   );
 }

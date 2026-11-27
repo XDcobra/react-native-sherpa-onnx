@@ -557,6 +557,13 @@ internal class PcmPlayerSession(
    */
   fun resume() {
     if (destroyed) return
+    // Already playing: nothing to do (a re-seek would restart the buffer).
+    val playing = try {
+      track.playState == AudioTrack.PLAYSTATE_PLAYING
+    } catch (_: IllegalStateException) {
+      false
+    }
+    if (playing) return
     val sample = absolutePlaybackSample()
     // wasPlaying is false while paused; seek keeps pause, then we play.
     if (!seekToSample(sample)) {
