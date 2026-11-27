@@ -7,6 +7,8 @@
 #include "VideoRegistry.h"
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
+#include "live/LiveIngest.h"
+#include "live/LiveVideoEntry.h"
 #include "peaks/PeaksCompute.h"
 #include "peaks/PeaksFile.h"
 #include "peaks/PeaksStore.h"
@@ -40,6 +42,24 @@ std::string Fixture(const char* name) {
 }
 
 bool Exists(const std::string& p) { return access(p.c_str(), F_OK) == 0; }
+
+/**
+ * A finished live buffer of `src` whose spool kept only its last second: it
+ * dropped its first frames and its first audio.
+ */
+std::shared_ptr<LiveVideoEntry> CappedLive(const std::string& src) {
+  LiveVideoOptions lo;
+  lo.ringUs = 1000000;
+  lo.spool.mode = SpoolRetentionMode::MaxSeconds;
+  lo.spool.maxSeconds = 1;
+  auto created = VideoRegistry::Instance().CreateLive(lo);
+  if (!created.ok()) return nullptr;
+  LiveIngestOptions ingest;
+  ingest.includeAudio = true;
+  if (!LiveIngest::Run(src, created.value.get(), ingest).ok) return nullptr;
+  if (!created.value->Finish().ok) return nullptr;
+  return created.value;
+}
 
 struct Golden {
   int rate = 0;
@@ -353,4 +373,35 @@ TEST(AudioPeaksMemory, AHalfHourFileNeedsOnlyTheResultNotTheSamples) {
         << "resident set grew by " << growth / 1024 << " KiB while decoding "
         << frames * 4 / 1024 / 1024 << " MiB of PCM";
   }
+}
+
+// The peaks of a finished live buffer that dropped its first audio start where
+// the audio it holds does (HeldAudioStartUs, where the extractor starts too),
+// not at the first real sample of its timeline.
+TEST(AudioPeaksVideo, ACappedLiveBufferStartsAtItsOldestAudio) {
+  if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP();
+  auto live = CappedLive(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(live);
+  const int64_t held = HeldAudioStartUs(*live);
+  const int64_t firstReal = FirstRealAudioSampleUs(*live->audioTrack(),
+                                                   live->audioTimeline()->startUs());
+  ASSERT_GT(held, firstReal + 1000000) << "the spool dropped the first audio";
+  AudioExtractOptions eo;
+  eo.targetSampleRate = 0;
+  eo.channels = 1;
+  AudioExtractResult er;
+  const std::string spool = ::testing::TempDir() + "peaks_capped_" + UuidV4() + ".f32";
+  ASSERT_TRUE(VideoAudioExtractor::Run(live, eo, spool, nullptr, nullptr, &er).ok);
+  std::remove(spool.c_str());
+  PeaksRequest r;
+  r.kind = PeaksSourceKind::Video;
+  r.ref = live->id();
+  r.bucketUs = 100000;
+  r.channels = 1;
+  auto res = ComputePeaks(r, nullptr, nullptr);
+  ASSERT_TRUE(res.ok()) << res.status.errorMessage;
+  EXPECT_EQ(res.value->startUs, held);
+  EXPECT_EQ(res.value->startUs, er.mediaStartUs);
+  EXPECT_EQ(res.value->frames, er.numSamples);
+  VideoRegistry::Instance().Release(live->id());
 }

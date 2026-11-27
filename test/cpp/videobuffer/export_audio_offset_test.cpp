@@ -577,3 +577,34 @@ TEST(AudioDecodeAbsolute, FirstSampleAfterPrimingIsAtItsPresentationTime) {
   ASSERT_NE(first, INT64_MIN);
   EXPECT_NEAR(static_cast<double>(first), 0.0, 100.0);
 }
+
+// A segment of the buffer's own clip that starts before the seekable start of a
+// capped live buffer asks for frames it dropped: VIDEO_FRAME_EVICTED up front,
+// naming the seekable start, as the single range does.
+TEST_F(ExportAudioOffsetTest, ASegmentBelowTheSeekableStartOfACappedLiveBufferIsEvicted) {
+  const std::string src = Fixture("av_clicks_aac.mp4");
+  if (!Exists(src)) GTEST_SKIP() << "missing fixture";
+  MemoryBudget::Instance().SetLimitBytes(
+      MemoryBudget::DefaultDecodedLimit(VideoRamClass::High));
+  auto live = CappedLiveBuffer(src);
+  ASSERT_TRUE(live);
+  const auto info = live->Info();
+  const int64_t seekable = info.seekableRange.startUs;
+  ASSERT_GT(seekable, 0) << "the spool dropped the start";
+  const std::string path = std::string(::testing::TempDir()) + "sherpa_export_evicted_segment.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.bitrate = 500000;
+  opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+  ExportRange below;
+  below.fromUs = seekable - 500000;
+  below.toUs = seekable + 500000;
+  opts.segments = {below};
+  auto st = VideoExportSession::Run(live->id(), path, "mp4", opts, nullptr, nullptr);
+  VideoRegistry::Instance().Release(live->id());
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrFrameEvicted) << st.errorMessage;
+  EXPECT_NE(st.errorMessage.find("seekable"), std::string::npos) << st.errorMessage;
+  EXPECT_NE(access(path.c_str(), F_OK), 0) << "no output for a rejected range";
+  unlink(path.c_str());
+}
