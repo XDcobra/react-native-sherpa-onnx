@@ -326,8 +326,10 @@ await promise;
 ## Example app
 
 
-| ![Example 1](./images/example/fileio_1.png) | ![Example 2](./images/example/fileio_2.png) | ![Example 3](./images/example/fileio_3.png) |
+| ![File I/O: FileDestination kind picker listing fs, app, contentUri and more](./images/example/fileio_1.png) | ![File I/O: audio source choice with LiveAudioBuffer selected, plus Copy button](./images/example/fileio_2.png) | ![File I/O: audio source choice with Asset Audio File selected](./images/example/fileio_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's File I/O screen — left: the FileDestination kind picker (fs, app, contentUri, contentTree, securityScoped); middle: the audio source choice with LiveAudioBuffer selected, above the Copy and Open document picker buttons; right: the same screen with Asset Audio File selected.*
 
 
 The monorepo example exposes **File I/O** (`example/src/components/ExampleAudioSaveScreen.tsx` / File I/O showcase) as a developer showcase for this API. See [example/README.md](../example/README.md#file-io-showcase).

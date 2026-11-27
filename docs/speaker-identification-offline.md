@@ -609,8 +609,10 @@ await releasePipelineSegmentBuffer(labeledOut);
 ## Example app
 
 
-| ![Example 1](./images/example/speaker_identification_1.png) | ![Example 2](./images/example/speaker_identification_2.png) | ![Example 3](./images/example/speaker_identification_3.png) |
+| ![Speaker identification: offline batch mode with embedding model choices](./images/example/speaker_identification_1.png) | ![Speaker identification: enrolled speakers and Enroll, Identify and Verify buttons](./images/example/speaker_identification_2.png) | ![Speaker identification: JSON export and import of enrolled speakers](./images/example/speaker_identification_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker identification screen in offline batch mode — left: Offline batch selected with the embedding model choices and the initialized model; middle: the loaded audio buffer, the speaker name field, the Enroll, Identify and Verify buttons and the identify result; right: the export and import controls with the JSON buffer of the enrolled speakers.*
 
 
 The monorepo example exposes **Speaker identification** (`example/src/screens/speaker-identification/SpeakerIdentificationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-identification).

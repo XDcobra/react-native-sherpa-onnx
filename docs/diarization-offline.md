@@ -394,8 +394,10 @@ console.log(JSON.stringify(timeline, null, 2));
 ## Example app
 
 
-| ![Example 1](./images/example/diarization_offline_1.png) | ![Example 2](./images/example/diarization_offline_2.png) | ![Example 3](./images/example/diarization_offline_3.png) |
+| ![Offline diarization: segmentation and embedding model choices with tuning values](./images/example/diarization_offline_1.png) | ![Offline diarization: Run Diarization button and speaker airtime analytics](./images/example/diarization_offline_2.png) | ![Offline diarization: turn timeline and diagnostics log](./images/example/diarization_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker diarization (offline) screen — left: the segmentation and embedding model choices with the diarization tuning controls; middle: the Run Diarization and Recluster buttons with the speaker airtime cards and totals; right: the speaker turn timeline and the diagnostics log.*
 
 
 The monorepo example exposes **Speaker diarization (offline)** as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-diarization-offline).

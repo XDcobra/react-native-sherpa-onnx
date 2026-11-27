@@ -310,8 +310,10 @@ await pipeline.completed;
 ## Example app
 
 
-| ![Example 1](./images/example/tts_streaming_1.png) | ![Example 2](./images/example/tts_streaming_2.png) | ![Example 3](./images/example/tts_streaming_3.png) |
+| ![Streaming TTS: live overload engine, model choices and text segmentation](./images/example/tts_streaming_1.png) | ![Streaming TTS: text input, Start streaming and stream result with Play](./images/example/tts_streaming_2.png) | ![Streaming TTS: Streaming engine info note and text input](./images/example/tts_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Text-to-Speech (streaming) screen — left: the Live Overload engine with the model choices and the auto text segmentation settings; middle: the text input, the Start streaming button and the finalized stream result with Play; right: the Streaming engine selected, with the note that there are no real streaming TTS models, above the text input.*
 
 
 The monorepo example exposes **Text-to-Speech (streaming)** (`example/src/screens/tts-streaming/StreamingTTSScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#text-to-speech-streaming).

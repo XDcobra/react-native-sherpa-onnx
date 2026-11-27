@@ -375,8 +375,10 @@ await tagger.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/audio_tagging_live_1.png) | ![Example 2](./images/example/audio_tagging_live_2.png) | ![Example 3](./images/example/audio_tagging_live_3.png) |
+| ![Audio tagging: live overload mode with an initialized zipformer model](./images/example/audio_tagging_live_1.png) | ![Audio tagging: auto segmentation with the energy/silence evaluator settings](./images/example/audio_tagging_live_2.png) | ![Audio tagging: live segments each labeled Whistling with top-K bars](./images/example/audio_tagging_live_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Audio tagging screen in live overload mode — left: Live overload selected with the model picker and the initialized model; middle: the auto segmentation settings with the energy/silence evaluator and the live file input; right: the live segment list with the last primary label and the top-K scores of the first window.*
 
 
 The monorepo example exposes **Audio tagging (live overload)** (`example/src/screens/audio-tagging/AudioTaggingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#audio-tagging-live-overload).

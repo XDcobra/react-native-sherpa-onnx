@@ -462,8 +462,10 @@ await cleanPlayer.play();
 ## Example app
 
 
-| ![Example 1](./images/example/enhancement_offline_1.png) | ![Example 2](./images/example/enhancement_offline_2.png) | ![Example 3](./images/example/enhancement_offline_3.png) |
+| ![Offline enhancement: model list with Use model button](./images/example/enhancement_offline_1.png) | ![Offline enhancement: loaded buffer, segmentation settings and Run enhancement](./images/example/enhancement_offline_2.png) | ![Offline enhancement: result summary with Original and Enhanced playback](./images/example/enhancement_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech enhancement (offline) screen — left: step 1, choosing and initializing a denoising model; middle: step 2, the loaded audio buffer with auto segmentation settings and the Run enhancement button; right: the enhancement summary with Original and Enhanced playback and the save target.*
 
 
 The monorepo example exposes **Speech enhancement (offline)** (`example/src/screens/enhancement/EnhancementScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-enhancement-offline).

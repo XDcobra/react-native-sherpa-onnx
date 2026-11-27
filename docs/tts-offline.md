@@ -699,8 +699,10 @@ await tts.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/tts_1.png) | ![Example 2](./images/example/tts_2.png) | ![Example 3](./images/example/tts_3.png) |
+| ![Offline TTS: model choices, output device and text to synthesize](./images/example/tts_1.png) | ![Offline TTS: model information and synthesis option fields](./images/example/tts_2.png) | ![Offline TTS: generated audio summary, Save and generated buffer list](./images/example/tts_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Text-to-Speech (offline) screen — left: step 1, the TTS model choices, with the output device and the text to synthesize; middle: the model information and the synthesis options (speaker, speed, scales); right: the generated audio summary with the Save control and the generated buffer with Play and Delete.*
 
 
 The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/tts/OfflineTTSScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#text-to-speech-offline).

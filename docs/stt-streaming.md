@@ -538,8 +538,10 @@ await releasePipelineAudioBuffer(audioIn);
 ## Example app
 
 
-| ![Example 1](./images/example/stt_streaming_1.png) | ![Example 2](./images/example/stt_streaming_2.png) | ![Example 3](./images/example/stt_streaming_3.png) |
+| ![Streaming STT: engine switch, input source and Start streaming button](./images/example/stt_streaming_1.png) | ![Streaming STT: live overload engine with auto speech segmentation settings](./images/example/stt_streaming_2.png) | ![Streaming STT: file input and committed live transcript](./images/example/stt_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech-to-Text (streaming) screen — left: the Streaming engine with its model, the microphone input source and the Start streaming button; middle: the Live Overload engine with the Whisper Tiny model and the auto speech segmentation settings; right: a selected file with the committed and partial live transcript after the run.*
 
 
 The monorepo example exposes **Speech-to-Text (streaming)** (`example/src/screens/stt-streaming/STTStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-to-text-streaming).

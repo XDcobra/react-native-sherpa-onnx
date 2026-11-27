@@ -614,8 +614,10 @@ await pipeline.reset(); // clear Sortformer state; pipeline keeps running
 ## Example app
 
 
-| ![Example 1](./images/example/diarization_streaming_1.png) | ![Example 2](./images/example/diarization_streaming_2.png) | ![Example 3](./images/example/diarization_streaming_3.png) |
+| ![Streaming diarization: Sortformer model setup with latency profile choices](./images/example/diarization_streaming_1.png) | ![Streaming diarization: active speaker cards and meeting airtime analytics](./images/example/diarization_streaming_2.png) | ![Streaming diarization: speaker turn timeline and pipeline diagnostics](./images/example/diarization_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker diarization (streaming) screen — left: the model and engine setup with the streaming latency profiles; middle: the active speaker cards and the airtime analytics; right: the speaker turn timeline and the pipeline diagnostics with the event log.*
 
 
 The monorepo example exposes **Speaker diarization (streaming)** as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-diarization-streaming).

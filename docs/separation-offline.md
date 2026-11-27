@@ -419,8 +419,10 @@ await saveAudioAsFile(stems[1]!, { kind: 'fs', path: '/output/accompaniment.wav'
 ## Example app
 
 
-| ![Example 1](./images/example/separation_offline_1.png) | ![Example 2](./images/example/separation_offline_2.png) | ![Example 3](./images/example/separation_offline_3.png) |
+| ![Offline separation: batch mode with an initialized UVR model, two stems](./images/example/separation_offline_1.png) | ![Offline separation: loaded buffer, input ready and separation progress with Stop](./images/example/separation_offline_2.png) | ![Offline separation: separated vocals and accompaniment stems with Play and Save](./images/example/separation_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Source separation screen in offline batch mode — left: Offline batch selected with the model choices and the initialized two-stem model; middle: the loaded audio buffer with the separation progress and the Stop button; right: the separated vocals and accompaniment stems, each with Play and a Save to option.*
 
 
 The monorepo example exposes **Source separation (offline)** (`example/src/screens/separation/SeparationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#source-separation-offline).

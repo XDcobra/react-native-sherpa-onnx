@@ -432,8 +432,10 @@ console.log(segs.map((s) => s.text).join(' '));
 ## Example app
 
 
-| ![Example 1](./images/example/punctuation_streaming_1.png) | ![Example 2](./images/example/punctuation_streaming_2.png) | ![Example 3](./images/example/punctuation_streaming_3.png) |
+| ![Streaming punctuation: online model, live text input and segmentation off](./images/example/punctuation_streaming_1.png) | ![Streaming punctuation: auto segmentation settings with 3 output segments](./images/example/punctuation_streaming_2.png) | ![Streaming punctuation: punctuated live output with segmentation off](./images/example/punctuation_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Punctuation (streaming) screen — left: the online punctuation model, the live text input and the segmentation switch set to Off; middle: the auto segmentation settings (synthetic evaluator) after a run; right: the punctuated live output text.*
 
 
 The monorepo example exposes **Punctuation (streaming)** (`example/src/screens/punctuation-streaming/PunctuationStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#punctuation-streaming).

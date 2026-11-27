@@ -725,8 +725,10 @@ try {
 ## Example app
 
 
-| ![Example 1](./images/example/vad_1.png) | ![Example 2](./images/example/vad_2.png) | ![Example 3](./images/example/vad_3.png) |
+| ![VAD: live mode, Silero VAD engine config and file or microphone input](./images/example/vad_1.png) | ![VAD: Start Live, Stop and Abort buttons with runtime status](./images/example/vad_2.png) | ![VAD: event timeline of speech state changes and the first segment result](./images/example/vad_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Voice Activity Detection screen — left: Live mode with the engine config and the input setup; middle: the live controls (Start Live, Stop, Abort) with the runtime status; right: the event timeline with speech state changes and the segment results.*
 
 
 The monorepo example exposes **Voice Activity Detection** (`example/src/screens/vad/VADScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#voice-activity-detection).

@@ -471,8 +471,10 @@ await pipeline.completed;
 ## Example app
 
 
-| ![Example 1](./images/example/enhancement_streaming_1.png) | ![Example 2](./images/example/enhancement_streaming_2.png) | ![Example 3](./images/example/enhancement_streaming_3.png) |
+| ![Streaming enhancement: Streaming or Live Overload engine with model choices](./images/example/enhancement_streaming_1.png) | ![Streaming enhancement: segmentation settings and example or local audio source](./images/example/enhancement_streaming_2.png) | ![Streaming enhancement: result summary with Original and Enhanced playback](./images/example/enhancement_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech enhancement (streaming) screen — left: step 1, the engine mode switch (Streaming or Live Overload) with the model choices and Use model; middle: step 2, the initialized engine result, segmentation settings and the audio source buttons; right: the enhancement summary with Original and Enhanced playback and the save target.*
 
 
 The monorepo example exposes **Speech enhancement (streaming)** (`example/src/screens/enhancement-streaming/EnhancementStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-enhancement-streaming).
