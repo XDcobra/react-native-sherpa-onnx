@@ -170,10 +170,10 @@ sherpa-onnx-zipformer-ctc-small-zh-fp16-2025-07-16.tar.bz2,no-license,no,,,,,,hi
 sherpa-onnx-zipformer-ctc-small-zh-2025-07-16.tar.bz2,no-license,no,,,,,,high,manual
 sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2,cc-by-4.0,yes,,,,https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8,,high,manual
 sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2,cc-by-4.0,yes,,,,https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8,,medium,huggingface_model_card
-sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06.tar.bz2,unknown,unknown,,,,https://huggingface.co/Banafo/Kroko-ASR,,high,manual
-sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2,unknown,unknown,,,,https://huggingface.co/Banafo/Kroko-ASR,,high,manual
-sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2,unknown,unknown,,,,https://huggingface.co/Banafo/Kroko-ASR,,high,manual
-sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06.tar.bz2,unknown,unknown,,,,https://huggingface.co/Banafo/Kroko-ASR,,high,manual
+sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06.tar.bz2,cc-by-sa,yes,,,,https://huggingface.co/Banafo/Kroko-ASR,,medium,manual
+sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2,cc-by-sa,yes,,,,https://huggingface.co/Banafo/Kroko-ASR,,medium,manual
+sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2,cc-by-sa,yes,,,,https://huggingface.co/Banafo/Kroko-ASR,,medium,manual
+sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06.tar.bz2,cc-by-sa,yes,,,,https://huggingface.co/Banafo/Kroko-ASR,,medium,manual
 sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2,apache-2.0,yes,,,,https://huggingface.co/alphacep/vosk-model-small-streaming-ru,,high,manual
 sherpa-onnx-streaming-zipformer-small-ru-vosk-2025-08-16.tar.bz2,apache-2.0,yes,,,,https://huggingface.co/alphacep/vosk-model-small-streaming-ru,,high,manual
 sherpa-onnx-whisper-distil-large-v3.tar.bz2,mit,yes,,,,https://github.com/openai/whisper/,,high,manual

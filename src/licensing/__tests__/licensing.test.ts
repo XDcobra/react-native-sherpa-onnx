@@ -216,6 +216,15 @@ describe('bundled license CSVs', () => {
         english ? ['mit', 'yes'] : ['custom-non-commercial', 'no']
       );
     }
+    const kroko = allRows.filter((x) => x.asset_name!.includes('-kroko-'));
+    expect(kroko).toHaveLength(4);
+    for (const r of kroko) {
+      expect([r.license_type, r.commercial_use, r.confidence]).toEqual([
+        'cc-by-sa',
+        'yes',
+        'medium',
+      ]);
+    }
   });
 });
 
