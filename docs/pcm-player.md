@@ -147,6 +147,8 @@ function pause(): Promise<void>;
 await player.pause();
 ```
 
+Pausing a paused player resolves without an error and changes nothing.
+
 ### `player.resume()`
 
 ```ts
@@ -156,6 +158,8 @@ function resume(): Promise<void>;
 ```ts
 await player.resume();
 ```
+
+Resuming a player that already plays resolves without an error and changes nothing (the playback does not restart or stutter).
 
 ### `player.seekToMs(positionMs)`
 
