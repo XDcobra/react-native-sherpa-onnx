@@ -262,6 +262,10 @@ class PreviewPlayer {
   std::string id_;
   /** Empty: the host's monotonic clock (SetTimeSource). */
   TimeSource now_;
+  /** When the feed of the running seek reached the end of the stream (0: not yet). */
+  int64_t seekFeedEndedNs_ = 0;
+  /** A seek that shows no frame this long after the end of the stream ends where it was going. */
+  static constexpr int64_t kSeekNoFrameAfterEosNs = 1'000'000'000;
   std::shared_ptr<VideoEntry> entry_;
   /** `entry_` when it is a live buffer (its edge and range are read each pump). */
   std::shared_ptr<LiveVideoEntry> live_;

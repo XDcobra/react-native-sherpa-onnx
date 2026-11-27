@@ -888,6 +888,29 @@ void PreviewPlayer::PumpOnce() {
     shown.shownPtsUs = state_.pendingSeekUs;
     Post(shown, state_.pendingSeekUs, NowNs());
   }
+  // The whole stream was fed and the renderer shows no frame for the seek (its
+  // decoder lost them all, or the one frame the seek lands on was the last): the
+  // seek ends where it was going, as for a renderer that refuses the packets. A
+  // decoder that holds its last frames back is told the end first and answers
+  // within the bound.
+  if (vfeed_ && vfeed_->eos() && state_.state == PreviewState::Seeking) {
+    const int64_t now = NowNs();
+    if (seekFeedEndedNs_ == 0) {
+      seekFeedEndedNs_ = now;
+    } else if (now - seekFeedEndedNs_ >= kSeekNoFrameAfterEosNs) {
+      VIDEO_LOGW("video.preview.seek ends without a frame id=%s targetUs=%lld (no frame after the end of the stream)",
+                 id_.c_str(), static_cast<long long>(state_.pendingSeekUs));
+      seekFeedEndedNs_ = 0;
+      PreviewInput shown;
+      shown.kind = PreviewInputKind::FirstFrameShown;
+      shown.gen = state_.gen;
+      shown.tUs = state_.pendingSeekUs;
+      shown.shownPtsUs = state_.pendingSeekUs;
+      Post(shown, state_.pendingSeekUs, NowNs());
+    }
+  } else {
+    seekFeedEndedNs_ = 0;
+  }
   if (afeed_) afeed_->Pump();
   HandleAudioFailure();
   TrackUnderruns();
