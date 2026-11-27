@@ -253,13 +253,8 @@ void DecodedSampleBufferRenderer::Flush(uint64_t gen) {
   late_.Reset();
   lastQueuedPtsUs_ = 0;
   eosPending_ = false;
-  if (decoder_) {
-    decoder_->Flush();
-    // Frames of the old position the decoder still hands out (VideoToolbox's
-    // flush finishes the frames in flight and keeps them) are not shown.
-    DecodedRawFrame stale;
-    while (decoder_->Receive(&stale)) stale = DecodedRawFrame();
-  }
+  // The decoder drops the frames of the old position (DecoderBackend::Flush).
+  if (decoder_) decoder_->Flush();
   AVSampleBufferDisplayLayer* layer =
       (__bridge AVSampleBufferDisplayLayer*)layer_;
   [layer flush];

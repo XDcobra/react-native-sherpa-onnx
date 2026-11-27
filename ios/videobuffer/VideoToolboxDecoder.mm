@@ -233,9 +233,15 @@ Status VideoToolboxDecoder::Submit(const EncodedPacket& packet) {
 }
 
 Status VideoToolboxDecoder::Flush() {
+  // The frames still in flight are finished first (their callbacks fill out_),
+  // then every frame of the old position is dropped, as FFmpeg's flush does.
   if (session_) {
     VTDecompressionSessionWaitForAsynchronousFrames(
         (VTDecompressionSessionRef)session_);
+  }
+  {
+    std::lock_guard<std::mutex> lock(outMu_);
+    out_.clear();
   }
   ++flushCount_;
   return Status::Ok();
