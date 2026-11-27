@@ -140,7 +140,7 @@ Validate category: **`ocr`**. Detection: [model-detect.md](model-detect.md) · l
 
 ## Recognize options by family
 
-`engine.recognize(image, textOut, options?)` takes `OcrRecognizeOptionsOf<F>` for the loaded family. Omit `instruction` → `OCR_DEFAULT_INSTRUCTIONS[family]`.
+`engine.recognize(image, textOut, options?)` takes `OcrRecognizeOptionsOf<F>` for the loaded family. Omit `instruction` → `OCR_DEFAULT_INSTRUCTIONS[modelType]`.
 
 Shared on every family (`OcrRecognizeOptionsBase`):
 
@@ -464,7 +464,7 @@ const page = await ocr.recognize(image, textOut, {
 | `TextSpatialSpanLevel` | `'line' \| 'word' \| 'block'` |
 | `OcrInitializeOptions` | Discriminated on `modelType`; shared `provider?`, `numThreads?`; VLM-only `maxNewTokens?` (`0` / omit → 8192) |
 | `OcrPaddleocrVlTask` | `'ocr' \| 'table' \| 'formula' \| 'chart' \| 'seal' \| 'spotting'` |
-| `OcrInstructionOf<F>` / `OcrTaskOf<F>` | Family-discriminated recognize instruction. Omit → `OCR_DEFAULT_INSTRUCTIONS[family]` |
+| `OcrInstructionOf<F>` / `OcrTaskOf<F>` | Family-discriminated recognize instruction. Omit → `OCR_DEFAULT_INSTRUCTIONS[modelType]` |
 | `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr (the `doctr` bag) |
 | `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
 | `OcrRecognizeOptionsOf<F>` | `frames?`, `granularity?`, `crop?`, `onProgress?`, `progressMinIntervalMs?` (default 200), `signal?`, plus `instruction?` and `raw?` (`'accepted'` \| `'full'`) on instruction families |
@@ -505,7 +505,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_INVALID_REGION` | Region is empty or outside the (cropped) frame. |
 | `OCR_UNSUPPORTED_GRANULARITY` | Requested span level is not in `capabilities.granularities`. |
 | `OCR_INVALID_RECOGNIZE_SPEC` | Spec string failed to parse. |
-| `OCR_PARSE_UNKNOWN_KIND` | Markup emitted an unmapped element kind. Parsers still throw this in host tests; `recognize` keeps `raw` and leaves `content`/`elements` empty. |
+| `OCR_PARSE_UNKNOWN_KIND` | Markup emitted an unmapped element kind; `recognize` keeps `raw` and leaves `content`/`elements` empty. |
 | `OCR_CAPABILITIES_MISMATCH` | Native reported a task TypeScript does not know (init). |
 | `OCR_IMAGE_BUFFER_NOT_FOUND` | Image buffer id missing from registry. |
 | `OCR_IMAGE_BUFFER_EMPTY` | Image buffer has no frames. |
@@ -514,7 +514,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
 | `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
 | `OCR_BUSY` | Concurrent recognize on the same instance. |
-| `OCR_INTERNAL_ERROR` | Unexpected native failure. Also a recognize payload missing `family` or a finite `spanCount`; for VLM families, missing `raw` / `complete` / `stopReason`; and a `createOcr` failure when session create fails (unsupported EP ops, missing contrib ops such as `GroupQueryAttention`, `paddleocr-vl-1.6-fp16` + `xnnpack`, OOM). |
+| `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result; and a `createOcr` failure when session create fails (unsupported EP ops, missing contrib ops such as `GroupQueryAttention`, `paddleocr-vl-1.6-fp16` + `xnnpack`, OOM). |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
 
 ---

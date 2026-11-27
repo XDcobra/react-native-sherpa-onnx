@@ -106,7 +106,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 | --- | --- | --- |
 | `whisper` | `encoder` + `decoder` ONNX (same layout as STT Whisper) | `encoder`, `decoder` |
 
-Validate category: **`languageId`**. Overview: [README — Spoken Language Identification](../README.md#spoken-language-identification) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.LanguageId`).
+Validate category: **`languageId`**. Overview: [README — Spoken Language Identification](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.LanguageId`).
 
 ## API reference
 
@@ -414,8 +414,10 @@ if (top && top.score >= 0.6) {
 ## Example app
 
 
-| ![Example 1](./images/example/language_identification_offline_1.png) | ![Example 2](./images/example/language_identification_offline_2.png) | ![Example 3](./images/example/language_identification_offline_3.png) |
+| ![Language ID: offline batch mode with an initialized Whisper Tiny model](./images/example/language_identification_offline_1.png) | ![Language ID: auto segmentation with the VAD model evaluator settings](./images/example/language_identification_offline_2.png) | ![Language ID: segmented result with dominant language, distribution and switches](./images/example/language_identification_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Spoken language identification screen in offline batch mode — left: Offline batch selected with the Whisper Tiny model initialized; middle: the auto segmentation settings with the VAD model evaluator; right: the segmented result with the dominant language, the distribution, the language switches and the segments.*
 
 
 The monorepo example exposes **Spoken language identification (offline)** (`example/src/screens/language-identification/LanguageIdentificationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#spoken-language-identification-offline).

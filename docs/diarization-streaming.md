@@ -370,7 +370,7 @@ Same contract as offline — each speaker turn appended to `segmentOut` is `kind
 | Source / feature | Buffer or handle | Notes |
 | --- | --- | --- |
 | Mic live ingestion | `LiveAudioBuffer` (`live_*`) | Microphone feeds audio directly to input buffer |
-| File live ingestion | `startFileIngestToLiveAudioBuffer` | Real-time file playback into live buffer |
+| File live ingestion | `ingestFileToLiveAudioBuffer` | Real-time file playback into live buffer |
 | Denoised audio | `StreamingEnhancementEngine` | Clean speech output feeds diarization input |
 
 ### Typical downstream
@@ -417,7 +417,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // only when you need richness (speaker cluster):
     const meta = await readLiveSegment(e);
@@ -614,8 +614,10 @@ await pipeline.reset(); // clear Sortformer state; pipeline keeps running
 ## Example app
 
 
-| ![Example 1](./images/example/diarization_streaming_1.png) | ![Example 2](./images/example/diarization_streaming_2.png) | ![Example 3](./images/example/diarization_streaming_3.png) |
+| ![Streaming diarization: Sortformer model setup with latency profile choices](./images/example/diarization_streaming_1.png) | ![Streaming diarization: active speaker cards and meeting airtime analytics](./images/example/diarization_streaming_2.png) | ![Streaming diarization: speaker turn timeline and pipeline diagnostics](./images/example/diarization_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker diarization (streaming) screen — left: the model and engine setup with the streaming latency profiles; middle: the active speaker cards and the airtime analytics; right: the speaker turn timeline and the pipeline diagnostics with the event log.*
 
 
 The monorepo example exposes **Speaker diarization (streaming)** as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-diarization-streaming).

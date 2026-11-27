@@ -111,7 +111,7 @@ Segment APIs always need the **PCM** buffer. Empty speech ranges and non-`speech
 | `3d-speaker` | `*.onnx` (3D-Speaker embedding) | `model` |
 | `nemo` | `*.onnx` (NeMo speaker embedding) | `model` |
 
-Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#speaker-identification) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
+Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
 
 ## API reference
 
@@ -298,15 +298,9 @@ const run = sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 
 ### Cancel (one embedding)
 
-`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop through native code. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects without a native call; no result follows the rejection.
+`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects at once; no result follows the rejection.
 
-Native code checks the cancel:
-
-- while it waits for the extractor, which diarization and other calls on the same model share (every 10 ms);
-- between one-second chunks of the audio, where the features are computed;
-- right after the model run.
-
-The model run itself cannot be interrupted (the engine has no terminate hook). A cancel that lands in the run rejects when the run ends, and its embedding is dropped. How long that takes depends on the input: a longer span runs longer. Cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) so that a cancel waits for one short run at most.
+A cancel takes effect while the call waits for the model (which diarization and other calls on the same model share), while the audio is prepared, and right after the model run. The model run itself cannot be interrupted: a cancel during it rejects when the run ends, and its embedding is dropped. A longer span runs longer, so cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) to keep the wait after a cancel short.
 
 ```ts
 const controller = new AbortController();
@@ -315,7 +309,7 @@ const who = sid.identify(audio, { signal: controller.signal });
 await who.catch((e) => e.name === 'AbortError'); // true
 ```
 
-Diarization stops between embeddings with `signal` (see `diarization-offline.md`); the per-span calls above stop between spans; `identify` and `extractFromOfflineAudio` also stop inside one embedding.
+Diarization stops between embeddings with `signal` (see [diarization-offline.md](diarization-offline.md)); the per-span calls above stop between spans; `identify` and `extractFromOfflineAudio` also stop inside one embedding.
 
 ### `sid.removeSpeaker(name)` / `sid.listSpeakers()` / `sid.contains(name)` / `sid.numSpeakers()`
 
@@ -615,8 +609,10 @@ await releasePipelineSegmentBuffer(labeledOut);
 ## Example app
 
 
-| ![Example 1](./images/example/speaker_identification_1.png) | ![Example 2](./images/example/speaker_identification_2.png) | ![Example 3](./images/example/speaker_identification_3.png) |
+| ![Speaker identification: offline batch mode with embedding model choices](./images/example/speaker_identification_1.png) | ![Speaker identification: enrolled speakers and Enroll, Identify and Verify buttons](./images/example/speaker_identification_2.png) | ![Speaker identification: JSON export and import of enrolled speakers](./images/example/speaker_identification_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker identification screen in offline batch mode — left: Offline batch selected with the embedding model choices and the initialized model; middle: the loaded audio buffer, the speaker name field, the Enroll, Identify and Verify buttons and the identify result; right: the export and import controls with the JSON buffer of the enrolled speakers.*
 
 
 The monorepo example exposes **Speaker identification** (`example/src/screens/speaker-identification/SpeakerIdentificationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-identification).

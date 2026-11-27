@@ -94,7 +94,7 @@ After **`finalizeLiveImageBuffer`**, the same `img_live_*` id is a valid **`Offl
 
 | Function | On a live buffer |
 | --- | --- |
-| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframeinfobuffer-frameindex) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 | [`ensureOfflineImageBufferFrame`](imagebuffer-offline.md#ensureofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 | [`exportOfflineImageBufferFrame`](imagebuffer-offline.md#exportofflineimagebufferframebuffer-frameindex-output-options) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 | [`OfflineImageBufferFrameView`](imagebuffer-offline.md#offlineimagebufferframeview) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
@@ -243,10 +243,4 @@ Releases an offline or live buffer. Call when you are done with the id.
 | `IMAGE_FRAME_EVICTED` | Index left the ring and there is no spool (`retention: 'none'`). |
 | `IMAGE_BUFFER_NOT_FOUND` | Unknown or already released id. |
 | `IMAGE_WEBP_DISABLED` | WebP decode after finish when libwebp is not linked. |
-| `IMAGE_FORMAT_UNSUPPORTED` | HEIC without the platform hook (host tests). |
-
----
-
-## Host tests
-
-`imagebuffer_host_test` (`test/cpp/imagebuffer/imagebuffer_live_test.cpp`) is the contract: `img_live_` prefix, ring eviction, finish-once, `GetFrameRgbPtr` decode-once, session vs `none` retention, recording Ensure/GetPtr rejected.
+| `IMAGE_FORMAT_UNSUPPORTED` | HEIC on a platform without a HEIC decoder. |

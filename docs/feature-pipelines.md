@@ -392,9 +392,11 @@ Read the full segmentation and memory guidance:
 ## Example app
 
 
-| ![Example 1](./images/example/pipeline_offline_1.png) | ![Example 2](./images/example/pipeline_offline_2.png) | ![Example 3](./images/example/pipeline_offline_3.png) |
+| ![Offline pipeline: audio source, Whisper Tiny and VITS TTS models, segmentation off](./images/example/pipeline_offline_1.png) | ![Offline pipeline: auto segmentation evaluators for the STT and TTS stages](./images/example/pipeline_offline_2.png) | ![Offline pipeline: transcript, synthesized audio and STT and TTS pipeline segments](./images/example/pipeline_offline_3.png) |
 | --- | --- | --- |
-| ![Example 4](./images/example/pipeline_streaming_1.png) | ![Example 5](./images/example/pipeline_streaming_2.png) | ![Example 6](./images/example/pipeline_streaming_3.png) |
+| ![Live pipeline: file to STT to TTS flow and live overload STT model](./images/example/pipeline_streaming_1.png) | ![Live pipeline: TTS live overload model, text segmentation and Start Live Pipeline](./images/example/pipeline_streaming_2.png) | ![Live pipeline: committed transcript, segment events and captured TTS output](./images/example/pipeline_streaming_3.png) |
+
+*Screenshots: the example app's Offline Pipeline Showcase (first row) and Live Pipeline Showcase (second row) screens — first row, left: the audio source buttons with the STT and TTS model choices and segmentation switched off; middle: the same screen with auto segmentation and its evaluator settings for both stages; right: the transcript, the synthesized audio with Play, and the list of pipeline segments. Second row, left: the pipeline flow, input source and the live overload STT model with speech segmentation; middle: the live overload TTS model, the shared text segmentation settings and the Start Live Pipeline button; right: the live transcript, the segment events and the captured TTS output buffer.*
 
 
 The monorepo example exposes **Offline Pipeline Showcase** and **Live Pipeline Showcase** as developer compositions across STT/TTS buffers. See [example/README.md](../example/README.md#offline-pipeline-showcase-file---stt---tts---playback) and [Live Pipeline Showcase](../example/README.md#live-pipeline-showcase-micfile---stt---tts---playback).

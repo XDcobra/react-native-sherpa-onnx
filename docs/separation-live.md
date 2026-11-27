@@ -139,7 +139,7 @@ More patterns: [feature-pipelines.md#separation-live-overload-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `SeparationLiveSegmentEvent` | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
+| `onSegment` | `SpeechSegment` (`react-native-sherpa-onnx/segment`) | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
 
 `separate(..., { onSegment })` is the usual product path (maps live-audio notify → `SpeechSegment` via `liveAudioNotifyToSpeechSegment`). Stem **audio** progress uses live audio buffer events (`onFramesAppended` — scalar metadata, no PCM dump). Raw audio `onSegment` is **notify + pull**. See [audiobuffer-streaming](audiobuffer-streaming.md#live-buffer-callbacks-onframesappended-vs-onsegment).
 
@@ -271,8 +271,10 @@ for (const live of liveOuts) {
 ## Example app
 
 
-| ![Example 1](./images/example/separation_streaming_1.png) | ![Example 2](./images/example/separation_streaming_2.png) | ![Example 3](./images/example/separation_streaming_3.png) |
+| ![Live separation: live overload mode with an initialized UVR model](./images/example/separation_streaming_1.png) | ![Live separation: continuous frames segmentation and sample audio choices](./images/example/separation_streaming_2.png) | ![Live separation: selected file, decode complete and separation progress](./images/example/separation_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Source separation screen in live overload mode — left: Live overload selected with the initialized model; middle: the continuous frames segmentation settings and the live input sample choices; right: a selected file with the decode status, the separation progress and the Stop button.*
 
 
 The monorepo example exposes **Source separation (live overload)** (`example/src/screens/separation/SeparationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#source-separation-live-overload).

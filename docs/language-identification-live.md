@@ -332,8 +332,10 @@ await releasePipelineSegmentBuffer(segOut);
 ## Example app
 
 
-| ![Example 1](./images/example/language_identification_live_1.png) | ![Example 2](./images/example/language_identification_live_2.png) | ![Example 3](./images/example/language_identification_live_3.png) |
+| ![Language ID: live overload mode with an initialized Whisper Tiny model](./images/example/language_identification_live_1.png) | ![Language ID: auto segmentation with the VAD model evaluator settings](./images/example/language_identification_live_2.png) | ![Language ID: current language ZH and per-segment language list](./images/example/language_identification_live_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Spoken language identification screen in live overload mode — left: Live overload selected with the Whisper Tiny model initialized; middle: the required auto segmentation with the VAD model evaluator; right: the sample audio list, the current language and the detected language of each live segment with Start live ID.*
 
 
 The monorepo example exposes **Spoken language identification (live overload)** (`example/src/screens/language-identification/LanguageIdentificationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#spoken-language-identification-live-overload).

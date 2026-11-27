@@ -34,7 +34,7 @@ if (!det.success) {
   throw new Error(det.error ?? 'Punctuation detection failed');
 }
 
-// Load the native OfflinePunctuation (ct_transformer only inside native).
+// Load the offline punctuation model (ct_transformer).
 const punct = await createPunctuation({
   modelSource: modelPath,
   modelType: 'auto', // native init uses ct_transformer — never picks CNN for this engine
@@ -464,8 +464,10 @@ await punct.punctuate(textIn, textOut);
 ## Example app
 
 
-| ![Example 1](./images/example/punctuation_offline_1.png) | ![Example 2](./images/example/punctuation_offline_2.png) | ![Example 3](./images/example/punctuation_offline_3.png) |
+| ![Offline punctuation: CT-Transformer model choice and engine options](./images/example/punctuation_offline_1.png) | ![Offline punctuation: input text, auto segmentation and Punctuate button](./images/example/punctuation_offline_2.png) | ![Offline punctuation: punctuated output text with segmentation off](./images/example/punctuation_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Punctuation (offline) screen — left: the model choice and the engine options with Initialize engine; middle: the input text buffer and the Run section with auto segmentation settings; right: the punctuated output buffer after a run with segmentation off.*
 
 
 The monorepo example exposes **Punctuation (offline)** (`example/src/screens/punctuation/PunctuationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#punctuation-offline).

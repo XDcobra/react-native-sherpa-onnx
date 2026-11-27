@@ -211,8 +211,8 @@ libQnnHtpProfilingReader.so (optional)
 
 1. **Download Manager** — Download the `Qnn` model category which includes the runtime libs:
    ```typescript
-   import { ModelCategory, downloadModelByCategory } from 'react-native-sherpa-onnx/download';
-   await downloadModelByCategory(ModelCategory.Qnn, 'qnn-libs-sm8xxx');
+   import { ModelCategory, downloadModel } from 'react-native-sherpa-onnx/download';
+   await downloadModel(ModelCategory.Qnn, 'qnn-libs-sm8xxx');
    ```
 
 2. **Bundle in APK** — Place `.so` files in `android/app/src/main/jniLibs/arm64-v8a/`
@@ -309,8 +309,10 @@ console.log('Available EPs:', providers);
 ## Example app
 
 
-| ![Example 1](./images/example/settings_1.png) | ![Example 2](./images/example/settings_2.png) | ![Example 3](./images/example/settings_3.png) |
+| ![Settings: QNN, NNAPI and XNNPACK support check buttons](./images/example/settings_1.png) | ![Settings: QNN and NNAPI check results with providerCompiled and canInit](./images/example/settings_2.png) | ![Settings: XNNPACK and Core ML results and the list of available providers](./images/example/settings_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Settings screen with execution provider diagnostics — left: the app and SDK version with the QNN, NNAPI and XNNPACK check buttons; middle: the QNN and NNAPI check results; right: the XNNPACK and Core ML check results and the available execution providers list.*
 
 
 The monorepo example exposes **Settings** (provider diagnostics) as a developer showcase for execution-provider checks. See [example/README.md](../example/README.md#settings-and-provider-diagnostics).

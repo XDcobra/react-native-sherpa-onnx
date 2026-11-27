@@ -650,9 +650,11 @@ This keeps cross-domain mapping explicit and queryable for replay/export flows.
 ## Example app
 
 
-| ![Example 1](./images/example/segmentation_audio_1.png) | ![Example 2](./images/example/segmentation_audio_2.png) | ![Example 3](./images/example/segmentation_audio_3.png) |
+| ![Audio segmentation: audio source buttons, evaluator choice and policy values](./images/example/segmentation_audio_1.png) | ![Audio segmentation: Segment Audio button and a timeline of seven segments](./images/example/segmentation_audio_2.png) | ![Audio segmentation: VAD policy values and a timeline of three segments](./images/example/segmentation_audio_3.png) |
 | --- | --- | --- |
-| ![Example 4](./images/example/segmentation_text_1.png) | ![Example 5](./images/example/segmentation_text_2.png) | ![Example 6](./images/example/segmentation_text_3.png) |
+| ![Text segmentation: Text tab with input text, evaluator choice and policy](./images/example/segmentation_text_1.png) | ![Text segmentation: Segment Text button and four text segments](./images/example/segmentation_text_2.png) | ![Text segmentation: punctuation instance loaded and four text segments](./images/example/segmentation_text_3.png) |
+
+*Screenshots: the example app's Segmentation Showcase screen (first row: Audio tab; second row: Text tab) — first row, left: the audio source buttons, the evaluator choice and the silence and energy policy values; middle: the Segment Audio button with a timeline of seven segments and their end reasons; right: the VAD model policy values with a timeline of three segments. Second row, left: the Text tab with the input text, the evaluator choice and the policy; middle: the Segment Text button with the four resulting text segments; right: the punctuation instance section with the loaded model, above the same four text segments.*
 
 
 The monorepo example exposes **Segmentation** (`example/src/screens/segmentation-showcase/SegmentationShowcaseScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#segmentation-showcase).

@@ -186,7 +186,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
 | `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
 
-Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#speech-to-text) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
 import { createStt } from 'react-native-sherpa-onnx/stt';
@@ -530,8 +530,10 @@ await punct.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/stt_1.png) | ![Example 2](./images/example/stt_2.png) | ![Example 3](./images/example/stt_3.png) |
+| ![Offline STT: model list with Whisper Tiny initialized](./images/example/stt_1.png) | ![Offline STT: loaded buffer, auto segmentation and Transcribe Audio button](./images/example/stt_2.png) | ![Offline STT: transcription result with tokens and JSON export buttons](./images/example/stt_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech-to-Text (offline) screen — left: step 1, the model list with Whisper Tiny initialized; middle: step 2, the loaded audio buffer with auto segmentation settings and the Transcribe Audio button; right: step 3, the transcription result with the token, timestamp and duration sections and the JSON copy and export buttons.*
 
 
 The monorepo example exposes **Speech-to-Text (offline)** (`example/src/screens/stt/STTScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-to-text-offline).

@@ -674,11 +674,13 @@ Native OOM is passed through as `ALIGNMENT_OUT_OF_MEMORY`. The SDK does not add 
 ## Example app
 
 
-| ![Example 1](./images/example/alignment_1.png) | ![Example 2](./images/example/alignment_2.png) | ![Example 3](./images/example/alignment_3.png) |
+| ![Alignment timing modes: proportional, estimated, accurate and vad cards](./images/example/alignment_1.png) | ![Alignment shared inputs: example or own audio and a reference transcript](./images/example/alignment_2.png) | ![Alignment result: pipeline I/O, write result, segments and derived subtitles](./images/example/alignment_3.png) |
 | --- | --- | --- |
 
+*Screenshots: the example app's Offline alignment screen — left: the four timing mode cards (proportional, estimated, accurate, vad) with their granularities; middle: the shared inputs, an audio source choice and the reference transcript field; right: the result with pipeline buffer ids, write result, alignment segments and derived subtitles.*
 
-The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitestimestamps).
+
+The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitlestimestamps).
 
 ---
 

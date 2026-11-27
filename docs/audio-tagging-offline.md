@@ -121,7 +121,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 | `ced` | CED ONNX + `class_labels_indices.csv` | `model`, `labels` |
 | `zipformer` | Zipformer AT ONNX + `class_labels_indices.csv` | `model`, `labels` |
 
-Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#audio-tagging) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
+Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
 
 ## API reference
 
@@ -308,7 +308,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 | `AudioTaggingTagOptions` | Optional `topK`, segmentation, `onProgress`, `onSegment`, `targetSegmentBuffer`, `errorRecovery`, `signal` |
 | `AudioTaggingEvent` | `{ name: string; index: number; prob: number }` |
 | `AudioTaggingResult` | `{ events, primary?, audioDurationUs, elapsedMs, topK }` |
-| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }` |
+| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startUs, endUs, durationUs, result }` |
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
@@ -416,8 +416,10 @@ await releasePipelineSegmentBuffer(segOut);
 ## Example app
 
 
-| ![Example 1](./images/example/audio_tagging_offline_1.png) | ![Example 2](./images/example/audio_tagging_offline_2.png) | ![Example 3](./images/example/audio_tagging_offline_3.png) |
+| ![Audio tagging: offline batch mode with an initialized zipformer model](./images/example/audio_tagging_offline_1.png) | ![Audio tagging: topK choice and auto segmentation checkpoint interval](./images/example/audio_tagging_offline_2.png) | ![Audio tagging: oneshot result Whistling with top-K score bars](./images/example/audio_tagging_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Audio tagging screen in offline batch mode — left: Offline batch selected with the model picker and the initialized model; middle: the topK choice and the auto segmentation settings; right: the loaded buffer with Play Buffer and Tag, and the oneshot result with its top-K scores.*
 
 
 The monorepo example exposes **Audio tagging (offline)** (`example/src/screens/audio-tagging/AudioTaggingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#audio-tagging-offline).

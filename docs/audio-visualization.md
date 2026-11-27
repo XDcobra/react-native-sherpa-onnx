@@ -124,8 +124,8 @@ const frameAt = (positionUs: number): Float32Array | null => {
 ```
 
 ```tsx
-// Animated bars or pseudo-3D: pass frameAt(playheadMs) to your renderer
-const frameLevels = frameAt(playheadMs);
+// Animated bars or pseudo-3D: pass frameAt(playheadUs) to your renderer
+const frameLevels = frameAt(playheadUs);
 if (frameLevels) {
   <SpectrumBarsView levels={frameLevels} />;
 }
@@ -439,8 +439,10 @@ const frameAt = (positionUs: number) => {
 ## Example app
 
 
-| ![Example 1](./images/example/vis_static.png) | ![Example 2](./images/example/vis_heatmap.png) | ![Example 3](./images/example/vis_3d.png) |
+| ![Audio visualization: static waveform view with profile metadata](./images/example/vis_static.png) | ![Audio visualization: heatmap view of the same audio profile](./images/example/vis_heatmap.png) | ![Audio visualization: 3D bar view with energy and active bins](./images/example/vis_3d.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Audio visualization screen — left: the static waveform view; middle: the heatmap view; right: the 3D bar view with its energy statistics (all three show the profile metadata of the selected file above the view mode switch).*
 
 
 The monorepo example exposes **Audio visualization** (`example/src/screens/audio-visualization/AudioVisualizationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#audio-visualization-showcase).

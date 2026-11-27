@@ -1214,8 +1214,10 @@ The first visible line stays in place when the theme changes.
 
 ## Example app
 
-| ![Example 1](./images/example/reader_1.png) | ![Example 2](./images/example/reader_2.png) | ![Example 3](./images/example/reader_3.png) |
+| ![Reader: underlined passage, chapter finished card, and Mark and Add note menu](./images/example/reader_1.png) | ![Reader: inline note under a paragraph with Remove note and a back link](./images/example/reader_2.png) | ![Reader: search for a word with the match highlighted and 3 of 33 counter](./images/example/reader_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Reader screen — left: selected text with the Mark and Add note menu, a mark highlight, and the chapter finished card with a link to the next chapter; middle: an inline note below its paragraph with a Remove note action; right: a search with the current match highlighted and previous / next buttons.*
 
 The monorepo example exposes **Reader** (`example/src/screens/reader/ReaderScreen.tsx`) as a developer showcase for this API: a book picker for every format, appearance and page display, contents, an app section, chapter-end and note inserts, text selection with Note / Mark / Listen menu items, notes counted in the margin (markers) and a 200-marker test, marks, search, progress, jump back and resume, an **OCR** panel (model, reading order, this page / around here / whole book, save and load) and **Listen** (read-aloud with sentence and word highlights, `useReaderReadAloud.ts`). See [example/README.md](../example/README.md#reader).
 

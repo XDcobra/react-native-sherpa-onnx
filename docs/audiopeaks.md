@@ -2,30 +2,37 @@
 
 ## Introduction
 
-`computeAudioPeaks` reads an audio source once and keeps the lowest and the highest sample per bucket, which is what a timeline draws as a waveform. The decode is streamed: the decoded audio is never kept, so a file that is ten hours long costs what its bucket count costs. The peaks stay in native memory; JavaScript gets a small description and copies slices into its own `Float32Array` when it draws.
+`computeAudioPeaks` reads an audio source once and keeps the lowest and the highest sample per bucket: what a timeline draws as a waveform. The decode is streamed and the decoded audio is not kept, so a long file costs what its bucket count costs. The peaks stay in native memory; JavaScript gets a small description and copies slices into its own `Float32Array`, or lets native code draw them into images.
+
+**Import path:** `react-native-sherpa-onnx/audiopeaks`
+
+For spectrum bars and spectrograms, see [audio-visualization.md](audio-visualization.md).
+
+---
 
 ## Concepts
 
-- **Bucket**: a run of frames. Bucket `i` holds the frames `[floor(i·bucketUs·rate/10⁶), floor((i+1)·bucketUs·rate/10⁶))`, counted from the first frame of the range. The last bucket may be shorter. A bucket must hold at least one frame (`bucketUs · rate ≥ 10⁶`).
-- **Channels**: `1` (default) averages the channels, `2` keeps left and right (a mono source gives the same values twice). Sources with more than two channels are downmixed to two by the decoder first.
-- **Layout**: `[min, max]` per output channel, bucket after bucket, as float32 (`channels · 2` floats per bucket, `floatsPerBucket`).
-- **Two ways to size it**:
-  - `bucketUs`: the bucket length. The result grows with the length of the source and fails with `AUDIO_PEAKS_TOO_LARGE` beyond `maxBuckets` (default 4 194 304).
-  - `buckets`: at most this many buckets. The length is chosen from the source's duration; if the audio runs longer than the estimate (a file whose length is only an estimate), neighbouring buckets are merged and the length doubles. The result may have fewer buckets than asked; read `bucketUs` for the length it used. Merging is exact: the buckets equal a direct run at the final length.
-- **Sources**: a file (any format the SDK's FFmpeg decodes; read at its own sample rate), an offline AudioBuffer (read in place), the audio track of an offline VideoBuffer. `fromUs` / `toUs` cut a range; bucket 0 starts at `fromUs`.
-- **Memory**: the working set is the result (`workingBytes`), not the samples. With `buckets` it is fixed up front. The decoder's own block buffers (a few KiB) come on top.
-- **Drawing**: `peaks.renderImage({ bucketsPerImage, images, width, height })` rasterizes the result natively, one RGB image per tile, into one offline image buffer. A timeline shows a tile's waveform with an `OfflineImageBufferFrameView` (`frameIndex` = tile), the same view that shows thumbnails, so scrolling costs one `ImageView` per tile and no JavaScript per frame. Each pixel column takes the min / max of its buckets; stereo draws left above right.
-- **Handing data to JS**: no large array crosses the bridge. `computeAudioPeaks` resolves a description; `peaks.copyInto(dest)` is a JSI copy into a caller-owned `Float32Array` (the same way `copyOfflineAudioBufferSamplesInto` works), so a drawing loop can reuse one array. `mergeBuckets` gives a coarser zoom level from the same result without computing again.
+| Term | What it is |
+| --- | --- |
+| **Bucket** | A run of frames. Bucket `i` holds the frames `[floor(i·bucketUs·rate/10⁶), floor((i+1)·bucketUs·rate/10⁶))`, counted from the first frame of the range. The last bucket may be shorter. A bucket holds at least one frame (`bucketUs · rate ≥ 10⁶`). |
+| **Channels** | `1` (default) averages the channels; `2` keeps left and right (a mono source gives the same values twice). Sources with more than two channels are downmixed to two first. |
+| **Layout** | `[min, max]` per output channel, bucket after bucket, as float32: `floatsPerBucket` = `channels · 2`. |
+| **Sizing** | `bucketUs`: a fixed bucket length; the result grows with the source and fails with `AUDIO_PEAKS_TOO_LARGE` beyond `maxBuckets`. `buckets`: at most this many buckets; the length is chosen from the source's duration (see [Sizing by bucket count](#sizing-by-bucket-count)). |
+| **Sources** | A file (any format the SDK decodes, read at its own sample rate), an offline AudioBuffer (read in place), the audio track of an offline VideoBuffer. `fromUs` / `toUs` cut a range; bucket 0 starts at `fromUs`. |
+| **Memory** | The working set is the result (`workingBytes`), not the samples. With `buckets` it is fixed up front. |
 
 ```mermaid
 flowchart LR
-  F[File<br/>FFmpeg decode, streamed] --> A[Accumulator<br/>min / max per bucket]
-  V[Video track<br/>packets, streamed] --> A
+  F[File<br/>streamed decode] --> A[min / max per bucket]
+  V[Video track<br/>streamed] --> A
   B[AudioBuffer<br/>read in place] --> A
   A --> S[(Native result<br/>pk_… handle)]
   S -->|small description| JS[JS]
-  S -->|copyInto: JSI copy| Y[Float32Array<br/>reused by the drawing loop]
+  S -->|copyInto| Y[Float32Array<br/>reused by the drawing loop]
+  S -->|renderImage| I[Image buffer<br/>one frame per tile]
 ```
+
+---
 
 ## Quick start
 
@@ -34,7 +41,7 @@ import { computeAudioPeaks } from 'react-native-sherpa-onnx/audiopeaks';
 
 // 800 buckets for a waveform; the length is chosen from the file.
 const peaks = await computeAudioPeaks({ file: musicFile }, { buckets: 800 });
-console.log(peaks.bucketCount, peaks.bucketUs, peaks.byteLength, peaks.computeMs);
+console.log(peaks.bucketCount, peaks.bucketUs, peaks.byteLength);
 
 // One array for the drawing loop; nothing is allocated per frame.
 const dest = new Float32Array(peaks.floatsPerBucket * 200);
@@ -47,83 +54,203 @@ const overview = peaks.read({ mergeBuckets: 8 });
 await peaks.destroy();
 ```
 
+Pattern: **compute once → copy or draw slices while the view scrolls and zooms → destroy**.
+
+---
+
 ## API reference
+
+All signatures below are exported from `react-native-sherpa-onnx/audiopeaks`.
 
 ### `computeAudioPeaks(source, options)`
 
-`source`: `{ file: FileSource }`, `{ buffer }` (offline AudioBuffer) or `{ video, track?: 0 }` (offline VideoBuffer).
+```ts
+function computeAudioPeaks(
+  source: AudioPeaksSource, // { file } | { buffer } | { video, track?: 0 }
+  options: ComputeAudioPeaksOptions
+): Promise<AudioPeaks>;
+```
 
-| Option | Meaning |
-| --- | --- |
-| `bucketUs` | Bucket length (µs). Exactly one of `bucketUs` and `buckets`. |
-| `buckets` | At most this many buckets (see above). |
-| `channels` | `1` (default) or `2`. |
-| `fromUs`, `toUs` | Range on the source timeline (default: all). |
-| `maxBuckets` | Largest result with `bucketUs` (default 4 194 304). |
-| `signal` | `AbortSignal`: stops the native decode (`AUDIO_PEAKS_CANCELLED`). |
+```ts
+const peaks = await computeAudioPeaks({ video }, { bucketUs: 20_000, channels: 2 });
+```
 
-Resolves an `AudioPeaks`:
+Computes the waveform of a source for a timeline or a scrubber. Give exactly one of `bucketUs` and `buckets`.
 
-| Field | Meaning |
-| --- | --- |
-| `peaksId` | Native handle (`pk_…`). |
-| `bucketCount`, `bucketUs`, `channels`, `sampleRate`, `floatsPerBucket` | The shape. |
-| `durationUs`, `startUs` | Audio covered and the source time of bucket 0. |
-| `byteLength` | Size of the result in native memory. |
-| `computeMs`, `workingBytes`, `decodedFrames` | Time, the most memory the computation held, frames taken. |
-| `copyInto(dest, { fromBucket, bucketCount, mergeBuckets })` | Copies into a `Float32Array`; returns the buckets written. |
-| `read(options)` | The same into a new array (small slices). |
-| `renderImage({ fromBucket, bucketsPerImage, images, width, height, gain, waveColor, backgroundColor })` | Draws the peaks into an image buffer (frame `i` = image `i`). Release the buffer with `releasePipelineImageBuffer`. |
-| `destroy()` | Frees the result. |
+**`options`** (`ComputeAudioPeaksOptions`)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `bucketUs` | — | Bucket length (µs). |
+| `buckets` | — | At most this many buckets over the range. |
+| `channels` | `1` | `1` or `2`. |
+| `fromUs` / `toUs` | `0` / the end | Range on the source timeline (µs). |
+| `maxBuckets` | `4 194 304` | Largest result with `bucketUs` (32 MiB for one channel). |
+| `signal` | — | `AbortSignal`: stops the decode; rejects with `AUDIO_PEAKS_CANCELLED`. |
+
+The resolved `AudioPeaks` describes the result: `bucketCount`, `bucketUs` (the length used), `channels`, `sampleRate`, `floatsPerBucket`, `durationUs` (audio covered), `startUs` (source time of bucket 0), `byteLength` (native size), and the readouts `computeMs`, `workingBytes`, `decodedFrames`.
+
+### `peaks.copyInto(dest, options?)`
+
+```ts
+function copyInto(dest: Float32Array, options?: CopyAudioPeaksOptions): number; // buckets written
+```
+
+```ts
+const n = peaks.copyInto(dest, { fromBucket: 400, bucketCount: 200 });
+```
+
+Copies buckets into a caller-owned array without allocating, for a drawing loop that reuses one array. Returns as many buckets as asked, the peaks have and `dest` holds. `mergeBuckets` merges neighbouring buckets (min of mins, max of maxes) for a coarser zoom level without computing again.
+
+**`options`** (`CopyAudioPeaksOptions`)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `fromBucket` | `0` | First bucket. |
+| `bucketCount` | all that fit `dest` | Buckets to copy. |
+| `mergeBuckets` | `1` | Buckets merged into one. |
+
+### `peaks.read(options?)`
+
+```ts
+function read(options?: CopyAudioPeaksOptions): Float32Array;
+```
+
+```ts
+const overview = peaks.read({ mergeBuckets: 8 });
+```
+
+`copyInto` into a new array, for small slices. Large or repeated reads should reuse one array with `copyInto`.
+
+### `peaks.renderImage(options)`
+
+```ts
+function renderImage(options: RenderAudioPeaksImageOptions): Promise<AudioPeaksImages>;
+```
+
+```ts
+const tiles = await peaks.renderImage({ bucketsPerImage: 100, images: 8, width: 300, height: 64 });
+```
+
+Draws the peaks natively into one offline image buffer, one RGB image per tile (frame `i` = image `i`). A timeline shows a tile with `OfflineImageBufferFrameView` (`frameIndex` = tile), the same view that shows thumbnails, so scrolling needs no JavaScript per frame. Each pixel column takes the min / max of its buckets; with two channels left is drawn above right. Release `tiles.image` with `releasePipelineImageBuffer`.
+
+**`options`** (`RenderAudioPeaksImageOptions`)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `fromBucket` | `0` | First bucket of the first image. |
+| `bucketsPerImage` | required | Buckets one image covers: image `i` starts at `fromBucket + i · bucketsPerImage`. |
+| `images` | `1` | Images to draw. |
+| `width` / `height` | required | Pixels per image. |
+| `gain` | `1` | Scales the amplitude (1: a full-scale sample reaches the lane's edge). |
+| `waveColor` | `'#2563eb'` | `#rgb` or `#rrggbb` (no alpha). |
+| `backgroundColor` | `'#111827'` | `#rgb` or `#rrggbb` (no alpha). |
+
+### `peaks.destroy()`
+
+```ts
+function destroy(): Promise<void>;
+```
+
+```ts
+await peaks.destroy();
+```
+
+Frees the native result. Calling it twice is harmless; other calls afterwards fail with `AUDIO_PEAKS_NOT_FOUND`.
 
 ### `getAudioPeaksStats()`
 
-`{ count, bytes }`: the peaks held natively.
-
-### Errors
-
-`AUDIO_PEAKS_INVALID_ARGUMENT` (neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count), `AUDIO_PEAKS_SOURCE_FAILED` (unreadable file, a video without audio, an empty range), `AUDIO_PEAKS_TOO_LARGE`, `AUDIO_PEAKS_CANCELLED`, `AUDIO_PEAKS_NOT_FOUND` (released).
-
-## Notes
-
-- Stereo AudioBuffers made by `decodeFileToOfflineBuffer` with `forceMono: false` are labelled `channelCount: 1` today (a known issue of that call), so their peaks read as mono samples of interleaved data. Decode them mono, or use the file as the source.
-- Lossy files: the SDK's decoder and the `ffmpeg` command line can differ in the priming samples they drop, so peaks of an MP3 or AAC file differ by a fraction of a bucket's worth of samples between the two.
-- Thumbnails for a timeline come from `renderVideoThumbnails` (the compositor, one decode session per batch). A batch takes its decoder from the same budget as a preview: on a device with one software decode slot, a batch that needs software decoding fails at once with `VIDEO_DECODER_BUSY` while a preview decodes with software (FFmpeg); hardware decoding is not affected. Render the strip before the preview opens, or retry when the preview is paused or released.
-
-## A timeline that scrolls with thumbnails and peaks (S3)
-
-The Composition screen's timeline strip puts thumbnails (`renderVideoThumbnails`, 120 thumbnails of 120 px in batches of 24) and the waveform of a 10 minute project (stereo AAC video, 640×360) in a horizontally scrolling strip that reuses a few tiles. `scripts/compose/run_timeline_bench.sh` scrolls it at a constant speed (a JavaScript-driven `scrollTo` every frame, the hard case) through the load and for 12 s afterwards, and reads the display's own frame statistics (`dumpsys gfxinfo`) and the process memory for exactly those spans; `timeline_summary.py` prints them.
-
-Frame rate relative to the strip with empty tiles (the floor of the scrolling itself), steady phase, everything loaded:
-
-| Tiles draw | Frame rate vs. empty tiles | Frames over the deadline |
-| --- | --- | --- |
-| thumbnails | same | none |
-| waveform as Skia paths, one canvas per tile | 4 % lower | about 20 times as many |
-| thumbnails + Skia waveform | 4 % lower | about 35 times as many |
-| waveform from `renderImage` | same | fewer |
-| thumbnails + `renderImage` waveform | same | about 1.5 times as many |
-| the same at 2.5× the scroll speed | same | about 2.5 times as many |
-
-- The Skia canvases cost more than the whole rest of the strip; drawing the waveform natively into the same kind of image buffer as the thumbnails brings it back to the floor. That is why `peaks.renderImage` exists.
-- While the project loads (peaks and all 120 thumbnails at once) the strip keeps its frame rate within 2 % with the native waveform, and loses 6 % with the Skia one.
-- The peaks of 10 minutes of stereo audio are one decode pass whose result is 57.6 KB (7200 buckets of 83 ms, mono); the computation holds no more than its result. A thumbnail batch is one decode session; the thumbnails and the waveform tiles of the whole strip are about 11 MB of image buffers.
-
-Run it (device attached, release APK installed or passed in):
-
-```sh
-zsh scripts/compose/run_timeline_bench.sh <adb serial> <app-release.apk | skip-install> <outdir> <project.mp4> [request.json]
-python3 scripts/compose/timeline_summary.py <outdir>
+```ts
+function getAudioPeaksStats(): Promise<AudioPeaksStats>; // { count, bytes }
 ```
 
-The request (`{ "clip": "project.mp4", "scrollDpPerSec": 600, "steadyMs": 12000, "draw": "both" | "thumbs" | "peaks" | "none", "waveRenderer": "image" | "skia" }`) is optional.
+```ts
+const { count, bytes } = await getAudioPeaksStats();
+```
 
-## Tests
+How many peak results are held natively and their total size, for a memory readout or a leak check.
 
-Host tests (`test/cpp/videobuffer/audio_peaks_test.cpp`, `audio_peaks_ffmpeg_test.cpp`) check the bucket rule against an independent assignment (every frame gets its bucket index from a formula, not by walking boundaries) at bucket lengths that are not whole frames, and files against `scripts/peaks/reference_peaks.py` (`ffmpeg` decodes, plain Python assigns the buckets; goldens in `test/fixtures/videobuffer/expected/peaks_*.txt`). The memory bound is tested with a one-hour feed (the working set does not change with the length) and a half-hour file (the resident set does not grow by the size of the decoded audio).
+---
+
+## Sizing by bucket count
+
+With `buckets` the length is chosen from the source's duration. When the audio runs longer than that estimate (a file whose length is only an estimate), neighbouring buckets are merged and the length doubles, so the memory stays bounded. The result may then have fewer buckets than asked; read `bucketUs` for the length it used. Merging is exact: the buckets equal a direct run at the final length.
+
+## Drawing a timeline
+
+- Draw the waveform tiles with `renderImage` and show them with `OfflineImageBufferFrameView`, next to thumbnails from `renderVideoThumbnails` ([videobuffer-offline.md](videobuffer-offline.md)).
+- Scrolling a strip of such tiles keeps the frame rate of a strip with empty tiles. Drawing the same waveform as one Skia path canvas per tile is about 4 % slower (while the project loads: about 2 % slower with `renderImage` tiles, about 6 % with Skia canvases).
+- A thumbnail batch takes its decoder from the same budget as a preview: on a device with one software decode slot, a batch that needs software decoding fails at once with `VIDEO_DECODER_BUSY` while a preview decodes in software. Render the strip before the preview opens, or retry while the preview is paused or after `destroy()`.
+
+## Lossy files
+
+Decoders can differ in the priming samples they drop, so peaks of an MP3 or AAC file can differ from another tool's by a fraction of a bucket's worth of samples.
+
+---
+
+## JS Events
+
+`computeAudioPeaks` sends no events; it resolves when the peaks are complete. Stop it with `signal`.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `AUDIO_PEAKS_INVALID_ARGUMENT` | Neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count, a bad colour. |
+| `AUDIO_PEAKS_SOURCE_FAILED` | The source cannot be read or decoded (missing file, a video without audio, an empty range). |
+| `AUDIO_PEAKS_TOO_LARGE` | More than `maxBuckets` buckets with `bucketUs`. |
+| `AUDIO_PEAKS_CANCELLED` | `signal` aborted. |
+| `AUDIO_PEAKS_NOT_FOUND` | The result was destroyed. |
+
+## Types and constants
+
+```ts
+import { computeAudioPeaks, getAudioPeaksStats } from 'react-native-sherpa-onnx/audiopeaks';
+
+import type {
+  AudioPeaksSource, // { file } | { buffer } | { video, track? }
+  ComputeAudioPeaksOptions, // bucketUs | buckets, channels, fromUs, toUs, maxBuckets, signal
+  AudioPeaks, // the result: shape, readouts, copyInto, read, renderImage, destroy
+  CopyAudioPeaksOptions, // fromBucket, bucketCount, mergeBuckets
+  RenderAudioPeaksImageOptions, // tiles: fromBucket, bucketsPerImage, images, width, height, gain, waveColor, backgroundColor
+  AudioPeaksImages, // { image, width, height, images }
+  AudioPeaksStats, // { count, bytes }
+} from 'react-native-sherpa-onnx/audiopeaks';
+```
 
 ## See also
 
-- [Audio mixer](audiomix.md) (`measureLevels` for peak / RMS of a mix)
-- [Video buffers — offline](videobuffer-offline.md) (`renderVideoThumbnails`)
+- [Audio mixer](audiomix.md): `measureLevels` for peak / RMS of a mix.
+- [Video buffers — offline](videobuffer-offline.md): `renderVideoThumbnails`.
 - [Video preview](videopreview.md)
+- [Audio visualization](audio-visualization.md): spectrum bars and spectrograms.
+
+## Use case examples
+
+<details>
+<summary>Zoom levels for a scrolling waveform</summary>
+
+```ts
+const peaks = await computeAudioPeaks({ buffer: recording }, { bucketUs: 10_000 });
+const dest = new Float32Array(peaks.floatsPerBucket * 400);
+// zoom = 1, 2, 4 … buckets per pixel column
+const drawn = peaks.copyInto(dest, { fromBucket: firstVisible * zoom, bucketCount: 400, mergeBuckets: zoom });
+```
+
+</details>
+
+<details>
+<summary>Waveform tiles next to thumbnails</summary>
+
+```ts
+const peaks = await computeAudioPeaks({ video }, { buckets: 7200, channels: 2 });
+const tiles = await peaks.renderImage({ bucketsPerImage: 300, images: 24, width: 240, height: 48 });
+// <OfflineImageBufferFrameView buffer={tiles.image} frameIndex={i} />
+await peaks.destroy(); // the tiles stay valid until releasePipelineImageBuffer(tiles.image)
+```
+
+</details>
+
+## Native crash diagnostics
+
+If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.

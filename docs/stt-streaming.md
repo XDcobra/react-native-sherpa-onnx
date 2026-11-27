@@ -153,7 +153,7 @@ const engine = await createStreamingStt({
 | `paraformer` | `encoder*.onnx`, `decoder*.onnx`, `tokens.txt` | `encoder`, `decoder`, `tokens` |
 | `zipformer2_ctc`, `nemo_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `model`, `tokens` |
 
-Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#speech-to-text) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
 import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
@@ -538,8 +538,10 @@ await releasePipelineAudioBuffer(audioIn);
 ## Example app
 
 
-| ![Example 1](./images/example/stt_streaming_1.png) | ![Example 2](./images/example/stt_streaming_2.png) | ![Example 3](./images/example/stt_streaming_3.png) |
+| ![Streaming STT: engine switch, input source and Start streaming button](./images/example/stt_streaming_1.png) | ![Streaming STT: live overload engine with auto speech segmentation settings](./images/example/stt_streaming_2.png) | ![Streaming STT: file input and committed live transcript](./images/example/stt_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech-to-Text (streaming) screen — left: the Streaming engine with its model, the microphone input source and the Start streaming button; middle: the Live Overload engine with the Whisper Tiny model and the auto speech segmentation settings; right: a selected file with the committed and partial live transcript after the run.*
 
 
 The monorepo example exposes **Speech-to-Text (streaming)** (`example/src/screens/stt-streaming/STTStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-to-text-streaming).

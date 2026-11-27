@@ -64,7 +64,7 @@ const live = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.kind, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.kind, `${e.durationUs / 1000} ms`);
 
     // only when you need richness:
     const meta = await readLiveSegment(e); // includes payload when present
@@ -322,7 +322,7 @@ import {
 
 ## Error codes
 
-The following codes are the relevant runtime outcomes for live/streaming segment-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineFromLive`, `release`).
+The following codes are the relevant runtime outcomes for live/streaming segment-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineSegmentBufferFromLive`, `release`).
 
 | Code | Meaning |
 | --- | --- |
@@ -355,7 +355,7 @@ const liveSegments = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(e.segmentIndex, e.kind, `${e.durationMs}ms`);
+    console.log(e.segmentIndex, e.kind, `${e.durationUs / 1000} ms`);
 
     // only when you need richness:
     const meta = await readLiveSegment(e);

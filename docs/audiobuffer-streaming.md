@@ -62,7 +62,7 @@ Live speech commits are **notify + pull** (same contract as live segment buffers
 - `liveBufferId` — live audio buffer id
 - `segmentBufferId` — associated live segment buffer (for `readLiveSegment`)
 - `segmentId` / `segmentIndex` / `totalSegments`
-- `startSample` / `endSample` / `sampleRate` / `durationMs` / optional `confidence`
+- `startSample` / `endSample` / `sampleRate` / `durationUs` / optional `confidence`
 - optional annotation scalars: `reason` / `source` / `createdAtMs`
 
 Map to a domain [`SpeechSegment`](../src/segment/segment.ts) with **`liveAudioNotifyToSpeechSegment(event)`**. Pull `SegmentMeta` (including `payload`) with segmentbuffer **`getLiveSegmentBufferSegments(segmentBufferId, segmentIndex, 1)`** (or `readLiveSegment` when you already have a segment-buffer notify). **No PCM** on the event — read samples with `getLiveAudioBufferSamplesSlice` if needed. Canonical segment detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
@@ -79,7 +79,7 @@ const live = await createEmptyLiveAudioBuffer({
   segmentation: { mode: 'auto', policy: { evaluator: 'speech_energy_silence' } },
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // product SpeechSegment from notify scalars (no pull):
     const speech = liveAudioNotifyToSpeechSegment(e);
@@ -670,15 +670,8 @@ import {
 
 ---
 
-## Migration from removed `createPcmLiveStream`
-
-The previous **`react-native-sherpa-onnx/audio`** helper **`createPcmLiveStream`** (events `pcmLiveStreamData` / `pcmLiveStreamError`) has been **removed**. Use **`audiobuffer`**: create a **live buffer** with `onFramesAppended` (and optional `streamEvents.framesAppended` for throttling), optional **`onSegment`** when `segmentation` is not `off`, start mic capture (or append from other producers), and consume those callbacks.
-
----
-
 ## See also
 
-- [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [Streaming STT](stt-streaming.md)
 - [Offline STT / buffers](stt-offline.md)
@@ -736,4 +729,3 @@ console.log(finished.info.durationUs);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

@@ -141,7 +141,7 @@ const liveText = await createEmptyLiveTextBuffer({
 });
 ```
 
-For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createEmptyLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#observing-committed-segments).
+For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createEmptyLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#js-events).
 
 ---
 
@@ -426,7 +426,7 @@ import {
 
 ## Error codes
 
-The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineFromLive`, `release`).
+The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
 
 | Code | Meaning |
 | --- | --- |

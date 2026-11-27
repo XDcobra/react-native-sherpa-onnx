@@ -69,14 +69,14 @@ The [Model Download Manager](download-manager.md) uses native `extractTarBz2` / 
 
 | API | Effect when libarchive is disabled |
 |-----|-------------------------------------|
-| **`downloadModelByCategory(category, id, options?)`** | For **archive models** (`.tar.bz2`, `.tar.zst`): the file download completes, but the extraction step fails (native `extractTarBz2` / `extractTarZst` is stubbed). The returned promise **rejects**; the model is not usable. For **single-file models** (`.onnx`): no extraction is used; download and usage work as normal. |
-| **`getLocalModelPathByCategory(category, id)`** | Archive models are only considered “downloaded” after extraction and manifest write. When extraction never succeeds, they never appear; this returns `null` for archive models that were not previously extracted with libarchive enabled. Single-file models are unaffected. |
-| **`listDownloadedModelsByCategory(category)`** | Only lists models that have a complete manifest (download + extraction done). Archive models whose extraction failed will not appear. Single-file models work as usual. |
-| **`isModelDownloadedByCategory(category, id)`** | Returns `true` only when the model is fully downloaded and (for archives) extracted. Archive models fail extraction when libarchive is disabled, so they will not be reported as downloaded. |
-| **`subscribeDownloadProgress(listener)`** | Progress events for the **extracting** phase come from native extraction. When libarchive is disabled, extraction fails immediately after the download phase; the listener may see download progress, then the overall operation fails. |
-| **`refreshModelsByCategory`**, **`listModelsByCategory`**, **`getModelByIdByCategory`**, **`deleteModelByCategory`**, **`clearModelCacheByCategory`** | Do not depend on extraction; they work regardless of the libarchive flag. |
+| **`downloadModel(category, id, options?)`** | For **archive models** (`.tar.bz2`, `.tar.zst`): the file download completes, but the extraction step fails (native `extractTarBz2` / `extractTarZst` is stubbed). The returned promise **rejects**; the model is not usable. For **single-file models** (`.onnx`): no extraction is used; download and usage work as normal. |
+| **`getModelPath(category, id)`** | Archive models are only considered “downloaded” after extraction and manifest write. When extraction never succeeds, they never appear; this returns `null` for archive models that were not previously extracted with libarchive enabled. Single-file models are unaffected. |
+| **`listDownloadedModels(category)`** | Only lists models that have a complete manifest (download + extraction done). Archive models whose extraction failed will not appear. Single-file models work as usual. |
+| **`isModelDownloaded(category, id)`** | Returns `true` only when the model is fully downloaded and (for archives) extracted. Archive models fail extraction when libarchive is disabled, so they will not be reported as downloaded. |
+| **`onProgress(listener)`** | Progress events for the **extracting** phase come from native extraction. When libarchive is disabled, extraction fails immediately after the download phase; the listener may see download progress, then the overall operation fails. |
+| **`refreshModels`**, **`listModels`**, **`getModelById`**, **`deleteModel`**, **`clearModelsCache`** | Do not depend on extraction; they work regardless of the libarchive flag. |
 
-**Summary:** With libarchive disabled, **archive models** (`.tar.bz2`, `.tar.zst`) cannot be fully downloaded or used via the download manager; only **single-file models** (`.onnx`) can be downloaded and used through it. If you need archive-based models (e.g. from the official sherpa-onnx release list), do not disable libarchive, or provide extraction by other means and do not use `downloadModelByCategory` for those models.
+**Summary:** With libarchive disabled, **archive models** (`.tar.bz2`, `.tar.zst`) cannot be fully downloaded or used via the download manager; only **single-file models** (`.onnx`) can be downloaded and used through it. If you need archive-based models (e.g. from the official sherpa-onnx release list), do not disable libarchive, or provide extraction by other means and do not use `downloadModel` for those models.
 
 ## Risks and limitations of disabling libarchive
 

@@ -111,7 +111,7 @@ for (const seg of result.timeline ?? []) {
 | `fill` | `'input'` | What fills time no segment covers (and a skipped segment): the untouched input, so room tone between sentences stays, or `'silence'`. |
 | `crossfadeUs` | `10000` (10 ms) | Crossfade at each seam between a segment and fill; `0` = hard cut. Overlapping segments are crossfaded over their overlap. |
 
-`result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and ms), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
+`result.timeline` is returned for every segmented run: per segment `inputStartSample` / `inputEndSample` (and `inputStartUs` / `inputEndUs`), `outputStartSample`, `numSamples` and `skipped`. With `preserveTiming`, `outputStartSample === inputStartSample`; without it the segments sit back to back.
 
 ### Cancel
 
@@ -371,7 +371,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
-For streaming and live-pipeline errors (`ONLINE_ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).
+For streaming and live-pipeline errors (`ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).
 
 ---
 
@@ -462,8 +462,10 @@ await cleanPlayer.play();
 ## Example app
 
 
-| ![Example 1](./images/example/enhancement_offline_1.png) | ![Example 2](./images/example/enhancement_offline_2.png) | ![Example 3](./images/example/enhancement_offline_3.png) |
+| ![Offline enhancement: model list with Use model button](./images/example/enhancement_offline_1.png) | ![Offline enhancement: loaded buffer, segmentation settings and Run enhancement](./images/example/enhancement_offline_2.png) | ![Offline enhancement: result summary with Original and Enhanced playback](./images/example/enhancement_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech enhancement (offline) screen — left: step 1, choosing and initializing a denoising model; middle: step 2, the loaded audio buffer with auto segmentation settings and the Run enhancement button; right: the enhancement summary with Original and Enhanced playback and the save target.*
 
 
 The monorepo example exposes **Speech enhancement (offline)** (`example/src/screens/enhancement/EnhancementScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-enhancement-offline).

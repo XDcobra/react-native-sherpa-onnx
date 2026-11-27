@@ -221,7 +221,7 @@ Unpack one archive into `targetDir` before `listModelsAtPath` / engine init.
 flowchart LR
   list[listBundledArchives_or_FromApkAssets] --> extract[extractArchive]
   extract --> discover[listModelsAtPath]
-  discover --> engines[createSTT_createTTS_etc]
+  discover --> engines[createStt_createTts_etc]
 ```
 
 ---

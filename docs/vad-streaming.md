@@ -42,7 +42,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log('[vad]', e.segmentId, `${e.startSample}-${e.endSample}`, `${e.durationMs}ms`);
+    console.log('[vad]', e.segmentId, `${e.startSample}-${e.endSample}`, `${e.durationUs / 1000} ms`);
     // only when you need richness:
     const meta = await readLiveSegment(e);
     console.log(meta?.payload);
@@ -200,7 +200,7 @@ const { summary } = await vad.process({
       policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 120_000 },
     },
     onProgress: (p) => console.log(`slice ${p.currentSegment + 1}/${p.totalSegments}`),
-    onSegment: (seg) => console.log(`speech ${seg.startMs}–${seg.endMs} ms`),
+    onSegment: (seg) => console.log(`speech ${seg.startUs}–${seg.endUs} µs`),
   },
 });
 ```
@@ -470,7 +470,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // only when you need richness:
     const meta = await readLiveSegment(e);
@@ -573,7 +573,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
   spooling: { mode: 'on' },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log('segment', e.segmentId, `${e.durationMs}ms`);
+    console.log('segment', e.segmentId, `${e.durationUs / 1000} ms`);
     // only when you need richness:
     const meta = await readLiveSegment(e);
     console.log(meta?.payload);
@@ -725,8 +725,10 @@ try {
 ## Example app
 
 
-| ![Example 1](./images/example/vad_1.png) | ![Example 2](./images/example/vad_2.png) | ![Example 3](./images/example/vad_3.png) |
+| ![VAD: live mode, Silero VAD engine config and file or microphone input](./images/example/vad_1.png) | ![VAD: Start Live, Stop and Abort buttons with runtime status](./images/example/vad_2.png) | ![VAD: event timeline of speech state changes and the first segment result](./images/example/vad_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Voice Activity Detection screen — left: Live mode with the engine config and the input setup; middle: the live controls (Start Live, Stop, Abort) with the runtime status; right: the event timeline with speech state changes and the segment results.*
 
 
 The monorepo example exposes **Voice Activity Detection** (`example/src/screens/vad/VADScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#voice-activity-detection).

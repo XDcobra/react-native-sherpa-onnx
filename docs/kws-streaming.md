@@ -530,8 +530,10 @@ await engine.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/kws_1.png) | ![Example 2](./images/example/kws_2.png) | ![Example 3](./images/example/kws_3.png) |
+| ![KWS: model pack choices and tuning values with Init engine button](./images/example/kws_1.png) | ![KWS: example audio choice, chunkSize options and editable keywords](./images/example/kws_2.png) | ![KWS: spot session controls, last keyword and hit event log](./images/example/kws_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Keyword spotting screen — left: the model pack choices with the tuning fields and the Init engine button; middle: the example audio list, the chunkSize choice and the keywords text with Load keywords.txt; right: the spot session controls, the last keyword and the hits with the event log.*
 
 
 The monorepo example exposes **Keyword spotting** (`example/src/screens/kws/KeywordSpottingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#keyword-spotting-streaming).

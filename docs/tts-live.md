@@ -159,7 +159,7 @@ More patterns: [feature-pipelines.md](feature-pipelines.md) · shared lifecycle:
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `TtsLiveSegmentEvent` | after each committed text span is synthesized | feature callback — already includes span indexes / ranges (no buffer pull) |
+| `onSegment` | `SpeechSegment` (`react-native-sherpa-onnx/segment`) | after each committed text span is synthesized | feature callback — already includes span indexes / ranges (no buffer pull) |
 
 `synthesize(..., { onSegment })` is the usual product path (maps live-audio notify → `SpeechSegment` via `liveAudioNotifyToSpeechSegment`). Live **audio** output progress uses `audioOut` buffer events (`onFramesAppended` — scalar metadata, no PCM dump). Raw audio `onSegment` is **notify + pull**. If you also observe `textIn` commits, that path is **notify + pull** (`readLiveTextSegment`). Canonical detail: [textbuffer-streaming — Committed text segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling) · [audiobuffer-streaming](audiobuffer-streaming.md#live-buffer-callbacks-onframesappended-vs-onsegment).
 
@@ -310,8 +310,10 @@ await pipeline.completed;
 ## Example app
 
 
-| ![Example 1](./images/example/tts_streaming_1.png) | ![Example 2](./images/example/tts_streaming_2.png) | ![Example 3](./images/example/tts_streaming_3.png) |
+| ![Streaming TTS: live overload engine, model choices and text segmentation](./images/example/tts_streaming_1.png) | ![Streaming TTS: text input, Start streaming and stream result with Play](./images/example/tts_streaming_2.png) | ![Streaming TTS: Streaming engine info note and text input](./images/example/tts_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Text-to-Speech (streaming) screen — left: the Live Overload engine with the model choices and the auto text segmentation settings; middle: the text input, the Start streaming button and the finalized stream result with Play; right: the Streaming engine selected, with the note that there are no real streaming TTS models, above the text input.*
 
 
 The monorepo example exposes **Text-to-Speech (streaming)** (`example/src/screens/tts-streaming/StreamingTTSScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#text-to-speech-streaming).

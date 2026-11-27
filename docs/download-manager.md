@@ -312,8 +312,7 @@ flowchart LR
 - Progress continues in phase `downloading` from the archive bytes; `assetIndex` / `assetCount` include the supplements.
 - SHA-256 is checked like the archive's (`verifyChecksum`, `onChecksumMismatch`). The file is written as `<name>.part` and moved into place only after the check.
 - Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
-- A catalog cached before this existed has no `supplements`; `refreshModels` adds them.
-- Tests run both stages over every recorded upstream TTS pack (`test/fixtures/tts-models-structure.txt` with `tts-models-catalog-hints.csv`); new upstream packs show up as a snapshot change.
+- A cached catalog without `supplements` gets them with `refreshModels`.
 
 ## Registry
 
@@ -1089,8 +1088,10 @@ console.log(sttReady.localPath, ttsReady.localPath);
 ## Example app
 
 
-| ![Example 1](./images/example/download_1.png) | ![Example 2](./images/example/download_2.png) | ![Example 3](./images/example/download_3.png) |
+| ![Download manager: category and model id, progress bars, Start and pause buttons](./images/example/download_1.png) | ![Download manager: downloaded models listed by category with a Delete button](./images/example/download_2.png) | ![Download manager: category picker listing TTS, STT, VAD and other categories](./images/example/download_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Download manager screen — left: the download target (category and model id) with the download and extraction progress and pause buttons; middle: the downloaded models grouped by category, with a Delete button on the ready model; right: the category picker sheet.*
 
 
 The monorepo example exposes **Download manager** as a developer showcase for this API. See [example/README.md](../example/README.md#download-manager-showcase).

@@ -548,7 +548,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | Type | Description |
 | --- | --- |
 | `OfflineAudioBufferRef` | `{ info: OfflineAudioBufferInfo; bufferId: OfflineBufferHandle }` |
-| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationMs }` |
+| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationUs }` |
 | `OfflineBufferHandle` | Branded string `off_*` |
 | `OfflineTextBufferRef` | `{ info: OfflineTextBufferInfo; bufferId: OfflineTextBufferHandle }` |
 | `OfflineTextBufferHandle` | Branded string `txt_off_*` |
@@ -699,8 +699,10 @@ await tts.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/tts_1.png) | ![Example 2](./images/example/tts_2.png) | ![Example 3](./images/example/tts_3.png) |
+| ![Offline TTS: model choices, output device and text to synthesize](./images/example/tts_1.png) | ![Offline TTS: model information and synthesis option fields](./images/example/tts_2.png) | ![Offline TTS: generated audio summary, Save and generated buffer list](./images/example/tts_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Text-to-Speech (offline) screen — left: step 1, the TTS model choices, with the output device and the text to synthesize; middle: the model information and the synthesis options (speaker, speed, scales); right: the generated audio summary with the Save control and the generated buffer with Play and Delete.*
 
 
 The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/tts/OfflineTTSScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#text-to-speech-offline).
@@ -715,7 +717,7 @@ The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/
 - [execution-providers.md](execution-providers.md) — ORT execution providers
 - [download-manager.md](download-manager.md) — downloading TTS models (`ModelCategory.Tts`)
 - [model-languages.md](model-languages.md) — language hint helpers and `detectTtsModel(...).languages`
-- [README — Breaking changes](../README.md#breaking-changes-upgrading-to-100)
+- [README — Breaking changes in 1.0.0](../README.md)
 
 
 ## Native crash diagnostics
