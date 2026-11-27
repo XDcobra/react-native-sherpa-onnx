@@ -293,7 +293,7 @@ describe('parseModelLicenseCsv', () => {
       ).length;
     }
     expect(count).toBe(allRows.length);
-    expect(count).toBe(2239);
+    expect(count).toBe(3468);
   });
 });
 
@@ -471,5 +471,169 @@ describe('deriveModelCredit', () => {
     );
     const withCredit = rows.filter((r) => r.creator !== null);
     expect(withCredit.length).toBeGreaterThan(500);
+  });
+});
+
+describe('QNN binary packs', () => {
+  const assets = fs
+    .readFileSync(
+      path.join(__dirname, 'fixtures/qnn-binary-assets.txt'),
+      'utf8'
+    )
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [tag, name] = l.split('\t');
+      return { tag: tag!, name: name! };
+    });
+  const qnnRows = new Map(
+    parseCsvRecords(
+      fs.readFileSync(
+        path.join(IOS_DIR, 'qnn-asr-models-license-status.csv'),
+        'utf8'
+      )
+    ).map((r) => [r.asset_name!, r])
+  );
+  const asrRows = new Map(
+    parseCsvRecords(
+      fs.readFileSync(
+        path.join(IOS_DIR, 'asr-models-license-status.csv'),
+        'utf8'
+      )
+    ).map((r) => [r.asset_name!, r])
+  );
+  const familyOf = (name: string) =>
+    name
+      .replace(/^sherpa-onnx-qnn-[A-Za-z0-9]+-binary-/, '')
+      .replace(/\.tar\.bz2$/, '')
+      .replace(/^\d+-seconds-/, '')
+      .replace(/-(int8|fp16)$/, '')
+      .replace(/-\d+s(-transducer)?$/, '')
+      .replace(/-\d+s-/, '-');
+
+  it('snapshots the three binary tags', () => {
+    const tags = new Set(assets.map((a) => a.tag));
+    expect([...tags].sort()).toEqual([
+      'asr-models-qnn-binary',
+      'asr-models-qnn-binary-2',
+      'asr-models-qnn-binary-3',
+    ]);
+    expect(new Set(assets.map((a) => a.name)).size).toBe(2228);
+  });
+
+  it('has a licence row for every pack of every tag, and no stray rows', () => {
+    const names = new Set(assets.map((a) => a.name));
+    expect(
+      assets.filter((a) => !qnnRows.has(a.name)).map((a) => a.name)
+    ).toEqual([]);
+    expect([...qnnRows.keys()].filter((n) => !names.has(n))).toEqual([]);
+  });
+
+  it('licenses every pack of a model family the same way', () => {
+    const seen = new Map<string, string>();
+    for (const [name, r] of qnnRows) {
+      const fam = familyOf(name);
+      const value = `${r.license_type}/${r.commercial_use}`;
+      const prev = seen.get(fam);
+      expect([fam, prev ?? value]).toEqual([fam, value]);
+      seen.set(fam, value);
+    }
+  });
+
+  it.each([
+    ['sense-voice-zh-en-ja-ko-yue-2024-07-17', 'funasr-model-license-1.1/yes'],
+    ['paraformer-zh-2023-03-28', 'apache-2.0/yes'],
+    ['zipformer-ctc-zh-2025-07-03', 'unknown/unknown'],
+    ['zipformer-ctc-zh-2025-12-22', 'unknown/unknown'],
+    ['parakeet-tdt-0.6b-v3', 'cc-by-4.0/yes'],
+    ['moonshine-tiny-en', 'mit/yes'],
+    ['moonshine-base', 'mit/yes'],
+    ['moonshine-tiny-ja', 'custom-non-commercial/no'],
+    ['moonshine-base-ar', 'custom-non-commercial/no'],
+    ['nemotron-speech-streaming-en-0.6b-80ms', 'nvidia-open-model-license/yes'],
+    ['nemotron-3.5-asr-streaming-0.6b-80ms', 'openmdw-1.1/yes'],
+  ])('family %s is %s', (family, expected) => {
+    const rows = [...qnnRows].filter(([n]) => familyOf(n) === family);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const [, r] of rows) {
+      expect(`${r.license_type}/${r.commercial_use}`).toBe(expected);
+    }
+  });
+
+  it('matches the licence of the base pack in the asr list', () => {
+    for (const [base, prefix] of [
+      [
+        'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2',
+        'sense-voice-zh-en-ja-ko-yue-2024-07-17',
+      ],
+      [
+        'sherpa-onnx-paraformer-zh-2023-03-28.tar.bz2',
+        'paraformer-zh-2023-03-28',
+      ],
+    ] as const) {
+      const b = asrRows.get(base);
+      expect(b).toBeDefined();
+      for (const [n, r] of qnnRows) {
+        if (familyOf(n) !== prefix) continue;
+        expect([n, r.license_type, r.commercial_use]).toEqual([
+          n,
+          b!.license_type,
+          b!.commercial_use,
+        ]);
+      }
+    }
+  });
+
+  it('derives a creator for the new model families', () => {
+    const missing = new Set<string>();
+    for (const [name, r] of qnnRows) {
+      const credit = deriveModelCredit(name, r.license_url ?? '');
+      if (!credit.creator && !/zipformer-ctc-zh|chunk-size-32/.test(name)) {
+        missing.add(familyOf(name));
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+});
+
+describe('funasr and paraformer terms', () => {
+  it('maps the FunASR model licence to attribution and use restrictions', () => {
+    expect(getLicenseTerms('funasr-model-license-1.1')).toEqual({
+      commercial_use: 'yes',
+      obligations: ['attribution', 'use_restrictions'],
+    });
+  });
+
+  it.each([
+    [
+      'sherpa-onnx-qnn-SM8750-binary-5-seconds-parakeet-tdt-0.6b-v2-5s-transducer-int8.tar.bz2',
+      'NVIDIA',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-3-seconds-whisper-tiny-int8.tar.bz2',
+      'OpenAI',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-3-seconds-whisper-distil-small.en-int8.tar.bz2',
+      'Hugging Face (Distil-Whisper)',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-3-seconds-whisper-medium-aishell-int8.tar.bz2',
+      null,
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-5-seconds-paraformer-zh-2025-10-07-int8.tar.bz2',
+      'ASLP-lab',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-5-seconds-paraformer-zh-2023-03-28-int8.tar.bz2',
+      'FunASR (ModelScope)',
+    ],
+    [
+      'sherpa-onnx-qnn-SM8750-binary-5-seconds-reazonspeech-zipformer-transducer-ja-5s-2024-08-01-int8.tar.bz2',
+      'Reazon Research',
+    ],
+  ])('creator of %s', (name, creator) => {
+    expect(deriveModelCredit(name, '').creator).toBe(creator);
   });
 });

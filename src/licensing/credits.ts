@@ -65,6 +65,26 @@ const CREATOR_RULES: CreatorRule[] = [
   },
   // Families verified at the upstream model card or repository.
   {
+    name: /(parakeet|nemotron)/i,
+    creator: 'NVIDIA',
+    source_url: 'https://huggingface.co/nvidia',
+  },
+  {
+    name: /reazonspeech/i,
+    creator: 'Reazon Research',
+    source_url: 'https://huggingface.co/reazon-research',
+  },
+  {
+    name: /whisper-distil-/i,
+    creator: 'Hugging Face (Distil-Whisper)',
+    source_url: 'https://github.com/huggingface/distil-whisper',
+  },
+  {
+    name: /^(?!.*aishell).*whisper/i,
+    creator: 'OpenAI',
+    source_url: 'https://github.com/openai/whisper',
+  },
+  {
     name: /moonshine/i,
     creator: 'Moonshine AI',
     source_url: 'https://github.com/moonshine-ai/moonshine',
@@ -83,6 +103,12 @@ const CREATOR_RULES: CreatorRule[] = [
     name: /sense-voice/i,
     creator: 'FunAudioLLM',
     source_url: 'https://github.com/FunAudioLLM/SenseVoice',
+  },
+  {
+    // Sichuan dialect Paraformer from ASLP-lab, not the FunASR release.
+    name: /paraformer.*2025-10-07/i,
+    creator: 'ASLP-lab',
+    source_url: 'https://huggingface.co/ASLP-lab/WSChuan-ASR',
   },
   {
     // The trilingual cantonese packs are community fine-tunes: no rule.

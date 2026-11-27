@@ -77,6 +77,9 @@ export const LICENSE_TERMS: Readonly<Record<string, LicenseTerms>> = {
   'nvidia-open-model-license': yes(A, N, UR),
   'openmdw-1.1': yes(N),
   'openrail-m': yes(N, UR),
+  // FunASR Model Open Source License 1.1: use, copy, modify and share; keep the
+  // source, author and model names; a conduct clause can end the licence.
+  'funasr-model-license-1.1': yes(A, UR),
   // Not for commercial use
   'cc-by-nc': no,
   'cc-by-nc-4.0': no,

@@ -60,6 +60,8 @@ Parses one licence CSV (same format as the bundled files); columns are matched b
 
 Empty CSV cells for `obligations`, `creator`, `source_url` and `converted_by` are derived from `license_type` and the asset name; a value in the CSV overrides the derived one. `null` means unknown, nothing is guessed.
 
+`funasr-model-license-1.1` (SenseVoice and other FunASR models) carries `attribution` (name the source, the author and the model names) and `use_restrictions` (a conduct clause ends the licence if you denigrate the models). Details are in the [licence types table](../THIRD_PARTY_LICENSES/README.md#license-types-commercial-use-and-obligations).
+
 ### Deciding what to allow
 
 `commercial_use` alone is not enough: `yes` still carries duties. A typical app policy allows `commercial_use === 'yes'` with `attribution`, `license_notice`, `use_restrictions` and `share_alike` (models used unchanged), shows the credit, and excludes `copyleft`, `no` and `unknown`.
