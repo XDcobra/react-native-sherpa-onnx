@@ -621,11 +621,13 @@ async function heldAudioChecks(
 
     // The export starts at the oldest frame (5 s); the sound it holds starts
     // 34.667 ms later: about 555 samples at 16 kHz of silence, then the tone.
+    // The range is given: without fromUs the export starts at the timeline's
+    // start, which this buffer no longer holds (VIDEO_FRAME_EVICTED).
     const out = await exportVideo(
       done,
       { kind: 'app', base: 'cache', path: `${DIR}/held_audio_export.mp4` },
       'mp4',
-      { bitrate: 500_000, maxSide: 320 }
+      { bitrate: 500_000, maxSide: 320, fromUs: info.seekableStartUs }
     );
     exported = await createOfflineVideoBufferFromFile(out as FileSource);
     const exportedTrack = (await getVideoBufferInfo(exported)).audio;
