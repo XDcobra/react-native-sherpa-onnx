@@ -172,7 +172,7 @@ Full doc index: [docs/README.md](./docs/README.md).
 - **Native heap accounting:** ONNX weights live in C++ memory and count against your OS process limit, not the JS heap.
 - **Activation tensors:** Peak RAM during inference is typically **1.2–1.5× the weight size** (especially on encoder-decoder models like Whisper or Kokoro).
 - **Quantization:** Prefer quantized models (`quantization: 'int8'`, auto-selected by default).
-- **Prompt cleanup:** Always call `engine.release()` when a job or session completes to reclaim native memory.
+- **Prompt cleanup:** Always call `engine.destroy()` when a job or session completes to reclaim native memory.
 - **Low-RAM devices (≤ 2 GB RAM):** Avoid loading heavy models (Whisper large, Kokoro, wav2vec2 alignment) concurrently.
 
 → Full memory planning guide & model size matrix: [docs/memory-and-models.md](./docs/memory-and-models.md)
