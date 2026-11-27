@@ -886,7 +886,18 @@ void PreviewPlayer::HandleCompositorFailure() {
     CloseHeld(ownedVideo_);
     usingCompositor_ = false;
     VIDEO_LOGW("video.preview compositor: handing the view to the legacy renderer");
-    if (legacyFactory_().ok) return;
+    const Status legacy = legacyFactory_();
+    if (legacy.ok) return;
+    if (legacy.errorCode == kErrPreviewDecoderBusy) {
+      // The legacy renderer waits for a display decoder (it attaches by itself
+      // when one is released; play() rejects with the code until then). The
+      // compositor's attach is gone: the view shows nothing meanwhile.
+      PreviewInput gone;
+      gone.kind = PreviewInputKind::SurfaceDetached;
+      Post(gone, state_.positionUs, NowNs());
+      SettleSeekWithoutView();
+      return;
+    }
   }
   PreviewInput in;
   in.kind = PreviewInputKind::RendererFailed;
@@ -2153,6 +2164,18 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeOnDisplayPlan(
   return make(nullptr, track, st);
 }
 
+void PreviewPlayer::SettleSeekWithoutView() {
+  // A seek waiting for its frame gets none from a view that went: it ends
+  // where it was going (as without a view), so the command's promise settles.
+  if (state_.state != PreviewState::Seeking) return;
+  PreviewInput shown;
+  shown.kind = PreviewInputKind::FirstFrameShown;
+  shown.gen = state_.gen;
+  shown.tUs = state_.pendingSeekUs;
+  shown.shownPtsUs = state_.pendingSeekUs;
+  Post(shown, state_.pendingSeekUs, NowNs());
+}
+
 void PreviewPlayer::DetachVideoRenderer() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   pendingVideo_ = nullptr;
@@ -2166,16 +2189,7 @@ void PreviewPlayer::DetachVideoRenderer() {
     video_ = nullptr;
     // A compositor gives the view back on its render thread before this returns.
     CloseHeld(ownedVideo_);
-    // A seek waiting for its frame gets none from this view: it ends where it
-    // was going (as without a view), so the command's promise settles.
-    if (state_.state == PreviewState::Seeking) {
-      PreviewInput shown;
-      shown.kind = PreviewInputKind::FirstFrameShown;
-      shown.gen = state_.gen;
-      shown.tUs = state_.pendingSeekUs;
-      shown.shownPtsUs = state_.pendingSeekUs;
-      Post(shown, state_.pendingSeekUs, NowNs());
-    }
+    SettleSeekWithoutView();
   }
   usingCompositor_ = false;
   compositorFactory_ = nullptr;

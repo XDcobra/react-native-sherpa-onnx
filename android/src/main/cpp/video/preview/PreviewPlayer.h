@@ -406,8 +406,14 @@ class PreviewPlayer {
   void HandleRendererFailure();
   Status AttachSurfaceLegacy();
 #endif
-  /** A compositor failure: one software switch, the Auto hand-over, or the generic failure. */
+  /**
+   * A compositor failure: one software switch, the Auto hand-over (to a legacy
+   * renderer that may wait for a display decoder: the view is then detached),
+   * or the generic failure.
+   */
   void HandleCompositorFailure();
+  /** The view went (or waits for a decoder): a running seek ends at its target. */
+  void SettleSeekWithoutView();
   void RecordFrameShown();
   std::string RendererJson() const;
 
