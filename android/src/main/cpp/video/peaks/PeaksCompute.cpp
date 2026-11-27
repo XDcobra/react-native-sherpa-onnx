@@ -171,8 +171,11 @@ Status FromVideo(const PeaksRequest& r, std::atomic<bool>* cancel, PeaksStats* s
   }
   const int rate = track->sampleRate;
   // The first real sample, not the timeline start (the encoder priming of AAC
-  // lies before it): the extractor starts there too.
-  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
+  // lies before it): the extractor starts there too. A finished live buffer
+  // that dropped its first audio holds it from its oldest packet on.
+  const int64_t held = HeldAudioStartUs(*entry);
+  const int64_t audioStart =
+      held != INT64_MIN ? held : FirstRealAudioSampleUs(*track, tl->startUs());
   const int64_t from = std::max<int64_t>(r.fromUs, audioStart);
   PeaksOptions o;
   auto st = MakeOptions(r, rate, r.channels, tl->endUs(), true, &o);

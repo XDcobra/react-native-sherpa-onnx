@@ -9,6 +9,8 @@
 #include "VideoRegistry.h"
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
+#include "live/LiveIngest.h"
+#include "live/LiveVideoEntry.h"
 #include "encode/ExportPlan.h"
 #include "mix/AudioMixer.h"
 #include "mix/MixBridge.h"
@@ -97,6 +99,24 @@ double Rms(const std::vector<float>& v, int channels, int c, int64_t from, int64
     s += x * x;
   }
   return std::sqrt(s / static_cast<double>(to - from));
+}
+
+/**
+ * A finished live buffer of `src` whose spool kept only its last second: it
+ * dropped its first frames and its first audio.
+ */
+std::shared_ptr<LiveVideoEntry> CappedLive(const std::string& src) {
+  LiveVideoOptions lo;
+  lo.ringUs = 1000000;
+  lo.spool.mode = SpoolRetentionMode::MaxSeconds;
+  lo.spool.maxSeconds = 1;
+  auto created = VideoRegistry::Instance().CreateLive(lo);
+  if (!created.ok()) return nullptr;
+  LiveIngestOptions ingest;
+  ingest.includeAudio = true;
+  if (!LiveIngest::Run(src, created.value.get(), ingest).ok) return nullptr;
+  if (!created.value->Finish().ok) return nullptr;
+  return created.value;
 }
 
 std::vector<float> ReadF32(const std::string& path) {
@@ -760,4 +780,36 @@ TEST(AudioMixPreview, AttachingAMixerToASecondPreviewDetachesItFromTheFirst) {
   previews.Release(b->id());
   VideoRegistry::Instance().Release(entry->id());
   pa_release_buffer(buf);
+}
+
+// A finished live buffer that dropped its first audio holds it from its oldest
+// packet on (HeldAudioStartUs), not from the first real sample of its timeline:
+// a clip over audio it dropped is silence (as a range the track has no sound
+// in), not a failed mix, and a clip over the held audio places it at its time.
+TEST(AudioMixFfmpeg, ACappedLiveBufferHoldsItsSoundFromItsOldestAudio) {
+  if (!Exists(Fixture("av_clicks_aac.mp4"))) GTEST_SKIP() << "fixture missing";
+  auto live = CappedLive(Fixture("av_clicks_aac.mp4"));
+  ASSERT_TRUE(live);
+  const int64_t held = HeldAudioStartUs(*live);
+  const int64_t firstReal = FirstRealAudioSampleUs(*live->audioTrack(),
+                                                   live->audioTimeline()->startUs());
+  ASSERT_GT(held, firstReal + 1000000) << "the spool dropped the first audio";
+  MixPlan p;
+  Clip c;
+  c.id = "dropped";
+  c.source.kind = SourceKind::Video;
+  c.source.ref = live->id();
+  // Audio the buffer no longer holds, from the timeline's first real sample on.
+  c.sourceInUs = firstReal + 100000;
+  c.sourceOutUs = firstReal + 600000;
+  c.startUs = 0;
+  p.clips = {c};
+  SourceStore store(p.sampleRate, 2, "/tmp");
+  auto r = PrepareMix(p, &store, nullptr);
+  ASSERT_TRUE(r.ok()) << r.status.errorCode << " " << r.status.errorMessage;
+  const auto out = RenderAll(*r.value);
+  ASSERT_FALSE(out.empty());
+  EXPECT_EQ(*std::max_element(out.begin(), out.end()), 0.f);
+  EXPECT_EQ(*std::min_element(out.begin(), out.end()), 0.f);
+  VideoRegistry::Instance().Release(live->id());
 }

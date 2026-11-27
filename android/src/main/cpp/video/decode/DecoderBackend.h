@@ -54,6 +54,11 @@ class DecoderBackend {
    * submits the same packet again.
    */
   virtual Status Submit(const EncodedPacket& packet) = 0;
+  /**
+   * A seek: drops every frame of the old position, also those still in flight
+   * or already decoded and not received. After it, Receive hands out only
+   * frames of packets submitted after the flush.
+   */
   virtual Status Flush() = 0;
   /**
    * Push EOS so delayed SW decoders (ffmpeg FF_THREAD_FRAME) emit held frames.

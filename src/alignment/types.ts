@@ -6,13 +6,6 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 
-export interface AlignmentTimestamp {
-  text: string;
-  /** Position in the input audio, in µs. */
-  startUs: number;
-  endUs: number;
-}
-
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
 

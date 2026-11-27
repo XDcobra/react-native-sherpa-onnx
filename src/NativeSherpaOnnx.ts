@@ -791,8 +791,8 @@ export interface Spec extends TurboModule {
    * @param options.sampleRate - Sample rate in Hz. Public API defaults to 16000 when omitted.
    * @param options.ringMs - Ring buffer window size in ms (default: 60000).
    * @param options.retentionMode - Retention mode: 'auto' | 'session' | 'maxDuration' | 'path' | 'none'.
-   *                                  ('auto'/'maxDuration' currently do not enforce trim yet.)
-   * @param options.retentionMs - Retention length in ms for 'maxDuration' mode (validated when provided).
+   *                                  ('auto' keeps the session; 'maxDuration' keeps the newest retentionMs.)
+   * @param options.retentionMs - Retention length in ms for 'maxDuration' mode (a finite number > 0).
    * @param options.retentionPath - Explicit path for spool file.
    * @param options.emitAppendedEvents - If true, emit pipelineLiveAudioChunk when new frames are appended (all producers).
    * @param options.appendEventMinIntervalMs - Optional append-event throttle/coalesce interval in ms (default: 0).
@@ -3719,11 +3719,12 @@ export interface Spec extends TurboModule {
   configureCodecs(options?: Object): Promise<void>;
   getCodecInfo(): Promise<string>;
 
+  /** Resolves with the media time of the tap's PCM sample 0 (`mediaStartUs`, µs). */
   startLiveVideoAudioTap(
     videoBufferId: string,
     liveAudioBufferId: string,
     targetSampleRateHz: number
-  ): Promise<void>;
+  ): Promise<{ mediaStartUs: number }>;
   stopLiveVideoAudioTap(videoBufferId: string): Promise<void>;
 
   createVideoPreviewPlayer(bufferId: string, options?: Object): Promise<Object>;

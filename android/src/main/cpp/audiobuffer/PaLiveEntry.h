@@ -166,7 +166,7 @@ inline std::vector<float> pa_resampleLinear(const float *input, size_t inputSize
   return out;
 }
 
-inline void pa_writeWavHeaderToStream(std::ofstream &f, int sampleRate, int bitsPerSample, int audioFormat, int dataSize) {
+inline void pa_writeWavHeaderToStream(std::ostream &f, int sampleRate, int bitsPerSample, int audioFormat, int dataSize) {
   auto writeU32LE = [&](uint32_t v) { f.write(reinterpret_cast<char*>(&v), 4); };
   auto writeU16LE = [&](uint16_t v) { f.write(reinterpret_cast<char*>(&v), 2); };
   int fileSize = 44 + dataSize;
@@ -185,6 +185,10 @@ inline void pa_writeWavHeaderToStream(std::ofstream &f, int sampleRate, int bits
   f.write("data", 4);
   writeU32LE(dataSize);
 }
+
+// Set while an append whose caller sends the framesAppended event itself runs (Android:
+// the Kotlin LiveEntry, which knows the mic / pipeline origin): the entry sends none.
+inline thread_local bool pa_live_append_event_from_caller = false;
 
 // ==================== PaLiveEntry ====================
 
@@ -249,9 +253,20 @@ struct PaLiveEntry {
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — live spool).
   bool hasActiveSpool = false;
   std::string spoolPath;
-  std::ofstream spoolFile;
-  int64_t spoolSamplesWritten = 0;
+  std::fstream spoolFile;
+  // The spool file holds the samples [spoolBaseSample, spoolBaseSample + spoolSamplesWritten)
+  // of the session: a spool enabled mid-session starts later, a capped one drops its oldest.
+  std::atomic<int64_t> spoolSamplesWritten{0};
+  std::atomic<int64_t> spoolBaseSample{0};
+  /**
+   * Retention cap (`{ mode: 'maxDuration', maxMs }`, `{ mode: 'path', trim: { maxMs } }`;
+   * in seconds here): the spool keeps at least the newest spoolMaxSeconds and deletes older samples once a
+   * quarter of the cap more has piled up (so it holds up to 1.25 x the cap). 0 keeps all.
+   */
+  double spoolMaxSeconds = 0;
   bool isTemporarySpool = false;
+  // Spool writes, trims and the close at finalize / release.
+  std::mutex spoolWriteMutex;
 
   // Spool reader (for cursor reads behind the ring)
   std::mutex spoolReadMutex;
@@ -345,7 +360,7 @@ struct PaLiveEntry {
 
     if (!spoolPathArg.empty()) {
       spoolPath = spoolPathArg;
-      spoolFile.open(spoolPath, std::ios::binary | std::ios::trunc);
+      spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
       if (spoolFile) {
         pa_writeWavHeaderToStream(spoolFile, sr, 32, 3, 0); // always F32
         hasActiveSpool = true;
@@ -368,17 +383,32 @@ struct PaLiveEntry {
     if (state != RECORDING) return;
     if (hasActiveSpool) return;
 
+    std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
     spoolPath = path;
     isTemporarySpool = temporary;
-    spoolFile.open(spoolPath, std::ios::binary | std::ios::trunc);
+    spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
     if (!spoolFile) {
       spoolPath.clear();
       isTemporarySpool = false;
       return;
     }
     pa_writeWavHeaderToStream(spoolFile, sampleRate, 32, 3, 0); // always F32
+    // The spool starts with the next sample, not with the session's first one.
+    spoolBaseSample = totalSamplesWritten;
+    spoolSamplesWritten = 0;
     hasActiveSpool = true;
     openSpoolReader();
+  }
+
+  /** Caps the spool (0 = keep all). Call before the first append. */
+  void setSpoolMaxSeconds(double seconds) { spoolMaxSeconds = seconds > 0 ? seconds : 0; }
+
+  /** The oldest sample a read can still get: from the ring, or from the spool behind it. */
+  int64_t oldestRetainedPos() const {
+    const int64_t written = totalSamplesWritten;
+    const int64_t ringOldest = written > windowCapacity ? written - windowCapacity : 0;
+    if (!hasActiveSpool) return ringOldest;
+    return std::min(ringOldest, spoolBaseSample.load());
   }
 
   /** Open the spool file for reading (cursor slow path). */
@@ -391,12 +421,13 @@ struct PaLiveEntry {
   }
 
   /**
-   * Read [count] samples from the spool file starting at absolute position.
-   * Returns empty vector on failure. Thread-safe.
+   * Copies up to [maxCount] spool samples from absolute position *pos into dest. A position
+   * the spool no longer holds (a capped spool dropped it) moves *pos to the spool's oldest
+   * sample first. Returns the samples copied (0 at the end or on a read failure).
+   * Thread-safe against appends and trims.
    */
-  std::vector<float> readFromSpool(int64_t absolutePos, int count) {
-    if (count <= 0 || absolutePos < 0) return {};
-
+  int readSpoolInto(int64_t *pos, float *dest, int maxCount) {
+    if (!pos || !dest || maxCount <= 0) return 0;
     std::lock_guard<std::mutex> lock(spoolReadMutex);
     if (!spoolReadFileOpen) {
       // Retry open — file may have been created after construction
@@ -404,42 +435,95 @@ struct PaLiveEntry {
         spoolReadFile.open(spoolPath, std::ios::binary);
         spoolReadFileOpen = spoolReadFile.is_open();
       }
-      if (!spoolReadFileOpen) return {};
+      if (!spoolReadFileOpen) return 0;
     }
+    const int64_t base = spoolBaseSample.load();
+    if (*pos < base) *pos = base;
 
     const int64_t WAV_HEADER_SIZE = 44;
     const int BYTES_PER_SAMPLE = 4;
     spoolReadFile.clear(); // clear any eof/fail bits
     spoolReadFile.seekg(0, std::ios::end);
-    if (!spoolReadFile) return {};
+    if (!spoolReadFile) return 0;
 
     std::streamoff fileSize = spoolReadFile.tellg();
-    if (fileSize < WAV_HEADER_SIZE) return {};
+    if (fileSize < WAV_HEADER_SIZE) return 0;
 
     int64_t availableSamplesOnDisk =
         (static_cast<int64_t>(fileSize) - WAV_HEADER_SIZE) / BYTES_PER_SAMPLE;
-    int64_t committedSamples = std::min(spoolSamplesWritten, availableSamplesOnDisk);
+    int64_t committedEnd = base + std::min(spoolSamplesWritten.load(), availableSamplesOnDisk);
 
     // Clamp to samples that are both logically written and actually readable on disk.
-    int64_t safeEnd = std::min(absolutePos + (int64_t)count, committedSamples);
-    int safeCount = (int)std::max((int64_t)0, safeEnd - absolutePos);
-    if (safeCount <= 0) return {};
+    int64_t safeEnd = std::min(*pos + (int64_t)maxCount, committedEnd);
+    int safeCount = (int)std::max((int64_t)0, safeEnd - *pos);
+    if (safeCount <= 0) return 0;
 
-    int64_t byteOffset = WAV_HEADER_SIZE + absolutePos * BYTES_PER_SAMPLE;
+    int64_t byteOffset = WAV_HEADER_SIZE + (*pos - base) * BYTES_PER_SAMPLE;
 
     spoolReadFile.clear(); // clear any eof/fail bits
     spoolReadFile.seekg(byteOffset, std::ios::beg);
-    if (!spoolReadFile) return {};
+    if (!spoolReadFile) return 0;
 
-    std::vector<float> out(safeCount);
-    spoolReadFile.read(reinterpret_cast<char*>(out.data()), safeCount * BYTES_PER_SAMPLE);
-    if (spoolReadFile.gcount() < safeCount * BYTES_PER_SAMPLE) {
-      // Partial read — return what we got
-      int samplesRead = (int)(spoolReadFile.gcount() / BYTES_PER_SAMPLE);
-      if (samplesRead <= 0) return {};
-      out.resize(samplesRead);
+    spoolReadFile.read(reinterpret_cast<char*>(dest), safeCount * BYTES_PER_SAMPLE);
+    return (int)(spoolReadFile.gcount() / BYTES_PER_SAMPLE);
+  }
+
+  /**
+   * Capped spool: once more than 1.25 x the cap is on disk, rewrites the file with the
+   * newest cap seconds (a temporary file renamed over it, so a reader never sees half a
+   * file). Caller holds spoolWriteMutex.
+   */
+  void trimSpoolIfOverCapLocked_() {
+    if (spoolMaxSeconds <= 0 || !hasActiveSpool || !spoolFile.is_open()) return;
+    const int64_t cap =
+        std::max<int64_t>(1, (int64_t)std::ceil(spoolMaxSeconds * (double)sampleRate));
+    const int64_t slack = std::max<int64_t>(1, cap / 4);
+    const int64_t count = spoolSamplesWritten.load();
+    if (count <= cap + slack) return;
+    const int64_t drop = count - cap;
+    spoolFile.flush();
+    if (!spoolFile) return;
+
+    const std::string tmp = spoolPath + ".trim";
+    bool ok = false;
+    {
+      std::ifstream in(spoolPath, std::ios::binary);
+      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+      if (in && out) {
+        pa_writeWavHeaderToStream(out, sampleRate, 32, 3, 0);
+        in.seekg(44 + drop * 4, std::ios::beg);
+        std::vector<char> buf(256 * 1024);
+        int64_t left = cap * 4;
+        while (left > 0 && in) {
+          const std::streamsize want =
+              (std::streamsize)std::min<int64_t>(left, (int64_t)buf.size());
+          in.read(buf.data(), want);
+          const std::streamsize got = in.gcount();
+          if (got <= 0) break;
+          out.write(buf.data(), got);
+          left -= got;
+        }
+        out.flush();
+        ok = left == 0 && (bool)out;
+      }
     }
-    return out;
+    if (!ok) {
+      std::remove(tmp.c_str());
+      return;
+    }
+    std::lock_guard<std::mutex> lock(spoolReadMutex);
+    if (std::rename(tmp.c_str(), spoolPath.c_str()) != 0) {
+      std::remove(tmp.c_str());
+      return;
+    }
+    spoolFile.close();
+    spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out);
+    spoolFile.seekp(0, std::ios::end);
+    if (spoolReadFile.is_open()) spoolReadFile.close();
+    spoolReadFile.open(spoolPath, std::ios::binary);
+    spoolReadFileOpen = spoolReadFile.is_open();
+    spoolBaseSample += drop;
+    spoolSamplesWritten = cap;
   }
 
   int64_t numSamples() const {
@@ -519,9 +603,13 @@ struct PaLiveEntry {
     }
 
     // Write to spool (outside ring lock)
-    if (hasActiveSpool && spoolFile.is_open()) {
-      spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
-      spoolSamplesWritten += appendCount;
+    {
+      std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
+      if (hasActiveSpool && spoolFile.is_open()) {
+        spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
+        spoolSamplesWritten += (int64_t)appendCount;
+        trimSpoolIfOverCapLocked_();
+      }
     }
 
     dispatchFramesAppended(appendCount, origin);
@@ -583,6 +671,7 @@ struct PaLiveEntry {
   }
 
   void dispatchFramesAppended(size_t appendedCount, PaLiveAppendOrigin origin) {
+    if (pa_live_append_event_from_caller) return;
     if (!appendEventsEnabled || !onFramesAppended) return;
 
     PaLiveFramesAppendedPayload payload;
@@ -651,6 +740,7 @@ struct PaLiveEntry {
 
   /** Writes the WAV sizes into the spool header and closes it. */
   void finalizeSpoolFile_() {
+    std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
     if (hasActiveSpool && spoolFile.is_open()) {
       spoolFile.flush();
       int64_t dataSize = spoolSamplesWritten * 4;
@@ -670,7 +760,10 @@ struct PaLiveEntry {
   void releaseStorage_() {
     if (released_) return;
     released_ = true;
-    if (spoolFile.is_open()) spoolFile.close();
+    {
+      std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
+      if (spoolFile.is_open()) spoolFile.close();
+    }
     {
       std::lock_guard<std::mutex> lock(spoolReadMutex);
       if (spoolReadFile.is_open()) spoolReadFile.close();
@@ -730,11 +823,9 @@ struct PaLiveEntry {
   int createCursorHandle() {
     std::lock_guard<std::mutex> cLock(cursorMutex);
     int id = nextCursorId++;
-    // When spool is active, start from absolute 0 so cursor can read all data.
-    // Ring-only: start at the oldest sample still retained in the ring.
-    int64_t startPos = hasActiveSpool ? 0
-      : ((totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0);
-    cursors[id] = { id, startPos };
+    // The oldest sample still held: the spool's first one (all of a session spool, the
+    // newest seconds of a capped one) or the ring's oldest.
+    cursors[id] = { id, oldestRetainedPos() };
     return id;
   }
 
@@ -752,12 +843,30 @@ struct PaLiveEntry {
       auto it = cursors.find(cursorId);
       if (it == cursors.end()) return 0;
 
-      int64_t readPos = it->second.absoluteReadPos;
+      // Samples nobody holds any more (behind the ring and a capped spool) are gone:
+      // go on from the oldest one kept.
+      int64_t readPos = std::max(it->second.absoluteReadPos, oldestRetainedPos());
       int64_t written = totalSamplesWritten;
       int64_t oldestInRing = (written > windowCapacity) ? written - windowCapacity : 0;
 
-      if (readPos >= oldestInRing) {
-        // Fast path: cursor is within ring — read from RAM under ring lock
+      if (readPos < oldestInRing && hasActiveSpool) {
+        // Slow path: cursor is behind ring — read from spool (no ring lock)
+        int64_t pos = readPos;
+        const int want =
+            (int)std::min<int64_t>(maxSamples, std::max<int64_t>(0, written - readPos));
+        const int n = want > 0 ? readSpoolInto(&pos, dest, want) : 0;
+        if (n > 0) {
+          it->second.absoluteReadPos = pos + (int64_t)n;
+          copied = n;
+        } else if (pos > readPos) {
+          // A trim moved the spool on meanwhile: the next call reads from there.
+          it->second.absoluteReadPos = pos;
+        } else if (want > 0) {
+          throw std::runtime_error(
+              "AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
+        }
+      } else {
+        // Within the ring (or snapped forward to it): read from RAM under the ring lock
         std::lock_guard<std::mutex> lock(ringMutex);
         int64_t oldestInRingLocked =
             (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
@@ -768,42 +877,6 @@ struct PaLiveEntry {
         int ringOffset = (int)(rp % windowCapacity);
         readRingContiguous(ringOffset, dest, count);
         it->second.absoluteReadPos = rp + count;
-        copied = count;
-      } else if (hasActiveSpool) {
-        // Slow path: cursor is behind ring — read from spool (no ring lock)
-        int available = (int)std::max((int64_t)0, written - readPos);
-        if (available == 0) return 0;
-        int count = std::min(maxSamples, available);
-        int64_t spoolEnd = std::min(spoolSamplesWritten, written);
-        int64_t safeEnd = std::min(readPos + count, spoolEnd);
-        int spoolCount = (int)std::max((int64_t)0, safeEnd - readPos);
-
-        if (spoolCount > 0) {
-          std::vector<float> fromSpool = readFromSpool(readPos, spoolCount);
-          if (!fromSpool.empty()) {
-            const int n = std::min((int)fromSpool.size(), maxSamples);
-            std::memcpy(dest, fromSpool.data(), (size_t)n * sizeof(float));
-            it->second.absoluteReadPos = readPos + (int64_t)n;
-            copied = n;
-          } else {
-            throw std::runtime_error(
-                "AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
-          }
-        } else {
-          throw std::runtime_error(
-              "AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
-        }
-      } else {
-        // Ring-only: snap read position forward to the oldest ring sample
-        std::lock_guard<std::mutex> lock(ringMutex);
-        int64_t oldestInRingLocked =
-            (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
-        int available = (int)std::max((int64_t)0, totalSamplesWritten - oldestInRingLocked);
-        if (available == 0) return 0;
-        int count = std::min(maxSamples, available);
-        int ringOffset = (int)(oldestInRingLocked % windowCapacity);
-        readRingContiguous(ringOffset, dest, count);
-        it->second.absoluteReadPos = oldestInRingLocked + count;
         copied = count;
       }
     } // release cursorMutex
@@ -823,55 +896,43 @@ struct PaLiveEntry {
   }
 
   std::vector<float> peekCursor(int cursorId, int maxSamples) {
+    if (maxSamples <= 0) return {};
     std::lock_guard<std::mutex> cLock(cursorMutex);
     auto it = cursors.find(cursorId);
     if (it == cursors.end()) return {};
 
-    int64_t readPos = it->second.absoluteReadPos;
+    int64_t readPos = std::max(it->second.absoluteReadPos, oldestRetainedPos());
     int64_t written = totalSamplesWritten;
     int64_t oldestInRing = (written > windowCapacity) ? written - windowCapacity : 0;
 
-    if (readPos >= oldestInRing) {
-      std::lock_guard<std::mutex> lock(ringMutex);
-      int64_t oldestInRingLocked = (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
-      int64_t rp = std::max(readPos, oldestInRingLocked);
-      int available = (int)std::max((int64_t)0, totalSamplesWritten - rp);
-      if (available == 0) return {};
-      int count = std::min(maxSamples, available);
-      std::vector<float> out(count);
-      int ringOffset = (int)(rp % windowCapacity);
-      readRingContiguous(ringOffset, out.data(), count);
-      // No advance for peek
-      return out;
-    }
-
-    if (hasActiveSpool) {
-      int available = (int)std::max((int64_t)0, written - readPos);
-      if (available == 0) return {};
-      int count = std::min(maxSamples, available);
-      int64_t spoolEnd = std::min(spoolSamplesWritten, written);
-      int64_t safeEnd = std::min(readPos + count, spoolEnd);
-      int spoolCount = (int)std::max((int64_t)0, safeEnd - readPos);
-      if (spoolCount > 0) {
-        auto out = readFromSpool(readPos, spoolCount);
-        if (!out.empty()) return out;
+    if (readPos < oldestInRing && hasActiveSpool) {
+      const int want =
+          (int)std::min<int64_t>(maxSamples, std::max<int64_t>(0, written - readPos));
+      if (want == 0) return {};
+      std::vector<float> out((size_t)want);
+      int64_t pos = readPos;
+      const int n = readSpoolInto(&pos, out.data(), want);
+      if (n > 0) {
+        out.resize((size_t)n);
+        return out;
       }
+      if (pos > readPos) return {};
       // Spool exists but read failed — lag error
       throw std::runtime_error("AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
     }
 
-    // Ring-only: snap forward to ring window (peek; no advance)
-    {
-      std::lock_guard<std::mutex> lock(ringMutex);
-      int64_t oldestInRingLocked = (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
-      int available = (int)std::max((int64_t)0, totalSamplesWritten - oldestInRingLocked);
-      if (available == 0) return {};
-      int count = std::min(maxSamples, available);
-      std::vector<float> out(count);
-      int ringOffset = (int)(oldestInRingLocked % windowCapacity);
-      readRingContiguous(ringOffset, out.data(), count);
-      return out;
-    }
+    // Within the ring, or snapped forward to it (peek; no advance)
+    std::lock_guard<std::mutex> lock(ringMutex);
+    int64_t oldestInRingLocked =
+        (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
+    int64_t rp = std::max(readPos, oldestInRingLocked);
+    int available = (int)std::max((int64_t)0, totalSamplesWritten - rp);
+    if (available == 0) return {};
+    int count = std::min(maxSamples, available);
+    std::vector<float> out(count);
+    int ringOffset = (int)(rp % windowCapacity);
+    readRingContiguous(ringOffset, out.data(), count);
+    return out;
   }
 
   void releaseCursor(int cursorId) {
@@ -912,8 +973,11 @@ struct PaLiveEntry {
   }
 
   void detachSpoolForTransfer() {
-    if (spoolFile.is_open()) {
-      spoolFile.close();
+    {
+      std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
+      if (spoolFile.is_open()) {
+        spoolFile.close();
+      }
     }
     {
       std::lock_guard<std::mutex> lock(spoolReadMutex);

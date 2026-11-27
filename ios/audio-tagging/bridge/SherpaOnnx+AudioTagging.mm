@@ -77,7 +77,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_INIT_FAILED", @"instanceId is required", nil);
+    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
@@ -232,7 +232,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                  reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_TAG_FAILED", @"instanceId is required", nil);
+    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {

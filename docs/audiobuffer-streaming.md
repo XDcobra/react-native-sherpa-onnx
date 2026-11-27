@@ -120,21 +120,25 @@ Live buffers are **window-first streaming buffers**:
 - old frames are dropped from active reads once they leave the window
 - no hidden full-history replay is implied by default behavior
 
-### Default behavior (recommended baseline)
+`ringMs` (default 60 000) sizes the ring in RAM. `retention` decides what a spool on disk keeps behind it:
 
-- `createEmptyLiveAudioBuffer(...)` does **not** auto-create a spool file
-- reads and pipeline drains operate on the currently available ring window
-- this keeps disk usage predictable for long-running sessions
+| `retention` | Spool |
+| --- | --- |
+| omitted / `'auto'` | A temporary file that keeps the whole session; deleted on release. |
+| `'session'` | Keeps the whole session (a temporary file, or `path` when given). |
+| `'none'` | No spool: reads and drains see the ring only, so a consumer that lags more than `ringMs` loses audio. |
+| `{ mode: 'maxDuration', maxMs, path? }` | Keeps at least the newest `maxMs` (a finite number > 0). Older samples are deleted once a quarter of the cap more has piled up, so the spool holds between `maxMs` and 1.25 × `maxMs`. |
+| `{ mode: 'path', path, trim? }` | Your file at `path`, kept after release. `trim: { maxMs }` caps it like `maxDuration`; `'auto'` / `'session'` keep the whole session. |
 
-### When to enable spool explicitly
+```ts
+const live = await createEmptyLiveAudioBuffer({
+  sampleRate: 16000,
+  ringMs: 10_000,
+  retention: { mode: 'maxDuration', maxMs: 120_000 },
+});
+```
 
-Provide `persistencePath` when you need full-history retention beyond the active window, for example:
-
-- creating an offline buffer from the full finalized session via `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })` (optional `targetSampleRateHz` to resample; see [offline docs](audiobuffer-offline.md))
-- exporting long recordings where early segments may have left the ring
-- post-processing workflows that must not lose pre-window audio
-
-Without spool, APIs working on live reads/snapshots are window-bounded by design.
+A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive`, saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
 ---
 
@@ -180,10 +184,7 @@ const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (event) => {
-    // cheap: enough to know a hypothesis changed / endpoint fired
-    if (event.isEndpoint === true) {
-      console.log('[endpoint]');
-    }
+    // cheap: enough to know a hypothesis changed (an endpoint commits a segment: onSegment)
     // only when you need the hypothesis text:
     const partial = await readLiveTextPartial(event);
     if (partial.length > 0) {
@@ -215,8 +216,8 @@ const live = await createEmptyLiveAudioBuffer({
     }
   },
   onError: (e) => {
+    // Android: the mic failed while capturing. iOS sends none (a failed mic start rejects).
     console.error('Live buffer error:', e.message, e.liveBufferId);
-    // Example output: Live buffer error: BUFFER_WINDOW_OVERFLOW live_abc123
   },
 });
 

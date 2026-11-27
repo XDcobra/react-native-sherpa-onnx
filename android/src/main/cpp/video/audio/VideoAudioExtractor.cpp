@@ -111,11 +111,19 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   // The timeline starts at the first packet, which carries the encoder priming
   // (before media time 0 for AAC). The decoder drops those samples, so the first
   // real one is later: a range cannot start before it, and `mediaStartUs` is where
-  // the first sample is.
-  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
+  // the first sample is. A finished live buffer that dropped its first audio holds
+  // it from its oldest packet on.
+  const int64_t oldestPacket = entry->OldestAudioPacketIndex();
+  const int64_t audioStart = HeldAudioStartUs(*entry);
   const int64_t audioEnd = tl->endUs();
+  if (audioStart == INT64_MIN) {
+    return Status::Fail(kErrFrameEvicted, "the buffer holds no audio");
+  }
   if (rangeEnd < 0) {
     rangeEnd = audioEnd;
+  }
+  if (oldestPacket > 0 && rangeEnd <= audioStart) {
+    return Status::Fail(kErrFrameEvicted, "the buffer no longer holds this audio");
   }
   if (rangeStart < audioStart) {
     rangeStart = audioStart;
@@ -155,9 +163,17 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   if (!seekSt.ok) {
     return seekSt;
   }
+  // The packet before the range (its pre-roll) may be gone with the dropped
+  // audio: the decode then starts at the oldest packet held. The priming is in
+  // the stream's first packet only, so such a decode drops nothing as priming.
+  AudioTrackInfo decodeTrack = *track;
+  if (oldestPacket > 0) {
+    if (reader.nextIndex() < oldestPacket) reader.SetNextIndex(oldestPacket);
+    decodeTrack.initialPaddingSamples = 0;
+  }
 
   FfmpegAudioDecoder decoder;
-  auto cfg = decoder.Configure(*track, 2);
+  auto cfg = decoder.Configure(decodeTrack, 2);
   if (!cfg.ok) {
     return cfg;
   }

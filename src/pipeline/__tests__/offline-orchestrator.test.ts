@@ -955,6 +955,60 @@ describe('offline orchestrator', () => {
     );
   });
 
+  it('text pipelines report no segment duration (a text segment has none)', async () => {
+    const seg = (i: number, body: string, start: number) => ({
+      segmentId: `txt_seg_${i}`,
+      domain: 'text',
+      startOffset: start,
+      endOffset: start + body.length,
+      reason: 'manual_commit',
+      source: 'external',
+      createdAtMs: 0,
+      segmentIndex: i,
+      text: body,
+      utf16Length: body.length,
+    });
+    segment.getSegments.mockResolvedValue([
+      seg(0, 'Hello there.', 0),
+      seg(1, 'General Kenobi.', 12),
+    ]);
+    audio.getPipelineAudioBufferInfo.mockResolvedValue({
+      bufferId: 'off_tmp_out',
+      kind: 'offlinePcmBuffer',
+      state: 'immutable',
+      sampleRate: 16000,
+      channelCount: 1,
+      numSamples: 4,
+      durationUs: 250,
+    });
+    const toAudio = jest.fn();
+    await runOfflineTextToAudioPipeline(
+      'txt_in',
+      jest.fn().mockResolvedValue(undefined),
+      {
+        segmentation: { mode: 'auto' },
+        sampleRate: 16000,
+        channels: 1,
+        onProgress: toAudio,
+      }
+    );
+    const toText = jest.fn();
+    await runOfflineTextPipeline(
+      'txt_in',
+      jest.fn().mockResolvedValue(undefined),
+      { segmentation: { mode: 'auto' }, onProgress: toText }
+    );
+    for (const onProgress of [toAudio, toText]) {
+      const calls = onProgress.mock.calls.map(([p]) => p);
+      expect(calls).toHaveLength(2);
+      for (const p of calls) {
+        // Not the UTF-16 length (12, 15): there is no audio duration yet.
+        expect(p.currentSegmentDurationUs).toBe(0);
+        expect(p.currentSegmentStartUs).toBeUndefined();
+      }
+    }
+  });
+
   it('text->audio keeps the native error code of a failed or skipped segment', async () => {
     const seg = (i: number, body: string, start: number) => ({
       segmentId: `txt_seg_${i}`,

@@ -127,7 +127,7 @@ internal class SherpaOnnxSeparationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INIT_FAILED, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val parsed = SeparationInitOptionsParser.parse(options)
@@ -232,7 +232,7 @@ internal class SherpaOnnxSeparationHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
 
@@ -262,7 +262,7 @@ internal class SherpaOnnxSeparationHelper(
     val expectedStems = nativeGetSeparationNumStems(instanceId)
     if (expectedStems <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_FAILED,
+        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
         "Separation instance not found: $instanceId",
       )
       return
@@ -399,13 +399,13 @@ internal class SherpaOnnxSeparationHelper(
 
   fun getSampleRate(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val sampleRate = nativeGetSeparationSampleRate(instanceId)
     if (sampleRate <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_FAILED,
+        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
         "Separation instance not found: $instanceId",
       )
       return
@@ -415,13 +415,13 @@ internal class SherpaOnnxSeparationHelper(
 
   fun getNumStems(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val numStems = nativeGetSeparationNumStems(instanceId)
     if (numStems <= 0) {
       promise.reject(
-        SeparationErrorCodes.SEPARATION_FAILED,
+        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
         "Separation instance not found: $instanceId",
       )
       return
@@ -431,7 +431,7 @@ internal class SherpaOnnxSeparationHelper(
 
   fun destroySeparation(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, "instanceId is required")
+      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
       return
     }
     stopActiveLivePipeline(instanceId)
@@ -453,7 +453,7 @@ internal class SherpaOnnxSeparationHelper(
       val expectedStems = nativeGetSeparationNumStems(instanceId)
       if (expectedStems <= 0) {
         promise.reject(
-          SeparationErrorCodes.SEPARATION_FAILED,
+          SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
           "Separation instance not found: $instanceId",
         )
         return

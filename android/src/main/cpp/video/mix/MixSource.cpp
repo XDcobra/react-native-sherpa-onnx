@@ -260,9 +260,12 @@ Result<SourcePtr> SourceStore::FromVideo(const std::string& id, int64_t fromUs,
     return r;
   }
   const int ch = std::min(maxChannels_, std::max(track->channels, 1));
-  // The first real sample: the encoder priming before it is not sound.
-  const int64_t audioStart = FirstRealAudioSampleUs(*track, tl->startUs());
+  // The first real sample: the encoder priming before it is not sound. A
+  // finished live buffer that dropped its first audio holds it from its oldest
+  // packet on (none held: silence, as for a range without sound).
+  const int64_t heldStart = HeldAudioStartUs(*entry);
   const int64_t audioEnd = tl->endUs();
+  const int64_t audioStart = heldStart == INT64_MIN ? audioEnd : heldStart;
   const int64_t from = std::max(fromUs, int64_t{0});
   const int64_t to = toUs < 0 ? audioEnd : toUs;
   const std::string key = "v:" + id + RateKey(rate_) + "/" + std::to_string(ch);

@@ -205,6 +205,8 @@ struct AudioTrackInfo {
   int channels = 0;
   uint64_t channelLayoutMask = 0;
   int frameSize = 0;
+  /** Encoder priming the container declares (ResolveAudioPriming): dropped at
+   *  the stream's start by every decode path. 0 when it declares none. */
   int64_t initialPaddingSamples = 0;
   /** pts of the first packet of the stream (the one that carries the priming);
    *  INT64_MIN when the demuxer did not set it. */
@@ -313,6 +315,10 @@ struct EncodedPacket {
   int64_t dtsUs = 0;
   uint32_t flags = 0;
   std::vector<uint8_t> payload;
+  /** Audio: how long the packet plays (the demuxer's timeline entry: the last
+   *  one ends at the declared end); 0 when not known. A live buffer's audio
+   *  timeline keeps it, so its audio ends where the source's does. */
+  int64_t durationUs = 0;
 };
 
 struct PlaneView {

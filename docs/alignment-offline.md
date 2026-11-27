@@ -507,7 +507,6 @@ Caveats:
 | `AlignmentAsrConfig` | `{ hypothesisTextBuffer: OfflineTextBufferIdSource }` |
 | `AlignmentWarning` | `{ code: AlignmentWarningCode; message: string }` |
 | `AlignmentWarningCode` | `'ALIGNMENT_PARTIAL_COVERAGE' \| 'ALIGNMENT_LOW_CONFIDENCE_UNIT_PRESENT' \| 'ALIGNMENT_ANCHOR_NO_PROGRESS' \| 'ALIGNMENT_UNALIGNABLE_TEXT_SKIPPED' \| 'ALIGNMENT_RESIDUAL_TOKENS_REMAINING'` |
-| `AlignmentTimestamp` | `{ text: string; start: number; end: number }` |
 | `AlignmentDetectModelResult` | Return of `detectAlignmentModel()` |
 | `AlignmentEngine` | `alignTextToAudio`, `destroy` |
 | `AlignmentProgressCallbacks` | `{ onProgress?: (progress: OrchestrationProgress) => void }` |

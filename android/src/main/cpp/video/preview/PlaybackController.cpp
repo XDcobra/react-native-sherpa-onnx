@@ -49,6 +49,16 @@ bool Active(PreviewState s) {
          s != PreviewState::Error;
 }
 
+// Whether a seek the player starts itself (a view attaching, a decoder retry,
+// an eviction) plays on afterwards: the preview was playing, or the seek or
+// buffering it was in was going to resume. The resumeAfter an earlier seek
+// left behind does not count once the preview paused.
+bool WasPlaying(const ControllerState& s, PreviewState from) {
+  return from == PreviewState::Playing ||
+         ((from == PreviewState::Seeking || from == PreviewState::Buffering) &&
+          s.resumeAfter);
+}
+
 int64_t ClampLive(const ControllerState& s, int64_t t, const char** reason) {
   *reason = nullptr;
   if (t < s.seekableStartUs) {
@@ -56,7 +66,10 @@ int64_t ClampLive(const ControllerState& s, int64_t t, const char** reason) {
     return s.seekableStartUs;
   }
   if (s.isRecording) {
-    const int64_t edge = s.liveEdgeUs - s.liveTargetLatencyUs;
+    // A live ring shorter than the target latency: its oldest frame, not a
+    // time it no longer holds.
+    const int64_t edge = std::max(s.liveEdgeUs - s.liveTargetLatencyUs,
+                                  s.seekableStartUs);
     if (t > edge) {
       *reason = "afterLiveEdge";
       return edge;
@@ -92,10 +105,21 @@ HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
   return Ok(s, std::move(fx), from);
 }
 
+// `userSeek`: a seek command (seekTo / seekBy / stepFrame / seekToLiveEdge),
+// whose target is the request of the seek result. A seek the player starts
+// while one runs (a view attaching, a decoder retry, an eviction) carries that
+// request over: the command's result comes from the frame it then shows.
 HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
-                       bool resumeAfter, PreviewState from) {
+                       bool resumeAfter, PreviewState from,
+                       bool userSeek = false) {
   const char* reason = nullptr;
   const int64_t clamped = ClampLive(s, t, &reason);
+  if (userSeek || from != PreviewState::Seeking) {
+    s.seekRequestedUs = t;
+    s.seekClamped = reason != nullptr;
+  } else if (reason != nullptr) {
+    s.seekClamped = true;
+  }
   s.gen += 1;
   s.resumeAfter = resumeAfter;
   s.pendingSeekUs = clamped;
@@ -130,7 +154,63 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
   return Ok(s, std::move(fx), from);
 }
 
+// A newer seek command replaced the running one (`before`): its result is
+// `superseded`, with the position the newer one goes to.
+void Supersede(const ControllerState& before, HandleResult* inner) {
+  PreviewEffect e = Eff(PreviewEffectKind::EmitSuperseded);
+  e.tUs = before.seekRequestedUs;
+  e.actualUs = inner->state.positionUs;
+  e.code = "superseded";
+  e.mode = before.pendingSeekMode;
+  inner->effects.insert(inner->effects.begin(), e);
+}
+
+// Out of buffering: playing on (the clock runs again) or paused, as it was
+// going to.
+HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
+                            PreviewState from) {
+  std::vector<PreviewEffect> fx;
+  // The end of the picture and of the sound came while it held (they are
+  // only acted on while playing): it ends (or loops) now. Playing on, no
+  // input was left to end it and the clock ran past the end for good.
+  if (s.resumeAfter && EndReached(s)) {
+    if (s.loop) {
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+    }
+    return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
+  }
+  if (s.resumeAfter) {
+    s.state = PreviewState::Playing;
+    PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
+    clk.rate = 1;
+    clk.tUs = nowMediaUs;
+    fx.push_back(clk);
+    fx.push_back(Eff(PreviewEffectKind::AudioStart));
+  } else {
+    s.state = PreviewState::Paused;
+  }
+  return Ok(s, std::move(fx), from);
+}
+
 }  // namespace
+
+int64_t PlaybackController::StartPosition(const ControllerState& s,
+                                          const ControllerConfig& c,
+                                          bool* following) {
+  *following = false;
+  const int64_t start = s.seekableStartUs;
+  const int64_t end = s.seekableEndUs > start ? s.seekableEndUs : start;
+  if (s.isLive && s.isRecording) {
+    if (!c.liveStartAtEdge) return start;
+    *following = true;
+    const int64_t edge = s.liveEdgeUs > start ? s.liveEdgeUs : start;
+    const int64_t t = edge - s.liveTargetLatencyUs;
+    return t < start ? start : t;
+  }
+  if (c.startAtUs < start) return start;
+  if (c.startAtUs > end) return end;
+  return c.startAtUs;
+}
 
 HandleResult PlaybackController::Handle(const ControllerState& in,
                                         const PreviewInput& input,
@@ -192,9 +272,26 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         }
         return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/true);
       }
+      // Following the edge stays as it was: it starts at the edge (the start
+      // or seekToLiveEdge) and ends with a pause or a seek elsewhere.
       s.state = PreviewState::Playing;
-      s.atLiveEdge = s.isRecording;
+      s.atLiveEdge = s.atLiveEdge && s.isRecording;
       std::vector<PreviewEffect> fx;
+      // Nothing was fed yet (no view attached and no seek since the prepare):
+      // the feeds start where the preview stands, so the sound plays without
+      // a view. Before, the clock waited for sound no feeder wrote.
+      if (from == PreviewState::Ready && s.gen == 0 && !s.videoAttached) {
+        s.gen += 1;
+        PreviewEffect flush = Eff(PreviewEffectKind::FlushAll);
+        flush.gen = s.gen;
+        fx.push_back(flush);
+        PreviewEffect feed = Eff(PreviewEffectKind::StartFeed);
+        feed.tUs = s.positionUs;
+        feed.mode = SeekMode::Accurate;
+        feed.gen = s.gen;
+        feed.resumeAfter = true;
+        fx.push_back(feed);
+      }
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
       clk.rate = 1;
       clk.tUs = nowMediaUs;
@@ -204,14 +301,19 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       return Ok(s, std::move(fx), from);
     }
     case PreviewInputKind::Pause: {
-      if (from == PreviewState::Seeking || from == PreviewState::Buffering) {
+      if (from == PreviewState::Seeking) {
         s.resumeAfter = false;
         std::vector<PreviewEffect> fx;
         fx.push_back(Eff(PreviewEffectKind::ResolvePause));
         return Ok(s, std::move(fx), from);
       }
-      if (from != PreviewState::Playing) return Illegal(s, input.kind);
+      // Buffering already holds the clock and the sound: paused at once, and
+      // frames arriving later do not start it.
+      if (from != PreviewState::Playing && from != PreviewState::Buffering) {
+        return Illegal(s, input.kind);
+      }
       s.state = PreviewState::Paused;
+      s.resumeAfter = false;
       s.atLiveEdge = false;
       std::vector<PreviewEffect> fx;
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
@@ -227,24 +329,22 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
           from == PreviewState::Released) {
         return Illegal(s, input.kind);
       }
-      const bool resume = from == PreviewState::Playing ||
-                          (from == PreviewState::Seeking && s.resumeAfter) ||
-                          (from == PreviewState::Buffering && s.resumeAfter);
-      if (from == PreviewState::Seeking) {
-        HandleResult inner =
-            BeginSeek(s, input.tUs, input.mode, resume, from);
-        inner.effects.insert(inner.effects.begin(),
-                             Eff(PreviewEffectKind::EmitSuperseded));
-        return inner;
-      }
-      return BeginSeek(s, input.tUs, input.mode, resume, from);
+      const bool resume = WasPlaying(s, from);
+      HandleResult inner =
+          BeginSeek(s, input.tUs, input.mode, resume, from, /*userSeek=*/true);
+      if (from == PreviewState::Seeking) Supersede(s, &inner);
+      return inner;
     }
     case PreviewInputKind::SeekLiveEdge: {
       if (!s.isLive) return Illegal(s, input.kind);
       const int64_t t = s.liveEdgeUs - s.liveTargetLatencyUs;
-      const bool resume = from == PreviewState::Playing || s.resumeAfter;
-      auto inner = BeginSeek(s, t, SeekMode::Accurate, resume, from);
+      const bool resume = WasPlaying(s, from);
+      auto inner =
+          BeginSeek(s, t, SeekMode::Accurate, resume, from, /*userSeek=*/true);
+      // The request is the edge; it goes the target latency behind it.
+      inner.state.seekRequestedUs = s.liveEdgeUs;
       inner.state.atLiveEdge = true;
+      if (from == PreviewState::Seeking) Supersede(s, &inner);
       return inner;
     }
     case PreviewInputKind::FirstFrameShown: {
@@ -276,16 +376,23 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         fx.push_back(Eff(PreviewEffectKind::AudioStart));
       }
       PreviewEffect done = Eff(PreviewEffectKind::EmitSeekCompleted);
-      done.tUs = s.positionUs;
+      done.tUs = s.seekRequestedUs;
       done.actualUs = s.positionUs;
+      done.code = s.seekClamped ? "clamped" : "completed";
+      done.mode = s.pendingSeekMode;
       fx.push_back(done);
-      fx.push_back(Eff(PreviewEffectKind::ResolveSeek));
+      PreviewEffect resolve = done;
+      resolve.kind = PreviewEffectKind::ResolveSeek;
+      fx.push_back(resolve);
       return Ok(s, std::move(fx), from);
     }
     case PreviewInputKind::DataStarved: {
+      // The newest frame of a recording live buffer is due: the clock holds
+      // there (`nowMediaUs`) until more arrives.
       if (from != PreviewState::Playing) return Illegal(s, input.kind);
       s.state = PreviewState::Buffering;
       s.resumeAfter = true;
+      s.positionUs = nowMediaUs;
       std::vector<PreviewEffect> fx;
       PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
       clk.rate = 0;
@@ -296,14 +403,7 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
     }
     case PreviewInputKind::DataAvailable: {
       if (from != PreviewState::Buffering) return Illegal(s, input.kind);
-      s.state = PreviewState::Playing;
-      std::vector<PreviewEffect> fx;
-      PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
-      clk.rate = 1;
-      clk.tUs = nowMediaUs;
-      fx.push_back(clk);
-      fx.push_back(Eff(PreviewEffectKind::AudioStart));
-      return Ok(s, std::move(fx), from);
+      return LeaveBuffering(s, nowMediaUs, from);
     }
     case PreviewInputKind::VideoEos:
       s.videoEos = true;
@@ -328,19 +428,17 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       break;
     case PreviewInputKind::StepFrame: {
       if (from != PreviewState::Paused && from != PreviewState::Ready &&
-          from != PreviewState::Playing && from != PreviewState::Seeking) {
+          from != PreviewState::Playing && from != PreviewState::Seeking &&
+          from != PreviewState::Buffering) {
         return Illegal(s, input.kind);
       }
       const int64_t target =
           input.hasTarget
               ? input.tUs
               : (input.stepDir < 0 ? nowMediaUs - 1 : nowMediaUs + 1);
-      HandleResult inner =
-          BeginSeek(s, target, SeekMode::Accurate, false, from);
-      if (from == PreviewState::Seeking) {
-        inner.effects.insert(inner.effects.begin(),
-                             Eff(PreviewEffectKind::EmitSuperseded));
-      }
+      HandleResult inner = BeginSeek(s, target, SeekMode::Accurate, false, from,
+                                     /*userSeek=*/true);
+      if (from == PreviewState::Seeking) Supersede(s, &inner);
       return inner;
     }
     case PreviewInputKind::AudioFailed: {
@@ -352,22 +450,35 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       PreviewEffect ev = Eff(PreviewEffectKind::EmitAudioUnavailable);
       ev.code = input.status.errorCode;
       ev.message = input.status.errorMessage;
+      ev.tUs = nowMediaUs;
       fx.push_back(ev);
       if (s.audioRequired) {
         s.state = PreviewState::Error;
-        fx.push_back(Eff(PreviewEffectKind::EmitError));
+        PreviewEffect err = Eff(PreviewEffectKind::EmitError);
+        err.code = input.status.errorCode.empty() ? kErrPreviewAudioOutputFailed
+                                                  : input.status.errorCode;
+        err.message = input.status.errorMessage;
+        fx.push_back(err);
       }
       return Ok(s, std::move(fx), from);
     }
     case PreviewInputKind::Evicted: {
+      // The live buffer dropped the data under the playhead (`input.range` is
+      // what it holds now): on from its oldest keyframe, the play state kept.
       if (!Active(from)) return Illegal(s, input.kind);
+      if (input.range.endUs > 0) {
+        s.seekableStartUs = input.range.startUs;
+        s.seekableEndUs = input.range.endUs;
+      }
       const int64_t prev = nowMediaUs;
-      const bool resume = from == PreviewState::Playing || s.resumeAfter;
+      const bool resume = WasPlaying(s, from);
       HandleResult inner =
           BeginSeek(s, s.seekableStartUs, SeekMode::Keyframe, resume, from);
+      // A seek command that was running cannot reach its target any more.
+      if (from == PreviewState::Seeking) inner.state.seekClamped = true;
       PreviewEffect ev = Eff(PreviewEffectKind::EmitPositionEvicted);
       ev.tUs = prev;
-      ev.actualUs = s.seekableStartUs;
+      ev.actualUs = inner.state.positionUs;
       inner.effects.insert(inner.effects.begin(), ev);
       return inner;
     }
@@ -381,15 +492,18 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
     case PreviewInputKind::SurfaceAttached: {
       if (!Active(from)) return Illegal(s, input.kind);
       s.videoAttached = true;
-      const bool resume = from == PreviewState::Playing || s.resumeAfter;
+      const bool resume = WasPlaying(s, from);
       HandleResult inner =
           BeginSeek(s, nowMediaUs, SeekMode::Accurate, resume, from);
+      // A view attaching is not a seek away from the live edge.
+      inner.state.atLiveEdge = s.atLiveEdge;
       inner.effects.insert(inner.effects.begin(),
                            Eff(PreviewEffectKind::RequestDecoder));
       return inner;
     }
     case PreviewInputKind::AppBackground: {
-      if (from != PreviewState::Playing || !s.pauseOnBackground) {
+      if ((from != PreviewState::Playing && from != PreviewState::Buffering) ||
+          !s.pauseOnBackground) {
         HandleResult r;
         r.state = s;
         return r;
@@ -417,12 +531,51 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
         fx.push_back(err);
         return Ok(s, std::move(fx), from);
       }
-      const bool resume = from == PreviewState::Playing || s.resumeAfter;
-      return BeginSeek(s, nowMediaUs, SeekMode::Keyframe, resume, from);
+      const bool resume = WasPlaying(s, from);
+      HandleResult restart =
+          BeginSeek(s, nowMediaUs, SeekMode::Keyframe, resume, from);
+      restart.state.atLiveEdge = s.atLiveEdge;
+      return restart;
+    }
+    case PreviewInputKind::LiveUpdate: {
+      if (!s.isLive) {
+        HandleResult r;
+        r.state = s;
+        return r;
+      }
+      s.seekableStartUs = input.range.startUs;
+      s.seekableEndUs = input.range.endUs;
+      s.liveEdgeUs = input.tUs;
+      // Following the edge and fallen behind it by more than the maximum
+      // latency (a slow decode, a burst from the producer): back to the edge
+      // minus the target latency, playing on.
+      const int64_t lagUs = s.liveEdgeUs - nowMediaUs;
+      if (from == PreviewState::Playing && s.isRecording && s.atLiveEdge &&
+          lagUs > s.liveMaxLatencyUs) {
+        HandleResult inner =
+            BeginSeek(s, s.liveEdgeUs - s.liveTargetLatencyUs,
+                      SeekMode::Accurate, /*resumeAfter=*/true, from);
+        inner.state.atLiveEdge = true;
+        PreviewEffect ev = Eff(PreviewEffectKind::EmitLiveEdgeResync);
+        ev.tUs = lagUs;
+        ev.actualUs = inner.state.positionUs;
+        inner.effects.insert(inner.effects.begin(), ev);
+        VIDEO_LOGI("video.preview.live resync lagUs=%lld toUs=%lld",
+                   static_cast<long long>(lagUs),
+                   static_cast<long long>(inner.state.positionUs));
+        return inner;
+      }
+      HandleResult r;
+      r.state = s;
+      return r;
     }
     case PreviewInputKind::BufferFinished: {
       s.isRecording = false;
       s.seekableEndUs = input.tUs > 0 ? input.tUs : s.liveEdgeUs;
+      // Held at the edge of a buffer that has now ended: play out to its end.
+      if (from == PreviewState::Buffering) {
+        return LeaveBuffering(s, nowMediaUs, from);
+      }
       HandleResult r;
       r.state = s;
       return r;

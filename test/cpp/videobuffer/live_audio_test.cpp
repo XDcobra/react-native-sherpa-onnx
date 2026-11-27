@@ -96,3 +96,54 @@ TEST(LiveAudio, LiveEntryAudioWriter) {
   ASSERT_TRUE(info.audio.has_value());
   EXPECT_EQ(info.audio->sampleRate, 48000);
 }
+
+// The ring keeps, of the audio before the video ring's start, the packet that
+// holds that time and the one before it (the decode's pre-roll); at the
+// stream's start that is the packet with the AAC priming before 0.
+TEST(LiveAudio, RingKeepsThePreRollOfThePacketAtTheVideoStart) {
+  AudioPacketRing ring;
+  ring.Configure(10'000'000, 1024 * 1024);  // 10 s in µs
+  AudioTimeline tl;
+  // AAC at 48 kHz: 1024 samples = 21333 us, the first packet is the priming.
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_TRUE(ring.Append(AudioPkt(-21333 + i * 21333, 64), &tl).ok);
+  }
+  ring.EvictBefore(0);
+  EXPECT_EQ(ring.firstIndex(), 0) << "the priming packet before 0 stays";
+  ring.EvictBefore(30000);  // inside packet 2 (21333..42666)
+  EXPECT_EQ(ring.firstIndex(), 1);
+  ring.EvictBefore(42666);  // packet 3 starts at 42666
+  EXPECT_EQ(ring.firstIndex(), 2);
+  ring.EvictBefore(1'000'000);  // after the newest: the last two stay
+  EXPECT_EQ(ring.firstIndex(), 8);
+  EXPECT_EQ(ring.lastIndex(), 9);
+}
+
+// A live buffer's audio timeline keeps each packet's length, so its audio ends
+// where its newest packet ends, not where that packet starts.
+TEST(LiveAudio, TheTimelineKeepsThePacketLength) {
+  AudioPacketRing ring;
+  ring.Configure(10'000'000, 1024 * 1024);  // 10 s in µs
+  AudioTimeline tl;
+  for (int i = 0; i < 3; ++i) {
+    auto p = AudioPkt(i * 21333, 64);
+    p.durationUs = i < 2 ? 21333 : 13333;
+    ASSERT_TRUE(ring.Append(p, &tl).ok);
+  }
+  EXPECT_EQ(tl.endUs(), 2 * 21333 + 13333);
+}
+
+// The ring's own time window (ringUs back from the newest packet) keeps
+// the pre-roll of its first packet too, so a video ring of the same length
+// still has the audio its oldest frame needs.
+TEST(LiveAudio, TheRingWindowKeepsThePreRollOfItsStart) {
+  AudioPacketRing ring;
+  ring.Configure(1'000'000, 1024 * 1024);  // 1 s in µs
+  AudioTimeline tl;
+  for (int i = 0; i < 100; ++i) {
+    ASSERT_TRUE(ring.Append(AudioPkt(i * 21333, 64), &tl).ok);
+  }
+  // Newest 2111967: the window starts at 1111967, inside packet 52 (1109316).
+  EXPECT_EQ(ring.firstIndex(), 51);
+  EXPECT_EQ(ring.lastIndex(), 99);
+}

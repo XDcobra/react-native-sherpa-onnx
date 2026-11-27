@@ -291,7 +291,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 
 | Code | Typical reason |
 | --- | --- |
-| `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind) |
+| `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind, missing `instanceId`) |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT) |
 | `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |

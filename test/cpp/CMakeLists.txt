@@ -964,6 +964,7 @@ add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/audiobuffer_registry_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/byte_buffer_pool_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/live_retention_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
@@ -1380,6 +1381,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewDynamicRange.cpp"
+  "${VIDEO_CPP_ROOT}/preview/PreviewOptions.cpp"
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
   "${VIDEO_CPP_ROOT}/preview/CompositorRenderer.cpp"
@@ -1453,6 +1455,8 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_surface_handover_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_reorder_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_review_fix_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_options_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_live_hold_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
@@ -1462,6 +1466,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_stretch_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_mix_player_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_peaks_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/live_events_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}
 )
@@ -1530,6 +1535,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/audio_demux_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/audio_decode_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/audio_extract_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/audio_priming_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
@@ -1557,6 +1563,12 @@ if(TARGET PkgConfig::LIBAV)
     "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_probe_clips_test.cpp"
     "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
     "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/live_audio_held_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/live_ingest_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_leftovers_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_live_sound_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_display_busy_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/live_bframe_order_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
     ${COMPOSE_SOURCES}
@@ -2006,6 +2018,28 @@ if(APPLE)
     add_test(NAME compose_encode_metal_test COMMAND $<TARGET_FILE:compose_encode_metal_test>)
     set_tests_properties(compose_encode_metal_test PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+  endif()
+
+  # The iOS preview renderers on a real B-frame clip: the demux, the timeline and the
+  # FFmpeg decoder of the demux target, the display layer of the host's AVFoundation.
+  if(TARGET videobuffer_demux_host_test)
+    set_source_files_properties("${VIDEOBUFFER_TEST_DIR}/sb_bframe_seek_test.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_sources(videobuffer_demux_host_test PRIVATE
+      "${VIDEOBUFFER_TEST_DIR}/sb_bframe_seek_test.mm"
+      "${VIDEOBUFFER_TEST_DIR}/vt_flush_test.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
+    )
+    target_include_directories(videobuffer_demux_host_test PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
+      "-framework QuartzCore" "-framework VideoToolbox" "-framework CoreVideo"
     )
   endif()
 endif()

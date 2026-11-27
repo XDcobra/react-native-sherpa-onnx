@@ -7,6 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 
@@ -172,25 +174,88 @@ Status PacketSpool::Open(const std::string& cacheDir, const std::string& uuid,
     return Status::Ok();
   }
   Segment seg;
-  char name[128];
-  std::snprintf(name, sizeof(name), "vid_live_%s_s%04d.vbsp", uuid.c_str(), 0);
-  seg.path = dir_ + "/" + name;
-  seg.fd = DefaultFileIo().Open(seg.path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
-  if (seg.fd < 0) {
-    return Status::Fail(kErrSpoolIo, "open segment");
-  }
-  auto hs = WriteHeader(seg.fd, track);
-  if (!hs.ok) {
-    DefaultFileIo().Close(seg.fd);
-    return hs;
-  }
-  struct stat sb {};
-  if (::fstat(seg.fd, &sb) == 0) {
-    seg.bytes = sb.st_size;
+  auto os = OpenSegmentLocked(&seg);
+  if (!os.ok) {
+    return os;
   }
   segments_.push_back(std::move(seg));
   active_ = true;
   return Status::Ok();
+}
+
+Status PacketSpool::OpenSegmentLocked(Segment* seg) {
+  char name[128];
+  std::snprintf(name, sizeof(name), "vid_live_%s_s%04d.vbsp", uuid_.c_str(),
+                nextSegmentNo_);
+  seg->path = dir_ + "/" + name;
+  seg->fd = DefaultFileIo().Open(seg->path.c_str(), O_RDWR | O_CREAT | O_TRUNC,
+                                 0600);
+  if (seg->fd < 0) {
+    return Status::Fail(kErrSpoolIo, "open segment");
+  }
+  auto hs = WriteHeader(seg->fd, track_);
+  if (!hs.ok) {
+    DefaultFileIo().Close(seg->fd);
+    seg->fd = -1;
+    DefaultFileIo().Unlink(seg->path.c_str());
+    return hs;
+  }
+  struct stat sb {};
+  if (::fstat(seg->fd, &sb) == 0) {
+    seg->bytes = sb.st_size;
+  }
+  seg->startPres = nextPres_;
+  ++nextSegmentNo_;
+  return Status::Ok();
+}
+
+int64_t PacketSpool::SegmentSpanUsLocked() const {
+  int64_t span = opts_.segmentSeconds > 0 ? opts_.segmentSeconds * 1000000 : 0;
+  if (opts_.mode == SpoolRetentionMode::MaxSeconds && opts_.maxSeconds > 0) {
+    const int64_t quarter =
+        std::max<int64_t>(1, std::llround(opts_.maxSeconds * 1e6 / 4));
+    span = span > 0 ? std::min(span, quarter) : quarter;
+  }
+  return span;
+}
+
+PacketSpool::Segment& PacketSpool::SegmentOfLocked(int absoluteNo) {
+  return segments_[static_cast<size_t>(absoluteNo - firstSegmentNo_)];
+}
+
+void PacketSpool::EvictLocked() {
+  if (opts_.mode != SpoolRetentionMode::MaxSeconds || opts_.maxSeconds <= 0) {
+    return;
+  }
+  const int64_t keepUs = std::llround(opts_.maxSeconds * 1e6);
+  bool evicted = false;
+  // The oldest segment goes once the ones after it still cover the cap.
+  while (segments_.size() > 1 && segments_[1].count > 0 &&
+         range_.endUs - segments_[1].startUs >= keepUs) {
+    Segment& old = segments_.front();
+    if (old.fd >= 0) {
+      DefaultFileIo().Close(old.fd);
+    }
+    DefaultFileIo().Unlink(old.path.c_str());
+    const auto nv = static_cast<std::ptrdiff_t>(
+        std::min<int64_t>(old.count, static_cast<int64_t>(offsets_.size())));
+    offsets_.erase(offsets_.begin(), offsets_.begin() + nv);
+    segmentOf_.erase(segmentOf_.begin(), segmentOf_.begin() + nv);
+    firstPres_ += nv;
+    const auto na = static_cast<std::ptrdiff_t>(std::min<int64_t>(
+        old.audioCount, static_cast<int64_t>(audioOffsets_.size())));
+    audioOffsets_.erase(audioOffsets_.begin(), audioOffsets_.begin() + na);
+    audioSegmentOf_.erase(audioSegmentOf_.begin(),
+                          audioSegmentOf_.begin() + na);
+    firstAudio_ += na;
+    segments_.erase(segments_.begin());
+    ++firstSegmentNo_;
+    range_.startUs = segments_.front().startUs;
+    evicted = true;
+  }
+  if (evicted) {
+    events_.push_back({"spoolOverflow", "maxDuration"});
+  }
 }
 
 Status PacketSpool::WriteRecord(int fd, const EncodedPacket& pkt, int64_t* offset) {
@@ -241,14 +306,21 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
       active_ = false;
       return Status::Ok();
     }
+    if (seg.count == 0) {
+      seg.startUs = toWrite.ptsUs;
+    }
     offsets_.push_back(seg.bytes);
-    segmentOf_.push_back(static_cast<int>(segments_.size() - 1));
+    segmentOf_.push_back(firstSegmentNo_ +
+                         static_cast<int>(segments_.size() - 1));
     seg.bytes = off;
+    seg.count++;
     ++nextPres_;
     if (range_.endUs == 0 && range_.startUs == 0) {
       range_.startUs = toWrite.ptsUs;
+      range_.endUs = toWrite.ptsUs;
     }
-    range_.endUs = toWrite.ptsUs;
+    range_.endUs = std::max(range_.endUs, toWrite.ptsUs);
+    EvictLocked();
     return Status::Ok();
   }
   if (queue_.size() >= kMaxQueue) {
@@ -262,32 +334,18 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
   }
   auto& seg = segments_.back();
   const bool key = (pkt.flags & kSampleKey) != 0;
+  const int64_t spanUs = SegmentSpanUsLocked();
+  // A segment starts on a keyframe once the current one is long (or big)
+  // enough: its own span, not the whole spool's.
   if (key && seg.count > 0 &&
       (seg.bytes >= opts_.segmentMaxBytes ||
-       (opts_.segmentSeconds > 0 && range_.endUs - range_.startUs >=
-                                        opts_.segmentSeconds * 1000000))) {
+       (spanUs > 0 && pkt.ptsUs - seg.startUs >= spanUs))) {
     Segment nseg;
-    char name[128];
-    std::snprintf(name, sizeof(name), "vid_live_%s_s%04d.vbsp", uuid_.c_str(),
-                  static_cast<int>(segments_.size()));
-    nseg.path = dir_ + "/" + name;
-    nseg.fd = DefaultFileIo().Open(nseg.path.c_str(), O_RDWR | O_CREAT | O_TRUNC,
-                                   0600);
-    if (nseg.fd < 0) {
+    if (!OpenSegmentLocked(&nseg).ok) {
       events_.push_back({"spoolError", "rotate"});
       active_ = false;
       return Status::Ok();
     }
-    auto hs = WriteHeader(nseg.fd, track_);
-    if (!hs.ok) {
-      active_ = false;
-      return Status::Ok();
-    }
-    struct stat sb {};
-    if (::fstat(nseg.fd, &sb) == 0) {
-      nseg.bytes = sb.st_size;
-    }
-    nseg.startPres = nextPres_;
     segments_.push_back(std::move(nseg));
   }
   auto& cur = segments_.back();
@@ -299,28 +357,35 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
     VIDEO_LOGE("video.spool write failed; ring-only");
     return Status::Ok();
   }
+  if (cur.count == 0) {
+    cur.startUs = pkt.ptsUs;
+  }
   offsets_.push_back(cur.bytes);
-  segmentOf_.push_back(static_cast<int>(segments_.size() - 1));
+  segmentOf_.push_back(firstSegmentNo_ + static_cast<int>(segments_.size() - 1));
   cur.bytes = off;
   cur.count++;
+  // The latest frame, not the last packet (with B-frames an earlier frame).
   if (nextPres_ == 0) {
     range_.startUs = pkt.ptsUs;
+    range_.endUs = pkt.ptsUs;
   }
-  range_.endUs = pkt.ptsUs;
+  range_.endUs = std::max(range_.endUs, pkt.ptsUs);
   ++nextPres_;
+  EvictLocked();
   return Status::Ok();
 }
 
-Status PacketSpool::Read(int64_t presentationIndex, EncodedPacket* out) {
+Status PacketSpool::Read(int64_t decodeIndex, EncodedPacket* out) {
   std::lock_guard<std::mutex> lock(mu_);
-  if (out == nullptr || presentationIndex < 0 ||
-      static_cast<size_t>(presentationIndex) >= offsets_.size()) {
+  const int64_t rel = decodeIndex - firstPres_;
+  if (out == nullptr || rel < 0 ||
+      static_cast<size_t>(rel) >= offsets_.size()) {
     return Status::Fail(kErrFrameEvicted, "spool index");
   }
-  const int si = segmentOf_[static_cast<size_t>(presentationIndex)];
-  const int64_t off0 = offsets_[static_cast<size_t>(presentationIndex)];
+  const int si = segmentOf_[static_cast<size_t>(rel)];
+  const int64_t off0 = offsets_[static_cast<size_t>(rel)];
   auto& io = DefaultFileIo();
-  int fd = segments_[static_cast<size_t>(si)].fd;
+  int fd = SegmentOfLocked(si).fd;
   int64_t off = off0;
   uint32_t magic = 0, len = 0, flags = 0, crc = 0;
   int64_t pts = 0, dts = 0;
@@ -352,6 +417,11 @@ int64_t PacketSpool::audioCount() const {
   return static_cast<int64_t>(audioOffsets_.size());
 }
 
+int64_t PacketSpool::firstAudioIndex() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return firstAudio_;
+}
+
 Status PacketSpool::EnqueueAudio(const EncodedPacket& pkt) {
   std::lock_guard<std::mutex> lock(mu_);
   if (!active_ || segments_.empty()) return Status::Ok();
@@ -360,21 +430,24 @@ Status PacketSpool::EnqueueAudio(const EncodedPacket& pkt) {
   auto st = WriteRecord(cur.fd, pkt, &off);
   if (!st.ok) return st;
   audioOffsets_.push_back(cur.bytes);
-  audioSegmentOf_.push_back(static_cast<int>(segments_.size() - 1));
+  audioSegmentOf_.push_back(firstSegmentNo_ +
+                            static_cast<int>(segments_.size() - 1));
   cur.bytes = off;
+  cur.audioCount++;
   return Status::Ok();
 }
 
 Status PacketSpool::ReadAudio(int64_t index, EncodedPacket* out) {
   std::lock_guard<std::mutex> lock(mu_);
-  if (out == nullptr || index < 0 ||
-      static_cast<size_t>(index) >= audioOffsets_.size()) {
+  const int64_t rel = index - firstAudio_;
+  if (out == nullptr || rel < 0 ||
+      static_cast<size_t>(rel) >= audioOffsets_.size()) {
     return Status::Fail(kErrFrameEvicted, "audio spool index");
   }
-  const int si = audioSegmentOf_[static_cast<size_t>(index)];
-  const int64_t off0 = audioOffsets_[static_cast<size_t>(index)];
+  const int si = audioSegmentOf_[static_cast<size_t>(rel)];
+  const int64_t off0 = audioOffsets_[static_cast<size_t>(rel)];
   auto& io = DefaultFileIo();
-  int fd = segments_[static_cast<size_t>(si)].fd;
+  int fd = SegmentOfLocked(si).fd;
   int64_t off = off0;
   uint32_t magic = 0, len = 0, flags = 0, crc = 0;
   int64_t pts = 0, dts = 0;
@@ -415,8 +488,8 @@ void PacketSpool::CloseAndDelete() {
       DefaultFileIo().Close(s.fd);
       s.fd = -1;
     }
-    if (opts_.mode == SpoolRetentionMode::Session ||
-        opts_.mode == SpoolRetentionMode::None) {
+    // Only a `path` spool (a directory the caller chose) stays on disk.
+    if (opts_.mode != SpoolRetentionMode::Path) {
       DefaultFileIo().Unlink(s.path.c_str());
     }
   }
@@ -425,6 +498,7 @@ void PacketSpool::CloseAndDelete() {
   segmentOf_.clear();
   audioOffsets_.clear();
   audioSegmentOf_.clear();
+  firstSegmentNo_ = nextSegmentNo_;
   active_ = false;
 }
 

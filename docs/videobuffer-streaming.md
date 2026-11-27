@@ -27,6 +27,8 @@ For immutable file-backed clips, see [Pipeline video buffers — offline](videob
 
 **Why this is fast:** JS sends **ids and control calls**. Encoded packets stay native. JS events carry metadata (`liveEdgeUs`, frame counts), not pixels.
 
+**Frame order:** packets arrive in decode order; the buffer orders the frames by presentation time, like an offline buffer of the same clip, so seeks, frames at a time, keyframe times and exports match it. With B-frames a frame that arrives after a later one takes its place before it, so while recording the `frameIndex` of the newest few frames can grow by one until the B-frames shown before them have arrived. Address a frame by its time (`ptsUs`), not by an index read earlier.
+
 | Containers (file ingest) | Video codecs (v1) | Rejects |
 | --- | --- | --- |
 | MP4, MOV, M4V, 3GP, MKV, WebM | H.264, HEVC, VP9 | Same as offline: `VIDEO_CODEC_UNSUPPORTED` / `VIDEO_NO_VIDEO_TRACK` / `VIDEO_CONTAINER_UNSUPPORTED`. |
@@ -186,9 +188,9 @@ For live buffers, `ref.info` from create/finalize is a snapshot — see [`info` 
 | `totalFramesWritten` | Session total, including evicted prefix. |
 | `ringEvictedFrames` | Frames that left the RAM ring. |
 | `hasActiveSpool` | `true` when retention is not `'none'`. |
-| `liveEdgeUs` | Last appended video PTS (recording). |
+| `liveEdgeUs` | Where the latest video frame ends: its PTS plus one frame interval (the shortest step among the latest frames, at most the nominal one). A gap in the picture or B-frame order does not move it past the latest frame. `seekableEndUs` is the same while the ring holds the latest frame. After finalize it is the buffer's one end: the preview's duration, `seekableEndUs`, an export's end and frame sampling to the end all use it. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
-| `audio` | Same shape as offline; `null` until the first audio packet. |
+| `audio` | Same shape as offline; `null` until the first audio packet. `startUs` / `durationUs` run from the first real sample (after the encoder priming the container declares) to the end of the newest audio packet, so a finished buffer reports the audio its file does: a clip whose sound and picture end together ends its audio at `liveEdgeUs`; sound that ends earlier keeps its earlier end, and sound that goes on after the picture keeps its later end. A buffer that dropped its first audio (a ring-only or `maxDuration` buffer) reports the audio it still holds: `startUs` is then the start of its oldest audio packet, where the [tap](#createliveaudiobufferfromlivevideolive-options) and the offline extract start too. |
 
 #### `getVideoKeyframeTimes(buffer, range, maxCount?)`
 
@@ -256,7 +258,7 @@ Creates `state: 'recording'` with no packets yet. A native camera/producer or `i
 | `ringMs` | `10000` | Milliseconds of **encoded** video kept in the RAM ring. Smaller → less RAM, more `VIDEO_FRAME_EVICTED` if retention does not spool. |
 | `retention: 'session'` | default | Spool for the JS session so finalize / OCR can see more than the ring. |
 | `retention: 'none'` | — | Ring only. Old PTS decode → `VIDEO_FRAME_EVICTED`. Lowest disk. |
-| `retention: { mode: 'maxDuration', maxMs }` | — | Spool capped at `maxMs` (plus the ring). Overflow → event `spoolOverflow`. |
+| `retention: { mode: 'maxDuration', maxMs }` | — | Spool keeps the newest `maxMs` (`> 0`, else `VIDEO_INVALID_ARGUMENT`). Older data is deleted while recording in whole pieces that start on a keyframe and are a quarter of `maxMs` long, or one keyframe interval if that is longer; the spool holds up to `maxMs` plus one such piece (with a 2 s cap (`maxMs: 2000`) and a keyframe each second: 2 s to 3 s). Each deletion → event `spoolOverflow`; `seekableStartUs` moves forward, and an older PTS → `VIDEO_FRAME_EVICTED`. |
 | `retention: { mode: 'path', directory }` | — | Spool files under `directory`. |
 
 Decoder budgets and policies live in [`configureCodecs`](./codecs.md) (preview = `display`, OCR/export after finalize = `cpu`). See the [offline](videobuffer-offline.md) page.
@@ -301,6 +303,8 @@ const info = await ingestFileToLiveVideoBuffer(
 
 `source` is a `FileSource` (see [fileio.md](fileio.md)). Same resolver as [`createOfflineVideoBufferFromFile`](videobuffer-offline.md#createofflinevideobufferfromfilesource). Needs FFmpeg. Resolves with a fresh `LiveVideoBufferInfo` when ingest completes. Finished / unknown buffer → `VIDEO_BUFFER_INVALID_STATE` / `VIDEO_BUFFER_NOT_FOUND`.
 
+The ingest runs on its own worker, so other calls (`getPipelineVideoBufferInfo`, `createVideoPreviewPlayer`, `finalizeLiveVideoBuffer`, …) answer while a `realtime` ingest runs. `finalizeLiveVideoBuffer` during the ingest stops it: the packets in so far stay, and the ingest resolves with the finished info. `releaseVideoBuffer` during the ingest stops it with `VIDEO_BUFFER_NOT_FOUND`. One ingest per buffer at a time: a second one while the first runs rejects with `VIDEO_BUFFER_INVALID_STATE` (await the first).
+
 | Kind | How the file is opened |
 | --- | --- |
 | `fs` / `app` (`cache`, `files`, …) / `pad` / iOS `appBundle` / iOS `securityScoped` | Direct path. |
@@ -315,8 +319,8 @@ A string path is rejected (`VIDEO_INVALID_ARGUMENT`).
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `pacing: 'asFast'` | default | Writes packets as fast as demux allows (tests, catch-up). |
-| `pacing: 'realtime'` | — | Sleeps so ingest tracks file duration (preview looks like playback). |
-| `includeAudio` | `true` | When `false`, video-only; live audio tap / preview audio will be absent. |
+| `pacing: 'realtime'` | — | Each packet is due when the newest frame so far is due, on the wall clock from the first: the ingest takes the clip's duration, also with B-frames (preview looks like playback). |
+| `includeAudio` | `true` | When `false`, video-only; live audio tap / preview audio will be absent. When `true`, all of the file's audio goes in, also the sound after the last frame (a low frame rate, or sound longer than the picture); with `'realtime'` it comes in at its own time. |
 
 #### `subscribeLiveVideoBufferEvents(live, onEvent)`
 
@@ -344,13 +348,14 @@ Returns an unsubscribe function. Events for other live ids are ignored.
 
 | `event.type` | When | Fields to read |
 | --- | --- | --- |
-| `packetsAppended` | Encoded packets appended | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
-| `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxMs`) | `totalFramesWritten` |
+| `packetsAppended` | A frame entered the buffer (not the frames before the first keyframe) | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
+| `gopCommitted` | A GOP is complete: the next keyframe arrived, or the buffer was finalized | `liveEdgeUs`, `frameCount` |
+| `spoolOverflow` | A `maxDuration` spool deleted its oldest data, or the spool writer fell behind and dropped packets up to the next keyframe | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (also expect `VIDEO_SPOOL_IO` on a later call) |
-| `finished` | After a successful finalize | `frameCount` |
+| `finished` | After a successful finalize (after the last `gopCommitted`) | `frameCount` |
+| `audioTapGap` | The [audio tap](#createliveaudiobufferfromlivevideolive-options) skipped audio the buffer had dropped | `sampleIndex`, `mediaTimeUs`, `skippedUs` |
 
-Shared on every event: `liveBufferId`.
+Shared on every event: `liveBufferId`. `frameCount` is the frames in the buffer's timeline, as `getPipelineVideoBufferInfo` reports it; `totalFramesWritten` also counts the frames before the first keyframe.
 
 #### `finalizeLiveVideoBuffer(live)`
 
@@ -396,7 +401,7 @@ Calling finalize twice → `VIDEO_BUFFER_INVALID_STATE`.
 ```ts
 function createLiveAudioBufferFromLiveVideo(
   live: LiveVideoBufferIdSource,
-  options?: { targetSampleRateHz?: number; ringMs?: number; startAt?: 'oldest' | 'liveEdge' }
+  options?: CreateLiveAudioBufferFromLiveVideoOptions // { targetSampleRateHz?, ringMs? }
 ): Promise<{ audio: LiveAudioBufferRef; mediaStartUs: number; stop(): Promise<void> }>;
 ```
 
@@ -413,13 +418,13 @@ const tap = await createLiveAudioBufferFromLiveVideo(live, { targetSampleRateHz:
 //       sampleRate: 16000,
 //       channelCount: 1,
 //       numSamples: 0,
-//       durationMs: 0,
+//       durationUs: 0,
 //       totalSamplesWritten: 0,
 //       ringEvictedSamples: 0,
 //       hasActiveSpool: true,
 //     },
 //   },
-//   mediaStartUs: 0,
+//   mediaStartUs: 0, // 5 000 000 when the ring already dropped the first 5 s
 //   stop: async () => { … },
 // }
 ```
@@ -431,20 +436,29 @@ Taps the **recording** live buffer’s audio into a [live AudioBuffer](audiobuff
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `targetSampleRateHz` omitted | `16000` | Resample tap to 16 kHz. |
-| `targetSampleRateHz: 0` | — | Keep source rate. |
+| `targetSampleRateHz: 0` | — | Keep the clip's audio rate. |
 | `targetSampleRateHz > 0` | — | Exact tap rate. |
+| `ringMs` | `60000` | Ring of the tap's live AudioBuffer in RAM, in ms (its `ringMs`, as `createEmptyLiveAudioBuffer`). |
 
-`ringMs` sets the ring of the new live audio buffer (as `createEmptyLiveAudioBuffer`); `startAt` is accepted on the options object and does not change the tap today.
+A negative or non-finite rate, or a `ringMs` that is not a finite number > 0, rejects with `VIDEO_INVALID_ARGUMENT`. A `startAt` option is rejected with `VIDEO_INVALID_ARGUMENT`.
+
+The tap starts at the oldest audio the live buffer still holds and reads on from there: on a ring-only or `maxDuration` buffer that is later than the clip's start, and `mediaStartUs` says where. A ring-only buffer keeps, of the audio before its oldest frame, the packet that holds that frame's time and the one before it (the decoder's pre-roll); at the clip's start that is the packet with the encoder priming, so the tap of a ring that still holds the whole clip delivers the same PCM as the tap of a spooled buffer. Audio the buffer drops before the tap reads it is skipped, not filled with silence. Each skip of more than 1 ms emits an `audioTapGap` event on `subscribeLiveVideoBufferEvents`: from PCM sample `sampleIndex` on, the media time is `mediaTimeUs` (and runs on with the samples), and `skippedUs` of audio is missing before it. Sample `i` before the first gap is at `mediaStartUs + i / sampleRate × 1 000 000` (µs).
+
+```ts
+const stopEvents = subscribeLiveVideoBufferEvents(live, (e) => {
+  if (e.type === 'audioTapGap') console.warn('tap gap', e.sampleIndex, e.mediaTimeUs, e.skippedUs);
+});
+```
 
 **Returns**
 
 | Field | Meaning |
 | --- | --- |
 | `audio` | Live AudioBuffer ref. Release with `releasePipelineAudioBuffer` after `stop()`. |
-| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs). |
+| `mediaStartUs` | Video-timeline time of PCM sample 0 (µs): the first sample of the oldest audio packet the buffer held (at the clip's start, the first sample after the encoder priming the container declares: 0 for AAC with an MP4 edit list). |
 | `stop()` | Ends the tap and finalizes the live AudioBuffer. |
 
-No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`.
+No audio / unsupported codec → `VIDEO_NO_AUDIO_TRACK` / `VIDEO_AUDIO_CODEC_UNSUPPORTED`. When the native tap does not start, the tap's live AudioBuffer is released before the call rejects. One tap per live buffer: a second call stops the first one's reads.
 
 ---
 
@@ -466,13 +480,14 @@ Live video does **not** push pixels to JS (notify scalars only). Native emits me
 
 | `event.type` | When | Fields |
 | --- | --- | --- |
-| `packetsAppended` | Encoded packets appended to the ring | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
-| `gopCommitted` | A GOP became seekable | `liveEdgeUs`, `frameCount` |
-| `spoolOverflow` | Spool hit its cap (`maxMs`) | `totalFramesWritten` |
+| `packetsAppended` | A frame entered the ring (not the frames before the first keyframe) | `liveEdgeUs`, `frameCount`, `totalFramesWritten` |
+| `gopCommitted` | A GOP is complete: the next keyframe arrived, or the buffer was finalized | `liveEdgeUs`, `frameCount` |
+| `spoolOverflow` | A `maxDuration` spool deleted its oldest data, or the spool writer fell behind and dropped packets up to the next keyframe | `totalFramesWritten` |
 | `spoolError` | Spool I/O failed | — (a later call may reject `VIDEO_SPOOL_IO`) |
-| `finished` | After a successful `finalizeLiveVideoBuffer` | `frameCount` |
+| `finished` | After a successful `finalizeLiveVideoBuffer` (after the last `gopCommitted`) | `frameCount` |
+| `audioTapGap` | The audio tap skipped audio the buffer had dropped | `sampleIndex`, `mediaTimeUs`, `skippedUs` |
 
-Shared on every event: `liveBufferId`.
+Shared on every event: `liveBufferId`. `liveEdgeUs` is where the newest frame ends.
 
 ```ts
 const stop = subscribeLiveVideoBufferEvents(live, (e) => {
@@ -505,7 +520,8 @@ Canonical TypeScript types: [`src/videobuffer/types.ts`](../src/videobuffer/type
 | `VideoRetention` | `'session'` \| `'none'` \| `{ mode: 'maxDuration', maxMs }` \| `{ mode: 'path', directory }`. |
 | `CreateEmptyLiveVideoBufferOptions` | `ringMs`, `retention`. |
 | `IngestFileToLiveOptions` | `pacing`, `includeAudio`. |
-| `LiveVideoBufferEvent` / `LiveVideoBufferEventType` | `packetsAppended` \| `gopCommitted` \| `spoolOverflow` \| `spoolError` \| `finished`. |
+| `LiveVideoBufferEvent` / `LiveVideoBufferEventType` | `packetsAppended` \| `gopCommitted` \| `spoolOverflow` \| `spoolError` \| `finished` \| `audioTapGap`. |
+| `CreateLiveAudioBufferFromLiveVideoOptions` | `targetSampleRateHz`, `ringMs`. |
 
 ---
 
@@ -525,7 +541,7 @@ Thrown / rejected as `VIDEO_…`.
 | `VIDEO_NO_AUDIO_TRACK` | Live audio tap but no audio packets. |
 | `VIDEO_CODEC_UNSUPPORTED` | Video codec not H.264/HEVC/VP9. |
 | `VIDEO_AUDIO_CODEC_UNSUPPORTED` | Tap/extract codec not in the SDK FFmpeg build. |
-| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled). Raise `ringMs` or use `retention: 'session'` / `maxDuration`. |
+| `VIDEO_FRAME_EVICTED` | Decode of a PTS that left the ring (and was not spooled), an audio extract of a finished buffer over a range whose audio it dropped, or an `exportVideo` of a finished buffer whose `fromUs` is before `seekableStartUs` (or `toUs` at or before it). Raise `ringMs` or use `retention: 'session'` / `maxDuration`. |
 | `VIDEO_SPOOL_IO` | Spool read/write failed (`retention` session/path/maxDuration). |
 | `VIDEO_FILE_CORRUPT` | Ingest demux failed. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process decode/RGB budget exceeded. See [offline — Budgets](videobuffer-offline.md#budgets). |

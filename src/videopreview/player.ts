@@ -14,7 +14,11 @@ import { prepareExportComposition } from '../videobuffer';
 import { prepareColor } from '../videobuffer/color';
 import type { PreparedComposition } from '../videobuffer/layers';
 import { videoTextsToJson } from '../videobuffer/texts';
-import { addTypedListener, emitLocalPreviewEvent } from './events';
+import {
+  addTypedListener,
+  emitLocalPreviewEvent,
+  parseSeekResult,
+} from './events';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
 import type {
   VideoPreviewComposition,
@@ -24,7 +28,6 @@ import type {
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
   VideoPreviewRendererStats,
-  VideoPreviewSeekResult,
   VideoPreviewStatus,
 } from './types';
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
@@ -249,7 +252,13 @@ function wrapPlayer(
       return await fn();
     } catch (e) {
       const err = nativeErrorToPreview(e);
-      options?.onError?.(err);
+      // A seek still running when the app destroyed the player rejects with
+      // VIDEO_PREVIEW_DESTROYED; that is the app's own destroy, not an error.
+      const ownDestroy =
+        destroyed && err.code === VideoPreviewErrorCode.VIDEO_PREVIEW_DESTROYED;
+      if (!ownDestroy) {
+        options?.onError?.(err);
+      }
       throw err;
     }
   };
@@ -273,13 +282,15 @@ function wrapPlayer(
     seekTo: (positionUs, opts) => {
       validateSeekUs(positionUs);
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeek(
-          id,
-          positionUs,
-          opts?.mode ?? 'exact',
-          false,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeek(
+            id,
+            positionUs,
+            opts?.mode ?? 'exact',
+            false,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('seekTo');
         return r;
       });
@@ -287,23 +298,24 @@ function wrapPlayer(
     seekBy: (deltaUs, opts) => {
       validateSeekUs(deltaUs);
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeek(
-          id,
-          deltaUs,
-          opts?.mode ?? 'exact',
-          true,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeek(
+            id,
+            deltaUs,
+            opts?.mode ?? 'exact',
+            true,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('seekBy');
         return r;
       });
     },
     seekToLiveEdge: () =>
       guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewSeekToLiveEdge(
-          id,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewSeekToLiveEdge(id, nextRequestId())
+        );
         await publishSnapshot('seekToLiveEdge');
         return r;
       }),
@@ -317,11 +329,13 @@ function wrapPlayer(
         );
       }
       return guard(async () => {
-        const r = (await NativeSherpaOnnx.videoPreviewStepFrame(
-          id,
-          direction,
-          nextRequestId()
-        )) as VideoPreviewSeekResult;
+        const r = parseSeekResult(
+          await NativeSherpaOnnx.videoPreviewStepFrame(
+            id,
+            direction,
+            nextRequestId()
+          )
+        );
         await publishSnapshot('stepFrame');
         return r;
       });

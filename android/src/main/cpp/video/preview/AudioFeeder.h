@@ -71,6 +71,7 @@ class AudioFeeder {
     padFrame_ = provider_ ? (tUs * std::max(ring_.sampleRate(), 1)) / 1000000LL : -1;
     packetsEos_ = false;
     eosNotified_ = false;
+    evictedSkips_ = 0;
     if (provider_) {
       provider_->Seek(tUs);
       ring_.Clear();
@@ -102,6 +103,13 @@ class AudioFeeder {
       auto pkt = reader_.Next(0);
       if (!pkt.ok()) {
         if (pkt.status.errorCode == kErrTryAgain) break;
+        // Dropped by the live ring before it was read: not the end of the
+        // sound; it goes on with the oldest packet the buffer still holds (the
+        // picture's eviction moves the playhead).
+        if (pkt.status.errorCode == kErrFrameEvicted && reader_.SkipEvicted()) {
+          ++evictedSkips_;
+          continue;
+        }
         EncodedPacket eos;
         decoder_.Submit(eos);
         Drain(true);
@@ -153,10 +161,13 @@ class AudioFeeder {
     pendingOffset_ = 0;
     packetsEos_ = false;
     eosNotified_ = false;
+    evictedSkips_ = 0;
     if (renderer_) renderer_->Flush(gen);
   }
 
   PcmRing& ring() { return ring_; }
+  /** Packets the live ring dropped before they were read (skipped). */
+  int64_t evictedSkips() const { return evictedSkips_; }
 
  private:
   /**
@@ -229,6 +240,7 @@ class AudioFeeder {
   int64_t pendingBaseUs_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
+  int64_t evictedSkips_ = 0;
 };
 
 }  // namespace preview

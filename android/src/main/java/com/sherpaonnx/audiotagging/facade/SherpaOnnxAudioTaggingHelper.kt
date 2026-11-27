@@ -137,7 +137,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
-      promise.reject(AudioTaggingErrorCodes.INIT_FAILED, "instanceId is required")
+      promise.reject(AudioTaggingErrorCodes.INVALID_ARGUMENT, "instanceId is required")
       return
     }
     val parsed = AudioTaggingInitOptionsParser.parse(options)

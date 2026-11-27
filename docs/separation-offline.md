@@ -335,7 +335,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | --- | --- |
 | `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
 | `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
-| `SEPARATION_FAILED` | Generic runtime failure during separation or instance handling. |
+| `SEPARATION_FAILED` | Generic runtime failure during separation. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |
 | `SEPARATION_BUFFER_EMPTY` | Input offline buffer contains no samples. |
@@ -343,7 +343,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `SEPARATION_STEM_COUNT_MISMATCH` | `audioOuts.length !== getNumStems()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
-| `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode). |
+| `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a missing `instanceId`, or no engine with that id (not created or already destroyed). |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 
 Live-overload-specific codes (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).

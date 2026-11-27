@@ -39,6 +39,12 @@ export interface LiveVideoBufferInfo {
   totalFramesWritten: number;
   ringEvictedFrames: number;
   hasActiveSpool: boolean;
+  /**
+   * Where the latest video frame ends: its PTS plus one frame interval of the
+   * latest frames (a picture gap or B-frame order is not its duration). After
+   * finalize it is the buffer's one end (`seekableEndUs`, the preview's
+   * duration, an export's end).
+   */
   liveEdgeUs?: number;
   seekableStartUs?: number;
   seekableEndUs?: number;
@@ -103,6 +109,14 @@ export type PipelineVideoBufferIdSource =
   | LiveVideoBufferHandle
   | string;
 
+/**
+ * Where a live video buffer keeps what left the RAM ring.
+ * - 'session' (default): a spool for the whole recording, deleted on release.
+ * - 'none': ring only.
+ * - { mode: 'maxDuration', maxMs }: a spool that keeps the newest `maxMs`
+ *   (> 0) and deletes older data while recording (event `spoolOverflow`).
+ * - { mode: 'path', directory }: a spool in `directory`, kept after release.
+ */
 export type VideoRetention =
   | 'session'
   | 'none'
@@ -117,6 +131,11 @@ export interface CreateEmptyLiveVideoBufferOptions {
 }
 
 export interface IngestFileToLiveOptions {
+  /**
+   * `asFast` (default): as fast as the file reads. `realtime`: each packet is
+   * due when the newest frame so far is due, on the wall clock from the first
+   * (the ingest takes the clip's duration, also with B-frames).
+   */
   pacing?: 'realtime' | 'asFast';
   includeAudio?: boolean;
 }
@@ -146,14 +165,44 @@ export type LiveVideoBufferEventType =
   | 'gopCommitted'
   | 'spoolOverflow'
   | 'spoolError'
-  | 'finished';
+  | 'finished'
+  | 'audioTapGap';
 
+/**
+ * One live video buffer event. Fields per `type`:
+ * - `packetsAppended`: a frame entered the buffer; `liveEdgeUs`, `frameCount`, `totalFramesWritten`.
+ * - `gopCommitted`: a GOP is complete (the next keyframe arrived, or the buffer was
+ *   finalized); `liveEdgeUs`, `frameCount`.
+ * - `spoolOverflow` / `spoolError`: `totalFramesWritten`.
+ * - `finished`: `frameCount`.
+ * - `audioTapGap`: the audio tap of {@link createLiveAudioBufferFromLiveVideo} skipped
+ *   audio the buffer had dropped; `sampleIndex`, `mediaTimeUs`, `skippedUs`.
+ *
+ * `frameCount` is the frames the buffer holds in its timeline (as `getVideoBufferInfo`).
+ */
 export interface LiveVideoBufferEvent {
   type: LiveVideoBufferEventType;
   liveBufferId: string;
   frameCount?: number;
   totalFramesWritten?: number;
   liveEdgeUs?: number;
+  /** `audioTapGap`: the tap's PCM sample at which the media time jumps. */
+  sampleIndex?: number;
+  /** `audioTapGap`: media time of PCM sample `sampleIndex`, in µs. */
+  mediaTimeUs?: number;
+  /** `audioTapGap`: how much audio is missing before `sampleIndex`, in µs. */
+  skippedUs?: number;
+}
+
+/** Options of {@link createLiveAudioBufferFromLiveVideo}. */
+export interface CreateLiveAudioBufferFromLiveVideoOptions {
+  /** PCM rate of the tap. Omitted: 16000. `0`: the clip's audio rate. */
+  targetSampleRateHz?: number;
+  /**
+   * In-memory ring of the tap's live AudioBuffer, in ms (its `ringMs`).
+   * Omitted: the live AudioBuffer default (60 000).
+   */
+  ringMs?: number;
 }
 
 export interface ExportVideoFrameOptions {

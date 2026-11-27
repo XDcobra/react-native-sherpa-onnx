@@ -1,3 +1,4 @@
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
 #import "SherpaOnnx.h"
@@ -9,28 +10,57 @@
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
 #include "compose/text/TextSpec.h"
+#include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
 
+#include <cmath>
 #include <string>
 
-using sherpa_onnx::video::VideoKind;
 using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::preview::AudioDecision;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
+using sherpa_onnx::video::preview::ParsePreviewCreateOptions;
 using sherpa_onnx::video::preview::PreviewPlayerOptions;
+using sherpa_onnx::video::preview::PreviewSeekOutcome;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
+using sherpa_onnx::video::preview::SeekDone;
 using sherpa_onnx::video::preview::SynchronizerClock;
 using sherpa_onnx::video::SeekMode;
 
 namespace {
 
-AudioDecision DecideAudio(const sherpa_onnx::video::VideoBufferInfo &info, bool off) {
-  if (off) return AudioDecision::Off;
-  if (!info.audio) return AudioDecision::Absent;
-  if (!info.audio->decodable) return AudioDecision::Unsupported;
-  return AudioDecision::Track;
+// The create options as the JSON the shared reader takes (the same one Android uses).
+std::string OptionsJson(NSDictionary *options) {
+  if (![options isKindOfClass:[NSDictionary class]] ||
+      ![NSJSONSerialization isValidJSONObject:options]) {
+    return "{}";
+  }
+  NSData *data = [NSJSONSerialization dataWithJSONObject:options options:0 error:nil];
+  if (data == nil) return "{}";
+  return std::string(static_cast<const char *>(data.bytes), data.length);
+}
+
+// µs, as the events, the status and Android.
+NSDictionary *SeekOutcomeDict(const PreviewSeekOutcome &o) {
+  return @{
+    @"status" : @(o.result),
+    @"requestedUs" : @(static_cast<double>(o.requestedUs)),
+    @"actualUs" : @(static_cast<double>(o.actualUs)),
+  };
+}
+
+// A seek command's promise settles when the seek ends (its frame is shown, a
+// newer seek replaced it, or the player went away), on the thread that ends it.
+SeekDone SeekSettler(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject) {
+  return [resolve, reject](const PreviewSeekOutcome &o) {
+    if (!o.status.ok) {
+      reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
+      return;
+    }
+    resolve(SeekOutcomeDict(o));
+  };
 }
 
 id JsonToId(NSString *json) {
@@ -67,6 +97,10 @@ void InstallPreviewSink(SherpaOnnx *mod) {
 // preview that asked for pauseOnBackground pauses (one shared registry path).
 // The observer exists while at least one preview does.
 id gBackgroundObserver = nil;
+// Like Android's audio focus loss: an audio session interruption (a call, an
+// alarm, another app's sound) pauses the previews that play sound and emits
+// audioInterrupted { reason: 'sessionInterruption' }.
+id gInterruptionObserver = nil;
 
 void InstallBackgroundObserver() {
   @synchronized([UIApplication class]) {
@@ -78,6 +112,17 @@ void InstallBackgroundObserver() {
                 usingBlock:^(NSNotification *) {
                   PreviewRegistry::Instance().NotifyAppBackground();
                 }];
+    gInterruptionObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionInterruptionNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                  NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+                  if (type != nil &&
+                      type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan) {
+                    PreviewRegistry::Instance().NotifyAudioInterrupted("sessionInterruption");
+                  }
+                }];
   }
 }
 
@@ -86,6 +131,10 @@ void RemoveBackgroundObserverIfIdle() {
     if (gBackgroundObserver == nil || !PreviewRegistry::Instance().Ids().empty()) return;
     [[NSNotificationCenter defaultCenter] removeObserver:gBackgroundObserver];
     gBackgroundObserver = nil;
+    if (gInterruptionObserver != nil) {
+      [[NSNotificationCenter defaultCenter] removeObserver:gInterruptionObserver];
+      gInterruptionObserver = nil;
+    }
   }
 }
 
@@ -105,17 +154,9 @@ void RemoveBackgroundObserverIfIdle() {
     return;
   }
   auto info = entry->Info();
-  BOOL audioOff = [options[@"audio"][@"source"] isEqualToString:@"none"];
-  BOOL required = [options[@"audio"][@"required"] boolValue];
-  PreviewPlayerOptions popts;
-  popts.controller.isLive = info.kind == VideoKind::Live;
-  popts.audioDecision = DecideAudio(info, audioOff);
-  popts.controller.audioOff = audioOff;
-  popts.controller.audioRequired = required;
-  popts.controller.loop = [options[@"loop"] boolValue];
-  popts.controller.pauseOnBackground = options[@"pauseOnBackground"] == nil ||
-                                       [options[@"pauseOnBackground"] boolValue];
-  popts.muted = [options[@"muted"] boolValue];
+  // The options both platforms share (sound, loop, start, live following,
+  // progress, decode policy), read by one parser.
+  PreviewPlayerOptions popts = ParsePreviewCreateOptions(OptionsJson(options), info);
   if ([options[@"renderer"] isKindOfClass:[NSString class]]) {
     popts.renderer =
         sherpa_onnx::video::preview::ParseRendererMode([options[@"renderer"] UTF8String]);
@@ -160,17 +201,7 @@ void RemoveBackgroundObserverIfIdle() {
       popts.textsJson = textsJson;
     }
   }
-  if ([options[@"decodePolicy"] isKindOfClass:[NSString class]]) {
-    popts.decodePolicy =
-        sherpa_onnx::codec::ParsePolicy([options[@"decodePolicy"] UTF8String]);
-  }
-  if (options[@"progressIntervalMs"] != nil) {
-    int interval = [options[@"progressIntervalMs"] intValue];
-    if (interval < 50) interval = 50;
-    if (interval > 5000) interval = 5000;
-    popts.progressIntervalMs = interval;
-  }
-  if (required && popts.audioDecision != AudioDecision::Track) {
+  if (popts.controller.audioRequired && popts.audioDecision != AudioDecision::Track) {
     reject(@"VIDEO_PREVIEW_AUDIO_UNSUPPORTED", @"audio required but not playable",
            nil);
     return;
@@ -191,10 +222,12 @@ void RemoveBackgroundObserverIfIdle() {
                                                    needsInput:NO
                                                   needsOutput:YES]];
     player->TakeAudioRenderer(std::move(ar));
-  } else if (info.kind != VideoKind::Live) {
-    // No audio to master the clock: the display layer still needs a timebase,
-    // or it shows every frame as soon as it is enqueued (picture ahead of the
-    // position, then frozen).
+  } else {
+    // No audio to master the clock (a clip without sound, or a live preview
+    // with `audio: { source: 'none' }`): the display layer still needs a
+    // timebase driven by the player's clock, or it shows every frame as soon
+    // as it is enqueued (picture ahead of the position, then frozen). A live
+    // preview holds this clock at the live edge while it buffers.
     player->SetClock(SynchronizerClock::CreateStandalone());
   }
   PreviewInput prep;
@@ -370,22 +403,15 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::Seek;
-  in.mode = ParseMode(mode);
-  int64_t tUs = (int64_t)positionUs;
-  if (relative) tUs = p->state().positionUs + tUs;
-  in.tUs = tUs;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
-    return;
+  // µs from JS (a double on the bridge), rounded once (as on Android).
+  const int64_t tUs = std::isfinite(positionUs) ? std::llround(positionUs) : 0;
+  SeekDone done = SeekSettler(resolve, reject);
+  const PreviewSeekOutcome o = relative
+                                   ? p->SeekBy(tUs, ParseMode(mode), std::move(done))
+                                   : p->SeekTo(tUs, ParseMode(mode), std::move(done));
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedUs" : @(positionUs),
-    @"actualUs" : @(p->state().positionUs),
-  });
 }
 
 - (void)videoPreviewSeekToLiveEdge:(NSString *)playerId
@@ -397,18 +423,10 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::SeekLiveEdge;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
-    return;
+  const PreviewSeekOutcome o = p->SeekToLiveEdge(SeekSettler(resolve, reject));
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedUs" : @(p->state().liveEdgeUs),
-    @"actualUs" : @(p->state().positionUs),
-  });
 }
 
 - (void)videoPreviewStepFrame:(NSString *)playerId
@@ -421,19 +439,11 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  PreviewInput in;
-  in.kind = PreviewInputKind::StepFrame;
-  in.stepDir = direction < 0 ? -1 : 1;
-  auto r = p->Post(in, p->state().positionUs);
-  if (!r.status.ok) {
-    reject(@(r.status.errorCode.c_str()), @(r.status.errorMessage.c_str()), nil);
-    return;
+  const PreviewSeekOutcome o =
+      p->StepFrame(direction < 0 ? -1 : 1, SeekSettler(resolve, reject));
+  if (!o.status.ok) {
+    reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
   }
-  resolve(@{
-    @"status" : @"completed",
-    @"requestedUs" : @(p->state().positionUs),
-    @"actualUs" : @(p->state().positionUs),
-  });
 }
 
 - (void)videoPreviewSetVolume:(NSString *)playerId

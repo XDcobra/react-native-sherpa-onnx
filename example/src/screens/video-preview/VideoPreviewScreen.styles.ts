@@ -99,4 +99,14 @@ export const styles = StyleSheet.create({
     height: 30,
     backgroundColor: '#000000',
   },
+  checkView: {
+    width: 320,
+    height: 180,
+    marginTop: 8,
+  },
+  checksScreen: {
+    flex: 1,
+    padding: 16,
+    backgroundColor: '#FFFFFF',
+  },
 });

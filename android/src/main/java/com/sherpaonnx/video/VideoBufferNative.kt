@@ -56,8 +56,9 @@ internal object VideoBufferNative {
   external fun nativeCreateOfflineFromFile(path: String): HashMap<String, Any>?
 
   external fun nativeCreateLive(
-    ringMs: Long,
+    ringMs: Double,
     retentionMode: Int,
+    retentionMs: Double,
     path: String?,
   ): HashMap<String, Any>?
 

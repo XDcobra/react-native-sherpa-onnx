@@ -85,8 +85,17 @@
 -keep class com.sherpaonnx.video.VideoBufferService {
     public static void emitNative(java.lang.String, java.lang.String, java.lang.String, java.lang.String);
 }
+# Preview seek commands settle from the native player (requestId, status, requestedUs, actualUs, code, message).
+-keep class com.sherpaonnx.video.preview.VideoPreviewService {
+    public static void onSeekSettled(java.lang.String, java.lang.String, long, long, java.lang.String, java.lang.String);
+}
 -keep class com.sherpaonnx.image.ImageBufferService {
     public static java.util.HashMap decodeHeicToRgbNative(byte[], int);
+}
+# Live audio framesAppended events of the appends that bypass Kotlin (JS append, offline
+# append, live video tap): AudioRegistry's sink calls this with CallStaticVoidMethod.
+-keep class com.sherpaonnx.audio.pipeline.AudioBufferNative {
+    public static void onNativeFramesAppended(java.lang.String, int, int, int, int, int, long);
 }
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge {
     public static void emitFromNative(...);

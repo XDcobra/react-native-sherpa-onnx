@@ -1168,6 +1168,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "sherpa-audio-decode").apply { isDaemon = true }
   }
+  // Live image buffer writes (append, single-image ingest, finalize): off the
+  // module queue, one after the other in call order, as they ran there.
+  private val liveImageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "sherpa-live-image").apply { isDaemon = true }
+  }
 
   private data class FileIngestStatus(
     @Volatile var isRunning: Boolean = true,
@@ -2874,9 +2879,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val persistence: com.sherpaonnx.audio.pipeline.PersistenceConfig? = when (retentionModeStr) {
         "none" -> null
         "auto" -> {
-          // Auto currently keeps session-long spool data (trim enforcement not implemented yet).
+          // Auto: a session spool in a temporary file the SDK deletes on release.
           val tempDir = reactApplicationContext.cacheDir
-          val tempPath = java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+          val tempPath = java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = tempPath,
             retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.AUTO,
@@ -2885,7 +2890,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "session" -> {
           val path = retentionPath ?: run {
             val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -2893,12 +2898,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           )
         }
         "maxDuration" -> {
-          if (retentionSeconds <= 0.0) {
-            throw IllegalArgumentException("retention mode 'maxDuration' requires maxMs > 0")
+          if (!(retentionSeconds > 0.0 && retentionSeconds.isFinite())) {
+            throw IllegalArgumentException("retention mode 'maxDuration' requires a finite maxMs > 0")
           }
           val path = retentionPath ?: run {
             val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${System.currentTimeMillis()}.wav").absolutePath
+            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -2918,8 +2923,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           val trimMaxSeconds = (if (trimStr == "maxDuration" && options.hasKey("retentionTrimMaxMs") && !options.isNull("retentionTrimMaxMs"))
             options.getDouble("retentionTrimMaxMs") else 0.0) / 1000.0
-          if (trimStr == "maxDuration" && trimMaxSeconds <= 0.0) {
-            throw IllegalArgumentException("retention.trim 'maxDuration' requires maxMs > 0")
+          if (trimStr == "maxDuration" && !(trimMaxSeconds > 0.0 && trimMaxSeconds.isFinite())) {
+            throw IllegalArgumentException("retention.trim 'maxDuration' requires a finite maxMs > 0")
           }
           com.sherpaonnx.audio.pipeline.PersistenceConfig(
             filePath = path,
@@ -4327,6 +4332,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun appendLiveImageFrame(bufferId: String, base64Bytes: String, promise: Promise) {
+    liveImageExecutor.execute { appendLiveImageFrameOnWorker(bufferId, base64Bytes, promise) }
+  }
+
+  private fun appendLiveImageFrameOnWorker(bufferId: String, base64Bytes: String, promise: Promise) {
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val bytes = android.util.Base64.decode(base64Bytes, android.util.Base64.DEFAULT)
@@ -4344,6 +4353,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun ingestFileToLiveImageBuffer(
+    source: ReadableMap,
+    bufferId: String,
+    promise: Promise,
+  ) {
+    // Reads the whole file (a content:// stream can be slow): off the module
+    // queue, so other calls answer meanwhile; in order with append / finalize.
+    liveImageExecutor.execute { ingestFileToLiveImageBufferOnWorker(source, bufferId, promise) }
+  }
+
+  private fun ingestFileToLiveImageBufferOnWorker(
     source: ReadableMap,
     bufferId: String,
     promise: Promise,
@@ -4375,6 +4394,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun finalizeLiveImageBuffer(bufferId: String, promise: Promise) {
+    // After the appends and ingests called before it.
+    liveImageExecutor.execute { finalizeLiveImageBufferOnWorker(bufferId, promise) }
+  }
+
+  private fun finalizeLiveImageBufferOnWorker(bufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.finishLive(bufferId)
@@ -4507,16 +4531,28 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
+    // The open reads the whole file's packet index: off the module queue, so
+    // other calls (and previews) are not held while a long file is indexed.
+    val decodePolicy =
+      if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
+        options.getString("decodePolicy")
+      } else {
+        null
+      }
+    decodeExecutor.execute {
+      createOfflineVideoBufferFromFileOnWorker(source, decodePolicy, promise)
+    }
+  }
+
+  private fun createOfflineVideoBufferFromFileOnWorker(
+    source: ReadableMap,
+    decodePolicy: String?,
+    promise: Promise,
+  ) {
     var demux: com.sherpaonnx.fileio.DemuxableOpenedSource? = null
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       demux = fileIOHelper.resolveDemuxableSource(source)
-      val decodePolicy =
-        if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
-          options.getString("decodePolicy")
-        } else {
-          null
-        }
       val info = com.sherpaonnx.video.VideoBufferService.createOfflineFromFile(
         demux.path,
         decodePolicy,
@@ -4555,6 +4591,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       val ring = if (options != null && options.hasKey("ringMs")) options.getDouble("ringMs").toLong() else 10_000L
       val retention = if (options != null && options.hasKey("retentionMode")) options.getInt("retentionMode") else 0
+      val retMs =
+        if (options != null && options.hasKey("retentionMs") && !options.isNull("retentionMs")) {
+          options.getDouble("retentionMs")
+        } else {
+          0.0
+        }
       val retPath = if (options != null && options.hasKey("retentionPath")) options.getString("retentionPath") else null
       val decodePolicy =
         if (options != null && options.hasKey("decodePolicy") && !options.isNull("decodePolicy")) {
@@ -4562,11 +4604,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           null
         }
-      promise.resolve(
-        videoInfoToWritableMap(
-          com.sherpaonnx.video.VideoBufferService.createLive(ring, retention, retPath, decodePolicy)
-        )
-      )
+      val info =
+        com.sherpaonnx.video.VideoBufferService.createLive(ring, retention, retMs, retPath, decodePolicy)
+      val err = info?.get("errorCode") as? String
+      if (!err.isNullOrEmpty()) {
+        promise.reject(err, info?.get("errorMessage") as? String ?: err)
+      } else {
+        promise.resolve(videoInfoToWritableMap(info))
+      }
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
@@ -4578,12 +4623,28 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
+    val realtime = options != null && options.hasKey("pacing") && options.getString("pacing") == "realtime"
+    val includeAudio = options == null || !options.hasKey("includeAudio") || options.getBoolean("includeAudio")
+    // A realtime ingest takes as long as the clip: it runs on its own worker
+    // and resolves when it is done (or stopped by finalize / release), so the
+    // module queue (getVideoBufferInfo, createVideoPreviewPlayer, finalize)
+    // stays free meanwhile.
+    decodeExecutor.execute {
+      ingestFileToLiveVideoBufferOnWorker(liveBufferId, source, realtime, includeAudio, promise)
+    }
+  }
+
+  private fun ingestFileToLiveVideoBufferOnWorker(
+    liveBufferId: String,
+    source: ReadableMap,
+    realtime: Boolean,
+    includeAudio: Boolean,
+    promise: Promise,
+  ) {
     var demux: com.sherpaonnx.fileio.DemuxableOpenedSource? = null
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
       demux = fileIOHelper.resolveDemuxableSource(source)
-      val realtime = options != null && options.hasKey("pacing") && options.getString("pacing") == "realtime"
-      val includeAudio = options == null || !options.hasKey("includeAudio") || options.getBoolean("includeAudio")
       android.util.Log.i(
         "SherpaOnnx:video",
         "ingestFile live=$liveBufferId kind=${source.getString("kind")} path=${demux.path} realtime=$realtime includeAudio=$includeAudio",
@@ -4707,7 +4768,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (!err.isNullOrEmpty()) {
         promise.reject(err, raw["errorMessage"] as? String ?: err)
       } else {
-        promise.resolve(null)
+        val map = Arguments.createMap()
+        // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
+        map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
+        promise.resolve(map)
       }
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
@@ -5160,7 +5224,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (options != null && options.hasKey("fromUs") && !options.isNull("fromUs")) {
         options.getDouble("fromUs").toLong()
       } else {
-        0L
+        -1L
       }
     val toUs =
       if (options != null && options.hasKey("toUs") && !options.isNull("toUs")) {
@@ -5562,13 +5626,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.seek(playerId, positionUs, mode, relative)
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
+      // Resolves when the seek ends (or rejects), from the native player.
+      com.sherpaonnx.video.preview.VideoPreviewService.seek(
+        playerId, positionUs, mode, relative, requestId, promise,
+      )
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5577,13 +5638,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewSeekToLiveEdge(playerId: String, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.command(playerId, "seekToLiveEdge")
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
+      com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
+        playerId, "seekToLiveEdge", "", requestId, promise,
+      )
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5592,15 +5649,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun videoPreviewStepFrame(playerId: String, direction: Double, requestId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
-      val map = com.sherpaonnx.video.preview.VideoPreviewService.command(
-        playerId, "stepFrame", if (direction < 0) "-1" else "1"
+      com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
+        playerId, "stepFrame", if (direction < 0) "-1" else "1", requestId, promise,
       )
-      val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, if (map.hasKey("message")) map.getString("message") else err)
-      } else {
-        promise.resolve(map)
-      }
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5864,6 +5915,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun createOfflineImageBufferFromFiles(
+    sources: ReadableArray,
+    options: ReadableMap?,
+    promise: Promise
+  ) {
+    // Reads and indexes every file: off the module queue, so other calls (and
+    // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
+    decodeExecutor.execute { createOfflineImageBufferFromFilesOnWorker(sources, options, promise) }
+  }
+
+  private fun createOfflineImageBufferFromFilesOnWorker(
     sources: ReadableArray,
     options: ReadableMap?,
     promise: Promise

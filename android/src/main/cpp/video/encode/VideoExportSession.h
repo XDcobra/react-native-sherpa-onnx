@@ -101,8 +101,11 @@ std::string ExportReportToJson(const ExportReport& report);
 struct VideoExportOptions {
   VideoCodec codec = VideoCodec::H264;
   int bitrate = 2'000'000;
-  /** Single range when `segments` is empty. `toUs < 0`: clip end. */
-  int64_t fromUs = 0;
+  /**
+   * Single range when `segments` is empty. Negative `fromUs`: not given (the
+   * seekable start); `toUs < 0`: clip end.
+   */
+  int64_t fromUs = -1;
   int64_t toUs = -1;
   /** Ranges of the clip in output order; overrides `fromUs` / `toUs`. */
   std::vector<ExportRange> segments;

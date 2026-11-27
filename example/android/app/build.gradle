@@ -56,6 +56,19 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// The JS bundle tasks (createBundle<Variant>JsAndAssets) track the files under
+// `root` (example/) only. Metro also bundles the library's own sources
+// (../src, via the package's "source" field), so without these inputs a
+// change there alone left the task UP-TO-DATE and shipped a stale bundle.
+tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
+    inputs.files(fileTree("../../../src") { exclude "**/__tests__/**" })
+        .withPropertyName("librarySources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../../../package.json")
+        .withPropertyName("libraryPackageJson")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
