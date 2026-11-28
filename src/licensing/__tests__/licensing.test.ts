@@ -764,6 +764,15 @@ describe('credit backfill', () => {
     expect(row?.obligations).toContain('copyleft');
   });
 
+  it('links Whisper packs to the licence file, Distil-Whisper to its own', () => {
+    expect(credits.get('sherpa-onnx-whisper-tiny.tar.bz2')?.licenseUrl).toBe(
+      'https://github.com/openai/whisper/blob/main/LICENSE'
+    );
+    expect(
+      credits.get('sherpa-onnx-whisper-distil-large-v3.tar.bz2')?.licenseUrl
+    ).toBe('https://github.com/huggingface/distil-whisper/blob/main/LICENSE');
+  });
+
   it('keeps the English lexicon unknown: its upstream states no licence', () => {
     // Built from CMUDict and eSpeak NG's en_list (header of the file); the
     // release names no licence and the build script is unpublished. It is
