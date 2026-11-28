@@ -51,7 +51,7 @@ jest.mock('../../../detect', () => {
 });
 
 import { ModelCategory } from '../../types';
-import { getCategoryTag } from '../../paths';
+import { getCategoryTag, getCategoryTags } from '../../paths';
 import { githubK2FsaProvider, githubXdcobraProvider } from '../builtin';
 import { buildSourceFetchContext } from '../registry';
 
@@ -139,6 +139,69 @@ describe('builtin github providers', () => {
         headers: expect.any(Headers),
       })
     );
+  });
+
+  it('lists QNN packs from all binary tags and de-duplicates by name', async () => {
+    expect(getCategoryTags(ModelCategory.Qnn)).toEqual([
+      'asr-models-qnn-binary',
+      'asr-models-qnn-binary-2',
+      'asr-models-qnn-binary-3',
+    ]);
+    expect(getCategoryTags(ModelCategory.Tts)).toEqual(['tts-models']);
+
+    const asset = (name: string) => ({
+      name,
+      size: 1,
+      browser_download_url: `https://example.invalid/${name}`,
+    });
+    const byUrl: Record<string, unknown> = {
+      'asr-models-qnn-binary': {
+        assets: [
+          asset(
+            'sherpa-onnx-qnn-SM8750-binary-10-seconds-zipformer-ctc-zh-int8.tar.bz2'
+          ),
+          asset(
+            'sherpa-onnx-qnn-SM8750-binary-5-seconds-parakeet-tdt_ctc-110m-en-int8.tar.bz2'
+          ),
+        ],
+      },
+      'asr-models-qnn-binary-2': {
+        assets: [
+          asset(
+            'sherpa-onnx-qnn-SM8750-binary-5-seconds-parakeet-tdt_ctc-110m-en-int8.tar.bz2'
+          ),
+          asset(
+            'sherpa-onnx-qnn-SM8845-binary-5-seconds-parakeet-tdt-0.6b-v2-int8.tar.bz2'
+          ),
+        ],
+      },
+    };
+    const fetchMock = jest.fn(async (url: string) => {
+      const tag = Object.keys(byUrl).find((t) => url.endsWith(`/tags/${t}`));
+      if (tag) return { ok: true, json: async () => byUrl[tag] };
+      // asr-models-qnn-binary-3 is unreachable: skipped, not fatal.
+      return {
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({}),
+        text: async () => '',
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const ctx = buildSourceFetchContext(
+      githubK2FsaProvider.id,
+      githubK2FsaProvider
+    );
+    const models = await githubK2FsaProvider.listModels(ModelCategory.Qnn, ctx);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(models.map((m) => m.id).sort()).toEqual([
+      'sherpa-onnx-qnn-SM8750-binary-10-seconds-zipformer-ctc-zh-int8',
+      'sherpa-onnx-qnn-SM8750-binary-5-seconds-parakeet-tdt_ctc-110m-en-int8',
+      'sherpa-onnx-qnn-SM8845-binary-5-seconds-parakeet-tdt-0.6b-v2-int8',
+    ]);
   });
 
   it('keeps category gating for XDcobra provider', () => {
