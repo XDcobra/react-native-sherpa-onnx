@@ -26,7 +26,7 @@ getModelLicenses(): Promise<ModelLicense[]>
 import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
 
 const licenses = await getModelLicenses();
-const row = licenses.find((l) => l.asset_name === 'wespeaker_en_voxceleb_resnet34.onnx');
+const row = licenses.find((l) => l.assetName === 'wespeaker_en_voxceleb_resnet34.onnx');
 ```
 
 Reads all bundled licence files (about 3500 rows) and returns one record per asset. A file that cannot be read is skipped with a console warning.
@@ -47,26 +47,28 @@ Parses one licence CSV (same format as the bundled files); columns are matched b
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `asset_name` | `string` | Release asset name. |
-| `license_type` | `string` | Licence id, e.g. `cc-by-4.0`. |
-| `commercial_use` | `'yes' \| 'no' \| 'unknown'` | The licence permits commercial use when the obligations are met. |
+| `assetName` | `string` | Release asset name. |
+| `licenseType` | `string` | Licence id, e.g. `cc-by-4.0`. |
+| `commercialUse` | `'yes' \| 'no' \| 'unknown'` | The licence permits commercial use when the obligations are met. |
 | `obligations` | `LicenseObligation[]` | `attribution`, `license_notice`, `share_alike`, `copyleft`, `use_restrictions`. |
 | `creator` | `string \| null` | Who made the model, if known. |
-| `source_url` | `string \| null` | Where the model comes from. |
-| `license_url` | `string \| null` | Where the licence was verified. |
-| `converted_by` | `string \| null` | Who converted it for sherpa-onnx. |
+| `sourceUrl` | `string \| null` | Where the model comes from. |
+| `licenseUrl` | `string \| null` | Where the licence was verified. |
+| `convertedBy` | `string \| null` | Who converted it for sherpa-onnx. |
 | `confidence` | `string` | `high`, `medium` or `low`. |
-| `detection_source` | `string` | `manual` or the automatic source. |
+| `detectionSource` | `string` | `manual` or the automatic source. |
 
-Empty CSV cells for `obligations`, `creator`, `source_url` and `converted_by` are derived from `license_type` and the asset name; a value in the CSV overrides the derived one. `null` means unknown, nothing is guessed.
+The bundled CSV files keep their snake_case column headers (`asset_name`, `license_type`, ...); the parser maps them to the camelCase fields above.
+
+Empty CSV cells for `obligations`, `creator`, `sourceUrl` and `convertedBy` are derived from `licenseType` and the asset name; a value in the CSV overrides the derived one. `null` means unknown, nothing is guessed.
 
 `funasr-model-license-1.1` (SenseVoice and other FunASR models) carries `attribution` (name the source, the author and the model names) and `use_restrictions` (a conduct clause ends the licence if you denigrate the models). Details are in the [licence types table](../THIRD_PARTY_LICENSES/README.md#license-types-commercial-use-and-obligations).
 
 ### Deciding what to allow
 
-`commercial_use` alone is not enough: `yes` still carries duties. A typical app policy allows `commercial_use === 'yes'` with `attribution`, `license_notice`, `use_restrictions` and `share_alike` (models used unchanged), shows the credit, and excludes `copyleft`, `no` and `unknown`.
+`commercialUse` alone is not enough: `yes` still carries duties. A typical app policy allows `commercialUse === 'yes'` with `attribution`, `license_notice`, `use_restrictions` and `share_alike` (models used unchanged), shows the credit, and excludes `copyleft`, `no` and `unknown`.
 
 ```ts
 const allowed = (l: ModelLicense) =>
-  l.commercial_use === 'yes' && !l.obligations.includes('copyleft');
+  l.commercialUse === 'yes' && !l.obligations.includes('copyleft');
 ```

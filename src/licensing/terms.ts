@@ -18,7 +18,7 @@ export const LICENSE_OBLIGATIONS: readonly LicenseObligation[] = [
 ];
 
 export interface LicenseTerms {
-  commercial_use: CommercialUse;
+  commercialUse: CommercialUse;
   obligations: LicenseObligation[];
 }
 
@@ -29,14 +29,14 @@ const CL: LicenseObligation = 'copyleft';
 const UR: LicenseObligation = 'use_restrictions';
 
 const yes = (...obligations: LicenseObligation[]): LicenseTerms => ({
-  commercial_use: 'yes',
+  commercialUse: 'yes',
   obligations,
 });
-const no: LicenseTerms = { commercial_use: 'no', obligations: [] };
-const unknown: LicenseTerms = { commercial_use: 'unknown', obligations: [] };
+const no: LicenseTerms = { commercialUse: 'no', obligations: [] };
+const unknown: LicenseTerms = { commercialUse: 'unknown', obligations: [] };
 
 /**
- * `license_type` (lower case) to terms.
+ * `licenseType` (lower case) to terms.
  *
  * - `attribution`: credit the creator.
  * - `license_notice`: ship the licence text / copyright notice.
@@ -98,11 +98,11 @@ export const LICENSE_TERMS: Readonly<Record<string, LicenseTerms>> = {
   'see url': unknown,
 };
 
-/** Terms for a `license_type`; unlisted types are `unknown`. */
+/** Terms for a `licenseType`; unlisted types are `unknown`. */
 export function getLicenseTerms(licenseType: string): LicenseTerms {
   const terms = LICENSE_TERMS[licenseType.trim().toLowerCase()] ?? unknown;
   return {
-    commercial_use: terms.commercial_use,
+    commercialUse: terms.commercialUse,
     obligations: [...terms.obligations],
   };
 }

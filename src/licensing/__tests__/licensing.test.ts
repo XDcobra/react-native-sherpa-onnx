@@ -60,11 +60,11 @@ describe('license terms table', () => {
 
   it('only uses yes/no/unknown and valid obligations', () => {
     for (const [type, terms] of Object.entries(LICENSE_TERMS)) {
-      expect(['yes', 'no', 'unknown']).toContain(terms.commercial_use);
+      expect(['yes', 'no', 'unknown']).toContain(terms.commercialUse);
       for (const o of terms.obligations) {
         expect(LICENSE_OBLIGATIONS).toContain(o);
       }
-      if (terms.commercial_use !== 'yes') {
+      if (terms.commercialUse !== 'yes') {
         expect([type, terms.obligations]).toEqual([type, []]);
       }
     }
@@ -92,7 +92,7 @@ describe('license terms table', () => {
     ['something-new', 'unknown', []],
   ])('%s', (type, commercialUse, obligations) => {
     expect(getLicenseTerms(type)).toEqual({
-      commercial_use: commercialUse,
+      commercialUse,
       obligations,
     });
   });
@@ -120,10 +120,10 @@ describe('license detector script', () => {
     expect(emitted.length).toBeGreaterThan(20);
   });
 
-  it('has a terms entry, with the same commercial_use, for every type it can emit', () => {
+  it('has a terms entry, with the same commercialUse, for every type it can emit', () => {
     for (const { type, use } of emitted) {
       expect([type, type in LICENSE_TERMS]).toEqual([type, true]);
-      expect([type, getLicenseTerms(type).commercial_use]).toEqual([type, use]);
+      expect([type, getLicenseTerms(type).commercialUse]).toEqual([type, use]);
     }
   });
 });
@@ -175,7 +175,7 @@ describe('bundled license CSVs', () => {
     const disagreeing = allRows.filter(
       (r) =>
         r.detection_source !== 'manual' &&
-        r.commercial_use !== getLicenseTerms(r.license_type!).commercial_use
+        r.commercial_use !== getLicenseTerms(r.license_type!).commercialUse
     );
     expect(disagreeing.map((r) => r.asset_name)).toEqual([]);
   });
@@ -238,22 +238,43 @@ describe('bundled license CSVs', () => {
 });
 
 describe('parseModelLicenseCsv', () => {
-  it('derives obligations, credit and renames license_url', () => {
+  it('derives obligations, credit and maps CSV columns to camelCase fields', () => {
     const [row] = parseModelLicenseCsv(
       `${HEADER}\nwespeaker_en_voxceleb_resnet34.onnx,cc-by-4.0,yes,,,,https://example.org/l,,high,manual\n`
     );
     expect(row).toEqual({
-      asset_name: 'wespeaker_en_voxceleb_resnet34.onnx',
-      license_type: 'cc-by-4.0',
-      commercial_use: 'yes',
+      assetName: 'wespeaker_en_voxceleb_resnet34.onnx',
+      licenseType: 'cc-by-4.0',
+      commercialUse: 'yes',
       obligations: ['attribution'],
       creator: 'WeSpeaker',
-      source_url: 'https://github.com/wenet-e2e/wespeaker',
-      license_url: 'https://example.org/l',
-      converted_by: 'k2-fsa/sherpa-onnx',
+      sourceUrl: 'https://github.com/wenet-e2e/wespeaker',
+      licenseUrl: 'https://example.org/l',
+      convertedBy: 'k2-fsa/sherpa-onnx',
       confidence: 'high',
-      detection_source: 'manual',
+      detectionSource: 'manual',
     });
+  });
+
+  it('emits camelCase keys only', () => {
+    const rows = parseModelLicenseCsv(
+      fs.readFileSync(path.join(IOS_DIR, csvFiles[0]!), 'utf8')
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(Object.keys(r).sort()).toEqual([
+        'assetName',
+        'commercialUse',
+        'confidence',
+        'convertedBy',
+        'creator',
+        'detectionSource',
+        'licenseType',
+        'licenseUrl',
+        'obligations',
+        'sourceUrl',
+      ]);
+    }
   });
 
   it('lets non-empty CSV cells override derived values', () => {
@@ -261,12 +282,12 @@ describe('parseModelLicenseCsv', () => {
       `${HEADER}\nfoo.onnx,mit,no,attribution|share_alike,Me,https://me.example,,Them,low,manual\n`
     );
     expect(row).toMatchObject({
-      commercial_use: 'no',
+      commercialUse: 'no',
       obligations: ['attribution', 'share_alike'],
       creator: 'Me',
-      source_url: 'https://me.example',
-      converted_by: 'Them',
-      license_url: null,
+      sourceUrl: 'https://me.example',
+      convertedBy: 'Them',
+      licenseUrl: null,
     });
   });
 
@@ -278,11 +299,11 @@ describe('parseModelLicenseCsv', () => {
     expect(rows[1]!.obligations).toEqual(['attribution']);
   });
 
-  it('falls back to the table for a missing or invalid commercial_use', () => {
+  it('falls back to the table for a missing or invalid commercialUse', () => {
     const rows = parseModelLicenseCsv(
       'asset_name,license_type,commercial_use\na,cc-by-4.0,conditional\nb,cc-by-nc-4.0\n'
     );
-    expect(rows.map((r) => r.commercial_use)).toEqual(['yes', 'no']);
+    expect(rows.map((r) => r.commercialUse)).toEqual(['yes', 'no']);
   });
 
   it('parses every bundled row', () => {
@@ -298,7 +319,7 @@ describe('parseModelLicenseCsv', () => {
 });
 
 describe('deriveModelCredit', () => {
-  const nul = { creator: null, source_url: null, converted_by: null };
+  const nul = { creator: null, sourceUrl: null, convertedBy: null };
 
   it.each([
     [
@@ -346,8 +367,8 @@ describe('deriveModelCredit', () => {
   ])('%s', (name, url, creator, sourceUrl, convertedBy) => {
     expect(deriveModelCredit(name, url)).toEqual({
       creator,
-      source_url: sourceUrl,
-      converted_by: convertedBy,
+      sourceUrl,
+      convertedBy,
     });
   });
 
@@ -452,8 +473,8 @@ describe('deriveModelCredit', () => {
       )
     ).toEqual({
       creator: 'Kyutai',
-      source_url: 'https://huggingface.co/kyutai/pocket-tts',
-      converted_by: 'KevinAHM/pocket-tts-onnx',
+      sourceUrl: 'https://huggingface.co/kyutai/pocket-tts',
+      convertedBy: 'KevinAHM/pocket-tts-onnx',
     });
   });
 
@@ -599,7 +620,7 @@ describe('QNN binary packs', () => {
 describe('funasr and paraformer terms', () => {
   it('maps the FunASR model licence to attribution and use restrictions', () => {
     expect(getLicenseTerms('funasr-model-license-1.1')).toEqual({
-      commercial_use: 'yes',
+      commercialUse: 'yes',
       obligations: ['attribution', 'use_restrictions'],
     });
   });

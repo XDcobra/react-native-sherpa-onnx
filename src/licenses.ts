@@ -32,24 +32,24 @@ export type { ModelCredit } from './licensing/credits';
 /**
  * Licence record of one prebuilt model asset.
  *
- * `commercial_use` says whether the licence permits commercial use when its
+ * `commercialUse` says whether the licence permits commercial use when its
  * `obligations` are met. Values come from the bundled CSV; empty
- * `obligations`, `creator`, `source_url` and `converted_by` cells are derived
- * from `license_type` and the asset name (see `src/licensing`), non-empty
+ * `obligations`, `creator`, `sourceUrl` and `convertedBy` fields are derived
+ * from `licenseType` and the asset name (see `src/licensing`), non-empty
  * cells override the derived value. The CSV cell `none` in `obligations`
  * means "no obligations".
  */
 export interface ModelLicense {
-  asset_name: string;
-  license_type: string;
-  commercial_use: CommercialUse;
+  assetName: string;
+  licenseType: string;
+  commercialUse: CommercialUse;
   obligations: LicenseObligation[];
   creator: string | null;
-  source_url: string | null;
-  license_url: string | null;
-  converted_by: string | null;
+  sourceUrl: string | null;
+  licenseUrl: string | null;
+  convertedBy: string | null;
   confidence: string;
-  detection_source: string;
+  detectionSource: string;
 }
 
 const MODEL_LICENSE_FILES: readonly { path: string; label: string }[] = [
@@ -113,6 +113,7 @@ export function parseModelLicenseCsv(csv: string): ModelLicense[] {
   return licenses;
 }
 
+/** Single mapping point: snake_case CSV columns to the camelCase public object. */
 function toModelLicense(row: Record<string, string>): ModelLicense {
   const licenseType = row.license_type ?? '';
   const terms = getLicenseTerms(licenseType);
@@ -120,18 +121,18 @@ function toModelLicense(row: Record<string, string>): ModelLicense {
   const credit = deriveModelCredit(row.asset_name!, licenseUrl ?? '');
   const commercialUse = (row.commercial_use ?? '').toLowerCase();
   return {
-    asset_name: row.asset_name!,
-    license_type: licenseType,
-    commercial_use: COMMERCIAL_USE_VALUES.includes(commercialUse)
+    assetName: row.asset_name!,
+    licenseType,
+    commercialUse: COMMERCIAL_USE_VALUES.includes(commercialUse)
       ? (commercialUse as CommercialUse)
-      : terms.commercial_use,
+      : terms.commercialUse,
     obligations: parseObligations(row.obligations) ?? terms.obligations,
     creator: row.creator || credit.creator,
-    source_url: row.source_url || credit.source_url,
-    license_url: licenseUrl,
-    converted_by: row.converted_by || credit.converted_by,
+    sourceUrl: row.source_url || credit.sourceUrl,
+    licenseUrl,
+    convertedBy: row.converted_by || credit.convertedBy,
     confidence: row.confidence ?? '',
-    detection_source: row.detection_source ?? '',
+    detectionSource: row.detection_source ?? '',
   };
 }
 

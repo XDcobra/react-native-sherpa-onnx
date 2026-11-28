@@ -6,6 +6,7 @@ import {
   moveFile,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
+import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
 import {
   createEmptyLiveVideoBuffer,
   createLiveAudioBufferFromLiveVideo,
@@ -997,6 +998,50 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+const LICENSE_KEYS = [
+  'assetName',
+  'commercialUse',
+  'confidence',
+  'convertedBy',
+  'creator',
+  'detectionSource',
+  'licenseType',
+  'licenseUrl',
+  'obligations',
+  'sourceUrl',
+];
+
+/** getModelLicenses() returns camelCase records read from the bundled CSVs. */
+async function licenseFieldChecks(): Promise<CaseResult[]> {
+  const licenses = await getModelLicenses();
+  const row = licenses.find(
+    (l) => l.assetName === 'wespeaker_en_voxceleb_resnet34.onnx'
+  );
+  return [
+    {
+      name: 'licenses_camel_case_keys',
+      ok:
+        licenses.length > 3000 &&
+        licenses.every(
+          (l) => Object.keys(l).sort().join(',') === LICENSE_KEYS.join(',')
+        ),
+      count: licenses.length,
+    },
+    {
+      name: 'licenses_known_model_fields',
+      ok:
+        row !== undefined &&
+        row.licenseType === 'cc-by-4.0' &&
+        row.commercialUse === 'yes' &&
+        row.detectionSource === 'manual' &&
+        row.creator === 'WeSpeaker' &&
+        row.convertedBy === 'k2-fsa/sherpa-onnx' &&
+        row.obligations.join('|') === 'attribution',
+      row,
+    },
+  ];
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -1043,6 +1088,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('text_progress', async () => {
       cases.push(await textProgressCheck());
+    });
+    await step('licenses', async () => {
+      cases.push(...(await licenseFieldChecks()));
     });
     await step('error_codes', async () => {
       cases.push(...(await errorCodeChecks()));
