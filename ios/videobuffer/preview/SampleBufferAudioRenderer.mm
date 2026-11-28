@@ -66,6 +66,18 @@ Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
   return Status::Ok();
 }
 
+// The renderer of `layer` the synchronizer drives: its `sampleBufferRenderer`
+// (iOS 17+), or the layer itself before that (it is an
+// AVQueuedSampleBufferRendering since iOS 11). Without one the layer has no
+// timebase and shows every frame as soon as it is enqueued: a paused preview
+// on iOS 16 ran its picture to the end of what was fed.
+static id<AVQueuedSampleBufferRendering> LayerRenderer(AVSampleBufferDisplayLayer* display) {
+  if (@available(iOS 17.0, macOS 14.0, *)) {
+    return display.sampleBufferRenderer;
+  }
+  return display;
+}
+
 // Adds the layer's renderer to `synchronizer` (replacing the one attached
 // before); `attached` holds the retained renderer.
 static bool AttachLayerToSynchronizer(void* synchronizer, void* layer,
@@ -73,20 +85,18 @@ static bool AttachLayerToSynchronizer(void* synchronizer, void* layer,
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer;
   auto* display = (__bridge AVSampleBufferDisplayLayer*)layer;
   if (sync == nil || display == nil) return false;
-  if (@available(iOS 17.0, macOS 14.0, *)) {
-    AVSampleBufferVideoRenderer* next = display.sampleBufferRenderer;
-    auto* prev = (__bridge AVSampleBufferVideoRenderer*)*attached;
-    if (prev == next) return true;
-    if (prev != nil) {
-      [sync removeRenderer:prev atTime:sync.currentTime completionHandler:nil];
-      CFRelease(*attached);
-      *attached = nullptr;
-    }
-    [sync addRenderer:next];
-    *attached = (__bridge_retained void*)next;
-    return true;
+  id<AVQueuedSampleBufferRendering> next = LayerRenderer(display);
+  if (next == nil) return false;
+  id<AVQueuedSampleBufferRendering> prev = (__bridge id<AVQueuedSampleBufferRendering>)*attached;
+  if (prev == next) return true;
+  if (prev != nil) {
+    [sync removeRenderer:prev atTime:sync.currentTime completionHandler:nil];
+    CFRelease(*attached);
+    *attached = nullptr;
   }
-  return false;
+  [sync addRenderer:next];
+  *attached = (__bridge_retained void*)next;
+  return true;
 }
 
 void SampleBufferAudioRenderer::Start() {
@@ -218,12 +228,9 @@ bool SynchronizerClock::AttachVideoLayer(void* layer) {
 SynchronizerClock::~SynchronizerClock() {
   if (attachedVideoRenderer_ && synchronizer_) {
     auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
-    if (@available(iOS 17.0, macOS 14.0, *)) {
-      [sync removeRenderer:(__bridge AVSampleBufferVideoRenderer*)
-                               attachedVideoRenderer_
-                    atTime:sync.currentTime
-         completionHandler:nil];
-    }
+    [sync removeRenderer:(__bridge id<AVQueuedSampleBufferRendering>)attachedVideoRenderer_
+                  atTime:sync.currentTime
+       completionHandler:nil];
   }
   if (attachedVideoRenderer_) {
     CFRelease(attachedVideoRenderer_);

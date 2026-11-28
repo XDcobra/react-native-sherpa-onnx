@@ -76,7 +76,7 @@ class SynchronizerClock : public IPlaybackClock {
 
  private:
   void* synchronizer_ = nullptr;
-  void* attachedVideoRenderer_ = nullptr;  // retained sampleBufferRenderer
+  void* attachedVideoRenderer_ = nullptr;  // retained layer renderer (LayerRenderer)
   bool audioMastered_ = true;
 };
 
