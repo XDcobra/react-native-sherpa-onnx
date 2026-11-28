@@ -276,6 +276,20 @@ TEST_F(CodecPlanTest, Ios16SoftwareUnavailable) {
   EXPECT_EQ(plan.skipped.back().reason, Reason::OsTooOld);
 }
 
+TEST_F(CodecPlanTest, Ios16UnknownTierIsPlannedForHardwareAndPrefer) {
+  // iOS < 17: VideoToolbox registers `vt.hw` with an unknown tier (the OS picks
+  // the unit). The hardware and prefer-hardware policies must still plan it,
+  // or an H.264 / HEVC export and the hardware display path have no codec.
+  CodecCatalog ios;
+  ios.Register(Make("vt.hw", Tier::Unknown, Origin::Platform, "h264", 4096, 2160));
+  ios.Register(Make("vt.sw", Tier::Software, Origin::Platform, "h264", 4096, 2160,
+                    false, Reason::OsTooOld));
+  for (Policy pol : {Policy::Hardware, Policy::PreferHardware}) {
+    auto plan = MakePlan(Req(pol, "h264", 1920, 1080), ios);
+    EXPECT_EQ(StepNames(plan), (std::vector<std::string>{"vt.hw"}));
+  }
+}
+
 TEST_F(CodecPlanTest, Ios174BothTiers) {
   CodecCatalog ios;
   ios.Register(Make("vt.hw", Tier::Hardware, Origin::Platform, "h264", 4096, 2160));

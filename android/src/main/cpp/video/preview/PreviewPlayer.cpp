@@ -773,7 +773,7 @@ RendererMode PreviewPlayer::ResolvedRenderer() const {
         sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
     for (const auto& step : plan.steps) {
       if (step.provider == nullptr) continue;
-      hardware = step.provider->tier == sherpa_onnx::codec::Tier::Hardware;
+      hardware = step.provider->tier != sherpa_onnx::codec::Tier::Software;
       break;
     }
   }
@@ -2145,7 +2145,7 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeOnDisplayPlan(
     displayDecision_.provider = step->provider->name;
     displayFallback_.MarkTried(step->provider->name);
     VIDEO_LOGI("video.preview decoder=%s tier=%s", step->provider->name.c_str(),
-               step->provider->tier == sherpa_onnx::codec::Tier::Hardware
+               step->provider->tier != sherpa_onnx::codec::Tier::Software
                    ? "hardware"
                    : "software");
     return made;

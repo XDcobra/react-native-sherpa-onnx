@@ -12,7 +12,8 @@ namespace sherpa_onnx {
 namespace codec {
 namespace {
 
-bool IsHw(const Provider& p) { return p.tier == Tier::Hardware; }
+// Tier::Unknown (iOS < 17 VideoToolbox: the OS picks the unit, no strict request) is hardware-class.
+bool IsHw(const Provider& p) { return p.tier != Tier::Software; }
 bool IsSw(const Provider& p) { return p.tier == Tier::Software; }
 
 /**

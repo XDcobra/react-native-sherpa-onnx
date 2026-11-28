@@ -111,7 +111,7 @@ SelectResult<Backend> Select(
       a.reason = Reason::PoolFull;
       a.code = ErrorCodeFor(req, Reason::PoolFull, p->tier);
       out.decision.attempts.push_back(a);
-      if (p->tier == Tier::Hardware) {
+      if (p->tier != Tier::Software) {
         sawHwFail = true;
         fromCode = a.code;
         fromReason = Reason::PoolFull;
@@ -130,7 +130,7 @@ SelectResult<Backend> Select(
                    ? ErrorCodeFor(req, rr, p->tier)
                    : opened.status.errorCode;
       out.decision.attempts.push_back(a);
-      if (p->tier == Tier::Hardware) {
+      if (p->tier != Tier::Software) {
         sawHwFail = true;
         fromCode = a.code;
         fromReason = rr;
