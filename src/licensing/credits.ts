@@ -17,6 +17,160 @@ interface CreatorRule {
 }
 
 /**
+ * Alignment packs are ONNX exports of Hugging Face wav2vec2 CTC models. The
+ * creator is the author of the exported model (`base_model` of the export
+ * repository, or `_name_or_path` of its config); the exporter is `convertedBy`.
+ * Packs whose export repository names no upstream model have no rule.
+ */
+const ALIGNMENT_UPSTREAM: {
+  /** Matches the asset name after `wav2vec2-`. */
+  slug: string;
+  /** Hugging Face model id of the upstream model. */
+  model: string;
+  convertedBy: string;
+}[] = [
+  {
+    slug: 'base-arabic',
+    model: 'Mohammadawad1/wav2vec2-base-arabic-without-reused-en-token-ids-v1',
+    convertedBy: 'onnx-community',
+  },
+  {
+    slug: 'xlsr-53-chinese-zh-cn',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn',
+    convertedBy: 'onnx-community',
+  },
+  {
+    slug: 'xlsr-53-dutch',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-dutch',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-estonian',
+    model: 'anton-l/wav2vec2-large-xlsr-53-estonian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-finnish',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-finnish',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-french',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-french',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-german',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-german',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-greek',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-greek',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-hebrew',
+    model: 'imvladikon/wav2vec2-large-xlsr-53-hebrew',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-hungarian',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-hungarian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-italian',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-italian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-japanese',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-japanese',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-korean',
+    model: 'kresnik/wav2vec2-large-xlsr-korean',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-persian',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-persian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-polish',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-polish',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-portuguese',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-portuguese',
+    convertedBy: 'onnx-community',
+  },
+  {
+    slug: 'xlsr-53-punjabi',
+    model: 'kingabzpro/wav2vec2-large-xlsr-53-punjabi',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-romanian',
+    model: 'anton-l/wav2vec2-large-xlsr-53-romanian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-russian',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-russian',
+    convertedBy: 'onnx-community',
+  },
+  {
+    slug: 'xlsr-53-slovenian',
+    model: 'anton-l/wav2vec2-large-xlsr-53-slovenian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-spanish',
+    model: 'jonatasgrosman/wav2vec2-large-xlsr-53-spanish',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-telugu',
+    model: 'anuragshas/wav2vec2-large-xlsr-53-telugu',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-ukrainian',
+    model: 'anton-l/wav2vec2-large-xlsr-53-ukrainian',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-53-vietnamese',
+    model: 'not-tanh/wav2vec2-large-xlsr-53-vietnamese',
+    convertedBy: 'XDcobra',
+  },
+  {
+    slug: 'xlsr-multilingual-56',
+    model: 'voidful/wav2vec2-xlsr-multilingual-56',
+    convertedBy: 'NewComer00',
+  },
+  {
+    slug: 'xlsr-turkish',
+    model: 'm3hrdadfi/wav2vec2-large-xlsr-turkish',
+    convertedBy: 'onnx-community',
+  },
+];
+
+function alignmentPackRules(): CreatorRule[] {
+  return ALIGNMENT_UPSTREAM.map(({ slug, model, convertedBy }) => ({
+    name: new RegExp(`^wav2vec2-${slug}(-|\\.)`, 'i'),
+    creator: model.split('/')[0]!,
+    sourceUrl: `https://huggingface.co/${model}`,
+    convertedBy,
+  }));
+}
+
+/**
  * Creator rules, first match wins. Name rules come first because they are the
  * most specific; URL rules map the owner of the licence URL to the creator.
  * Owners that only republish models (e.g. converters) have no rule.
@@ -286,6 +440,82 @@ const CREATOR_RULES: CreatorRule[] = [
     creator: 'FunAudioLLM',
     sourceUrl: 'https://github.com/FunAudioLLM',
   },
+  // Packs published by their authors on Hugging Face, ModelScope or GitHub.
+  // The licence URL is the author's own repository, so its owner is the
+  // creator. Each author was checked at the model card or repository.
+  ...[
+    ['shaojieli', 'huggingface.co'],
+    ['yfyeung', 'huggingface.co'],
+    ['johnBamma', 'huggingface.co'],
+    ['marcoyang', 'huggingface.co'],
+    ['desh2608', 'huggingface.co'],
+    ['zzasdf', 'huggingface.co'],
+    ['jackyqs', 'huggingface.co'],
+    ['WitoldG', 'huggingface.co'],
+    ['frankyoujian', 'github.com'],
+  ].map(
+    ([owner, host]): CreatorRule => ({
+      url: new RegExp(`^https?://${host!.replace('.', '\\.')}/${owner}/`, 'i'),
+      creator: owner!,
+      sourceUrl: `https://${host}/${owner}`,
+    })
+  ),
+  {
+    // Community fine-tunes of FunASR paraformer and a matcha recipe on ModelScope.
+    url: /^https?:\/\/(www\.)?modelscope\.cn\/models\/dengcunqin\//i,
+    creator: 'dengcunqin',
+    sourceUrl: null,
+  },
+  {
+    url: /^https?:\/\/huggingface\.co\/owensong\//i,
+    creator: 'owensong (Inflect)',
+    sourceUrl: 'https://github.com/owenawsong/Inflect',
+  },
+  {
+    // VoxLock, a fine-tune of the WeSpeaker ECAPA-TDNN.
+    url: /^https?:\/\/huggingface\.co\/arbazsiddiqui\/voxlock/i,
+    creator: 'arbazsiddiqui',
+    sourceUrl: 'https://huggingface.co/arbazsiddiqui/voxlock',
+  },
+  {
+    // The GlaDOS voice model ships in the repository of its author.
+    url: /^https?:\/\/github\.com\/dnhkng\/GlaDOS/i,
+    creator: 'dnhkng (GlaDOS)',
+    sourceUrl: 'https://github.com/dnhkng/GlaDOS',
+  },
+  {
+    // "This model is converted from https://github.com/sweetbbak/Neural-Amy-TTS".
+    name: /^vits-piper-en_GB-sweetbbak-amy/i,
+    creator: 'sweetbbak (Neural-Amy-TTS)',
+    sourceUrl: 'https://github.com/sweetbbak/Neural-Amy-TTS',
+  },
+  {
+    // Polish voices trained by WitoldG; the licence URL of one pack points to
+    // the repository, so the name decides.
+    name: /^vits-piper-pl_PL-.*_wg_glos/i,
+    creator: 'WitoldG',
+    sourceUrl: 'https://huggingface.co/WitoldG/polish_piper_models',
+  },
+  {
+    // Card: "converted from https://github.com/DataoceanAI/Dolphin".
+    name: /dolphin-(base|small)-ctc/i,
+    creator: 'DataoceanAI and Tsinghua University (Dolphin)',
+    sourceUrl: 'https://github.com/DataoceanAI/Dolphin',
+  },
+  {
+    // Exported from https://github.com/voicekit-team/T-one (HF: t-tech/T-one).
+    name: /t-one-russian/i,
+    creator: 'T-Tech (T-one)',
+    sourceUrl: 'https://github.com/voicekit-team/T-one',
+  },
+  {
+    // Trained with the icefall Libriheavy recipe and hosted by its authors.
+    name: /zipformer-en-libriheavy/i,
+    creator: 'k2-fsa (icefall)',
+    sourceUrl:
+      'https://github.com/k2-fsa/icefall/tree/master/egs/libriheavy/ASR',
+  },
+  ...alignmentPackRules(),
 ];
 
 /**

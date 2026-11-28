@@ -399,7 +399,7 @@ describe('deriveModelCredit', () => {
     [
       'sherpa-onnx-paraformer-trilingual-zh-cantonese-en.tar.bz2',
       'https://www.modelscope.cn/models/dengcunqin/x',
-      null,
+      'dengcunqin',
     ],
     ['sherpa-onnx-moonshine-base-en-int8.tar.bz2', '', 'Moonshine AI'],
     [
@@ -413,7 +413,7 @@ describe('deriveModelCredit', () => {
       'FireRedTeam',
     ],
     ['wav2vec2-base-960h-int8.tar.bz2', '', 'Meta'],
-    ['wav2vec2-xlsr-53-dutch.tar.bz2', '', null],
+    ['wav2vec2-xlsr-53-dutch-int8.tar.bz2', '', 'jonatasgrosman'],
     ['sherpa-onnx-pyannote-segmentation-3-0.tar.bz2', '', 'pyannote'],
     ['docvlm-granite-258m-fp16.tar.bz2', '', 'IBM Research (Granite)'],
     ['doctr-default.tar.bz2', '', 'Mindee (docTR)'],
@@ -438,7 +438,7 @@ describe('deriveModelCredit', () => {
     [
       'sherpa-onnx-zipformer-thai-2024-06-20.tar.bz2',
       'https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20',
-      null,
+      'yfyeung',
     ],
     [
       'sherpa-onnx-qnn-SM8650-binary-x-asr-streaming-zipformer-transducer-zh-en-int8.tar.bz2',
@@ -656,5 +656,110 @@ describe('funasr and paraformer terms', () => {
     ],
   ])('creator of %s', (name, creator) => {
     expect(deriveModelCredit(name, '').creator).toBe(creator);
+  });
+});
+
+describe('credit backfill', () => {
+  const credits = new Map(
+    parseModelLicenseCsv(
+      csvFiles
+        .map((f) => fs.readFileSync(path.join(IOS_DIR, f), 'utf8'))
+        .join('\n')
+    ).map((r) => [r.assetName, r])
+  );
+  const creatorOf = (name: string) => credits.get(name)?.creator;
+
+  it.each([
+    ['wav2vec2-xlsr-53-german-int8.tar.bz2', 'jonatasgrosman'],
+    ['wav2vec2-xlsr-53-estonian-fp16.tar.bz2', 'anton-l'],
+    ['wav2vec2-xlsr-53-chinese-zh-cn-int8.tar.bz2', 'jonatasgrosman'],
+    ['wav2vec2-xlsr-turkish-int8.tar.bz2', 'm3hrdadfi'],
+    ['wav2vec2-xlsr-multilingual-56-fp16.tar.bz2', 'voidful'],
+    ['wav2vec2-base-arabic-q4f16.tar.bz2', 'Mohammadawad1'],
+    ['sherpa-onnx-streaming-zipformer-fr-2023-04-14.tar.bz2', 'shaojieli'],
+    ['sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2', 'johnBamma'],
+    ['sherpa-onnx-zipformer-vi-2025-04-20.tar.bz2', 'zzasdf'],
+    [
+      'sherpa-onnx-zipformer-en-libriheavy-20230926-small.tar.bz2',
+      'k2-fsa (icefall)',
+    ],
+    [
+      'sherpa-onnx-dolphin-base-ctc-multi-lang-2025-04-02.tar.bz2',
+      'DataoceanAI and Tsinghua University (Dolphin)',
+    ],
+    [
+      'sherpa-onnx-streaming-t-one-russian-2025-09-08.tar.bz2',
+      'T-Tech (T-one)',
+    ],
+    [
+      'sherpa-onnx-streaming-paraformer-trilingual-zh-cantonese-en.tar.bz2',
+      'dengcunqin',
+    ],
+    ['sherpa-onnx-voxlock.tar.bz2', 'arbazsiddiqui'],
+    ['vits-inflect-en-nano-v2.tar.bz2', 'owensong (Inflect)'],
+    ['vits-piper-en_US-glados.tar.bz2', 'dnhkng (GlaDOS)'],
+    ['vits-piper-en_GB-sweetbbak-amy.tar.bz2', 'sweetbbak (Neural-Amy-TTS)'],
+    ['vits-piper-pl_PL-justyna_wg_glos-medium-fp16.tar.bz2', 'WitoldG'],
+    ['vits-zh-aishell3.tar.bz2', 'jackyqs'],
+    [
+      'vits-piper-en_GB-alba-medium.tar.bz2',
+      'Piper voices (rhasspy); dataset: Alba speech corpus (University of Edinburgh)',
+    ],
+    [
+      'vits-piper-sl_SI-artur-medium-int8.tar.bz2',
+      'ppisljar (Piper voices; rhasspy); dataset: artur_studio_tts (ppisljar)',
+    ],
+    [
+      'vits-piper-ru_RU-irina-medium.tar.bz2',
+      'Piper voices (rhasspy); dataset: RHVoice (Olga Yakovleva)',
+    ],
+  ])('credits %s to %s', (name, creator) => {
+    expect(creatorOf(name)).toBe(creator);
+  });
+
+  it('keeps base, int8 and fp16 packs of one piper voice on one credit', () => {
+    for (const voice of ['fr_FR-siwis-medium', 'en_US-arctic-medium']) {
+      const [a, b, c] = ['', '-int8', '-fp16'].map((s) =>
+        credits.get(`vits-piper-${voice}${s}.tar.bz2`)
+      );
+      expect([b?.creator, c?.creator]).toEqual([a?.creator, a?.creator]);
+      expect([b?.sourceUrl, c?.sourceUrl]).toEqual([
+        a?.sourceUrl,
+        a?.sourceUrl,
+      ]);
+    }
+  });
+
+  it('points a piper voice at its model folder', () => {
+    expect(
+      credits.get('vits-piper-en_GB-vctk-medium-fp16.tar.bz2')?.sourceUrl
+    ).toBe(
+      'https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium'
+    );
+  });
+
+  it('names the converter of alignment packs', () => {
+    expect(
+      credits.get('wav2vec2-xlsr-53-french-fp16.tar.bz2')?.convertedBy
+    ).toBe('XDcobra');
+    expect(
+      credits.get('wav2vec2-xlsr-53-russian-int8.tar.bz2')?.convertedBy
+    ).toBe('onnx-community');
+  });
+
+  it('leaves no new row with attribution duties and no creator', () => {
+    // Rows whose author could not be verified. Each needs a verified source
+    // before it gets a creator; do not add rows here without checking.
+    const unverified =
+      /^(vits-zh-hf-|vits-vctk|vits-ljs|vits-icefall-zh-aishell3|sherpa-onnx-vits-zh-ll|vits-piper-fr_FR-tjiho-|vits-piper-en_GB-southern_english_|espeak-ng-data)/;
+    const missing = [...credits.values()].filter(
+      (r) =>
+        r.commercialUse === 'yes' &&
+        (r.obligations.includes('attribution') ||
+          r.obligations.includes('license_notice')) &&
+        !r.creator &&
+        !unverified.test(r.assetName)
+    );
+    expect(missing.map((r) => r.assetName)).toEqual([]);
   });
 });
