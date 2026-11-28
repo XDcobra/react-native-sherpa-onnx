@@ -3202,7 +3202,17 @@ export interface Spec extends TurboModule {
   listAssetModels(): Promise<
     Array<{
       folder: string;
-      hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'unknown';
+      hint:
+        | 'stt'
+        | 'tts'
+        | 'alignment'
+        | 'enhancement'
+        | 'vad'
+        | 'kws'
+        | 'audiotagging'
+        | 'diarization'
+        | 'speakerembedding'
+        | 'unknown';
     }>
   >;
 
@@ -3216,7 +3226,17 @@ export interface Spec extends TurboModule {
   ): Promise<
     Array<{
       folder: string;
-      hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'unknown';
+      hint:
+        | 'stt'
+        | 'tts'
+        | 'alignment'
+        | 'enhancement'
+        | 'vad'
+        | 'kws'
+        | 'audiotagging'
+        | 'diarization'
+        | 'speakerembedding'
+        | 'unknown';
     }>
   >;
 

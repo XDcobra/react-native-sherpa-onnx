@@ -3,10 +3,6 @@
 
 #include "../core/AssetModelHintUtils.h"
 
-@interface SherpaOnnx (AssetsPathsInternal)
-- (NSString *)canonicalModelsDir;
-@end
-
 @implementation SherpaOnnx (Assets)
 
 - (void)listAssetModels:(RCTPromiseResolveBlock)resolve
@@ -14,9 +10,6 @@
   @try {
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSMutableSet *folderNames = [NSMutableSet set];
-
-    NSString *canonicalDir = [self canonicalModelsDir];
-    SherpaOnnxCollectModelFolderNames(fileManager, canonicalDir, folderNames);
 
     NSString *bundleModelsPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"models"];
     SherpaOnnxCollectModelFolderNames(fileManager, bundleModelsPath, folderNames);

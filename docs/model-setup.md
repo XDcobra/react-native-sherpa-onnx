@@ -330,7 +330,7 @@ Builds `{ kind: 'auto', path, tryOrder }`. First existing directory wins. Detect
 ```typescript
 function listAssetModels(): Promise<Array<{
   folder: string;
-  hint: 'stt' | 'tts' | 'unknown';
+  hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'vad' | 'kws' | 'audiotagging' | 'diarization' | 'speakerembedding' | 'unknown';
 }>>;
 ```
 
@@ -349,7 +349,7 @@ Returns folder names with a best-effort category hint. Use `detect*Model` or `de
 function listModelsAtPath(
   path: string,
   recursive?: boolean
-): Promise<Array<{ folder: string; hint: 'stt' | 'tts' | 'unknown' }>>;
+): Promise<Array<{ folder: string; hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'vad' | 'kws' | 'audiotagging' | 'diarization' | 'speakerembedding' | 'unknown' }>>;
 ```
 
 ```typescript

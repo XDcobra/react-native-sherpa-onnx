@@ -81,6 +81,35 @@ internal object AssetHintInferer {
     "audiotagging",
   )
 
+  /**
+   * Speaker diarization packs (pyannote / reverb segmentation, NeMo Sortformer).
+   * Must run before STT heuristics: Sortformer packs contain `nemo`.
+   */
+  private val diarizationHints = listOf(
+    "pyannote",
+    "diarization",
+    "sortformer",
+    "speaker-segmentation",
+    "speaker_segmentation",
+  )
+
+  /**
+   * Speaker embedding / verification models (NeMo TitaNet, WeSpeaker, 3D-Speaker).
+   * Must run before STT heuristics: TitaNet / SpeakerNet files start with `nemo_`.
+   */
+  private val speakerEmbeddingHints = listOf(
+    "titanet",
+    "speakernet",
+    "speakerverification",
+    "wespeaker",
+    "3dspeaker",
+    "campplus",
+    "cam++",
+    "eres2net",
+    "speaker-embedding",
+    "speaker_embedding",
+  )
+
   fun inferModelHint(folderName: String): String {
     val name = folderName.lowercase()
     if (alignmentHints.any { name.contains(it) }) {
@@ -96,6 +125,12 @@ internal object AssetHintInferer {
       (name.contains("ced") && name.contains("tagging"))
     ) {
       return "audiotagging"
+    }
+    if (diarizationHints.any { name.contains(it) }) {
+      return "diarization"
+    }
+    if (speakerEmbeddingHints.any { name.contains(it) }) {
+      return "speakerembedding"
     }
     val isStt = sttHints.any { name.contains(it) }
     val isTts = ttsHints.any { name.contains(it) }
