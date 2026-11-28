@@ -46,6 +46,7 @@ export interface RequestPolicy {
   retries?: number;
   initialDelayMs?: number;
   maxDelayMs?: number;
+  /** Per-request bound in ms (default 30000; 0 disables). Metadata requests only. */
   timeoutMs?: number;
 }
 

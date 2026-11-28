@@ -43,6 +43,7 @@ export {
 
 export {
   sourceFetch,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   type SourceFetchOptions,
   type SourceFetchResult,
 } from './fetch';

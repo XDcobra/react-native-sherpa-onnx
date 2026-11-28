@@ -167,6 +167,7 @@ export {
   registerSource,
   setDefaultSourceForCategory,
   sourceFetch,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   assertSupportedLayout,
   assertValidLayoutAssets,
   tryGetSource,

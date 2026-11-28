@@ -13,11 +13,18 @@ export interface SourceFetchResult {
   attempt: number;
 }
 
+/**
+ * Default bound for metadata/listing/digest/checksum requests. React Native's
+ * `fetch` has no timeout of its own, so an offline network would hang forever.
+ * Override with `requestPolicy.timeoutMs`; `0` disables the bound.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+
 type NormalizedPolicy = {
   retries: number;
   initialDelayMs: number;
   maxDelayMs: number;
-  timeoutMs?: number;
+  timeoutMs: number;
 };
 
 function normalizePolicy(input?: RequestPolicy): NormalizedPolicy {
@@ -25,7 +32,7 @@ function normalizePolicy(input?: RequestPolicy): NormalizedPolicy {
     retries: Math.max(0, input?.retries ?? 0),
     initialDelayMs: input?.initialDelayMs ?? 1000,
     maxDelayMs: input?.maxDelayMs ?? 10000,
-    timeoutMs: input?.timeoutMs,
+    timeoutMs: input?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
   };
 }
 
@@ -91,7 +98,8 @@ async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs?: number
+  timeoutMs: number,
+  sourceId?: string
 ): Promise<Response> {
   if (!timeoutMs || timeoutMs <= 0) {
     return fetch(url, init);
@@ -112,15 +120,33 @@ async function fetchWithTimeout(
     }
   }
 
-  const timer = setTimeout(() => {
-    timeoutController.abort();
-  }, timeoutMs);
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutError = () =>
+    new DownloadError(
+      DOWNLOAD_ERROR_CODES.NETWORK_FAILED,
+      `request timed out after ${timeoutMs} ms`,
+      { source: sourceId }
+    );
+  // Race so a fetch that ignores the abort signal still fails on time.
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort();
+      reject(timeoutError());
+    }, timeoutMs);
+  });
 
   try {
-    return await fetch(url, {
-      ...init,
-      signal: timeoutController.signal,
-    });
+    return await Promise.race([
+      fetch(url, { ...init, signal: timeoutController.signal }),
+      timeoutPromise,
+    ]);
+  } catch (error) {
+    if (timedOut) {
+      throw timeoutError();
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
     upstream?.removeEventListener('abort', onUpstreamAbort);
@@ -160,7 +186,8 @@ export async function sourceFetch(
           body: options.body,
           signal: ctx.signal,
         },
-        policy.timeoutMs
+        policy.timeoutMs,
+        ctx.sourceId
       );
     } catch (error) {
       transportError = error;

@@ -1,5 +1,5 @@
 import { DownloadError } from '../errors';
-import { sourceFetch } from '../fetch';
+import { DEFAULT_REQUEST_TIMEOUT_MS, sourceFetch } from '../fetch';
 import type { SourceFetchContext } from '../types';
 
 function makeContext(
@@ -153,5 +153,104 @@ describe('sourceFetch', () => {
       const message = error instanceof Error ? error.message : String(error);
       expect(message).not.toContain(token);
     }
+  });
+
+  describe('timeouts', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    const never = () => new Promise<Response>(() => {});
+
+    it('bounds a never-resolving fetch by default as NETWORK_FAILED', async () => {
+      global.fetch = jest.fn(never) as unknown as typeof fetch;
+      const p = sourceFetch('https://example.invalid', makeContext());
+      const assertion = expect(p).rejects.toMatchObject({
+        code: 'DOWNLOAD_NETWORK_FAILED',
+      });
+      await jest.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await assertion;
+      await expect(p).rejects.toBeInstanceOf(DownloadError);
+    });
+
+    it('does not time out before the default elapses', async () => {
+      global.fetch = jest.fn(never) as unknown as typeof fetch;
+      let settled = false;
+      sourceFetch('https://example.invalid', makeContext()).catch(() => {
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+    });
+
+    it('honours requestPolicy.timeoutMs override', async () => {
+      global.fetch = jest.fn(never) as unknown as typeof fetch;
+      const p = sourceFetch(
+        'https://example.invalid',
+        makeContext({ requestPolicy: { timeoutMs: 500 } })
+      );
+      const assertion = expect(p).rejects.toMatchObject({
+        code: 'DOWNLOAD_NETWORK_FAILED',
+      });
+      await jest.advanceTimersByTimeAsync(500);
+      await assertion;
+    });
+
+    it('timeoutMs 0 disables the bound', async () => {
+      global.fetch = jest.fn(never) as unknown as typeof fetch;
+      let settled = false;
+      sourceFetch(
+        'https://example.invalid',
+        makeContext({ requestPolicy: { timeoutMs: 0 } })
+      ).catch(() => {
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(10 * DEFAULT_REQUEST_TIMEOUT_MS);
+      expect(settled).toBe(false);
+    });
+
+    it('retries after a timeout when retries are configured', async () => {
+      global.fetch = jest
+        .fn()
+        .mockImplementationOnce(never)
+        .mockResolvedValueOnce({ ok: true, status: 200 }) as typeof fetch;
+      const p = sourceFetch(
+        'https://example.invalid',
+        makeContext({
+          requestPolicy: {
+            timeoutMs: 100,
+            retries: 1,
+            initialDelayMs: 10,
+            maxDelayMs: 10,
+          },
+        })
+      );
+      await jest.advanceTimersByTimeAsync(200);
+      await expect(p).resolves.toMatchObject({ attempt: 1 });
+    });
+
+    it('keeps user aborts as CANCELLED', async () => {
+      const ac = new AbortController();
+      global.fetch = jest.fn(
+        (_u: string, init?: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener('abort', () => {
+              const e = new Error('aborted');
+              e.name = 'AbortError';
+              rej(e);
+            });
+          })
+      ) as unknown as typeof fetch;
+      const p = sourceFetch(
+        'https://example.invalid',
+        makeContext({ signal: ac.signal })
+      );
+      const assertion = expect(p).rejects.toMatchObject({
+        code: 'DOWNLOAD_CANCELLED',
+      });
+      ac.abort();
+      await assertion;
+    });
   });
 });
