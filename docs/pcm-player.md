@@ -144,7 +144,7 @@ function pause(): Promise<void>;
 await player.pause();
 ```
 
-Stops the output and keeps the position; no `onPosition` events fire while paused.
+Stops the output and keeps the position; no `onPosition` events fire while paused. `getStatus()` reports the same position for as long as the player stays paused (the call resolves once the output has settled, a few ms after the request).
 
 Pausing a paused player resolves without an error and changes nothing.
 

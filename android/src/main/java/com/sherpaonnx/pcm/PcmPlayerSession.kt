@@ -18,6 +18,10 @@ private const val DEFAULT_MAX_BUFFERED_MS = 300
 private const val DRAIN_WAIT_MS = 10L
 private const val WRITE_WAIT_MS = 200L
 private const val DEFAULT_POSITION_INTERVAL_MS = 50
+// A paused track is settled once its head stood still for 40 ms (a mixer period is 20 ms).
+private const val POSITION_SETTLE_POLL_MS = 5L
+private const val POSITION_SETTLE_STABLE_NS = 40_000_000L
+private const val POSITION_SETTLE_MAX_NS = 200_000_000L
 
 private data class ChunkSlot(
   val data: FloatArray,
@@ -69,6 +73,12 @@ internal class PcmPlayerSession(
   @Volatile private var headPosAtCycleStart: Long = 0L
   @Volatile private var framesWrittenInCycle: Long = 0L
   @Volatile private var seekPositionSamples: Long = 0L
+  /**
+   * Absolute sample the playhead stood at once [pause] had settled; -1 while not held.
+   * The track keeps moving its head for a few ms after `pause()` returns (the mixer
+   * period), so a read before the track settled would differ from every later read.
+   */
+  @Volatile private var heldPositionSample: Long = -1L
   private val endedEmitted = AtomicBoolean(false)
 
   // Lock to serialize seek/restart operations
@@ -489,6 +499,7 @@ internal class PcmPlayerSession(
       headPosAtCycleStart = track.playbackHeadPosition.toLong()
       framesWrittenInCycle = 0
       seekPositionSamples = sampleIndex
+      heldPositionSample = -1L
       endedEmitted.set(false)
 
       // 6. Restart drain from new position (queue fills while we may stay paused)
@@ -530,6 +541,8 @@ internal class PcmPlayerSession(
   /** Absolute playback sample index (seek base + frames played in this cycle). */
   private fun absolutePlaybackSample(): Long {
     if (destroyed || sampleRate <= 0) return seekPositionSamples
+    val held = heldPositionSample
+    if (held >= 0L) return held
     val headPos = try {
       track.playbackHeadPosition.toLong()
     } catch (_: IllegalStateException) {
@@ -555,7 +568,51 @@ internal class PcmPlayerSession(
   fun pause() {
     if (destroyed) return
     stopPositionReporting()
+    val wasPlaying = try {
+      track.playState == AudioTrack.PLAYSTATE_PLAYING
+    } catch (_: IllegalStateException) {
+      false
+    }
     track.pause()
+    if (wasPlaying) holdSettledPosition()
+  }
+
+  /**
+   * Wait until the head stops moving after a pause (it runs on by up to one mixer
+   * period), then keep that sample as the paused position. A paused player reports
+   * one position, whenever it is read.
+   */
+  private fun holdSettledPosition() {
+    val start = System.nanoTime()
+    var last = try {
+      track.playbackHeadPosition.toLong()
+    } catch (_: IllegalStateException) {
+      return
+    }
+    var stableSince = start
+    while (true) {
+      try {
+        Thread.sleep(POSITION_SETTLE_POLL_MS)
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        break
+      }
+      val now = System.nanoTime()
+      val head = try {
+        track.playbackHeadPosition.toLong()
+      } catch (_: IllegalStateException) {
+        break
+      }
+      if (head != last) {
+        last = head
+        stableSince = now
+      } else if (now - stableSince >= POSITION_SETTLE_STABLE_NS) {
+        break
+      }
+      if (now - start >= POSITION_SETTLE_MAX_NS) break
+    }
+    val played = (last - headPosAtCycleStart).coerceAtLeast(0)
+    heldPositionSample = seekPositionSamples + played
   }
 
   /**
@@ -573,6 +630,7 @@ internal class PcmPlayerSession(
     }
     if (playing) return
     val sample = absolutePlaybackSample()
+    heldPositionSample = -1L
     // wasPlaying is false while paused; seek keeps pause, then we play.
     if (!seekToSample(sample)) {
       android.util.Log.w(
