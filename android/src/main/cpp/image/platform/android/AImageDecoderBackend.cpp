@@ -8,6 +8,7 @@
 #endif
 
 #include "platform/android/AImageDecoderBackend.h"
+#include "codec/CodecTypes.h"
 
 #include "ImageDecoder.h"
 
@@ -107,7 +108,9 @@ DecodeResult AImageDecoderBackend::Decode(const uint8_t* data, size_t size,
     return out;
   }
   out.errorCode = "IMAGE_HW_DECODER_UNAVAILABLE";
-  out.errorMessage = "os-too-old";
+  out.errorMessage = codec::OsTooOldMessage(
+      ProviderName(), DecodeFormatName(ImageDecoder::DetectFormat(data, size)),
+      codec::Direction::Decode, kAImageDecoderMinOs);
   return out;
 }
 

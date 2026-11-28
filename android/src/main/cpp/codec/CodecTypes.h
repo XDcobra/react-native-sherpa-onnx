@@ -162,6 +162,11 @@ struct Provider {
   ProviderCaps caps;
   bool available = true;
   Reason unavailableReason = Reason::None;
+  /**
+   * The first OS version with this provider (`iOS 17.4`, `Android API 30`),
+   * for a provider registered `Reason::OsTooOld`: the error names it.
+   */
+  std::string minOs;
   int rank = 0;
 };
 
@@ -171,7 +176,10 @@ struct Attempt {
   Origin origin = Origin::Platform;
   Reason reason = Reason::None;
   std::string code;
-  /** Which limit rejected the stream, e.g. `max-width 640>512`; may be empty. */
+  /**
+   * Which limit rejected the stream (`max-width 640>512`) or which OS the
+   * provider needs (`h264 encode needs iOS 17.4`); may be empty.
+   */
   std::string detail;
 };
 
@@ -238,6 +246,21 @@ ResourceClass ResourceFor(const Request& req, Tier tier);
 const char* ErrorCodeFor(const Request& req, Reason reason, Tier attempted);
 std::string EscapeJson(const std::string& s);
 std::string DecisionToJson(const Decision& d);
+/**
+ * What an `os-too-old` provider needs: `h264 encode needs iOS 17.4` (`a newer
+ * OS` when `minOs` is empty).
+ */
+std::string OsTooOldDetail(const std::string& codec, Direction dir,
+                           const std::string& minOs);
+/** `os-too-old: <provider> <OsTooOldDetail>`, the message of a gated backend. */
+std::string OsTooOldMessage(const std::string& provider, const std::string& codec,
+                            Direction dir, const std::string& minOs);
+/**
+ * The message of a request no provider took: the reason, then each provider
+ * with what rejected it (`unsupported-stream: c2.android.hevc.encoder
+ * max-width 640>512`, `os-too-old: vt.sw h264 encode needs iOS 17.4`).
+ */
+std::string EmptyPlanMessage(Reason reason, const std::vector<Attempt>& attempts);
 
 }  // namespace codec
 }  // namespace sherpa_onnx

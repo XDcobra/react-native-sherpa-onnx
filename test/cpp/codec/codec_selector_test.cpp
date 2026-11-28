@@ -225,3 +225,52 @@ TEST_F(CodecSelectorTest, ErrorCodeForKeepsSwDisabledForAMissingBundledCodec) {
   EXPECT_STREQ(ErrorCodeFor(dec, Reason::Disabled, Tier::Software),
                kErrVideoSwDecoderDisabled);
 }
+
+// iOS 16: VideoToolbox's software encoder needs iOS 17.4, so a software H.264
+// export has no encoder. The error said only "os-too-old"; it now names the
+// provider, the codec and the OS version the provider needs.
+TEST_F(CodecSelectorTest, OsTooOldErrorNamesProviderCodecAndMinimumOs) {
+  Provider hw = Hw("vt.hw");
+  hw.dir = Direction::Encode;
+  hw.tier = Tier::Unknown;
+  CodecCatalog::Instance().Register(hw);
+  Provider sw = Sw("vt.sw");
+  sw.dir = Direction::Encode;
+  sw.available = false;
+  sw.unavailableReason = Reason::OsTooOld;
+  sw.minOs = "iOS 17.4";
+  CodecCatalog::Instance().Register(sw);
+
+  Request req = CpuReq();
+  req.dir = Direction::Encode;
+  req.use = Use::Export;
+  req.policy = Policy::Software;
+  auto result = Select<FakeBackend>(
+      req, CodecArbiter::Instance(),
+      [](const Provider&) -> Result<std::unique_ptr<FakeBackend>> {
+        return {};
+      });
+  ASSERT_FALSE(result.ok());
+  EXPECT_EQ(result.status.errorCode, kErrVideoEncoderUnavailable);
+  EXPECT_EQ(result.status.errorMessage,
+            "os-too-old: vt.sw h264 encode needs iOS 17.4");
+}
+
+// The image encoder's own empty plan (no Select) and the gated backends word
+// it the same way.
+TEST_F(CodecSelectorTest, EmptyPlanMessageNamesEveryOsTooOldProvider) {
+  Attempt a;
+  a.provider = "AndroidBitmap";
+  a.reason = Reason::OsTooOld;
+  a.detail = OsTooOldDetail("png", Direction::Encode, "Android API 30");
+  EXPECT_EQ(EmptyPlanMessage(Reason::OsTooOld, {a}),
+            "os-too-old: AndroidBitmap png encode needs Android API 30");
+  EXPECT_EQ(OsTooOldMessage("AImageDecoder", "heic", Direction::Decode, "Android API 30"),
+            "os-too-old: AImageDecoder heic decode needs Android API 30");
+  EXPECT_EQ(OsTooOldDetail("h264", Direction::Decode, ""), "h264 decode needs a newer OS");
+  // No detail: the bare reason, as before.
+  Attempt bare;
+  bare.provider = "x";
+  bare.reason = Reason::NotPresent;
+  EXPECT_EQ(EmptyPlanMessage(Reason::NotPresent, {bare}), "not-present");
+}

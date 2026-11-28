@@ -7,6 +7,8 @@
 #endif
 
 #include "platform/android/AndroidBitmapEncodeBackend.h"
+#include "ImageFrameEncoder.h"
+#include "codec/CodecTypes.h"
 
 #include <android/bitmap.h>
 #include <android/data_space.h>
@@ -70,6 +72,11 @@ int32_t CompressFormatFor(ExportFormat format) {
   return -1;
 }
 
+std::string OsTooOld(ExportFormat format) {
+  return codec::OsTooOldMessage("AndroidBitmap", ExportFormatName(format),
+                                codec::Direction::Encode, kAndroidBitmapEncodeMinOs);
+}
+
 }  // namespace
 
 bool AndroidBitmapCompressAvailable() {
@@ -101,7 +108,7 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
                       "AndroidBitmap_compress does not encode this format");
   }
   if (!AndroidBitmapCompressAvailable()) {
-    return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
+    return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", OsTooOld(format));
   }
 
   if (__builtin_available(android 30, *)) {
@@ -137,7 +144,7 @@ ExportResult AndroidBitmapEncodeBackend::Encode(const uint8_t* rgb, int width,
     return ok;
   }
 
-  return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", "os-too-old");
+  return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE", OsTooOld(format));
 }
 
 }  // namespace image

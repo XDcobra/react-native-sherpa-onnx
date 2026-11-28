@@ -282,6 +282,16 @@ Status VideoToolboxEncoder::Configure(const VideoTrackInfo& track, int bitrate) 
   if (track.codedWidth <= 0 || track.codedHeight <= 0) {
     return Status::Fail(kErrInvalidArgument, "encoder size");
   }
+  if (mode_ == Mode::Software) {
+    // Below iOS 17.4 VideoToolbox cannot be asked for its software encoder: a
+    // session would pick the hardware one.
+    bool osAtLeast174 = false;
+    if (@available(iOS 17.4, *)) {
+      osAtLeast174 = true;
+    }
+    const Status gate = VtSoftwareEncodeOsGate(osAtLeast174, VideoCodecName(track.codec));
+    if (!gate.ok) return gate;
+  }
   impl_ = std::make_unique<Impl>();
   impl_->width = track.codedWidth;
   impl_->height = track.codedHeight;

@@ -171,6 +171,7 @@ void SampleBufferVideoRenderer::ExpectFirstFrame(int64_t ptsUs) {
 
 void SampleBufferVideoRenderer::ReportFirstFrame() {
   firstShown_ = true;
+  late_.OnFirstShown(lowestQueuedUs_, &stats_);
   if (onFirstFrameShown) onFirstFrameShown(gen_, lowestQueuedUs_);
 }
 
@@ -224,7 +225,7 @@ void SampleBufferVideoRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vs
   if (!firstShown_ && pastTargetQueued_ > 0 && now - pastTargetSinceNs_ >= kFirstFrameMaxWaitNs) {
     ReportFirstFrame();
   }
-  late_.OnClock(clockUs, now);
+  late_.OnClock(clockUs, now, &stats_);
   // The layer shows frames by its timebase; "ended" waits until the clock
   // reaches the last queued frame instead of firing when feeding stops.
   if (eosPending_ && clockUs >= lastQueuedPtsUs_) {

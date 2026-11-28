@@ -63,7 +63,8 @@ void RegisterPlatformImageProviders() {
   using sherpa_onnx::codec::Provider;
   using sherpa_onnx::codec::Reason;
   using sherpa_onnx::codec::Tier;
-  auto add = [](const char* name, const char* codec, bool avail, Reason reason) {
+  auto add = [](const char* name, const char* codec, bool avail, Reason reason,
+                const char* minOs) {
     Provider p;
     p.media = Media::Image;
     p.dir = Direction::Decode;
@@ -73,6 +74,7 @@ void RegisterPlatformImageProviders() {
     p.name = name;
     p.available = avail;
     p.unavailableReason = reason;
+    p.minOs = minOs;
     p.rank = 0;
     CodecCatalog::Instance().Register(std::move(p));
   };
@@ -87,10 +89,10 @@ void RegisterPlatformImageProviders() {
   }
   for (const char* codec : {"jpeg", "png", "webp", "gif", "bmp", "heic"}) {
     add("AImageDecoder", codec, aid,
-        aid ? Reason::None : Reason::OsTooOld);
+        aid ? Reason::None : Reason::OsTooOld, kAImageDecoderMinOs);
   }
   add("ImageDecoder.java", "heic", api28 && !aid,
-      api28 ? Reason::None : Reason::OsTooOld);
+      api28 ? Reason::None : Reason::OsTooOld, kKotlinImageDecoderMinOs);
 #endif
   CodecCatalog::Instance().SetRank("stb", 1);
 }

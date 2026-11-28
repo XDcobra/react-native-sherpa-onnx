@@ -114,11 +114,15 @@ void AppendTier(std::vector<const Provider*> candidates, bool wantHw,
     if (wantHw && !IsHw(*p)) continue;
     if (!wantHw && !IsSw(*p)) continue;
     if (!p->available) {
-      plan->skipped.push_back(
+      Attempt skip =
           SkipOf(*p,
                  p->unavailableReason == Reason::None ? Reason::NotPresent
                                                       : p->unavailableReason,
-                 req));
+                 req);
+      if (skip.reason == Reason::OsTooOld) {
+        skip.detail = OsTooOldDetail(p->codec, p->dir, p->minOs);
+      }
+      plan->skipped.push_back(std::move(skip));
       continue;
     }
     std::string why;

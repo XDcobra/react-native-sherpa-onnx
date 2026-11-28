@@ -115,7 +115,7 @@ Status VideoToolboxDecoder::Configure(const VideoTrackInfo& track) {
     if (@available(iOS 17.0, *)) {
       osAtLeast17 = true;
     }
-    const Status gate = VtSoftwareDecodeOsGate(osAtLeast17);
+    const Status gate = VtSoftwareDecodeOsGate(osAtLeast17, VideoCodecName(track.codec));
     if (!gate.ok) return gate;
   }
   std::vector<std::vector<uint8_t>> sps, pps, vps;

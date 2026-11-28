@@ -7,6 +7,9 @@
 namespace sherpa_onnx {
 namespace image {
 
+/** `AndroidBitmap_compress`: Android API 30. */
+inline constexpr const char* kAndroidBitmapEncodeMinOs = "Android API 30";
+
 bool AndroidBitmapCompressAvailable();
 
 class AndroidBitmapEncodeBackend : public ImageEncodeBackend {
