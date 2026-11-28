@@ -60,7 +60,17 @@ export function autoModelFileSource(
 export async function listAssetModels(): Promise<
   Array<{
     folder: string;
-    hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'unknown';
+    hint:
+      | 'stt'
+      | 'tts'
+      | 'alignment'
+      | 'enhancement'
+      | 'vad'
+      | 'kws'
+      | 'audiotagging'
+      | 'diarization'
+      | 'speakerembedding'
+      | 'unknown';
   }>
 > {
   return SherpaOnnx.listAssetModels();
@@ -79,7 +89,17 @@ export async function listModelsAtPath(
 ): Promise<
   Array<{
     folder: string;
-    hint: 'stt' | 'tts' | 'alignment' | 'enhancement' | 'unknown';
+    hint:
+      | 'stt'
+      | 'tts'
+      | 'alignment'
+      | 'enhancement'
+      | 'vad'
+      | 'kws'
+      | 'audiotagging'
+      | 'diarization'
+      | 'speakerembedding'
+      | 'unknown';
   }>
 > {
   return SherpaOnnx.listModelsAtPath(path, recursive);

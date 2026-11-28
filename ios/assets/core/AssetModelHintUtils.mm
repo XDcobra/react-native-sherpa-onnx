@@ -70,6 +70,39 @@ NSString *SherpaOnnxInferModelHint(NSString *folderName) {
     return @"audiotagging";
   }
 
+  // Diarization before STT: NeMo Sortformer packs contain "nemo".
+  NSArray<NSString *> *diarizationHints = @[
+    @"pyannote",
+    @"diarization",
+    @"sortformer",
+    @"speaker-segmentation",
+    @"speaker_segmentation"
+  ];
+  for (NSString *hint in diarizationHints) {
+    if ([name containsString:hint]) {
+      return @"diarization";
+    }
+  }
+
+  // Speaker embedding before STT: TitaNet / SpeakerNet files start with "nemo_".
+  NSArray<NSString *> *speakerEmbeddingHints = @[
+    @"titanet",
+    @"speakernet",
+    @"speakerverification",
+    @"wespeaker",
+    @"3dspeaker",
+    @"campplus",
+    @"cam++",
+    @"eres2net",
+    @"speaker-embedding",
+    @"speaker_embedding"
+  ];
+  for (NSString *hint in speakerEmbeddingHints) {
+    if ([name containsString:hint]) {
+      return @"speakerembedding";
+    }
+  }
+
   NSArray<NSString *> *sttHints = @[
     @"zipformer",
     @"paraformer",
