@@ -130,6 +130,8 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
   s.audioDrained = false;
   s.atLiveEdge = false;
   s.positionUs = clamped;
+  // The seek flushes the outputs and feeds them again.
+  s.refeedOnStart = false;
   std::vector<PreviewEffect> fx;
   if (reason) {
     PreviewEffect c = Eff(PreviewEffectKind::EmitSeekClamped);
@@ -179,6 +181,12 @@ HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
     }
     return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }
+  if (s.resumeAfter && s.refeedOnStart) {
+    // The output may have lost what it held: on from the position, fed again.
+    HandleResult r = BeginSeek(s, nowMediaUs, SeekMode::Accurate, true, from);
+    r.state.atLiveEdge = s.atLiveEdge;
+    return r;
+  }
   if (s.resumeAfter) {
     s.state = PreviewState::Playing;
     PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
@@ -190,6 +198,37 @@ HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
     s.state = PreviewState::Paused;
   }
   return Ok(s, std::move(fx), from);
+}
+
+HandleResult Unchanged(const ControllerState& s) {
+  HandleResult r;
+  r.state = s;
+  return r;
+}
+
+// The sound output may have lost what it held (`reset`: the platform says it
+// flushed it) or may not run (the app is back from the background with a
+// start pending or a clock standing still). A preview that plays, or is going
+// to, starts its output again where it is: a seek there flushes it, feeds it
+// again and changes the clock's rate once. Setting the rate alone left the
+// output stopped for good after iOS suspended the app while a start was
+// pending. After a reset any other preview seeks on its next start; a paused
+// output that was not reset starts after the return as it is.
+HandleResult RestartOutput(ControllerState s, bool reset, bool clockStalled,
+                           int64_t nowMediaUs, PreviewState from) {
+  if (from == PreviewState::Playing && (reset || clockStalled)) {
+    HandleResult r = BeginSeek(s, nowMediaUs, SeekMode::Accurate, true, from);
+    r.state.atLiveEdge = s.atLiveEdge;
+    return r;
+  }
+  if (from == PreviewState::Seeking && s.resumeAfter) {
+    // The running seek starts over at its target; its command carries over.
+    HandleResult r = BeginSeek(s, s.pendingSeekUs, s.pendingSeekMode, true, from);
+    r.state.atLiveEdge = s.atLiveEdge;
+    return r;
+  }
+  if (reset && from != PreviewState::Playing && s.audioPlayable) s.refeedOnStart = true;
+  return Unchanged(s);
 }
 
 }  // namespace
@@ -252,6 +291,9 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       return Ok(s, std::move(fx), from);
     }
     case PreviewInputKind::Play: {
+      // A play of its own: the background's hold is over.
+      s.resumeOnForeground = false;
+      s.resumeAtLiveEdge = false;
       if (from == PreviewState::Ended) {
         return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
       }
@@ -277,6 +319,14 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
           return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
         }
         return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/true);
+      }
+      if (s.refeedOnStart) {
+        // The output may have lost what it held while the app was in the
+        // background: it plays from the position after a seek there.
+        HandleResult r = BeginSeek(s, nowMediaUs, SeekMode::Accurate, true, from);
+        r.state.atLiveEdge = s.atLiveEdge && s.isRecording;
+        r.effects.push_back(Eff(PreviewEffectKind::ResolvePlay));
+        return r;
       }
       // Following the edge stays as it was: it starts at the edge (the start
       // or seekToLiveEdge) and ends with a pause or a seek elsewhere.
@@ -307,6 +357,9 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       return Ok(s, std::move(fx), from);
     }
     case PreviewInputKind::Pause: {
+      // Paused on purpose: it stays paused when the app comes back.
+      s.resumeOnForeground = false;
+      s.resumeAtLiveEdge = false;
       if (from == PreviewState::Seeking) {
         s.resumeAfter = false;
         std::vector<PreviewEffect> fx;
@@ -516,15 +569,45 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       return inner;
     }
     case PreviewInputKind::AppBackground: {
-      if ((from != PreviewState::Playing && from != PreviewState::Buffering) ||
-          !s.pauseOnBackground) {
-        HandleResult r;
-        r.state = s;
-        return r;
-      }
+      // Playing, or a seek or a hold that was going to play on: a seek that
+      // runs into the background no longer starts playback there.
+      if (!WasPlaying(s, from)) return Unchanged(s);
+      // A preview that asked to keep playing keeps playing, unless the app is
+      // suspended in the background (iOS without the `audio` background mode):
+      // then it holds and plays on when the app is back.
+      if (!s.pauseOnBackground && !input.suspends) return Unchanged(s);
       PreviewInput pause;
       pause.kind = PreviewInputKind::Pause;
-      return Handle(s, pause, nowMediaUs, nowNs);
+      HandleResult r = Handle(s, pause, nowMediaUs, nowNs);
+      if (r.status.ok && !s.pauseOnBackground) {
+        r.state.resumeOnForeground = true;
+        r.state.resumeAtLiveEdge = s.atLiveEdge;
+      }
+      return r;
+    }
+    case PreviewInputKind::AppForeground: {
+      if (!Active(from) || from == PreviewState::Preparing) return Unchanged(s);
+      if (s.resumeOnForeground) {
+        const bool followed = s.resumeAtLiveEdge;
+        s.resumeOnForeground = false;
+        s.resumeAtLiveEdge = false;
+        if (from == PreviewState::Paused || from == PreviewState::Seeking) {
+          // Back to playing, with the output flushed and fed again: a seek
+          // to the position (or to the target of the seek that ran), still
+          // following the live edge if it did.
+          const bool seeking = from == PreviewState::Seeking;
+          HandleResult r =
+              BeginSeek(s, seeking ? s.pendingSeekUs : nowMediaUs,
+                        seeking ? s.pendingSeekMode : SeekMode::Accurate, true, from);
+          r.state.atLiveEdge = followed && s.isRecording;
+          return r;
+        }
+      }
+      return RestartOutput(s, /*reset=*/false, input.clockStalled, nowMediaUs, from);
+    }
+    case PreviewInputKind::AudioOutputReset: {
+      if (!Active(from) || from == PreviewState::Preparing) return Unchanged(s);
+      return RestartOutput(s, /*reset=*/true, false, nowMediaUs, from);
     }
     case PreviewInputKind::RendererFailed: {
       if (!Active(from)) return Illegal(s, input.kind);

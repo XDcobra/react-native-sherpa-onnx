@@ -31,7 +31,14 @@ class SampleBufferAudioRenderer : public IAudioRenderer {
   void Close() override;
 
  private:
+  struct ResetHook;
+  /** Stops the current renderer's flush observer (the hook no longer calls the owner). */
+  void StopWatching();
+
   void* renderer_ = nullptr;
+  /** The observer of the renderer's automatic flush, and what it calls. */
+  void* flushObserver_ = nullptr;
+  std::shared_ptr<ResetHook> hook_;
   void* synchronizer_ = nullptr;
   const void* formatDesc_ = nullptr;  // CMAudioFormatDescriptionRef
   /** The renderer reported its failure (once). */
@@ -73,6 +80,8 @@ class SynchronizerClock : public IPlaybackClock {
    * without sound.
    */
   bool ContinueWithoutAudio(double rate, int64_t atMediaUs) override;
+  /** Asked for a rate above 0 while the synchronizer's timebase stands still. */
+  bool Stalled() override;
 
  private:
   void* synchronizer_ = nullptr;

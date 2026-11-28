@@ -45,6 +45,10 @@ typedef NS_ENUM(NSInteger, PaAudioProfile) {
 
 + (instancetype)shared;
 
+// Whether the app plays sound in the background (`UIBackgroundModes` has `audio`).
+// Without it iOS suspends the app soon after it went to the background.
++ (BOOL)appPlaysAudioInBackground;
+
 // Owner lifecycle
 - (void)acquireIntent:(PaAudioSessionIntent *)intent;
 - (void)releaseIntent:(NSString *)ownerId;

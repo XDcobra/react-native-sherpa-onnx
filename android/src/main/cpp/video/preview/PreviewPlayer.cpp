@@ -36,6 +36,12 @@ namespace preview {
 
 namespace {
 
+// The output says when the platform dropped what it held (on its own thread);
+// the next pump restarts it (HandleOutputReset).
+void WatchOutputReset(IAudioRenderer* r, std::atomic<bool>* pending) {
+  if (r != nullptr) r->onOutputReset = [pending] { pending->store(true); };
+}
+
 /** Close the renderer that holds the view and drop it (`CloseHeld` of the shared slot). */
 void CloseHeld(std::shared_ptr<IVideoRenderer>& slot) {
   if (slot) {
@@ -280,6 +286,7 @@ void PreviewPlayer::SetAudioRenderer(IAudioRenderer* r) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   if (r != audio_) afeed_.reset();
   audio_ = r;
+  WatchOutputReset(audio_, &outputResetPending_);
 }
 
 void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
@@ -288,6 +295,7 @@ void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
   afeed_.reset();
   ownedAudio_ = std::move(r);
   audio_ = ownedAudio_.get();
+  WatchOutputReset(audio_, &outputResetPending_);
 }
 
 bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
@@ -538,6 +546,38 @@ void PreviewPlayer::AudioInterrupted(const std::string& reason) {
     Post(in, state_.positionUs, NowNs());
   }
   audioInterruption_ = why;
+}
+
+void PreviewPlayer::AppLifecycle(bool background, bool suspends) {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  PreviewInput in;
+  in.kind = background ? PreviewInputKind::AppBackground : PreviewInputKind::AppForeground;
+  in.suspends = suspends;
+  if (!background && clock_ && clockRate_ > 0) in.clockStalled = clock_->Stalled();
+  const PreviewState before = state_.state;
+  const bool held = state_.resumeOnForeground;
+  const uint64_t gen = state_.gen;
+  Post(in, state_.positionUs, NowNs());
+  VIDEO_LOGI("video.preview.lifecycle id=%s %s suspends=%d stalled=%d held=%d %s -> %s seek=%d",
+             id_.c_str(), background ? "background" : "foreground", suspends ? 1 : 0,
+             in.clockStalled ? 1 : 0, (held || state_.resumeOnForeground) ? 1 : 0,
+             PreviewStateName(before), PreviewStateName(state_.state),
+             state_.gen != gen ? 1 : 0);
+}
+
+void PreviewPlayer::HandleOutputReset() {
+  if (!outputResetPending_.exchange(false)) return;
+  if (!state_.audioPlayable || audio_ == nullptr) return;
+  // One restart per second at most: the restart opens the output again, and an
+  // output that kept reporting resets must not keep the preview seeking.
+  const int64_t now = NowNs();
+  if (lastOutputResetNs_ > 0 && now - lastOutputResetNs_ < 1'000'000'000LL) return;
+  lastOutputResetNs_ = now;
+  VIDEO_LOGI("video.preview id=%s sound output reset in state %s", id_.c_str(),
+             PreviewStateName(state_.state));
+  PreviewInput in;
+  in.kind = PreviewInputKind::AudioOutputReset;
+  Post(in, state_.positionUs, now);
 }
 
 void PreviewPlayer::SetVolume(float v) {
@@ -1320,6 +1360,7 @@ void PreviewPlayer::PumpOnce() {
   }
   if (pendingVideo_) AttachWaitingVideo();
   HandleAudioFailure();
+  HandleOutputReset();
   int64_t clockUs = state_.positionUs;
   if (clock_) clockUs = clock_->NowMediaUs();
   // An audio-mastered clock (iOS synchronizer) already is the audio time. The
@@ -2407,17 +2448,22 @@ std::vector<std::string> PreviewRegistry::Ids() {
   return out;
 }
 
-void PreviewRegistry::NotifyAppBackground() {
+void PreviewRegistry::NotifyAppBackground(bool suspends) {
   std::vector<std::shared_ptr<PreviewPlayer>> players;
   {
     std::lock_guard<std::mutex> lock(mu_);
     for (const auto& kv : map_) players.push_back(kv.second);
   }
-  for (const auto& p : players) {
-    PreviewInput in;
-    in.kind = PreviewInputKind::AppBackground;
-    p->Post(in, p->state().positionUs);
+  for (const auto& p : players) p->AppLifecycle(true, suspends);
+}
+
+void PreviewRegistry::NotifyAppForeground() {
+  std::vector<std::shared_ptr<PreviewPlayer>> players;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& kv : map_) players.push_back(kv.second);
   }
+  for (const auto& p : players) p->AppLifecycle(false, false);
 }
 
 void PreviewRegistry::NotifyAudioInterrupted(const std::string& reason) {

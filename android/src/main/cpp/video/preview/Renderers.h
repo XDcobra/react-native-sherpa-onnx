@@ -139,6 +139,13 @@ class IAudioRenderer {
   virtual int64_t UnderrunCount() { return -1; }
 
   std::function<void(Status)> onFailed;
+  /**
+   * The platform dropped what the output held (iOS: the sample buffer renderer
+   * flushed itself, e.g. on a route or output change). Called on any thread;
+   * the owner feeds the output again from the position. Set before the output
+   * plays and not changed while it does.
+   */
+  std::function<void()> onOutputReset;
 };
 
 }  // namespace preview

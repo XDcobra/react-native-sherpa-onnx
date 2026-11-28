@@ -34,6 +34,8 @@ class IPlaybackClock {
     (void)atMediaUs;
     return false;
   }
+  /** It was asked to run but its time stands still (the iOS synchronizer's timebase). */
+  virtual bool Stalled() { return false; }
 };
 
 class MonotonicClock : public IPlaybackClock {

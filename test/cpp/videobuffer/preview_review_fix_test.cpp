@@ -257,3 +257,37 @@ TEST(PreviewReviewFix, AppBackgroundPausesOnlyPreviewsThatAskedForIt) {
   PreviewRegistry::Instance().Release(staying->id());
   VideoRegistry::Instance().Release(entry->id());
 }
+
+// iOS suspends an app without the `audio` background mode: there the previews
+// that asked to keep playing hold too, and the return plays them on after a
+// seek to where they held; the one that asked to pause stays paused.
+TEST(PreviewReviewFix, ASuspendedAppHoldsEveryPreviewAndTheReturnRestoresTheirState) {
+  auto src = std::make_unique<MemoryPacketSource>();
+  test::FillIpp(src.get(), 30, 15, false);
+  auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+  ASSERT_TRUE(entry);
+  auto make = [&](bool pauseOnBackground) {
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    opts.controller.pauseOnBackground = pauseOnBackground;
+    auto p = PreviewRegistry::Instance().Create(entry, opts);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Prepared}, 0).status.ok);
+    EXPECT_TRUE(p->Post({PreviewInputKind::Play}, 0).status.ok);
+    return p;
+  };
+  auto pausing = make(true);
+  auto keeping = make(false);
+  PreviewRegistry::Instance().NotifyAppBackground(/*suspends=*/true);
+  EXPECT_EQ(pausing->state().state, PreviewState::Paused);
+  EXPECT_EQ(keeping->state().state, PreviewState::Paused);
+  const uint64_t gen = keeping->state().gen;
+  PreviewRegistry::Instance().NotifyAppForeground();
+  EXPECT_EQ(pausing->state().state, PreviewState::Paused);
+  // Without a view the seek's first frame is shown at once: playing again.
+  EXPECT_EQ(keeping->state().state, PreviewState::Playing);
+  EXPECT_EQ(keeping->state().gen, gen + 1) << "back through a seek (flush and feed)";
+  PreviewRegistry::Instance().Release(pausing->id());
+  PreviewRegistry::Instance().Release(keeping->id());
+  VideoRegistry::Instance().Release(entry->id());
+}

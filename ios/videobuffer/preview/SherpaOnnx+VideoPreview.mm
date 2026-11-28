@@ -95,12 +95,35 @@ void InstallPreviewSink(SherpaOnnx *mod) {
 
 // Like Android's onHostPause: the app went to the background, so every playing
 // preview that asked for pauseOnBackground pauses (one shared registry path).
-// The observer exists while at least one preview does.
+// Unlike Android, iOS suspends an app without the `audio` background mode
+// there: a sound output started (or a seek's start pending) at that moment did
+// not start again after the return (rate 1, timebase stopped, the renderer
+// taking no data). So without that mode the other playing previews hold too,
+// and when the app is back each held preview plays on from where it was after
+// a seek there (its output flushed and fed again, one rate change).
+// The observers exist while at least one preview does.
 id gBackgroundObserver = nil;
+id gForegroundObserver = nil;
 // Like Android's audio focus loss: an audio session interruption (a call, an
 // alarm, another app's sound) pauses the previews that play sound and emits
 // audioInterrupted { reason: 'sessionInterruption' }.
 id gInterruptionObserver = nil;
+
+// An interruption that only says the system suspended the app (and its audio
+// session) while it was in the background, which iOS before 16 reports when
+// the app is back: the return restores the previews, it is no interruption.
+bool InterruptionWasSuspension(NSNotification *note) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  if ([note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue]) return true;
+  if (@available(iOS 14.5, *)) {
+    NSNumber *reason = note.userInfo[AVAudioSessionInterruptionReasonKey];
+    return reason != nil &&
+           reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonAppWasSuspended;
+  }
+#pragma clang diagnostic pop
+  return false;
+}
 
 void InstallBackgroundObserver() {
   @synchronized([UIApplication class]) {
@@ -110,7 +133,15 @@ void InstallBackgroundObserver() {
                     object:nil
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification *) {
-                  PreviewRegistry::Instance().NotifyAppBackground();
+                  PreviewRegistry::Instance().NotifyAppBackground(
+                      ![PaAudioSessionCoordinator appPlaysAudioInBackground]);
+                }];
+    gForegroundObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:UIApplicationWillEnterForegroundNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *) {
+                  PreviewRegistry::Instance().NotifyAppForeground();
                 }];
     gInterruptionObserver = [[NSNotificationCenter defaultCenter]
         addObserverForName:AVAudioSessionInterruptionNotification
@@ -119,7 +150,8 @@ void InstallBackgroundObserver() {
                 usingBlock:^(NSNotification *note) {
                   NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
                   if (type != nil &&
-                      type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan) {
+                      type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan &&
+                      !InterruptionWasSuspension(note)) {
                     PreviewRegistry::Instance().NotifyAudioInterrupted("sessionInterruption");
                   }
                 }];
@@ -131,6 +163,10 @@ void RemoveBackgroundObserverIfIdle() {
     if (gBackgroundObserver == nil || !PreviewRegistry::Instance().Ids().empty()) return;
     [[NSNotificationCenter defaultCenter] removeObserver:gBackgroundObserver];
     gBackgroundObserver = nil;
+    if (gForegroundObserver != nil) {
+      [[NSNotificationCenter defaultCenter] removeObserver:gForegroundObserver];
+      gForegroundObserver = nil;
+    }
     if (gInterruptionObserver != nil) {
       [[NSNotificationCenter defaultCenter] removeObserver:gInterruptionObserver];
       gInterruptionObserver = nil;
