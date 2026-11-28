@@ -124,7 +124,7 @@ else()
 endif()
 add_test(NAME utf8_lenient_test COMMAND $<TARGET_FILE:utf8_lenient_test>)
 
-# Spectrum visualization: µs duration / frame spacing from the samples, sidecar v2 (no FFmpeg)
+# Spectrum visualization: µs duration / frame spacing from the samples, sidecar v1 (no FFmpeg)
 set(AUDIO_VIZ_JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio")
 add_executable(audio_visualization_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/audio_conversion/audio_visualization_host_test.cpp"

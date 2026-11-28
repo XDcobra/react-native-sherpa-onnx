@@ -2120,7 +2120,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
         val written = fileIOHelper.saveBytes(bytes, destination, overwrite, createParentDirectories = true)
         val result = Arguments.createMap()
-        result.putString("format", "sherpa_viz_v2")
+        result.putString("format", "sherpa_viz_v1")
         result.putString("kind", "spectrum_bars")
         result.putInt("barCount", barCount)
         result.putDouble("durationUs", durationUs.toDouble())
@@ -9624,7 +9624,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       accumulatorPtr: Long,
     )
 
-    /** Encode a visualization profile to sherpa_viz_v2 bytes. */
+    /** Encode a visualization profile to sherpa_viz_v1 bytes. */
     @JvmStatic
     external fun nativeEncodeVisualizationSidecar(
       sampleRate: Int,
@@ -9637,7 +9637,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       includeFrames: Boolean,
     ): ByteArray
 
-    /** Decode sherpa_viz_v2 bytes to a visualization profile HashMap. */
+    /** Decode sherpa_viz_v1 bytes to a visualization profile HashMap. */
     @JvmStatic
     external fun nativeDecodeVisualizationSidecar(
       bytes: ByteArray,

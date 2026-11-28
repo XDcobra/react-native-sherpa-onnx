@@ -29,7 +29,7 @@ describe('audio visualization sidecar persist', () => {
 
   test('saveAudioVisualizationProfile requires destination and maps native result', async () => {
     mockNative.saveAudioVisualizationProfile.mockResolvedValue({
-      format: 'sherpa_viz_v2',
+      format: 'sherpa_viz_v1',
       kind: 'spectrum_bars',
       barCount: 8,
       durationUs: 1_000_000,
@@ -65,7 +65,7 @@ describe('audio visualization sidecar persist', () => {
         destination: { kind: 'fs', path: '/tmp/a.wav.sviz' },
         overwrite: true,
         includeFrames: false,
-        format: 'sherpa_viz_v2',
+        format: 'sherpa_viz_v1',
       })
     );
     expect(saved.output).toEqual({ kind: 'fs', path: '/tmp/a.wav.sviz' });
@@ -107,7 +107,7 @@ describe('audio visualization sidecar persist', () => {
       frameDurationUs: 0,
     });
     mockNative.saveAudioVisualizationProfile.mockResolvedValue({
-      format: 'sherpa_viz_v2',
+      format: 'sherpa_viz_v1',
       kind: 'spectrum_bars',
       barCount: 4,
       durationUs: 250_000,

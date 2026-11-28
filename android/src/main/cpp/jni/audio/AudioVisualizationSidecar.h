@@ -8,12 +8,11 @@
 
 namespace sherpa {
 
-/** Public format id mirrored by the TS API (`sherpa_viz_v2`). */
-inline constexpr const char *kAudioVisualizationSidecarFormatId = "sherpa_viz_v2";
+/** Public format id mirrored by the TS API (`sherpa_viz_v1`). */
+inline constexpr const char *kAudioVisualizationSidecarFormatId = "sherpa_viz_v1";
 
-/** Binary container version written after the "SVIZ" magic. */
-/** 2: duration and frame spacing in µs (1 stored ms and is rejected). */
-inline constexpr uint16_t kAudioVisualizationSidecarVersion = 2;
+/** Binary container version written after the "SVIZ" magic (duration and frame spacing in µs). */
+inline constexpr uint16_t kAudioVisualizationSidecarVersion = 1;
 
 enum class AudioVisualizationSidecarKind : uint16_t {
   SPECTRUM_BARS = 0,
@@ -29,7 +28,7 @@ struct AudioVisualizationSidecarEncodeOptions {
 };
 
 /**
- * Encode a visualization profile to the `sherpa_viz_v2` binary sidecar.
+ * Encode a visualization profile to the `sherpa_viz_v1` binary sidecar.
  * Returns empty vector and sets `errorOut` on failure.
  */
 std::vector<uint8_t> encodeAudioVisualizationSidecar(
@@ -38,7 +37,7 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
     std::string *errorOut);
 
 /**
- * Decode a `sherpa_viz_v2` sidecar into a profile.
+ * Decode a `sherpa_viz_v1` sidecar into a profile.
  * When `strict` is true, reject unknown magic/version/kind.
  * Returns false and sets `errorOut` on failure.
  */

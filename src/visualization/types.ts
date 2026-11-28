@@ -11,12 +11,12 @@ import type {
 export type AudioVisualizationKind = 'spectrum_bars';
 
 /** Magic "SVIZ" + versioned payload next to audio. */
-export type AudioVisualizationProfileFormat = 'sherpa_viz_v2';
+export type AudioVisualizationProfileFormat = 'sherpa_viz_v1';
 
 /** Shared persist knobs (destination is required whenever this object appears). */
 export type PersistAudioVisualizationProfile = {
   destination: FileDestination;
-  /** Default `sherpa_viz_v2`. */
+  /** Default `sherpa_viz_v1`. */
   format?: AudioVisualizationProfileFormat;
   /**
    * When false, omit timeline `frames` even if present (smaller sidecar).

@@ -1,6 +1,6 @@
 /**
  * Host tests for the spectrum visualization: the profile's duration and timeline frame spacing
- * are microseconds computed from the samples, and the sidecar keeps them (version 2).
+ * are microseconds computed from the samples, and the sidecar keeps them (version 1).
  */
 #include <gtest/gtest.h>
 
@@ -50,7 +50,7 @@ TEST(AudioVisualizationUnits, FrameDurationIsValidatedInMicroseconds) {
   EXPECT_NO_THROW(sherpa::AudioVisualizationAccumulator acc(cfg));
 }
 
-TEST(AudioVisualizationUnits, SidecarKeepsMicrosecondsAndRejectsVersion1) {
+TEST(AudioVisualizationUnits, SidecarKeepsMicroseconds) {
   sherpa::AudioVisualizationProfile profile;
   profile.sampleRate = 16000;
   profile.durationUs = 10800000123;  // 3 h: beyond 32 bits
@@ -69,10 +69,62 @@ TEST(AudioVisualizationUnits, SidecarKeepsMicrosecondsAndRejectsVersion1) {
   EXPECT_DOUBLE_EQ(back.frameDurationUs, 1350000015.375);
   EXPECT_EQ(back.frameCount, 8);
 
-  // A version-1 file stored milliseconds: rejected, also when not strict.
-  bytes[4] = 1;
-  bytes[5] = 0;
-  EXPECT_FALSE(
-      sherpa::decodeAudioVisualizationSidecar(bytes.data(), bytes.size(), false, &back, &err));
-  EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED"), std::string::npos) << err;
+  // Any version other than 1 is rejected, strict or not.
+  auto mutated = bytes;
+  for (uint8_t v : {0, 2, 255}) {
+    mutated[4] = v;
+    mutated[5] = 0;
+    EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(mutated.data(), mutated.size(), false, &back, &err));
+    EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED"), std::string::npos) << err;
+  }
+}
+
+TEST(AudioVisualizationSidecar, RejectsMalformedAndTruncatedFiles) {
+  sherpa::AudioVisualizationProfile profile;
+  profile.sampleRate = 16000;
+  profile.durationUs = 1000000;
+  profile.barCount = 4;
+  profile.levels = {0.1F, 0.2F, 0.3F, 0.4F};
+  profile.frameCount = 8;
+  profile.frameDurationUs = 100000.0;
+  profile.frames.assign(32, 0.5F);
+  std::string err;
+  const auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, {}, &err);
+  ASSERT_FALSE(bytes.empty()) << err;
+  sherpa::AudioVisualizationProfile back;
+
+  // Every strict prefix is rejected cleanly (no crash, no out-of-bounds read).
+  for (size_t n = 0; n < bytes.size(); ++n) {
+    for (bool strict : {true, false}) {
+      EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bytes.data(), n, strict, &back, &err))
+          << "prefix " << n;
+      EXPECT_NE(err.find("AUDIO_VISUALIZATION_"), std::string::npos) << err;
+    }
+  }
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(nullptr, 100, true, &back, &err));
+
+  // Bad magic.
+  auto bad = bytes;
+  bad[0] = 'X';
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+  EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_INVALID"), std::string::npos) << err;
+
+  // Implausible counts: bar count 0 and a huge frame count claim more data than the file holds.
+  bad = bytes;
+  bad[12] = bad[13] = bad[14] = bad[15] = 0;  // barCount at offset 12
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+  bad = bytes;
+  bad[12] = 0xff;
+  bad[13] = 0xff;
+  bad[14] = 0xff;
+  bad[15] = 0x7f;
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+
+  // Non-finite duration (NaN at offset 20) is rejected instead of converted.
+  bad = bytes;
+  for (int i = 0; i < 6; ++i) bad[20 + i] = 0;
+  bad[26] = 0xf8;
+  bad[27] = 0x7f;
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+  EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_INVALID"), std::string::npos) << err;
 }
