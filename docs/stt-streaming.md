@@ -367,15 +367,18 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | Code | Typical reason |
 | --- | --- |
 | `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load) |
-| `STT_INVALID_ARGUMENT` | iOS: `instanceId` missing on create |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
 | `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
 | `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |
 | `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is missing or unknown |
 | `STT_PIPELINE_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
-| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer is not recording |
+| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
 | `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
-| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
+| `AUDIO_BUFFER_INVALIDATED` | iOS: the input live audio buffer was transferred and is invalidated |
+| `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with this `code` when the worker fails |
+| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id (status on both platforms; iOS also stop, flush and reset) |
+| `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | The native destroy failed |
 
