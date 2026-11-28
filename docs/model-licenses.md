@@ -64,7 +64,7 @@ Empty CSV cells for `obligations`, `creator`, `sourceUrl` and `convertedBy` are 
 
 `funasr-model-license-1.1` (SenseVoice and other FunASR models) carries `attribution` (name the source, the author and the model names) and `use_restrictions` (a conduct clause ends the licence if you denigrate the models). Details are in the [licence types table](../THIRD_PARTY_LICENSES/README.md#license-types-commercial-use-and-obligations).
 
-The row `lexicon-en-us.txt` (the English lexicon the download adds next to English TTS packs) is `unknown`: its header says it is built from CMUdict and eSpeak NG's `en_list`, but the release names no licence, so a policy that excludes `unknown` also excludes it.
+The row `lexicon-en-us.txt` (the English lexicon the download adds next to English TTS packs) is `apache-2.0` with `low` confidence: its header says it is built from CMUdict and eSpeak NG's `en_list`, but the release names no licence, so the value follows the licence of the sherpa-onnx project that publishes it (maintainer decision, see [k2-fsa/sherpa-onnx#4247](https://github.com/k2-fsa/sherpa-onnx/issues/4247)).
 
 ### Deciding what to allow
 

@@ -773,17 +773,19 @@ describe('credit backfill', () => {
     ).toBe('https://github.com/huggingface/distil-whisper/blob/main/LICENSE');
   });
 
-  it('keeps the English lexicon unknown: its upstream states no licence', () => {
-    // Built from CMUDict and eSpeak NG's en_list (header of the file); the
-    // release names no licence and the build script is unpublished. It is
-    // downloaded next to English packs, so the gap stays visible.
+  it('lists the English lexicon under the sherpa-onnx project licence', () => {
+    // Upstream states no licence for the file (k2-fsa/sherpa-onnx#4247; header:
+    // built from CMUDict and eSpeak NG's en_list). The value follows the licence
+    // of the project that publishes it, by maintainer decision, hence low
+    // confidence.
     expect(credits.get('lexicon-en-us.txt')).toMatchObject({
-      licenseType: 'unknown',
-      commercialUse: 'unknown',
+      licenseType: 'apache-2.0',
+      commercialUse: 'yes',
       creator: 'k2-fsa (sherpa-onnx)',
       sourceUrl:
         'https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models',
-      confidence: 'medium',
+      licenseUrl: 'https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE',
+      confidence: 'low',
       detectionSource: 'manual',
     });
   });
