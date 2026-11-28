@@ -270,6 +270,7 @@ A changed speed is paid for when the plan is prepared (`createAudioMixer`, `upda
 - The live output opens with the first `play()`. Before it, `seekTo` and `setVolume` reject with `AUDIO_MIX_OUTPUT_FAILED`; `pause` resolves and changes nothing.
 - `state` is `idle` until the output opens, then `playing`, `paused` or `ended`. `play()` after the end starts over.
 - `play()` while playing and `pause()` while not playing change nothing (no restart, the position stays).
+- iOS without the `audio` background mode suspends the app in the background: a playing live output holds there and plays on from where it held when the app is back. When the system flushed the output (a route or output change), it is fed again from the position.
 - A new plan reaches a playing mix without a restart and crossfaded over 10 ms.
 - `underruns` counts the times the output ran dry while playing (the mix was late); `aheadMs` is the audio queued ahead of the playhead.
 - While the mixer is the sound of a preview, the preview's controls drive it; the mixer's own `play` / `pause` / `seekTo` / `setVolume` reject with `AUDIO_MIX_OUTPUT_FAILED`.

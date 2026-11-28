@@ -78,7 +78,8 @@ Opens a preview of an offline, finished live or recording live buffer. `player.i
 | `live.targetLatencyMs` | `1000` | How far behind the edge a following preview plays. |
 | `live.maxLatencyMs` | `targetLatencyMs + 2000` | Lag behind the edge at which a following preview jumps back (`liveEdgeResynced`). Must be above `targetLatencyMs`. |
 | `volume` | `1` | Linear gain `0…1` of the preview's sound. |
-| `muted` / `loop` / `pauseOnBackground` | `false` / `false` / `true` | As the setters below. |
+| `muted` / `loop` | `false` / `false` | As the setters below. |
+| `pauseOnBackground` | `true` | Pause when the app goes to the background; `false` keeps playing where the app runs there (see [App background](#app-background)). |
 | `progressIntervalMs` | `250` | `progress` event interval, `50…5000`. |
 | `decodePolicy` | `preferHardware` | Display decoder cascade (see [Decoder budget](#decoder-budget)). |
 | `renderer` | `'auto'` | `'auto'` \| `'compositor'` \| `'legacy'` (see [Renderer](#renderer)). |
@@ -362,6 +363,16 @@ The default `audio: { source: 'track' }` plays the clip's track. When there is n
 A failure while the preview runs (`decodeFailed`, `outputFailed`) keeps the play state: a paused preview stays where it is, a playing one plays on without sound. With `audio: { source: 'track', required: true }` create rejects with `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` instead, and a later failure moves the player to `error`.
 
 An audio focus loss (Android) or audio session interruption (iOS) pauses the preview and emits `audioInterrupted`; `status.audio` is `interrupted` until the next `play()`.
+
+### App background
+
+| | Going to the background | Back in the foreground |
+| --- | --- | --- |
+| `pauseOnBackground: true` (default) | Pauses. A seek that runs ends paused (it still settles). | Stays paused; `play()` goes on. |
+| `pauseOnBackground: false`, Android, or iOS with the `audio` background mode | Keeps playing. | Plays on. |
+| `pauseOnBackground: false`, iOS without the `audio` background mode | Holds (state `paused`): iOS suspends the app, nothing plays there. | Plays on from where it held, after a seek there (`seekCompleted`). A `pause()` in the meantime keeps it paused. |
+
+On iOS the sound output is fed again whenever it may have lost what it held: when the system flushed it (a route or output change) a playing preview seeks to its position and plays on, a paused one does that on its next `play()`. A preview whose clock stands still after the return from the background (it was asked to play) restarts the same way.
 
 **A mix as the sound.** `mixer.attachToPreview(player)` ([audiomix.md](./audiomix.md)) plays a mix instead of the clip's track: the preview's position is the mix position, play / pause / seek of the preview drive it, and plan updates apply while it plays. `attachToPreview(null)` gives the track back. The clip needs a playable audio track (`VIDEO_PREVIEW_AUDIO_UNSUPPORTED` otherwise).
 
