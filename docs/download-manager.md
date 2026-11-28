@@ -314,6 +314,13 @@ flowchart LR
 - Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
 - A cached catalog without `supplements` gets them with `refreshModels`.
 
+### espeak-ng-data is not kept
+
+The SDK does not read `espeak-ng-data` (it is GPL data, about 20 MB unpacked), so downloads leave it out:
+
+- **Hugging Face folder models:** files under `espeak-ng-data/` are not in the asset list, so sizes, progress and checksums only cover what is downloaded.
+- **Archives:** the extraction is native and writes every entry; right after it the download empties the pack's top-level `espeak-ng-data/` and keeps the empty directory. The archive checksum is unchanged. The empty directory is the marker the lexicon decision above reads, also when an installed pack is repaired later. Archives you extract yourself with `extractArchive` are not touched.
+
 ## Registry
 
 ### `refreshModels(category, options?)`
