@@ -448,9 +448,10 @@ internal class PcmPlayerSession(
   /**
    * Seek to an absolute sample position. Stops current drain, flushes AudioTrack,
    * restarts drain from the new position.
+   * With [forcePlay] it plays from the target even if the player was paused or ended.
    * @return true if seek succeeded
    */
-  fun seekToSample(sampleIndex: Long): Boolean {
+  fun seekToSample(sampleIndex: Long, forcePlay: Boolean = false): Boolean {
     if (destroyed) return false
     seekLock.withLock {
       if (destroyed || terminalError != null) return false
@@ -498,7 +499,7 @@ internal class PcmPlayerSession(
       }
 
       // 7. Preserve prior play/pause intent — seek must not auto-resume.
-      if (wasPlaying) {
+      if (wasPlaying || forcePlay) {
         try {
           track.play()
         } catch (_: IllegalStateException) {

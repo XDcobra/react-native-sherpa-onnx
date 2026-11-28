@@ -1859,6 +1859,26 @@ if(APPLE)
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
 
+  # The iOS PCM player session: what a seek or a restart does to the play state after the end.
+  add_executable(pcm_player_session_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/pcm/pcm_player_session_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pcm/PcmPlayerRegistry.mm"
+  )
+  set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pcm/PcmPlayerRegistry.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pcm/pcm_player_session_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+  )
+  target_include_directories(pcm_player_session_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/pcm/stubs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pcm"
+  )
+  target_link_libraries(pcm_player_session_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS}
+    "-framework AVFoundation" "-framework Foundation"
+  )
+  add_test(NAME pcm_player_session_host_test COMMAND $<TARGET_FILE:pcm_player_session_host_test>)
+
   # Generated compositor MSL compiles with the system Metal compiler.
   add_executable(compose_msl_host_test "${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm")
   set_source_files_properties("${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm"

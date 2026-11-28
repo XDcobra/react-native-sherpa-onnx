@@ -5,6 +5,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     resumePcmPlayer: jest.fn(),
     destroyPcmPlayer: jest.fn(),
     seekPcmPlayer: jest.fn(),
+    restartPcmPlayer: jest.fn(),
     getPcmPlayerStatus: jest.fn(),
   },
 }));
@@ -39,6 +40,7 @@ const mockNative = SherpaOnnx as unknown as {
   resumePcmPlayer: jest.Mock;
   destroyPcmPlayer: jest.Mock;
   seekPcmPlayer: jest.Mock;
+  restartPcmPlayer: jest.Mock;
   getPcmPlayerStatus: jest.Mock;
 };
 
@@ -171,7 +173,21 @@ describe('PcmPlayer seek, status and destroy', () => {
     mockNative.createPcmPlayer.mockReset().mockResolvedValue(undefined);
     mockNative.destroyPcmPlayer.mockReset().mockResolvedValue(undefined);
     mockNative.seekPcmPlayer.mockReset().mockResolvedValue(undefined);
+    mockNative.restartPcmPlayer.mockReset().mockResolvedValue(undefined);
+    mockNative.resumePcmPlayer.mockReset().mockResolvedValue(undefined);
     mockNative.getPcmPlayerStatus.mockReset();
+  });
+
+  test('restart is one native call: the native side seeks and plays, whatever the state', async () => {
+    const player = await createPcmPlayer(BUFFER_ID);
+    await player.restart();
+    expect(mockNative.restartPcmPlayer).toHaveBeenCalledWith(player.playerId);
+    expect(mockNative.seekPcmPlayer).not.toHaveBeenCalled();
+    expect(mockNative.resumePcmPlayer).not.toHaveBeenCalled();
+    await player.destroy();
+    await expect(player.restart()).rejects.toMatchObject({
+      code: 'PCM_PLAYER_DESTROYED',
+    });
   });
 
   test('seekTo passes the position in microseconds', async () => {

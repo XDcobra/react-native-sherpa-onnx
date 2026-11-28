@@ -100,7 +100,8 @@ export interface PcmPlayer {
   seekTo(positionUs: number): Promise<void>;
 
   /**
-   * Restart playback from the beginning. Equivalent to seekTo(0) + resume if ended.
+   * Play from the beginning (live buffer: the oldest retained sample), whatever the state was:
+   * after the end, while playing and while paused. Unlike `seekTo` it does not keep a pause.
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native restart failed.

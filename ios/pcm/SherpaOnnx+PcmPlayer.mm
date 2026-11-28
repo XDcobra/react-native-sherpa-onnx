@@ -778,6 +778,16 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                  resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+    [self so_seekPcmPlayer:playerId positionUs:positionUs forcePlay:NO resolve:resolve reject:reject];
+}
+
+/** Seek; `forcePlay` starts playing from the target even if the player was paused or ended. */
+- (void)so_seekPcmPlayer:(NSString *)playerId
+              positionUs:(double)positionUs
+               forcePlay:(BOOL)forcePlay
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject
+{
     if (playerId == nil || [playerId length] == 0) {
         reject(@"PCM_PLAYER_NOT_FOUND", @"playerId is required", nil);
         return;
@@ -805,7 +815,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (it != g_pcm_live_entries.end()) liveEntry = it->second;
     }
 
-    const bool resumePlayback = session->isPlaying.load();
+    const bool resumePlayback = forcePlay || session->isPlaying.load();
 
     if (liveEntry) {
         // Validate seek range for live buffers
@@ -895,7 +905,9 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         startUs = (double)oldest / (double)liveEntry->sampleRate * 1e6;
     }
 
-    [self so_seekPcmPlayer:playerId positionUs:startUs resolve:resolve reject:reject];
+    // restart() plays from the start whatever the state was: playing, paused or ended
+    // (the end clears `isPlaying`, so a plain seek would stay paused at the start).
+    [self so_seekPcmPlayer:playerId positionUs:startUs forcePlay:YES resolve:resolve reject:reject];
 }
 
 - (void)so_getPcmPlayerStatus:(NSString *)playerId
