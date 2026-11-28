@@ -160,7 +160,7 @@ ExportResult EmptyPlanError(const sherpa_onnx::codec::Request& req,
 #endif
   }
   return FailEncode(sherpa_onnx::codec::ErrorCodeFor(req, reason, tier),
-                    sherpa_onnx::codec::ReasonName(reason));
+                    sherpa_onnx::codec::EmptyPlanMessage(reason, plan.skipped));
 }
 
 }  // namespace
@@ -247,7 +247,7 @@ void RegisterPlatformImageEncodeProviders() {
   using sherpa_onnx::codec::Reason;
   using sherpa_onnx::codec::Tier;
   auto add = [](const char* name, const char* codec, bool avail,
-                Reason reason) {
+                Reason reason, const char* minOs = "") {
     Provider p;
     p.media = Media::Image;
     p.dir = Direction::Encode;
@@ -257,6 +257,7 @@ void RegisterPlatformImageEncodeProviders() {
     p.name = name;
     p.available = avail;
     p.unavailableReason = reason;
+    p.minOs = minOs;
     p.rank = 0;
     CodecCatalog::Instance().Register(std::move(p));
   };
@@ -264,7 +265,7 @@ void RegisterPlatformImageEncodeProviders() {
   const bool bitmap = AndroidBitmapCompressAvailable();
   const Reason bitmapReason = bitmap ? Reason::None : Reason::OsTooOld;
   for (const char* codec : {"jpeg", "png", "webp"}) {
-    add("AndroidBitmap", codec, bitmap, bitmapReason);
+    add("AndroidBitmap", codec, bitmap, bitmapReason, kAndroidBitmapEncodeMinOs);
   }
 #endif
 #if defined(__APPLE__) && TARGET_OS_IPHONE

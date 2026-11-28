@@ -48,16 +48,11 @@ SelectResult<Backend> Select(
   out.decision.attempts = plan.skipped;
 
   auto finishEmpty = [&](Reason reason, Tier tier) {
-    // The message names the limit that rejected the stream, so a failed
-    // export or decode can be told apart without a debug log.
-    std::string message = ReasonName(reason);
-    std::string why;
-    for (const auto& a : out.decision.attempts) {
-      if (a.detail.empty()) continue;
-      why += (why.empty() ? "" : "; ") + a.provider + " " + a.detail;
-    }
-    if (!why.empty()) message += ": " + why;
-    out.status = Status::Fail(ErrorCodeFor(req, reason, tier), message);
+    // The message names the limit that rejected the stream (or the OS a
+    // provider needs), so a failed export or decode can be told apart
+    // without a debug log.
+    out.status = Status::Fail(ErrorCodeFor(req, reason, tier),
+                              EmptyPlanMessage(reason, out.decision.attempts));
     std::ostringstream att;
     for (size_t i = 0; i < out.decision.attempts.size(); ++i) {
       if (i) att << ",";

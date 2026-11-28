@@ -295,5 +295,28 @@ std::string DecisionToJson(const Decision& d) {
   return out;
 }
 
+std::string OsTooOldDetail(const std::string& codec, Direction dir,
+                           const std::string& minOs) {
+  return codec + " " + DirectionName(dir) + " needs " +
+         (minOs.empty() ? std::string("a newer OS") : minOs);
+}
+
+std::string OsTooOldMessage(const std::string& provider, const std::string& codec,
+                            Direction dir, const std::string& minOs) {
+  return std::string(ReasonName(Reason::OsTooOld)) + ": " + provider + " " +
+         OsTooOldDetail(codec, dir, minOs);
+}
+
+std::string EmptyPlanMessage(Reason reason, const std::vector<Attempt>& attempts) {
+  std::string message = ReasonName(reason);
+  std::string why;
+  for (const auto& a : attempts) {
+    if (a.detail.empty()) continue;
+    why += (why.empty() ? "" : "; ") + a.provider + " " + a.detail;
+  }
+  if (!why.empty()) message += ": " + why;
+  return message;
+}
+
 }  // namespace codec
 }  // namespace sherpa_onnx

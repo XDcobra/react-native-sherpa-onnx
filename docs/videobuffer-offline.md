@@ -1020,7 +1020,7 @@ The reported count is what the device sustains at full frame rate without droppe
 
 ### If a budget code is thrown
 
-Errors carry the code in `error.code` (the message starts with it). The message of an unavailable decoder or encoder names the reason (`CodecUnavailableReason`: `not-present`, `configure-failed`, `os-too-old`, `unsupported-stream`, …) — see [codecs.md](codecs.md).
+Errors carry the code in `error.code` (the message starts with it). The message of an unavailable decoder or encoder names the reason (`CodecUnavailableReason`: `not-present`, `configure-failed`, `os-too-old`, `unsupported-stream`, …) and, for `os-too-old` and `unsupported-stream`, each codec with what rejected it (`os-too-old: vt.sw h264 encode needs iOS 17.4`) — see [codecs.md](codecs.md).
 
 | Code | Means | What to do |
 | --- | --- | --- |

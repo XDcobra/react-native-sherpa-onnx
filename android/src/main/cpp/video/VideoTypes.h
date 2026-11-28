@@ -88,11 +88,24 @@ struct Status {
   }
 };
 
-// VideoToolbox software decode needs iOS 17. Kept free of Apple headers so the
-// code mapping is host-testable; the .mm passes `@available(iOS 17.0, *)`.
-inline Status VtSoftwareDecodeOsGate(bool osAtLeast17) {
+/** The first iOS with VideoToolbox's software decoder / encoder (`vt.sw`). */
+inline constexpr const char* kVtSoftwareDecodeMinOs = "iOS 17.0";
+inline constexpr const char* kVtSoftwareEncodeMinOs = "iOS 17.4";
+
+// VideoToolbox software decode needs iOS 17, software encode iOS 17.4. Kept
+// free of Apple (and codec) headers so the code mapping is host-testable; the
+// .mm passes `@available(iOS 17.0, *)` / `@available(iOS 17.4, *)`. Worded as
+// `codec::OsTooOldMessage`: the reason, the provider, what it needs.
+inline Status VtSoftwareDecodeOsGate(bool osAtLeast17, const std::string& codec) {
   if (osAtLeast17) return Status::Ok();
-  return Status::Fail(kErrDecoderUnavailable, "os-too-old");
+  return Status::Fail(kErrDecoderUnavailable, "os-too-old: vt.sw " + codec +
+                                                  " decode needs " + kVtSoftwareDecodeMinOs);
+}
+
+inline Status VtSoftwareEncodeOsGate(bool osAtLeast174, const std::string& codec) {
+  if (osAtLeast174) return Status::Ok();
+  return Status::Fail(kErrEncoderUnavailable, "os-too-old: vt.sw " + codec +
+                                                  " encode needs " + kVtSoftwareEncodeMinOs);
 }
 
 template <typename T>

@@ -105,4 +105,4 @@ Publish with the **FFmpeg video-SW** GitHub Actions (`ANDROID_VSW_RELEASE_TAG` /
 | `IMAGE_*_DECODER_UNAVAILABLE` / `IMAGE_*_ENCODER_UNAVAILABLE` | Image policy cannot be satisfied |
 | `CODEC_INVALID_ARGUMENT` | Bad policy or budget outside 1–4 |
 
-When every codec was rejected because it cannot take the stream, the error message starts with the reason and names each codec's limit, for example `unsupported-stream: c2.android.hevc.encoder max-width 640>512` (the size is padded to the codec's alignment before it is compared).
+When every codec was rejected because it cannot take the stream, the error message starts with the reason and names each codec's limit, for example `unsupported-stream: c2.android.hevc.encoder max-width 640>512` (the size is padded to the codec's alignment before it is compared). A codec the OS is too old for is named with the codec and the OS version it needs, for example `os-too-old: vt.sw h264 encode needs iOS 17.4` (a software H.264 export on iOS 16) or `os-too-old: AndroidBitmap png encode needs Android API 30` (a `hardware` PNG encode on Android 10).

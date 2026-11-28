@@ -7,6 +7,11 @@
 namespace sherpa_onnx {
 namespace image {
 
+/** `AImageDecoder`: Android API 30. */
+inline constexpr const char* kAImageDecoderMinOs = "Android API 30";
+/** The Kotlin `ImageDecoder` HEIC hook (`ImageDecoder.java`): Android API 28. */
+inline constexpr const char* kKotlinImageDecoderMinOs = "Android API 28";
+
 class AImageDecoderBackend : public ImageDecodeBackend {
  public:
   bool Supports(DecodeFormat format) const override;

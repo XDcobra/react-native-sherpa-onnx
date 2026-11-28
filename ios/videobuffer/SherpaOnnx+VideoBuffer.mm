@@ -115,7 +115,8 @@ void EnsureVideoInit() {
       const bool ios17 = @available(iOS 17.0, *);
       const bool ios174 = @available(iOS 17.4, *);
       auto add = [&](const char* name, const char* codec, Direction dir,
-                     Tier tier, bool avail, Reason reason) {
+                     Tier tier, bool avail, Reason reason,
+                     const char* minOs = "") {
         Provider p;
         p.media = Media::Video;
         p.dir = dir;
@@ -129,6 +130,7 @@ void EnsureVideoInit() {
         p.caps.maxBitDepth = 10;
         p.available = avail;
         p.unavailableReason = reason;
+        p.minOs = minOs;
         CodecCatalog::Instance().Register(std::move(p));
       };
       for (const char* codec : {"h264", "hevc"}) {
@@ -140,11 +142,13 @@ void EnsureVideoInit() {
             ios17 ? Tier::Hardware : Tier::Unknown, hwDec,
             hwDec ? Reason::None : Reason::NotPresent);
         add("vt.sw", codec, Direction::Decode, Tier::Software, ios17,
-            ios17 ? Reason::None : Reason::OsTooOld);
+            ios17 ? Reason::None : Reason::OsTooOld,
+            sherpa_onnx::video::kVtSoftwareDecodeMinOs);
         add("vt.hw", codec, Direction::Encode,
             ios174 ? Tier::Hardware : Tier::Unknown, true, Reason::None);
         add("vt.sw", codec, Direction::Encode, Tier::Software, ios174,
-            ios174 ? Reason::None : Reason::OsTooOld);
+            ios174 ? Reason::None : Reason::OsTooOld,
+            sherpa_onnx::video::kVtSoftwareEncodeMinOs);
       }
     }
     // The export renders on the GPU compositor (G5): Metal, a device per export.
