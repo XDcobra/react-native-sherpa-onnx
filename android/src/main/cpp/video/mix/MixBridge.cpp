@@ -273,6 +273,18 @@ std::string Command(const std::string& id, const std::string& command, double ar
   return StatusJson(id);
 }
 
+void NotifyAppBackground() {
+  for (const auto& m : MixRegistry::Instance().All()) {
+    if (auto p = m->player()) p->AppBackground();
+  }
+}
+
+void NotifyAppForeground() {
+  for (const auto& m : MixRegistry::Instance().All()) {
+    if (auto p = m->player()) p->AppForeground();
+  }
+}
+
 std::string AttachPreview(const std::string& id, const std::string& playerId) {
   auto m = Find(id);
   if (!m) return NotFound(id);

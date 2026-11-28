@@ -239,6 +239,14 @@ std::shared_ptr<AudioMixer> MixRegistry::Get(const std::string& id) {
   return it == map_.end() ? nullptr : it->second;
 }
 
+std::vector<std::shared_ptr<AudioMixer>> MixRegistry::All() {
+  std::lock_guard<std::mutex> lock(mu_);
+  std::vector<std::shared_ptr<AudioMixer>> out;
+  out.reserve(map_.size());
+  for (const auto& kv : map_) out.push_back(kv.second);
+  return out;
+}
+
 bool MixRegistry::Release(const std::string& id) {
   std::shared_ptr<AudioMixer> m;
   {

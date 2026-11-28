@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
   DocumentDirectoryPath,
@@ -30,6 +30,7 @@ import {
   type VideoPreviewStatus,
 } from 'react-native-sherpa-onnx/videopreview';
 import { computeAudioPeaks } from 'react-native-sherpa-onnx/audiopeaks';
+import { createAudioMixer } from 'react-native-sherpa-onnx/audiomix';
 import { fileSourceFromBundledPath } from '../../utils/fileSourceFromUri';
 import {
   buildLayersComposition,
@@ -93,6 +94,26 @@ export type SyncRequest = {
    * state (`[P5-SYNC] pcm ...`), before the preview run.
    */
   pcmChecks?: boolean;
+  /**
+   * The preview's `pauseOnBackground` (default false: it keeps playing); with
+   * `soundBackground` the app pauses the player as it goes to the background.
+   */
+  pauseOnBackground?: boolean;
+  /**
+   * The background check: a seek to the position (`seekBy(0)`) as the app
+   * leaves the foreground (`inactive` and `background`), so a seek runs while
+   * the app goes to the background. The app states are in the result.
+   */
+  seekOnBackground?: boolean;
+  /** Play when the app is active again (with `pauseOnBackground: true`). */
+  playOnActive?: boolean;
+  /**
+   * A sound player instead of the preview, for the background check: `pcm`
+   * plays the clip's sound (started over at its end), `mix` an audio mixer of
+   * the clip's sound eight times in a row, for `durationMs`; their state and
+   * position every `logEveryMs` in `series`, the app states in `appStates`.
+   */
+  soundBackground?: 'pcm' | 'mix';
 };
 
 /** `computeAudioPeaks` of a pushed clip: bucket count, start and frames per request, logged for the checker. */
@@ -698,6 +719,109 @@ function point(tSec: number, s: VideoPreviewStatus): SeriesPoint {
   };
 }
 
+/** A sound player across the app's background (`soundBackground`); writes the result. */
+async function runSoundBackground(
+  dir: string,
+  req: SyncRequest,
+  requestPath: string
+): Promise<void> {
+  const durationMs = req.durationMs ?? 45_000;
+  const every = req.logEveryMs ?? 1000;
+  const series: { tSec: number; state: string; positionMs: number }[] = [];
+  const appStates: { tSec: number; state: string }[] = [];
+  let error: string | undefined;
+  const t0 = Date.now();
+  // With `pauseOnBackground` / `playOnActive` the app pauses the player when it
+  // goes to the background and plays it again when it is active.
+  let pause: () => Promise<unknown> = async () => {};
+  let play: () => Promise<unknown> = async () => {};
+  const sub = AppState.addEventListener('change', (state) => {
+    appStates.push({ tSec: (Date.now() - t0) / 1000, state });
+    if (req.pauseOnBackground && state === 'background')
+      pause().catch(() => {});
+    if (req.playOnActive && state === 'active') play().catch(() => {});
+  });
+  try {
+    const video = await createOfflineVideoBufferFromFile(
+      fileSourceFromBundledPath(CLAP_CLIP)
+    );
+    const { audio } = await createOfflineAudioBufferFromVideo(video);
+    let status: () => Promise<{ state: string; positionUs: number }>;
+    let destroy: () => Promise<void>;
+    if (req.soundBackground === 'mix') {
+      const clipUs = Math.max(
+        1,
+        (video.info.seekableEndUs ?? 0) - (video.info.seekableStartUs ?? 0)
+      );
+      const mixer = await createAudioMixer({
+        clips: Array.from({ length: 8 }, (_, i) => ({
+          id: `clip${i}`,
+          source: { buffer: audio },
+          startUs: i * clipUs,
+        })),
+      });
+      await mixer.play();
+      status = () => mixer.getStatus();
+      destroy = () => mixer.destroy();
+      pause = () => mixer.pause();
+      play = () => mixer.play();
+    } else {
+      let restart: () => void = () => {};
+      const pcm = await createPcmPlayer(audio, { onEnded: () => restart() });
+      // Started over at its end (iOS: restart() after the end leaves the
+      // player paused, so the resume follows it).
+      restart = () => {
+        pcm
+          .restart()
+          .then(() => pcm.resume())
+          .catch(() => {});
+      };
+      status = () => pcm.getStatus();
+      destroy = () => pcm.destroy();
+      pause = () => pcm.pause();
+      play = () => pcm.resume();
+    }
+    try {
+      for (;;) {
+        await sleep(every);
+        const s = await status();
+        const t = (Date.now() - t0) / 1000;
+        series.push({
+          tSec: t,
+          state: s.state,
+          positionMs: s.positionUs / 1000,
+        });
+        console.log(
+          `[P5-SYNC] ${req.soundBackground} t=${t.toFixed(0)} state=${
+            s.state
+          } pos=${s.positionUs}`
+        );
+        if (Date.now() - t0 >= durationMs) break;
+      }
+    } finally {
+      await destroy().catch(() => {});
+      await releasePipelineAudioBuffer(audio).catch(() => {});
+      await releasePipelineVideoBuffer(video).catch(() => {});
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  } finally {
+    sub.remove();
+  }
+  await writeFile(
+    `${dir}/result.json`,
+    JSON.stringify(
+      { preset: req.soundBackground, durationMs, error, appStates, series },
+      null,
+      1
+    ),
+    'utf8'
+  );
+  await unlink(`${dir}/request.done.json`).catch(() => {});
+  await moveFile(requestPath, `${dir}/request.done.json`).catch(() => {});
+  console.log('[P5-SYNC] finished');
+}
+
 /** Runs the request; `show` puts the player into the screen's view (or null). */
 export async function runSyncRequest(
   show: (p: VideoPreviewPlayer | null) => void,
@@ -711,12 +835,18 @@ export async function runSyncRequest(
   } catch {
     // defaults
   }
+  if (req.soundBackground) {
+    await runSoundBackground(dir, req, requestPath);
+    return;
+  }
   const preset = req.preset ?? 'bed';
   const durationMs = req.durationMs ?? 600_000;
   const every = req.logEveryMs ?? 10_000;
   const series: SeriesPoint[] = [];
   const functionLines: FunctionLine[] = [];
   const parityLines: ParityLine[] = [];
+  const appStates: { tSec: number; state: string }[] = [];
+  let appStateSub: { remove: () => void } | undefined;
   let error: string | undefined;
   let video: Awaited<
     ReturnType<typeof createOfflineVideoBufferFromFile>
@@ -761,7 +891,7 @@ export async function runSyncRequest(
         !req.parityChecks &&
         !req.updateChecks &&
         !req.tailChecks,
-      pauseOnBackground: false,
+      pauseOnBackground: req.pauseOnBackground ?? false,
       composition,
     });
     show(player);
@@ -831,6 +961,18 @@ export async function runSyncRequest(
     }
     console.log(`[P5-SYNC] start preset=${preset} durationMs=${durationMs}`);
     const t0 = Date.now();
+    const live = player;
+    appStateSub = AppState.addEventListener('change', (state) => {
+      const t = (Date.now() - t0) / 1000;
+      appStates.push({ tSec: t, state });
+      console.log(`[P5-SYNC] app ${state} at ${t.toFixed(1)} s`);
+      if (req.seekOnBackground && state !== 'active') {
+        live.seekBy(0).catch(() => {});
+      }
+      if (req.playOnActive && state === 'active') {
+        live.play().catch(() => {});
+      }
+    });
     for (;;) {
       await sleep(every);
       const t = (Date.now() - t0) / 1000;
@@ -862,6 +1004,7 @@ export async function runSyncRequest(
     error = e instanceof Error ? e.message : String(e);
     console.log(`[P5-SYNC] error ${error}`);
   } finally {
+    appStateSub?.remove();
     show(null);
     await player?.destroy().catch(() => {});
     if (video) await releasePipelineVideoBuffer(video).catch(() => {});
@@ -874,7 +1017,15 @@ export async function runSyncRequest(
   await writeFile(
     `${dir}/result.json`,
     JSON.stringify(
-      { preset, durationMs, error, functionLines, parityLines, series },
+      {
+        preset,
+        durationMs,
+        error,
+        functionLines,
+        parityLines,
+        appStates,
+        series,
+      },
       null,
       1
     ),

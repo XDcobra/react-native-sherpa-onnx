@@ -9,13 +9,35 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
+#include <mutex>
 
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
 
+// What the automatic-flush observer calls: the owner's onOutputReset, until the
+// renderer it watched is replaced or closed (the notification can arrive on any
+// thread, also while that happens).
+struct SampleBufferAudioRenderer::ResetHook {
+  std::mutex mu;
+  IAudioRenderer* owner = nullptr;
+};
+
 SampleBufferAudioRenderer::SampleBufferAudioRenderer() = default;
 SampleBufferAudioRenderer::~SampleBufferAudioRenderer() { Close(); }
+
+void SampleBufferAudioRenderer::StopWatching() {
+  if (hook_) {
+    std::lock_guard<std::mutex> lock(hook_->mu);
+    hook_->owner = nullptr;
+  }
+  hook_.reset();
+  if (flushObserver_) {
+    id obs = (__bridge_transfer id)flushObserver_;
+    [[NSNotificationCenter defaultCenter] removeObserver:obs];
+    flushObserver_ = nullptr;
+  }
+}
 
 // Open() runs again on every seek (AudioFeeder::Configure). It only swaps the
 // audio renderer and its format. The synchronizer lives for the renderer's
@@ -29,6 +51,7 @@ Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
     synchronizer_ = (__bridge_retained void*)created;
   }
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+  StopWatching();
   if (renderer_) {
     auto* old = (__bridge AVSampleBufferAudioRenderer*)renderer_;
     [sync removeRenderer:old atTime:sync.currentTime completionHandler:nil];
@@ -60,6 +83,26 @@ Status SampleBufferAudioRenderer::Open(int sampleRate, int channels) {
   AVSampleBufferAudioRenderer* ar = [[AVSampleBufferAudioRenderer alloc] init];
   [sync addRenderer:ar];
   renderer_ = (__bridge_retained void*)ar;
+  // The renderer can flush itself (an output or route change, media services
+  // reset): what it held is gone, and it plays nothing until it is fed again.
+  // The owner restarts the output where it is.
+  auto hook = std::make_shared<ResetHook>();
+  hook->owner = this;
+  hook_ = hook;
+  id obs = [[NSNotificationCenter defaultCenter]
+      addObserverForName:AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification
+                  object:ar
+                   queue:nil
+              usingBlock:^(NSNotification* note) {
+                NSValue* at = note.userInfo[AVSampleBufferAudioRendererFlushTimeKey];
+                VIDEO_LOGI("video.preview.audio ios renderer flushed itself at %.3f s",
+                           at ? CMTimeGetSeconds(at.CMTimeValue) : -1.0);
+                std::lock_guard<std::mutex> lock(hook->mu);
+                if (hook->owner != nullptr && hook->owner->onOutputReset) {
+                  hook->owner->onOutputReset();
+                }
+              }];
+  flushObserver_ = (__bridge_retained void*)obs;
   queued_ = 0;
   written_ = 0;
   writtenEndUs_ = 0;
@@ -208,6 +251,7 @@ bool SampleBufferAudioRenderer::PlayedOut() {
 
 void SampleBufferAudioRenderer::Close() {
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+  StopWatching();
   if (renderer_) {
     // Out of the synchronizer: a failed renderer left in it must not hold its
     // time, and the synchronizer goes on as the clock without sound.
@@ -272,6 +316,13 @@ int64_t SynchronizerClock::NowMediaUs() {
   CMTime t = sync.currentTime;
   if (!CMTIME_IS_VALID(t) || t.timescale == 0) return 0;
   return static_cast<int64_t>(CMTimeGetSeconds(t) * 1e6);
+}
+
+bool SynchronizerClock::Stalled() {
+  auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
+  if (sync == nil) return false;
+  NSNumber* asked = objc_getAssociatedObject(sync, kRequestedRateKey);
+  return asked != nil && asked.floatValue > 0 && CMTimebaseGetRate(sync.timebase) == 0;
 }
 
 bool SynchronizerClock::ContinueWithoutAudio(double rate, int64_t atMediaUs) {

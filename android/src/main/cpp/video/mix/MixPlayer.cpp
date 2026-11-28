@@ -38,6 +38,16 @@ MixPlayer::MixPlayer(std::shared_ptr<AudioMixer> mixer,
   }
   block_ = std::max(1, rate_ / 100);
   pending_.resize(static_cast<size_t>(block_) * static_cast<size_t>(channels_));
+  if (out_) {
+    // The platform dropped what the output held: the render thread feeds it
+    // again from the position.
+    out_->onOutputReset = [this] {
+      std::lock_guard<std::mutex> lock(cmdMu_);
+      refeed_ = true;
+      cmdPending_ = true;
+      cv_.notify_all();
+    };
+  }
 }
 
 MixPlayer::~MixPlayer() { Stop(); }
@@ -56,6 +66,7 @@ void MixPlayer::Play() {
   std::lock_guard<std::mutex> lock(cmdMu_);
   wantPlay_ = true;
   playRequested_ = true;
+  resumeOnForeground_ = false;
   cmdPending_ = true;
   cv_.notify_all();
 }
@@ -63,6 +74,31 @@ void MixPlayer::Play() {
 void MixPlayer::Pause() {
   std::lock_guard<std::mutex> lock(cmdMu_);
   wantPlay_ = false;
+  resumeOnForeground_ = false;
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::AppBackground() {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  if (!wantPlay_) return;
+  wantPlay_ = false;
+  resumeOnForeground_ = true;
+  cmdPending_ = true;
+  cv_.notify_all();
+}
+
+void MixPlayer::AppForeground() {
+  std::lock_guard<std::mutex> lock(cmdMu_);
+  // A mix that played on in the background (the `audio` background mode) and
+  // still runs is left alone: a refeed would cut into its sound. A paused one
+  // starts as it is (on the iPhone a mix paused across the background played
+  // on every time).
+  if (resumeOnForeground_ || (wantPlay_ && clock_ && clock_->Stalled())) refeed_ = true;
+  if (resumeOnForeground_) {
+    wantPlay_ = true;
+    resumeOnForeground_ = false;
+  }
   cmdPending_ = true;
   cv_.notify_all();
 }
@@ -113,6 +149,7 @@ int64_t MixPlayer::PositionFrames() {
 void MixPlayer::ApplyCommands() {
   bool play;
   bool playRequested;
+  bool refeed;
   int64_t seek;
   float volume;
   {
@@ -122,6 +159,8 @@ void MixPlayer::ApplyCommands() {
     play = wantPlay_;
     playRequested = playRequested_;
     playRequested_ = false;
+    refeed = refeed_;
+    refeed_ = false;
     seek = wantSeekFrame_;
     wantSeekFrame_ = -1;
     volume = wantVolume_;
@@ -132,6 +171,15 @@ void MixPlayer::ApplyCommands() {
   // Play after the end starts over; any other command after the end (volume,
   // seek) leaves the player where the end left it.
   if (playRequested && ended_ && seek < 0) seek = 0;
+  // What the output held may be gone (the app was suspended, the platform
+  // flushed it): flushed and fed again from the position, so it starts with one
+  // rate change. Setting the rate alone left it stopped after iOS suspended the
+  // app. Nothing to do before anything was written, or after the end.
+  if (refeed && seek < 0 && !ended_ && (started_ || written_ > 0)) {
+    seek = std::clamp<int64_t>(PositionFrames(), 0, std::max<int64_t>(engine_->frames(), 0));
+    VIDEO_LOGI("audio.mix id=%s output fed again at %lld ms", mixerId_.c_str(),
+               static_cast<long long>(seek * 1000 / rate_));
+  }
   if (seek >= 0) RestartAt(seek);
   if (play && !playing_) {
     playing_ = true;

@@ -1448,6 +1448,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/memory_pressure_map_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/preview_lifecycle_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/display_layer_geometry_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_sync_test.cpp"
@@ -1831,6 +1832,7 @@ if(APPLE)
   add_executable(videobuffer_sb_host_test
     "${VIDEOBUFFER_TEST_DIR}/sb_host_test.mm"
     "${VIDEOBUFFER_TEST_DIR}/sb_silent_clock_test.mm"
+    "${VIDEOBUFFER_TEST_DIR}/sb_output_reset_test.mm"
     "${VIDEOBUFFER_TEST_DIR}/sb_layer_lifetime_test.mm"
     "${VIDEOBUFFER_TEST_DIR}/sb_session_lost_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"

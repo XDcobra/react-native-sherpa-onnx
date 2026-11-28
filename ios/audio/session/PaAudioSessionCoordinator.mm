@@ -75,6 +75,16 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   return instance;
 }
 
++ (BOOL)appPlaysAudioInBackground {
+  static BOOL plays = NO;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    id modes = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"];
+    plays = [modes isKindOfClass:[NSArray class]] && [modes containsObject:@"audio"];
+  });
+  return plays;
+}
+
 - (instancetype)initPrivate {
   self = [super init];
   if (self) {

@@ -72,6 +72,16 @@ enum class PreviewInputKind : uint8_t {
   SeekLiveEdge,
   /** The live buffer's edge and seekable range now (the player checks them while it runs). */
   LiveUpdate,
+  /**
+   * The app is in the foreground again (iOS). A preview the background held
+   * plays on from where it was, with its sound output flushed and fed again.
+   */
+  AppForeground,
+  /**
+   * The platform dropped what the sound output held (iOS: the renderer
+   * flushed itself). A playing preview starts its output again where it is.
+   */
+  AudioOutputReset,
   Release,
 };
 
@@ -119,6 +129,10 @@ inline const char* PreviewInputKindName(PreviewInputKind k) {
       return "seekToLiveEdge";
     case PreviewInputKind::LiveUpdate:
       return "liveUpdate";
+    case PreviewInputKind::AppForeground:
+      return "appForeground";
+    case PreviewInputKind::AudioOutputReset:
+      return "audioOutputReset";
     case PreviewInputKind::Release:
       return "release";
   }
@@ -170,6 +184,13 @@ struct PreviewInput {
   Status status;
   TimeRange range;
   int64_t shownPtsUs = 0;
+  /**
+   * AppBackground: the app is suspended in the background (iOS without the
+   * `audio` background mode), so nothing can play there.
+   */
+  bool suspends = false;
+  /** AppForeground: the clock was asked to run but stands still. */
+  bool clockStalled = false;
 };
 
 /**
@@ -244,6 +265,19 @@ struct ControllerState {
   int64_t seekRequestedUs = 0;
   /** The running seek's target was clamped to the seekable range (result `clamped`). */
   bool seekClamped = false;
+  /**
+   * The background paused a playing preview that asked to keep playing,
+   * because the app is suspended there: it plays on when the app is back.
+   */
+  bool resumeOnForeground = false;
+  /** It followed the live edge when the background held it: it follows it again when back. */
+  bool resumeAtLiveEdge = false;
+  /**
+   * The platform dropped what the sound output held (iOS: the renderer
+   * flushed itself) while the preview did not play: the next start seeks to
+   * the position first, which flushes the output and feeds it again.
+   */
+  bool refeedOnStart = false;
 };
 
 struct HandleResult {

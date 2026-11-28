@@ -321,6 +321,11 @@ class PreviewPlayer {
    * snapshot's audio says `interrupted` until the next play.
    */
   void AudioInterrupted(const std::string& reason);
+  /**
+   * The app went to the background (`suspends`: it is suspended there, iOS
+   * without the `audio` background mode) or came back to the foreground.
+   */
+  void AppLifecycle(bool background, bool suspends);
   float volume() const { return volume_; }
   bool muted() const { return muted_; }
   /** The reason of the last audio interruption since the last play ("" when none). */
@@ -381,6 +386,8 @@ class PreviewPlayer {
    * output and drops the audio feeder.
    */
   void HandleAudioFailure();
+  /** The platform dropped what the sound output held (handled by the next pump). */
+  void HandleOutputReset();
   /**
    * The output's timestamp (frame presented, its host time), when it is one of
    * the sound written since the last flush; false otherwise (the clock then
@@ -448,6 +455,9 @@ class PreviewPlayer {
   std::string fallbackProvider_;
   /** A failure of the sound output, handled by the next pump (HandleAudioFailure). */
   std::atomic<bool> audioFailPending_{false};
+  /** The sound output dropped what it held (iOS: the renderer flushed itself). */
+  std::atomic<bool> outputResetPending_{false};
+  int64_t lastOutputResetNs_ = 0;
   Status audioFail_ = Status::Ok();
   std::string audioFailCode_;
   /** When the sound output was last flushed (a seek): older timestamps are stale. */
@@ -580,8 +590,15 @@ class PreviewRegistry {
   std::shared_ptr<PreviewPlayer> Get(const std::string& id);
   bool Release(const std::string& id);
   std::vector<std::string> Ids();
-  /** The app went to the background: pauses every playing preview that asked for pauseOnBackground (one path for Android and iOS). */
-  void NotifyAppBackground();
+  /**
+   * The app went to the background: every playing preview that asked for
+   * pauseOnBackground pauses (one path for Android and iOS). `suspends`: the
+   * app is suspended there (iOS without the `audio` background mode), so the
+   * others hold too and play on at NotifyAppForeground.
+   */
+  void NotifyAppBackground(bool suspends = false);
+  /** The app is in the foreground again (iOS): see PreviewPlayer::AppLifecycle. */
+  void NotifyAppForeground();
   /** The platform interrupted the sound (iOS session interruption): every preview with audio. */
   void NotifyAudioInterrupted(const std::string& reason);
   void SetEventSink(EventFn fn);
