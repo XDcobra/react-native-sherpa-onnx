@@ -48,6 +48,11 @@ import { TEST_VIDEO_CODEC_FILES, TEST_VIDEO_FILES } from '../../videoConfig';
  * opens the Video preview screen, which runs the checks, writes
  * `preview-checks/result.json`, renames the request and logs
  * `[PREVIEW-CHECKS] finished`.
+ *
+ * Request fields (all optional): `renderer` (see below); `only`, the step
+ * names to run (e.g. `["live_audio_stall_resume"]`, all steps when unset);
+ * `repeat`, how many times each step runs in a row (1 to 50, default 1), to
+ * measure a flaky check.
  */
 
 const DIR = 'preview-checks';
@@ -97,6 +102,25 @@ async function readRequestedRenderer(
     return r === 'auto' || r === 'compositor' || r === 'legacy' ? r : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The request's `only` (step names) and `repeat` (1 to 50, default 1). */
+async function readRequestedSteps(
+  dir: string
+): Promise<{ only: string[] | null; repeat: number }> {
+  try {
+    const raw = JSON.parse(await readFile(`${dir}/request.json`, 'utf8')) as {
+      only?: unknown;
+      repeat?: unknown;
+    };
+    const only = Array.isArray(raw?.only)
+      ? raw.only.filter((n): n is string => typeof n === 'string')
+      : null;
+    const n = typeof raw?.repeat === 'number' ? Math.floor(raw.repeat) : 1;
+    return { only, repeat: Math.min(Math.max(n, 1), 50) };
+  } catch {
+    return { only: null, repeat: 1 };
   }
 }
 
@@ -1860,7 +1884,12 @@ export async function runPreviewChecks(
   let error: string | null = null;
   requestedRenderer = await readRequestedRenderer(dir);
   const renderer = requestedRenderer ?? 'auto';
-  console.log(`[PREVIEW-CHECKS] renderer ${renderer}`);
+  const { only, repeat } = await readRequestedSteps(dir);
+  console.log(
+    `[PREVIEW-CHECKS] renderer ${renderer}${
+      only ? ` only ${only.join(',')}` : ''
+    } repeat ${repeat}`
+  );
   const save = () =>
     writeFile(
       `${dir}/result.json`,
@@ -1872,13 +1901,16 @@ export async function runPreviewChecks(
       'utf8'
     );
   const step = async (name: string, run: () => Promise<void>) => {
-    try {
-      await run();
-    } catch (e) {
-      cases.push({ name, ok: false, error: String(e) });
+    if (only && !only.includes(name)) return;
+    for (let round = 0; round < repeat; round++) {
+      try {
+        await run();
+      } catch (e) {
+        cases.push({ name, ok: false, error: String(e) });
+      }
+      await save();
+      console.log(`[PREVIEW-CHECKS] ${name} done`);
     }
-    await save();
-    console.log(`[PREVIEW-CHECKS] ${name} done`);
   };
   try {
     await step('clip', async () => {
