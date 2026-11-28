@@ -29,8 +29,16 @@
         reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
-    int32_t sampleRate = it->second->wrapper->getSampleRate();
-    resolve(@(sampleRate));
+    try {
+        int32_t sampleRate = it->second->wrapper->getSampleRate();
+        resolve(@(sampleRate));
+    } catch (const std::exception &e) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Failed to get sample rate: %s", e.what()];
+        RCTLogError(@"%@", errorMsg);
+        reject(@"TTS_QUERY_FAILED", errorMsg, nil);
+    } catch (...) {
+        reject(@"TTS_QUERY_FAILED", @"Failed to get sample rate", nil);
+    }
 }
 
 - (void)so_getTtsNumSpeakers:(NSString *)instanceId
@@ -48,8 +56,16 @@
         reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
         return;
     }
-    int32_t numSpeakers = it->second->wrapper->getNumSpeakers();
-    resolve(@(numSpeakers));
+    try {
+        int32_t numSpeakers = it->second->wrapper->getNumSpeakers();
+        resolve(@(numSpeakers));
+    } catch (const std::exception &e) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Failed to get number of speakers: %s", e.what()];
+        RCTLogError(@"%@", errorMsg);
+        reject(@"TTS_QUERY_FAILED", errorMsg, nil);
+    } catch (...) {
+        reject(@"TTS_QUERY_FAILED", @"Failed to get number of speakers", nil);
+    }
 }
 
 - (void)so_destroyTts:(NSString *)instanceId
@@ -91,9 +107,9 @@
         RCTLogInfo(@"TTS instance %@ released", instanceId);
         resolve(nil);
     } @catch (NSException *exception) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS cleanup: %@", exception.reason];
+        NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_CLEANUP_FAILED", errorMsg, nil);
+        reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
     }
 }
 

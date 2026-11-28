@@ -779,29 +779,25 @@ fi
 out_lines=$(wc -l < "$CSV_FILE" | tr -d ' ')
 echo "Done. Wrote $CSV_FILE ($out_lines lines including header)."
 
-# Keep Android and iOS bundled copies identical (paths relative to repo root).
-# When --csv already points at the Android path, skip copying onto itself (cp errors on same file).
+# Keep Android and iOS bundled copies identical. All paths here derive from this script's own
+# location, never from the current directory. Only a CSV that already lives in one of the two
+# bundled folders is mirrored to the other; any other --csv (scratch or test copy) is left alone.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if [[ -d "$REPO_ROOT/android" && -d "$REPO_ROOT/ios" && -f "$CSV_FILE" ]]; then
+_android_dir="$REPO_ROOT/android/src/main/assets/model_licenses"
+_ios_dir="$REPO_ROOT/ios/Resources/model_licenses"
+if [[ -d "$_android_dir" && -d "$_ios_dir" && -f "$CSV_FILE" ]]; then
+  _csv_dir="$(cd "$(dirname "$CSV_FILE")" && pwd -P)"
   _bn="$(basename "$CSV_FILE")"
-  _android_dir="$REPO_ROOT/android/src/main/assets/model_licenses"
-  _ios_dir="$REPO_ROOT/ios/Resources/model_licenses"
-  _android_target="$_android_dir/$_bn"
-  _ios_target="$_ios_dir/$_bn"
-  mkdir -p "$_android_dir" "$_ios_dir"
-  same_canonical_path() {
-    local a="$1" b="$2"
-    local ca cb
-    ca="$(cd "$(dirname "$a")" && pwd)/$(basename "$a")"
-    cb="$(cd "$(dirname "$b")" && pwd)/$(basename "$b")"
-    [[ "$ca" == "$cb" ]]
-  }
-  if ! same_canonical_path "$CSV_FILE" "$_android_target"; then
-    cp "$CSV_FILE" "$_android_target"
+  _android_real="$(cd "$_android_dir" && pwd -P)"
+  _ios_real="$(cd "$_ios_dir" && pwd -P)"
+  if [[ "$_csv_dir" == "$_android_real" ]]; then
+    cp "$CSV_FILE" "$_ios_dir/$_bn"
+    echo "Synced $_bn --> ios/Resources/model_licenses/"
+  elif [[ "$_csv_dir" == "$_ios_real" ]]; then
+    cp "$CSV_FILE" "$_android_dir/$_bn"
+    echo "Synced $_bn --> android/src/main/assets/model_licenses/"
+  else
+    echo "Not syncing $_bn: it is outside the bundled model_licenses folders."
   fi
-  if ! same_canonical_path "$CSV_FILE" "$_ios_target"; then
-    cp "$CSV_FILE" "$_ios_target"
-  fi
-  echo "Synced $_bn --> android/src/main/assets/model_licenses/ and ios/Resources/model_licenses/"
 fi

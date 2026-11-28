@@ -136,11 +136,11 @@ Ref-first usage is recommended. Malformed ids reject early with `VIDEO_INVALID_A
 
 ### General
 
-#### `getPipelineVideoBufferInfo(buffer)`
+#### `getPipelineVideoBufferInfo(source)`
 
 ```ts
 function getPipelineVideoBufferInfo(
-  buffer: PipelineVideoBufferIdSource
+  source: PipelineVideoBufferIdSource
 ): Promise<PipelineVideoBufferInfo>;
 ```
 
@@ -170,11 +170,11 @@ Fresh metadata of a buffer: frame count, seek window, audio track. Offline clips
 | `sampleRate` / `channels` | Source track. |
 | `startUs` / `durationUs` | Track timing on the video timeline (µs): from the first real sample (after the encoder priming, see [`mediaStartUs`](#createofflineaudiobufferfromvideovideo-options)) to the end the container declares. |
 
-#### `getVideoKeyframeTimes(buffer, range, maxCount?)`
+#### `getVideoKeyframeTimes(source, range, maxCount?)`
 
 ```ts
 function getVideoKeyframeTimes(
-  buffer: PipelineVideoBufferIdSource,
+  source: PipelineVideoBufferIdSource,
   range: { fromUs: number; toUs: number },
   maxCount?: number // default 64
 ): Promise<number[]>;
@@ -186,10 +186,10 @@ const keys = await getVideoKeyframeTimes(video, { fromUs: 0, toUs: 10_000_000 },
 
 Keyframe times (µs, ascending) inside the inclusive window, at most `maxCount`. Use them for scrub marks, poster frames, or as `timesUs` for `sampling: 'times'`; raise `maxCount` for long clips. A window outside the seekable range yields fewer or no keys.
 
-#### `releasePipelineVideoBuffer(buffer)`
+#### `releasePipelineVideoBuffer(source)`
 
 ```ts
-function releasePipelineVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
+function releasePipelineVideoBuffer(source: PipelineVideoBufferIdSource): Promise<void>;
 ```
 
 ```ts
