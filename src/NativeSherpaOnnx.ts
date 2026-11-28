@@ -647,7 +647,7 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
-   * Persist a visualization profile as a `sherpa_viz_v2` sidecar.
+   * Persist a visualization profile as a `sherpa_viz_v1` sidecar.
    * `persist.destination` is required (FileDestination).
    */
   saveAudioVisualizationProfile(

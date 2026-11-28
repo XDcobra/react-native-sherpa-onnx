@@ -27,7 +27,7 @@ const FILE_SOURCE_KINDS = new Set([
   'pad',
 ]);
 
-const DEFAULT_FORMAT: AudioVisualizationProfileFormat = 'sherpa_viz_v2';
+const DEFAULT_FORMAT: AudioVisualizationProfileFormat = 'sherpa_viz_v1';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value);

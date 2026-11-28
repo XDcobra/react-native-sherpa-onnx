@@ -1419,7 +1419,7 @@ static std::string pa_tempDir() {
         [wh cleanup];
 
         NSDictionary *result = @{
-          @"format": @"sherpa_viz_v2",
+          @"format": @"sherpa_viz_v1",
           @"kind": @"spectrum_bars",
           @"barCount": @(nativeProfile.barCount),
           @"durationUs": @(nativeProfile.durationUs),

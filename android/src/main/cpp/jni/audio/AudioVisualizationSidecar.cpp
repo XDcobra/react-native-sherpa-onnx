@@ -1,5 +1,6 @@
 #include "AudioVisualizationSidecar.h"
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -273,12 +274,19 @@ bool decodeAudioVisualizationSidecar(
   }
 
   if (version != kAudioVisualizationSidecarVersion) {
-    if (strict || version <= 1) {
-      if (errorOut) {
-        *errorOut = "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED: version";
-      }
-      return false;
+    if (errorOut) {
+      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED: version";
     }
+    return false;
+  }
+
+  // Non-finite or out-of-range times would make the int64 conversion below undefined.
+  if (!std::isfinite(durationUs) || durationUs < 0.0 || durationUs > 9.0e18 ||
+      !std::isfinite(frameDurationUs) || frameDurationUs < 0.0) {
+    if (errorOut) {
+      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: duration";
+    }
+    return false;
   }
 
   if (kind != static_cast<uint16_t>(AudioVisualizationSidecarKind::SPECTRUM_BARS)) {

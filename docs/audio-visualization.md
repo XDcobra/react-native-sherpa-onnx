@@ -303,7 +303,7 @@ Prefer `kind: 'offline'` with an existing `off_*` buffer when the pipeline alrea
 - `frameCount * barCount <= 131072` (otherwise `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE`)
 - `maxAnalysisDurationUs` can cap analysis to first `N` µs
 
-## Sidecar persist (`sherpa_viz_v2`)
+## Sidecar persist (`sherpa_viz_v1`)
 
 Compute analyzes PCM. Persist is opt-in and separate from audio encode:
 
@@ -318,7 +318,7 @@ recording.m4a
 recording.m4a.sviz
 ```
 
-Binary format: magic `SVIZ`, version `2` (duration and frame spacing in µs; version 1 is rejected), kind `spectrum_bars`, `levels` (required), optional timeline `frames`.
+Binary format: magic `SVIZ`, version `1` (duration and frame spacing in µs; any other version is rejected), kind `spectrum_bars`, `levels` (required), optional timeline `frames`.
 
 ```ts
 import {
