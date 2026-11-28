@@ -78,6 +78,10 @@ else
   RESP="$(curl -sSL "https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${RELEASE_TAG}")"
 fi
 if echo "$RESP" | jq -e '.assets' >/dev/null 2>&1; then
+  _ASSET_TOTAL="$(echo "$RESP" | jq '.assets | length')"
+  if [[ "${_ASSET_TOTAL:-0}" -ge 1000 ]]; then
+    echo "::warning::Release ${RELEASE_TAG} has ${_ASSET_TOTAL} assets (GitHub allows at most 1000 per release); upstream continues in a new tag such as ${RELEASE_TAG}-2. Add a stream entry for it in the streams json, or its packs get no licence rows." >&2
+  fi
   LIST="$(echo "$RESP" | jq -r '.assets[] | select(.name | endswith(".tar.bz2") or endswith(".onnx")) | "\(.name)|\(.browser_download_url)|\(.updated_at)"')"
   if [[ -z "$_ASSET_LIMIT" || "$_ASSET_LIMIT" == "0" ]]; then
     printf '%s\n' "$LIST" > "$ASSET_LIST"

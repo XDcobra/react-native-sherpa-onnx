@@ -289,9 +289,13 @@ async function readSources(csvPath) {
     if (!licenseType) {
       throw new Error(`Line ${lineNumber}: license_type is required`);
     }
-    if (commercialUse !== 'yes' && commercialUse !== 'no') {
+    if (
+      commercialUse !== 'yes' &&
+      commercialUse !== 'no' &&
+      commercialUse !== 'unknown'
+    ) {
       throw new Error(
-        `Line ${lineNumber}: commercial_use must be "yes" or "no" (got "${row[4]}")`
+        `Line ${lineNumber}: commercial_use must be "yes", "no", or "unknown" (got "${row[4]}")`
       );
     }
     const languages = parseLanguagesCell(languagesRaw, lineNumber);

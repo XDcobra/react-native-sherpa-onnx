@@ -17,6 +17,22 @@
       "structure_file": "test/fixtures/qnn-asr-models-structure.txt",
       "expected_csv": "test/fixtures/qnn-asr-models-expected.csv",
       "license_csv": "android/src/main/assets/model_licenses/qnn-asr-models-license-status.csv"
+    },
+    {
+      "id": "asr-models-qnn-binary-2",
+      "release_tag": "asr-models-qnn-binary-2",
+      "tree_cache_dir": "tree-cache/asr-models-qnn-binary-2",
+      "structure_file": "test/fixtures/qnn-asr-models-2-structure.txt",
+      "expected_csv": "test/fixtures/qnn-asr-models-2-expected.csv",
+      "license_csv": "android/src/main/assets/model_licenses/qnn-asr-models-license-status.csv"
+    },
+    {
+      "id": "asr-models-qnn-binary-3",
+      "release_tag": "asr-models-qnn-binary-3",
+      "tree_cache_dir": "tree-cache/asr-models-qnn-binary-3",
+      "structure_file": "test/fixtures/qnn-asr-models-3-structure.txt",
+      "expected_csv": "test/fixtures/qnn-asr-models-3-expected.csv",
+      "license_csv": "android/src/main/assets/model_licenses/qnn-asr-models-license-status.csv"
     }
   ]
 }

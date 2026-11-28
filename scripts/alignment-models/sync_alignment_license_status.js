@@ -20,7 +20,7 @@ const TARGETS = [
 ];
 
 const HEADER =
-  'asset_name,license_type,commercial_use,confidence,detection_source,license_file';
+  'asset_name,license_type,commercial_use,obligations,creator,source_url,license_url,converted_by,confidence,detection_source';
 
 function parseCsvLine(line) {
   const out = [];
@@ -65,9 +65,16 @@ function rowFromSource(source) {
     `${source.modelId}.tar.bz2`,
     source.licenseType,
     source.commercialUse,
+    // obligations, creator, source_url: empty = derived by the SDK from
+    // license_type and the asset name.
+    '',
+    '',
+    '',
+    source.licenseUrl || '',
+    // converted_by: empty = derived by the SDK.
+    '',
     'high',
     'manual',
-    source.licenseUrl || '',
   ]
     .map(escapeCsvField)
     .join(',');

@@ -18,9 +18,9 @@ Columns:
 | --- | --- | --- |
 | `id` | yes | Directory name inside archive and archive base name (`<id>.tar.bz2`) |
 | `onnx_url` | yes | Direct URL to the ONNX model file (always stored as `model.onnx`) |
-| `license` | no | Optional URL for license text; downloaded as `<id>/LICENSE`; also written to `license_file` in `alignment-models-license-status.csv` |
+| `license` | no | Optional URL for license text; downloaded as `<id>/LICENSE`; also written to `license_url` in `alignment-models-license-status.csv` |
 | `license_type` | yes | SPDX-style label (e.g. `apache-2.0`) for app license screens |
-| `commercial_use` | yes | `yes` or `no`, same convention as other `*-models-license-status.csv` files |
+| `commercial_use` | yes | `yes`, `no`, or `unknown`, same convention as other `*-models-license-status.csv` files |
 | `tokens_url` | no | Optional sherpa-style `tokens.txt` URL (unused by current char-CTC packs) |
 | `vocab_url` | no | Optional HF `vocab.json` URL (MMS / XLSR / VoxPopuli char CTC, etc.) |
 | `languages` | no | Comma-separated ISO 639-1(/639-3) codes for catalog UX hints. Empty = multilingual / not enumerated (e.g. MMS FA). Source of truth for `iso6391HintsForAlignmentModelType` via `yarn generate:model-language-catalog`. |
@@ -48,7 +48,7 @@ The workflow **Publish alignment model assets** runs `sync_alignment_license_sta
 - `android/src/main/assets/model_licenses/alignment-models-license-status.csv`
 - `ios/Resources/model_licenses/alignment-models-license-status.csv`
 
-Columns: `asset_name`, `license_type`, `commercial_use`, `confidence` (`high`), `detection_source` (`manual`), `license_file` (from the `license` column). The job commits and pushes when those files change.
+Columns: `asset_name`, `license_type`, `commercial_use`, `confidence` (`high`), `detection_source` (`manual`), `license_url` (from the `license` column); `obligations`, `creator`, `source_url` and `converted_by` stay empty and are derived by the SDK. The job commits and pushes when those files change.
 
 ## Archive layout
 
