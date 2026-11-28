@@ -64,6 +64,8 @@ Empty CSV cells for `obligations`, `creator`, `sourceUrl` and `convertedBy` are 
 
 `funasr-model-license-1.1` (SenseVoice and other FunASR models) carries `attribution` (name the source, the author and the model names) and `use_restrictions` (a conduct clause ends the licence if you denigrate the models). Details are in the [licence types table](../THIRD_PARTY_LICENSES/README.md#license-types-commercial-use-and-obligations).
 
+The row `lexicon-en-us.txt` (the English lexicon the download adds next to English TTS packs) is `unknown`: its header says it is built from CMUdict and eSpeak NG's `en_list`, but the release names no licence, so a policy that excludes `unknown` also excludes it.
+
 ### Deciding what to allow
 
 `commercialUse` alone is not enough: `yes` still carries duties. A typical app policy allows `commercialUse === 'yes'` with `attribution`, `license_notice`, `use_restrictions` and `share_alike` (models used unchanged), shows the credit, and excludes `copyleft`, `no` and `unknown`.

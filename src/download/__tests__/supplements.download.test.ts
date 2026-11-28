@@ -3,6 +3,7 @@ import { ensureModel } from '../ensureModel';
 import { getModelDir, getReadyMarkerPath } from '../paths';
 import {
   downloadSupplements,
+  findNeededSupplements,
   getArchiveBytes,
   getSupplementBytes,
 } from '../supplementFiles';
@@ -434,6 +435,65 @@ describe('runPostDownloadProcessing — supplements', () => {
       modelId: MODEL_ID,
     });
     expect(mockFsEntries.has(archivePath)).toBe(false); // deleted after extract
+  });
+});
+
+describe('espeak-ng-data in an extracted pack', () => {
+  const espeakPack = (): ModelMeta => ({
+    ...makeModel(),
+    modelType: 'vits',
+    languages: ['en'],
+  });
+
+  beforeEach(() => {
+    mockArchiveFiles = {
+      [`${MODEL_ID}/model.onnx`]: 40,
+      [`${MODEL_ID}/tokens.txt`]: 5,
+      [`${MODEL_ID}/espeak-ng-data/phondata`]: 30,
+      [`${MODEL_ID}/espeak-ng-data/voices/en`]: 3,
+    };
+  });
+
+  it('empties the directory, keeps it as a marker and still fetches the lexicon', async () => {
+    mockTaskBehaviors.push(mockCompleteWith(10));
+
+    await runPost(espeakPack());
+
+    expect(mockFsEntries.has(`${packDir}/espeak-ng-data/phondata`)).toBe(false);
+    expect(mockFsEntries.has(`${packDir}/espeak-ng-data/voices`)).toBe(false);
+    expect(mockFsEntries.get(`${packDir}/espeak-ng-data`)?.type).toBe('dir');
+    expect(mockFsEntries.has(`${packDir}/model.onnx`)).toBe(true);
+    // The decision saw an espeak pack without a lexicon, so the lexicon came.
+    expect(mockCreatedTasks).toHaveLength(1);
+    expect(mockFsEntries.has(`${packDir}/lexicon-en-us.txt`)).toBe(true);
+  });
+
+  it('drops the data of a pack that has its own lexicon without fetching one', async () => {
+    mockArchiveFiles[`${MODEL_ID}/lexicon.txt`] = 5;
+
+    await runPost(espeakPack());
+
+    expect(mockFsEntries.has(`${packDir}/espeak-ng-data/phondata`)).toBe(false);
+    expect(mockCreatedTasks).toHaveLength(0);
+  });
+
+  it('leaves a pack without espeak-ng-data alone', async () => {
+    delete mockArchiveFiles[`${MODEL_ID}/espeak-ng-data/phondata`];
+    delete mockArchiveFiles[`${MODEL_ID}/espeak-ng-data/voices/en`];
+
+    await runPost(espeakPack());
+
+    expect(mockFsEntries.has(`${packDir}/espeak-ng-data`)).toBe(false);
+    expect(mockCreatedTasks).toHaveLength(0);
+  });
+
+  it('still asks for the lexicon when an installed pack is repaired later', async () => {
+    mockWriteFile(`${packDir}/model.onnx`, 40);
+    mockEnsureDir(`${packDir}/espeak-ng-data`);
+
+    const needed = await findNeededSupplements(espeakPack(), packDir);
+
+    expect(needed.map((n) => n.relativePath)).toEqual(['lexicon-en-us.txt']);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   unregisterActivePostProcess,
 } from './activeModelOperations';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
+import { pruneEspeakData } from './espeakData';
 import { refreshModels } from './registry';
 import {
   getExtractionStatePath,
@@ -402,6 +403,16 @@ async function runPostDownloadProcessingBody(
         filesValidation.message ?? 'unknown reason'
       }`
     );
+  }
+
+  // The SDK does not read espeak-ng data (GPL, about 20 MB unpacked): drop it from packs built
+  // for espeak-ng, keeping the empty directory as the marker the lexicon check reads.
+  if (isArchive) {
+    try {
+      await pruneEspeakData(await resolveActualModelDir(modelDir));
+    } catch {
+      // Unused data; a failed cleanup must not fail the download.
+    }
   }
 
   // Files the pack does not ship (for example an English lexicon) go next to the model

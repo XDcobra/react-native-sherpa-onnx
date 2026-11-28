@@ -9,6 +9,7 @@ import type { CatalogDetectHint } from '../catalogHints';
 import { ModelCategory, type Quantization, type SizeTier } from '../types';
 import type { SourceAssetEntry, SourceModel } from './types';
 import { deriveDisplayName } from './github-common';
+import { isEspeakDataPath } from './supplement-rules';
 
 function matchedResultToCatalogHint(
   result: DetectModelMatchedResult
@@ -154,10 +155,11 @@ export function isIncludedHfModelPath(relativePath: string): boolean {
   if (!normalized || normalized.endsWith('/')) {
     return false;
   }
-  // Keep full repo file trees for HF folder models (packs may still include
-  // leftover espeak-ng-data/**; detect/init ignore that directory),
-  // but avoid VCS metadata paths.
-  if (normalized.startsWith('.git/')) {
+  // Keep full repo file trees for HF folder models, but avoid VCS metadata paths and
+  // the leftover espeak-ng-data/** of packs built for espeak-ng: the SDK does not read
+  // it (detect/init ignore that directory) and it is GPL data. A folder pack gets no
+  // supplements, so nothing needs the directory as a marker.
+  if (normalized.startsWith('.git/') || isEspeakDataPath(normalized)) {
     return false;
   }
   return true;
