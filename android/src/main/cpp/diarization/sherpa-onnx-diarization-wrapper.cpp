@@ -137,7 +137,7 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     return ToProcessResult(
         pImpl->session.Process(monoSamples, numSamples, sampleRate, opts));
   } catch (const std::bad_alloc&) {
-    // Parity with separation/STT: surface catchable C++ OOM as OFFLINE_OOM.
+    // Parity with separation/STT: surface catchable C++ OOM as DIARIZATION_OUT_OF_MEMORY.
     // Does not cover OS low-memory kills or hard native aborts.
     DiarizationProcessResult out;
     out.errorCode = "DIARIZATION_OUT_OF_MEMORY";

@@ -92,7 +92,7 @@ public:
         int32_t sampleRate;          // Sample rate in Hz
         /**
          * Set when samples is empty: a stable code (see sherpa-onnx-tts-generate-error.h,
-         * e.g. OFFLINE_OOM, TTS_EMPTY_OUTPUT) and a readable message. Empty otherwise.
+         * e.g. TTS_OUT_OF_MEMORY, TTS_EMPTY_OUTPUT) and a readable message. Empty otherwise.
          */
         std::string errorCode;
         std::string errorMessage;

@@ -400,7 +400,7 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
         }
         return result;
     } catch (const std::bad_alloc&) {
-        // Parity with STT/alignment: surface catchable C++ OOM as OFFLINE_OOM.
+        // Parity with STT/alignment: surface catchable C++ OOM as SEPARATION_OUT_OF_MEMORY.
         // Does not cover OS low-memory kills or hard native aborts.
         result.success = false;
         result.stems.clear();
