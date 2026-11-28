@@ -2,6 +2,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
+#import <objc/runtime.h>
 
 #include "VideoLog.h"
 
@@ -99,14 +100,37 @@ static bool AttachLayerToSynchronizer(void* synchronizer, void* layer,
   return true;
 }
 
+// The rate last asked of a synchronizer, by its clock or by the audio
+// renderer's Start / Pause. The synchronizer's own `rate` is no record of it:
+// it applies a change asynchronously, and right after a second change it can
+// still read the first one's rate.
+static const void* const kRequestedRateKey = &kRequestedRateKey;
+
+static void RequestRate(AVSampleBufferRenderSynchronizer* sync, float rate, CMTime time) {
+  objc_setAssociatedObject(sync, kRequestedRateKey, @(rate), OBJC_ASSOCIATION_RETAIN);
+  [sync setRate:rate time:time];
+}
+
+static bool RateRequested(AVSampleBufferRenderSynchronizer* sync, float rate) {
+  NSNumber* last = objc_getAssociatedObject(sync, kRequestedRateKey);
+  return last != nil && last.floatValue == rate;
+}
+
+// The synchronizer's rate is also the player's clock: the preview and the mixer
+// set it with SynchronizerClock::SetRate right before they start or pause the
+// sound. Start and Pause change it only when the clock has not, and keep the
+// synchronizer's time. A second `setRate:time:` straight after the clock's,
+// which set the time again while the first change was still being applied,
+// now and then left the synchronizer at rate 1 with its timebase stopped: after
+// a live hold the position froze until the resync seek.
 void SampleBufferAudioRenderer::Start() {
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
-  if (sync) [sync setRate:1.0 time:sync.currentTime];
+  if (sync && !RateRequested(sync, 1.0f)) RequestRate(sync, 1.0f, kCMTimeInvalid);
 }
 
 void SampleBufferAudioRenderer::Pause() {
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
-  if (sync) [sync setRate:0 time:sync.currentTime];
+  if (sync && !RateRequested(sync, 0.0f)) RequestRate(sync, 0.0f, kCMTimeInvalid);
 }
 
 void SampleBufferAudioRenderer::Flush(uint64_t) {
@@ -261,7 +285,7 @@ void SynchronizerClock::SetRate(double rate, int64_t atMediaUs) {
   auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
   if (sync == nil) return;
   CMTime t = CMTimeMake(atMediaUs, 1000000);
-  [sync setRate:rate time:t];
+  RequestRate(sync, static_cast<float>(rate), t);
 }
 
 }  // namespace preview
