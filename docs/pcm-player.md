@@ -144,7 +144,7 @@ function pause(): Promise<void>;
 await player.pause();
 ```
 
-Stops the output and keeps the position; no `onPosition` events fire while paused.
+Stops the output and keeps the position; no `onPosition` events fire while paused. `getStatus()` reports the same position for as long as the player stays paused (the call resolves once the output has settled, a few ms after the request).
 
 Pausing a paused player resolves without an error and changes nothing.
 
@@ -184,7 +184,7 @@ function restart(): Promise<void>;
 await player.restart();
 ```
 
-Plays again from the start (live buffer: the oldest retained sample) and clears the ended state.
+Plays again from the start (live buffer: the oldest retained sample) and clears the ended state. It plays whatever the state was: after the end, while playing and while paused (unlike `seekTo`, it does not keep a pause).
 
 ### `player.getStatus()`
 
@@ -227,7 +227,7 @@ Stops playback and frees the native player; the buffer stays valid. Later calls 
 - Seeking to exact EOF is valid and may lead to immediate `onEnded` when resumed.
 - `onEnded` fires once per playback run.
 - `onPosition` emits only while PLAYING; pause stops ticks.
-- `restart()` resets to beginning and clears ended-state.
+- `restart()` resets to the beginning, clears the ended state and plays (also from `ended` and from `paused`).
 
 ### Live buffer
 

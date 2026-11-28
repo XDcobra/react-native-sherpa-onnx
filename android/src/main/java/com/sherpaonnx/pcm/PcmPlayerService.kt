@@ -320,7 +320,8 @@ internal class PcmPlayerService(
       } else {
         0L
       }
-      if (!session.seekToSample(startPos)) {
+      // restart() plays from the start whatever the state was (playing, paused or ended).
+      if (!session.seekToSample(startPos, forcePlay = true)) {
         promise.reject("PCM_PLAYER_FAILED", "Restart failed for player: $playerId")
         return
       }
