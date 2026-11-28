@@ -77,6 +77,7 @@ class MixRegistry {
   static MixRegistry& Instance();
   void Add(std::shared_ptr<AudioMixer> m);
   std::shared_ptr<AudioMixer> Get(const std::string& id);
+  std::vector<std::shared_ptr<AudioMixer>> All();
   /** Stops its player and drops the mixer; false when unknown. */
   bool Release(const std::string& id);
 

@@ -57,6 +57,18 @@ class MixPlayer {
   void Pause();
   void Seek(int64_t us);
   void SetVolume(float v);
+  /**
+   * The app went to the background where it is suspended (iOS without the
+   * `audio` background mode): a playing mix holds, and plays on at
+   * AppForeground.
+   */
+  void AppBackground();
+  /**
+   * The app is in the foreground again: a mix the background held, or a
+   * playing one whose clock stands still, is fed again from its position (the
+   * output flushed first), and a held one plays on.
+   */
+  void AppForeground();
   /** Stops the thread and closes the output. */
   void Stop();
   MixPlayerStats Stats();
@@ -89,6 +101,10 @@ class MixPlayer {
   bool wantPlay_ = false;
   /** A `Play` since the last command was applied (play after the end starts over). */
   bool playRequested_ = false;
+  /** The background held a playing mix (AppBackground): it plays on at AppForeground. */
+  bool resumeOnForeground_ = false;
+  /** Feed the output again from the position (it may have lost what it held). */
+  bool refeed_ = false;
   int64_t wantSeekFrame_ = -1;
   float wantVolume_ = -1;
   bool cmdPending_ = false;

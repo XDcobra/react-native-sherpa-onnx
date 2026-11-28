@@ -2,6 +2,8 @@
 // (numbers + strings); file sources are resolved to paths here, everything
 // else happens in the shared C++ mixer (android/src/main/cpp/video/mix).
 
+#import <UIKit/UIKit.h>
+
 #import "SherpaOnnx.h"
 #import "PaAudioSessionCoordinator.h"
 #import "../fileio/FileIOResolver.h"
@@ -34,6 +36,29 @@ id JsonToId(const std::string &json) {
   NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
   id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   return obj ?: @{};
+}
+
+// iOS suspends an app without the `audio` background mode in the background: a
+// playing live output holds there and, when the app is back, is fed again from
+// its position and plays on (see MixPlayer::AppBackground / AppForeground).
+// Installed with the first live output, for the app's lifetime.
+void InstallMixLifecycleObservers() {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:UIApplicationDidEnterBackgroundNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *) {
+                  if (![PaAudioSessionCoordinator appPlaysAudioInBackground]) {
+                    mixbridge::NotifyAppBackground();
+                  }
+                }];
+    [nc addObserverForName:UIApplicationWillEnterForegroundNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *) { mixbridge::NotifyAppForeground(); }];
+  });
 }
 
 /** Resolves or rejects with the `errorCode` a bridge call returned. */
@@ -207,6 +232,7 @@ void RemoveTemps(const WirePlan &p) {
       reject(opened[@"errorCode"], opened[@"message"], nil);
       return;
     }
+    InstallMixLifecycleObservers();
   }
   Settle(mixbridge::Command(mid, cmd, arg), resolve, reject);
 }

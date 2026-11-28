@@ -52,6 +52,13 @@ std::string Command(const std::string& id, const std::string& command, double ar
  */
 std::string AttachPreview(const std::string& id, const std::string& playerId);
 std::string Release(const std::string& id);
+/**
+ * The app went to the background where it is suspended (iOS without the
+ * `audio` background mode): the playing live outputs hold (MixPlayer::AppBackground).
+ */
+void NotifyAppBackground();
+/** The app is in the foreground again: see MixPlayer::AppForeground. */
+void NotifyAppForeground();
 
 /**
  * The mixer as the sound of a preview: the preview's media time is mix time

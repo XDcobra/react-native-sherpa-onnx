@@ -463,3 +463,92 @@ TEST(AudioMixPlayer, ReleasingTheMixerWhileTheRenderThreadWritesDoesNotJoinItsel
                 player->Stats().state == "ended",
             true);
 }
+
+// iOS suspends an app without the `audio` background mode: a playing mix holds
+// in the background and, when the app is back, is fed again from where it held
+// (the output flushed first, so it starts with one rate change) and plays on.
+// Setting the rate alone left the output stopped after a suspension.
+TEST(AudioMixPlayer, TheBackgroundHoldsAndTheReturnFeedsAgainFromThePosition) {
+  const std::string id = Buffer(RampSamples(kRate));  // 1 s
+  auto mixer = Mixer(id, kRate);
+  std::vector<float> ref(static_cast<size_t>(kRate));
+  RenderMix(*mixer->plan(), 0, static_cast<int>(ref.size()), ref.data());
+  auto* out = new FakeOutput();
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().positionUs > 200000; }, 2000));
+  player.AppBackground();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "paused"; }, 1000));
+  const int64_t heldUs = player.Stats().positionUs;
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(player.Stats().positionUs, heldUs) << "held in the background";
+  const int flushes = out->flushes;
+  const size_t before = out->CapturedSize();
+  EXPECT_GT(before, static_cast<size_t>(FramesAt(heldUs, kRate)))
+      << "the output held sound past the position";
+
+  player.AppForeground();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000))
+      << "plays on when the app is back";
+  player.Stop();
+  EXPECT_EQ(out->flushes, flushes + 1) << "fed again after a flush";
+  // From the frame it held at, to the end, once.
+  const int64_t held = FramesAt(heldUs, kRate);
+  bool found = false;
+  for (int64_t at = std::max<int64_t>(0, held - 2); at <= held + 2 && !found; ++at) {
+    const size_t n = ref.size() - static_cast<size_t>(at);
+    found = out->captured.size() >= before + n &&
+            std::equal(ref.begin() + at, ref.end(),
+                       out->captured.begin() + static_cast<long>(before));
+  }
+  EXPECT_TRUE(found) << "the sound after the return starts where it held (" << held << ")";
+  pa_release_buffer(id);
+}
+
+// A pause of its own in the background stays a pause; a mix that played on in
+// the background and still runs is not fed again (that would cut its sound).
+TEST(AudioMixPlayer, TheReturnLeavesAPausedMixPausedAndARunningOneAlone) {
+  const std::string id = Buffer(RampSamples(kRate));
+  auto mixer = Mixer(id, kRate);
+  auto* out = new FakeOutput();
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().positionUs > 100000; }, 2000));
+  const int flushes = out->flushes;
+  player.AppForeground();  // not held: it played on
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(player.Stats().state, "playing");
+  EXPECT_EQ(out->flushes, flushes);
+
+  player.AppBackground();
+  player.Pause();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "paused"; }, 1000));
+  player.AppForeground();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(player.Stats().state, "paused") << "the app's own pause stays";
+  EXPECT_EQ(out->flushes, flushes) << "a paused output starts as it is";
+  player.Stop();
+  pa_release_buffer(id);
+}
+
+// The platform dropped what the output held (iOS: the renderer flushed
+// itself): the render thread feeds it again from the position and plays on.
+TEST(AudioMixPlayer, AnOutputResetFeedsTheOutputAgain) {
+  const std::string id = Buffer(RampSamples(kRate / 2));
+  auto mixer = Mixer(id, kRate / 2);
+  auto* out = new FakeOutput();
+  MixPlayer player(mixer, std::unique_ptr<preview::IAudioRenderer>(out), nullptr);
+  ASSERT_TRUE(player.Open().ok);
+  player.Play();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().positionUs > 100000; }, 2000));
+  const int flushes = out->flushes;
+  ASSERT_TRUE(out->onOutputReset);
+  out->onOutputReset();
+  ASSERT_TRUE(WaitFor([&] { return player.Stats().state == "ended"; }, 3000));
+  EXPECT_EQ(out->flushes, flushes + 1);
+  EXPECT_EQ(player.Stats().positionUs, 500000);
+  player.Stop();
+  pa_release_buffer(id);
+}
