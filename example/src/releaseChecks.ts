@@ -4,6 +4,7 @@ import {
   ExternalDirectoryPath,
   exists,
   moveFile,
+  readFile,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
@@ -955,6 +956,136 @@ async function pcmPauseChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/**
+ * `restart()` plays from the start whatever the state was: after the end, while playing and
+ * while paused. Short silent buffers with volume 0.
+ */
+async function pcmRestartChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const ms = (us: number) => Math.round(us / 1000);
+  const make = async (seconds: number) => {
+    const live = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+      retention: { mode: 'maxDuration', maxMs: 60000 },
+    });
+    for (let i = 0; i < seconds; i++) {
+      appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+    }
+    await finalizeLiveAudioBuffer(live);
+    const buffer = await createOfflineAudioBufferFromLive(live, {
+      mode: 'fullIfSpooled',
+    });
+    return { live, buffer };
+  };
+  const waitFor = async (cond: () => boolean, maxMs: number) => {
+    for (let t = 0; t < maxMs && !cond(); t += 50) await sleep(50);
+    return cond();
+  };
+  type BufRef = Parameters<typeof releasePipelineAudioBuffer>[0];
+  const free = async (live: BufRef, buffer: BufRef) => {
+    await releasePipelineAudioBuffer(buffer).catch(() => undefined);
+    await releasePipelineAudioBuffer(live).catch(() => undefined);
+  };
+
+  // After the end: the status says ended, restart() plays from 0 and ends again.
+  {
+    const { live, buffer } = await make(2);
+    let ended = 0;
+    const player = await createPcmPlayer(buffer, {
+      volume: 0,
+      onEnded: () => {
+        ended += 1;
+      },
+    });
+    try {
+      const first = await waitFor(() => ended >= 1, 6000);
+      const a = await player.getStatus();
+      await player.restart();
+      await sleep(400);
+      const b = await player.getStatus();
+      const second = await waitFor(() => ended >= 2, 6000);
+      const c = await player.getStatus();
+      cases.push({
+        name: 'pcm_restart_after_end_plays_from_start',
+        ok:
+          first &&
+          a.state === 'ended' &&
+          b.state === 'playing' &&
+          b.positionUs > 100_000 &&
+          b.positionUs < 1_500_000 &&
+          second &&
+          c.state === 'ended',
+        endedState: a.state,
+        afterRestartState: b.state,
+        afterRestartMs: ms(b.positionUs),
+        endedAgain: second,
+        finalState: c.state,
+      });
+    } finally {
+      await player.destroy().catch(() => undefined);
+      await free(live, buffer);
+    }
+  }
+
+  // While playing: back to 0 and still playing.
+  {
+    const { live, buffer } = await make(8);
+    const player = await createPcmPlayer(buffer, { volume: 0 });
+    try {
+      await sleep(1500);
+      const a = await player.getStatus();
+      await player.restart();
+      await sleep(300);
+      const b = await player.getStatus();
+      cases.push({
+        name: 'pcm_restart_while_playing_plays_from_start',
+        ok:
+          a.positionUs > 1_000_000 &&
+          b.state === 'playing' &&
+          b.positionUs > 50_000 &&
+          b.positionUs < 1_000_000,
+        beforeMs: ms(a.positionUs),
+        afterRestartState: b.state,
+        afterRestartMs: ms(b.positionUs),
+      });
+    } finally {
+      await player.destroy().catch(() => undefined);
+      await free(live, buffer);
+    }
+  }
+
+  // While paused: restart() plays from 0 (it does not stay paused).
+  {
+    const { live, buffer } = await make(8);
+    const player = await createPcmPlayer(buffer, { volume: 0 });
+    try {
+      await sleep(1200);
+      await player.pause();
+      const a = await player.getStatus();
+      await player.restart();
+      await sleep(400);
+      const b = await player.getStatus();
+      cases.push({
+        name: 'pcm_restart_while_paused_plays_from_start',
+        ok:
+          a.state === 'paused' &&
+          b.state === 'playing' &&
+          b.positionUs > 100_000 &&
+          b.positionUs < 1_500_000,
+        pausedState: a.state,
+        pausedMs: ms(a.positionUs),
+        afterRestartState: b.state,
+        afterRestartMs: ms(b.positionUs),
+      });
+    } finally {
+      await player.destroy().catch(() => undefined);
+      await free(live, buffer);
+    }
+  }
+  return cases;
+}
+
 async function textProgressCheck(): Promise<CaseResult> {
   const text = Array.from(
     { length: 8 },
@@ -1142,7 +1273,45 @@ export async function runReleaseChecks(): Promise<void> {
     await save();
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
+  // Optional request fields: `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
+  // repeats the pause check n times (a flake hunt).
+  let only = '';
+  let pcmPauseRepeat = 1;
   try {
+    const req = JSON.parse(await readFile(`${dir}/request.json`, 'utf8'));
+    if (typeof req?.only === 'string') only = req.only;
+    if (Number.isInteger(req?.pcmPauseRepeat) && req.pcmPauseRepeat > 0) {
+      pcmPauseRepeat = req.pcmPauseRepeat;
+    }
+  } catch {
+    // an empty or unreadable request runs everything once
+  }
+  try {
+    if (only === 'pcm') {
+      for (let i = 0; i < pcmPauseRepeat; i++) {
+        await step('pcm_pause', async () => {
+          const rows = await pcmPauseChecks();
+          cases.push(
+            ...(pcmPauseRepeat > 1
+              ? rows.map((r) => ({ ...r, name: `${r.name}#${i + 1}` }))
+              : rows)
+          );
+        });
+      }
+      await step('pcm_restart', async () => {
+        cases.push(...(await pcmRestartChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      console.log(
+        `[RELEASE-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
+          cases.length
+        }`
+      );
+      return;
+    }
     await step('retention', async () => {
       cases.push(...(await retentionChecks(clip)));
     });
@@ -1168,6 +1337,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('pcm_pause', async () => {
       cases.push(...(await pcmPauseChecks()));
+    });
+    await step('pcm_restart', async () => {
+      cases.push(...(await pcmRestartChecks()));
     });
     await step('text_progress', async () => {
       cases.push(await textProgressCheck());
