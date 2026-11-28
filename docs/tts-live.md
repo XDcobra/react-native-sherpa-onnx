@@ -210,8 +210,18 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
 | `TTS_DESTROYED` | A method was called after `destroy()`. |
+| `TTS_PIPELINE_INSTANCE_NOT_FOUND` | Unknown or destroyed TTS engine instance. |
+| `TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Input live text buffer id is missing or unknown. |
+| `TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Output live audio buffer id is missing or unknown. |
+| `TTS_PIPELINE_BUFFER_NOT_RECORDING` | The input text buffer or the output audio buffer is not recording. |
+| `TTS_PIPELINE_SAMPLE_RATE_MISMATCH` | Output buffer sample rate does not match the model. |
+| `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine. |
+| `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED` | Voice cloning in pipeline mode is only supported for Pocket TTS. |
+| `TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND` | Reference audio buffer is unknown or empty. |
+| `TTS_OFFLINE_LIVE_PIPELINE_FAILED` | The offline-model live pipeline could not be started (Android also: invalid `numSteps`). |
+| `TTS_INTERNAL_ERROR` | The segmentation engine gave no segment buffer for a speech-domain policy (a bug: report it). |
 | `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
-| `TTS_*` / `TTS_DETECT_FAILED` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
+| Other `TTS_*` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 
 ## Use case examples
 

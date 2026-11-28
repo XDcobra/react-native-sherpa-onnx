@@ -427,15 +427,24 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance |
-| `STT_NOT_INITIALIZED` | Engine not ready |
+| `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load) |
+| `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`; iOS: a live buffer is not recording or the live segment buffer is unknown |
+| `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
+| `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
+| `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
+| `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
-| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id |
-| `STT_BUFFER_KIND_MISMATCH` | Wrong buffer kind passed to transcribe |
-| `STT_BUFFER_EMPTY` | Empty or unusable audio buffer |
+| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer; iOS live path: input live audio buffer) |
+| `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required |
+| `STT_BUFFER_EMPTY` | Android: the audio buffer has no samples |
+| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Android, live audio with segmentation: input live audio buffer is unknown |
+| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: output live text buffer is unknown |
+| `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: live segment buffer is unknown |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
-| `TEXT_BUFFER_NOT_FOUND` | Invalid or released **text** buffer id |
-| `TEXT_ALREADY_POPULATED` | `textOut` already filled; use a new empty buffer |
+| `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released **text** buffer id |
+| `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |
+| `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 
 Text slice / validation errors are reported via the **textbuffer** pipeline; see **`PipelineTextErrorCode`** in [`src/textbuffer/types.ts`](../src/textbuffer/types.ts).
