@@ -4,6 +4,7 @@
  */
 
 import { sourceFetch } from './sources/fetch';
+import type { RequestPolicy } from './sources/types';
 import {
   buildSourceFetchContext,
   ensureBuiltinSourcesRegistered,
@@ -72,6 +73,7 @@ export async function resolveHuggingFaceRepoDigests(
     revision?: string;
     signal?: AbortSignal;
     sourceId?: string;
+    requestPolicy?: RequestPolicy;
   }
 ): Promise<Map<string, HfFileDigest>> {
   const revision = options?.revision ?? 'main';
@@ -83,6 +85,7 @@ export async function resolveHuggingFaceRepoDigests(
   const sourceId = options?.sourceId ?? 'huggingface';
   const ctx = buildSourceFetchContext(sourceId, getSource(sourceId), {
     signal: options?.signal,
+    requestPolicy: options?.requestPolicy,
   });
 
   const { response } = await sourceFetch(url, ctx);

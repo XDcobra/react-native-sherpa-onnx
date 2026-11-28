@@ -270,6 +270,17 @@ await refreshModels(ModelCategory.Stt, {
 });
 ```
 
+### Request timeout
+
+Every metadata request (model listing, GitHub release/tag lookups, `checksum.txt`, Hugging Face digest lookups) is bounded by `requestPolicy.timeoutMs`, default `30000` ms. React Native's `fetch` has no timeout of its own, so without a bound an offline network would hang forever. A timeout fails with `DOWNLOAD_NETWORK_FAILED` (message `request timed out after N ms`) and is retried when `retries` is set. A user abort via `signal` stays `DOWNLOAD_CANCELLED`.
+
+```ts
+configureSource('huggingface', { requestPolicy: { timeoutMs: 10000 } }); // per source
+await refreshModels(ModelCategory.Stt, { requestPolicy: { timeoutMs: 60000 } }); // per call
+```
+
+Pass `timeoutMs: 0` to disable the bound. The bound covers the wait for the response headers; it does not apply to the model file transfer itself, which has its own native stall handling.
+
 ## API reference
 
 Each function below includes a one-line TypeScript signature (exported names match `react-native-sherpa-onnx/download`).
@@ -400,8 +411,25 @@ ensureBuiltinSourcesRegistered(): void;
 configureSource(sourceId: string, config: SourceConfig): void;
 getSourceConfig(sourceId: string): Readonly<SourceConfig>;
 buildSourceFetchContext(sourceId: string, provider: SourceProvider, options?): SourceFetchContext;
-sourceFetch(url: string, options?: SourceFetchOptions): Promise<SourceFetchResult>;
+sourceFetch(url: string, ctx: SourceFetchContext, options?: SourceFetchOptions): Promise<SourceFetchResult>;
 ```
+
+`sourceFetch` applies `requestPolicy.timeoutMs` (default `DEFAULT_REQUEST_TIMEOUT_MS` = 30000 ms, `0` disables) and throws `DOWNLOAD_NETWORK_FAILED` on timeout. See [Request timeout](#request-timeout).
+
+### `resolveHuggingFaceRepoDigests(repo, options?)`
+
+```ts
+function resolveHuggingFaceRepoDigests(
+  repo: string,
+  options?: { revision?: string; signal?: AbortSignal; sourceId?: string; requestPolicy?: RequestPolicy }
+): Promise<Map<string, HfFileDigest>>;
+```
+
+```ts
+const digests = await resolveHuggingFaceRepoDigests('org/repo', { requestPolicy: { timeoutMs: 10000 } });
+```
+
+Fetches Hub metadata and returns digests keyed by file name. Bounded by the default request timeout; override with `requestPolicy.timeoutMs`.
 
 ### Built-ins
 
@@ -829,7 +857,7 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_UNKNOWN_SOURCE`              | Source id not registered                         |
 | `DOWNLOAD_SOURCE_LIST_FAILED`          | Source cannot list models for requested category |
 | `DOWNLOAD_SOURCE_AUTH_FAILED`          | Auth/token failure for source request            |
-| `DOWNLOAD_NETWORK_FAILED`              | Network/transport failure during source fetch    |
+| `DOWNLOAD_NETWORK_FAILED`              | Network/transport failure or request timeout during source fetch |
 | `DOWNLOAD_HTTP_STATUS`                 | Non-success HTTP status from remote              |
 | `DOWNLOAD_INTEGRITY_CHECKSUM_MISMATCH` | Hash mismatch after transfer (GH `checksum.txt` / HF LFS digest when present) |
 | `DOWNLOAD_INTEGRITY_TRUNCATED`         | Undersized vs expected bytes, or archive probe fail before extract           |
