@@ -259,8 +259,8 @@ struct PaLiveEntry {
   std::atomic<int64_t> spoolSamplesWritten{0};
   std::atomic<int64_t> spoolBaseSample{0};
   /**
-   * Retention cap (`{ mode: 'maxSeconds' }`, `{ mode: 'path', trim: { maxSeconds } }`):
-   * the spool keeps at least the newest spoolMaxSeconds and deletes older samples once a
+   * Retention cap (`{ mode: 'maxDuration', maxMs }`, `{ mode: 'path', trim: { maxMs } }`;
+   * in seconds here): the spool keeps at least the newest spoolMaxSeconds and deletes older samples once a
    * quarter of the cap more has piled up (so it holds up to 1.25 x the cap). 0 keeps all.
    */
   double spoolMaxSeconds = 0;
@@ -282,7 +282,7 @@ struct PaLiveEntry {
   std::unordered_map<int, CursorHandle> cursors;
   std::mutex cursorMutex;
 
-  // Append events (JS callback); minInterval coalesces bridge rate.
+  // Append events (JS callback), fixed at construction; minInterval coalesces bridge rate.
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — append-event coalesce).
   bool appendEventsEnabled = false;
   int appendEventMinIntervalMs = 0;
@@ -531,8 +531,9 @@ struct PaLiveEntry {
     return std::min(totalSamplesWritten, (int64_t)windowCapacity);
   }
 
-  double durationMs() const {
-    return sampleRate > 0 ? (double)numSamples() / sampleRate * 1000.0 : 0.0;
+  /** Retained length in microseconds, from the frames (int64: no overflow for long sessions). */
+  int64_t durationUs() const {
+    return sampleRate > 0 ? numSamples() * int64_t{1000000} / sampleRate : 0;
   }
 
 #ifdef __OBJC__
@@ -544,7 +545,7 @@ struct PaLiveEntry {
       @"sampleRate": @(sampleRate),
       @"channelCount": @(channelCount),
       @"numSamples": @((double)numSamples()),
-      @"durationMs": @(durationMs()),
+      @"durationUs": @((double)durationUs()),
       @"totalSamplesWritten": @((double)totalSamplesWritten),
       @"ringEvictedSamples": @((double)totalSamplesDropped),
       @"hasActiveSpool": @(hasActiveSpool)
@@ -631,17 +632,6 @@ struct PaLiveEntry {
   /** Called after cursor advancement to wake blocked producers. */
   void notifyCursorAdvanced() {
     backpressureCV.notify_all();
-  }
-
-  void configureAppendEvents(bool enabled, int minIntervalMs) {
-    std::lock_guard<std::mutex> lock(appendEventMutex);
-    appendEventsEnabled = enabled;
-    appendEventMinIntervalMs = std::max(0, minIntervalMs);
-    if (!appendEventsEnabled) {
-      pendingFrames = 0;
-      pendingHasOrigin = false;
-      pendingIsMixed = false;
-    }
   }
 
   void mergePendingOrigin(const PaLiveAppendOrigin &origin) {

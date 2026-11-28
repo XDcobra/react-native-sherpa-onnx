@@ -303,7 +303,7 @@ static SttCandidatePaths GatherSttCandidatePaths(
     p.decoder = FindOnnxByAnyToken(files, {"decoder"}, quantization);
     p.joiner = FindOnnxByAnyToken(files, {"joiner"}, quantization);
     p.funasrEncoderAdaptor = FindOnnxByAnyToken(files, {"encoder_adaptor", "encoder-adaptor"}, quantization);
-    p.funasrLLM = FindOnnxByAnyToken(files, {"llm"}, quantization);
+    p.funasrLlm = FindOnnxByAnyToken(files, {"llm"}, quantization);
     p.funasrEmbedding = FindOnnxByAnyToken(files, {"embedding"}, quantization);
     {
         std::string vocabInSubdir;
@@ -507,7 +507,7 @@ static SttCapabilities ComputeSttCapabilities(const SttCandidatePaths& paths, co
     c.hasWhisper =
         hasWhisperEnc && hasWhisperDec && paths.joiner.empty() && !c.hasQwen3Asr && !c.hasCohereTranscribe;
     bool hasFunAsrTok = !paths.funasrTokenizerDir.empty();
-    c.hasFunAsrNano = !paths.funasrEncoderAdaptor.empty() && !paths.funasrLLM.empty() &&
+    c.hasFunAsrNano = !paths.funasrEncoderAdaptor.empty() && !paths.funasrLlm.empty() &&
                       !paths.funasrEmbedding.empty() && hasFunAsrTok;
     c.hasMoonshine = !paths.moonshinePreprocessor.empty() && !paths.moonshineUncachedDecoder.empty() &&
                      !paths.moonshineCachedDecoder.empty() && !paths.moonshineEncoder.empty();
@@ -575,7 +575,7 @@ static SttModelKind ResolveSttKind(
         *outSource = SttResolutionSource::kUnknown;
     }
     if (hints.isLikelyVad) {
-        outError = "This model appears to be a VAD model, not an STT model. Please use the VAD pipeline (detectVadModel + createStreamingVAD).";
+        outError = "This model appears to be a VAD model, not an STT model. Please use the VAD pipeline (detectVadModel + createStreamingVad).";
         return SttModelKind::kUnknown;
     }
     if (hints.isLikelyTdnn) {
@@ -747,7 +747,7 @@ static void ApplyPathsForSttKind(SttModelKind kind, const SttCandidatePaths& can
             break;
         case SttModelKind::kFunAsrNano:
             resultPaths.funasrEncoderAdaptor = candidate.funasrEncoderAdaptor;
-            resultPaths.funasrLLM = candidate.funasrLLM;
+            resultPaths.funasrLlm = candidate.funasrLlm;
             resultPaths.funasrEmbedding = candidate.funasrEmbedding;
             resultPaths.funasrTokenizer = candidate.funasrTokenizerDir;
             break;
@@ -822,7 +822,7 @@ static SttDetectResult DetectSttModelFromFiles(
             result.detectedModels.push_back({KindToName(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
-            "STT: Name-only detection cannot validate files; run a full directory scan before createSTT.";
+            "STT: Name-only detection cannot validate files; run a full directory scan before createStt.";
         // Without files the online guard cannot run: only names that say streaming are streaming.
         const bool nameSaysStreaming = NameSaysStreaming(modelDir);
         // Hardware-specific packs keep their inferred kind so the flag reaches catalog filters.
@@ -886,7 +886,7 @@ static SttDetectResult DetectSttModelFromFiles(
         LOGI("DetectSttModel: whisper encoder=%s decoder=%s (same as transducer; joiner empty => whisper)",
             EmptyOrPath(candidate.encoder), EmptyOrPath(candidate.decoder));
         LOGI("DetectSttModel: funasr encoderAdaptor=%s llm=%s embedding=%s tokenizerDir=%s",
-            EmptyOrPath(candidate.funasrEncoderAdaptor), EmptyOrPath(candidate.funasrLLM), EmptyOrPath(candidate.funasrEmbedding), EmptyOrPath(candidate.funasrTokenizerDir));
+            EmptyOrPath(candidate.funasrEncoderAdaptor), EmptyOrPath(candidate.funasrLlm), EmptyOrPath(candidate.funasrEmbedding), EmptyOrPath(candidate.funasrTokenizerDir));
         LOGI("DetectSttModel: hasTransducer=%d hasWhisper=%d hasMoonshine=%d hasMoonshineV2=%d hasParaformer=%d hasFunAsrNano=%d hasQwen3Asr=%d hasCohereLayout=%d hasCohere=%d hasDolphin=%d hasFireRedAsr=%d hasFireRedCtc=%d hasCanary=%d hasOmnilingual=%d hasMedAsr=%d hasTeleSpeechCtc=%d hasToneCtc=%d",
             (int)cap.hasTransducer, (int)cap.hasWhisper, (int)cap.hasMoonshine, (int)cap.hasMoonshineV2,
             (int)cap.hasParaformer, (int)cap.hasFunAsrNano, (int)cap.hasQwen3Asr, (int)cap.hasCohereTranscribeLayout, (int)cap.hasCohereTranscribe,
@@ -1002,7 +1002,7 @@ static SttDetectResult DetectSttModelFromFiles(
             break;
         case SttModelKind::kFunAsrNano:
             LOGI("DetectSttModel: paths set funasr adaptor=%s llm=%s embedding=%s tokenizer=%s",
-                 EmptyOrPath(result.paths.funasrEncoderAdaptor), EmptyOrPath(result.paths.funasrLLM),
+                 EmptyOrPath(result.paths.funasrEncoderAdaptor), EmptyOrPath(result.paths.funasrLlm),
                  EmptyOrPath(result.paths.funasrEmbedding), EmptyOrPath(result.paths.funasrTokenizer));
             break;
         case SttModelKind::kQwen3Asr:

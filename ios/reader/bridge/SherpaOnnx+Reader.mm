@@ -34,7 +34,7 @@ void Finish(bool ok, const std::string &json, const sherpa_onnx::reader::ReaderE
   if (ok) {
     resolve(NS(json));
   } else {
-    NSString *code = err.code.empty() ? @"ERR_READER_INVALID_ARGUMENT" : NS(err.code);
+    NSString *code = err.code.empty() ? @"READER_INVALID_ARGUMENT" : NS(err.code);
     reject(code, [NSString stringWithFormat:@"%@: %@", code, NS(err.message)], nil);
   }
 }
@@ -50,19 +50,19 @@ RCT_EXPORT_METHOD(computeFileSourceSha256 : (NSDictionary *)source resolve : (
     NSString *ioMsg = nil;
     FileIOReadHandle *handle = [FileIOResolver resolveSource:source error:&ioErr message:&ioMsg];
     if (!handle) {
-      reject(ioErr ?: @"ERR_READER_INVALID_ARGUMENT", ioMsg ?: @"Failed to resolve FileSource", nil);
+      reject(ioErr ?: @"READER_INVALID_ARGUMENT", ioMsg ?: @"Failed to resolve FileSource", nil);
       return;
     }
     NSString *seekErr = nil;
     NSString *seekMsg = nil;
-    const auto src = SherpaOnnxSeekableSourceFromHandle(handle, @"ERR_READER_INVALID_ARGUMENT",
+    const auto src = SherpaOnnxSeekableSourceFromHandle(handle, @"READER_INVALID_ARGUMENT",
                                                         @"SherpaOnnx:reader", &seekErr, &seekMsg);
     std::string hex;
     std::string err;
     const bool ok = !src.path.empty() && sherpa_onnx::reader::Sha256HexOfSource(src, &hex, &err);
     [handle cleanup];
     if (!ok) {
-      reject(seekErr ?: @"ERR_READER_INVALID_ARGUMENT",
+      reject(seekErr ?: @"READER_INVALID_ARGUMENT",
              seekMsg ?: (err.empty() ? @"Source is not readable" : NS(err)), nil);
       return;
     }
@@ -173,16 +173,16 @@ RCT_EXPORT_METHOD(findReaderBlockByHash : (NSString *)documentId textHash : (NSS
   });
 }
 
-RCT_EXPORT_METHOD(mapReaderTextRanges : (NSString *)documentId starts : (NSArray *)
-                      starts ends : (NSArray *)ends sliceBufferId : (NSString *)
+RCT_EXPORT_METHOD(mapReaderTextRanges : (NSString *)documentId utf16Starts : (NSArray *)
+                      utf16Starts utf16Ends : (NSArray *)utf16Ends sliceBufferId : (NSString *)
                           sliceBufferId resolve : (RCTPromiseResolveBlock)
                               resolve reject : (RCTPromiseRejectBlock)reject) {
   std::vector<int> s;
   std::vector<int> e;
-  s.reserve(starts.count);
-  e.reserve(ends.count);
-  for (id v in starts) s.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
-  for (id v in ends) e.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
+  s.reserve(utf16Starts.count);
+  e.reserve(utf16Ends.count);
+  for (id v in utf16Starts) s.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
+  for (id v in utf16Ends) e.push_back([v respondsToSelector:@selector(intValue)] ? [v intValue] : 0);
   dispatch_async(ReaderQueue(), ^{
     std::string json;
     sherpa_onnx::reader::ReaderError err;
@@ -230,7 +230,7 @@ RCT_EXPORT_METHOD(saveReaderRecognition : (NSString *)documentId destination : (
                                                          error:&errCode
                                                        message:&errMsg];
     if (!wh) {
-      reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve destination", nil);
+      reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve destination", nil);
       return;
     }
     NSData *data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
@@ -238,7 +238,7 @@ RCT_EXPORT_METHOD(saveReaderRecognition : (NSString *)documentId destination : (
       NSError *writeErr = nil;
       if (![data writeToFile:wh.filePath options:NSDataWritingAtomic error:&writeErr]) {
         [wh cleanup];
-        reject(@"ERR_READER_SIDECAR_WRITE", writeErr.localizedDescription ?: @"Write failed",
+        reject(@"READER_SIDECAR_WRITE", writeErr.localizedDescription ?: @"Write failed",
                writeErr);
         return;
       }
@@ -249,7 +249,7 @@ RCT_EXPORT_METHOD(saveReaderRecognition : (NSString *)documentId destination : (
       [wh.stream close];
       if (written != (NSInteger)bytes.size()) {
         [wh cleanup];
-        reject(@"ERR_READER_SIDECAR_WRITE", @"Write failed", nil);
+        reject(@"READER_SIDECAR_WRITE", @"Write failed", nil);
         return;
       }
     }
@@ -272,7 +272,7 @@ RCT_EXPORT_METHOD(loadReaderRecognition : (NSString *)documentId source : (
     NSString *errMsg = nil;
     FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
     if (!rh) {
-      reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve source", nil);
+      reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve source", nil);
       return;
     }
     NSData *data = nil;

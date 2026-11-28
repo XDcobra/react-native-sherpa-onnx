@@ -5,12 +5,9 @@ import {
   type Romanizer,
   type VocabRomanizerInference,
 } from './romanization';
-import type {
-  AlignmentConcreteModelFamily,
-  AlignmentModelFamily,
-} from './types';
+import type { AlignmentConcreteModelType, AlignmentModelType } from './types';
 
-export type { AlignmentConcreteModelFamily, AlignmentModelFamily };
+export type { AlignmentConcreteModelType, AlignmentModelType };
 
 /** Heuristic profile for a concrete alignment pack / id. */
 export type AlignmentPackProfileId =
@@ -23,8 +20,8 @@ export type AlignmentPackProfileId =
 export interface AlignmentModelProfile {
   /** Pack profile id (for logging / tests). */
   id: AlignmentPackProfileId;
-  /** Detect / custom-init family string. */
-  family: AlignmentConcreteModelFamily;
+  /** Model type for detect / custom init. */
+  modelType: AlignmentConcreteModelType;
   /** Whether transcript should be romanized before native CTC. */
   needsRomanization: boolean;
   romanizerId: RomanizerId;
@@ -35,14 +32,14 @@ export interface AlignmentModelProfile {
 const PROFILES: Record<AlignmentPackProfileId, AlignmentModelProfile> = {
   wav2vec2_base_960h: {
     id: 'wav2vec2_base_960h',
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     needsRomanization: false,
     romanizerId: 'identity',
     languageHints: ['en'],
   },
   voxpopuli: {
     id: 'voxpopuli',
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     // Keep European diacritics — vocab has ä/ö/ü/ß etc.
     needsRomanization: false,
     romanizerId: 'identity',
@@ -51,7 +48,7 @@ const PROFILES: Record<AlignmentPackProfileId, AlignmentModelProfile> = {
   },
   mms_forced_aligner: {
     id: 'mms_forced_aligner',
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     needsRomanization: true,
     // ASCII-romanized vocab: uroman + MMS normalize (covers non-Latin scripts).
     romanizerId: 'uroman',
@@ -60,7 +57,7 @@ const PROFILES: Record<AlignmentPackProfileId, AlignmentModelProfile> = {
   },
   xlsr_56: {
     id: 'xlsr_56',
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     // Native-script vocab — do not uroman (would destroy alignable chars).
     needsRomanization: false,
     romanizerId: 'identity',
@@ -69,7 +66,7 @@ const PROFILES: Record<AlignmentPackProfileId, AlignmentModelProfile> = {
   },
   char_ctc_generic: {
     id: 'char_ctc_generic',
-    family: 'wav2vec2',
+    modelType: 'wav2vec2',
     needsRomanization: false,
     romanizerId: 'identity',
     languageHints: [],

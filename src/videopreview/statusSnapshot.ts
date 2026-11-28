@@ -1,6 +1,9 @@
-import type { VideoPreviewSnapshot } from './types';
+import type { VideoPreviewStatus } from './types';
 
-/** How far past the last reported position `smoothPosition` runs at most. */
+/**
+ * How far past the last reported position `smoothPosition` runs at most: wall
+ * time since the report (ms), so the position moves on by at most 1 000 000 µs.
+ */
 export const SMOOTH_POSITION_MAX_AHEAD_MS = 1000;
 
 /**
@@ -9,13 +12,14 @@ export const SMOOTH_POSITION_MAX_AHEAD_MS = 1000;
  * recording buffer that grows).
  */
 export interface LiveEdgeReport {
+  /** Wall time (`Date.now()` scale, ms) at which the edge was reported. */
   atMs: number;
   growing: boolean;
 }
 
 /**
- * The snapshot `useVideoPreviewStatus` returns. `positionAtMs` is the wall
- * time (`Date.now()`) at which `snap.positionMs` was the position: the
+ * The status `useVideoPreviewStatus` returns. `positionAtMs` is the wall
+ * time (`Date.now()`) at which `snap.positionUs` was the position: the
  * `nativeTimestampMs` of the progress event that reported it, or when another
  * event reported it. With `smoothPosition` and while `playing`, the position
  * moves on from there by the time since (playback rate 1), up to the end of
@@ -25,22 +29,22 @@ export interface LiveEdgeReport {
  * per frame interval, so that edge runs at most one frame ahead of the real
  * one, and a producer that stops makes the player hold and report `buffering`.
  *
- * useSyncExternalStore compares snapshots with Object.is: the same object is
+ * useSyncExternalStore compares statuses with Object.is: the same object is
  * returned while `snap` and `now` are unchanged (`now` only moves on a frame
  * tick or an event).
  */
 export function snapshotForStatusHook(
-  snap: VideoPreviewSnapshot | null,
+  snap: VideoPreviewStatus | null,
   positionAtMs: number,
   now: number,
   smoothPosition: boolean,
   cache: {
-    base: VideoPreviewSnapshot | null;
-    out: VideoPreviewSnapshot | null;
+    base: VideoPreviewStatus | null;
+    out: VideoPreviewStatus | null;
     now?: number;
   },
   edge?: LiveEdgeReport | null
-): VideoPreviewSnapshot | null {
+): VideoPreviewStatus | null {
   if (!snap) {
     cache.base = null;
     cache.out = null;
@@ -56,22 +60,24 @@ export function snapshotForStatusHook(
     cache.out = snap;
     return snap;
   }
-  const elapsed = Math.min(
+  // Wall time since the report (ms), applied to the µs timeline.
+  const elapsedMs = Math.min(
     Math.max(now - positionAtMs, 0),
     SMOOTH_POSITION_MAX_AHEAD_MS
   );
-  let positionMs = snap.positionMs + elapsed * snap.playbackRate;
-  let endMs =
-    snap.liveEdgeMs ?? snap.durationMs ?? snap.seekableRange.endMs ?? null;
-  if (snap.liveEdgeMs != null && snap.durationMs == null && edge?.growing) {
-    endMs =
-      snap.liveEdgeMs +
-      Math.min(Math.max(now - edge.atMs, 0), SMOOTH_POSITION_MAX_AHEAD_MS);
+  let positionUs = snap.positionUs + elapsedMs * 1000 * snap.playbackRate;
+  let endUs =
+    snap.liveEdgeUs ?? snap.durationUs ?? snap.seekableRange.endUs ?? null;
+  if (snap.liveEdgeUs != null && snap.durationUs == null && edge?.growing) {
+    endUs =
+      snap.liveEdgeUs +
+      Math.min(Math.max(now - edge.atMs, 0), SMOOTH_POSITION_MAX_AHEAD_MS) *
+        1000;
   }
-  if (endMs != null && Number.isFinite(endMs)) {
-    positionMs = Math.min(positionMs, Math.max(endMs, snap.positionMs));
+  if (endUs != null && Number.isFinite(endUs)) {
+    positionUs = Math.min(positionUs, Math.max(endUs, snap.positionUs));
   }
   cache.out =
-    positionMs === snap.positionMs ? snap : { ...snap, positionMs: positionMs };
+    positionUs === snap.positionUs ? snap : { ...snap, positionUs: positionUs };
   return cache.out;
 }

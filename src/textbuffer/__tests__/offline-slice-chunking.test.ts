@@ -193,4 +193,21 @@ describe('offline textbuffer slice chunking', () => {
     });
     expect(out[0]?.sourceImageBufferId).toBeUndefined();
   });
+  it('maps an OCR span of a video frame with ptsUs (µs of the video)', async () => {
+    mockNative.getOfflineTextBufferSpatialSpansSlice.mockResolvedValue([
+      {
+        utf16Start: 0,
+        utf16End: 3,
+        level: 'line',
+        sourceImageBufferId: 'img_1',
+        frameIndex: 2,
+        quad: [0, 0, 1, 0, 1, 1, 0, 1],
+        origin: 'ocr',
+        ptsUs: 12_345_678_901,
+      },
+    ]);
+    const out = await getOfflineTextBufferSpatialSpansSlice(bufferId, 0, 1);
+    expect(out[0]?.ptsUs).toBe(12_345_678_901);
+    expect(out[0]).not.toHaveProperty('ptsMs');
+  });
 });

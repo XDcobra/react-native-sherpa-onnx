@@ -28,8 +28,8 @@ The primary in-memory storage is a **fixed-size circular/ring buffer** of `float
 ```
 ┌─────────────────────────────────────────────┐
 │                Ring Buffer                   │
-│  capacity = sampleRate × ringSeconds         │
-│  (default ringSeconds = 60)                  │
+│  capacity = sampleRate × ringMs / 1000       │
+│  (default ringMs = 60000)                    │
 │                                              │
 │  writeHead ──►  newest samples               │
 │  readHead  ◄──  oldest non-evicted sample    │
@@ -42,7 +42,7 @@ The primary in-memory storage is a **fixed-size circular/ring buffer** of `float
 ```
 
 **Key properties:**
-- **Fixed capacity:** `sampleRate × ringSeconds` (configurable at creation, default 60 seconds = 960,000 samples at 16 kHz).
+- **Fixed capacity:** `sampleRate × ringMs / 1000` (configurable at creation, default 60 000 ms = 960,000 samples at 16 kHz).
 - **Overwrite semantics:** When full, the oldest samples are silently overwritten. This is tracked by `ringEvictedSamples`.
 - **Zero-allocation steady state:** No heap allocation during append; samples are written into the pre-allocated ring.
 
@@ -75,7 +75,7 @@ Release ──► file closed, temporary spool files deleted
 | `'auto'` (default) | Spool exists for the session; native trim not implemented yet — behaves like `session` |
 | `'session'` | Spool retains every sample until buffer release |
 | `'none'` | No spool; ring-only; lossless only if consumer never lags behind the ring |
-| `{ mode: 'maxSeconds', ... }` | Accepted but trim not enforced yet; behaves like `session` |
+| `{ mode: 'maxDuration', maxMs, ... }` | Accepted but trim not enforced yet; behaves like `session` |
 | `{ mode: 'path', ... }` | Explicit spool file path with optional trim policy |
 
 **Mandatory spool for file ingest:** When `ingestFileToLiveAudioBuffer` starts, if no spool is active, a **temporary spool** is auto-created in the platform cache directory. This prevents data loss when the decoder runs faster than consumers. The temporary spool is deleted on `release()`.
@@ -202,7 +202,7 @@ The `StreamingPipelineHandle` (`completed`, `stop()`, `flush()`, `reset()`) orch
 
 ### Steady-State Memory
 ```
-Ring buffer:      sampleRate × ringSeconds × 4 bytes
+Ring buffer:      sampleRate × ringMs / 1000 × 4 bytes
                   Example: 16000 × 60 × 4 = 3.84 MB
 
 Spool I/O buffer: Small platform write buffer (typically 8–32 KB)
@@ -212,7 +212,7 @@ Total per buffer: ~4 MB + spool on disk
 
 ### No Full-Stream-in-Memory Guarantee
 At no point during a live pipeline does the complete audio stream exist in RAM:
-- The ring holds only the latest `ringSeconds` of audio.
+- The ring holds only the latest `ringMs` of audio.
 - The spool writes to disk sequentially.
 - Consumer cursors process and advance, so processed data is conceptually "freed."
 

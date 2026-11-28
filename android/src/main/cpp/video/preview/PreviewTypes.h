@@ -44,7 +44,7 @@ inline const char* PreviewStateName(PreviewState s) {
     case PreviewState::Error:
       return "error";
     case PreviewState::Released:
-      return "released";
+      return "destroyed";
   }
   return "idle";
 }
@@ -143,7 +143,7 @@ enum class PreviewEffectKind : uint8_t {
   EmitAudioUnavailable,
   EmitPositionEvicted,
   EmitSeekClamped,
-  /** `liveEdgeResync`: `tUs` is the lag that triggered it, `actualUs` the new position. */
+  /** `liveEdgeResynced`: `tUs` is the lag that triggered it, `actualUs` the new position. */
   EmitLiveEdgeResync,
   EmitStateChanged,
   ResolveCreate,
@@ -237,7 +237,7 @@ struct ControllerState {
   int64_t pendingSeekUs = 0;
   SeekMode pendingSeekMode = SeekMode::Accurate;
   /**
-   * What the running seek was asked for (`requestedMs` of its result): the
+   * What the running seek was asked for (`requestedUs` of its result): the
    * call's target before the clamp, kept when the player restarts the seek
    * itself (a view attaching, a decoder retry, an eviction).
    */

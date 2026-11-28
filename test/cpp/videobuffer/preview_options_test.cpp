@@ -143,7 +143,7 @@ VideoBufferInfo OfflineInfo() {
 
 TEST(PreviewOptions, TheCreateOptionsJsSendsAreRead) {
   const std::string json =
-      "{\"audio\":{\"source\":\"track\",\"required\":false},\"startAtMs\":1500,"
+      "{\"audio\":{\"source\":\"track\",\"required\":false},\"startAtUs\":1500000,"
       "\"live\":{\"startAt\":\"oldest\",\"targetLatencyMs\":500,\"maxLatencyMs\":1500},"
       "\"volume\":0.25,\"muted\":true,\"loop\":true,\"pauseOnBackground\":false,"
       "\"progressIntervalMs\":100,\"decodePolicy\":\"software\"}";
@@ -162,9 +162,9 @@ TEST(PreviewOptions, TheCreateOptionsJsSendsAreRead) {
   EXPECT_EQ(o.audioDecision, AudioDecision::Absent);
 }
 
-TEST(PreviewOptions, AFractionalStartAndTheLiveEdgeStart) {
+TEST(PreviewOptions, AMicrosecondStartAndTheLiveEdgeStart) {
   const auto o = ParsePreviewCreateOptions(
-      "{\"startAtMs\":1234.5,\"live\":{\"startAt\":\"liveEdge\"}}", OfflineInfo());
+      "{\"startAtUs\":1234500,\"live\":{\"startAt\":\"liveEdge\"}}", OfflineInfo());
   EXPECT_EQ(o.controller.startAtUs, 1'234'500);
   EXPECT_TRUE(o.controller.liveStartAtEdge);
 }
@@ -203,7 +203,7 @@ TEST(PreviewOptions, DefaultsAndTheAudioChoice) {
   const auto req = ParsePreviewCreateOptions(
       "{\"audio\":{\"source\":\"track\",\"required\":true}}", info);
   EXPECT_TRUE(req.controller.audioRequired);
-  const auto bad = ParsePreviewCreateOptions("{\"startAtMs\":", info);
+  const auto bad = ParsePreviewCreateOptions("{\"startAtUs\":", info);
   EXPECT_EQ(bad.controller.startAtUs, 0);
   EXPECT_FLOAT_EQ(bad.volume, 1.f);
 }
@@ -218,10 +218,10 @@ TEST(PreviewStart, AClipStartsAtStartAtUs) {
   opts.controller.startAtUs = 1'500'000;
   auto p = Create(entry, opts, "vprev_start_clip");
   EXPECT_EQ(p->state().positionUs, 1'500'000) << "create position";
-  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "positionMs"), 1500);
+  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "positionUs"), 1500000);
   Attach(p.get());
   EXPECT_EQ(p->state().positionUs, 1'500'000) << "first picture after the attach";
-  EXPECT_EQ(JsonNumber(ev->Last("seekCompleted"), "actualMs"), 1500);
+  EXPECT_EQ(JsonNumber(ev->Last("seekCompleted"), "actualUs"), 1500000);
   p->Post({PreviewInputKind::Release}, 0);
   VideoRegistry::Instance().Release(entry->id());
   PreviewRegistry::Instance().SetEventSink(nullptr);
@@ -309,16 +309,16 @@ TEST(PreviewLiveResync, AFollowingPlayerThatFallsBehindJumpsToTheEdge) {
   AppendFrames(live.get(), 30, 150);
   const int64_t edge = live->Info().liveEdgeUs;
   p->PumpOnce();
-  ASSERT_EQ(ev->Count("liveEdgeResync"), 1);
-  const std::string j = ev->Last("liveEdgeResync");
+  ASSERT_EQ(ev->Count("liveEdgeResynced"), 1);
+  const std::string j = ev->Last("liveEdgeResynced");
   EXPECT_EQ(JsonNumber(j, "lagMs"), (edge - 600'000) / 1000) << j;
-  EXPECT_EQ(JsonNumber(j, "newMs"), (edge - 500'000) / 1000) << j;
+  EXPECT_EQ(JsonNumber(j, "newUs"), edge - 500'000) << j;
   EXPECT_EQ(p->state().positionUs, edge - 500'000);
   EXPECT_EQ(p->state().state, PreviewState::Playing);
   EXPECT_TRUE(p->state().atLiveEdge);
   // Back near the edge: no second jump.
   p->PumpOnce();
-  EXPECT_EQ(ev->Count("liveEdgeResync"), 1);
+  EXPECT_EQ(ev->Count("liveEdgeResynced"), 1);
   p->StopPump();
   p->Post({PreviewInputKind::Release}, 0);
   PreviewRegistry::Instance().SetEventSink(nullptr);
@@ -340,7 +340,7 @@ TEST(PreviewLiveResync, APlayerWatchingFromTheStartIsNotPulledToTheEdge) {
   ASSERT_TRUE(p->Post({PreviewInputKind::Play}, 0).status.ok);
   now = 100'000;
   p->PumpOnce();
-  EXPECT_EQ(ev->Count("liveEdgeResync"), 0);
+  EXPECT_EQ(ev->Count("liveEdgeResynced"), 0);
   EXPECT_EQ(p->state().positionUs, 100'000);
   p->StopPump();
   p->Post({PreviewInputKind::Release}, 0);
@@ -592,18 +592,18 @@ TEST(PreviewLiveResync, AFinishedBufferEndsRecordingAndHasADuration) {
   auto p = Create(live, opts, "vprev_finished");
   int64_t now = 0;
   p->SetClock(std::make_unique<TestClock>(&now));
-  EXPECT_NE(p->SnapshotJson().find("\"durationMs\":null"), std::string::npos)
+  EXPECT_NE(p->SnapshotJson().find("\"durationUs\":null"), std::string::npos)
       << p->SnapshotJson();
   ASSERT_TRUE(live->Finish().ok);
   // The snapshot knows the duration as soon as the buffer finished (the end of
   // its stream can end playback before the next live check).
-  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationMs"),
-            live->Info().seekableRange.endUs / 1000)
+  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationUs"),
+            live->Info().seekableRange.endUs)
       << p->SnapshotJson();
   p->PumpOnce();
   EXPECT_FALSE(p->state().isRecording);
-  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationMs"),
-            live->Info().seekableRange.endUs / 1000)
+  EXPECT_EQ(JsonNumber(p->SnapshotJson(), "durationUs"),
+            live->Info().seekableRange.endUs)
       << p->SnapshotJson();
   p->StopPump();
   p->Post({PreviewInputKind::Release}, 0);

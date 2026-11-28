@@ -235,6 +235,7 @@ set(SOURCES
     jni/tts/sherpa-onnx-tts-jni.cpp
     audiobuffer/AudioRegistry.cpp
     audiobuffer/ByteBufferPool.cpp
+    audiobuffer/PaResample.cpp
     jni/audiobuffer/SherpaOnnxJSI.cpp
     jni/audiobuffer/SherpaOnnxJSIInstall.cpp
     jni/audiobuffer/sherpa-onnx-audiobuffer-jni.cpp
@@ -363,6 +364,7 @@ set(SOURCES
     codec/CodecPolicy.cpp
     codec/CodecEvents.cpp
     codec/CodecRuntime.cpp
+    codec/CodecProfiles.cpp
     video/core/AlignedBuffer.cpp
     video/core/FileIo.cpp
     video/core/ColorConvert.cpp
@@ -377,13 +379,36 @@ set(SOURCES
     video/audio/LiveAudioTap.cpp
     video/live/AudioPacketRing.cpp
     video/demux/BitstreamUtil.cpp
+    video/demux/StreamHdr.cpp
     video/decode/FakeDecoder.cpp
     video/decode/FfmpegVideoDecoder.cpp
     video/decode/DecoderFactory.cpp
     video/encode/EncoderFactory.cpp
     video/encode/FakeEncoder.cpp
+    video/encode/EncoderInputMode.cpp
+    video/encode/HdrExportSupport.cpp
     video/encode/FfmpegVideoEncoder.cpp
     video/encode/VideoExportSession.cpp
+    video/encode/CompositionSources.cpp
+    video/encode/ExportPlan.cpp
+    video/encode/ExportAudio.cpp
+    video/encode/OverlayCompositor.cpp
+    video/encode/ExportText.cpp
+    video/mix/MixPlan.cpp
+    video/mix/MixSource.cpp
+    video/mix/MixRender.cpp
+    video/mix/MixStretch.cpp
+    video/mix/MixEngine.cpp
+    video/mix/MixPlayer.cpp
+    video/mix/AudioMixer.cpp
+    video/mix/MixFileDecode.cpp
+    video/mix/MixBridge.cpp
+    video/peaks/PeaksAccumulator.cpp
+    video/peaks/PeaksStore.cpp
+    video/peaks/PeaksCompute.cpp
+    video/peaks/PeaksFile.cpp
+    video/peaks/PeaksBridge.cpp
+    video/peaks/PeaksRaster.cpp
     video/decode/DecoderPool.cpp
     video/decode/DecodeSession.cpp
     video/decode/ThinningPlanner.cpp
@@ -403,16 +428,70 @@ set(SOURCES
     video/preview/PlaybackClock.cpp
     video/preview/FrameScheduler.cpp
     video/preview/PreviewPlayer.cpp
+    video/preview/PreviewDynamicRange.cpp
     video/preview/PreviewOptions.cpp
     video/preview/DisplayDecoderChoice.cpp
     video/preview/SurfaceCodecRenderer.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
     video/platform/android/FfmpegSurfaceRenderer.cpp
     video/platform/android/EglWindowGl.cpp
+    video/platform/android/GlesGpuDevice.cpp
+    video/compose/ColorMath.cpp
+    video/compose/ColorStage.cpp
+    video/compose/CubeLut.cpp
+    video/compose/LutTextures.cpp
+    video/compose/Scene.cpp
+    video/compose/SceneBuilder.cpp
+    video/compose/CanvasFormat.cpp
+    video/compose/ShaderUniforms.cpp
+    video/compose/Renderer.cpp
+    video/compose/ExternalColour.cpp
+    video/compose/GpuDecodeSession.cpp
+    video/compose/FrameUpload.cpp
+    video/compose/EncodePipeline.cpp
+    video/compose/ReadbackSink.cpp
+    video/compose/StillReadback.cpp
+    video/compose/EncoderColour.cpp
+    video/compose/DecoderBudget.cpp
+    video/compose/ImageDecode.cpp
+    video/compose/CompositionSpec.cpp
+    video/compose/text/MiniJson.cpp
+    video/compose/text/TextSpec.cpp
+    video/compose/text/TextRuns.cpp
+    video/compose/text/TextAtlas.cpp
+    video/compose/text/TextStage.cpp
+    video/platform/android/TextRasterizerAndroid.cpp
+    video/platform/android/LayerMediaAndroid.cpp
+    video/compose/probe/ProbeClips.cpp
+    video/compose/probe/ProbeClipData.cpp
+    video/platform/android/SurfaceTextureBridge.cpp
+    video/platform/android/SurfaceTextureDecoder.cpp
+    video/platform/android/SurfaceTextureInput.cpp
+    video/platform/android/SurfaceEncodeSink.cpp
+    video/platform/android/EncoderColourProbe.cpp
     video/platform/android/JniAudioTrackRenderer.cpp
     jni/video/sherpa-onnx-videopreview-jni.cpp
+    jni/video/sherpa-onnx-audiomix-jni.cpp
+    jni/video/sherpa-onnx-audiopeaks-jni.cpp
     video/platform/android/AMediaCodecDecoder.cpp
     video/platform/android/AMediaCodecEncoder.cpp
+)
+
+# G5: the export renders on the GPU compositor.
+list(APPEND SOURCES
+    video/compose/DecodeAhead.cpp
+    video/compose/GpuExportPlatform.cpp
+    video/encode/ExportMux.cpp
+    video/encode/ExportGate.cpp
+    video/encode/GpuExportVideo.cpp
+    video/platform/android/AndroidGpuExport.cpp
+)
+
+# G6: the preview on the GPU compositor (the legacy surface renderers stay selectable).
+list(APPEND SOURCES
+    video/preview/CompositorRenderer.cpp
+    video/preview/LayerSources.cpp
+    video/platform/android/EglPreviewPresenter.cpp
 )
 
 if(USE_LEXBOR)
@@ -783,7 +862,7 @@ endif()
 if(USE_LEXBOR AND USE_LEXBOR_PREBUILT AND LEXBOR_LIB_DIR)
     target_link_libraries(sherpaonnx PRIVATE lexbor)
 endif()
-target_link_libraries(sherpaonnx PRIVATE log android jnigraphics yuv mediandk z EGL GLESv2)
+target_link_libraries(sherpaonnx PRIVATE log android jnigraphics yuv mediandk z EGL GLESv3)
 
 # Compiler flags for our library
 target_compile_options(sherpaonnx PRIVATE

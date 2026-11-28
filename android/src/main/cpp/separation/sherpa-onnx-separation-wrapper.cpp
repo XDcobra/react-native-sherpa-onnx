@@ -405,7 +405,7 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
         result.success = false;
         result.stems.clear();
         result.error =
-            "OFFLINE_OOM: Not enough memory for offline source separation";
+            "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation";
         LOGE("processMonoSamples failed: %s", result.error.c_str());
         return result;
     }

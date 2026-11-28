@@ -13,12 +13,12 @@ namespace video {
 /**
  * The packets of a live buffer in the order they came (decode order, index
  * for index with the timeline's decode order). Eviction drops whole GOPs from
- * the front once what it holds spans more than the ring's seconds (from its
+ * the front once what it holds spans more than the ring's duration (from its
  * first frame to the latest one) or its bytes.
  */
 class EncodedPacketRing {
  public:
-  void Configure(int64_t ringSeconds, int64_t ringMaxBytes);
+  void Configure(int64_t ringUs, int64_t ringMaxBytes);
 
   /** Drops packets until the first keyframe (counted). */
   Status Append(const EncodedPacket& pkt, Timeline* timeline);
@@ -38,7 +38,7 @@ class EncodedPacketRing {
   void TrimToNewestGop();
 
  private:
-  void EvictLocked(int64_t keepSeconds, int64_t keepBytes);
+  void EvictLocked(int64_t keepUs, int64_t keepBytes);
   /** Removes the first `count` packets (whole GOPs). */
   void DropFrontLocked(size_t count);
 
@@ -48,7 +48,7 @@ class EncodedPacketRing {
   int64_t maxPtsUs_ = 0;
   int64_t firstIndex_ = 0;
   int64_t bytes_ = 0;
-  int64_t ringSeconds_ = 10;
+  int64_t ringUs_ = 10000000;
   int64_t ringMaxBytes_ = 32LL * 1024 * 1024;
   int64_t droppedBeforeKey_ = 0;
   int64_t evictedFrames_ = 0;

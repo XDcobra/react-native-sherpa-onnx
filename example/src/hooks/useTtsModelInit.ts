@@ -4,11 +4,11 @@ import { DocumentDirectoryPath, exists } from '@dr.pogodin/react-native-fs';
 import { resolveFileSourceForModelInit } from 'react-native-sherpa-onnx/detect';
 import {
   assertTtsCustomConfig,
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsCustomConfig,
   type TtsEngine,
-  type TTSModelType,
+  type TtsModelType,
 } from 'react-native-sherpa-onnx/tts';
 import {
   listDownloadedModels,
@@ -24,7 +24,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../modelConfig';
 import { clearTtsCache, getTtsCache, setTtsCache } from '../engineCache';
 import type {
@@ -42,7 +41,7 @@ export const DEFAULT_TTS_CUSTOM_INIT: TtsCustomInitFormState = {
   fileSources: {},
 };
 
-export type TtsDetectedModel = { type: TTSModelType; modelDir: string };
+export type TtsDetectedModel = { type: TtsModelType; modelDir: string };
 export type TtsModelInfo = { sampleRate: number; numSpeakers: number };
 
 export function formatTtsInitError(err: unknown): string {
@@ -99,7 +98,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
   );
   const [detectedModels, setDetectedModels] = useState<TtsDetectedModel[]>([]);
   const [selectedModelType, setSelectedModelType] =
-    useState<TTSModelType | null>(null);
+    useState<TtsModelType | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modelInfo, setModelInfo] = useState<TtsModelInfo | null>(null);
@@ -266,7 +265,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
         try {
           engine = await new Promise((resolve, reject) => {
             setTimeout(() => {
-              createTTS({
+              createTts({
                 modelSource: modelPath,
                 numThreads: TTS_NUM_THREADS,
                 debug: false,
@@ -277,28 +276,26 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
           });
         } catch (initErr) {
           console.warn(
-            'Initial createTTS failed, retrying with fewer threads',
+            'Initial createTts failed, retrying with fewer threads',
             initErr
           );
-          engine = await createTTS({
+          engine = await createTts({
             modelSource: modelPath,
             numThreads: 1,
             debug: false,
           });
         }
 
-        const detectResult = await detectTtsModel(
-          await toDetectSource(modelPath)
-        );
+        const detectResult = await detectTtsModel(modelPath);
         const normalizedDetected: TtsDetectedModel[] =
           detectResult.success && detectResult.detectedModels?.length
             ? detectResult.detectedModels.map((m) => ({
                 ...m,
-                type: m.type as TTSModelType,
+                type: m.type as TtsModelType,
               }))
-            : [{ type: 'vits' as TTSModelType, modelDir: modelFolder }];
+            : [{ type: 'vits' as TtsModelType, modelDir: modelFolder }];
         const firstType =
-          (detectResult.modelType as TTSModelType) ??
+          (detectResult.modelType as TtsModelType) ??
           normalizedDetected[0]?.type ??
           null;
 
@@ -404,7 +401,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
 
       let engine: TtsEngine;
       try {
-        engine = await createTTS({
+        engine = await createTts({
           initMode: 'custom',
           modelType: customInitForm.modelType,
           customConfig,
@@ -413,10 +410,10 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
         });
       } catch (initErr) {
         console.warn(
-          'Custom createTTS failed, retrying with 1 thread',
+          'Custom createTts failed, retrying with 1 thread',
           initErr
         );
-        engine = await createTTS({
+        engine = await createTts({
           initMode: 'custom',
           modelType: customInitForm.modelType,
           customConfig,

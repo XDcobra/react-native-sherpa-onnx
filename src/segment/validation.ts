@@ -204,23 +204,23 @@ export function validateSegmentationConfig(
         );
       }
       if (
-        policy.minDurationOn != null &&
-        (typeof policy.minDurationOn !== 'number' ||
-          !Number.isFinite(policy.minDurationOn) ||
-          policy.minDurationOn < 0)
+        policy.minDurationOnMs != null &&
+        (typeof policy.minDurationOnMs !== 'number' ||
+          !Number.isFinite(policy.minDurationOnMs) ||
+          policy.minDurationOnMs < 0)
       ) {
         throw new Error(
-          `${errorPrefix}: speech_pyannote_segmentation minDurationOn must be a non-negative number`
+          `${errorPrefix}: speech_pyannote_segmentation minDurationOnMs must be a non-negative number`
         );
       }
       if (
-        policy.minDurationOff != null &&
-        (typeof policy.minDurationOff !== 'number' ||
-          !Number.isFinite(policy.minDurationOff) ||
-          policy.minDurationOff < 0)
+        policy.minDurationOffMs != null &&
+        (typeof policy.minDurationOffMs !== 'number' ||
+          !Number.isFinite(policy.minDurationOffMs) ||
+          policy.minDurationOffMs < 0)
       ) {
         throw new Error(
-          `${errorPrefix}: speech_pyannote_segmentation minDurationOff must be a non-negative number`
+          `${errorPrefix}: speech_pyannote_segmentation minDurationOffMs must be a non-negative number`
         );
       }
     }

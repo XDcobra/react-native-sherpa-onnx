@@ -69,7 +69,7 @@ NSString *String(const std::string &value) {
     if ([paths count] > 0) dict[@"paths"] = paths;
     resolve(dict);
   } @catch (NSException *exception) {
-    reject(@"KWS_DETECT_ERROR",
+    reject(@"KWS_DETECT_FAILED",
            [NSString stringWithFormat:@"KWS detect failed: %@", exception.reason],
            nil);
   }

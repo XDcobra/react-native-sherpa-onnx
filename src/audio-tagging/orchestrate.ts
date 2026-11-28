@@ -8,7 +8,7 @@ import { segmentOfflineBuffer } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -36,14 +36,15 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   );
 }
 
-export function spanDurationMs(span: SegmentMeta): number {
-  if (span.durationMs != null && span.durationMs > 0) {
-    return span.durationMs;
+/** Length of a speech span in µs (its `durationUs`, else from its samples). */
+export function spanDurationUs(span: SegmentMeta): number {
+  if (span.durationUs != null && span.durationUs > 0) {
+    return span.durationUs;
   }
   const sampleRate = span.sampleRate;
   if (sampleRate > 0) {
     return Math.round(
-      ((span.endSample - span.startSample) * 1000) / sampleRate
+      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
     );
   }
   return 0;
@@ -74,8 +75,10 @@ export function normalizeAudioTaggingNativeResult(
   return {
     events,
     ...(primary !== undefined ? { primary } : {}),
-    audioDuration:
-      typeof res?.audioDuration === 'number' ? res.audioDuration : 0,
+    audioDurationUs:
+      typeof res?.audioDurationUs === 'number'
+        ? Math.round(res.audioDurationUs)
+        : 0,
     elapsedMs: typeof res?.elapsedMs === 'number' ? res.elapsedMs : 0,
     topK: typeof res?.topK === 'number' ? res.topK : fallbackTopK,
   };
@@ -135,7 +138,7 @@ export async function runOfflineAudioTaggingSegmentation(
     throwIfOrchestrationAborted(signal);
 
     if (targetSegmentBufferId != null) {
-      const staging = await createLiveSegmentBuffer({
+      const staging = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: audioBufferId,
         spooling: { mode: 'on' },
       });
@@ -147,19 +150,19 @@ export async function runOfflineAudioTaggingSegmentation(
     for (let i = 0; i < spans.length; i++) {
       throwIfOrchestrationAborted(signal);
       const span = spans[i]!;
-      const durationMs = spanDurationMs(span);
+      const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startMs = (span.startSample / sampleRate) * 1000;
-      const endMs = (span.endSample / sampleRate) * 1000;
+      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
+      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,
-        currentSegmentDurationMs: durationMs,
+        currentSegmentDurationUs: durationUs,
         elapsedMs: Date.now() - t0,
-        currentSegmentStartMs: startMs,
-        currentSegmentEndMs: endMs,
+        currentSegmentStartUs: startUs,
+        currentSegmentEndUs: endUs,
       });
 
       const nativeRes = await SherpaOnnx.tagAudioOffline(
@@ -174,9 +177,9 @@ export async function runOfflineAudioTaggingSegmentation(
       const event: AudioTaggingSegmentEvent = {
         segmentIndex: i,
         segmentCount: spans.length,
-        startMs,
-        endMs,
-        durationMs,
+        startUs,
+        endUs,
+        durationUs,
         result,
       };
       segments.push(event);
@@ -189,7 +192,7 @@ export async function runOfflineAudioTaggingSegmentation(
           startSample: span.startSample,
           endSample: span.endSample,
           sampleRate,
-          durationMs,
+          durationUs,
           ...(span.confidence != null ? { confidence: span.confidence } : {}),
           payload: {
             source: 'audioTagging',

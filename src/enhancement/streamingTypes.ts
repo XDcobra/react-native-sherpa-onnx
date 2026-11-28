@@ -6,9 +6,6 @@ import type {
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 
-export type StreamingEnhancementInitializeOptions =
-  EnhancementInitializeOptions;
-
 export interface StreamingEnhancementEnhanceOptions {
   segmentation?: EnhanceSegmentationConfig;
 }
@@ -23,11 +20,11 @@ type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * Start an online denoise pipeline from a live input buffer into a live output buffer.
    * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — `inputBufferId` is not a `live_*` audio buffer.
    * @throws {Error} `ENHANCEMENT_INVALID_SEGMENTATION` — segmentation policy is invalid for online enhance.
-   * @throws {Error} `ONLINE_ENHANCEMENT_ERROR` — native online enhance failed.
+   * @throws {Error} `ENHANCEMENT_FAILED` — native online enhance failed.
    * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live buffer is unknown.
    * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — audio buffer is not in the native registry.
-   * @throws {Error} `BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
-   * @throws {Error} `STREAMING_PIPELINE_ERROR` — native pipeline worker failed.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
+   * @throws {Error} `PIPELINE_FAILED` — native pipeline worker failed.
    */
   enhance(
     inputBufferId: string,
@@ -55,7 +52,7 @@ export type StreamingEnhancementEngine = {
 }[EnhancementConcreteModelType];
 
 export type StreamingEnhancementEngineForInit<
-  O extends StreamingEnhancementInitializeOptions
+  O extends EnhancementInitializeOptions
 > = O extends { modelType: infer T }
   ? T extends EnhancementConcreteModelType
     ? StreamingEnhancementEngineOf<T>

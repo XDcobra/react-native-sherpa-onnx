@@ -75,7 +75,7 @@ const FieldList kSttWhisperFields = {
 
 const FieldList kSttFunAsrNanoFields = {
     {"funasrEncoderAdaptor", true, std::nullopt},
-    {"funasrLLM", true, std::nullopt},
+    {"funasrLlm", true, std::nullopt},
     {"funasrEmbedding", true, std::nullopt},
     {"funasrTokenizer", true, std::nullopt},
 };

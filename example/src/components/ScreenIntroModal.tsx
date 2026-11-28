@@ -119,7 +119,7 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   },
   LanguageIdentification: {
     title: 'Spoken language identification (SLID)',
-    body: 'Developer showcase for createLanguageIdentification. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
+    body: 'Developer showcase for createLanguageId. Offline batch: Segmentation Off = Mode 1 oneshot identify(audio); Auto = Mode 2 segmented identify with distribution + switches (code-switching). Live overload = Mode 3 identify(liveAudio, liveText) with onLanguageChanged. Reuses multilingual Whisper STT packs (ModelCategory.LanguageId). Prefer Auto + 2-zh-en.wav for switch timelines — oneshot truncates ~30s.',
   },
   Settings: {
     title: 'Runtime capability dashboard',
@@ -127,11 +127,19 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   },
   OCR: {
     title: 'Offline OCR demo',
-    body: 'Showcase for extractPdfTextLayer and createOCR / recognize over OfflineImageBuffer → OfflineTextBuffer. Switch ppocr, doctr, doc_vlm, nemotron_parse, or paddleocr_vl packs, pick bundled images or PDFs, and inspect text plus spatial boxes (ocr pixels or mapped text-layer quads) on OfflineImageBufferAnnotatedView.',
+    body: 'Showcase for extractPdfTextLayer and createOcr / recognize over OfflineImageBuffer → OfflineTextBuffer. Switch ppocr, doctr, doc_vlm, nemotron_parse, or paddleocr_vl packs, pick bundled images or PDFs, and inspect text plus spatial boxes (ocr pixels or mapped text-layer quads) on OfflineImageBufferAnnotatedView.',
+  },
+  AudioMix: {
+    title: 'Audio mix',
+    body: 'Test harness for the native mixer: pick a preset (ducking, crossfade, mute range, mono voice over stereo music) or a 4 / 8 / 16 clip load test. Play changes the plan live with no restart; the readouts show length, channels, levels per region, native memory and underruns.',
   },
   VideoPreview: {
     title: 'Video preview player',
     body: 'Loads a bundled H.264 + AAC clip from test_videos/ into an OfflineVideoBuffer, then attaches VideoPreviewView. Use play, pause, seek, and frame step to smoke-test the preview player. Unsupported audio keeps video playing and surfaces audioUnavailable.',
+  },
+  Composition: {
+    title: 'Composition export harness',
+    body: 'Fixed presets (segments + blank, overlay, rotated clip) exported with exportVideo, with readouts from the export report, and a composited still at an output time. Run export matrix runs g5-matrix/request.json from the app documents directory.',
   },
   VideoOcrPipeline: {
     title: 'Video to OCR pipeline',

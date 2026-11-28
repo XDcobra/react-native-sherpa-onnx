@@ -1,4 +1,6 @@
 #include "demux/FfmpegDemuxer.h"
+#include "demux/FfmpegProbe.h"
+#include "demux/BitstreamUtil.h"
 
 #include "VideoLog.h"
 #include "audio/AudioPriming.h"
@@ -18,7 +20,9 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/dovi_meta.h>
 #include <libavutil/error.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/pixfmt.h>
 }
@@ -497,6 +501,8 @@ ColorDescription HevcVuiColour(const AVCodecParameters* par) {
 
 }  // namespace
 
+int StreamDisplayRotationDegrees(AVStream* st) { return DisplayRotationDegrees(st); }
+
 ColorDescription ReadStreamColour(const AVCodecParameters* par) {
   ColorDescription c;
   c.primaries = static_cast<int>(par->color_primaries);
@@ -521,6 +527,76 @@ ColorDescription ReadStreamColour(const AVCodecParameters* par) {
     vui = HevcVuiColour(par);
   }
   return FillUnspecifiedColour(c, vui);
+}
+
+int StreamCodedBitDepth(const AVCodecParameters* par) { return StreamBitDepth(par); }
+
+namespace {
+
+double Q(AVRational r) { return r.den != 0 ? static_cast<double>(r.num) / r.den : 0.0; }
+
+}  // namespace
+
+void ReadStreamColourExtras(AVStream* st, const PreadFn& pread, int64_t fileSize, bool isMov,
+                            StreamColourExtras* out) {
+  *out = StreamColourExtras{};
+  const AVCodecParameters* par = st->codecpar;
+  const AVPacketSideData* sd = par->coded_side_data;
+  const int nsd = par->nb_coded_side_data;
+  if (const AVPacketSideData* m =
+          av_packet_side_data_get(sd, nsd, AV_PKT_DATA_MASTERING_DISPLAY_METADATA)) {
+    const auto* md = reinterpret_cast<const AVMasteringDisplayMetadata*>(m->data);
+    if (m->size >= sizeof(AVMasteringDisplayMetadata) && md->has_luminance) {
+      out->hdr.hasMastering = true;
+      out->hdr.maxLuminance = Q(md->max_luminance);
+      out->hdr.minLuminance = Q(md->min_luminance);
+      if (md->has_primaries) {
+        for (int c = 0; c < 3; ++c) {
+          out->hdr.primaries[c * 2] = Q(md->display_primaries[c][0]);
+          out->hdr.primaries[c * 2 + 1] = Q(md->display_primaries[c][1]);
+        }
+        out->hdr.primaries[6] = Q(md->white_point[0]);
+        out->hdr.primaries[7] = Q(md->white_point[1]);
+      }
+    }
+  }
+  if (const AVPacketSideData* l = av_packet_side_data_get(sd, nsd, AV_PKT_DATA_CONTENT_LIGHT_LEVEL)) {
+    const auto* cl = reinterpret_cast<const AVContentLightMetadata*>(l->data);
+    if (l->size >= sizeof(AVContentLightMetadata)) {
+      out->hdr.hasContentLight = true;
+      out->hdr.maxCll = static_cast<int>(cl->MaxCLL);
+      out->hdr.maxFall = static_cast<int>(cl->MaxFALL);
+    }
+  }
+  if (const AVPacketSideData* d = av_packet_side_data_get(sd, nsd, AV_PKT_DATA_DOVI_CONF)) {
+    const auto* dv = reinterpret_cast<const AVDOVIDecoderConfigurationRecord*>(d->data);
+    if (d->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
+      out->dolbyVision.profile = dv->dv_profile;
+      out->dolbyVision.level = dv->dv_level;
+      out->dolbyVision.rpu = dv->rpu_present_flag != 0;
+      out->dolbyVision.enhancementLayer = dv->el_present_flag != 0;
+      out->dolbyVision.baseLayer = dv->bl_present_flag != 0;
+      out->dolbyVision.compatibility = dv->dv_bl_signal_compatibility_id;
+    }
+  }
+  if (par->codec_id == AV_CODEC_ID_HEVC) {
+    if (par->extradata != nullptr && par->extradata_size > 0) {
+      ScanHevcConfigForHdr(par->extradata, static_cast<size_t>(par->extradata_size), &out->hdr);
+    }
+  }
+  if (isMov && pread) {
+    std::vector<uint8_t> moov;
+    if (ReadMoovPayload(pread, fileSize, &moov)) {
+      out->log = FindMovLogCurve(moov.data(), moov.size());
+    }
+  }
+}
+
+void ApplyStreamColourExtras(const StreamColourExtras& x, HdrStaticInfo* hdr,
+                             DolbyVisionConfig* dv, StreamLogCurve* log) {
+  *hdr = x.hdr;
+  *dv = x.dolbyVision;
+  *log = x.log;
 }
 #endif  // HAVE_FFMPEG
 
@@ -666,10 +742,19 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   // MP4 / MOV is opened without a codec probe). Matrix and range both come
   // from this one description.
   track_.color = ReadStreamColour(par);
-  track_.matrix = MapColorSpace(static_cast<AVColorSpace>(track_.color.matrix),
-                                par->height);
-  track_.range = track_.color.range == 2 ? ColorRange::Full
-                                         : ColorRange::Limited;
+  {
+    // E25: HDR metadata, Dolby Vision and Apple's log curve.
+    StreamColourExtras extras;
+    const int fd = impl_->fd;
+    ReadStreamColourExtras(
+        st,
+        [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
+        impl_->size, impl_->isMov, &extras);
+    ApplyStreamColourExtras(extras, &track_.hdr, &track_.dolbyVision, &track_.log);
+  }
+  track_.matrix =
+      MapColorSpace(static_cast<AVColorSpace>(track_.color.matrix), par->height);
+  track_.range = track_.color.range == 2 ? ColorRange::Full : ColorRange::Limited;
   if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) {
     track_.nominalFps = {st->avg_frame_rate.num, st->avg_frame_rate.den};
   }
@@ -692,6 +777,24 @@ Status FfmpegDemuxer::Open(const std::string& path) {
   auto scanned = EnsurePacketIndex();
   if (!scanned.ok) {
     return scanned;
+  }
+  // E25: phone encoders often carry the HDR10 SEI only in the first access
+  // unit (not in the hvcC): read it from the first sample when the
+  // configuration and the container said nothing.
+  if (track_.codec == VideoCodec::Hevc && !track_.hdr.hasMastering &&
+      !track_.hdr.hasContentLight && timeline_.frameCount() > 0) {
+    SampleEntry first;
+    if (timeline_.Get(0, &first).ok && first.fileOffset >= 0 && first.size > 0 &&
+        first.size <= (4u << 20)) {
+      std::vector<uint8_t> au(first.size);
+      if (DefaultFileIo().Pread(impl_->fd, au.data(), au.size(), first.fileOffset) ==
+          static_cast<int64_t>(au.size())) {
+        const int lengthSize = BitstreamUtil::NalLengthSize(VideoCodec::Hevc, track_.codecConfig);
+        ScanHevcAccessUnitForHdr(au.data(), au.size(),
+                                 BitstreamUtil::LooksAnnexB(au.data(), au.size()) ? 0 : lengthSize,
+                                 &track_.hdr);
+      }
+    }
   }
   impl_->counting = false;
   openBytes_ = impl_->bytes;

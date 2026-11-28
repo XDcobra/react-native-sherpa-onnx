@@ -166,7 +166,7 @@ struct Factory {
 
 std::shared_ptr<LiveVideoEntry> EmptyLive() {
   LiveVideoOptions opts;
-  opts.ringSeconds = 10;
+  opts.ringUs = 10'000'000;
   opts.spool.mode = SpoolRetentionMode::None;
   return LiveVideoEntry::Create(opts, "/tmp");
 }
@@ -314,7 +314,7 @@ TEST(PreviewEarlyView, AnOfflineClipMakesItsRendererAtOnce) {
 TEST(LiveIngestPacing, ARealtimeIngestWithBFramesTakesTheClipsDuration) {
   // 5 s, 30 fps, B-frames: decode order is not presentation order.
   LiveVideoOptions opts;
-  opts.ringSeconds = 30;
+  opts.ringUs = 30'000'000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto r = VideoRegistry::Instance().CreateLive(opts);
   ASSERT_TRUE(r.ok());
@@ -588,7 +588,7 @@ TEST(PreviewUnderruns, AnOutputThatRunsDryWhilePlayingCounts) {
   // goes on: the output plays out what it has and runs dry.
   auto ev = Listen();
   LiveVideoOptions lo;
-  lo.ringSeconds = 30;
+  lo.ringUs = 30'000'000;
   lo.spool.mode = SpoolRetentionMode::None;
   auto r = VideoRegistry::Instance().CreateLive(lo);
   ASSERT_TRUE(r.ok());

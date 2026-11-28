@@ -1,11 +1,11 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeOfflinePunctuation: jest.fn(),
+    initializePunctuation: jest.fn(),
     punctuateOfflineTextBuffers: jest.fn(),
     punctuateOfflineString: jest.fn(),
     populateOfflineTextBufferIfEmpty: jest.fn(),
-    unloadOfflinePunctuation: jest.fn(),
+    destroyPunctuation: jest.fn(),
   },
 }));
 
@@ -41,20 +41,20 @@ import {
   getPipelineTextBufferInfo,
   releasePipelineTextBuffer,
 } from '../../textbuffer';
-import { createOfflinePunctuation } from '../offline';
+import { createPunctuation } from '../offline';
 
 describe('offline punctuation segmentation', () => {
   const native = SherpaOnnx as unknown as {
-    initializeOfflinePunctuation: jest.Mock;
+    initializePunctuation: jest.Mock;
     punctuateOfflineTextBuffers: jest.Mock;
     punctuateOfflineString: jest.Mock;
     populateOfflineTextBufferIfEmpty: jest.Mock;
-    unloadOfflinePunctuation: jest.Mock;
+    destroyPunctuation: jest.Mock;
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
-    native.initializeOfflinePunctuation.mockResolvedValue({
+    native.initializePunctuation.mockResolvedValue({
       success: true,
       detectedModels: [],
       modelType: 'ct_transformer',
@@ -64,7 +64,7 @@ describe('offline punctuation segmentation', () => {
     });
     native.punctuateOfflineString.mockResolvedValue({ processingTimeMs: 5 });
     native.populateOfflineTextBufferIfEmpty.mockResolvedValue(null);
-    native.unloadOfflinePunctuation.mockResolvedValue(null);
+    native.destroyPunctuation.mockResolvedValue(null);
     (getPipelineTextBufferInfo as jest.Mock).mockResolvedValue({
       bufferId: 'txt_tmp',
       kind: 'offlineTextBuffer',
@@ -78,7 +78,7 @@ describe('offline punctuation segmentation', () => {
   });
 
   it('keeps one-shot as the default path', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -98,7 +98,7 @@ describe('offline punctuation segmentation', () => {
   });
 
   it('rejects one-shot punctuation when signal is already aborted', async () => {
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
     const controller = new AbortController();
@@ -143,7 +143,7 @@ describe('offline punctuation segmentation', () => {
       },
     });
 
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 
@@ -201,7 +201,7 @@ describe('offline punctuation segmentation', () => {
       outputBuffer: { bufferId: 'txt_tmp' },
     });
 
-    const punc = await createOfflinePunctuation({
+    const punc = await createPunctuation({
       modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
     });
 

@@ -69,7 +69,7 @@ class OfflineSegmentEntry(
         item.putInt("startSample", r.startSample)
         item.putInt("endSample", r.endSample)
         item.putInt("sampleRate", r.sampleRate)
-        item.putInt("durationMs", r.durationMs)
+        item.putDouble("durationUs", r.durationUs.toDouble())
         if (r.confidence != null) item.putDouble("confidence", r.confidence)
         if (!r.payloadJson.isNullOrEmpty()) {
           item.putMap("payload", jsonStringToWritableMap(r.payloadJson))
@@ -90,7 +90,7 @@ class OfflineSegmentEntry(
         obj.put("startSample", r.startSample)
         obj.put("endSample", r.endSample)
         obj.put("sampleRate", r.sampleRate)
-        obj.put("durationMs", r.durationMs)
+        obj.put("durationUs", r.durationUs)
         if (r.confidence != null) obj.put("confidence", r.confidence)
         if (!r.payloadJson.isNullOrEmpty()) obj.put("payload", JSONObject(r.payloadJson))
         arr.put(obj)
@@ -113,7 +113,7 @@ class OfflineSegmentEntry(
             startSample = obj.optInt("startSample"),
             endSample = obj.optInt("endSample"),
             sampleRate = obj.optInt("sampleRate"),
-            durationMs = obj.optInt("durationMs"),
+            durationUs = obj.optLong("durationUs"),
             confidence = if (obj.has("confidence")) obj.optDouble("confidence") else null,
             payloadJson = if (obj.has("payload")) obj.optJSONObject("payload")?.toString() else null,
           ),

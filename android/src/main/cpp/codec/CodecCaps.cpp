@@ -101,7 +101,9 @@ bool StreamFits(const ProviderCaps& caps, const StreamCaps& stream,
     }
     if (!ok) return fail("profile");
   }
-  if (stream.bitDepth > 0 && stream.bitDepth > caps.maxBitDepth) {
+  const int maxBitDepth =
+      stream.gpuInput && caps.maxBitDepthGpu > 0 ? caps.maxBitDepthGpu : caps.maxBitDepth;
+  if (stream.bitDepth > 0 && stream.bitDepth > maxBitDepth) {
     return fail("bit-depth");
   }
   if (stream.bitrate > 0) {

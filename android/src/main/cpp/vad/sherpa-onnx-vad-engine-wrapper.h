@@ -16,7 +16,8 @@ struct VadEngineInitializeResult {
 struct VadEngineSegment {
   int32_t startSample = 0;
   int32_t endSample = 0;
-  int32_t durationMs = 0;
+  /** Segment length in µs (int64: long recordings overflow 32 bits). */
+  int64_t durationUs = 0;
 };
 
 struct VadEngineConfig {

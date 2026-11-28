@@ -60,7 +60,7 @@ jest.mock('../../vad/customConfig', () => ({
 jest.mock('../../segmentbuffer', () => ({
   appendLiveSegment: jest.fn(),
   createEmptyOfflineSegmentBuffer: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   createOfflineSegmentBufferFromLive: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   getLiveSegmentBufferSegmentCount: jest.fn(),
@@ -132,7 +132,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
         startSample: 0,
         endSample: 8000,
         sampleRate: 16000,
-        durationMs: 500,
+        durationUs: 500_000,
         reason: 'vad_boundary',
         source: 'segmentation_engine',
         createdAtMs: 42_000,
@@ -186,7 +186,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
     );
   });
 
-  it('throws POLICY_MODEL_UNAVAILABLE when detectVadModel fails', async () => {
+  it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when detectVadModel fails', async () => {
     mockDetectVadModel.mockResolvedValueOnce({
       success: false,
       error: 'missing onnx',
@@ -195,7 +195,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
     await expect(
       attachSegmentationEngine(LIVE_AUDIO_ID, { policy: vadPolicy })
     ).rejects.toMatchObject({
-      code: 'POLICY_MODEL_UNAVAILABLE',
+      code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
       message: expect.stringContaining('missing onnx'),
     });
     expect(native.attachSegmentationEngine).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
       startOffset: 0,
       endOffset: 8000,
       sampleRate: 16000,
-      durationMs: 500,
+      durationUs: 500_000,
       createdAtMs: 42_000,
     });
   });

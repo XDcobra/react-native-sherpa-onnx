@@ -21,8 +21,8 @@ struct PcmChunk;
  * AudioBuffer. The PCM starts at the oldest audio packet the buffer holds when
  * the tap starts (`mediaStartUs`). Audio the buffer drops before the tap reads
  * it is skipped, not filled: each skip of more than 1 ms emits the live video
- * event `audioTapGap` `{ sampleIndex, mediaTimeMs, skippedMs }` (from PCM
- * sample `sampleIndex` on, the media time is `mediaTimeMs`; `skippedMs` of
+ * event `audioTapGap` `{ sampleIndex, mediaTimeUs, skippedUs }` (from PCM
+ * sample `sampleIndex` on, the media time is `mediaTimeUs`; `skippedUs` µs of
  * audio is missing before it).
  */
 class LiveAudioTap {

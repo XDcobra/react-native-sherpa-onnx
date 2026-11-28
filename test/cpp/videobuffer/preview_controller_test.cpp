@@ -365,7 +365,7 @@ TEST(PreviewController, ReleaseIdempotent) {
   EXPECT_EQ(r.state.state, PreviewState::Released);
   in.kind = PreviewInputKind::Play;
   r = PlaybackController::Handle(r.state, in, 0);
-  EXPECT_EQ(r.status.errorCode, kErrPreviewReleased);
+  EXPECT_EQ(r.status.errorCode, kErrPreviewDestroyed);
 }
 
 TEST(PreviewController, RendererFailRetryThenError) {

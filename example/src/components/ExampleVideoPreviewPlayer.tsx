@@ -15,14 +15,15 @@ import {
   useVideoPreviewStatus,
   VideoPreviewView,
   type VideoPreviewPlayer,
+  type VideoPreviewStatus,
 } from 'react-native-sherpa-onnx/videopreview';
 import { styles } from './ExampleVideoPreviewPlayer.styles';
 
-const SEEK_STEP_MS = 2000;
+const SEEK_STEP_US = 2_000_000;
 
-function formatClock(ms: number): string {
-  const clamped = Math.max(0, Math.floor(ms));
-  const totalSec = Math.floor(clamped / 1000);
+function formatClock(us: number): string {
+  const clamped = Math.max(0, Math.floor(us));
+  const totalSec = Math.floor(clamped / 1_000_000);
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${s.toString().padStart(2, '0')}`;
@@ -30,6 +31,11 @@ function formatClock(ms: number): string {
 
 export type ExampleVideoPreviewPlayerProps = {
   player: VideoPreviewPlayer | null;
+  /**
+   * The player's status when the screen already reads it with
+   * `useVideoPreviewStatus`: one refresher per player, not two.
+   */
+  status?: VideoPreviewStatus | null;
   loading?: boolean;
   loadingLabel?: string;
   emptyLabel?: string;
@@ -43,6 +49,7 @@ export type ExampleVideoPreviewPlayerProps = {
 
 export function ExampleVideoPreviewPlayer({
   player,
+  status: statusFromScreen,
   loading = false,
   loadingLabel = 'Creating OfflineVideoBuffer…',
   emptyLabel = 'No player — check the load error above.',
@@ -56,19 +63,24 @@ export function ExampleVideoPreviewPlayer({
   const [loop, setLoop] = useState(false);
   const [muted, setMuted] = useState(false);
   const [seekWidth, setSeekWidth] = useState(0);
-  const [scrubMs, setScrubMs] = useState<number | null>(null);
-  const status = useVideoPreviewStatus(player);
+  const [scrubUs, setScrubUs] = useState<number | null>(null);
+  // Without a status from the screen, the component reads its own.
+  const ownStatus = useVideoPreviewStatus(
+    statusFromScreen === undefined ? player : null
+  );
+  const status = statusFromScreen === undefined ? ownStatus : statusFromScreen;
 
-  const durationMs = status?.durationMs ?? 0;
-  const positionMs = status?.positionMs ?? 0;
-  const displayMs = scrubMs ?? positionMs;
+  const durationUs = status?.durationUs ?? 0;
+  const positionUs = status?.positionUs ?? 0;
+  const displayUs = scrubUs ?? positionUs;
   const playing = status?.state === 'playing';
   const ended = status?.state === 'ended';
-  const ready = player != null && status != null && status.state !== 'released';
+  const ready =
+    player != null && status != null && status.state !== 'destroyed';
   const playLabel = playing ? 'Pause' : ended ? 'Restart' : 'Play';
   const playIcon = playing ? 'pause' : ended ? 'refresh' : 'play';
   const fillRatio =
-    durationMs > 0 ? Math.max(0, Math.min(1, displayMs / durationMs)) : 0;
+    durationUs > 0 ? Math.max(0, Math.min(1, displayUs / durationUs)) : 0;
 
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -97,9 +109,9 @@ export function ExampleVideoPreviewPlayer({
   }, [player, playing, run]);
 
   const onSeekBy = useCallback(
-    (deltaMs: number) => {
+    (deltaUs: number) => {
       if (!player) return;
-      void run(() => player.seekBy(deltaMs));
+      void run(() => player.seekBy(deltaUs));
     },
     [player, run]
   );
@@ -118,13 +130,13 @@ export function ExampleVideoPreviewPlayer({
 
   const seekFromLocationX = useCallback(
     (x: number) => {
-      if (!player || durationMs <= 0 || seekWidth <= 0) return;
+      if (!player || durationUs <= 0 || seekWidth <= 0) return;
       const ratio = Math.max(0, Math.min(1, x / seekWidth));
-      const targetMs = Math.round(ratio * durationMs);
-      setScrubMs(targetMs);
-      void run(() => player.seekTo(targetMs));
+      const targetUs = Math.round(ratio * durationUs);
+      setScrubUs(targetUs);
+      void run(() => player.seekTo(targetUs));
     },
-    [durationMs, player, run, seekWidth]
+    [durationUs, player, run, seekWidth]
   );
 
   const onSeekGrant = useCallback(
@@ -142,7 +154,7 @@ export function ExampleVideoPreviewPlayer({
   );
 
   const onSeekRelease = useCallback(() => {
-    setScrubMs(null);
+    setScrubUs(null);
   }, []);
 
   useEffect(() => {
@@ -180,16 +192,16 @@ export function ExampleVideoPreviewPlayer({
       </View>
 
       <View style={styles.clockRow}>
-        <Text style={styles.clock}>{formatClock(displayMs)}</Text>
+        <Text style={styles.clock}>{formatClock(displayUs)}</Text>
         <Text style={styles.clock}>
-          {durationMs > 0 ? formatClock(durationMs) : '—'}
+          {durationUs > 0 ? formatClock(durationUs) : '—'}
         </Text>
       </View>
       <View
         style={styles.seekTrack}
         onLayout={onSeekTrackLayout}
-        onStartShouldSetResponder={() => ready && durationMs > 0}
-        onMoveShouldSetResponder={() => ready && durationMs > 0}
+        onStartShouldSetResponder={() => ready && durationUs > 0}
+        onMoveShouldSetResponder={() => ready && durationUs > 0}
         onResponderGrant={onSeekGrant}
         onResponderMove={onSeekMove}
         onResponderRelease={onSeekRelease}
@@ -198,8 +210,8 @@ export function ExampleVideoPreviewPlayer({
         accessibilityLabel="Playback position"
         accessibilityValue={{
           min: 0,
-          max: Math.max(0, Math.round(durationMs)),
-          now: Math.round(displayMs),
+          max: Math.max(0, Math.round(durationUs / 1000)),
+          now: Math.round(displayUs / 1000),
         }}
       >
         <View style={styles.seekRail}>
@@ -224,7 +236,7 @@ export function ExampleVideoPreviewPlayer({
         <View style={styles.actionRow}>
           <TouchableOpacity
             style={styles.secondaryButton}
-            onPress={() => onSeekBy(-SEEK_STEP_MS)}
+            onPress={() => onSeekBy(-SEEK_STEP_US)}
             disabled={!ready}
             activeOpacity={0.7}
           >
@@ -233,7 +245,7 @@ export function ExampleVideoPreviewPlayer({
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.secondaryButton}
-            onPress={() => onSeekBy(SEEK_STEP_MS)}
+            onPress={() => onSeekBy(SEEK_STEP_US)}
             disabled={!ready}
             activeOpacity={0.7}
           >

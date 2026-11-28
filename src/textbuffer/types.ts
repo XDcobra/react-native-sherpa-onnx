@@ -31,7 +31,7 @@ export type LiveTextBufferState = 'recording' | 'finished';
 /** Spooling mode for live text buffers. */
 export type TextBufferSpoolingMode = 'off' | 'auto' | 'on';
 
-/** Spooling configuration passed to `createLiveTextBuffer`. */
+/** Spooling configuration passed to `createEmptyLiveTextBuffer`. */
 export interface TextBufferSpoolingOptions {
   /**
    * Spooling mode.
@@ -105,7 +105,8 @@ export interface TextSpatialSpan {
   origin: TextSpatialSpanOrigin;
   /** 1-based PDF page when origin is textLayer. */
   pageNumber?: number;
-  ptsMs?: number;
+  /** OCR of a video frame: the frame's presentation time on the video, in µs. */
+  ptsUs?: number;
   /** PDF user-space page size when origin is textLayer. */
   pageWidth?: number;
   pageHeight?: number;
@@ -156,7 +157,8 @@ export interface LiveTextSegment {
   source: LiveTextBufferPartialSource;
   segmentIndex: number;
   tokens?: string[];
-  timestamps?: number[];
+  /** Start time of each token, in µs. */
+  timestampsUs?: number[];
   /**
    * Opaque metadata dictionary attached to this segment.
    * Pipeline workers interpret feature-specific keys and fall back to pipeline defaults.
@@ -217,7 +219,7 @@ export interface OfflineTextBufferRef {
 }
 
 /**
- * Strongly-typed reference returned by `createLiveTextBuffer` (recording state).
+ * Strongly-typed reference returned by `createEmptyLiveTextBuffer` (recording state).
  * Includes metadata, branded recording handle, and event unsubscribe.
  */
 export interface LiveTextBufferRef {
@@ -316,8 +318,8 @@ export interface LiveTextBufferSegmentEvent {
 
 // ========== Creation Options ==========
 
-/** Options for `createLiveTextBuffer`. */
-export interface CreateLiveTextBufferOptions {
+/** Options for `createEmptyLiveTextBuffer`. */
+export interface CreateEmptyLiveTextBufferOptions {
   /** Max held UTF-16 characters for partial history (ring). Default: native/SDK. */
   windowMaxChars?: number;
   /** Max committed segments retained in the live segment log. Default: 4096. */

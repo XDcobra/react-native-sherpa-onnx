@@ -7,7 +7,11 @@ import {
 import type { SpeakerEmbeddingConcreteModelType } from './types';
 
 export const SpeakerEmbeddingErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'SPEAKER_EMBEDDING_DESTROYED',
   INVALID_ARGUMENT: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+  /** `extractFromOfflineAudio` was stopped through `signal`; `name` is `'AbortError'`. */
+  CANCELLED: 'SPEAKER_EMBEDDING_CANCELLED',
 } as const;
 
 export type SpeakerEmbeddingCustomPathKey = 'model';

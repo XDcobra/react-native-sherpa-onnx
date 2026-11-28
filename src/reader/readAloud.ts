@@ -15,6 +15,7 @@ import type {
   ReaderRange,
   ReaderTextSlice,
 } from './types';
+import { sdkError } from '../sdkError';
 
 /** One spoken sentence or word, mapped onto the reader. */
 export type ReadAloudUnit = {
@@ -25,10 +26,11 @@ export type ReadAloudUnit = {
   sentenceIndex: number;
   range: ReaderRange;
   /** UTF-16 range in the synthesized text (the slice, or the document's text buffer). */
-  textStart: number;
-  textEnd: number;
-  startMs: number;
-  endMs: number;
+  utf16Start: number;
+  utf16End: number;
+  /** Position in the synthesized audio, in µs (from the samples). */
+  startUs: number;
+  endUs: number;
 };
 
 export type ReadAloudPosition = {
@@ -37,11 +39,12 @@ export type ReadAloudPosition = {
 };
 
 export type ReadAloudTimeline = {
-  durationMs: number;
+  /** Length of the synthesized audio, in µs. */
+  durationUs: number;
   sentences: ReadAloudUnit[];
   words: ReadAloudUnit[];
-  /** Units being spoken at `ms` (playback position of the synthesized audio). */
-  at(ms: number): ReadAloudPosition;
+  /** Units being spoken at `positionUs` (playback position of the synthesized audio, µs). */
+  at(positionUs: number): ReadAloudPosition;
 };
 
 /** A word with exact timing, e.g. from `alignTextToAudio` (granularity `word`). */
@@ -80,7 +83,8 @@ export type CreateReadAloudTimelineOptions = {
      */
     timing?: 'estimated' | { aligned: ReadAloudAlignedWord[] };
     /**
-     * Word splitter: UTF-16 [start, end) ranges inside a sentence. Default:
+     * Word splitter: `[utf16Start, utf16End]` pairs inside a sentence (UTF-16,
+     * end exclusive). Default:
      * whitespace-separated words without surrounding punctuation (for
      * languages without spaces, e.g. CJK, pass your own).
      */
@@ -137,8 +141,8 @@ function normalizeWord(s: string): string {
 type Pending = {
   kind: 'sentence' | 'word';
   sentenceIndex: number;
-  start: number; // UTF-16 in the synthesized text
-  end: number;
+  utf16Start: number; // UTF-16 in the synthesized text
+  utf16End: number;
   startSample: number;
   endSample: number;
 };
@@ -156,8 +160,8 @@ export async function createReadAloudTimeline(
   const source = options.text ?? slice?.buffer;
   if (!source) {
     throw Object.assign(
-      new Error('ERR_READER_INVALID_ARGUMENT: pass `text` or `slice`'),
-      { code: 'ERR_READER_INVALID_ARGUMENT' }
+      sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
+      { code: 'READER_INVALID_ARGUMENT' }
     );
   }
   const base = slice ? 0 : Math.max(0, Math.trunc(options.textOffset ?? 0));
@@ -191,8 +195,8 @@ export async function createReadAloudTimeline(
       pending.push({
         kind: 'sentence',
         sentenceIndex: si,
-        start: a,
-        end: b,
+        utf16Start: a,
+        utf16End: b,
         startSample: s0,
         endSample: s1,
       });
@@ -213,8 +217,8 @@ export async function createReadAloudTimeline(
       wordPending.push({
         kind: 'word',
         sentenceIndex: si,
-        start: a + x,
-        end: a + y,
+        utf16Start: a + x,
+        utf16End: a + y,
         startSample: from,
         endSample: to,
       });
@@ -229,7 +233,7 @@ export async function createReadAloudTimeline(
   const all = [...pending, ...wordPending];
   const ranges = await mapTextRanges(
     doc,
-    all.map((u) => [base + u.start, base + u.end] as const),
+    all.map((u) => [base + u.utf16Start, base + u.utf16End] as const),
     { slice }
   );
 
@@ -244,23 +248,26 @@ export async function createReadAloudTimeline(
       index: list.length,
       sentenceIndex: u.sentenceIndex,
       range,
-      textStart: base + u.start,
-      textEnd: base + u.end,
-      startMs: (u.startSample / rate) * 1000,
-      endMs: (u.endSample / rate) * 1000,
+      utf16Start: base + u.utf16Start,
+      utf16End: base + u.utf16End,
+      startUs: samplesToUs(u.startSample, rate),
+      endUs: samplesToUs(u.endSample, rate),
     });
   });
 
-  const durationMs =
-    (segments.reduce((m, s) => Math.max(m, s.startSample + s.numSamples), 0) /
-      rate) *
-    1000;
+  const durationUs = samplesToUs(
+    segments.reduce((m, s) => Math.max(m, s.startSample + s.numSamples), 0),
+    rate
+  );
   return {
-    durationMs,
+    durationUs,
     sentences,
     words,
-    at(ms: number): ReadAloudPosition {
-      return { sentence: unitAt(sentences, ms), word: unitAt(words, ms) };
+    at(positionUs: number): ReadAloudPosition {
+      return {
+        sentence: unitAt(sentences, positionUs),
+        word: unitAt(words, positionUs),
+      };
     },
   };
 }
@@ -278,7 +285,7 @@ function applyAlignedWords(
     // Look a few words ahead so one missing / extra word does not derail the match.
     for (let k = j; k < Math.min(words.length, j + 6); k += 1) {
       const w = words[k]!;
-      if (normalizeWord(text.slice(w.start, w.end)) === key) {
+      if (normalizeWord(text.slice(w.utf16Start, w.utf16End)) === key) {
         w.startSample = unit.startSample;
         w.endSample = unit.endSample;
         j = k + 1;
@@ -288,14 +295,19 @@ function applyAlignedWords(
   }
 }
 
-/** Last unit that started at or before `ms` and has not ended; null in gaps / outside. */
-function unitAt(units: ReadAloudUnit[], ms: number): ReadAloudUnit | null {
+/** Whole µs of a sample position (floor), as the native buffers compute them. */
+function samplesToUs(samples: number, rate: number): number {
+  return Math.floor((samples * 1_000_000) / rate);
+}
+
+/** Last unit that started at or before `us` and has not ended; null in gaps / outside. */
+function unitAt(units: ReadAloudUnit[], us: number): ReadAloudUnit | null {
   let lo = 0;
   let hi = units.length - 1;
   let found = -1;
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (units[mid]!.startMs <= ms) {
+    if (units[mid]!.startUs <= us) {
       found = mid;
       lo = mid + 1;
     } else {
@@ -304,7 +316,7 @@ function unitAt(units: ReadAloudUnit[], ms: number): ReadAloudUnit | null {
   }
   if (found < 0) return null;
   const u = units[found]!;
-  return ms < u.endMs ? u : null;
+  return us < u.endUs ? u : null;
 }
 
 export type ReadAloudHighlightOptions = {
@@ -325,18 +337,18 @@ export type ReadAloudHighlightOptions = {
 };
 
 /**
- * Highlights for the units spoken at `positionMs`. The array only changes when
+ * Highlights for the units spoken at `positionUs` (µs of the synthesized audio). The array only changes when
  * the spoken sentence / word (or the options) change, so the native view is
  * updated at word rate, not at the position callback rate.
  */
 export function useReadAloudHighlights(
   timeline: ReadAloudTimeline | null,
-  positionMs: number | null,
+  positionUs: number | null,
   options: ReadAloudHighlightOptions = {}
 ): ReaderHighlight[] {
   const at =
-    timeline && positionMs != null
-      ? timeline.at(positionMs)
+    timeline && positionUs != null
+      ? timeline.at(positionUs)
       : { sentence: null, word: null };
   const sentence = at.sentence;
   const word = at.word;

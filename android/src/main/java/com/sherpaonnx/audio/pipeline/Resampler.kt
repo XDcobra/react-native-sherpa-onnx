@@ -1,33 +1,11 @@
 package com.sherpaonnx.audio.pipeline
 
 /**
- * Linear interpolation resampler shared across the pipeline audio subsystem.
+ * Linear interpolation for live microphone chunks. Whole-buffer conversions
+ * (offline→offline, live→offline) use the band-limited native resampler
+ * (`PaResample`).
  */
 internal object Resampler {
-
-  /**
-   * Resample Float32 PCM via linear interpolation.
-   * Returns the input unchanged if rates match.
-   */
-  fun resampleLinear(input: FloatArray, inputRate: Int, outputRate: Int): FloatArray {
-    if (input.isEmpty() || inputRate <= 0 || outputRate <= 0 || inputRate == outputRate) {
-      return input
-    }
-
-    val outputSize = kotlin.math.max(1, ((input.size.toLong() * outputRate) / inputRate).toInt())
-    val out = FloatArray(outputSize)
-    val ratio = inputRate.toDouble() / outputRate.toDouble()
-
-    for (i in 0 until outputSize) {
-      val src = i * ratio
-      val left = src.toInt().coerceIn(0, input.lastIndex)
-      val right = (left + 1).coerceAtMost(input.lastIndex)
-      val frac = (src - left).toFloat()
-      out[i] = input[left] + (input[right] - input[left]) * frac
-    }
-
-    return out
-  }
 
   /**
    * Resample Int16 PCM via linear interpolation.

@@ -39,19 +39,25 @@ enum class ResourceClass {
 };
 
 inline constexpr const char* kErrCodecInvalidArgument = "CODEC_INVALID_ARGUMENT";
+/**
+ * A decoder whose session the platform took away (VideoToolbox in the background:
+ * `kVTInvalidSessionErr`). The status code of the open or decode, and the name of
+ * `Reason::InvalidSession`.
+ */
+inline constexpr const char* kDecoderSessionLostCode = "invalid-session";
 inline constexpr const char* kErrVideoSwDecoderDisabled =
     "VIDEO_SW_DECODER_DISABLED";
 inline constexpr const char* kErrVideoSwEncoderDisabled =
     "VIDEO_SW_ENCODER_DISABLED";
 inline constexpr const char* kErrImageSwDecoderUnavailable =
-    "ERR_IMAGE_SW_DECODER_UNAVAILABLE";
+    "IMAGE_SW_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrImageHwDecoderUnavailable =
-    "ERR_IMAGE_HW_DECODER_UNAVAILABLE";
+    "IMAGE_HW_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrImageSwEncoderUnavailable =
-    "ERR_IMAGE_SW_ENCODER_UNAVAILABLE";
+    "IMAGE_SW_ENCODER_UNAVAILABLE";
 inline constexpr const char* kErrImageHwEncoderUnavailable =
-    "ERR_IMAGE_HW_ENCODER_UNAVAILABLE";
-inline constexpr const char* kErrImageWebpDisabled = "ERR_IMAGE_WEBP_DISABLED";
+    "IMAGE_HW_ENCODER_UNAVAILABLE";
+inline constexpr const char* kErrImageWebpDisabled = "IMAGE_WEBP_DISABLED";
 inline constexpr const char* kErrVideoDecoderUnavailable =
     "VIDEO_DECODER_UNAVAILABLE";
 inline constexpr const char* kErrVideoDecoderBusy = "VIDEO_DECODER_BUSY";
@@ -100,6 +106,13 @@ struct StreamCaps {
   int bitDepth = 8;
   double fps = 0;
   int64_t bitrate = 0;
+  /**
+   * The frames go to the compositor's GPU input stage (SurfaceTexture,
+   * IOSurface, plane upload), which keeps 10 bits. The bit-depth check then
+   * uses `ProviderCaps::maxBitDepthGpu`. False for today's CPU and display
+   * sinks, whose rule is unchanged.
+   */
+  bool gpuInput = false;
 };
 
 struct ProviderCaps {
@@ -113,7 +126,28 @@ struct ProviderCaps {
   int64_t blockW = 16;
   int64_t blockH = 16;
   std::vector<int> profiles;
+  /** Highest bit depth the CPU / display sinks of this provider take. */
   int maxBitDepth = 8;
+  /**
+   * Highest bit depth for a `StreamCaps::gpuInput` request; 0 = `maxBitDepth`.
+   * Android decoders set it from their listed profiles (`CodecProfiles.h`):
+   * their CPU sink (an 8-bit `AImageReader`) keeps the 8-bit rule, while the
+   * GPU input path takes what the decoder really decodes (HEVC Main10).
+   * Android encoders set it from their profiles as well: the depth the
+   * compositor's output (G4) can ask of them.
+   */
+  int maxBitDepthGpu = 0;
+  /**
+   * Android encoders: `FEATURE_HdrEditing` (API 33+). Only such an encoder
+   * takes a 10-bit RGBA input Surface (RGBA1010102) and converts it to 10-bit
+   * YUV; a Main10 encoder without it takes 10-bit only as P010 buffers.
+   */
+  bool hdrEditing = false;
+  /**
+   * Android encoders: `FEATURE_HlgEditing` (API 35+). Such an encoder takes a
+   * 10-bit RGBA input Surface for HLG output even without `hdrEditing`.
+   */
+  bool hlgEditing = false;
   int maxInstancesHint = 0;
   double measuredFps1080Low = 0;
 };

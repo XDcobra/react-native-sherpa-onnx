@@ -17,6 +17,7 @@ import type {
   SavedAudioVisualizationRef,
 } from './types';
 import { takeVisualizationFrames } from './jsi';
+import { sdkError } from '../sdkError';
 
 const FILE_SOURCE_KINDS = new Set([
   'fs',
@@ -26,7 +27,7 @@ const FILE_SOURCE_KINDS = new Set([
   'pad',
 ]);
 
-const DEFAULT_FORMAT: AudioVisualizationProfileFormat = 'sherpa_viz_v1';
+const DEFAULT_FORMAT: AudioVisualizationProfileFormat = 'sherpa_viz_v2';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value);
@@ -52,7 +53,10 @@ function parseResolvedFileRef(result: {
   if (typeof path === 'string' && path.length > 0) {
     return { kind: 'fs', path };
   }
-  throw new Error('FILEIO_RESOLVE_ERROR: invalid ResolvedFileRef from native');
+  throw sdkError(
+    'FILEIO_RESOLVE_FAILED',
+    'invalid ResolvedFileRef from native'
+  );
 }
 
 function toUnitFloat(value: unknown): number {
@@ -75,16 +79,18 @@ function normalizePersist(persist: PersistAudioVisualizationProfile): {
   overwrite: boolean;
 } {
   if (!isPlainObject(persist) || persist.destination == null) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS: persist.destination is required'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'persist.destination is required'
     );
   }
   assertFileDestinationSupportedOnPlatform(persist.destination);
 
   const format = persist.format ?? DEFAULT_FORMAT;
   if (format !== DEFAULT_FORMAT) {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_OPTIONS: unsupported format ${format}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      `unsupported format ${format}`
     );
   }
 
@@ -101,8 +107,9 @@ function profileToNativePayload(
   includeFrames: boolean
 ): Record<string, unknown> {
   if (profile.kind !== 'spectrum_bars') {
-    throw new Error(
-      `AUDIO_VISUALIZATION_INVALID_PROFILE: unsupported kind ${profile.kind}`
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_PROFILE',
+      `unsupported kind ${profile.kind}`
     );
   }
   if (
@@ -111,21 +118,22 @@ function profileToNativePayload(
     !Array.isArray(profile.levels) ||
     profile.levels.length < profile.barCount
   ) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_PROFILE: levels/barCount required'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_PROFILE',
+      'levels/barCount required'
     );
   }
 
   const payload: Record<string, unknown> = {
     kind: profile.kind,
     sampleRate: Math.max(0, Math.trunc(profile.sampleRate || 0)),
-    durationMs: Math.max(0, profile.durationMs || 0),
+    durationUs: Math.max(0, profile.durationUs || 0),
     barCount: Math.trunc(profile.barCount),
     levels: profile.levels
       .slice(0, Math.trunc(profile.barCount))
       .map((v) => toUnitFloat(v)),
     frameCount: 0,
-    frameDurationMs: 0,
+    frameDurationUs: 0,
   };
 
   const frames = profile.frames;
@@ -138,7 +146,7 @@ function profileToNativePayload(
   if (hasFrames) {
     const expected = profile.frameCount * profile.barCount;
     payload.frameCount = Math.trunc(profile.frameCount);
-    payload.frameDurationMs = Math.max(0, profile.frameDurationMs || 0);
+    payload.frameDurationUs = Math.max(0, profile.frameDurationUs || 0);
     payload.frames = Array.from(frames.subarray(0, expected), (v) =>
       toUnitFloat(v)
     );
@@ -150,11 +158,11 @@ function profileToNativePayload(
 function mapNativeProfile(nativeResult: {
   kind?: string;
   sampleRate?: number;
-  durationMs?: number;
+  durationUs?: number;
   barCount?: number;
   levels?: number[];
   frameCount?: number;
-  frameDurationMs?: number;
+  frameDurationUs?: number;
   framesTransferId?: string;
 }): AudioVisualizationProfile {
   const barCount =
@@ -176,10 +184,10 @@ function mapNativeProfile(nativeResult: {
       ? Math.max(0, Math.trunc(nativeResult.sampleRate))
       : 0;
 
-  const durationMs =
-    typeof nativeResult?.durationMs === 'number' &&
-    Number.isFinite(nativeResult.durationMs)
-      ? Math.max(0, nativeResult.durationMs)
+  const durationUs =
+    typeof nativeResult?.durationUs === 'number' &&
+    Number.isFinite(nativeResult.durationUs)
+      ? Math.max(0, nativeResult.durationUs)
       : 0;
 
   const frameCount =
@@ -188,11 +196,11 @@ function mapNativeProfile(nativeResult: {
       ? Math.max(0, Math.trunc(nativeResult.frameCount))
       : 0;
 
-  const frameDurationMs =
+  const frameDurationUs =
     frameCount > 0 &&
-    typeof nativeResult?.frameDurationMs === 'number' &&
-    Number.isFinite(nativeResult.frameDurationMs)
-      ? Math.max(0, nativeResult.frameDurationMs)
+    typeof nativeResult?.frameDurationUs === 'number' &&
+    Number.isFinite(nativeResult.frameDurationUs)
+      ? Math.max(0, nativeResult.frameDurationUs)
       : 0;
 
   let frames: Float32Array | undefined;
@@ -223,11 +231,11 @@ function mapNativeProfile(nativeResult: {
   return {
     kind: 'spectrum_bars',
     sampleRate,
-    durationMs,
+    durationUs,
     barCount,
     levels,
     frameCount,
-    frameDurationMs,
+    frameDurationUs,
     frames,
   };
 }
@@ -268,10 +276,10 @@ export async function saveAudioVisualizationProfile(
       typeof nativeResult?.barCount === 'number'
         ? Math.max(0, Math.trunc(nativeResult.barCount))
         : profile.barCount,
-    durationMs:
-      typeof nativeResult?.durationMs === 'number'
-        ? Math.max(0, nativeResult.durationMs)
-        : profile.durationMs,
+    durationUs:
+      typeof nativeResult?.durationUs === 'number'
+        ? Math.max(0, nativeResult.durationUs)
+        : profile.durationUs,
     sampleRate:
       typeof nativeResult?.sampleRate === 'number'
         ? Math.max(0, Math.trunc(nativeResult.sampleRate))
@@ -285,15 +293,17 @@ function normalizeLoadSource(
 ): FileSource {
   if (isPlainObject(source) && source.kind === 'file') {
     if (!isFileSource(source.source)) {
-      throw new Error(
-        'AUDIO_VISUALIZATION_INVALID_INPUT: file input requires a valid FileSource'
+      throw sdkError(
+        'AUDIO_VISUALIZATION_INVALID_INPUT',
+        'file input requires a valid FileSource'
       );
     }
     return source.source;
   }
   if (!isFileSource(source)) {
-    throw new Error(
-      'AUDIO_VISUALIZATION_INVALID_INPUT: expected FileSource for load'
+    throw sdkError(
+      'AUDIO_VISUALIZATION_INVALID_INPUT',
+      'expected FileSource for load'
     );
   }
   return source;

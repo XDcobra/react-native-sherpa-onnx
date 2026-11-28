@@ -14,10 +14,10 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   finalizeLiveVideoBuffer,
-  getVideoBufferInfo,
+  getPipelineVideoBufferInfo,
   getVideoKeyframeTimes,
   ingestFileToLiveVideoBuffer,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
   subscribeLiveVideoBufferEvents,
   type LiveVideoBufferEvent,
   type LiveVideoBufferInfo,
@@ -35,7 +35,7 @@ import {
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createOfflineTextBufferFromText,
   releasePipelineTextBuffer,
@@ -79,7 +79,8 @@ export async function releaseChecksRequested(): Promise<boolean> {
 
 type CaseResult = { name: string; ok: boolean; [key: string]: unknown };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) =>
+  new Promise<void>((r) => setTimeout(() => r(), ms));
 
 function codeOf(e: unknown): string {
   const err = e as { code?: unknown; message?: unknown };
@@ -93,7 +94,7 @@ async function liveRetention(
   clip: FileSource,
   retention: VideoRetention
 ): Promise<Record<string, unknown>> {
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 1, retention });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 1000, retention });
   let overflow = 0;
   let lastTotal: number | undefined;
   let appended = 0;
@@ -125,7 +126,7 @@ async function liveRetention(
       includeAudio: true,
     });
     await sleep(500); // events are delivered on the JS queue after the ingest
-    const info = await getVideoBufferInfo(live);
+    const info = await getPipelineVideoBufferInfo(live);
     out.seekableStartUs = info.seekableStartUs;
     out.seekableEndUs = info.seekableEndUs;
     out.frameCount = info.frameCount;
@@ -153,7 +154,7 @@ async function liveRetention(
     const tap = await createLiveAudioBufferFromLiveVideo(live, {
       targetSampleRateHz: 16000,
     });
-    out.tapMediaStartMs = tap.mediaStartMs;
+    out.tapMediaStartUs = tap.mediaStartUs;
     let samples = 0;
     for (let i = 0; i < 40 && samples === 0; i++) {
       await sleep(100);
@@ -187,10 +188,10 @@ async function liveRetention(
       const extract = await createOfflineAudioBufferFromVideo(done, {
         targetSampleRateHz: 16000,
       });
-      out.offlineMediaStartMs = extract.mediaStartMs;
+      out.offlineMediaStartUs = extract.mediaStartUs;
       await releasePipelineAudioBuffer(extract.audio).catch(() => undefined);
     } catch (e) {
-      out.offlineMediaStartMs = codeOf(e);
+      out.offlineMediaStartUs = codeOf(e);
     }
     for (const [key, us] of [
       ['frameAt1s', 1_000_000],
@@ -202,34 +203,35 @@ async function liveRetention(
           timesUs: [us],
           maxSide: 64,
         });
-        out[key] = `frames=${img.frameCount}`;
-        await releaseOfflineImageBuffer(img.imageBufferId).catch(
-          () => undefined
-        );
+        out[key] = `frames=${img.info.frameCount}`;
+        await releasePipelineImageBuffer(img).catch(() => undefined);
       } catch (e) {
         out[key] = codeOf(e);
       }
     }
   } finally {
     unsub();
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
   return out;
 }
 
 async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
-  const capped = await liveRetention(clip, { mode: 'maxSeconds', seconds: 2 });
+  const capped = await liveRetention(clip, {
+    mode: 'maxDuration',
+    maxMs: 2000,
+  });
   // 8 s clip, a keyframe each second, cap 2 s: the spool keeps 5 s..8 s.
   cases.push({
-    name: 'retention_maxSeconds_evicts',
+    name: 'retention_maxDuration_evicts',
     ok:
       capped.seekableStartUs === 4_999_950 ||
       capped.seekableStartUs === 5_000_000,
     ...capped,
   });
   cases.push({
-    name: 'retention_maxSeconds_events',
+    name: 'retention_maxDuration_events',
     ok:
       (capped.spoolOverflowEvents as number) > 0 &&
       typeof capped.lastTotalFramesWritten === 'number',
@@ -237,7 +239,7 @@ async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
     lastTotalFramesWritten: capped.lastTotalFramesWritten,
   });
   cases.push({
-    name: 'retention_maxSeconds_old_frame_evicted',
+    name: 'retention_maxDuration_old_frame_evicted',
     ok:
       capped.frameAt1s === 'VIDEO_FRAME_EVICTED' &&
       capped.frameAt6s === 'frames=1',
@@ -256,17 +258,17 @@ async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
   });
   // The capped spool kept 5 s..8 s: the tap starts there (not at 0), and its
   // PCM runs from there to the end of the 8 s clip.
-  const cappedStart = capped.tapMediaStartMs as number;
-  const cappedTapMs = (capped.tapSamples as number) / 16;
+  const cappedStart = capped.tapMediaStartUs as number;
+  const cappedTapUs = ((capped.tapSamples as number) * 1_000_000) / 16000;
   cases.push({
     name: 'tap_media_start_on_capped_buffer',
     ok:
-      cappedStart > 4000 &&
-      cappedStart < 6000 &&
-      Math.abs(cappedTapMs - (8000 - cappedStart)) < 100 &&
+      cappedStart > 4_000_000 &&
+      cappedStart < 6_000_000 &&
+      Math.abs(cappedTapUs - (8_000_000 - cappedStart)) < 100_000 &&
       capped.tapGapEvents === 0,
-    tapMediaStartMs: cappedStart,
-    tapMs: cappedTapMs,
+    tapMediaStartUs: cappedStart,
+    tapUs: cappedTapUs,
     tapGapEvents: capped.tapGapEvents,
   });
   const session = await liveRetention(clip, 'session');
@@ -274,15 +276,14 @@ async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
   // sample, media time 0 (the AAC priming the edit list declares, 1024 samples
   // before 0, is dropped), and its PCM runs from there to the end of the 8 s
   // clip. The offline extract (range from 0 by default) is recorded for reference.
-  const sessionStart = session.tapMediaStartMs as number;
+  const sessionStart = session.tapMediaStartUs as number;
+  const sessionTapUs = ((session.tapSamples as number) * 1_000_000) / 16000;
   cases.push({
     name: 'tap_media_start_on_session_buffer',
-    ok:
-      sessionStart === 0 &&
-      Math.abs((session.tapSamples as number) / 16 - 8000) < 0.5,
-    tapMediaStartMs: sessionStart,
-    tapMs: (session.tapSamples as number) / 16,
-    offlineMediaStartMs: session.offlineMediaStartMs,
+    ok: sessionStart === 0 && Math.abs(sessionTapUs - 8_000_000) < 500,
+    tapMediaStartUs: sessionStart,
+    tapUs: sessionTapUs,
+    offlineMediaStartUs: session.offlineMediaStartUs,
   });
   const last = session.lastAppended as
     | { frameCount?: number; totalFramesWritten?: number; liveEdgeUs?: number }
@@ -325,7 +326,7 @@ async function retentionChecks(clip: FileSource): Promise<CaseResult[]> {
   });
   try {
     await createEmptyLiveVideoBuffer({
-      retention: { mode: 'maxSeconds', seconds: 0 },
+      retention: { mode: 'maxDuration', maxMs: 0 },
     });
     cases.push({ name: 'retention_zero_cap_rejected', ok: false });
   } catch (e) {
@@ -349,22 +350,27 @@ async function primingChecks(clip: FileSource): Promise<CaseResult[]> {
   const video = await createOfflineVideoBufferFromFile(clip);
   let exported: OfflineVideoBufferRef | null = null;
   try {
-    const track = (await getVideoBufferInfo(video)).audio;
+    const track = (await getPipelineVideoBufferInfo(video)).audio;
     cases.push({
       name: 'priming_track_audio_starts_at_zero',
       ok:
-        track?.startMs === 0 && Math.abs((track?.durationMs ?? 0) - 8000) < 0.5,
-      startMs: track?.startMs,
-      durationMs: track?.durationMs,
+        track?.startUs === 0 &&
+        Math.abs((track?.durationUs ?? 0) - 8_000_000) < 500,
+      startUs: track?.startUs,
+      durationUs: track?.durationUs,
     });
     const head = await createOfflineAudioBufferFromVideo(video, {
       targetSampleRateHz: 16000,
-      rangeMs: { startMs: -100, endMs: 1000 },
+      // The umbrella's ranges start at 0 or later (`fromUs >= 0`); the priming
+      // lies before 0, so a range from 0 asks for audio from before the first
+      // real sample's packet.
+      fromUs: 0,
+      toUs: 1_000_000,
     });
     cases.push({
       name: 'priming_extract_from_before_start',
-      ok: head.mediaStartMs === 0 && head.audio.info.numSamples === 16000,
-      mediaStartMs: head.mediaStartMs,
+      ok: head.mediaStartUs === 0 && head.audio.info.numSamples === 16000,
+      mediaStartUs: head.mediaStartUs,
       numSamples: head.audio.info.numSamples,
     });
     await releasePipelineAudioBuffer(head.audio).catch(() => undefined);
@@ -373,8 +379,8 @@ async function primingChecks(clip: FileSource): Promise<CaseResult[]> {
     });
     cases.push({
       name: 'priming_extract_whole_track',
-      ok: whole.mediaStartMs === 0 && whole.audio.info.numSamples === 128000,
-      mediaStartMs: whole.mediaStartMs,
+      ok: whole.mediaStartUs === 0 && whole.audio.info.numSamples === 128000,
+      mediaStartUs: whole.mediaStartUs,
       numSamples: whole.audio.info.numSamples,
     });
     await releasePipelineAudioBuffer(whole.audio).catch(() => undefined);
@@ -385,27 +391,28 @@ async function primingChecks(clip: FileSource): Promise<CaseResult[]> {
       { bitrate: 500_000, maxSide: 320 }
     );
     exported = await createOfflineVideoBufferFromFile(out as FileSource);
-    const exportedTrack = (await getVideoBufferInfo(exported)).audio;
+    const exportedTrack = (await getPipelineVideoBufferInfo(exported)).audio;
     const exportedWhole = await createOfflineAudioBufferFromVideo(exported, {
       targetSampleRateHz: 16000,
     });
     cases.push({
       name: 'priming_export_audio_starts_at_zero',
       ok:
-        exportedTrack?.startMs === 0 &&
-        exportedWhole.mediaStartMs === 0 &&
+        exportedTrack?.startUs === 0 &&
+        exportedWhole.mediaStartUs === 0 &&
         Math.abs(exportedWhole.audio.info.numSamples - 128000) <= 16,
-      startMs: exportedTrack?.startMs,
-      durationMs: exportedTrack?.durationMs,
-      mediaStartMs: exportedWhole.mediaStartMs,
+      startUs: exportedTrack?.startUs,
+      durationUs: exportedTrack?.durationUs,
+      mediaStartUs: exportedWhole.mediaStartUs,
       numSamples: exportedWhole.audio.info.numSamples,
     });
     await releasePipelineAudioBuffer(exportedWhole.audio).catch(
       () => undefined
     );
   } finally {
-    if (exported) await releaseVideoBuffer(exported).catch(() => undefined);
-    await releaseVideoBuffer(video).catch(() => undefined);
+    if (exported)
+      await releasePipelineVideoBuffer(exported).catch(() => undefined);
+    await releasePipelineVideoBuffer(video).catch(() => undefined);
   }
   return cases;
 }
@@ -414,11 +421,11 @@ async function primingChecks(clip: FileSource): Promise<CaseResult[]> {
 async function tapHead(
   live: LiveVideoBufferRef,
   samples: number
-): Promise<{ mediaStartMs: number; head: number[]; total: number }> {
-  // A window longer than the clip: the tap buffer keeps its first samples.
+): Promise<{ mediaStartUs: number; head: number[]; total: number }> {
+  // A ring longer than the clip: the tap buffer keeps its first samples.
   const tap = await createLiveAudioBufferFromLiveVideo(live, {
     targetSampleRateHz: 16000,
-    windowSeconds: 10,
+    ringMs: 10_000,
   });
   try {
     let total = 0;
@@ -433,7 +440,7 @@ async function tapHead(
     const head = Array.from(
       getLiveAudioBufferSamplesSlice(tap.audio, 0, samples)
     );
-    return { mediaStartMs: tap.mediaStartMs, head, total };
+    return { mediaStartUs: tap.mediaStartUs, head, total };
   } finally {
     await tap.stop();
     await releasePipelineAudioBuffer(tap.audio.bufferId).catch(() => undefined);
@@ -455,11 +462,11 @@ function rms(x: number[]): number {
 async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const ringOnly = await createEmptyLiveVideoBuffer({
-    ringSeconds: 10,
+    ringMs: 10_000,
     retention: 'none',
   });
   const spooled = await createEmptyLiveVideoBuffer({
-    ringSeconds: 10,
+    ringMs: 10_000,
     retention: 'session',
   });
   try {
@@ -469,7 +476,7 @@ async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
         includeAudio: true,
       });
     }
-    const ringInfo = (await getVideoBufferInfo(
+    const ringInfo = (await getPipelineVideoBufferInfo(
       ringOnly
     )) as LiveVideoBufferInfo;
     // 2048 samples at 16 kHz: the first 128 ms (the first AAC frame is 341).
@@ -488,8 +495,8 @@ async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
       name: 'priming_tap_ring_only_first_frame',
       ok:
         ringInfo.ringEvictedFrames === 0 &&
-        a.mediaStartMs === 0 &&
-        b.mediaStartMs === 0 &&
+        a.mediaStartUs === 0 &&
+        b.mediaStartUs === 0 &&
         a.head.length === 2048 &&
         b.head.length === 2048 &&
         rms(b.head.slice(0, first)) > 0.01 &&
@@ -497,7 +504,7 @@ async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
         restDiff < 1e-4 &&
         a.total === b.total,
       ringEvictedFrames: ringInfo.ringEvictedFrames,
-      mediaStartMs: [a.mediaStartMs, b.mediaStartMs],
+      mediaStartUs: [a.mediaStartUs, b.mediaStartUs],
       firstFrameRms: [
         round(rms(a.head.slice(0, first))),
         round(rms(b.head.slice(0, first))),
@@ -515,27 +522,27 @@ async function livePrimingChecks(clip: FileSource): Promise<CaseResult[]> {
     cases.push({
       name: 'priming_finished_live_audio_range',
       ok:
-        info.audio?.startMs === 0 &&
-        Math.abs((info.audio?.durationMs ?? 0) - 8000) < 0.5 &&
+        info.audio?.startUs === 0 &&
+        Math.abs((info.audio?.durationUs ?? 0) - 8_000_000) < 500 &&
         info.liveEdgeUs === 8_000_000 &&
-        whole.mediaStartMs === 0 &&
+        whole.mediaStartUs === 0 &&
         whole.audio.info.numSamples === 128000,
-      startMs: info.audio?.startMs,
-      durationMs: info.audio?.durationMs,
+      startUs: info.audio?.startUs,
+      durationUs: info.audio?.durationUs,
       liveEdgeUs: info.liveEdgeUs,
-      mediaStartMs: whole.mediaStartMs,
+      mediaStartUs: whole.mediaStartUs,
       numSamples: whole.audio.info.numSamples,
     });
     await releasePipelineAudioBuffer(whole.audio).catch(() => undefined);
   } finally {
-    await releaseVideoBuffer(ringOnly).catch(() => undefined);
-    await releaseVideoBuffer(spooled).catch(() => undefined);
+    await releasePipelineVideoBuffer(ringOnly).catch(() => undefined);
+    await releasePipelineVideoBuffer(spooled).catch(() => undefined);
   }
   return cases;
 }
 
-/** The preview clip in a `{ mode: 'maxSeconds', seconds: 2 }` buffer keeps its sound from here (ms). */
-const CAPPED_AUDIO_START_MS = 5034.667;
+/** The preview clip in a `{ mode: 'maxDuration', maxMs: 2000 }` buffer keeps its sound from here (µs). */
+const CAPPED_AUDIO_START_US = 5_034_667;
 /** Its extract at 16 kHz: the frames from there to the end of the 8 s clip. */
 const CAPPED_EXTRACT_SAMPLES = 47445;
 
@@ -546,7 +553,7 @@ function rmsOf(x: Float32Array, from: number, to: number): number {
 }
 
 /**
- * The audio a finished live buffer holds. A `maxSeconds` buffer dropped its
+ * The audio a finished live buffer holds. A `maxDuration` buffer dropped its
  * first audio: its extract (which used to reject with VIDEO_AUDIO_DECODE_FAILED),
  * its audio range and the tap start at the oldest packet it holds, a range it
  * no longer holds is VIDEO_FRAME_EVICTED, and its export keeps the sound at its
@@ -560,8 +567,8 @@ async function heldAudioChecks(
   const cases: CaseResult[] = [];
   const round = (v: number) => Math.round(v * 1e6) / 1e6;
   const capped = await createEmptyLiveVideoBuffer({
-    ringSeconds: 1,
-    retention: { mode: 'maxSeconds', seconds: 2 },
+    ringMs: 1000,
+    retention: { mode: 'maxDuration', maxMs: 2000 },
   });
   let exported: OfflineVideoBufferRef | null = null;
   try {
@@ -572,49 +579,50 @@ async function heldAudioChecks(
     const tap = await createLiveAudioBufferFromLiveVideo(capped, {
       targetSampleRateHz: 16000,
     });
-    const tapMediaStartMs = tap.mediaStartMs;
+    const tapMediaStartUs = tap.mediaStartUs;
     await tap.stop();
     await releasePipelineAudioBuffer(tap.audio.bufferId).catch(() => undefined);
     const done = await finalizeLiveVideoBuffer(capped);
     const info = done.info;
-    let mediaStartMs: number | string = 'none';
+    let mediaStartUs: number | string = 'none';
     let numSamples = 0;
     try {
       const whole = await createOfflineAudioBufferFromVideo(done, {
         targetSampleRateHz: 16000,
       });
-      mediaStartMs = whole.mediaStartMs;
+      mediaStartUs = whole.mediaStartUs;
       numSamples = whole.audio.info.numSamples;
       await releasePipelineAudioBuffer(whole.audio).catch(() => undefined);
     } catch (e) {
-      mediaStartMs = codeOf(e);
+      mediaStartUs = codeOf(e);
     }
     let evictedRangeCode = 'resolved';
     try {
       const gone = await createOfflineAudioBufferFromVideo(done, {
         targetSampleRateHz: 16000,
-        rangeMs: { startMs: 1000, endMs: 2000 },
+        fromUs: 1_000_000,
+        toUs: 2_000_000,
       });
       await releasePipelineAudioBuffer(gone.audio).catch(() => undefined);
     } catch (e) {
       evictedRangeCode = codeOf(e);
     }
-    const startMs = info.audio?.startMs;
+    const startUs = info.audio?.startUs;
     cases.push({
       name: 'held_audio_capped_extract',
       ok:
-        mediaStartMs === CAPPED_AUDIO_START_MS &&
-        tapMediaStartMs === CAPPED_AUDIO_START_MS &&
-        startMs === CAPPED_AUDIO_START_MS &&
+        mediaStartUs === CAPPED_AUDIO_START_US &&
+        tapMediaStartUs === CAPPED_AUDIO_START_US &&
+        startUs === CAPPED_AUDIO_START_US &&
         Math.abs(
-          (info.audio?.durationMs ?? 0) - (8000 - CAPPED_AUDIO_START_MS)
-        ) < 0.5 &&
+          (info.audio?.durationUs ?? 0) - (8_000_000 - CAPPED_AUDIO_START_US)
+        ) < 500 &&
         numSamples === CAPPED_EXTRACT_SAMPLES &&
         evictedRangeCode === 'VIDEO_FRAME_EVICTED',
-      mediaStartMs,
-      tapMediaStartMs,
-      startMs,
-      durationMs: info.audio?.durationMs,
+      mediaStartUs,
+      tapMediaStartUs,
+      startUs,
+      durationUs: info.audio?.durationUs,
       numSamples,
       evictedRangeCode,
     });
@@ -646,7 +654,7 @@ async function heldAudioChecks(
       { bitrate: 500_000, maxSide: 320 }
     );
     exported = await createOfflineVideoBufferFromFile(out as FileSource);
-    const exportedTrack = (await getVideoBufferInfo(exported)).audio;
+    const exportedTrack = (await getPipelineVideoBufferInfo(exported)).audio;
     let exportedSamples = 0;
     let silenceRms = -1;
     let toneRms = -1;
@@ -677,14 +685,15 @@ async function heldAudioChecks(
       toneRms,
     });
   } finally {
-    if (exported) await releaseVideoBuffer(exported).catch(() => undefined);
-    await releaseVideoBuffer(capped).catch(() => undefined);
+    if (exported)
+      await releasePipelineVideoBuffer(exported).catch(() => undefined);
+    await releasePipelineVideoBuffer(capped).catch(() => undefined);
   }
 
   // 10 fps, 2 s of picture, 3 s of sound: the ingest appends the sound after
   // the last frame (it used to stop 50 ms after it).
   const live = await createEmptyLiveVideoBuffer({
-    ringSeconds: 10,
+    ringMs: 10_000,
     retention: 'session',
   });
   const file = await createOfflineVideoBufferFromFile(tail);
@@ -695,7 +704,7 @@ async function heldAudioChecks(
     });
     const done = await finalizeLiveVideoBuffer(live);
     const info = done.info;
-    const fileAudio = (await getVideoBufferInfo(file)).audio;
+    const fileAudio = (await getPipelineVideoBufferInfo(file)).audio;
     const whole = await createOfflineAudioBufferFromVideo(done, {
       targetSampleRateHz: 16000,
     });
@@ -703,31 +712,31 @@ async function heldAudioChecks(
       name: 'held_audio_ingest_tail',
       ok:
         info.liveEdgeUs === 2_000_000 &&
-        info.audio?.startMs === 0 &&
-        Math.abs((info.audio?.durationMs ?? 0) - 3000) < 0.5 &&
-        fileAudio?.durationMs === info.audio?.durationMs &&
-        whole.mediaStartMs === 0 &&
+        info.audio?.startUs === 0 &&
+        Math.abs((info.audio?.durationUs ?? 0) - 3_000_000) < 500 &&
+        fileAudio?.durationUs === info.audio?.durationUs &&
+        whole.mediaStartUs === 0 &&
         whole.audio.info.numSamples === 48000,
       liveEdgeUs: info.liveEdgeUs,
-      startMs: info.audio?.startMs,
-      durationMs: info.audio?.durationMs,
-      fileDurationMs: fileAudio?.durationMs,
-      mediaStartMs: whole.mediaStartMs,
+      startUs: info.audio?.startUs,
+      durationUs: info.audio?.durationUs,
+      fileDurationUs: fileAudio?.durationUs,
+      mediaStartUs: whole.mediaStartUs,
       numSamples: whole.audio.info.numSamples,
     });
     await releasePipelineAudioBuffer(whole.audio).catch(() => undefined);
   } finally {
-    await releaseVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(file).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(file).catch(() => undefined);
   }
   return cases;
 }
 
-/** Tap options: the clip's rate for 0, windowSeconds as the tap buffer's ring. */
+/** Tap options: the clip's rate for 0, ringMs as the tap buffer's ring. */
 async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const live = await createEmptyLiveVideoBuffer({
-    ringSeconds: 10,
+    ringMs: 10_000,
     retention: 'session',
   });
   try {
@@ -735,7 +744,7 @@ async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
       pacing: 'asFast',
       includeAudio: true,
     });
-    const info = await getVideoBufferInfo(live);
+    const info = await getPipelineVideoBufferInfo(live);
     const clipRate = info.audio?.sampleRate ?? 0;
     const zero = await createLiveAudioBufferFromLiveVideo(live, {
       targetSampleRateHz: 0,
@@ -754,7 +763,7 @@ async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
 
     const windowed = await createLiveAudioBufferFromLiveVideo(live, {
       targetSampleRateHz: 16000,
-      windowSeconds: 2,
+      ringMs: 2000,
     });
     let total = 0;
     for (let i = 0; i < 50; i++) {
@@ -776,7 +785,7 @@ async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
     );
     // While recording a live buffer reports its ring window: 2 s at 16 kHz.
     cases.push({
-      name: 'tap_window_seconds_is_the_ring',
+      name: 'tap_ring_ms_is_the_ring',
       ok:
         a.numSamples === 32000 &&
         (a.totalSamplesWritten ?? 0) > 100000 &&
@@ -787,30 +796,30 @@ async function tapOptionChecks(clip: FileSource): Promise<CaseResult[]> {
     });
 
     try {
-      await createLiveAudioBufferFromLiveVideo(live, { windowSeconds: 0 });
-      cases.push({ name: 'tap_bad_window_rejected', ok: false });
+      await createLiveAudioBufferFromLiveVideo(live, { ringMs: 0 });
+      cases.push({ name: 'tap_bad_ring_rejected', ok: false });
     } catch (e) {
       cases.push({
-        name: 'tap_bad_window_rejected',
+        name: 'tap_bad_ring_rejected',
         ok: codeOf(e) === 'VIDEO_INVALID_ARGUMENT',
         code: codeOf(e),
       });
     }
   } finally {
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
   return cases;
 }
 
-/** Live audio { mode: 'maxSeconds' } keeps the newest seconds; JS appends send events. */
+/** Live audio { mode: 'maxDuration' } keeps the newest maxMs; JS appends send events. */
 async function audioRetentionChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   let events = 0;
   let frames = 0;
   const live = await createEmptyLiveAudioBuffer({
     sampleRate: 16000,
-    ringSeconds: 1,
-    retention: { mode: 'maxSeconds', seconds: 2 },
+    ringMs: 1000,
+    retention: { mode: 'maxDuration', maxMs: 2000 },
     onFramesAppended: (e) => {
       events += 1;
       frames += e.frameCount;
@@ -839,7 +848,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
   await releasePipelineAudioBuffer(kept).catch(() => undefined);
   await releasePipelineAudioBuffer(live).catch(() => undefined);
   cases.push({
-    name: 'audio_retention_maxSeconds_keeps_tail',
+    name: 'audio_retention_maxDuration_keeps_tail',
     ok: keptSamples === expected,
     keptSamples,
     expected,
@@ -852,7 +861,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
   });
   try {
     await createEmptyLiveAudioBuffer({
-      retention: { mode: 'maxSeconds', seconds: Number.NaN },
+      retention: { mode: 'maxDuration', maxMs: Number.NaN },
     });
     cases.push({ name: 'audio_retention_bad_cap_rejected', ok: false });
   } catch (e) {
@@ -903,11 +912,11 @@ async function textProgressCheck(): Promise<CaseResult> {
         progress.length > 1 &&
         progress.every(
           (p) =>
-            p.currentSegmentDurationMs === 0 &&
-            p.currentSegmentStartMs === undefined
+            p.currentSegmentDurationUs === 0 &&
+            p.currentSegmentStartUs === undefined
         ),
       segments: progress.length,
-      durationsMs: progress.map((p) => p.currentSegmentDurationMs),
+      durationsUs: progress.map((p) => p.currentSegmentDurationUs),
       fractions: progress.map((p) => Number(p.fraction.toFixed(3))),
     };
   } finally {

@@ -113,7 +113,7 @@ function detectEnhancementModel(
     modelType?: EnhancementModelType;
     assetName?: string;
   }
-): Promise<EnhancementDetectResult>;
+): Promise<EnhancementDetectModelResult>;
 ```
 
 ```ts
@@ -130,7 +130,7 @@ Creates an online `StreamingEnhancementEngine`.
 
 ```ts
 function createStreamingEnhancement(
-  options: StreamingEnhancementInitializeOptions
+  options: EnhancementInitializeOptions
 ): Promise<StreamingEnhancementEngine>;
 ```
 
@@ -268,13 +268,12 @@ const audioOut = await createEmptyLiveAudioBuffer({
 | --- | --- |
 | `EnhancementModelType` | `'gtcrn' \| 'dpdfnet' \| 'voxlock' \| 'auto'` |
 | `ENHANCEMENT_MODEL_TYPES` | Readonly runtime list including `'auto'` |
-| `StreamingEnhancementInitializeOptions` | Alias of `EnhancementInitializeOptions` |
 | `StreamingEnhancementEnhanceOptions` | `{ segmentation?: EnhanceSegmentationConfig }` |
 | `StreamingEnhancementEngine` | Union of `StreamingEnhancementEngineOf<F>` |
 | `StreamingEnhancementEngineOf<F>` | Family-typed online engine |
 | `StreamingEnhancementEngineForInit<O>` | Maps `createStreamingEnhancement({ modelType })` onto `StreamingEnhancementEngineOf` |
 | `EnhancementPipelineHandle` | `StreamingPipelineHandle` plus online denoiser `instanceId` |
-| `EnhancementDetectResult` | Return of `detectEnhancementModel()` |
+| `EnhancementDetectModelResult` | Return of `detectEnhancementModel()` |
 
 ### Related pipeline types
 
@@ -292,19 +291,17 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `ENHANCEMENT_INIT_ERROR` | Offline engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_ERROR` | Generic offline enhancement runtime failure. |
+| `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `ENHANCEMENT_INIT_FAILED` | Offline or streaming engine initialization failed (e.g. invalid model path/type, missing ids, detection or native init failure). |
+| `ENHANCEMENT_FAILED` | Offline or streaming enhancement runtime failure (e.g. missing online instance, unload conflict with an active pipeline). |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match expected offline/streaming input contract. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Offline output buffer must be empty before `enhance(...)`. |
-| `OFFLINE_OOM` | Not enough memory for offline enhancement paths. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
-| `ONLINE_ENHANCEMENT_INIT_ERROR` | Streaming engine initialization failed (missing ids, detection/init failure, invalid setup). |
-| `ONLINE_ENHANCEMENT_ERROR` | Streaming runtime failure (e.g. missing online instance, unload conflict with active pipeline). |
+| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement paths. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 | `PIPELINE_NOT_FOUND` | Pipeline id is not registered (already stopped or never started). |
-| `PIPELINE_FLUSH_ERROR` | `flush()` failed for the running pipeline. |
-| `PIPELINE_RESET_ERROR` | `reset()` failed for the running pipeline. |
+| `PIPELINE_FLUSH_FAILED` | `flush()` failed for the running pipeline. |
+| `PIPELINE_RESET_FAILED` | `reset()` failed for the running pipeline. |
 
 ---
 
@@ -350,7 +347,7 @@ Start enhancement and STT on the clean live ring first, then feed noisy audio. S
 
 ```ts
 import { createStreamingEnhancement } from 'react-native-sherpa-onnx/enhancement';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -358,7 +355,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -367,7 +364,7 @@ const denoiser = await createStreamingEnhancement({
   modelSource: { kind: 'fs', path: '/path/to/gtcrn' },
   modelType: 'auto',
 });
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-stt' },
   modelType: 'auto',
 });
@@ -375,7 +372,7 @@ const stt = await createStreamingSTT({
 const sr = await denoiser.getSampleRate();
 const noisyIn = await createEmptyLiveAudioBuffer({ sampleRate: sr, channelCount: 1 });
 const cleanOut = await createEmptyLiveAudioBuffer({ sampleRate: sr, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -474,8 +471,10 @@ await pipeline.completed;
 ## Example app
 
 
-| ![Example 1](./images/example/enhancement_streaming_1.png) | ![Example 2](./images/example/enhancement_streaming_2.png) | ![Example 3](./images/example/enhancement_streaming_3.png) |
+| ![Streaming enhancement: Streaming or Live Overload engine with model choices](./images/example/enhancement_streaming_1.png) | ![Streaming enhancement: segmentation settings and example or local audio source](./images/example/enhancement_streaming_2.png) | ![Streaming enhancement: result summary with Original and Enhanced playback](./images/example/enhancement_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech enhancement (streaming) screen — left: step 1, the engine mode switch (Streaming or Live Overload) with the model choices and Use model; middle: step 2, the initialized engine result, segmentation settings and the audio source buttons; right: the enhancement summary with Original and Enhanced playback and the save target.*
 
 
 The monorepo example exposes **Speech enhancement (streaming)** (`example/src/screens/enhancement-streaming/EnhancementStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-enhancement-streaming).

@@ -99,7 +99,7 @@ function engineInfoFromInstance(
     maxSpeakers: engine.maxSpeakers,
     feedSamples: engine.feedSamples,
     strideSamples: engine.strideSamples,
-    latencySeconds: engine.latencySeconds,
+    latencyUs: engine.latencyUs,
   };
 }
 
@@ -212,8 +212,8 @@ export function useDiarizationStreamingModelInit(
         modelType: 'sortformer' as const,
         onset,
         offset,
-        minDurationOff,
-        minDurationOn,
+        minDurationOffMs: Math.round(minDurationOff * 1000),
+        minDurationOnMs: Math.round(minDurationOn * 1000),
         ...latencyConfig,
       };
     },

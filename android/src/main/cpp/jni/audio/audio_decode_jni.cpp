@@ -597,7 +597,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
 
 /**
  * Probe audio file duration from container metadata (no decode).
- * Returns long[2]: { durationMs, isExact (1 or 0) }.
+ * Returns long[2]: { durationUs, isExact (1 or 0) }.
  */
 JNIEXPORT jlongArray JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileDuration(
@@ -637,7 +637,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileDuration(
                           "PROBE_INTERNAL_ERROR: Failed to allocate result array");
             return nullptr;
         }
-        jlong values[2] = {result.durationMs, result.isExact ? 1L : 0L};
+        jlong values[2] = {result.durationUs, result.isExact ? 1L : 0L};
         env->SetLongArrayRegion(arr, 0, 2, values);
         return arr;
     } catch (const std::exception& e) {

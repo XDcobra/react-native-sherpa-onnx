@@ -11,13 +11,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import {
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsEngine,
   type TtsLivePipelineOptions,
   type TtsPipelineHandle,
-  type TTSInitializeOptions,
-  type TTSModelType,
+  type TtsInitializeOptions,
+  type TtsModelType,
 } from 'react-native-sherpa-onnx/tts';
 import {
   EngineModeModelSelector,
@@ -35,7 +35,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   appendLiveTextSegment,
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
@@ -61,11 +61,7 @@ import {
   type SegmentationControlConfig,
 } from '../../components/SegmentationPolicyControls';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import {
-  getBundledModelFileSource,
-  getFileModelPath,
-  toDetectSource,
-} from '../../modelConfig';
+import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
 import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
 
 const PAD_PACK_NAME = 'sherpa_models';
@@ -112,11 +108,11 @@ type StreamingSessionEngine = {
 
 async function createStreamingSessionEngine(options: {
   modelSource: FileSource;
-  modelType?: TTSModelType;
+  modelType?: TtsModelType;
   numThreads: number;
   debug: boolean;
 }): Promise<StreamingSessionEngine> {
-  const ttsEngine: TtsEngine = await createTTS(options as TTSInitializeOptions);
+  const ttsEngine: TtsEngine = await createTts(options as TtsInitializeOptions);
   let activePipeline: TtsPipelineHandle | null = null;
   let activeTextBufferId: string | null = null;
 
@@ -130,7 +126,7 @@ async function createStreamingSessionEngine(options: {
   return {
     getSampleRate: () => ttsEngine.getSampleRate(),
     async startSession(audioOut, pipelineOptions) {
-      const textBuffer = await createLiveTextBuffer({
+      const textBuffer = await createEmptyLiveTextBuffer({
         streamEvents: { partial: { enabled: false, minIntervalMs: 0 } },
       });
       activeTextBufferId = textBuffer.bufferId;
@@ -308,12 +304,9 @@ export default function StreamingTTSScreen() {
               : ttsFolders.includes(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return { folder, isStreaming: !!detected.isStreaming };
           } catch {
             return null;
@@ -475,7 +468,7 @@ export default function StreamingTTSScreen() {
     try {
       const modelPath = resolveModelPath(selectedModelFolder);
       await ensureEnUsTtsLexiconForFileSource(modelPath, selectedModelFolder);
-      const detection = await detectTtsModel(await toDetectSource(modelPath));
+      const detection = await detectTtsModel(modelPath);
       if (!detection.success) {
         throw new Error(detection.error ?? 'TTS model detection failed');
       }
@@ -492,7 +485,7 @@ export default function StreamingTTSScreen() {
       const audioBuffer = await createEmptyLiveAudioBuffer({
         sampleRate,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
         onFramesAppended: (event) => {

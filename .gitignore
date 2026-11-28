@@ -62,6 +62,10 @@ android-codegen-out/
 .x/
 skills-lock.json
 
+# SwiftPM / SourceKit-LSP scratch folder (an editor indexing a folder with a
+# Package.swift, e.g. the sherpa-onnx submodule)
+.build/
+
 # CMake build artifacts
 CMakeCache.txt
 CMakeFiles/

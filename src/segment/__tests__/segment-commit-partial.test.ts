@@ -50,7 +50,7 @@ jest.mock('../../segmentbuffer', () => ({
   getLiveSegmentBufferSegmentCount: jest.fn(),
   getLiveSegmentBufferSegments: jest.fn(),
   getPipelineSegmentBufferInfo: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
 }));
 
 describe('segment api commit and partials', () => {
@@ -68,7 +68,7 @@ describe('segment api commit and partials', () => {
     releaseSegmentationStateForBuffer(LIVE_AUDIO_ID);
 
     // Default mocks to avoid "cannot read property bufferId of undefined"
-    mockSegmentbuffer.createLiveSegmentBuffer.mockResolvedValue({
+    mockSegmentbuffer.createEmptyLiveSegmentBuffer.mockResolvedValue({
       bufferId: 'seg_live_default',
     });
   });
@@ -185,7 +185,7 @@ describe('segment api commit and partials', () => {
         totalSamplesWritten: 16000,
         sampleRate: 16000,
       });
-      mockSegmentbuffer.createLiveSegmentBuffer.mockResolvedValue({
+      mockSegmentbuffer.createEmptyLiveSegmentBuffer.mockResolvedValue({
         bufferId: 'seg_live_1',
       });
       mockSegmentbuffer.appendLiveSegment.mockResolvedValue({

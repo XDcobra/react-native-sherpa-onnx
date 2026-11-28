@@ -20,7 +20,8 @@ struct CommittedSegmentSpeech {
   int startSample = 0;
   int endSample = 0;
   int sampleRate = 0;
-  int durationMs = 0;
+  /** Segment length in µs. */
+  int64_t durationUs = 0;
   std::string segmentId;
   int segmentIndex = 0;
   std::string payloadJson;

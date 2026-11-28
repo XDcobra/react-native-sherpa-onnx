@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeTts: jest.fn(),
     synthesizeTts: jest.fn(),
-    unloadTts: jest.fn(),
+    destroyTts: jest.fn(),
     getTtsSampleRate: jest.fn(),
     getTtsNumSpeakers: jest.fn(),
     populateOfflineAudioBufferIfEmpty: jest.fn(),
@@ -50,7 +50,7 @@ jest.mock('../orchestrate', () => ({
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { releasePipelineAudioBuffer } from '../../audiobuffer';
-import { createTTS } from '../index';
+import { createTts } from '../index';
 import { runOfflineTtsPipeline } from '../orchestrate';
 import type { OfflineAudioBufferRef } from '../../audiobuffer/types';
 import type { OfflineTextBufferRef } from '../../textbuffer/types';
@@ -65,7 +65,7 @@ describe('tts synthesize mode 2 (segmented offline)', () => {
 
   const native = SherpaOnnx as unknown as {
     initializeTts: jest.Mock;
-    unloadTts: jest.Mock;
+    destroyTts: jest.Mock;
     getTtsSampleRate: jest.Mock;
     getTtsNumSpeakers: jest.Mock;
     populateOfflineAudioBufferIfEmpty: jest.Mock;
@@ -77,7 +77,7 @@ describe('tts synthesize mode 2 (segmented offline)', () => {
       success: true,
       detectedModels: [{ type: 'vits', modelDir: '/models/tts' }],
     });
-    native.unloadTts.mockResolvedValue(undefined);
+    native.destroyTts.mockResolvedValue(undefined);
     native.getTtsSampleRate.mockResolvedValue(22050);
     native.getTtsNumSpeakers.mockResolvedValue(1);
     native.populateOfflineAudioBufferIfEmpty.mockResolvedValue(undefined);
@@ -98,7 +98,7 @@ describe('tts synthesize mode 2 (segmented offline)', () => {
       ],
     });
 
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -145,7 +145,7 @@ describe('tts synthesize mode 2 (segmented offline)', () => {
       segmentMappings: [],
     });
 
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 

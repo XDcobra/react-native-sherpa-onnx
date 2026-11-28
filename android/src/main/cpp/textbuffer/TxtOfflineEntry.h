@@ -9,6 +9,7 @@
 #include "TxtStructure.h"
 #include "TxtUtf16.h"
 
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -18,8 +19,9 @@ struct TxtOfflineEntry {
   std::string bufferId;
   std::string text;
   std::vector<std::string> tokens;
-  std::vector<float> timestamps;
-  std::vector<float> durations;
+  /** Token start times / durations in µs (int64: hours of audio overflow 32 bits). */
+  std::vector<int64_t> timestamps;
+  std::vector<int64_t> durations;
   std::vector<TxtSpatialSpan> spatialSpans;
   std::string lang;
   std::string emotion;
@@ -44,7 +46,7 @@ struct TxtOfflineEntry {
   bool hasSpatialSpans() const { return !spatialSpans.empty(); }
 
   void populate(const std::string &t, const std::vector<std::string> &tok,
-                const std::vector<float> &ts, const std::vector<float> &dur,
+                const std::vector<int64_t> &ts, const std::vector<int64_t> &dur,
                 const std::string &l, const std::string &em, const std::string &ev,
                 const std::vector<TxtSpatialSpan> &spans = {}) {
     (void)tryPopulate(t, tok, ts, dur, l, em, ev, spans);
@@ -78,7 +80,7 @@ struct TxtOfflineEntry {
 
   /** @return false if already populated (concurrent second caller). */
   bool tryPopulate(const std::string &t, const std::vector<std::string> &tok,
-                   const std::vector<float> &ts, const std::vector<float> &dur,
+                   const std::vector<int64_t> &ts, const std::vector<int64_t> &dur,
                    const std::string &l, const std::string &em, const std::string &ev,
                    const std::vector<TxtSpatialSpan> &spans = {}) {
     std::lock_guard<std::mutex> lock(populateMutex);

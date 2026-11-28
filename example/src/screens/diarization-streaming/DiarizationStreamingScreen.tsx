@@ -25,7 +25,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
   type LiveSegmentBufferRef,
@@ -178,32 +178,32 @@ export default function DiarizationStreamingScreen() {
       const engine = engineRef.current;
 
       // 1. Determine ring cache size (ensure full buffer fits in live ring buffer)
-      let ringSeconds = 60;
+      let ringMs = 60_000;
       if (sourceMode === 'file' && offlineInputBuffer) {
         try {
           const bufInfo = await getPipelineAudioBufferInfo(
             offlineInputBuffer.bufferId
           );
-          if (bufInfo && bufInfo.durationMs > 0) {
-            ringSeconds = Math.max(
-              120,
-              Math.ceil(bufInfo.durationMs / 1000) + 30
+          if (bufInfo && bufInfo.durationUs > 0) {
+            ringMs = Math.max(
+              120_000,
+              Math.ceil(bufInfo.durationUs / 1000) + 30_000
             );
           }
         } catch {
-          ringSeconds = 300;
+          ringMs = 300_000;
         }
       }
 
       // 2. Create live audio buffer (16 kHz mono)
       const liveAudio = await createEmptyLiveAudioBuffer({
         sampleRate: engine.sampleRate,
-        ringSeconds,
+        ringMs,
       });
       liveAudioRef.current = liveAudio;
 
       // 3. Create live segment buffer with onSegmentAppended listener
-      const liveSeg = await createLiveSegmentBuffer({
+      const liveSeg = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveAudio.bufferId,
         onSegmentAppended: (event: LiveSegmentBufferSegmentAppendedEvent) => {
           readLiveSegment(event)
@@ -316,7 +316,7 @@ export default function DiarizationStreamingScreen() {
 
       // 5. Start audio ingress
       if (sourceMode === 'mic') {
-        await startMicToLiveAudioBuffer(liveAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveAudio);
         appendEvent('Microphone ingestion active');
       } else {
         appendEvent(

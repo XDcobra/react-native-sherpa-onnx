@@ -69,7 +69,7 @@ int64_t Field(const std::string& json, const std::string& name) {
 
 std::shared_ptr<LiveVideoEntry> RingOnlyLive(int64_t ringSeconds = 10) {
   LiveVideoOptions opts;
-  opts.ringSeconds = ringSeconds;
+  opts.ringUs = ringSeconds * 1000000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto e = LiveVideoEntry::Create(opts, "/tmp");
   VideoTrackInfo t;

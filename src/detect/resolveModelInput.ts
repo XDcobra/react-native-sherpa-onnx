@@ -3,7 +3,7 @@
  *
  * This is not part of `fileio`: `fileio` handles copy/save/share and defines source *types*.
  * Model engines need a filesystem directory and/or a release-asset name for heuristics —
- * that mapping lives here and is shared by `detectModel`, `detectSttModel`, `createTTS`, etc.
+ * that mapping lives here and is shared by `detectModel`, `detectSttModel`, `createTts`, etc.
  *
  * Concrete kinds/bases map to exactly one strategy. `kind: 'auto'` tries an explicit
  * {@link FileSourceAutoTryTarget} list in order and uses the first resolvable directory.
@@ -150,12 +150,12 @@ function toFileIOResolveError(error: unknown): Error {
     wrapped.code =
       typeof code === 'string' && code.length > 0
         ? code
-        : FileIOErrorCode.RESOLVE_ERROR;
+        : FileIOErrorCode.RESOLVE_FAILED;
     return wrapped;
   }
 
   const wrapped = new Error(String(error)) as Error & { code?: string };
-  wrapped.code = FileIOErrorCode.RESOLVE_ERROR;
+  wrapped.code = FileIOErrorCode.RESOLVE_FAILED;
   return wrapped;
 }
 
@@ -261,7 +261,7 @@ async function materializeUriFileSourceToCache(
   );
   if (result.outputKind !== 'fs' || !result.outputPath?.trim()) {
     createFileIOError(
-      FileIOErrorCode.RESOLVE_ERROR,
+      FileIOErrorCode.RESOLVE_FAILED,
       `Failed to materialize ${source.kind} source to a readable file path`
     );
   }
@@ -341,7 +341,7 @@ async function resolveConcreteFileSourceForModelFile(
       const packPath = await SherpaOnnx.getAssetPackPath(source.packName);
       if (!packPath) {
         createFileIOError(
-          FileIOErrorCode.RESOLVE_ERROR,
+          FileIOErrorCode.RESOLVE_FAILED,
           `Play Asset Delivery pack not available: ${source.packName}`
         );
       }
@@ -483,7 +483,7 @@ async function resolveConcreteFileSourceForDetect(
       const packPath = await SherpaOnnx.getAssetPackPath(source.packName);
       if (!packPath) {
         createFileIOError(
-          FileIOErrorCode.RESOLVE_ERROR,
+          FileIOErrorCode.RESOLVE_FAILED,
           `Play Asset Delivery pack not available: ${source.packName}`
         );
       }
@@ -553,7 +553,7 @@ async function resolveAutoFileSourceForDetect(source: {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function resolveFileSourceForDetect(
@@ -576,7 +576,7 @@ export async function resolveFileSourceForDetect(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS, or `contentUri` / `securityScoped` used for init.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model directory.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model directory.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function resolveFileSourceForModelInit(
@@ -601,7 +601,7 @@ export async function resolveFileSourceForModelInit(
   }
 
   createFileIOError(
-    FileIOErrorCode.RESOLVE_ERROR,
+    FileIOErrorCode.RESOLVE_FAILED,
     `Unable to resolve a local model directory for source kind '${source.kind}'.`
   );
 }
@@ -613,7 +613,7 @@ export async function resolveFileSourceForModelInit(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a file path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a file path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function resolveFileSourceForModelFile(

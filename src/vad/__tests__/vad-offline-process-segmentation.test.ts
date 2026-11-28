@@ -12,7 +12,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeVad: (...args: unknown[]) => mockInitializeVad(...args),
     detectVadModel: (...args: unknown[]) => mockDetectVadModel(...args),
     runVadOffline: (...args: unknown[]) => mockRunVadOffline(...args),
-    unloadVad: (...args: unknown[]) => mockUnloadVad(...args),
+    destroyVad: (...args: unknown[]) => mockUnloadVad(...args),
   },
 }));
 
@@ -73,7 +73,7 @@ jest.mock('../../segmentbuffer', () => ({
   getOfflineSegmentBufferSegments: (...args: unknown[]) =>
     mockGetOfflineSegmentBufferSegments(...args),
   appendLiveSegment: (...args: unknown[]) => mockAppendLiveSegment(...args),
-  createLiveSegmentBuffer: (...args: unknown[]) =>
+  createEmptyLiveSegmentBuffer: (...args: unknown[]) =>
     mockCreateLiveSegmentBuffer(...args),
   finalizeLiveSegmentBuffer: (...args: unknown[]) =>
     mockFinalizeLiveSegmentBuffer(...args),
@@ -86,7 +86,7 @@ jest.mock('../../segmentbuffer', () => ({
 import type { OrchestrationProgress } from '../types';
 import type { SpeechSegment } from '../../segment/segment';
 
-const { createStreamingVAD } = jest.requireActual(
+const { createStreamingVad } = jest.requireActual(
   '../engine'
 ) as typeof import('../engine');
 
@@ -121,7 +121,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         segmentIndex: 0,
         sourceAudioBufferId: 'off_audio',
         sampleRate: 16000,
-        durationMs: 25,
+        durationUs: 25_000,
       },
       {
         segmentId: 'speech_1',
@@ -134,7 +134,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         segmentIndex: 1,
         sourceAudioBufferId: 'off_audio',
         sampleRate: 16000,
-        durationMs: 37.5,
+        durationUs: 37_500,
       },
     ];
 
@@ -203,7 +203,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
               startSample: 10,
               endSample: 120,
               sampleRate: 16000,
-              durationMs: 6.875,
+              durationUs: 6875,
               payload: { source: 'vad', engine: 'vad', decision: 'model' },
             },
           ];
@@ -217,7 +217,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
               startSample: 20,
               endSample: 160,
               sampleRate: 16000,
-              durationMs: 8.75,
+              durationUs: 8750,
               payload: { source: 'vad', engine: 'vad', decision: 'model' },
             },
           ];
@@ -259,7 +259,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
             unitsRead: 400,
             unitsWritten: 1,
             segmentCount: 1,
-            speechDurationMs: 7,
+            speechDurationUs: 7000,
           };
         }
         if (id === 'off_slice_1') {
@@ -268,7 +268,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
             unitsRead: 600,
             unitsWritten: 1,
             segmentCount: 1,
-            speechDurationMs: 9,
+            speechDurationUs: 9000,
           };
         }
         return {
@@ -276,14 +276,14 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
           unitsRead: 3200,
           unitsWritten: 1,
           segmentCount: 1,
-          speechDurationMs: 200,
+          speechDurationUs: 200_000,
         };
       }
     );
   });
 
   async function createEngine() {
-    return createStreamingVAD({
+    return createStreamingVad({
       modelSource: { kind: 'fs', path: '/tmp/vad-model' },
       modelType: 'silero_vad',
       sampleRate: 16000,
@@ -377,13 +377,13 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       currentSegment: 0,
       totalSegments: 2,
       fraction: 0,
-      currentSegmentDurationMs: 25,
+      currentSegmentDurationUs: 25_000,
     });
     expect(secondProgress).toMatchObject({
       currentSegment: 1,
       totalSegments: 2,
       fraction: 0.5,
-      currentSegmentDurationMs: 37.5,
+      currentSegmentDurationUs: 37_500,
     });
     expect((firstProgress?.elapsedMs ?? -1) >= 0).toBe(true);
     expect(
@@ -426,7 +426,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         unitsRead: 1000,
         unitsWritten: 2,
         segmentCount: 2,
-        speechDurationMs: 16,
+        speechDurationUs: 16_000,
       },
     });
   });
@@ -451,9 +451,9 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         startSample: 110,
         endSample: 220,
         sampleRate: 16000,
-        startMs: 6.875,
-        endMs: 13.75,
-        durationMs: 6.875,
+        startUs: 6875,
+        endUs: 13_750,
+        durationUs: 6875,
       },
     ]);
     expect(onSegment.mock.calls[1]).toEqual([
@@ -461,8 +461,8 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         segmentIndex: 1,
         startSample: 920,
         endSample: 1060,
-        startMs: 57.5,
-        endMs: 66.25,
+        startUs: 57_500,
+        endUs: 66_250,
       }),
     ]);
     // The first segment arrives before the second slice runs.
@@ -470,8 +470,8 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       mockRunVadOffline.mock.invocationCallOrder[1] ?? 0
     );
     expect(onProgress.mock.calls[1]?.[0]).toMatchObject({
-      currentSegmentStartMs: 56.25,
-      currentSegmentEndMs: 93.75,
+      currentSegmentStartUs: 56_250,
+      currentSegmentEndUs: 93_750,
     });
   });
 
@@ -530,7 +530,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         unitsRead: 0,
         unitsWritten: 0,
         segmentCount: 0,
-        speechDurationMs: 0,
+        speechDurationUs: 0,
       },
     });
   });
@@ -549,7 +549,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       segmentIndex: 0,
       sourceAudioBufferId: 'off_audio',
       sampleRate: 16000,
-      durationMs: 200,
+      durationUs: 200_000,
     };
 
     mockGetSegments.mockImplementation(
@@ -574,7 +574,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
             startSample: 0,
             endSample: 3200,
             sampleRate: 16000,
-            durationMs: 200,
+            durationUs: 200_000,
             payload: { source: 'vad', engine: 'vad', decision: 'model' },
           },
         ];
@@ -586,7 +586,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       unitsRead: 3200,
       unitsWritten: 1,
       segmentCount: 1,
-      speechDurationMs: 200,
+      speechDurationUs: 200_000,
     });
 
     const out = await engine.process({
@@ -605,7 +605,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
       currentSegment: 0,
       totalSegments: 1,
       fraction: 0,
-      currentSegmentDurationMs: 200,
+      currentSegmentDurationUs: 200_000,
     });
     expect(mockAppendLiveSegment).toHaveBeenCalledWith(
       'seg_live_staging',
@@ -622,7 +622,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         unitsRead: 3200,
         unitsWritten: 1,
         segmentCount: 1,
-        speechDurationMs: 200,
+        speechDurationUs: 200_000,
       },
     });
   });
@@ -690,7 +690,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         unitsRead: 400,
         unitsWritten: 1,
         segmentCount: 1,
-        speechDurationMs: 7,
+        speechDurationUs: 7000,
       })
       .mockRejectedValueOnce(failure);
 
@@ -737,7 +737,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         segmentIndex: 0,
         sourceAudioBufferId: 'off_audio',
         sampleRate: 16000,
-        durationMs: 0,
+        durationUs: 0,
       },
       {
         segmentId: 'speech_real',
@@ -750,7 +750,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
         segmentIndex: 1,
         sourceAudioBufferId: 'off_audio',
         sampleRate: 16000,
-        durationMs: 50,
+        durationUs: 50_000,
       },
     ];
 

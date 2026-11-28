@@ -136,7 +136,7 @@ class KwsStreamingPipelineWorker(
               "$PREFIX decodeHit pipelineId=$pipelineId chunk=$chunksProcessed " +
                 "decodeStep=$decodeSteps keyword=$kw " +
                 "tokens=${result.tokens.size} " +
-                "ts0=${result.timestamps.firstOrNull()} startTime=${result.startTime}",
+                "ts0Us=${result.timestampsUs.firstOrNull()} startUs=${result.startUs}",
             )
             val before = hitCount
             maybeCommitHit(result)
@@ -170,8 +170,9 @@ class KwsStreamingPipelineWorker(
   private data class HitResult(
     val keyword: String,
     val tokens: Array<String>,
-    val timestamps: FloatArray,
-    val startTime: Float,
+    /** Token start times and the keyword start in µs. */
+    val timestampsUs: LongArray,
+    val startUs: Long,
   )
 
   private fun readResult(): HitResult {
@@ -183,9 +184,9 @@ class KwsStreamingPipelineWorker(
       ?.map { it?.toString().orEmpty() }
       ?.toTypedArray()
       ?: emptyArray()
-    val tsArr = raw?.get("timestamps") as? FloatArray ?: floatArrayOf()
-    val startTime = (raw?.get("startTime") as? Number)?.toFloat() ?: 0f
-    return HitResult(keyword, tokens, tsArr.copyOf(), startTime)
+    val tsArr = raw?.get("timestampsUs") as? LongArray ?: longArrayOf()
+    val startUs = (raw?.get("startUs") as? Number)?.toLong() ?: 0L
+    return HitResult(keyword, tokens, tsArr.copyOf(), startUs)
   }
 
   private fun maybeCommitHit(result: HitResult) {
@@ -197,19 +198,19 @@ class KwsStreamingPipelineWorker(
     hitCount++
     val createdAtMs = System.currentTimeMillis()
     val tokens = result.tokens
-    val timestamps = result.timestamps
+    val timestampsUs = result.timestampsUs
     val segmentMeta = mapOf<String, Any>(
       "__segmentReason" to "endpoint",
       "__segmentSource" to SOURCE,
       "__segmentCreatedAtMs" to createdAtMs.toDouble(),
       "source" to SOURCE,
       "keyword" to keyword,
-      "startTime" to result.startTime.toDouble(),
+      "startUs" to result.startUs.toDouble(),
     )
     val segmentIndex = outputEntry.commitSegment(
       text = keyword,
       tokens = tokens,
-      timestamps = timestamps,
+      timestampsUs = timestampsUs,
       source = SOURCE,
       meta = segmentMeta,
     )
@@ -217,8 +218,8 @@ class KwsStreamingPipelineWorker(
     Log.i(
       LOG_TAG,
       "$PREFIX hit pipelineId=$pipelineId keyword=$keyword segmentIndex=$segmentIndex " +
-        "hitCount=$hitCount tokens=${tokens.size} ts0=${timestamps.firstOrNull()} " +
-        "startTime=${result.startTime} → reset(stream)",
+        "hitCount=$hitCount tokens=${tokens.size} ts0Us=${timestampsUs.firstOrNull()} " +
+        "startUs=${result.startUs} → reset(stream)",
     )
     SherpaOnnxKwsHelper.nativeResetStream(instanceId, streamId)
   }

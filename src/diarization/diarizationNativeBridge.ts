@@ -65,11 +65,11 @@ export async function buildDiarizationInitBridgeOptions(
     ...(options.clustering?.computeConfidence !== undefined
       ? { computeConfidence: options.clustering.computeConfidence }
       : {}),
-    ...(options.minDurationOn !== undefined
-      ? { minDurationOn: options.minDurationOn }
+    ...(options.minDurationOnMs !== undefined
+      ? { minDurationOnMs: options.minDurationOnMs }
       : {}),
-    ...(options.minDurationOff !== undefined
-      ? { minDurationOff: options.minDurationOff }
+    ...(options.minDurationOffMs !== undefined
+      ? { minDurationOffMs: options.minDurationOffMs }
       : {}),
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }

@@ -1,26 +1,29 @@
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import type { LanguageIdentificationInitializeOptions } from './types';
+import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
 import { detectLanguageIdModel } from './detectLanguageIdModel';
 import { resolveLanguageIdCustomConfigPaths } from './customConfig';
+import { sdkError } from '../sdkError';
 
 export type { LanguageIdInitBridgeOptions };
 
 export async function buildLanguageIdInitBridgeOptions(
-  options: LanguageIdentificationInitializeOptions
+  options: LanguageIdInitializeOptions
 ): Promise<LanguageIdInitBridgeOptions> {
   const hasModelSource = options.modelSource != null;
   const hasCustomConfig = options.customConfig != null;
 
   if (!hasModelSource && !hasCustomConfig) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: Either modelSource or customConfig must be provided`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `Either modelSource or customConfig must be provided`
     );
   }
 
   if (hasModelSource && hasCustomConfig) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: Cannot provide both modelSource and customConfig`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `Cannot provide both modelSource and customConfig`
     );
   }
 
@@ -33,8 +36,9 @@ export async function buildLanguageIdInitBridgeOptions(
       options.customConfig
     );
     if (!paths.encoder || !paths.decoder) {
-      throw new Error(
-        `${LanguageIdErrorCode.INVALID_ARGUMENT}: customConfig must contain valid encoder and decoder paths`
+      throw sdkError(
+        LanguageIdErrorCode.INVALID_ARGUMENT,
+        `customConfig must contain valid encoder and decoder paths`
       );
     }
     encoderPath = paths.encoder;
@@ -45,24 +49,25 @@ export async function buildLanguageIdInitBridgeOptions(
     });
 
     if (!detect.success) {
-      throw new Error(
-        `${LanguageIdErrorCode.INIT_FAILED}: ${
-          detect.error ?? 'Failed to detect Language ID model'
-        }`
+      throw sdkError(
+        LanguageIdErrorCode.INIT_FAILED,
+        `${detect.error ?? 'Failed to detect Language ID model'}`
       );
     }
 
     if (!detect.paths?.encoder || !detect.paths?.decoder) {
-      throw new Error(
-        `${LanguageIdErrorCode.INIT_FAILED}: Detected model is missing encoder or decoder path`
+      throw sdkError(
+        LanguageIdErrorCode.INIT_FAILED,
+        `Detected model is missing encoder or decoder path`
       );
     }
 
     encoderPath = detect.paths.encoder;
     decoderPath = detect.paths.decoder;
   } else {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: Invalid model configuration`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `Invalid model configuration`
     );
   }
 

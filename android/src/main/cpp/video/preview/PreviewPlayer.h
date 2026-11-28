@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -19,10 +20,14 @@
 #include "preview/AudioDrain.h"
 #include "preview/AudioFeeder.h"
 #include "preview/DisplayDecoderChoice.h"
+#include "preview/PreviewComposition.h"
 #include "preview/PlaybackClock.h"
 #include "preview/PlaybackController.h"
 #include "preview/Renderers.h"
+#include "preview/PreviewDynamicRange.h"
+#include "preview/RendererChoice.h"
 #include "preview/VideoFeeder.h"
+#include "preview/VsyncGrid.h"
 
 #ifdef __ANDROID__
 struct ANativeWindow;
@@ -40,7 +45,47 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
+  /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
+  RendererMode renderer = RendererMode::Auto;
+  /**
+   * E23: the canvas, fit and crop of the preview's picture, a
+   * `compose::FramingWire` with one piece (the clip). Empty = the clip as
+   * it is. A framed preview needs the compositor (`Auto` resolves to it).
+   */
+  compose::FramingWire framing;
+  /**
+   * E26: texts burned into the preview, as the JSON array `ParseTexts` reads
+   * (empty = none), timed on the clip's own timeline (0 = its first frame).
+   * Only the compositor draws them: `Auto` then resolves to the compositor.
+   */
+  std::string textsJson;
+  /**
+   * E25 `dynamicRange: 'keepHdr'`: an HDR / Log clip is shown as HDR where
+   * the display and the presenter can (`ResolvePreviewDynamicRange`); else,
+   * and by default, the export's SDR picture.
+   */
+  bool keepHdr = false;
 };
+
+/**
+ * E23: the canvas of the preview options checked as the export checks it
+ * (`ParseFraming`'s length and colour, `ValidateCanvas`'s ranges), so a bad
+ * `canvas.background.color` fails the create instead of drawing black.
+ */
+inline Status ValidatePreviewFraming(const compose::FramingWire& framing) {
+  if (framing.empty()) return Status::Ok();
+  compose::FramingSpec spec;
+  Status st = compose::ParseFraming(framing, 1, &spec);
+  if (!st.ok) return st;
+  return compose::ValidateCanvas(spec.canvas);
+}
+
+class CompositorRenderer;
+}  // namespace preview
+namespace mix {
+class AudioMixer;
+}  // namespace mix
+namespace preview {
 
 /**
  * Makes and configures the view's renderer for `track` on the decoder
@@ -80,7 +125,6 @@ class PreviewPlayer {
 
   const std::string& id() const { return id_; }
   const ControllerState& state() const { return state_; }
-  const std::vector<PreviewEffect>& lastEffects() const { return lastEffects_; }
   std::shared_ptr<VideoEntry> entry() const { return entry_; }
   const PreviewPlayerOptions& options() const { return opts_; }
 
@@ -109,28 +153,36 @@ class PreviewPlayer {
    * before Prepare (it replaces the clock with a monotonic one on `now`).
    */
   void SetTimeSource(TimeSource now);
-  void SetClock(std::unique_ptr<IPlaybackClock> clock) {
-    clock_ = std::move(clock);
-  }
-  // Renderer swaps drop the video feeder: it holds a raw pointer to the old
-  // renderer, and the next FlushAll (e.g. from SurfaceAttached) would use it
-  // after the old renderer was destroyed. StartFeed recreates the feeder with
-  // the new renderer. Locked against the pump thread.
-  void SetVideoRenderer(IVideoRenderer* r) {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
-    vfeed_.reset();
-    video_ = r;
-  }
-  void SetAudioRenderer(IAudioRenderer* r) { audio_ = r; }
-  void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
-    ownedAudio_ = std::move(r);
-    audio_ = ownedAudio_.get();
-  }
-  void TakeVideoRenderer(std::unique_ptr<IVideoRenderer> r) {
+  /**
+   * Replaces the clock (iOS: the audio output's synchronizer, opened after
+   * `SetComposition`). Under the player's lock: the pump reads the clock; the
+   * new one goes on at the position and rate of the old one.
+   */
+  void SetClock(std::unique_ptr<IPlaybackClock> clock);
+  /** Locked against the pump; drops the audio feeder, which writes to the old output. */
+  void SetAudioRenderer(IAudioRenderer* r);
+  /**
+   * Plays `provider` (a mixer) as the preview's sound instead of the clip's
+   * track; nullptr gives the track back. Restarts the feeds at the current
+   * position. `VIDEO_PREVIEW_AUDIO_UNSUPPORTED` when the preview has no audio
+   * output (a clip without a playable audio track).
+   */
+  Status SetAudioProvider(std::shared_ptr<IPcmProvider> provider);
+  bool hasAudioProvider() const { return audioProvider_ != nullptr; }
+  std::shared_ptr<IPcmProvider> audioProvider() const { return audioProvider_; }
+  /** As `SetAudioRenderer`, owning the output. */
+  void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r);
+  /**
+   * Installs a legacy (not compositor) renderer. `decoder`: the decoder provider
+   * it plays with (iOS: the codec plan's choice), shown in
+   * `stats.renderer.decoders`; empty when the platform layer decodes unseen.
+   */
+  void TakeVideoRenderer(std::unique_ptr<IVideoRenderer> r, std::string decoder = {}) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     vfeed_.reset();
     ownedVideo_ = std::move(r);
     video_ = ownedVideo_.get();
+    legacyDecoder_ = std::move(decoder);
   }
   /**
    * A view attached: its renderer is made by `make` on the display plan
@@ -164,6 +216,101 @@ class PreviewPlayer {
   IAudioRenderer* audioRenderer() { return audio_; }
 
   void ExecuteEffects(const std::vector<PreviewEffect>& fx);
+
+  /**
+   * G6: makes a compositor renderer for this preview (`softwareOnly` after a
+   * decoder failure), presenting through the platform's view. Set by the
+   * platform when it attaches a view in compositor mode.
+   */
+  using CompositorFactory = std::function<std::unique_ptr<IVideoRenderer>(bool softwareOnly)>;
+  /**
+   * G6: installs the legacy renderer on the same view and posts
+   * `SurfaceAttached` (Auto hands over to it when the GPU path fails).
+   */
+  using LegacyFactory = std::function<Status()>;
+  /**
+   * Installs the compositor as the video renderer (configured; it opens on
+   * its own thread), with the factories for its one software switch and the
+   * Auto mode's hand-over to the legacy renderer. Posts `SurfaceAttached`.
+   */
+  Status AttachCompositor(CompositorFactory compositor, LegacyFactory legacy);
+  /** The renderer this preview uses for a view now (Compositor or Legacy). */
+  RendererMode ResolvedRenderer() const;
+  /** E25: the clip is HDR or Log (only the compositor tone maps it). */
+  bool HdrOrLogClip() const;
+  /** The display's vsync grid, shared with the compositor's presenter. */
+  /** The options the compositor gets (owner, policy, timeline, vsync). */
+  struct CompositorBase {
+    std::string ownerKey;
+    sherpa_onnx::codec::Policy policy = sherpa_onnx::codec::Policy::PreferHardware;
+    const Timeline* timeline = nullptr;
+    std::shared_ptr<VsyncGrid> vsync;
+    /** `renderer: auto`: the compositor only on a zero-copy decode path. */
+    bool zeroCopyOnly = false;
+    /** E23: see `PreviewPlayerOptions::framing`. */
+    compose::FramingWire framing;
+    /**
+     * E5: the composition to play (read at every renderer made, so a software
+     * switch after an update gets the current one); null for a clip preview.
+     */
+    std::function<std::shared_ptr<const PreviewCompositionSpec>()> composition;
+    std::shared_ptr<VideoEntry> entry;
+    /** E26 texts (JSON), drawn by the compositor. */
+    std::string textsJson;
+    /** E25: the composition's output (SDR, or HDR on an HDR display) and the surface's transfer. */
+    compose::OutputRequest outputRequest;
+    int surfaceTransfer = 1;
+    std::string dynamicRangeReason;
+  };
+  CompositorBase compositorBase() const;
+  /** E25: what this preview shows (SDR or HDR) and why. */
+  PreviewRangeDecision DynamicRange() const;
+  /**
+   * E23: the size of the picture the preview shows (the canvas: the clip's
+   * upright size, or the framing's canvas), known before a view attached.
+   * False for a clip without a video track yet.
+   */
+  bool VideoSize(int* width, int* height) const;
+  /**
+   * G6 `captureFrame`: the compositor's last presented canvas into a new
+   * offline image buffer, compared with `compareTo` (an image buffer id) when
+   * given. JSON `{ imageBufferId, width, height, sourcePtsUs,
+   * sourceFrameIndex, outputPtsUs, psnrDb?, maxError?, meanError? }` or
+   * `{ errorCode, message }`. Waits for the render thread without the
+   * player's lock (the pump goes on).
+   */
+  std::string CaptureFrameJson(const std::string& compareTo);
+
+  /**
+   * E5: the preview shows a composition (`exportVideo`'s segments, blanks and
+   * overlays) instead of the clip, on the output timeline: position, seeks,
+   * steps, loop and the end are in output time, and the sound is the clip's
+   * track cut like the picture (`CompositionAudio::Track`), nothing, or a
+   * mixer attached with `SetAudioProvider`. Called again it updates the
+   * composition in place: a change of the overlays does not touch the feeds; a
+   * change of the frames restarts the video feed at the same output time (the
+   * sound is swapped live, never flushed). Needs the compositor renderer
+   * (`VIDEO_PREVIEW_INVALID_ARGUMENT` for `renderer: 'legacy'`, a live
+   * buffer, or an unusable range).
+   *
+   * Nothing is taken before the view's compositor took the new composition
+   * (X-1): an update while it still opens waits for the open, one it refuses
+   * (`VIDEO_PREVIEW_INVALID_STATE` after a failed open) changes nothing. The
+   * composition is loaded, its images decoded and its timing and sound
+   * planned without the player's lock, and the render thread is waited for
+   * without it (X-2): the pump keeps feeding the sound and the picture.
+   */
+  Status SetComposition(std::shared_ptr<const PreviewCompositionSpec> spec);
+  std::shared_ptr<const PreviewCompositionSpec> composition() const;
+  /** The composition's length on the output timeline (0: none). */
+  int64_t compositionDurationUs() const;
+  /**
+   * What the platform needs to open the preview's audio output after
+   * `SetComposition`: true with the format when the sound plays.
+   */
+  bool CompositionAudioFormat(int* sampleRate, int* channels) const;
+  /** A/V sync readouts of the last second of playback (JSON object); `{}` before a frame was shown. */
+  std::string SyncJson() const;
 
   void SetVolume(float v);
   void SetMuted(bool muted);
@@ -257,7 +404,18 @@ class PreviewPlayer {
       const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
       Status* st);
   void HandleRendererFailure();
+  Status AttachSurfaceLegacy();
 #endif
+  /**
+   * A compositor failure: one software switch, the Auto hand-over (to a legacy
+   * renderer that may wait for a display decoder: the view is then detached),
+   * or the generic failure.
+   */
+  void HandleCompositorFailure();
+  /** The view went (or waits for a decoder): a running seek ends at its target. */
+  void SettleSeekWithoutView();
+  void RecordFrameShown();
+  std::string RendererJson() const;
 
   std::string id_;
   /** Empty: the host's monotonic clock (SetTimeSource). */
@@ -308,14 +466,63 @@ class PreviewPlayer {
   int64_t lastUnderrunPollNs_ = 0;
   bool outputCounts_ = false;
   ControllerState state_;
-  std::vector<PreviewEffect> lastEffects_;
   std::unique_ptr<IPlaybackClock> clock_;
   IVideoRenderer* video_ = nullptr;
   IAudioRenderer* audio_ = nullptr;
-  std::unique_ptr<IVideoRenderer> ownedVideo_;
+  /**
+   * Shared: `SetComposition` and `CaptureFrameJson` wait for the compositor
+   * without the player's lock, and a view that goes meanwhile closes it (a
+   * closed compositor answers at once) without destroying it under them.
+   */
+  std::shared_ptr<IVideoRenderer> ownedVideo_;
   std::unique_ptr<IAudioRenderer> ownedAudio_;
   std::unique_ptr<VideoFeeder> vfeed_;
   std::unique_ptr<AudioFeeder> afeed_;
+  std::shared_ptr<IPcmProvider> audioProvider_;
+  // E5 composition state (mu_).
+  std::shared_ptr<const PreviewCompositionSpec> composition_;
+  std::shared_ptr<const compose::Composition> timing_;
+  /** The clip's track cut like the picture, as a mixer (CompositionAudio::Track). */
+  std::shared_ptr<mix::AudioMixer> trackMixer_;
+  /** The sound of a composition, planned without the player's lock (X-2). */
+  struct CompositionAudioPlan;
+  /** Plans the sound of `spec` (no lock); makes the mixer of the clip's cut track when none plays yet. */
+  Status PrepareCompositionAudio(const PreviewCompositionSpec& spec,
+                                 const compose::Composition& timing, bool haveMixer,
+                                 CompositionAudioPlan* out) const;
+  /** Takes a planned sound (the player's lock; a running mixer was updated before). */
+  void CommitCompositionAudioLocked(CompositionAudioPlan& plan);
+  Status ApplyCompositionAudioLocked();
+  /** One `SetComposition` (or a sound change of it) at a time; taken before `mu_`. */
+  std::mutex compositionMu_;
+  void RecordPresented(int64_t ptsUs, int64_t presentAtNs);
+  int AudioRate() const;
+  /**
+   * S1: for every frame handed to the display, the audio output's own
+   * timestamps give the content heard at the frame's present time; the
+   * difference to the frame's content time is the A/V offset (+ = audio
+   * ahead). A window of the last second, the whole run, and a slope fitted to
+   * one mean per 5 s (the drift). Only while the sound plays: not after its end.
+   */
+  struct SyncStats {
+    struct Sample {
+      int64_t atNs = 0;
+      double offsetUs = 0;
+    };
+    std::deque<Sample> window;
+    int64_t count = 0;
+    double sumUs = 0;
+    double maxAbsUs = 0;
+    int64_t firstNs = 0;
+    /** Frames before this host time (ns) are not measured (a start or seek just happened). */
+    int64_t holdoffNs = 0;
+    int64_t bucketStartNs = 0;
+    double bucketSum = 0;
+    int bucketN = 0;
+    /** (seconds since the first frame, mean offset ms) per 5 s. */
+    std::vector<std::pair<double, double>> trend;
+  };
+  SyncStats sync_;
   DecoderSlot displaySlot_;
   // The arbiter lease of the display decoder; it lives exactly as long as a
   // renderer holds that decoder (released on detach, taken again on attach).
@@ -341,11 +548,24 @@ class PreviewPlayer {
   int64_t lastProgressEmitNs_ = 0;
   int64_t lastLiveRefreshNs_ = 0;
   int64_t lastEmittedPosUs_ = -1;
+  // G6: renderer choice and readouts.
+  std::shared_ptr<VsyncGrid> vsync_ = std::make_shared<VsyncGrid>();
+  CompositorFactory compositorFactory_;
+  LegacyFactory legacyFactory_;
+  bool compositorSwitched_ = false;
+  bool forceLegacy_ = false;
+  bool usingCompositor_ = false;
+  std::atomic<bool> rendererFailPending_{false};
+  /** E23: the last picture size sent as a `videoSizeChanged` event (width << 32 | height). */
+  std::atomic<int64_t> videoSizeSent_{0};
+  Status rendererFail_ = Status::Ok();
+  mutable std::mutex shownMu_;
+  std::deque<int64_t> shownNs_;
+  /** The decoder provider of the legacy renderer in use (`TakeVideoRenderer`). */
+  std::string legacyDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;
-  std::atomic<bool> rendererFailPending_{false};
-  Status rendererFail_ = Status::Ok();
 #endif
 };
 

@@ -36,9 +36,10 @@ import { LanguageIdErrorCode } from './types';
 import type {
   LanguageChangedEvent,
   LanguageIdSegmentEvent,
-  LanguageIdentificationLivePipelineOptions,
+  LanguageIdLivePipelineOptions,
 } from './types';
-import type { LanguageIdentificationPipelineHandle } from './streamingTypes';
+import type { LanguageIdPipelineHandle } from './streamingTypes';
+import { sdkError } from '../sdkError';
 
 export function isLiveAudioSource(
   buffer: unknown
@@ -88,20 +89,20 @@ export function isLiveSegmentSource(
   return false;
 }
 
-function assertLiveOptions(
-  options: LanguageIdentificationLivePipelineOptions
-): void {
+function assertLiveOptions(options: LanguageIdLivePipelineOptions): void {
   if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.onSegment must be a function`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.onSegment must be a function`
     );
   }
   if (
     options?.onLanguageChanged != null &&
     typeof options.onLanguageChanged !== 'function'
   ) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.onLanguageChanged must be a function`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.onLanguageChanged must be a function`
     );
   }
 }
@@ -121,33 +122,34 @@ function mapTextSegmentToLanguageIdEvent(
     metaLang || (typeof textSeg.text === 'string' ? textSeg.text.trim() : '');
   if (!lang) return null;
 
-  const timestamps = Array.isArray(textSeg.timestamps)
-    ? textSeg.timestamps
+  // The worker writes the span as two token times: [startUs, endUs].
+  const timestamps = Array.isArray(textSeg.timestampsUs)
+    ? textSeg.timestampsUs
     : [];
-  const startTime =
+  const startUs =
     typeof timestamps[0] === 'number' && Number.isFinite(timestamps[0])
       ? timestamps[0]
       : 0;
-  const endTime =
+  const endUs =
     typeof timestamps[1] === 'number' && Number.isFinite(timestamps[1])
       ? timestamps[1]
-      : startTime;
+      : startUs;
   const metaDuration =
     textSeg.meta &&
     typeof textSeg.meta === 'object' &&
-    typeof (textSeg.meta as Record<string, unknown>).durationMs === 'number'
-      ? ((textSeg.meta as Record<string, unknown>).durationMs as number)
+    typeof (textSeg.meta as Record<string, unknown>).durationUs === 'number'
+      ? ((textSeg.meta as Record<string, unknown>).durationUs as number)
       : undefined;
-  const durationMs =
+  const durationUs =
     typeof metaDuration === 'number' && Number.isFinite(metaDuration)
       ? metaDuration
-      : Math.max(0, Math.round((endTime - startTime) * 1000));
+      : Math.max(0, endUs - startUs);
 
   return {
     segmentIndex: textSeg.segmentIndex,
-    startTime,
-    endTime,
-    durationMs,
+    startUs,
+    endUs,
+    durationUs,
     lang,
   };
 }
@@ -159,7 +161,7 @@ function createLanguageIdPipelineHandle(
   textOut: LiveTextBufferIdSource,
   onSegment?: (event: LanguageIdSegmentEvent) => void,
   onLanguageChanged?: (event: LanguageChangedEvent) => void
-): LanguageIdentificationPipelineHandle {
+): LanguageIdPipelineHandle {
   let previousLang: string | null = null;
   let unsubEvents: (() => void) | null = null;
 
@@ -182,7 +184,7 @@ function createLanguageIdPipelineHandle(
               onLanguageChanged({
                 previousLang,
                 currentLang: mapped.lang,
-                timestamp: mapped.startTime,
+                atUs: mapped.startUs,
                 segmentIndex: mapped.segmentIndex,
               });
               previousLang = mapped.lang;
@@ -249,13 +251,14 @@ export async function identifyLiveOverload(
   instanceId: string,
   audioIn: LiveAudioBufferIdSource,
   textOut: LiveTextBufferIdSource,
-  options: LanguageIdentificationLivePipelineOptions
-): Promise<LanguageIdentificationPipelineHandle> {
+  options: LanguageIdLivePipelineOptions
+): Promise<LanguageIdPipelineHandle> {
   assertLiveOptions(options);
 
   if (!isLiveAudioSource(audioIn) || !isLiveTextSource(textOut)) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: identify(liveAudio, liveText, options) requires live buffers. ` +
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `identify(liveAudio, liveText, options) requires live buffers. ` +
         'For offline identification use identify(OfflineAudio, options?).'
     );
   }
@@ -264,8 +267,9 @@ export async function identifyLiveOverload(
     options.targetSegmentBuffer != null &&
     !isLiveSegmentSource(options.targetSegmentBuffer)
   ) {
-    throw new Error(
-      `${LanguageIdErrorCode.INVALID_ARGUMENT}: options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
     );
   }
 
@@ -306,8 +310,9 @@ export async function identifyLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      `${LanguageIdErrorCode.IDENTIFY_FAILED}: segmentation engine did not produce a segment buffer for speech domain`
+    throw sdkError(
+      LanguageIdErrorCode.IDENTIFY_FAILED,
+      `segmentation engine did not produce a segment buffer for speech domain`
     );
   }
 

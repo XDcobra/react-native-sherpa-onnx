@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   assertVadCustomConfig,
-  createStreamingVAD,
+  createStreamingVad,
   detectVadModel,
-  type VADEngine,
-  type VADModelType,
-  type VADRuntimeOptions,
+  type VadEngine,
+  type VadConcreteModelType,
+  type VadRuntimeOptions,
 } from 'react-native-sherpa-onnx/vad';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import { getModelDisplayName } from '../modelConfig';
 import { clearVadCache, getVadCache, setVadCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -40,9 +41,9 @@ export function formatVadInitError(err: unknown): string {
 }
 
 function buildVadRuntimeOptions(
-  modelType: VADModelType,
+  modelType: VadConcreteModelType,
   threshold: number
-): VADRuntimeOptions {
+): VadRuntimeOptions {
   return modelType === 'ten_vad'
     ? {
         tenVad: {
@@ -66,8 +67,8 @@ function parseThreshold(input: string): number {
 }
 
 async function detectResolvedModelType(
-  modelPath: Awaited<ReturnType<typeof toDetectSource>>
-): Promise<VADModelType> {
+  modelPath: FileSource
+): Promise<VadConcreteModelType> {
   const detection = await detectVadModel(modelPath, {
     modelType: 'auto',
   });
@@ -125,7 +126,7 @@ export function useVadModelInit(options: UseVadModelInitOptions = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const engineRef = useRef<VADEngine | null>(null);
+  const engineRef = useRef<VadEngine | null>(null);
   const isEngineInitialized = initializedSummary != null;
 
   useEffect(() => {
@@ -183,11 +184,11 @@ export function useVadModelInit(options: UseVadModelInitOptions = {}) {
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const resolvedModelType = await detectResolvedModelType(detectSource);
         const sampleRate = parseSampleRate(sampleRateInput);
         const threshold = parseThreshold(thresholdInput);
-        const eng = await createStreamingVAD({
+        const eng = await createStreamingVad({
           modelSource: modelPath,
           modelType: resolvedModelType,
           sampleRate,
@@ -234,7 +235,7 @@ export function useVadModelInit(options: UseVadModelInitOptions = {}) {
       const sampleRate = parseSampleRate(sampleRateInput);
       const threshold = parseThreshold(thresholdInput);
       const modelType = customInitForm.modelType;
-      const eng = await createStreamingVAD({
+      const eng = await createStreamingVad({
         initMode: 'custom',
         modelType,
         customConfig,

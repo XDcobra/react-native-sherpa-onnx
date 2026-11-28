@@ -4,6 +4,7 @@ import {
   ExternalDirectoryPath,
   exists,
   moveFile,
+  readFile,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import {
@@ -11,15 +12,17 @@ import {
   createOfflineVideoBufferFromFile,
   exportVideo,
   finalizeLiveVideoBuffer,
-  getVideoBufferInfo,
+  getPipelineVideoBufferInfo,
   ingestFileToLiveVideoBuffer,
-  releaseVideoBuffer,
+  releasePipelineVideoBuffer,
 } from 'react-native-sherpa-onnx/videobuffer';
 import {
   createVideoPreviewPlayer,
   type VideoPreviewEventOf,
   type VideoPreviewEventType,
   type VideoPreviewPlayer,
+  type VideoPreviewPlayerOptions,
+  type VideoPreviewRendererMode,
   type VideoPreviewSeekResult,
 } from 'react-native-sherpa-onnx/videopreview';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -64,6 +67,38 @@ export async function previewChecksRequested(): Promise<boolean> {
 }
 
 type CaseResult = { name: string; ok: boolean; [key: string]: unknown };
+
+/**
+ * The request's `renderer` (`'auto'`, `'compositor'` or `'legacy'`), passed to
+ * every preview the checks make; unset: the player's default (`'auto'`).
+ */
+let requestedRenderer: VideoPreviewRendererMode | undefined;
+
+/** `createVideoPreviewPlayer` with the request's renderer. */
+function createCheckPlayer(
+  source: Parameters<typeof createVideoPreviewPlayer>[0],
+  options?: VideoPreviewPlayerOptions
+): Promise<VideoPreviewPlayer> {
+  return createVideoPreviewPlayer(
+    source,
+    requestedRenderer ? { ...options, renderer: requestedRenderer } : options
+  );
+}
+
+/** The renderer named in `request.json`, or undefined (any other value too). */
+async function readRequestedRenderer(
+  dir: string
+): Promise<VideoPreviewRendererMode | undefined> {
+  try {
+    const raw = JSON.parse(await readFile(`${dir}/request.json`, 'utf8')) as {
+      renderer?: unknown;
+    };
+    const r = raw?.renderer;
+    return r === 'auto' || r === 'compositor' || r === 'legacy' ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Mounts a `VideoPreviewView` for the player (null unmounts it). */
 export type ShowPlayer = (player: VideoPreviewPlayer | null) => void;
@@ -178,8 +213,8 @@ async function loadGuarded(
   return { ...last!, ok: false, inconclusive: 'load', attempts };
 }
 
-/** One frame of the bundled clip (30 fps). */
-const FRAME_MS = 1000 / 30;
+/** One frame of the bundled clip (30 fps), µs. */
+const FRAME_US = 1_000_000 / 30;
 
 function waitEvent<T extends VideoPreviewEventType>(
   player: VideoPreviewPlayer,
@@ -204,10 +239,10 @@ function waitEvent<T extends VideoPreviewEventType>(
 function seekShape(r: VideoPreviewSeekResult): boolean {
   const keys = Object.keys(r).sort().join(',');
   return (
-    keys === 'actualMs,requestedMs,status' &&
+    keys === 'actualUs,requestedUs,status' &&
     typeof r.status === 'string' &&
-    Number.isFinite(r.requestedMs) &&
-    Number.isFinite(r.actualMs)
+    Number.isFinite(r.requestedUs) &&
+    Number.isFinite(r.actualUs)
   );
 }
 
@@ -217,25 +252,27 @@ async function clipChecks(
 ): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, { startAtMs: 1500 });
+  const player = await createCheckPlayer(buffer, {
+    startAtUs: 1_500_000,
+  });
   try {
     const first = waitEvent(player, 'firstFrameRendered', 10000);
     show(player);
     const ev = await first.promise;
-    const snap = await player.getSnapshot();
+    const snap = await player.getStatus();
     out.push({
-      name: 'clip_startAtMs_1500',
+      name: 'clip_startAtUs_1500000',
       ok:
-        player.initialSnapshot.positionMs >= 1500 &&
+        player.initialStatus.positionUs >= 1_500_000 &&
         ev != null &&
-        ev.positionMs >= 1500 &&
-        snap.positionMs >= 1500,
-      initialPositionMs: player.initialSnapshot.positionMs,
-      firstFramePositionMs: ev?.positionMs ?? null,
-      positionMsAfterFirstFrame: snap.positionMs,
+        ev.positionUs >= 1_500_000 &&
+        snap.positionUs >= 1_500_000,
+      initialPositionUs: player.initialStatus.positionUs,
+      firstFramePositionUs: ev?.positionUs ?? null,
+      positionUsAfterFirstFrame: snap.positionUs,
     });
 
-    const before = (await player.getSnapshot()).positionMs;
+    const before = (await player.getStatus()).positionUs;
     const step = await player.stepFrame(1);
     const step2 = await player.stepFrame(-1);
     out.push({
@@ -243,101 +280,103 @@ async function clipChecks(
       ok:
         seekShape(step) &&
         seekShape(step2) &&
-        step.actualMs > before &&
-        step2.actualMs < step.actualMs,
-      positionBeforeMs: before,
+        step.actualUs > before &&
+        step2.actualUs < step.actualUs,
+      positionBeforeUs: before,
       forward: step,
       back: step2,
     });
 
-    await player.seekTo(1000);
+    await player.seekTo(1_000_000);
     await sleep(300);
-    const at = (await player.getSnapshot()).positionMs;
-    const by = await player.seekBy(500);
-    const byBack = await player.seekBy(-300);
+    const at = (await player.getStatus()).positionUs;
+    const by = await player.seekBy(500_000);
+    const byBack = await player.seekBy(-300_000);
     out.push({
       name: 'seekBy_result',
       ok:
         seekShape(by) &&
         seekShape(byBack) &&
-        by.requestedMs === at + 500 &&
-        byBack.requestedMs === by.actualMs - 300,
-      positionBeforeMs: at,
-      plus500: by,
-      minus300: byBack,
+        by.requestedUs === at + 500_000 &&
+        byBack.requestedUs === by.actualUs - 300_000,
+      positionBeforeUs: at,
+      plus500000: by,
+      minus300000: byBack,
     });
 
     // Outside the clip: clamped to its ends, with the request kept.
-    const before0 = await player.seekTo(-500);
-    const pastEnd = await player.seekTo(60000);
+    const before0 = await player.seekTo(-500_000);
+    const pastEnd = await player.seekTo(60_000_000);
     out.push({
       name: 'seek_clamped',
       ok:
         before0.status === 'clamped' &&
-        before0.requestedMs === -500 &&
-        before0.actualMs === 0 &&
+        before0.requestedUs === -500_000 &&
+        before0.actualUs === 0 &&
         pastEnd.status === 'clamped' &&
-        pastEnd.requestedMs === 60000 &&
-        pastEnd.actualMs > 7900 &&
-        pastEnd.actualMs <= 8000,
+        pastEnd.requestedUs === 60_000_000 &&
+        pastEnd.actualUs > 7_900_000 &&
+        pastEnd.actualUs <= 8_000_000,
       beforeStart: before0,
       pastEnd,
     });
 
     // Two seeks, the second sent before the first one's frame is shown
     // (decoding from the keyframe at 1 s up to 1.9 s takes a while).
-    await player.seekTo(500);
-    const firstSeek = player.seekTo(1900);
-    const secondSeek = player.seekTo(2900);
+    await player.seekTo(500_000);
+    const firstSeek = player.seekTo(1_900_000);
+    const secondSeek = player.seekTo(2_900_000);
     const [r1, r2] = await Promise.all([firstSeek, secondSeek]);
     out.push({
       name: 'seek_superseded',
       ok:
         r1.status === 'superseded' &&
-        r1.requestedMs === 1900 &&
+        r1.requestedUs === 1_900_000 &&
         r2.status === 'completed' &&
-        r2.requestedMs === 2900 &&
-        Math.abs(r2.actualMs - 2900) <= FRAME_MS / 2,
+        r2.requestedUs === 2_900_000 &&
+        Math.abs(r2.actualUs - 2_900_000) <= FRAME_US / 2,
       first: r1,
       second: r2,
     });
 
     // seekCompleted carries the request, not the frame shown.
     const completed = waitEvent(player, 'seekCompleted', 5000);
-    const between = await player.seekTo(2010);
+    const between = await player.seekTo(2_010_000);
     const ev2 = await completed.promise;
-    // One millisecond representation on both platforms: frame 46 at 30 fps.
-    await player.seekTo(1500);
+    // One microsecond value on both platforms: frame 46 at 30 fps.
+    await player.seekTo(1_500_000);
     const exact = await player.stepFrame(1);
-    const snapExact = await player.getSnapshot();
+    const snapExact = await player.getStatus();
     out.push({
       name: 'seek_values_exact',
       ok:
         between.status === 'completed' &&
-        between.requestedMs === 2010 &&
-        between.actualMs === 2000 &&
+        between.requestedUs === 2_010_000 &&
+        between.actualUs === 2_000_000 &&
         ev2 != null &&
-        ev2.result.requestedMs === 2010 &&
-        ev2.result.actualMs === 2000 &&
-        exact.requestedMs === 1533.333 &&
-        exact.actualMs === 1533.333 &&
-        snapExact.positionMs === 1533.333,
+        ev2.result.requestedUs === 2_010_000 &&
+        ev2.result.actualUs === 2_000_000 &&
+        exact.requestedUs === 1_533_333 &&
+        exact.actualUs === 1_533_333 &&
+        snapExact.positionUs === 1_533_333,
       between,
       seekCompleted: ev2,
       stepTo46: exact,
-      positionAfterStepMs: snapExact.positionMs,
+      positionAfterStepUs: snapExact.positionUs,
     });
   } finally {
     show(null);
     await sleep(200);
     await player.destroy();
-    await releaseVideoBuffer(buffer);
+    await releasePipelineVideoBuffer(buffer);
   }
   return out;
 }
 
 async function liveEdgeUs(bufferId: string): Promise<number> {
-  const info = (await getVideoBufferInfo(bufferId)) as { liveEdgeUs?: number };
+  const info = (await getPipelineVideoBufferInfo(bufferId)) as {
+    liveEdgeUs?: number;
+  };
   return info.liveEdgeUs ?? -1;
 }
 
@@ -346,30 +385,30 @@ async function liveStartChecks(
   show: ShowPlayer
 ): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   try {
     // The clip goes in at once; the buffer keeps recording until finalize.
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
     const edgeAtCreateUs = await liveEdgeUs(live.bufferId);
-    const atEdge = await createVideoPreviewPlayer(live, {
+    const atEdge = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'liveEdge', targetLatencyMs: 500 },
     });
-    const oldest = await createVideoPreviewPlayer(live, {
+    const oldest = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'oldest' },
     });
-    const e = atEdge.initialSnapshot;
-    const o = oldest.initialSnapshot;
+    const e = atEdge.initialStatus;
+    const o = oldest.initialStatus;
     const toEdge = await oldest.seekToLiveEdge();
-    const afterEdge = await oldest.getSnapshot();
+    const afterEdge = await oldest.getStatus();
     await oldest.destroy();
     out.push({
       name: 'seekToLiveEdge_result',
       ok:
         seekShape(toEdge) &&
-        Math.abs(toEdge.requestedMs - edgeAtCreateUs / 1000) <= 1 &&
-        Math.abs(toEdge.actualMs - (edgeAtCreateUs / 1000 - 1000)) <= 1 &&
+        Math.abs(toEdge.requestedUs - edgeAtCreateUs) <= 1000 &&
+        Math.abs(toEdge.actualUs - (edgeAtCreateUs - 1_000_000)) <= 1000 &&
         afterEdge.atLiveEdge === true,
       result: toEdge,
       atLiveEdgeAfter: afterEdge.atLiveEdge,
@@ -378,18 +417,18 @@ async function liveStartChecks(
       name: 'live_startAt',
       ok:
         e.atLiveEdge === true &&
-        Math.abs(e.positionMs - (edgeAtCreateUs / 1000 - 500)) <= 120 &&
+        Math.abs(e.positionUs - (edgeAtCreateUs - 500_000)) <= 120_000 &&
         o.atLiveEdge === false &&
-        o.positionMs === o.seekableRange.startMs,
-      edgeAtCreateMs: edgeAtCreateUs / 1000,
+        o.positionUs === o.seekableRange.startUs,
+      edgeAtCreateUs,
       liveEdge: {
-        positionMs: e.positionMs,
-        liveEdgeMs: e.liveEdgeMs,
+        positionUs: e.positionUs,
+        liveEdgeUs: e.liveEdgeUs,
         atLiveEdge: e.atLiveEdge,
       },
       oldest: {
-        positionMs: o.positionMs,
-        seekableStartMs: o.seekableRange.startMs,
+        positionUs: o.positionUs,
+        seekableStartUs: o.seekableRange.startUs,
         atLiveEdge: o.atLiveEdge,
       },
     });
@@ -405,64 +444,64 @@ async function liveStartChecks(
     await sleep(800);
     await atEdge.play();
     const samples: unknown[] = [];
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     for (let i = 0; i < 6; i++) {
       await sleep(500);
-      const s = await atEdge.getSnapshot();
+      const s = await atEdge.getStatus();
       // The buffer's own edge, read after the snapshot (the snapshot's is up
       // to 100 ms old).
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const edgeUs = await liveEdgeUs(live.bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       samples.push({
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
         atLiveEdge: s.atLiveEdge,
         framesRendered: s.stats.framesRendered,
       });
     }
-    const last = await atEdge.getSnapshot();
-    const edgeBeforeFinishMs = (await liveEdgeUs(live.bufferId)) / 1000;
+    const last = await atEdge.getStatus();
+    const edgeBeforeFinishUs = await liveEdgeUs(live.bufferId);
     const ended = waitEvent(atEdge, 'ended', 15000);
     await finalizeLiveVideoBuffer(live);
     const endEv = await ended.promise;
-    const fin = await atEdge.getSnapshot();
+    const fin = await atEdge.getStatus();
     offStates();
     out.push({
       name: 'live_follow_then_finish',
       ok:
         (last.state === 'playing' || last.state === 'buffering') &&
-        last.liveEdgeMs != null &&
-        last.positionMs >= e.positionMs + 400 &&
+        last.liveEdgeUs != null &&
+        last.positionUs >= e.positionUs + 400_000 &&
         last.stats.framesRendered > 0 &&
         endEv != null &&
-        fin.durationMs != null,
+        fin.durationUs != null,
       samples,
       ended: endEv != null,
       afterFinish: {
         state: fin.state,
-        positionMs: fin.positionMs,
-        durationMs: fin.durationMs,
+        positionUs: fin.positionUs,
+        durationUs: fin.durationUs,
       },
     });
     out.push({
       name: 'live_edge_never_passed',
       ok:
-        maxPastEdgeMs <= FRAME_MS + 1 &&
+        maxPastEdgeUs <= FRAME_US + 1000 &&
         states.has('buffering') &&
         last.state === 'buffering' &&
-        last.positionMs <= edgeBeforeFinishMs + FRAME_MS,
-      maxPastEdgeMs,
+        last.positionUs <= edgeBeforeFinishUs + FRAME_US,
+      maxPastEdgeUs,
       statesSeen: [...states],
       lastState: last.state,
-      lastPositionMs: last.positionMs,
-      edgeMs: edgeBeforeFinishMs,
+      lastPositionUs: last.positionUs,
+      edgeUs: edgeBeforeFinishUs,
     });
     show(null);
     await sleep(200);
     await atEdge.destroy();
   } finally {
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
   return out;
 }
@@ -473,20 +512,20 @@ async function liveResyncCheck(
 ): Promise<CaseResult> {
   // The preview follows an empty recording buffer, then the producer delivers
   // the whole clip at once: the edge is far ahead of the playhead.
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const player = await createVideoPreviewPlayer(live, {
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'liveEdge', targetLatencyMs: 500, maxLatencyMs: 1500 },
   });
   try {
-    const resync = waitEvent(player, 'liveEdgeResync', 10000);
+    const resync = waitEvent(player, 'liveEdgeResynced', 10000);
     await player.play();
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
-    const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
+    const edgeUs = await liveEdgeUs(live.bufferId);
     show(player);
     const ev = await resync.promise;
     await sleep(1000);
-    const after = await player.getSnapshot();
+    const after = await player.getStatus();
     show(null);
     await sleep(200);
     return {
@@ -494,21 +533,21 @@ async function liveResyncCheck(
       ok:
         ev != null &&
         ev.lagMs > 1500 &&
-        Math.abs(ev.newMs - (edgeMs - 500)) <= 120 &&
+        Math.abs(ev.newUs - (edgeUs - 500_000)) <= 120_000 &&
         after.atLiveEdge === true,
-      edgeMs,
+      edgeUs,
       event: ev,
       after: {
         state: after.state,
-        positionMs: after.positionMs,
-        liveEdgeMs: after.liveEdgeMs,
+        positionUs: after.positionUs,
+        liveEdgeUs: after.liveEdgeUs,
         atLiveEdge: after.atLiveEdge,
       },
     };
   } finally {
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -519,18 +558,18 @@ async function liveGrowingCheck(
   // Packets arrive while the preview plays: a realtime ingest into a buffer
   // the preview follows from the start. The ingest runs on a native worker,
   // so the preview's snapshot and the buffer's edge are read while it runs.
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const player = await createVideoPreviewPlayer(live, {
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
   });
-  const progress: Array<{ positionMs: number; liveEdgeMs: number | null }> = [];
+  const progress: Array<{ positionUs: number; liveEdgeUs: number | null }> = [];
   let resyncs = 0;
   let endedBeforeFinish = false;
   const offs = [
     player.addListener('progress', (e) =>
-      progress.push({ positionMs: e.positionMs, liveEdgeMs: e.liveEdgeMs })
+      progress.push({ positionUs: e.positionUs, liveEdgeUs: e.liveEdgeUs })
     ),
-    player.addListener('liveEdgeResync', () => {
+    player.addListener('liveEdgeResynced', () => {
       resyncs += 1;
     }),
     player.addListener('ended', () => {
@@ -546,17 +585,17 @@ async function liveGrowingCheck(
       ingestDone = true;
     });
     setTimeout(() => show(player), 300);
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     let samples = 0;
     while (!ingestDone) {
       await sleep(400);
-      const s = await player.getSnapshot();
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const s = await player.getStatus();
+      const edgeUs = await liveEdgeUs(live.bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       samples += 1;
     }
     await ingest;
-    const snap = await player.getSnapshot();
+    const snap = await player.getStatus();
     const lastProgress = progress[progress.length - 1];
     show(null);
     await sleep(200);
@@ -567,14 +606,14 @@ async function liveGrowingCheck(
         resyncs === 0 &&
         progress.length >= 10 &&
         lastProgress != null &&
-        lastProgress.positionMs > 6000 &&
-        (lastProgress.liveEdgeMs ?? 0) > 7000 &&
+        lastProgress.positionUs > 6_000_000 &&
+        (lastProgress.liveEdgeUs ?? 0) > 7_000_000 &&
         (snap.state === 'playing' || snap.state === 'buffering') &&
         snap.stats.framesRendered > 100 &&
         samples >= 10 &&
-        maxPastEdgeMs <= FRAME_MS + 1,
+        maxPastEdgeUs <= FRAME_US + 1000,
       snapshotsDuringIngest: samples,
-      maxPastEdgeMs,
+      maxPastEdgeUs,
       progressEvents: progress.length,
       firstProgress: progress[0] ?? null,
       lastProgress: lastProgress ?? null,
@@ -582,17 +621,18 @@ async function liveGrowingCheck(
       endedBeforeFinish,
       afterIngest: {
         state: snap.state,
-        positionMs: snap.positionMs,
-        liveEdgeMs: snap.liveEdgeMs,
+        positionUs: snap.positionUs,
+        liveEdgeUs: snap.liveEdgeUs,
         framesRendered: snap.stats.framesRendered,
         framesDropped: snap.stats.framesDropped,
+        renderer: snap.stats.renderer,
       },
     };
   } finally {
     for (const off of offs) off();
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -604,7 +644,7 @@ async function ingestWhileLiveChecks(
   // WITH the clip's sound follows the growing buffer, and a finalize stops
   // the ingest.
   const out: CaseResult[] = [];
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   let player: VideoPreviewPlayer | null = null;
   let ingestDoneAt = 0;
   let ingestError: string | null = null;
@@ -624,10 +664,10 @@ async function ingestWhileLiveChecks(
       });
     await sleep(800);
     const t0 = Date.now();
-    const during = await getVideoBufferInfo(live.bufferId);
+    const during = await getPipelineVideoBufferInfo(live.bufferId);
     const infoMs = Date.now() - t0;
     const t1 = Date.now();
-    player = await createVideoPreviewPlayer(live, {
+    player = await createCheckPlayer(live, {
       live: { startAt: 'liveEdge', targetLatencyMs: 500 },
     });
     const createMs = Date.now() - t1;
@@ -649,16 +689,16 @@ async function ingestWhileLiveChecks(
     await sleep(500);
     await p.play();
     const samples: Array<Record<string, unknown>> = [];
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     for (let i = 0; i < 8; i++) {
       await sleep(300);
-      const s = await p.getSnapshot();
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const s = await p.getStatus();
+      const edgeUs = await liveEdgeUs(live.bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       samples.push({
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
         audio: s.audio.status,
         framesRendered: s.stats.framesRendered,
       });
@@ -668,15 +708,16 @@ async function ingestWhileLiveChecks(
     out.push({
       name: 'live_audio_follow',
       ok:
-        p.initialSnapshot.audio.status === 'playing' &&
+        p.initialStatus.audio.status === 'playing' &&
         lastS.audio === 'playing' &&
         (lastS.state === 'playing' || lastS.state === 'buffering') &&
-        (lastS.positionMs as number) > (firstS.positionMs as number) + 1200 &&
+        (lastS.positionUs as number) >
+          (firstS.positionUs as number) + 1_200_000 &&
         (lastS.framesRendered as number) > 30 &&
-        maxPastEdgeMs <= FRAME_MS + 1 &&
+        maxPastEdgeUs <= FRAME_US + 1000 &&
         ingestDoneAt === 0,
-      initialAudio: p.initialSnapshot.audio,
-      maxPastEdgeMs,
+      initialAudio: p.initialStatus.audio,
+      maxPastEdgeUs,
       samples,
     });
 
@@ -703,7 +744,7 @@ async function ingestWhileLiveChecks(
     await sleep(200);
     await player?.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
   return out;
 }
@@ -722,26 +763,26 @@ async function audioEdgeChecks(
     n: number,
     everyMs: number
   ) => {
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     const rows: Array<Record<string, unknown>> = [];
     for (let i = 0; i < n; i++) {
       await sleep(everyMs);
-      const s = await p.getSnapshot();
-      const edgeMs = (await liveEdgeUs(bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const s = await p.getStatus();
+      const edgeUs = await liveEdgeUs(bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       rows.push({
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
         audio: s.audio.status,
       });
     }
-    return { maxPastEdgeMs, rows };
+    return { maxPastEdgeUs, rows };
   };
 
-  const stalled = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const stalled = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(clip, stalled, { pacing: 'asFast' });
-  const p1 = await createVideoPreviewPlayer(stalled, {
+  const p1 = await createCheckPlayer(stalled, {
     live: { startAt: 'liveEdge', targetLatencyMs: 500 },
   });
   try {
@@ -756,11 +797,11 @@ async function audioEdgeChecks(
     out.push({
       name: 'live_audio_edge_hold',
       ok:
-        p1.initialSnapshot.audio.status === 'playing' &&
+        p1.initialStatus.audio.status === 'playing' &&
         states.has('buffering') &&
         lastRow.state === 'buffering' &&
-        r.maxPastEdgeMs <= FRAME_MS + 1,
-      maxPastEdgeMs: r.maxPastEdgeMs,
+        r.maxPastEdgeUs <= FRAME_US + 1000,
+      maxPastEdgeUs: r.maxPastEdgeUs,
       statesSeen: [...states],
       last: lastRow,
     });
@@ -769,15 +810,15 @@ async function audioEdgeChecks(
     await sleep(200);
     await p1.destroy();
     await finalizeLiveVideoBuffer(stalled).catch(() => undefined);
-    await releaseVideoBuffer(stalled).catch(() => undefined);
+    await releasePipelineVideoBuffer(stalled).catch(() => undefined);
   }
 
-  const growing = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const growing = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   const ingest = ingestFileToLiveVideoBuffer(clip, growing, {
     pacing: 'realtime',
   });
   await sleep(500);
-  const p2 = await createVideoPreviewPlayer(growing, {
+  const p2 = await createCheckPlayer(growing, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
   try {
@@ -801,10 +842,11 @@ async function audioEdgeChecks(
       name: 'live_audio_rebuffer',
       ok:
         (playedOn || !states.includes('buffering')) &&
-        r.maxPastEdgeMs <= FRAME_MS + 1 &&
-        (lastRow.positionMs as number) - (first.positionMs as number) > 1000 &&
+        r.maxPastEdgeUs <= FRAME_US + 1000 &&
+        (lastRow.positionUs as number) - (first.positionUs as number) >
+          1_000_000 &&
         lastRow.audio === 'playing',
-      maxPastEdgeMs: r.maxPastEdgeMs,
+      maxPastEdgeUs: r.maxPastEdgeUs,
       states,
       heldAndPlayedOn: playedOn,
       first,
@@ -816,7 +858,7 @@ async function audioEdgeChecks(
     await p2.destroy();
     await finalizeLiveVideoBuffer(growing).catch(() => undefined);
     await ingest.catch(() => undefined);
-    await releaseVideoBuffer(growing).catch(() => undefined);
+    await releasePipelineVideoBuffer(growing).catch(() => undefined);
   }
   return out;
 }
@@ -830,58 +872,58 @@ async function evictionCheck(
   // (The view attaches after the producer started: a renderer made before
   // the buffer has its codec config cannot show it, a separate issue.)
   const live = await createEmptyLiveVideoBuffer({
-    ringSeconds: 2,
+    ringMs: 2_000,
     retention: 'none',
   });
   const ingest = ingestFileToLiveVideoBuffer(clip, live, {
     pacing: 'realtime',
   });
   await sleep(500);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
   try {
-    const events: Array<{ previousMs: number; newMs: number }> = [];
+    const events: Array<{ previousUs: number; newUs: number }> = [];
     const off = player.addListener('positionEvicted', (e) =>
-      events.push({ previousMs: e.previousMs, newMs: e.newMs })
+      events.push({ previousUs: e.previousUs, newUs: e.newUs })
     );
     show(player);
     await ingest;
     await sleep(1500);
     off();
-    const snap = await player.getSnapshot();
-    const info = (await getVideoBufferInfo(live.bufferId)) as {
+    const snap = await player.getStatus();
+    const info = (await getPipelineVideoBufferInfo(live.bufferId)) as {
       seekableStartUs?: number;
       ringEvictedFrames?: number;
     };
-    const startMs = (info.seekableStartUs ?? 0) / 1000;
+    const startUs = info.seekableStartUs ?? 0;
     const ev = events[0] ?? null;
     return {
       name: 'position_evicted',
       ok:
         ev != null &&
-        ev.previousMs < 1000 &&
-        ev.newMs > ev.previousMs &&
-        startMs >= 4000 &&
+        ev.previousUs < 1_000_000 &&
+        ev.newUs > ev.previousUs &&
+        startUs >= 4_000_000 &&
         snap.state === 'paused' &&
-        snap.positionMs >= startMs &&
-        snap.seekableRange.startMs === startMs,
+        snap.positionUs >= startUs &&
+        snap.seekableRange.startUs === startUs,
       events,
       ringEvictedFrames: info.ringEvictedFrames ?? null,
       after: {
         state: snap.state,
-        positionMs: snap.positionMs,
+        positionUs: snap.positionUs,
         seekableRange: snap.seekableRange,
       },
-      bufferSeekableStartMs: startMs,
+      bufferSeekableStartUs: startUs,
     };
   } finally {
     show(null);
     await sleep(200);
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -892,9 +934,9 @@ async function noAudioPacingCheck(
   // A live preview without sound plays from the oldest frame of a buffer that
   // holds the whole clip: the picture keeps to the clock (frames handed to the
   // display about as fast as the position moves), it does not race ahead.
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
@@ -903,19 +945,19 @@ async function noAudioPacingCheck(
     show(player);
     await first.promise;
     await sleep(300);
-    const start = await player.getSnapshot();
+    const start = await player.getStatus();
     await player.play();
     await sleep(1500);
-    const s = await player.getSnapshot();
-    const playedFrames = (s.positionMs - start.positionMs) / FRAME_MS;
+    const s = await player.getStatus();
+    const playedFrames = (s.positionUs - start.positionUs) / FRAME_US;
     const handedFrames = s.stats.framesRendered - start.stats.framesRendered;
     return {
       name: 'live_no_audio_paced',
       ok:
         s.state === 'playing' &&
-        s.positionMs - start.positionMs > 1000 &&
+        s.positionUs - start.positionUs > 1_000_000 &&
         handedFrames <= playedFrames + 20,
-      playedMs: s.positionMs - start.positionMs,
+      playedUs: s.positionUs - start.positionUs,
       playedFrames,
       handedFrames,
       totalFrames: 240,
@@ -925,7 +967,7 @@ async function noAudioPacingCheck(
     await sleep(200);
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -936,8 +978,8 @@ async function attachBeforeConfigCheck(
   // The view attaches to an empty recording buffer: it has no codec config
   // yet. The renderer waits for it and shows the first frame once the
   // producer's first packets arrive, without an error.
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const player = await createVideoPreviewPlayer(live, {
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'oldest' },
   });
@@ -948,18 +990,18 @@ async function attachBeforeConfigCheck(
   try {
     show(player);
     await sleep(800);
-    const before = await player.getSnapshot();
+    const before = await player.getStatus();
     const first = waitEvent(player, 'firstFrameRendered', 8000);
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
     const ev = await first.promise;
     await sleep(300);
-    const shown = await player.getSnapshot();
+    const shown = await player.getStatus();
     await player.play();
     await sleep(1000);
-    const played = await player.getSnapshot();
+    const played = await player.getStatus();
     await player.pause();
     const seek = await Promise.race([
-      player.seekTo(4000),
+      player.seekTo(4_000_000),
       sleep(5000).then(() => null),
     ]);
     return {
@@ -969,7 +1011,7 @@ async function attachBeforeConfigCheck(
         ev != null &&
         shown.videoAttached &&
         shown.stats.framesRendered > 0 &&
-        played.positionMs > shown.positionMs + 500 &&
+        played.positionUs > shown.positionUs + 500_000 &&
         played.stats.framesRendered > shown.stats.framesRendered &&
         seek != null &&
         seek.status === 'completed',
@@ -987,7 +1029,7 @@ async function attachBeforeConfigCheck(
       },
       played: {
         state: played.state,
-        positionMs: played.positionMs,
+        positionUs: played.positionUs,
         framesRendered: played.stats.framesRendered,
       },
       seek,
@@ -998,21 +1040,21 @@ async function attachBeforeConfigCheck(
     await sleep(200);
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
-type Sample = { t: number; state: string; positionMs: number; edgeMs: number };
-type StateAt = { t: number; state: string; positionMs: number };
+type Sample = { t: number; state: string; positionUs: number; edgeUs: number };
+type StateAt = { t: number; state: string; positionUs: number };
 
 /**
  * The media time advanced per wall time after the first hold at or past
- * `fromMs`: from the first sample 300 ms after it played on (past the sound
+ * `fromUs`: from the first sample 300 ms after it played on (past the sound
  * output's restart) to the last sample.
  */
-function rateAfterHold(states: StateAt[], samples: Sample[], fromMs = 0) {
+function rateAfterHold(states: StateAt[], samples: Sample[], fromUs = 0) {
   const held = states.findIndex(
-    (s) => s.state === 'buffering' && s.positionMs >= fromMs
+    (s) => s.state === 'buffering' && s.positionUs >= fromUs
   );
   const resumed =
     held >= 0
@@ -1028,7 +1070,8 @@ function rateAfterHold(states: StateAt[], samples: Sample[], fromMs = 0) {
   }
   return {
     resumed,
-    rate: (last.positionMs - from.positionMs) / (last.t - from.t),
+    // Media ms per wall ms (positions are µs).
+    rate: (last.positionUs - from.positionUs) / 1000 / (last.t - from.t),
   };
 }
 
@@ -1038,14 +1081,14 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
   // delivers in real time (the ingest takes the clip's 5 s), so after that
   // hold the preview plays on at the speed of real time.
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
-  const player = await createVideoPreviewPlayer(live, {
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
+  const player = await createCheckPlayer(live, {
     audio: { source: 'none' },
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
   const states: StateAt[] = [];
   const off = player.addListener('stateChanged', (e) =>
-    states.push({ t: Date.now(), state: e.state, positionMs: e.positionMs })
+    states.push({ t: Date.now(), state: e.state, positionUs: e.positionUs })
   );
   show(player);
   await sleep(300);
@@ -1062,13 +1105,13 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
   try {
     while (ingestMs < 0 && Date.now() - t0 < 12000) {
       await sleep(100);
-      const s = await player.getSnapshot();
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
+      const s = await player.getStatus();
+      const edgeUs = await liveEdgeUs(live.bufferId);
       samples.push({
         t: Date.now(),
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
       });
     }
     await ingest;
@@ -1078,7 +1121,7 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
     const last = samples[samples.length - 1] ?? null;
     const producerRate =
       first && last && last.t > first.t
-        ? (last.edgeMs - first.edgeMs) / (last.t - first.t)
+        ? (last.edgeUs - first.edgeUs) / 1000 / (last.t - first.t)
         : null;
     return {
       name: 'catchup_after_hold',
@@ -1102,7 +1145,7 @@ async function catchUpCheck(show: ShowPlayer): Promise<CaseResult> {
     await sleep(200);
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -1114,71 +1157,72 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
   const clip = fileSourceFromBundledPath(
     TEST_VIDEO_FILES.PREVIEW_STALL_H264_AAC
   );
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   const ingest = ingestFileToLiveVideoBuffer(clip, live, {
     pacing: 'realtime',
   });
   await sleep(400);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50 },
   });
   const states: StateAt[] = [];
   const off = player.addListener('stateChanged', (e) =>
-    states.push({ t: Date.now(), state: e.state, positionMs: e.positionMs })
+    states.push({ t: Date.now(), state: e.state, positionUs: e.positionUs })
   );
   const samples: Sample[] = [];
   try {
     show(player);
     await sleep(300);
     await player.play();
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     let audioAtEnd = '';
     for (let i = 0; i < 30; i++) {
       await sleep(150);
-      const s = await player.getSnapshot();
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const s = await player.getStatus();
+      const edgeUs = await liveEdgeUs(live.bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       audioAtEnd = s.audio.status;
       samples.push({
         t: Date.now(),
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
       });
     }
     // The hold at the stall (one right at the start may come first).
     const held =
-      states.find((s) => s.state === 'buffering' && s.positionMs >= 1900) ??
-      null;
-    const { resumed, rate } = rateAfterHold(states, samples, 1900);
+      states.find(
+        (s) => s.state === 'buffering' && s.positionUs >= 1_900_000
+      ) ?? null;
+    const { resumed, rate } = rateAfterHold(states, samples, 1_900_000);
     const last = samples[samples.length - 1]!;
     return {
       name: 'live_audio_stall_resume',
       ok:
-        player.initialSnapshot.audio.status === 'playing' &&
+        player.initialStatus.audio.status === 'playing' &&
         held != null &&
-        held.positionMs >= 1900 &&
-        held.positionMs <= 2034 &&
+        held.positionUs >= 1_900_000 &&
+        held.positionUs <= 2_034_000 &&
         resumed != null &&
-        last.positionMs > 3200 &&
+        last.positionUs > 3_200_000 &&
         rate != null &&
         rate >= 0.85 &&
         rate <= 1.15 &&
-        maxPastEdgeMs <= FRAME_MS + 1 &&
+        maxPastEdgeUs <= FRAME_US + 1000 &&
         audioAtEnd === 'playing',
-      initialAudio: player.initialSnapshot.audio.status,
+      initialAudio: player.initialStatus.audio.status,
       heldAt: held,
       resumedAt: resumed,
       rateAfterHold: rate,
-      maxPastEdgeMs,
+      maxPastEdgeUs,
       audioAtEnd,
       states: states.map((s) => s.state),
       last,
       // position / edge / state every 150 ms, from the play
       rows: samples.map(
         (r) =>
-          `${r.t - samples[0]!.t}:${Math.round(r.positionMs)}/${Math.round(
-            r.edgeMs
+          `${r.t - samples[0]!.t}:${Math.round(r.positionUs)}/${Math.round(
+            r.edgeUs
           )}:${r.state}`
       ),
     };
@@ -1189,7 +1233,7 @@ async function audioStallResumeCheck(show: ShowPlayer): Promise<CaseResult> {
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await ingest.catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -1199,7 +1243,7 @@ async function underrunCheck(
 ): Promise<CaseResult> {
   // Clean: play, pause, seek, play to the end; the output never runs dry.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const clean = await createVideoPreviewPlayer(buffer);
+  const clean = await createCheckPlayer(buffer);
   let cleanUnderruns = -1;
   let cleanEnded = false;
   try {
@@ -1209,25 +1253,25 @@ async function underrunCheck(
     await clean.play();
     await sleep(1500);
     await clean.pause();
-    await clean.seekTo(6500);
+    await clean.seekTo(6_500_000);
     const ended = waitEvent(clean, 'ended', 6000);
     await clean.play();
     cleanEnded = (await ended.promise) != null;
-    cleanUnderruns = (await clean.getSnapshot()).stats.audioUnderruns;
+    cleanUnderruns = (await clean.getStatus()).stats.audioUnderruns;
   } finally {
     show(null);
     await sleep(200);
     await clean.destroy();
-    await releaseVideoBuffer(buffer);
+    await releasePipelineVideoBuffer(buffer);
   }
   // Starved: a buffer that still records whose sound ends at 1.5 s while its
   // picture goes on to 4 s: the output runs dry while playing.
   const shortAudio = fileSourceFromBundledPath(
     TEST_VIDEO_FILES.PREVIEW_SHORTAUDIO_H264_AAC
   );
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   await ingestFileToLiveVideoBuffer(shortAudio, live, { pacing: 'asFast' });
-  const starvedPlayer = await createVideoPreviewPlayer(live, {
+  const starvedPlayer = await createCheckPlayer(live, {
     live: { startAt: 'oldest' },
   });
   try {
@@ -1236,7 +1280,7 @@ async function underrunCheck(
     await first.promise;
     await starvedPlayer.play();
     await sleep(3000);
-    const s = await starvedPlayer.getSnapshot();
+    const s = await starvedPlayer.getStatus();
     return {
       name: 'audio_underruns',
       ok: cleanEnded && cleanUnderruns === 0 && s.stats.audioUnderruns >= 1,
@@ -1244,9 +1288,9 @@ async function underrunCheck(
       cleanUnderruns,
       starvedUnderruns: s.stats.audioUnderruns,
       starved: {
-        initialAudio: starvedPlayer.initialSnapshot.audio.status,
+        initialAudio: starvedPlayer.initialStatus.audio.status,
         state: s.state,
-        positionMs: s.positionMs,
+        positionUs: s.positionUs,
         audio: s.audio.status,
       },
     };
@@ -1255,7 +1299,7 @@ async function underrunCheck(
     await sleep(200);
     await starvedPlayer.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -1305,25 +1349,25 @@ async function keyframeSeekDropsCheck(
   // A keyframe seek shows a frame before its target while the clock stands at
   // the target: that frame is not late (iOS counts frames handed late).
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
+  const player = await createCheckPlayer(buffer, {
     audio: { source: 'none' },
   });
   try {
     const first = waitEvent(player, 'firstFrameRendered', 8000);
     show(player);
     await first.promise;
-    const r1 = await player.seekTo(2500, { mode: 'keyframe' });
-    const r2 = await player.seekTo(5600, { mode: 'keyframe' });
+    const r1 = await player.seekTo(2_500_000, { mode: 'keyframe' });
+    const r2 = await player.seekTo(5_600_000, { mode: 'keyframe' });
     await player.play();
     await sleep(700);
-    const s = await player.getSnapshot();
+    const s = await player.getStatus();
     return {
       name: 'keyframe_seek_no_drops',
       ok:
         r1.status === 'completed' &&
-        r1.actualMs % 1000 === 0 &&
+        r1.actualUs % 1_000_000 === 0 &&
         r2.status === 'completed' &&
-        r2.actualMs % 1000 === 0 &&
+        r2.actualUs % 1_000_000 === 0 &&
         s.stats.framesDropped === 0 &&
         s.stats.framesRendered > 5,
       first: r1,
@@ -1334,7 +1378,7 @@ async function keyframeSeekDropsCheck(
     show(null);
     await sleep(200);
     await player.destroy();
-    await releaseVideoBuffer(buffer);
+    await releasePipelineVideoBuffer(buffer);
   }
 }
 
@@ -1345,7 +1389,7 @@ async function playPauseIdempotentCheck(
   // play() on a playing preview and pause() on a paused one resolve without
   // an error and leave the state as it was.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer);
+  const player = await createCheckPlayer(buffer);
   const errors: string[] = [];
   const call = async (label: string, f: () => Promise<void>) => {
     try {
@@ -1358,18 +1402,18 @@ async function playPauseIdempotentCheck(
     const first = waitEvent(player, 'firstFrameRendered', 8000);
     show(player);
     await first.promise;
-    const beforeState = (await player.getSnapshot()).state;
+    const beforeState = (await player.getStatus()).state;
     await call('pause_idle', () => player.pause());
-    const readyState = (await player.getSnapshot()).state;
+    const readyState = (await player.getStatus()).state;
     await call('play_1', () => player.play());
     await call('play_2', () => player.play());
     await sleep(300);
-    const playing = await player.getSnapshot();
+    const playing = await player.getStatus();
     await call('pause_1', () => player.pause());
     await call('pause_2', () => player.pause());
-    const paused = await player.getSnapshot();
+    const paused = await player.getStatus();
     await sleep(200);
-    const stillPaused = await player.getSnapshot();
+    const stillPaused = await player.getStatus();
     return {
       name: 'play_pause_idempotent',
       ok:
@@ -1377,26 +1421,26 @@ async function playPauseIdempotentCheck(
         readyState === beforeState &&
         (beforeState === 'ready' || beforeState === 'paused') &&
         playing.state === 'playing' &&
-        playing.positionMs > 0 &&
+        playing.positionUs > 0 &&
         paused.state === 'paused' &&
         stillPaused.state === 'paused' &&
-        Math.abs(stillPaused.positionMs - paused.positionMs) <= FRAME_MS * 2,
+        Math.abs(stillPaused.positionUs - paused.positionUs) <= FRAME_US * 2,
       errors,
       beforeState,
       readyState,
       playingState: playing.state,
       pausedState: paused.state,
-      positionMs: [
-        playing.positionMs,
-        paused.positionMs,
-        stillPaused.positionMs,
+      positionUs: [
+        playing.positionUs,
+        paused.positionUs,
+        stillPaused.positionUs,
       ],
     };
   } finally {
     show(null);
     await sleep(200);
     await player.destroy();
-    await releaseVideoBuffer(buffer);
+    await releasePipelineVideoBuffer(buffer);
   }
 }
 
@@ -1411,38 +1455,38 @@ async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
   const clip = fileSourceFromBundledPath(
     TEST_VIDEO_FILES.PREVIEW_GAPEND_H264_AAC
   );
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   const ingest = ingestFileToLiveVideoBuffer(clip, live, {
     pacing: 'realtime',
   });
   await sleep(400);
-  const player = await createVideoPreviewPlayer(live, {
+  const player = await createCheckPlayer(live, {
     live: { startAt: 'liveEdge', targetLatencyMs: 50, maxLatencyMs: 500 },
   });
-  const resyncs: Array<{ lagMs: number; newMs: number; audio?: string }> = [];
-  const offResync = player.addListener('liveEdgeResync', (e) => {
-    resyncs.push({ lagMs: e.lagMs, newMs: e.newMs });
+  const resyncs: Array<{ lagMs: number; newUs: number; audio?: string }> = [];
+  const offResync = player.addListener('liveEdgeResynced', (e) => {
+    resyncs.push({ lagMs: e.lagMs, newUs: e.newUs });
   });
   const samples: Sample[] = [];
   try {
     show(player);
     await sleep(300);
     await player.play();
-    let maxPastEdgeMs = -Infinity;
+    let maxPastEdgeUs = -Infinity;
     let audioAfterResync = '';
     for (let i = 0; i < 30; i++) {
       await sleep(120);
-      const s = await player.getSnapshot();
-      const edgeMs = (await liveEdgeUs(live.bufferId)) / 1000;
-      maxPastEdgeMs = Math.max(maxPastEdgeMs, s.positionMs - edgeMs);
+      const s = await player.getStatus();
+      const edgeUs = await liveEdgeUs(live.bufferId);
+      maxPastEdgeUs = Math.max(maxPastEdgeUs, s.positionUs - edgeUs);
       if (resyncs.length > 0 && audioAfterResync === '') {
         audioAfterResync = s.audio.status;
       }
       samples.push({
         t: Date.now(),
         state: s.state,
-        positionMs: s.positionMs,
-        edgeMs,
+        positionUs: s.positionUs,
+        edgeUs,
       });
     }
     await ingest;
@@ -1451,23 +1495,23 @@ async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
     return {
       name: 'live_resync_with_sound',
       ok:
-        player.initialSnapshot.audio.status === 'playing' &&
+        player.initialStatus.audio.status === 'playing' &&
         resync != null &&
-        resync.newMs <= 3000 + FRAME_MS + 1 &&
+        resync.newUs <= 3_000_000 + FRAME_US + 1000 &&
         audioAfterResync === 'playing' &&
-        maxPastEdgeMs <= FRAME_MS + 1 &&
-        last.positionMs >= 2900 &&
-        last.positionMs <= 3000 + FRAME_MS + 1 &&
-        last.edgeMs <= 3000 + FRAME_MS + 1,
-      initialAudio: player.initialSnapshot.audio.status,
+        maxPastEdgeUs <= FRAME_US + 1000 &&
+        last.positionUs >= 2_900_000 &&
+        last.positionUs <= 3_000_000 + FRAME_US + 1000 &&
+        last.edgeUs <= 3_000_000 + FRAME_US + 1000,
+      initialAudio: player.initialStatus.audio.status,
       resyncs,
       audioAfterResync,
-      maxPastEdgeMs,
+      maxPastEdgeUs,
       last,
       rows: samples.map(
         (r) =>
-          `${r.t - samples[0]!.t}:${Math.round(r.positionMs)}/${Math.round(
-            r.edgeMs
+          `${r.t - samples[0]!.t}:${Math.round(r.positionUs)}/${Math.round(
+            r.edgeUs
           )}:${r.state}`
       ),
     };
@@ -1478,7 +1522,7 @@ async function resyncWithSoundCheck(show: ShowPlayer): Promise<CaseResult> {
     await player.destroy();
     await finalizeLiveVideoBuffer(live).catch(() => undefined);
     await ingest.catch(() => undefined);
-    await releaseVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
   }
 }
 
@@ -1502,11 +1546,11 @@ async function decoderBusyCheck(
   const prevSw = slot(before, 'swVideoDecode');
   await configureCodecs({ budgets: { swVideoDecode: 1 } });
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const first = await createVideoPreviewPlayer(buffer, {
+  const first = await createCheckPlayer(buffer, {
     decodePolicy: 'software',
     audio: { source: 'none' },
   });
-  const second = await createVideoPreviewPlayer(buffer, {
+  const second = await createCheckPlayer(buffer, {
     decodePolicy: 'software',
     audio: { source: 'none' },
   });
@@ -1518,21 +1562,21 @@ async function decoderBusyCheck(
     const held = await getCodecInfo();
     showSecond(second);
     await sleep(800);
-    const waiting = await second.getSnapshot();
+    const waiting = await second.getStatus();
     let playError: string | null = null;
     try {
       await second.play();
     } catch (e) {
       playError = (e as { code?: string }).code ?? String(e);
     }
-    const afterReject = await second.getSnapshot();
+    const afterReject = await second.getStatus();
     const secondShown = waitEvent(second, 'firstFrameRendered', 4000);
     await first.destroy();
     firstReleased = true;
     const t0 = Date.now();
     const secondFrame = await secondShown.promise;
     const attachMs = Date.now() - t0;
-    const attached = await second.getSnapshot();
+    const attached = await second.getStatus();
     let playAfter: string | null = 'ok';
     try {
       await second.play();
@@ -1540,7 +1584,7 @@ async function decoderBusyCheck(
       playAfter = (e as { code?: string }).code ?? String(e);
     }
     await sleep(600);
-    const played = await second.getSnapshot();
+    const played = await second.getStatus();
     const swHeld = slot(held, 'swVideoDecode');
     return {
       name: 'display_decoder_busy',
@@ -1555,7 +1599,7 @@ async function decoderBusyCheck(
         attached.videoAttached === true &&
         playAfter === 'ok' &&
         played.state === 'playing' &&
-        played.positionMs > 300 &&
+        played.positionUs > 300_000 &&
         played.stats.framesRendered > 0,
       swSlot: swHeld,
       waiting: { videoAttached: waiting.videoAttached, state: waiting.state },
@@ -1566,7 +1610,7 @@ async function decoderBusyCheck(
       playAfter,
       played: {
         state: played.state,
-        positionMs: played.positionMs,
+        positionUs: played.positionUs,
         framesRendered: played.stats.framesRendered,
       },
     };
@@ -1576,7 +1620,7 @@ async function decoderBusyCheck(
     await sleep(200);
     if (!firstReleased) await first.destroy().catch(() => undefined);
     await second.destroy().catch(() => undefined);
-    await releaseVideoBuffer(buffer).catch(() => undefined);
+    await releasePipelineVideoBuffer(buffer).catch(() => undefined);
     await configureCodecs({
       budgets: { swVideoDecode: prevSw?.max ?? 1 },
     }).catch(() => undefined);
@@ -1588,31 +1632,31 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
   // display slot) and the position moves in real time. Before, nothing fed
   // the sound and the position stood at 0.
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer);
+  const player = await createCheckPlayer(buffer);
   try {
     await player.play();
     const t0 = Date.now();
     await sleep(1000);
-    const s = await player.getSnapshot();
+    const s = await player.getStatus();
     const elapsed = Date.now() - t0;
     return {
       name: 'play_without_view',
       ok:
-        player.initialSnapshot.audio.status === 'playing' &&
+        player.initialStatus.audio.status === 'playing' &&
         s.state === 'playing' &&
         s.audio.status === 'playing' &&
         s.videoAttached === false &&
         // Red was 0; the output's start-up and a loaded device cost some.
-        s.positionMs > 300 &&
-        s.positionMs < elapsed + 200,
+        s.positionUs > 300_000 &&
+        s.positionUs < (elapsed + 200) * 1000,
       state: s.state,
       audio: s.audio.status,
-      positionMs: s.positionMs,
+      positionUs: s.positionUs,
       elapsedMs: elapsed,
     };
   } finally {
     await player.destroy();
-    await releaseVideoBuffer(buffer).catch(() => undefined);
+    await releasePipelineVideoBuffer(buffer).catch(() => undefined);
   }
 }
 
@@ -1623,23 +1667,25 @@ async function playWithoutViewCheck(clip: FileSource): Promise<CaseResult> {
  * 61 and 70 are B-frames, presented before the reference frame decoded ahead
  * of them.
  */
-const BFRAME_TARGETS_MS = [101, 1250, 2017, 2345, 3001, 3517, 3950];
+const BFRAME_TARGETS_US = [
+  101_000, 1_250_000, 2_017_000, 2_345_000, 3_001_000, 3_517_000, 3_950_000,
+];
 /**
- * The frame nearest to each target (frame N at N/30 s; 1250 is the midpoint
+ * The frame nearest to each target (frame N at N/30 s; 1 250 000 is the midpoint
  * of frames 37 and 38, the earlier one wins): the same on every platform and
  * display decoder.
  */
-const BFRAME_EXPECTED_MS = [
-  100, 1233.333, 2033.333, 2333.333, 3000, 3533.333, 3933.333,
+const BFRAME_EXPECTED_US = [
+  100_000, 1_233_333, 2_033_333, 2_333_333, 3_000_000, 3_533_333, 3_933_333,
 ];
 /**
- * seekTo(2345) (frame 70, a B-frame), stepFrame(+1), stepFrame(+1),
- * stepFrame(-1), seekBy(-1300): each starts from the frame the one before
+ * seekTo(2 345 000) (frame 70, a B-frame), stepFrame(+1), stepFrame(+1),
+ * stepFrame(-1), seekBy(-1 300 000): each starts from the frame the one before
  * landed on.
  */
-const BFRAME_STEPS_MS = [2333.333, 2366.667, 2400, 2366.667, 1066.667];
+const BFRAME_STEPS_US = [2_333_333, 2_366_667, 2_400_000, 2_366_667, 1_066_667];
 
-const sameMs = (a: number[], b: number[]) =>
+const sameUs = (a: number[], b: number[]) =>
   a.length === b.length && a.every((ms, i) => ms === b[i]);
 
 /**
@@ -1655,7 +1701,7 @@ async function bframeSeekCheck(
 ): Promise<CaseResult> {
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
   const buffer = await createOfflineVideoBufferFromFile(clip);
-  const player = await createVideoPreviewPlayer(buffer, {
+  const player = await createCheckPlayer(buffer, {
     audio: { source: 'none' },
     ...(software ? { decodePolicy: 'software' as const } : {}),
   });
@@ -1665,37 +1711,37 @@ async function bframeSeekCheck(
     const firstFrame = await first.promise;
     const swInUse = slot(await getCodecInfo(), 'swVideoDecode')?.inUse ?? 0;
     const seeks: number[] = [];
-    for (const t of BFRAME_TARGETS_MS) {
-      seeks.push((await player.seekTo(t)).actualMs);
+    for (const t of BFRAME_TARGETS_US) {
+      seeks.push((await player.seekTo(t)).actualUs);
     }
     const steps: number[] = [];
-    steps.push((await player.seekTo(2345)).actualMs);
-    steps.push((await player.stepFrame(1)).actualMs);
-    steps.push((await player.stepFrame(1)).actualMs);
-    steps.push((await player.stepFrame(-1)).actualMs);
-    steps.push((await player.seekBy(-1300)).actualMs);
-    const snap = await player.getSnapshot();
+    steps.push((await player.seekTo(2_345_000)).actualUs);
+    steps.push((await player.stepFrame(1)).actualUs);
+    steps.push((await player.stepFrame(1)).actualUs);
+    steps.push((await player.stepFrame(-1)).actualUs);
+    steps.push((await player.seekBy(-1_300_000)).actualUs);
+    const snap = await player.getStatus();
     return {
       name: software ? 'bframe_seek_software' : 'bframe_seek_default',
       ok:
         firstFrame != null &&
         (!software || swInUse >= 1) &&
-        sameMs(seeks, BFRAME_EXPECTED_MS) &&
-        sameMs(steps, BFRAME_STEPS_MS) &&
-        snap.positionMs === BFRAME_STEPS_MS[BFRAME_STEPS_MS.length - 1],
+        sameUs(seeks, BFRAME_EXPECTED_US) &&
+        sameUs(steps, BFRAME_STEPS_US) &&
+        snap.positionUs === BFRAME_STEPS_US[BFRAME_STEPS_US.length - 1],
       swVideoDecodeInUse: swInUse,
-      targetsMs: BFRAME_TARGETS_MS,
-      actualMs: seeks,
-      expectedMs: BFRAME_EXPECTED_MS,
-      stepsMs: steps,
-      expectedStepsMs: BFRAME_STEPS_MS,
-      positionAfterMs: snap.positionMs,
+      targetsUs: BFRAME_TARGETS_US,
+      actualUs: seeks,
+      expectedUs: BFRAME_EXPECTED_US,
+      stepsUs: steps,
+      expectedStepsUs: BFRAME_STEPS_US,
+      positionAfterUs: snap.positionUs,
     };
   } finally {
     show(null);
     await sleep(200);
     await player.destroy();
-    await releaseVideoBuffer(buffer).catch(() => undefined);
+    await releasePipelineVideoBuffer(buffer).catch(() => undefined);
   }
 }
 
@@ -1710,50 +1756,50 @@ async function bframeSeekCheck(
 async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
   const out: CaseResult[] = [];
   const clip = fileSourceFromBundledPath(TEST_VIDEO_CODEC_FILES.h264_720p_5s_b);
-  const targetsMs = BFRAME_TARGETS_MS;
+  const targetsUs = BFRAME_TARGETS_US;
   const seekAll = async (player: VideoPreviewPlayer) => {
     const first = waitEvent(player, 'firstFrameRendered', 10000);
     show(player);
     await first.promise;
     const got: number[] = [];
-    for (const t of targetsMs) {
-      got.push((await player.seekTo(t)).actualMs);
+    for (const t of targetsUs) {
+      got.push((await player.seekTo(t)).actualUs);
     }
     show(null);
     await sleep(200);
     return got;
   };
   const offline = await createOfflineVideoBufferFromFile(clip);
-  const live = await createEmptyLiveVideoBuffer({ ringSeconds: 30 });
+  const live = await createEmptyLiveVideoBuffer({ ringMs: 30_000 });
   const exportPath = `${baseDir()}/bframe_export.mp4`;
   try {
-    const offPlayer = await createVideoPreviewPlayer(offline, {
+    const offPlayer = await createCheckPlayer(offline, {
       audio: { source: 'none' },
     });
     const oracle = await seekAll(offPlayer);
     await offPlayer.destroy();
 
     await ingestFileToLiveVideoBuffer(clip, live, { pacing: 'asFast' });
-    const livePlayer = await createVideoPreviewPlayer(live, {
+    const livePlayer = await createCheckPlayer(live, {
       audio: { source: 'none' },
       live: { startAt: 'oldest' },
     });
     const onLive = await seekAll(livePlayer);
     out.push({
       name: 'live_bframe_seek',
-      ok: sameMs(onLive, oracle) && sameMs(oracle, BFRAME_EXPECTED_MS),
-      targetsMs,
-      expectedMs: BFRAME_EXPECTED_MS,
-      offlineActualMs: oracle,
-      liveActualMs: onLive,
+      ok: sameUs(onLive, oracle) && sameUs(oracle, BFRAME_EXPECTED_US),
+      targetsUs,
+      expectedUs: BFRAME_EXPECTED_US,
+      offlineActualUs: oracle,
+      liveActualUs: onLive,
     });
 
     const finished = await finalizeLiveVideoBuffer(live);
     // The preview learns the finish at its next live refresh (100 ms).
     await sleep(400);
-    const snap = await livePlayer.getSnapshot();
+    const snap = await livePlayer.getStatus();
     await livePlayer.destroy();
-    const info = (await getVideoBufferInfo(live.bufferId)) as {
+    const info = (await getPipelineVideoBufferInfo(live.bufferId)) as {
       frameCount: number;
       liveEdgeUs?: number;
       seekableEndUs?: number;
@@ -1763,43 +1809,43 @@ async function liveBFrameChecks(show: ShowPlayer): Promise<CaseResult[]> {
     let back: { frameCount: number; seekableEndUs?: number } | null = null;
     try {
       await exportVideo(finished, { kind: 'fs', path: exportPath }, 'mp4', {
-        includeAudio: false,
+        audio: { source: 'none' },
       });
       const reopened = await createOfflineVideoBufferFromFile({
         kind: 'fs',
         path: exportPath,
       });
-      back = await getVideoBufferInfo(reopened);
-      await releaseVideoBuffer(reopened);
+      back = await getPipelineVideoBufferInfo(reopened);
+      await releasePipelineVideoBuffer(reopened);
     } catch (e) {
       exportError = String(e);
     }
-    const edgeMs = (info.liveEdgeUs ?? -1) / 1000;
-    const exportedEndMs = back ? (back.seekableEndUs ?? -1) / 1000 : null;
+    const edgeUs = info.liveEdgeUs ?? -1;
+    const exportedEndUs = back ? back.seekableEndUs ?? -1 : null;
     out.push({
       name: 'live_bframe_finished_end',
       ok:
-        snap.durationMs != null &&
-        Math.abs(snap.durationMs - edgeMs) <= 0.001 &&
+        snap.durationUs != null &&
+        Math.abs(snap.durationUs - edgeUs) <= 1 &&
         info.seekableEndUs === info.liveEdgeUs &&
-        Math.abs(snap.seekableRange.endMs - edgeMs) <= 0.001 &&
+        Math.abs(snap.seekableRange.endUs - edgeUs) <= 1 &&
         back != null &&
         back.frameCount === info.frameCount &&
-        exportedEndMs != null &&
-        Math.abs(exportedEndMs - edgeMs) <= 1,
+        exportedEndUs != null &&
+        Math.abs(exportedEndUs - edgeUs) <= 1000,
       frameCount: info.frameCount,
-      liveEdgeMs: edgeMs,
-      seekableEndMs: (info.seekableEndUs ?? -1) / 1000,
-      previewDurationMs: snap.durationMs,
-      previewSeekableEndMs: snap.seekableRange.endMs,
+      liveEdgeUs: edgeUs,
+      seekableEndUs: info.seekableEndUs ?? -1,
+      previewDurationUs: snap.durationUs,
+      previewSeekableEndUs: snap.seekableRange.endUs,
       exportedFrameCount: back?.frameCount ?? null,
-      exportedEndMs,
+      exportedEndUs,
       exportError,
     });
   } finally {
     show(null);
-    await releaseVideoBuffer(live).catch(() => undefined);
-    await releaseVideoBuffer(offline).catch(() => undefined);
+    await releasePipelineVideoBuffer(live).catch(() => undefined);
+    await releasePipelineVideoBuffer(offline).catch(() => undefined);
   }
   return out;
 }
@@ -1812,10 +1858,17 @@ export async function runPreviewChecks(
   const dir = baseDir();
   const cases: CaseResult[] = [];
   let error: string | null = null;
+  requestedRenderer = await readRequestedRenderer(dir);
+  const renderer = requestedRenderer ?? 'auto';
+  console.log(`[PREVIEW-CHECKS] renderer ${renderer}`);
   const save = () =>
     writeFile(
       `${dir}/result.json`,
-      JSON.stringify({ platform: Platform.OS, cases, error }, null, 2),
+      JSON.stringify(
+        { platform: Platform.OS, renderer, cases, error },
+        null,
+        2
+      ),
       'utf8'
     );
   const step = async (name: string, run: () => Promise<void>) => {

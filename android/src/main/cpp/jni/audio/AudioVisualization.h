@@ -15,7 +15,7 @@ enum class AudioVisualizationAggregateMode {
 struct AudioVisualizationTimelineConfig {
   bool enabled = false;
   int frameCount = 0;
-  double frameDurationMs = 0.0;
+  double frameDurationUs = 0.0;
   int64_t maxAnalysisSamples = 0;  // 0 = full input.
 };
 
@@ -45,11 +45,13 @@ using AudioVisualizationAnalysisProgressCallback =
 
 struct AudioVisualizationProfile {
   int sampleRate = 0;
-  int64_t durationMs = 0;
+  /** Analysed audio in µs, from the samples. */
+  int64_t durationUs = 0;
   int barCount = 0;
   std::vector<float> levels;
   int frameCount = 0;
-  double frameDurationMs = 0.0;
+  /** Spacing of the timeline frames in µs (fractional when `frameCount` divides the duration). */
+  double frameDurationUs = 0.0;
   std::vector<float> frames;
 };
 
@@ -102,7 +104,7 @@ class AudioVisualizationAccumulator {
 
   bool timelineEnabled_ = false;
   int timelineFrameCountHint_ = 0;
-  double timelineFrameDurationMsHint_ = 0.0;
+  double timelineFrameDurationUsHint_ = 0.0;
   int64_t maxAnalysisSamples_ = 0;
   int levelsMaxStftFrames_ = 0;
   int64_t expectedTotalSamples_ = 0;

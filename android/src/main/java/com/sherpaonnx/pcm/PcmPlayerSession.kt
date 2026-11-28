@@ -56,7 +56,7 @@ internal class PcmPlayerSession(
    * Native playhead push while PLAYING. Interval is wall-clock ms between emits.
    * Fired on the position-reporting thread (not the main thread).
    */
-  var onPosition: ((positionMs: Double) -> Unit)? = null
+  var onPosition: ((positionUs: Double) -> Unit)? = null
 
   private val positionReporting = AtomicBoolean(false)
   @Volatile private var positionThread: Thread? = null
@@ -300,7 +300,7 @@ internal class PcmPlayerSession(
     val first = terminalError == null
     if (first) {
       terminalError = TerminalErrorState(
-        code = OfflineOomError.CODE,
+        code = "PCM_PLAYER_OUT_OF_MEMORY",
         message = OfflineOomError.message("playback"),
         cause = error
       )
@@ -308,7 +308,7 @@ internal class PcmPlayerSession(
 
     android.util.Log.e(
       "PcmPlayerSession",
-      "OFFLINE_OOM $path bufferId=$bufferId queuedFrames=${queueSnapshot().first}; stopping playback",
+      "PCM_PLAYER_OUT_OF_MEMORY $path bufferId=$bufferId queuedFrames=${queueSnapshot().first}; stopping playback",
       error
     )
 
@@ -538,10 +538,17 @@ internal class PcmPlayerSession(
     return seekPositionSamples + framesPlayed
   }
 
-  /** Get estimated playback position in milliseconds. */
-  fun getPositionMs(): Double {
+  /** Get estimated playback position in microseconds. */
+  fun getPositionUs(): Double {
     if (destroyed || sampleRate <= 0) return 0.0
-    return absolutePlaybackSample().toDouble() / sampleRate * 1000.0
+    return absolutePlaybackSample().toDouble() / sampleRate * 1_000_000.0
+  }
+
+  /** `playing`, `paused` (also before the first resume) or `ended` (the end of the buffer was played). */
+  fun statusState(): String = when {
+    endedEmitted.get() -> "ended"
+    track.playState == AudioTrack.PLAYSTATE_PLAYING -> "playing"
+    else -> "paused"
   }
 
   fun pause() {
@@ -590,7 +597,7 @@ internal class PcmPlayerSession(
       while (positionReporting.get() && !destroyed) {
         try {
           if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-            onPosition?.invoke(getPositionMs())
+            onPosition?.invoke(getPositionUs())
           }
         } catch (_: Exception) {
           break

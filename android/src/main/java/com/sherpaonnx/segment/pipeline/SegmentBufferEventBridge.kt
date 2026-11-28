@@ -21,7 +21,7 @@ object SegmentBufferEventBridge {
     startSample: Int,
     endSample: Int,
     sampleRate: Int,
-    durationMs: Int,
+    durationUs: Long,
     hasConfidence: Boolean,
     confidence: Double,
     payloadJson: String,
@@ -34,7 +34,7 @@ object SegmentBufferEventBridge {
         startSample = startSample,
         endSample = endSample,
         sampleRate = sampleRate,
-        durationMs = durationMs,
+        durationUs = durationUs,
         confidence = if (hasConfidence) confidence else null,
         payloadJson = payloadJson,
       )

@@ -10,6 +10,8 @@ namespace sherpa {
 struct AudioDecodeConfig {
   int targetSampleRate = 0;  // 0 = keep source rate
   bool forceMono = true;
+  /** With forceMono false: at most this many output channels (0 = all); more are downmixed. */
+  int maxChannels = 0;
   int chunkSize = 8192;      // output frames per callback (chunkSize * channels floats)
   /** When false, avformat_open_input will not fall back to auto-probe after explicit demuxer failure. */
   bool allowDemuxerAutoProbe = true;
@@ -24,7 +26,7 @@ struct AudioDecodeResult {
 };
 
 struct AudioFileProbeResult {
-  int64_t durationMs = -1;  // -1 = unknown
+  int64_t durationUs = -1;  // -1 = unknown
   bool isExact = false;     // true when container/stream duration is reliable
 };
 

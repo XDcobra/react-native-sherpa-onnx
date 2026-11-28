@@ -94,11 +94,11 @@ function mapQuality(quality?: 'low' | 'medium' | 'high'): number {
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination or source kind is not valid on this OS.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — buffer id is malformed.
  * @throws {Error} `AUDIO_SAVE_UNSUPPORTED_FORMAT` — format is not supported.
- * @throws {Error} `AUDIO_SAVE_INVALID_RANGE` — a range is NaN or inverted (`endMs` must be > `startMs`).
+ * @throws {Error} `AUDIO_SAVE_INVALID_RANGE` — a range is NaN or inverted (`toUs` must be > `fromUs`).
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FOUND` — buffer is not in the native registry.
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FINALIZED` — live buffer is still recording.
  * @throws {Error} `AUDIO_SAVE_BUFFER_EMPTY` — buffer or selected ranges yield zero frames.
- * @throws {Error} `AUDIO_SAVE_ENCODE_ERROR` — native encode or conversion failed.
+ * @throws {Error} `AUDIO_SAVE_ENCODE_FAILED` — native encode or conversion failed.
  */
 export async function saveAudioAsFile(
   input: AudioSaveInput,
@@ -196,7 +196,7 @@ export async function saveAudioAsFile(
  * @throws {Error} `AUDIO_SAVE_UNSUPPORTED_FORMAT` — format is not supported.
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FOUND` — buffer is not in the native registry.
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FINALIZED` — live buffer is still recording.
- * @throws {Error} `AUDIO_SAVE_ENCODE_ERROR` — native encode or conversion failed.
+ * @throws {Error} `AUDIO_SAVE_ENCODE_FAILED` — native encode or conversion failed.
  */
 export function saveAudioAsWav16k(
   input: AudioSaveInput,
@@ -234,7 +234,7 @@ import type {
 /**
  * Configure the pipeline audio session coordinator.
  * Call before starting mic/PCM operations to set session-level options.
- * @throws {Error} `AUDIO_SESSION_CONFIG_ERROR` — native session policy could not be applied.
+ * @throws {Error} `AUDIO_SESSION_CONFIG_FAILED` — native session policy could not be applied.
  */
 export async function configurePipelineAudioSession(
   config: PipelineAudioSessionConfig
@@ -246,7 +246,7 @@ export async function configurePipelineAudioSession(
  * Set the global audio route preference.
  * Applied to all active and future mic/PCM sessions.
  * On iOS this sets AVAudioSession preferred input/output; on Android it calls setPreferredDevice on all AudioRecord/AudioTrack instances.
- * @throws {Error} `AUDIO_SESSION_ROUTE_ERROR` — preferred input/output device could not be applied.
+ * @throws {Error} `AUDIO_SESSION_ROUTE_FAILED` — preferred input/output device could not be applied.
  */
 export async function setPipelineAudioRoutePreference(
   preference: PipelineAudioRoutePreference
@@ -259,7 +259,7 @@ export async function setPipelineAudioRoutePreference(
 
 /**
  * Clear the global audio route preference, reverting to system defaults.
- * @throws {Error} `AUDIO_SESSION_ROUTE_ERROR` — native route preference could not be cleared.
+ * @throws {Error} `AUDIO_SESSION_ROUTE_FAILED` — native route preference could not be cleared.
  */
 export async function clearPipelineAudioRoutePreference(): Promise<void> {
   await SherpaOnnx.clearPipelineAudioRoutePreference();
@@ -267,7 +267,7 @@ export async function clearPipelineAudioRoutePreference(): Promise<void> {
 
 /**
  * Get a snapshot of the current pipeline audio session state.
- * @throws {Error} `AUDIO_SESSION_STATE_ERROR` — native session snapshot failed.
+ * @throws {Error} `AUDIO_SESSION_STATE_FAILED` — native session snapshot failed.
  */
 export async function getPipelineAudioSessionState(): Promise<PipelineAudioSessionState> {
   const snapshot = await SherpaOnnx.getPipelineAudioSessionState();
@@ -276,7 +276,7 @@ export async function getPipelineAudioSessionState(): Promise<PipelineAudioSessi
 
 /**
  * List available microphone/input devices for global route selection.
- * @throws {Error} `AUDIO_CAPTURE_ERROR` — native input-device enumeration failed.
+ * @throws {Error} `AUDIO_CAPTURE_FAILED` — native input-device enumeration failed.
  */
 export async function listAvailableInputDevices(): Promise<
   PipelineAudioDeviceInfo[]
@@ -294,7 +294,7 @@ export async function listAvailableInputDevices(): Promise<
 
 /**
  * List available output/playback devices for global route selection.
- * @throws {Error} `PCM_PLAYER_ERROR` — native output-device enumeration failed.
+ * @throws {Error} `PCM_PLAYER_FAILED` — native output-device enumeration failed.
  */
 export async function listAvailableOutputDevices(): Promise<
   PipelineAudioDeviceInfo[]

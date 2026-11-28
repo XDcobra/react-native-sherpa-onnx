@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     computeSpeakerEmbeddingOffline: jest.fn(),
     identifySpeakerOffline: jest.fn(),
     labelSpeakerIdentificationOfflineSegments: jest.fn(),
@@ -44,7 +44,7 @@ jest.mock('../../audiobuffer', () => ({
 
 jest.mock('../../segmentbuffer', () => ({
   getOfflineSegmentBufferSegments: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   appendLiveSegment: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   populateOfflineSegmentBufferIfEmpty: jest.fn(),
@@ -60,7 +60,7 @@ import { createSpeakerIdentification } from '../index';
 describe('createSpeakerIdentification', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     computeSpeakerEmbeddingOffline: jest.Mock;
     identifySpeakerOffline: jest.Mock;
     labelSpeakerIdentificationOfflineSegments: jest.Mock;
@@ -80,7 +80,7 @@ describe('createSpeakerIdentification', () => {
 
   const segs = segmentbuffer as unknown as {
     getOfflineSegmentBufferSegments: jest.Mock;
-    createLiveSegmentBuffer: jest.Mock;
+    createEmptyLiveSegmentBuffer: jest.Mock;
     appendLiveSegment: jest.Mock;
     finalizeLiveSegmentBuffer: jest.Mock;
     populateOfflineSegmentBufferIfEmpty: jest.Mock;
@@ -101,7 +101,7 @@ describe('createSpeakerIdentification', () => {
       dim: 4,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.computeSpeakerEmbeddingOffline.mockResolvedValue({ embedding: emb });
     native.identifySpeakerOffline.mockResolvedValue({ name: 'alice' });
     native.labelSpeakerIdentificationOfflineSegments.mockResolvedValue({
@@ -138,7 +138,7 @@ describe('createSpeakerIdentification', () => {
       embedding: emb,
     });
 
-    segs.createLiveSegmentBuffer.mockResolvedValue({
+    segs.createEmptyLiveSegmentBuffer.mockResolvedValue({
       bufferId: STAGING_LIVE,
       info: { bufferId: STAGING_LIVE },
     });
@@ -192,6 +192,7 @@ describe('createSpeakerIdentification', () => {
       'off_query',
       0.6,
       null,
+      null,
       null
     );
     expect(native.computeSpeakerEmbeddingOffline).not.toHaveBeenCalled();
@@ -219,7 +220,7 @@ describe('createSpeakerIdentification', () => {
     expect(native.destroySpeakerEmbeddingManager).toHaveBeenCalledWith(
       sid.managerId
     );
-    expect(native.unloadSpeakerEmbeddingExtractor).toHaveBeenCalledWith(
+    expect(native.destroySpeakerEmbeddingExtractor).toHaveBeenCalledWith(
       sid.instanceId
     );
   });
@@ -243,6 +244,7 @@ describe('createSpeakerIdentification', () => {
       sid.managerId,
       'off_query',
       0.5,
+      null,
       null,
       null
     );
@@ -325,7 +327,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -334,7 +336,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 1600,
         endSample: 3200,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -348,7 +350,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'empty',
@@ -357,7 +359,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 5000,
         endSample: 5000,
         sampleRate: 16000,
-        durationMs: 0,
+        durationUs: 0,
       },
     ]);
 
@@ -396,7 +398,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 100,
         sampleRate: 16000,
-        durationMs: 10,
+        durationUs: 10_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -423,7 +425,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -432,7 +434,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -474,7 +476,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -483,7 +485,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -492,7 +494,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 4000,
         endSample: 5600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -535,7 +537,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -544,7 +546,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -571,7 +573,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
 
@@ -595,7 +597,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -604,7 +606,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     native.speakerEmbeddingManagerContains.mockImplementation(
@@ -632,7 +634,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
         confidence: 0.9,
       },
       {
@@ -642,7 +644,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     native.identifySpeakerOffline
@@ -666,7 +668,8 @@ describe('createSpeakerIdentification', () => {
       AUDIO_ID,
       0.55,
       0,
-      1600
+      1600,
+      null
     );
     expect(native.identifySpeakerOffline).toHaveBeenNthCalledWith(
       2,
@@ -675,14 +678,15 @@ describe('createSpeakerIdentification', () => {
       AUDIO_ID,
       0.55,
       2000,
-      3600
+      3600,
+      null
     );
     expect(native.computeSpeakerEmbeddingOffline).not.toHaveBeenCalled();
     expect(native.speakerEmbeddingManagerSearch).not.toHaveBeenCalled();
     expect(
       audiobuffer.getOfflineAudioBufferSamplesSlice
     ).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).toHaveBeenCalledWith({
+    expect(segs.createEmptyLiveSegmentBuffer).toHaveBeenCalledWith({
       sourceAudioBufferId: AUDIO_ID,
       spooling: { mode: 'on' },
     });
@@ -735,7 +739,7 @@ describe('createSpeakerIdentification', () => {
       0.55
     );
     expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
   });
 
   it('labelOfflineSegments releases staging on failure', async () => {
@@ -747,7 +751,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     segs.appendLiveSegment.mockRejectedValue(new Error('append failed'));
@@ -775,7 +779,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -784,7 +788,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
 
@@ -804,7 +808,7 @@ describe('createSpeakerIdentification', () => {
         currentSegment: 0,
         totalSegments: 2,
         fraction: 0,
-        currentSegmentDurationMs: 100,
+        currentSegmentDurationUs: 100_000,
       })
     );
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -813,7 +817,7 @@ describe('createSpeakerIdentification', () => {
         currentSegment: 1,
         totalSegments: 2,
         fraction: 0.5,
-        currentSegmentDurationMs: 200,
+        currentSegmentDurationUs: 200_000,
       })
     );
     const firstElapsed = onProgress.mock.calls[0]![0].elapsedMs as number;
@@ -850,7 +854,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onProgress = jest.fn(() => {
@@ -879,7 +883,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 100,
         sampleRate: 16000,
-        durationMs: 10,
+        durationUs: 10_000,
         payload: {
           text: 'x',
           timingMode: 'proportional',
@@ -896,7 +900,7 @@ describe('createSpeakerIdentification', () => {
       sid.labelOfflineSegments(AUDIO_ID, SEGS_IN, SEGS_OUT, { onProgress })
     ).resolves.toEqual({ labeledCount: 0, unknownCount: 0 });
     expect(onProgress).not.toHaveBeenCalled();
-    expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
   });
 
   it('enrollOfflineSegments emits onProgress per speech span', async () => {
@@ -908,7 +912,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'c',
@@ -917,7 +921,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onProgress = jest.fn();
@@ -955,7 +959,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -964,7 +968,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.verifySpeakerOffline
@@ -1019,7 +1023,7 @@ describe('createSpeakerIdentification', () => {
         totalSegments: 2,
         expectedName: 'alice',
         matched: true,
-        durationMs: 100,
+        durationUs: 100_000,
       })
     );
     expect(onVerified).toHaveBeenNthCalledWith(
@@ -1028,7 +1032,7 @@ describe('createSpeakerIdentification', () => {
         segmentIndex: 1,
         expectedName: 'alice',
         matched: false,
-        durationMs: 200,
+        durationUs: 200_000,
       })
     );
   });
@@ -1042,7 +1046,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1051,7 +1055,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.verifySpeakerOffline
@@ -1113,7 +1117,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1122,7 +1126,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const sid = await createSpeakerIdentification({
@@ -1178,7 +1182,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1187,7 +1191,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 2000,
         endSample: 3600,
         sampleRate: 16000,
-        durationMs: 200,
+        durationUs: 200_000,
       },
     ]);
     native.identifySpeakerOffline
@@ -1212,7 +1216,7 @@ describe('createSpeakerIdentification', () => {
       startSample: 0,
       endSample: 1600,
       sampleRate: 16000,
-      durationMs: 100,
+      durationUs: 100_000,
       speakerName: 'alice',
     });
     expect(onLabeled).toHaveBeenNthCalledWith(2, {
@@ -1221,7 +1225,7 @@ describe('createSpeakerIdentification', () => {
       startSample: 2000,
       endSample: 3600,
       sampleRate: 16000,
-      durationMs: 200,
+      durationUs: 200_000,
       speakerName: null,
     });
 
@@ -1252,7 +1256,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ]);
     const onLabeled = jest.fn(() => {
@@ -1367,7 +1371,7 @@ describe('createSpeakerIdentification', () => {
       embedding: null,
     });
     await expect(sid.exportEnrollments()).rejects.toThrow(
-      /SID_ENROLL_INVALID_RESULT/
+      /SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT/
     );
   });
 
@@ -1405,7 +1409,7 @@ describe('createSpeakerIdentification', () => {
         dim: 8,
         speakers: [{ name: 'alice', embeddings: [[1, 2, 3, 4, 5, 6, 7, 8]] }],
       })
-    ).rejects.toThrow(/SID_ENROLLMENT_DIM_MISMATCH/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH/);
   });
 
   it('importEnrollments rejects modelKey mismatch', async () => {
@@ -1423,7 +1427,7 @@ describe('createSpeakerIdentification', () => {
         }),
         speakers: [{ name: 'alice', embeddings: [emb] }],
       })
-    ).rejects.toThrow(/SID_ENROLLMENT_MODEL_MISMATCH/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH/);
   });
 
   it('importEnrollments accepts same weights path with different numThreads', async () => {
@@ -1475,7 +1479,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 0,
         endSample: 1600,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
       {
         id: 'b',
@@ -1484,7 +1488,7 @@ describe('createSpeakerIdentification', () => {
         startSample: 3200,
         endSample: 4800,
         sampleRate: 16000,
-        durationMs: 100,
+        durationUs: 100_000,
       },
     ];
 
@@ -1565,7 +1569,7 @@ describe('createSpeakerIdentification', () => {
         native.labelSpeakerIdentificationOfflineSegments
       ).not.toHaveBeenCalled();
       expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
-      expect(segs.createLiveSegmentBuffer).not.toHaveBeenCalled();
+      expect(segs.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     });
 
     it('labelOfflineSegments runs span by span when a signal is passed', async () => {

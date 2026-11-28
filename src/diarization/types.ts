@@ -5,7 +5,6 @@ import type {
   OfflineSegmentBufferRef,
 } from '../segmentbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-import type { DiarizationDetectModelResult } from '../types/modelDetect';
 
 export {
   DETECTION_SOURCES,
@@ -16,26 +15,27 @@ export {
   type ModelDetectResultBase,
 } from '../types/modelDetect';
 
-export type DiarizationModelKind = 'pyannote' | 'reverb' | 'sortformer';
+export type DiarizationConcreteModelType = 'pyannote' | 'reverb' | 'sortformer';
 
-export const DIARIZATION_MODEL_KINDS: readonly DiarizationModelKind[] = [
+export type DiarizationModelType = DiarizationConcreteModelType | 'auto';
+
+export const DIARIZATION_MODEL_TYPES: readonly DiarizationModelType[] = [
   'pyannote',
   'reverb',
   'sortformer',
+  'auto',
 ] as const;
 
-export type DiarizationConcreteModelType = DiarizationModelKind;
-
-export type DiarizationDetectResult = DiarizationDetectModelResult;
-
 export const DiarizationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'DIARIZATION_DESTROYED',
   INVALID_ARGUMENT: 'DIARIZATION_INVALID_ARGUMENT',
-  INIT_ERROR: 'DIARIZATION_INIT_ERROR',
+  INIT_FAILED: 'DIARIZATION_INIT_FAILED',
   NOT_INITIALIZED: 'DIARIZATION_NOT_INITIALIZED',
   CANCELLED: 'DIARIZATION_CANCELLED',
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
   /** Streaming runtime failure (feed / flush inference, pipeline start). */
-  ERROR: 'DIARIZATION_ERROR',
+  FAILED: 'DIARIZATION_FAILED',
 } as const;
 
 import type { QuantizationPreference } from '../download/types';
@@ -68,8 +68,10 @@ export interface DiarizationInitializeOptions {
   segmentation: DiarizationSegmentationOptions;
   embedding: DiarizationEmbeddingOptions;
   clustering?: DiarizationClusteringOptions;
-  minDurationOn?: number;
-  minDurationOff?: number;
+  /** Drop speaker turns shorter than this, in ms (default 300). */
+  minDurationOnMs?: number;
+  /** Merge same-speaker gaps up to this, in ms (default 500). */
+  minDurationOffMs?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -109,9 +111,10 @@ export interface DiarizeResult {
   sampleRate: number;
   processingTimeMs: number;
   speakersPerFrame?: number[];
+  /** Speaker turns; times in µs from the start of the input. */
   segments?: Array<{
-    start: number;
-    end: number;
+    startUs: number;
+    endUs: number;
     speaker: number;
     /** Present when `clustering.computeConfidence` was enabled. Range [-1, 1]. */
     confidence?: number;
@@ -153,8 +156,9 @@ export type NamedDiarizationSpan = {
   startSample: number;
   endSample: number;
   sampleRate: number;
-  startSec: number;
-  endSec: number;
+  /** The span in µs (from its samples). */
+  startUs: number;
+  endUs: number;
   clusterId: number;
   name: string | null;
 };
@@ -171,10 +175,10 @@ export interface DiarizationEngine {
    * Cluster speakers in offline audio and write spans into `segmentOut`.
    * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — buffers or options are invalid.
    * @throws {Error} `DIARIZATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before or during the call. A cancel without the signal (`cancelDiarization`) resolves with `status: 'cancelled'`.
-   * @throws {Error} `DIARIZATION_ERROR` — native diarize failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native diarize failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
-   * @throws {Error} `OFFLINE_OOM` — native ran out of memory (try a larger `segmentation.windowShiftRatio` or shorter audio before retrying).
+   * @throws {Error} `DIARIZATION_OUT_OF_MEMORY` — native ran out of memory (try a larger `segmentation.windowShiftRatio` or shorter audio before retrying).
    */
   diarize(
     audioIn: OfflineAudioBufferIdSource,
@@ -184,13 +188,13 @@ export interface DiarizationEngine {
   /**
    * Re-run clustering on the last diarize result.
    * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — recluster options are invalid.
-   * @throws {Error} `DIARIZATION_ERROR` — native recluster failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native recluster failed.
    * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
    */
   recluster(options?: DiarizationReclusterOptions): Promise<DiarizeResult>;
   /**
    * Return per-cluster embeddings from the last diarize.
-   * @throws {Error} `DIARIZATION_ERROR` — native embedding read failed.
+   * @throws {Error} `DIARIZATION_FAILED` — native embedding read failed.
    * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
    */
   getClusterEmbeddings(): Promise<DiarizationClusterEmbedding[]>;

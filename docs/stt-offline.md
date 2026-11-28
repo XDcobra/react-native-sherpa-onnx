@@ -10,12 +10,12 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 ## Quick start
 
-### `createSTT`, `modelOptions`, and `setConfig`
+### `createStt`, `modelOptions`, and `setConfig`
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -29,9 +29,9 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 
 // --- Init-time: paths, hardware, hotwords (transducer / NeMo transducer), rules, debug ---
-const engine = await createSTT({
+const engine = await createStt({
   modelSource: { kind: 'fs', path: '/absolute/path/to/stt-model-dir' },
-  modelType: 'whisper', // or 'transducer', 'paraformer', … — see STTInitializeOptions / STT_MODEL_TYPES
+  modelType: 'whisper', // or 'transducer', 'paraformer', … — see SttInitializeOptions / STT_MODEL_TYPES
   quantization: 'int8',
   numThreads: 4,
   provider: 'cpu',
@@ -46,8 +46,8 @@ const engine = await createSTT({
       enableTokenTimestamps: false,
       enableSegmentTimestamps: false,
     },
-    // senseVoice: { language: 'auto', useItn: true },
-    // canary: { srcLang: 'en', tgtLang: 'en', usePnc: true },
+    // senseVoice: { language: 'auto', enableItn: true },
+    // canary: { srcLang: 'en', tgtLang: 'en', enablePunctuation: true },
     // … see SttModelOptions in `react-native-sherpa-onnx/stt`
   },
 });
@@ -79,12 +79,12 @@ try {
 await engine.destroy();
 ```
 
-Types: **`STTInitializeOptions`** (init), **`SttModelOptions`** / per-family options (**`SttWhisperModelOptions`**, …), **`SttRuntimeConfig`** (**`setConfig`**). Full signatures: [API reference](#api-reference) below; hotword fields: [hotwords.md](hotwords.md).
+Types: **`SttInitializeOptions`** (init), **`SttModelOptions`** / per-family options (**`SttWhisperModelOptions`**, …), **`SttRuntimeConfig`** (**`setConfig`**). Full signatures: [API reference](#api-reference) below; hotword fields: [hotwords.md](hotwords.md).
 
 ### Detect, transcribe, read text (tokens optional)
 
 ```ts
-import { createSTT, detectSttModel } from 'react-native-sherpa-onnx/stt';
+import { createStt, detectSttModel } from 'react-native-sherpa-onnx/stt';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -103,7 +103,7 @@ const modelPath = { kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-whi
 const det = await detectSttModel({ kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-whisper-tiny-en' });
 if (!det.success) throw new Error(det.error ?? 'STT detection failed');
 
-const engine = await createSTT({
+const engine = await createStt({
   modelSource: modelPath,
   modelType: (det.modelType as any) ?? 'auto',
   quantization: 'int8',
@@ -140,7 +140,7 @@ await engine.destroy();
 | --- | --- | --- |
 | **Audio in** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | File-backed or in-memory PCM |
 | **Text out** | [`OfflineTextBuffer`](textbuffer-offline.md) | Empty buffer from `createEmptyOfflineTextBuffer`; STT writes hypothesis + optional token/timestamp metadata |
-| **Engine** | `SttEngine` via `createSTT` | `transcribe`, `setConfig`, `destroy` |
+| **Engine** | `SttEngine` via `createStt` | `transcribe`, `setConfig`, `destroy` |
 
 ## Segmentation (Optional)
 
@@ -167,7 +167,7 @@ const result = await engine.transcribe(audio, textOut, {
 
 > **Whisper 30 s window:** Whisper's encoder uses a fixed 30-second mel-spectrogram window. Keep `maxSegmentMs` ≤ 30 000 ms for Whisper models (`policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 25000 }`). See [openai/whisper#1118](https://github.com/openai/whisper/discussions/1118). Does not apply to transducer, paraformer, or SenseVoice.
 
-**Tokens and timestamps.** A segmented run writes the tokens of all parts to `textOut` in text order, with timestamps (and durations, both in seconds) as a single-shot run would: each timestamp counts from the start of the whole input, not of its part. When one part has no timestamps (or not one per token), `textOut` gets the tokens without timestamps rather than arrays of different lengths. Read them with `getOfflineTextBufferTokensSlice` / `getOfflineTextBufferTimestampsSlice` ([textbuffer-offline.md](textbuffer-offline.md)).
+**Tokens and timestamps.** A segmented run writes the tokens of all parts to `textOut` in text order, with timestamps (and durations, both in µs) as a single-shot run would: each timestamp counts from the start of the whole input, not of its part. When one part has no timestamps (or not one per token), `textOut` gets the tokens without timestamps rather than arrays of different lengths. Read them with `getOfflineTextBufferTokensSlice` / `getOfflineTextBufferTimestampsSlice` ([textbuffer-offline.md](textbuffer-offline.md)).
 
 **Language, emotion and event.** Models that report them (SenseVoice: all three; Whisper: language) keep them on a segmented run. Each part's value is on its `onSegment` payload and its text segment in `textOut`; a part without one has no field. `textOut` itself (`getOfflineTextBufferLang` / `Emotion` / `Event`) gets one value per field: the one that covers the most audio time across the parts, the earliest part on a tie, empty when no part has one.
 
@@ -186,12 +186,12 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
 | `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
 
-Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 
-const engine = await createSTT({
+const engine = await createStt({
   initMode: 'custom',
   modelType: 'transducer',
   customConfig: {
@@ -208,14 +208,14 @@ const engine = await createSTT({
 
 ### `detectSttModel(source, options?)`
 
-File-based detection **without** initializing the engine. Use before `createSTT` to get `modelType` and confirm pack layout. Unified cross-feature detection: [model-detect.md](model-detect.md).
+File-based detection **without** initializing the engine. Use before `createStt` to get `modelType` and confirm pack layout. Unified cross-feature detection: [model-detect.md](model-detect.md).
 
 On folder scans, `paths` contains resolved non-empty config keys (`encoder`, `tokens`, `whisperEncoder`, …) suitable for custom init or `validateCustomModelPaths`. For `FileSource` resolution problems, the promise can reject with `FILEIO_*` errors before native detection runs.
 
 ```ts
 function detectSttModel(
   source: FileSource,
-  options?: { quantization?: QuantizationPreference; modelType?: STTModelType; assetName?: string; debug?: boolean }
+  options?: { quantization?: QuantizationPreference; modelType?: SttModelType; assetName?: string; debug?: boolean }
 ): Promise<SttDetectModelResult>;
 ```
 
@@ -224,16 +224,16 @@ const det = await detectSttModel({ kind: 'fs', path: '/absolute/path/to/sherpa-o
 console.log(det.success, det.modelType, det.detectedModels, det.paths);
 ```
 
-### `createSTT(options)`
+### `createStt(options)`
 
-Creates an offline `SttEngine`. Accepts `STTInitializeOptions` (full config) or a bare `FileSource` (auto-detect shorthand). Each engine gets a unique `instanceId`; call **`destroy()`** when done.
+Creates an offline `SttEngine`. Accepts `SttInitializeOptions` (full config) or a bare `FileSource` (auto-detect shorthand). Each engine gets a unique `instanceId`; call **`destroy()`** when done.
 
 ```ts
-function createSTT(options: STTInitializeOptions | FileSource): Promise<SttEngine>;
+function createStt(options: SttInitializeOptions | FileSource): Promise<SttEngine>;
 ```
 
 ```ts
-const engine = await createSTT({
+const engine = await createStt({
   modelSource: { kind: 'fs', path: '/absolute/path/model' },
   modelType: 'auto',
 });
@@ -260,7 +260,7 @@ await engine.transcribe(audio, textOut);
 ```ts
 await engine.transcribe(audio, textOut, {
   segmentation: { mode: 'auto' },
-  onSegment: (s) => console.log(s.segmentIndex, s.startMs, s.endMs, s.text),
+  onSegment: (s) => console.log(s.segmentIndex, s.startUs, s.endUs, s.text),
 });
 ```
 
@@ -312,7 +312,7 @@ await engine.destroy();
 The offline STT engine can drive a live pipeline (mic input) directly. This is useful when you have a high-quality offline model (like Whisper) and want to use it for live transcription without a separate streaming-optimized model.
 
 ```ts
-const engine = await createSTT({ /* offline init */ });
+const engine = await createStt({ /* offline init */ });
 const pipeline = await engine.transcribe(liveAudio, liveText, {
   segmentation: { 
     mode: 'auto',
@@ -325,7 +325,7 @@ const completion = await pipeline.completed;
 console.log(`Processed ${completion.unitsRead} audio samples`);
 ```
 
-| Aspect | Live overload (`createSTT`) | Streaming engine (`createStreamingSTT`) |
+| Aspect | Live overload (`createStt`) | Streaming engine (`createStreamingStt`) |
 | --- | --- | --- |
 | Decoder | offline (monolithic) | online (incremental) |
 | Partials | no (commit-only) | yes (mid-utterance hypotheses) |
@@ -352,7 +352,7 @@ console.log(`Processed ${completion.unitsRead} audio samples`);
 
 ```mermaid
 flowchart LR
-  A[OfflineAudioBuffer] --> B[createSTT().transcribe]
+  A[OfflineAudioBuffer] --> B[createStt().transcribe]
   B --> C[OfflineTextBuffer]
   C --> D[Offline punctuation or offline TTS or alignment]
 ```
@@ -364,7 +364,7 @@ More end-to-end patterns: [feature-pipelines.md#stt-offline-patterns](feature-pi
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end; the one segment is the whole clip, so `currentSegmentDurationMs` is its audio duration (`elapsedMs` is the time taken). `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | single pass (`mode: 'off'`): once at start, once at the end; the one segment is the whole clip, so `currentSegmentDurationUs` is its audio duration (`elapsedMs` is the time taken). `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio |
 | `onSegment` | `SttSegmentResult` | each part finishes | not for skipped or failed segments; single pass: once with the whole text |
 
 Shapes: [Types](#types).
@@ -373,7 +373,7 @@ Shapes: [Types](#types).
 const result = await engine.transcribe(audio, textOut, {
   segmentation: { mode: 'auto' },
   onProgress: (p) =>
-    console.log(p.currentSegment, p.totalSegments, p.currentSegmentStartMs),
+    console.log(p.currentSegment, p.totalSegments, p.currentSegmentStartUs),
 });
 ```
 
@@ -385,32 +385,32 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 
 | Type | Description |
 | --- | --- |
-| `STTModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'whisper' \| 'sense_voice' \| …` (includes `'auto'`) |
-| `STTConcreteModelType` | `STTModelType` excluding `'auto'` |
+| `SttModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'whisper' \| 'sense_voice' \| …` (includes `'auto'`) |
+| `SttConcreteModelType` | `SttModelType` excluding `'auto'` |
 | `STT_MODEL_TYPES` | Readonly runtime list of model types |
 | `STT_HOTWORDS_MODEL_TYPES` | Runtime list of hotword-capable types (`transducer`, `nemo_transducer`) |
 | `sttSupportsHotwords(modelType)` | Runtime guard for hotword support |
 | `SttDetectModelResult` | Return of `detectSttModel()` |
-| `STTInitializeOptions` | Auto or custom init union for `createSTT` |
-| `STTInitializeOptionsBase` | Shared fields: `modelSource`, `numThreads?`, `provider?`, `debug?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `modelOptions?`, `ruleFsts?`, … |
+| `SttInitializeOptions` | Auto or custom init union for `createStt` |
+| `SttInitializeOptionsBase` | Shared fields: `modelSource`, `numThreads?`, `provider?`, `debug?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `modelOptions?`, `ruleFsts?`, … |
 | `SttModelOptions` | Aggregate model-specific options (`whisper?`, `senseVoice?`, `canary?`, `funasrNano?`, `qwen3Asr?`, `cohereTranscribe?`) |
 | `SttWhisperModelOptions` | `{ language?, task?, tailPaddings?, enableTokenTimestamps?, enableSegmentTimestamps? }` |
-| `SttSenseVoiceModelOptions` | `{ language?, useItn? }` |
-| `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, usePnc? }` |
-| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, itn?, hotwords? }` |
+| `SttSenseVoiceModelOptions` | `{ language?, enableItn? }` |
+| `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, enablePunctuation? }` (`enablePunctuation`: punctuation and capitalization) |
+| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }` |
 | `SttQwen3AsrModelOptions` | `{ hotwords?, maxTotalLen?, maxNewTokens?, temperature?, topP?, seed? }` |
-| `SttCohereTranscribeModelOptions` | `{ language?, usePunct?, useItn? }` |
+| `SttCohereTranscribeModelOptions` | `{ language?, enablePunctuation?, enableItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
 | `SttTranscribeOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `onSegment`, `linkMap`, `textSkipPlaceholder`, `signal` |
-| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, text, speechSegmentId?, textSegmentId?, tokens?, timestamps?, durations?, lang?, emotion?, event? }`. The ids, token fields and lang / emotion / event are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestamps` count in seconds from the start of the input |
+| `SttSegmentResult` | `onSegment` payload: `{ segmentIndex, segmentCount, startUs, endUs, durationUs, text, speechSegmentId?, textSegmentId?, tokens?, timestampsUs?, durationsUs?, lang?, emotion?, event? }`. The ids, token fields and lang / emotion / event are set for segmented runs; `textSegmentId` is the id the part gets in `textOut` and the link map once the run is done; `timestampsUs` count in µs from the start of the input |
 | `SttTranscribeResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, linkMap? }` |
 | `SttLivePipelineOptions` | Live-overload options: mandatory `segmentation.policy`, optional `onSegment` |
 | `SttEngine` | `transcribe` (offline / live overload), `setConfig`, `destroy` |
 | `SttErrorCode` | Error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
-Streaming-only types (`LiveSttEngine`, `SttPipelineHandle`, `SttPipelineOptions`, `StreamingSttInitOptions`, `EndpointConfig`, …): [stt-streaming.md](stt-streaming.md#types).
+Streaming-only types (`StreamingSttEngine`, `SttPipelineHandle`, `SttPipelineOptions`, `StreamingSttInitializeOptions`, `EndpointConfig`, …): [stt-streaming.md](stt-streaming.md#types).
 
 ### Related buffer types
 
@@ -430,9 +430,10 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load) |
 | `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`; iOS: a live buffer is not recording or the live segment buffer is unknown |
-| `STT_MODEL_DETECTION_FAILED` | iOS: native STT model detection threw |
+| `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
 | `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
+| `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
 | `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer; iOS live path: input live audio buffer) |
 | `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required |
@@ -440,7 +441,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Android, live audio with segmentation: input live audio buffer is unknown |
 | `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: output live text buffer is unknown |
 | `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: live segment buffer is unknown |
-| `OFFLINE_OOM` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
+| `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released **text** buffer id |
 | `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |
 | `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
@@ -458,7 +459,7 @@ Text slice / validation errors are reported via the **textbuffer** pipeline; see
 Load a WAV, run offline STT into a text buffer, then read the transcript slice for UI or export.
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -470,7 +471,7 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const engine = await createSTT({
+const engine = await createStt({
   modelSource: { kind: 'fs', path: '/path/to/whisper' },
   modelType: 'whisper',
 });
@@ -519,16 +520,16 @@ await engine.transcribe(audio, textOut, {
 Keep the STT `OfflineTextBuffer` id and feed it straight into offline punctuation — the punctuated buffer is ready for TTS without copying text in JS.
 
 ```ts
-import { createOfflinePunctuation } from 'react-native-sherpa-onnx/punctuation';
+import { createPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import { createEmptyOfflineTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 await engine.transcribe(audio, textOut);
-const punct = await createOfflinePunctuation({
+const punct = await createPunctuation({
   modelSource: { kind: 'fs', path: '/path/to/punct-ct-transformer' },
 });
 const punctOut = await createEmptyOfflineTextBuffer();
 await punct.punctuate(textOut, punctOut);
-// punctOut is ready for createTTS().synthesize(punctOut, audioOut)
+// punctOut is ready for createTts().synthesize(punctOut, audioOut)
 await releasePipelineTextBuffer(punctOut);
 await punct.destroy();
 ```
@@ -538,8 +539,10 @@ await punct.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/stt_1.png) | ![Example 2](./images/example/stt_2.png) | ![Example 3](./images/example/stt_3.png) |
+| ![Offline STT: model list with Whisper Tiny initialized](./images/example/stt_1.png) | ![Offline STT: loaded buffer, auto segmentation and Transcribe Audio button](./images/example/stt_2.png) | ![Offline STT: transcription result with tokens and JSON export buttons](./images/example/stt_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech-to-Text (offline) screen — left: step 1, the model list with Whisper Tiny initialized; middle: step 2, the loaded audio buffer with auto segmentation settings and the Transcribe Audio button; right: step 3, the transcription result with the token, timestamp and duration sections and the JSON copy and export buttons.*
 
 
 The monorepo example exposes **Speech-to-Text (offline)** (`example/src/screens/stt/STTScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-to-text-offline).

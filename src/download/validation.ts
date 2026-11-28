@@ -8,10 +8,10 @@ import {
 import SherpaOnnx from '../NativeSherpaOnnx';
 
 export type ValidationError =
-  | 'CHECKSUM_MISMATCH'
-  | 'CHECKSUM_FAILED'
-  | 'MISSING_FILES'
-  | 'INSUFFICIENT_DISK_SPACE';
+  | 'DOWNLOAD_CHECKSUM_MISMATCH'
+  | 'DOWNLOAD_CHECKSUM_FAILED'
+  | 'DOWNLOAD_FILES_MISSING'
+  | 'DOWNLOAD_DISK_SPACE_INSUFFICIENT';
 
 export class ValidationResult {
   success: boolean;
@@ -117,7 +117,7 @@ export async function validateChecksum(
     if (actualChecksum.toLowerCase() !== expectedChecksum.toLowerCase()) {
       return new ValidationResult(
         false,
-        'CHECKSUM_MISMATCH',
+        'DOWNLOAD_CHECKSUM_MISMATCH',
         `Checksum mismatch: expected ${expectedChecksum}, got ${actualChecksum}`
       );
     }
@@ -126,7 +126,7 @@ export async function validateChecksum(
   } catch (error) {
     return new ValidationResult(
       false,
-      'CHECKSUM_FAILED',
+      'DOWNLOAD_CHECKSUM_FAILED',
       `Failed to validate checksum: ${String(error)}`
     );
   }
@@ -141,7 +141,7 @@ export async function validateExtractedFiles(
     if (!dirExists) {
       return new ValidationResult(
         false,
-        'MISSING_FILES',
+        'DOWNLOAD_FILES_MISSING',
         `Model directory does not exist: ${modelDir}`
       );
     }
@@ -199,7 +199,7 @@ export async function validateExtractedFiles(
     if (actualFiles.length === 0 && subdirs.length === 0) {
       return new ValidationResult(
         false,
-        'MISSING_FILES',
+        'DOWNLOAD_FILES_MISSING',
         `Extraction failed: directory is empty: ${modelDir}`
       );
     }
@@ -218,7 +218,7 @@ export async function validateExtractedFiles(
     if (!hasModelLikeFiles) {
       return new ValidationResult(
         false,
-        'MISSING_FILES',
+        'DOWNLOAD_FILES_MISSING',
         `Extraction may have failed: no model files (.onnx/.txt/.bin/.json) found under ${modelDir}`
       );
     }
@@ -227,7 +227,7 @@ export async function validateExtractedFiles(
   } catch (error) {
     return new ValidationResult(
       false,
-      'MISSING_FILES',
+      'DOWNLOAD_FILES_MISSING',
       `Failed to validate extracted files: ${String(error)}`
     );
   }
@@ -324,7 +324,7 @@ export async function checkDiskSpace(
 
       return new ValidationResult(
         false,
-        'INSUFFICIENT_DISK_SPACE',
+        'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
         `Insufficient disk space. Available: ${availableGB}GB, Required: ${requiredGB}GB`
       );
     }
@@ -333,7 +333,7 @@ export async function checkDiskSpace(
   } catch (error) {
     return new ValidationResult(
       false,
-      'INSUFFICIENT_DISK_SPACE',
+      'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
       `Failed to check disk space: ${String(error)}`
     );
   }

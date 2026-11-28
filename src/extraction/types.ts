@@ -95,10 +95,10 @@ export type ExtractArchiveOptions = {
   /** AbortSignal to cancel the extraction. */
   signal?: AbortSignal;
   /**
-   * When true, skip the pre-extract integrity probe (JS + native). Default false.
-   * Use only if you already verified the archive yourself.
+   * Pre-extract integrity probe (JS + native). Default `true`; pass `false`
+   * only if you already verified the archive yourself.
    */
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
   /**
    * **Android:** When true (default), the native layer posts a system notification with extraction
    * progress. Set to false to disable (e.g. first-run bundled-model prep with in-app UI only).

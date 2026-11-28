@@ -140,8 +140,8 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     // Parity with separation/STT: surface catchable C++ OOM as OFFLINE_OOM.
     // Does not cover OS low-memory kills or hard native aborts.
     DiarizationProcessResult out;
-    out.errorCode = "OFFLINE_OOM";
-    out.error = "OFFLINE_OOM: Not enough memory for offline diarization";
+    out.errorCode = "DIARIZATION_OUT_OF_MEMORY";
+    out.error = "DIARIZATION_OUT_OF_MEMORY: Not enough memory for offline diarization";
     return out;
   }
 }

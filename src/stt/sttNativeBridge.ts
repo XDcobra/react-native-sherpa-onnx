@@ -1,14 +1,14 @@
 import type {
-  STTAutoInitializeOptions,
-  STTCustomInitializeOptions,
-  STTInitializeOptions,
-  STTInitializeOptionsBase,
+  SttAutoInitializeOptions,
+  SttCustomInitializeOptions,
+  SttInitializeOptions,
+  SttInitializeOptionsBase,
 } from './types';
 import type {
-  OnlineSttInitBridgeOptions,
+  StreamingSttInitBridgeOptions,
   SttInitBridgeOptions,
 } from '../nativeBridge/initBridgeTypes';
-import type { StreamingSttInitOptions } from './streamingTypes';
+import type { StreamingSttInitializeOptions } from './streamingTypes';
 import { resolveStreamingSttCustomConfigPaths } from './streamingCustomConfig';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
@@ -17,10 +17,10 @@ import {
 } from '../nativeBridge/fileSourceBridgeHelpers';
 import { resolveSttCustomConfigPaths } from './customConfig';
 
-export type { OnlineSttInitBridgeOptions, SttInitBridgeOptions };
+export type { StreamingSttInitBridgeOptions, SttInitBridgeOptions };
 
 function appendSharedInitBridgeFields(
-  options: STTInitializeOptionsBase,
+  options: SttInitializeOptionsBase,
   resolved: {
     hotwordsFile?: string;
     bpeVocab?: string;
@@ -57,7 +57,7 @@ function appendSharedInitBridgeFields(
 }
 
 async function resolveSharedFilePaths(
-  options: STTInitializeOptionsBase
+  options: SttInitializeOptionsBase
 ): Promise<{
   hotwordsFile?: string;
   bpeVocab?: string;
@@ -79,13 +79,13 @@ async function resolveSharedFilePaths(
 }
 
 export async function buildSttInitBridgeOptions(
-  options: STTInitializeOptions
+  options: SttInitializeOptions
 ): Promise<SttInitBridgeOptions> {
   const sharedPaths = await resolveSharedFilePaths(options);
   const sharedFields = appendSharedInitBridgeFields(options, sharedPaths);
 
   if (options.initMode === 'custom') {
-    const customOptions = options as STTCustomInitializeOptions;
+    const customOptions = options as SttCustomInitializeOptions;
     const modelPaths = await resolveSttCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
@@ -98,7 +98,7 @@ export async function buildSttInitBridgeOptions(
     };
   }
 
-  const autoOptions = options as STTAutoInitializeOptions;
+  const autoOptions = options as SttAutoInitializeOptions;
   const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
   return {
     initMode: 'auto',
@@ -114,12 +114,12 @@ export async function buildSttInitBridgeOptions(
 }
 
 /**
- * Build bridge options for `initializeOnlineStt` (auto or custom init).
+ * Build bridge options for `initializeStreamingStt` (auto or custom init).
  */
 export async function buildStreamingSttInitBridgeOptions(
-  options: StreamingSttInitOptions,
+  options: StreamingSttInitializeOptions,
   resolvedModelType: string
-): Promise<OnlineSttInitBridgeOptions> {
+): Promise<StreamingSttInitBridgeOptions> {
   const bpeVocab = await resolveOptionalFileSourcePath(options.bpeVocab);
   const shared = appendStreamingInitBridgeFields(options, bpeVocab);
 
@@ -146,10 +146,10 @@ export async function buildStreamingSttInitBridgeOptions(
 }
 
 function appendStreamingInitBridgeFields(
-  options: StreamingSttInitOptions,
+  options: StreamingSttInitializeOptions,
   bpeVocab: string | undefined
 ): Omit<
-  OnlineSttInitBridgeOptions,
+  StreamingSttInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
   const ep = options.endpointConfig;
@@ -187,29 +187,29 @@ function appendStreamingInitBridgeFields(
     ...(ep?.rule1?.mustContainNonSilence !== undefined
       ? { rule1MustContainNonSilence: ep.rule1.mustContainNonSilence }
       : {}),
-    ...(ep?.rule1?.minTrailingSilence !== undefined
-      ? { rule1MinTrailingSilence: ep.rule1.minTrailingSilence }
+    ...(ep?.rule1?.minTrailingSilenceMs !== undefined
+      ? { rule1MinTrailingSilenceMs: ep.rule1.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule1?.minUtteranceLength !== undefined
-      ? { rule1MinUtteranceLength: ep.rule1.minUtteranceLength }
+    ...(ep?.rule1?.minUtteranceLengthMs !== undefined
+      ? { rule1MinUtteranceLengthMs: ep.rule1.minUtteranceLengthMs }
       : {}),
     ...(ep?.rule2?.mustContainNonSilence !== undefined
       ? { rule2MustContainNonSilence: ep.rule2.mustContainNonSilence }
       : {}),
-    ...(ep?.rule2?.minTrailingSilence !== undefined
-      ? { rule2MinTrailingSilence: ep.rule2.minTrailingSilence }
+    ...(ep?.rule2?.minTrailingSilenceMs !== undefined
+      ? { rule2MinTrailingSilenceMs: ep.rule2.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule2?.minUtteranceLength !== undefined
-      ? { rule2MinUtteranceLength: ep.rule2.minUtteranceLength }
+    ...(ep?.rule2?.minUtteranceLengthMs !== undefined
+      ? { rule2MinUtteranceLengthMs: ep.rule2.minUtteranceLengthMs }
       : {}),
     ...(ep?.rule3?.mustContainNonSilence !== undefined
       ? { rule3MustContainNonSilence: ep.rule3.mustContainNonSilence }
       : {}),
-    ...(ep?.rule3?.minTrailingSilence !== undefined
-      ? { rule3MinTrailingSilence: ep.rule3.minTrailingSilence }
+    ...(ep?.rule3?.minTrailingSilenceMs !== undefined
+      ? { rule3MinTrailingSilenceMs: ep.rule3.minTrailingSilenceMs }
       : {}),
-    ...(ep?.rule3?.minUtteranceLength !== undefined
-      ? { rule3MinUtteranceLength: ep.rule3.minUtteranceLength }
+    ...(ep?.rule3?.minUtteranceLengthMs !== undefined
+      ? { rule3MinUtteranceLengthMs: ep.rule3.minUtteranceLengthMs }
       : {}),
   };
 }

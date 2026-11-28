@@ -55,8 +55,8 @@ Both target mobile platforms are already equipped with the necessary symbols in 
 ```mermaid
 flowchart TB
   subgraph TS ["TypeScript SDK Layer (src/language-identification/)"]
-    CLI["createLanguageIdentification(options)"]
-    API["LanguageIdentificationEngine"]
+    CLI["createLanguageId(options)"]
+    API["LanguageIdEngine"]
     DETECT["detectLanguageIdModel()"]
   end
 
@@ -111,7 +111,7 @@ Our SDK directly addresses **Inter-Sentential Code-Switching** in two powerful w
 - **Live / Streaming:** Emits an **`onLanguageChanged`** event the exact moment speech switches to a different language, enabling instantaneous app reactions (updating UI flags, switching downstream TTS voices, or reconfiguring STT hints).
 
 ### 4.2 `LanguageIdSpeechSegmentPayload` on SegmentBuffers
-Following the architecture of Speaker Identification (`SidSpeechSegmentPayload`) and Diarization (`DiarizationSegmentPayload`), Language ID extends `SpeechSegmentPayload` in `src/segmentbuffer/types.ts`:
+Following the architecture of Speaker Identification (`SpeakerIdentificationSpeechSegmentPayload`) and Diarization (`DiarizationSegmentPayload`), Language ID extends `SpeechSegmentPayload` in `src/segmentbuffer/types.ts`:
 
 ```typescript
 export interface LanguageIdSpeechSegmentPayload {
@@ -136,7 +136,7 @@ When downstream STT processes the segment buffer, each segment already carries i
 ### 5.1 Module Structure
 ```
 src/language-identification/
-├── index.ts                     # Public entry point (createLanguageIdentification, types, detect)
+├── index.ts                     # Public entry point (createLanguageId, types, detect)
 ├── types.ts                     # Core options, results, events, and engine interfaces
 ├── languageIdNativeBridge.ts    # Native TurboModule calls and option normalizers
 ├── orchestrate.ts               # Offline segmentation pipeline & code-switching analysis
@@ -149,7 +149,7 @@ src/language-identification/
 ### 5.2 Public Types & Interfaces
 
 ```typescript
-export interface LanguageIdentificationInitializeOptions {
+export interface LanguageIdInitializeOptions {
   /** Model directory or explicit model files (Whisper multilingual encoder + decoder). */
   modelSource: ModelSource;
   /** Quantization preference ('auto' | 'int8' | 'fp16' | 'fp32'). Defaults to 'auto'. */
@@ -163,7 +163,7 @@ export interface LanguageIdentificationInitializeOptions {
 }
 
 /** Result for single-chunk / oneshot offline evaluation (<= 30s). */
-export interface LanguageIdentificationResult {
+export interface LanguageIdResult {
   /** Two-letter ISO language code, e.g. 'en', 'de', 'fr', 'zh'. */
   lang: string;
   /** Processing duration in milliseconds. */
@@ -212,7 +212,7 @@ export interface LanguageIdSegmentEvent {
 }
 
 /** Detailed result for long-form offline audio with code-switching analysis. */
-export interface SegmentedLanguageIdentificationResult {
+export interface SegmentedLanguageIdResult {
   /** Dominant language across all speech (duration-weighted). */
   dominantLanguage: string;
   /** Duration-weighted distribution of languages (fractions summing to 1.0, e.g. { en: 0.65, de: 0.35 }). */
@@ -225,7 +225,7 @@ export interface SegmentedLanguageIdentificationResult {
   processingTimeMs: number;
 }
 
-export interface LanguageIdentificationOptions {
+export interface LanguageIdOptions {
   /** Segmentation policy for long-form audio. If omitted or 'off', runs oneshot (<= 30s). */
   segmentation?: {
     mode?: 'off' | 'auto';
@@ -241,7 +241,7 @@ export interface LanguageIdentificationOptions {
   targetSegmentBuffer?: OfflineSegmentBufferRef | string;
 }
 
-export interface LanguageIdentificationLivePipelineOptions {
+export interface LanguageIdLivePipelineOptions {
   /** Mandatory segmentation policy (live-overload contract). */
   segmentation: {
     mode: 'auto';
@@ -257,10 +257,10 @@ export interface LanguageIdentificationLivePipelineOptions {
 }
 ```
 
-### 5.3 Engine Method Signatures (`LanguageIdentificationEngine`)
+### 5.3 Engine Method Signatures (`LanguageIdEngine`)
 
 ```typescript
-export interface LanguageIdentificationEngine {
+export interface LanguageIdEngine {
   readonly instanceId: string;
 
   /**
@@ -269,7 +269,7 @@ export interface LanguageIdentificationEngine {
    */
   identify(
     audio: OfflineAudioBufferRef | string
-  ): Promise<LanguageIdentificationResult>;
+  ): Promise<LanguageIdResult>;
 
   /**
    * Mode 2: Offline Segmented (Long-form Audio & Code-Switching)
@@ -278,8 +278,8 @@ export interface LanguageIdentificationEngine {
    */
   identify(
     audio: OfflineAudioBufferRef | string,
-    options: LanguageIdentificationOptions & { segmentation: { mode: 'auto'; policy: SegmentationPolicy } }
-  ): Promise<SegmentedLanguageIdentificationResult>;
+    options: LanguageIdOptions & { segmentation: { mode: 'auto'; policy: SegmentationPolicy } }
+  ): Promise<SegmentedLanguageIdResult>;
 
   /**
    * Mode 3: Live Overload (Real-time Streaming)
@@ -289,7 +289,7 @@ export interface LanguageIdentificationEngine {
   identify(
     audioIn: LiveAudioBufferRef | string,
     textOut: LiveTextBufferRef | string,
-    options: LanguageIdentificationLivePipelineOptions
+    options: LanguageIdLivePipelineOptions
   ): Promise<StreamingPipelineHandle>;
 
   /**
@@ -393,7 +393,7 @@ export interface LanguageIdentificationEngine {
 | Phase | Tasks | Deliverables |
 |---|---|---|
 | **Phase 1: Foundation & Detect** | • Add `ModelCategory.LanguageId` / `slid` to enums and downloads<br>• Add `LanguageIdSpeechSegmentPayload` to `src/segmentbuffer/types.ts`<br>• Implement C++ detector `sherpa-onnx-model-detect-slid.cpp` with metadata validation<br>• Add native detection bindings in JNI and ObjC++<br>• C++ & TS model detect unit tests | Detection parity for Whisper multilingual models across Android, iOS, and TS |
-| **Phase 2: Offline Native Engine & Oneshot** | • Implement Android `SherpaOnnxLanguageIdHelper.kt`<br>• Implement iOS `SherpaOnnx+LanguageId.mm`<br>• Wire native bridge methods (`initializeLanguageId`, `identifyLanguageOffline`, `releaseLanguageId`)<br>• Implement `createLanguageIdentification` TS engine (Oneshot mode $\le 30$s) | Working offline language identification for short audio buffers |
+| **Phase 2: Offline Native Engine & Oneshot** | • Implement Android `SherpaOnnxLanguageIdHelper.kt`<br>• Implement iOS `SherpaOnnx+LanguageId.mm`<br>• Wire native bridge methods (`initializeLanguageId`, `identifyLanguageOffline`, `releaseLanguageId`)<br>• Implement `createLanguageId` TS engine (Oneshot mode $\le 30$s) | Working offline language identification for short audio buffers |
 | **Phase 3: Long-Form Segmentation & Code-Switching** | • Implement `orchestrate.ts` for segmented audio files<br>• Track language transitions and calculate duration-weighted `distribution`<br>• Emit `onSegment` and `onLanguageChanged` events<br>• Support annotating `targetSegmentBuffer` with `LanguageIdSpeechSegmentPayload`<br>• Implement `labelOfflineSegments` | Processing multi-minute audio files without 30s truncation; rich code-switching timeline |
 | **Phase 4: Live Overload (Streaming)** | • Implement `SlidOfflineLivePipelineWorker` on Android and iOS<br>• Wire `LiveAudioBuffer` ➔ `LiveSegmentBuffer` ➔ `LiveTextBuffer`<br>• Implement `engine.identify(liveAudio, liveText, options)` TS overload<br>• Real-time `onSegment` and `onLanguageChanged` events | Real-time streaming language identification from microphone with instant switch alerts |
 | **Phase 5: Showcase & Verification** | • Add Language ID showcase screen to example app (supporting Oneshot, File Code-Switching, and Live Mic)<br>• Test with Whisper tiny/base multilingual models<br>• Multi-language test suite (German, English, Spanish, Chinese, French)<br>• Update documentation (`docs/language-identification-offline.md`, `docs/language-identification-live.md`, `README.md`) | Fully verified feature with developer documentation and interactive demo |

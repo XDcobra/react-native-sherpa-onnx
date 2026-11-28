@@ -47,10 +47,10 @@ import type {
   OcrElement,
   OcrElementKind,
   OcrEngine,
-  OcrFamily,
+  OcrConcreteModelType,
   OcrEngineForInit,
   OcrInitializeOptions,
-  OcrInstructionFamily,
+  OcrInstructionModelType,
   OcrInstructionOf,
   OcrModelType,
   OcrProgressNativeEvent,
@@ -62,6 +62,7 @@ import {
   OCR_PROGRESS_MIN_INTERVAL_MS,
   OcrErrorCode,
 } from './types';
+import { sdkError } from '../sdkError';
 
 type NativeSubscription = { remove: () => void };
 
@@ -71,7 +72,7 @@ const getNative = (): Spec =>
 let ocrInstanceCounter = 0;
 let opIdCounter = 0;
 
-function asOcrFamily(raw: string | undefined): OcrFamily {
+function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   if (
     raw === 'ppocr' ||
     raw === 'doctr' ||
@@ -87,7 +88,7 @@ function asOcrFamily(raw: string | undefined): OcrFamily {
 }
 
 function assertNativeCapabilities(
-  family: OcrFamily,
+  family: OcrConcreteModelType,
   reported: {
     tasks?: string[];
     granularities?: string[];
@@ -231,7 +232,7 @@ function pathFromRaw(value: unknown): string | undefined {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectOcrModel(
@@ -288,57 +289,23 @@ export async function detectOcrModel(
   });
 
   const pathsRaw = raw.paths ?? {};
-  const filesRaw = (raw.files ?? {}) as Record<string, unknown>;
-  const det =
-    pathFromRaw(pathsRaw.det) ??
-    pathFromRaw(filesRaw.det) ??
-    pathFromRaw(raw.detPath);
-  const rec =
-    pathFromRaw(pathsRaw.rec) ??
-    pathFromRaw(filesRaw.rec) ??
-    pathFromRaw(raw.recPath);
-  const cls =
-    pathFromRaw(pathsRaw.cls) ??
-    pathFromRaw(filesRaw.cls) ??
-    pathFromRaw(raw.clsPath);
-  const recDict =
-    pathFromRaw(pathsRaw.rec_dict) ??
-    pathFromRaw(filesRaw.recInferenceYml) ??
-    pathFromRaw(filesRaw.rec_dict) ??
-    pathFromRaw(raw.recDictPath);
-  const manifest =
-    pathFromRaw(pathsRaw.manifest) ??
-    pathFromRaw(filesRaw.manifest) ??
-    pathFromRaw(raw.manifestPath);
-  const visionEncoder =
-    pathFromRaw(pathsRaw.vision_encoder) ??
-    pathFromRaw(filesRaw.vision_encoder);
-  const visionEncoderData =
-    pathFromRaw(pathsRaw.vision_encoder_data) ??
-    pathFromRaw(filesRaw.vision_encoder_data);
-  const embedTokens =
-    pathFromRaw(pathsRaw.embed_tokens) ?? pathFromRaw(filesRaw.embed_tokens);
-  const embedTokensData =
-    pathFromRaw(pathsRaw.embed_tokens_data) ??
-    pathFromRaw(filesRaw.embed_tokens_data);
-  const embedding =
-    pathFromRaw(pathsRaw.embedding) ?? pathFromRaw(filesRaw.embedding);
-  const embeddingData =
-    pathFromRaw(pathsRaw.embedding_data) ??
-    pathFromRaw(filesRaw.embedding_data);
-  const decoder =
-    pathFromRaw(pathsRaw.decoder) ?? pathFromRaw(filesRaw.decoder);
-  const decoderData =
-    pathFromRaw(pathsRaw.decoder_data) ?? pathFromRaw(filesRaw.decoder_data);
-  const tokenizer =
-    pathFromRaw(pathsRaw.tokenizer) ?? pathFromRaw(filesRaw.tokenizer);
-  const patchEmbed =
-    pathFromRaw(pathsRaw.patch_embed) ?? pathFromRaw(filesRaw.patch_embed);
-  const patchEmbedData =
-    pathFromRaw(pathsRaw.patch_embed_data) ??
-    pathFromRaw(filesRaw.patch_embed_data);
-  const posEmbed =
-    pathFromRaw(pathsRaw.pos_embed) ?? pathFromRaw(filesRaw.pos_embed);
+  const det = pathFromRaw(pathsRaw.det);
+  const rec = pathFromRaw(pathsRaw.rec);
+  const cls = pathFromRaw(pathsRaw.cls);
+  const recDict = pathFromRaw(pathsRaw.rec_dict);
+  const manifest = pathFromRaw(pathsRaw.manifest);
+  const visionEncoder = pathFromRaw(pathsRaw.vision_encoder);
+  const visionEncoderData = pathFromRaw(pathsRaw.vision_encoder_data);
+  const embedTokens = pathFromRaw(pathsRaw.embed_tokens);
+  const embedTokensData = pathFromRaw(pathsRaw.embed_tokens_data);
+  const embedding = pathFromRaw(pathsRaw.embedding);
+  const embeddingData = pathFromRaw(pathsRaw.embedding_data);
+  const decoder = pathFromRaw(pathsRaw.decoder);
+  const decoderData = pathFromRaw(pathsRaw.decoder_data);
+  const tokenizer = pathFromRaw(pathsRaw.tokenizer);
+  const patchEmbed = pathFromRaw(pathsRaw.patch_embed);
+  const patchEmbedData = pathFromRaw(pathsRaw.patch_embed_data);
+  const posEmbed = pathFromRaw(pathsRaw.pos_embed);
 
   const paths =
     det ||
@@ -430,7 +397,7 @@ function missingExtras(): never {
 
 function readVlmBase(
   raw: OcrRecognizeNativeResult,
-  family: OcrInstructionFamily
+  family: OcrInstructionModelType
 ): {
   rawText: string;
   complete: boolean;
@@ -453,7 +420,7 @@ function readVlmBase(
   };
 }
 
-function readInstruction<F extends OcrInstructionFamily>(
+function readInstruction<F extends OcrInstructionModelType>(
   raw: OcrRecognizeNativeResult,
   family: F
 ): OcrInstructionOf<F> {
@@ -462,12 +429,12 @@ function readInstruction<F extends OcrInstructionFamily>(
       ? raw.instructionSpec
       : encodeOcrRecognizeSpec(family);
   const decoded = decodeOcrRecognizeSpec(spec);
-  if (decoded.family !== family) {
+  if (decoded.modelType !== family) {
     throw Object.assign(
       new Error(
-        `instructionSpec family ${decoded.family} does not match ${family}`
+        `instructionSpec model type ${decoded.modelType} does not match ${family}`
       ),
-      { code: OcrErrorCode.INSTRUCTION_FAMILY_MISMATCH }
+      { code: OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH }
     );
   }
   return decoded.instruction as OcrInstructionOf<F>;
@@ -558,7 +525,7 @@ function readRecognizeResult(
   ) {
     const vlm = readVlmBase(raw, family);
     return {
-      family,
+      modelType: family,
       instruction: readInstruction(raw, family),
       spanCount: raw.spanCount,
       raw: vlm.rawText,
@@ -568,7 +535,7 @@ function readRecognizeResult(
       stopReason: vlm.stopReason,
     } as OcrRecognizeResult;
   }
-  return { family, spanCount: raw.spanCount };
+  return { modelType: family, spanCount: raw.spanCount };
 }
 
 /**
@@ -577,14 +544,14 @@ function readRecognizeResult(
  * @throws {Error} `OCR_INTERNAL_ERROR` — family could not be resolved.
  * @throws {Error} `OCR_CAPABILITIES_MISMATCH` — native tasks/granularities do not match the family.
  */
-export async function createOCR<O extends OcrInitializeOptions>(
+export async function createOcr<O extends OcrInitializeOptions>(
   options: O
 ): Promise<OcrEngineForInit<O>> {
   const instanceId = `ocr_${++ocrInstanceCounter}`;
   const bridge = await buildOcrInitBridgeOptions(options);
   if (__DEV__) {
     console.log(
-      `[SherpaOnnx:ocr] createOCR instance=${instanceId} mode=${
+      `[SherpaOnnx:ocr] createOcr instance=${instanceId} mode=${
         bridge.initMode ?? 'auto'
       } type=${bridge.modelType} dir=${bridge.modelDir ?? '(custom paths)'}`
     );
@@ -607,7 +574,7 @@ export async function createOCR<O extends OcrInitializeOptions>(
 
   const engine = {
     instanceId,
-    family: resolvedFamily,
+    modelType: resolvedFamily,
     capabilities: OCR_CAPABILITIES[resolvedFamily],
     async recognize(
       imageBuffer: Parameters<OcrEngine['recognize']>[0],
@@ -625,10 +592,11 @@ export async function createOCR<O extends OcrInitializeOptions>(
         const liveInfo = await getNative().getOfflineImageBufferInfo(imageId);
         if (liveInfo.state !== 'finished') {
           throw Object.assign(
-            new Error(
-              `ERR_IMAGE_INVALID_STATE: OCR requires a finished live image buffer`
+            sdkError(
+              'IMAGE_INVALID_STATE',
+              `OCR requires a finished live image buffer`
             ),
-            { code: 'ERR_IMAGE_INVALID_STATE' }
+            { code: 'IMAGE_INVALID_STATE' }
           );
         }
       }
@@ -682,7 +650,7 @@ export async function createOCR<O extends OcrInitializeOptions>(
     async destroy() {
       if (destroyed) return;
       destroyed = true;
-      await getNative().unloadOcr(instanceId);
+      await getNative().destroyOcr(instanceId);
       if (__DEV__) {
         console.log(`[SherpaOnnx:ocr] destroy instance=${instanceId}`);
       }
@@ -695,10 +663,8 @@ export async function createOCR<O extends OcrInitializeOptions>(
 export type {
   OcrModelType,
   OcrConcreteModelType,
-  OcrFamily,
-  OcrGranularity,
   OcrPixelRect,
-  OcrInstructionFamily,
+  OcrInstructionModelType,
   OcrInstructionOf,
   OcrTaskOf,
   OcrDocVlmElement,
@@ -714,7 +680,6 @@ export type {
   OcrProgressPhase,
   OcrDbDetectorOptions,
   OcrPpocrOptions,
-  OcrDoctrOptions,
   OcrVlmOptions,
   OcrPaddleocrVlOptions,
   OcrPaddleocrVlTask,
@@ -754,6 +719,7 @@ export {
 } from './customConfig';
 
 export type { OcrDetectModelResult } from '../types/modelDetect';
+export type { TextSpatialSpanLevel } from '../textbuffer/types';
 
 export {
   OcrErrorCode,

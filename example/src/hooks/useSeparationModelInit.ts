@@ -5,11 +5,11 @@ import {
   createSeparation,
   detectSeparationModel,
   type SeparationEngine,
-  type SeparationModelType,
+  type SeparationConcreteModelType,
   type SpleeterCustomConfig,
   type UvrCustomConfig,
 } from 'react-native-sherpa-onnx/separation';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSeparationCache,
   getSeparationCache,
@@ -88,7 +88,7 @@ export function useSeparationModelInit(
     null
   );
   const [selectedModelKind, setSelectedModelKind] =
-    useState<SeparationModelType | null>(null);
+    useState<SeparationConcreteModelType | null>(null);
   const [numStems, setNumStems] = useState(2);
   const [modelSampleRate, setModelSampleRate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -156,7 +156,7 @@ export function useSeparationModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const detectResult = await detectSeparationModel(modelSource, {
           modelType: 'auto',
@@ -171,7 +171,8 @@ export function useSeparationModelInit(
           detectResult.modelType === 'spleeter' ||
           detectResult.modelType === 'uvr'
             ? detectResult.modelType
-            : (detectResult.detectedModels[0]?.type as SeparationModelType);
+            : (detectResult.detectedModels[0]
+                ?.type as SeparationConcreteModelType);
 
         const engine = await createSeparation({
           modelSource,
@@ -271,7 +272,7 @@ export function useSeparationModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult = await fillSeparationCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
+        modelPath,
         { modelTypeOverride: customInitForm.modelType }
       );
       setCustomInitForm({

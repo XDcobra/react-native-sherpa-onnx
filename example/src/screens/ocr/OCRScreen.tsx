@@ -15,7 +15,7 @@ import {
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
-  type OcrGranularity,
+  type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrContent,
   type OcrPixelRect,
@@ -32,7 +32,7 @@ import {
 import {
   OfflineImageBufferAnnotatedView,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyOfflineTextBuffer,
@@ -217,7 +217,7 @@ export default function OCRScreen() {
   const [graniteTask, setGraniteTask] = useState<OcrTaskOf<'doc_vlm'>>('page');
   const [graniteElement, setGraniteElement] =
     useState<OcrDocVlmElement>('table');
-  const [granularity, setGranularity] = useState<OcrGranularity>('line');
+  const [granularity, setGranularity] = useState<TextSpatialSpanLevel>('line');
   const [vlmRaw, setVlmRaw] = useState<OcrVlmRawMode>('accepted');
   const [cropX, setCropX] = useState('');
   const [cropY, setCropY] = useState('');
@@ -245,7 +245,7 @@ export default function OCRScreen() {
       return;
     }
     const allowed = OCR_CAPABILITIES[family]
-      .granularities as readonly OcrGranularity[];
+      .granularities as readonly TextSpatialSpanLevel[];
     const next = allowed[0] ?? 'line';
     if (!allowed.includes(granularity) && next !== granularity) {
       setGranularity(next);
@@ -263,7 +263,7 @@ export default function OCRScreen() {
       const rasterId = rasterBufferIdRef.current;
       rasterBufferIdRef.current = null;
       if (rasterId) {
-        releaseOfflineImageBuffer(rasterId).catch(() => {});
+        releasePipelineImageBuffer(rasterId).catch(() => {});
       }
     };
   }, []);
@@ -300,7 +300,7 @@ export default function OCRScreen() {
     const id = rasterBufferIdRef.current;
     rasterBufferIdRef.current = null;
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 
@@ -442,7 +442,7 @@ export default function OCRScreen() {
     }
 
     const needsRegion =
-      engine.family === 'doc_vlm' &&
+      engine.modelType === 'doc_vlm' &&
       (graniteTask === 'regionText' || graniteTask === 'identifyElement');
     const crop = needsRegion
       ? null
@@ -481,15 +481,15 @@ export default function OCRScreen() {
           progressBoxRef.current?.apply(p);
         },
         ...(crop ? { crop } : {}),
-        ...(engine.family === 'doc_vlm' ? { raw: vlmRaw } : {}),
+        ...(engine.modelType === 'doc_vlm' ? { raw: vlmRaw } : {}),
       };
       const page =
-        engine.family === 'paddleocr_vl'
+        engine.modelType === 'paddleocr_vl'
           ? await engine.recognize(imageInfo.bufferId, textOut, {
               ...shared,
               instruction: { task: paddleocrVlTask },
             })
-          : engine.family === 'doc_vlm'
+          : engine.modelType === 'doc_vlm'
           ? graniteTask === 'element'
             ? await engine.recognize(imageInfo.bufferId, textOut, {
                 ...shared,
@@ -507,7 +507,7 @@ export default function OCRScreen() {
                 ...shared,
                 instruction: { task: 'page' },
               })
-          : engine.family === 'nemotron_parse'
+          : engine.modelType === 'nemotron_parse'
           ? await engine.recognize(imageInfo.bufferId, textOut, {
               ...shared,
               instruction: OCR_DEFAULT_INSTRUCTIONS.nemotron_parse,
@@ -547,7 +547,7 @@ export default function OCRScreen() {
       });
       if (__DEV__) {
         console.log('[OCR] recognize result', {
-          family: page.family,
+          family: page.modelType,
           spanCount: page.spanCount,
           textLen: text.length,
           spatial: spatial.length,
@@ -562,9 +562,11 @@ export default function OCRScreen() {
       setResultTab(
         pickDefaultOcrResultTab({
           origin: 'ocr',
-          family: page.family,
+          family: page.modelType,
           paddleocrVlTask:
-            page.family === 'paddleocr_vl' ? page.instruction.task : undefined,
+            page.modelType === 'paddleocr_vl'
+              ? page.instruction.task
+              : undefined,
           incomplete: vlm != null && !vlm.complete,
           tabs,
         })
@@ -888,7 +890,7 @@ export default function OCRScreen() {
               <Text style={styles.mono}>
                 origin={resultOrigin ?? 'ocr'}
                 {resultMeta
-                  ? `\nfamily=${resultMeta.family}\nspanCount=${resultMeta.spanCount}`
+                  ? `\nmodelType=${resultMeta.modelType}\nspanCount=${resultMeta.spanCount}`
                   : `\nspanCount=${spans.length}`}
                 {vlmExtras
                   ? `\ninstruction=${JSON.stringify(

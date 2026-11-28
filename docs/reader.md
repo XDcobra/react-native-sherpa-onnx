@@ -85,7 +85,7 @@ function Book({ source }: { source: FileSource }) {
 ```ts
 const result = await tts.synthesize(textIn, audioOut, { segmentation: { mode: 'auto' }, timeline: true });
 const timeline = await createReadAloudTimeline(doc, { text: textIn, tts: result.timeline! });
-const highlights = useReadAloudHighlights(timeline, positionMs); // positionMs from PcmPlayer onPosition
+const highlights = useReadAloudHighlights(timeline, positionUs); // positionUs: PcmPlayer onPosition positionUs
 ```
 
 Details: [Read aloud](#read-aloud).
@@ -235,7 +235,7 @@ await saveReaderRecognition(doc, { kind: 'app', base: 'documents', path: 'book.o
 doc = await loadReaderRecognition(doc, { kind: 'app', base: 'documents', path: 'book.ocr' });
 ```
 
-Saves the document's recognized pages to a sidecar file, and loads them back in a later session without running OCR again. Loading rejects a file of another book (`documentKey`), of another model (when you pass `modelId` on save and load and they differ), and one with pages this document does not have (`ERR_READER_SIDECAR_MISMATCH`). It also rejects a corrupt file (`ERR_READER_SIDECAR_INVALID`).
+Saves the document's recognized pages to a sidecar file, and loads them back in a later session without running OCR again. Loading rejects a file of another book (`documentKey`), of another model (when you pass `modelId` on save and load and they differ), and one with pages this document does not have (`READER_SIDECAR_MISMATCH`). It also rejects a corrupt file (`READER_SIDECAR_INVALID`).
 
 #### `computeDocumentKey(source)`
 
@@ -308,7 +308,7 @@ Blocks in reading order with ID, type, `textHash`, `textRange` and optionally th
 
 ```ts
 function getReaderSentences(doc: ReaderDocument, blockIds: readonly string[]): Promise<ReaderSentence[]>;
-// ReaderSentence = { blockId, index, start, end } (UTF-16 in the block text, end exclusive)
+// ReaderSentence = { blockId, index, utf16Start, utf16End } (UTF-16 in the block text, end exclusive)
 ```
 
 ```ts
@@ -326,7 +326,7 @@ Sentence ranges of the given blocks, by the same shared rules as `selectionSnap:
 | Initials and ordinals | `J. R. R. Tolkien`, `A. Smith` stay whole (not `I.`); `1. Januar`, `3. und`, `19. Jh.` stay whole, `5. Danach` ends |
 | Line break, end of text | always end a sentence, also after an abbreviation (`Call the Dr.`) |
 | Blocks without text | no sentences (images, pages, separators) |
-| Unknown block ID | rejects with `ERR_READER_INVALID_ARGUMENT` |
+| Unknown block ID | rejects with `READER_INVALID_ARGUMENT` |
 
 Note: read-aloud sentences come from the TTS segments, not from these rules.
 
@@ -487,30 +487,30 @@ const timeline = await createReadAloudTimeline(doc, { slice, tts: result.timelin
 
 Turns the timeline of one synthesis (`tts.synthesize(…, { timeline: true })`) into sentences and words with reader ranges and playback times. The synthesized text is a `slice` from `createReaderTextSlice` (its buffer is `text`), or `text` with `textOffset` for a part of the document's text buffer. Options: `granularity` (`'sentence'`, `'word'`, `'both'`), `words.timing` for exact word times, `words.split` for your own word splitter.
 
-#### `timeline.at(ms)`
+#### `timeline.at(positionUs)`
 
 ```ts
-at(ms: number): { sentence: ReadAloudUnit | null; word: ReadAloudUnit | null };
+at(positionUs: number): { sentence: ReadAloudUnit | null; word: ReadAloudUnit | null };
 ```
 
 ```ts
-const { sentence, word } = timeline.at(positionMs);
+const { sentence, word } = timeline.at(positionUs);
 ```
 
 The sentence and word being spoken at a playback position, for your own logic (captions, analytics, a "repeat sentence" button).
 
-#### `useReadAloudHighlights(timeline, positionMs, options?)`
+#### `useReadAloudHighlights(timeline, positionUs, options?)`
 
 ```ts
 function useReadAloudHighlights(
   timeline: ReadAloudTimeline | null,
-  positionMs: number | null,
+  positionUs: number | null,
   options?: ReadAloudHighlightOptions
 ): ReaderHighlight[];
 ```
 
 ```ts
-const spoken = useReadAloudHighlights(timeline, positionMs, { show: 'both', wordStyle: { style: 'underline' } });
+const spoken = useReadAloudHighlights(timeline, positionUs, { show: 'both', wordStyle: { style: 'underline' } });
 ```
 
 React hook that returns the highlights for the units being spoken. The array only changes when the sentence or word changes, so the view updates at word rate, not at the rate of the position callback.
@@ -556,10 +556,10 @@ When the theme changes, the first visible line stays in place. The same holds fo
 | `onSectionEnd` | `{ sectionId, blockId }` | The last block of a section came into view while reading continuously. Fires once per transition into view. |
 | `onJump` | `ReaderJump` | The position moved more than `jumpThreshold` blocks, or the user dragged the scroll indicator. The app decides whether the jump counts as read. |
 | `onTap` | `ReaderTap` `{ blockId, offset? }` | A tap on a row (not on inserts, not on a marker view), for example to toggle toolbars. `offset` is the UTF-16 offset of the tapped character in the block; absent on image and separator rows. A tap that only ends a text selection does not fire. |
-| `onSelectionAction` | `ReaderSelectionAction` `{ itemId, blockId, start, end, text, sentenceStart, sentenceEnd }` | A `selectionMenuItems` entry was chosen. `start` / `end` is the (snapped) selection in the block, `sentenceStart` / `sentenceEnd` the sentences it touches as one range. The selection is cleared afterwards. |
+| `onSelectionAction` | `ReaderSelectionAction` `{ itemId, blockId, utf16Start, utf16End, text, sentenceUtf16Start, sentenceUtf16End }` | A `selectionMenuItems` entry was chosen. `utf16Start` / `utf16End` is the (snapped) selection in the block, `sentenceUtf16Start` / `sentenceUtf16End` the sentences it touches as one range. The selection is cleared afterwards. |
 | `onMarkerPress` | `{ id, blockId }` | A marker view was tapped (outside its own pressable children) or activated with VoiceOver / TalkBack. |
 | `onFollowChange` | `{ following, reason }` | Follow scrolling paused (`'user'`) or resumed (`'resumed'`, `'command'`). |
-| `onError` | `{ code, message }` | For example `ERR_READER_NOT_FOUND` for a released document, or `ERR_READER_INVALID_ARGUMENT` for a highlight with unknown block IDs. |
+| `onError` | `{ code, message }` | For example `READER_NOT_FOUND` for a released document, or `READER_INVALID_ARGUMENT` for a highlight with unknown block IDs. |
 
 Rules (shared C++ tracker, identical on iOS and Android):
 
@@ -599,7 +599,7 @@ With `selectable`, a long press selects text with the platform's handles and men
   selectable
   selectionSnap="sentence"
   selectionMenuItems={[{ id: 'note', title: 'Note', systemImage: 'text.bubble' }]}
-  onSelectionAction={(a) => addNote(a.blockId, a.sentenceStart, a.sentenceEnd, a.text)}
+  onSelectionAction={(a) => addNote(a.blockId, a.sentenceUtf16Start, a.sentenceUtf16End, a.text)}
 />
 ```
 
@@ -620,7 +620,7 @@ With `selectable`, a long press selects text with the platform's handles and men
   document={doc}
   markers={[
     { id: 'p12', blockId: 's3.b12', accessibilityLabel: '3 notes' }, // the paragraph
-    { id: 'p12:s2', blockId: 's3.b12', start: 40, end: 97 }, // a sentence
+    { id: 'p12:s2', blockId: 's3.b12', utf16Start: 40, utf16End: 97 }, // a sentence
   ]}
   renderMarker={(id) => <NoteBubble count={counts.get(id) ?? 0} />}
   onMarkerPress={({ id }) => openNotes(id)}
@@ -630,7 +630,7 @@ With `selectable`, a long press selects text with the platform's handles and men
 | Prop / field | Description |
 | --- | --- |
 | `markers[].id` | Unique, stable ID; passed to `renderMarker` and `onMarkerPress`. |
-| `markers[].blockId`, `start?`, `end?` | Anchor: the block's first line, or the line of the range's last character (UTF-16, `end` exclusive). |
+| `markers[].blockId`, `utf16Start?`, `utf16End?` | Anchor: the block's first line, or the line of the range's last character (UTF-16, `utf16End` exclusive). |
 | `markers[].accessibilityLabel` | Read by VoiceOver / TalkBack; default: the text inside the view. |
 | `renderMarker(id)` | Any view, any size. Without it markers are not shown, not tappable and not read by screen readers. |
 | `markerHitSize` | Side of the square hit area centered on the view (pt / dp). Default 44 (iOS) / 48 (Android); never smaller than the view. |
@@ -642,7 +642,7 @@ With `selectable`, a long press selects text with the platform's handles and men
 - **Accessibility:** each marker view is one button for VoiceOver / TalkBack with `accessibilityLabel`; activating it fires `onMarkerPress`. VoiceOver reads it after its row's text; TalkBack reads the visible marker views after the visible rows.
 - **Cost:** markers are compared by `id` and anchor; a change re-places only the affected visible rows (no relayout). Only a few dozen views are mounted at a time, however many markers there are; flinging through 200 markers in the example stays smooth.
 - **Measure:** `measure` / `measureInWindow` inside a marker view return its on-screen position once the list is at rest (not while it scrolls).
-- A marker with an unknown block ID or a reversed range is skipped and reported through `onError` (`ERR_READER_INVALID_ARGUMENT`).
+- A marker with an unknown block ID or a reversed range is skipped and reported through `onError` (`READER_INVALID_ARGUMENT`).
 
 ## Follow scrolling
 
@@ -722,7 +722,7 @@ Hidden blocks still count for reading progress, so `onFurthestPositionChange` an
 A page without a text layer (a scanned PDF page, a comic page, an image-only section of an EPUB) gets its text from an OCR engine (`react-native-sherpa-onnx/ocr`). Text grows page by page while the user reads, or a full run does the whole book:
 
 ```ts
-const ocr = await createOCR({ modelSource });         // an OCR pack folder
+const ocr = await createOcr({ modelSource });         // an OCR pack folder
 const doc = await loadReaderDocument(scanPdf);       // pages show as images
 const next = await recognizeReaderPages(doc, ocr, {
   scope: 'around',                                    // or 'all'
@@ -773,12 +773,12 @@ Block IDs of OCR text are stable for the same model and settings only; recognizi
 File blocks of EPUB, MOBI / AZW3 and FB2 keep italic and bold as **style runs**, a layer next to the text:
 
 ```ts
-type ReaderTextStyleRun = { start: number; end: number; italic?: boolean; bold?: boolean };
+type ReaderTextStyleRun = { utf16Start: number; utf16End: number; italic?: boolean; bold?: boolean };
 // block.text = 'Plain italic and bold text.'
-// block.styles = [{ start: 6, end: 12, italic: true }, { start: 17, end: 21, bold: true }]
+// block.styles = [{ utf16Start: 6, utf16End: 12, italic: true }, { utf16Start: 17, utf16End: 21, bold: true }]
 ```
 
-- **Offsets:** `[start, end)` in UTF-16 units of the block's text (relative to the block, like highlight offsets), computed on the final text after whitespace collapsing and trimming. Runs are sorted and never overlap; bold inside italic is one run with both flags. A run that spans blocks is split per block; a `<br>` inside a run stays inside it.
+- **Offsets:** `[utf16Start, utf16End)` in UTF-16 units of the block's text (relative to the block, like highlight offsets), computed on the final text after whitespace collapsing and trimming. Runs are sorted and never overlap; bold inside italic is one run with both flags. A run that spans blocks is split per block; a `<br>` inside a run stays inside it.
 - **The text never changes.** There are no markers in the text, so `textHash`, block IDs, `textRange`, locators, `mapTextRanges`, text slices, read-aloud, search and highlights are the same with or without styles. Style runs are not part of `structureVersion`.
 - **Sources:** EPUB / MOBI / AZW3: `em`, `i`, `cite`, `dfn`, `var` (italic), `strong`, `b` (bold) and an inline `style` attribute with `font-style` (`italic`, `oblique`, `normal`) or `font-weight` (`bold`, `bolder`, `600`–`900`; `normal`, `lighter`, `100`–`500` clear it). Stylesheets and classes are not read. FB2: `emphasis` (italic) and `strong` (bold); named `<style>` is not. PDF, OCR text, app blocks and plain text have no runs.
 - **In the view:** runs are part of the first layout of a row (not applied later like highlights), so measured row heights include them; highlights are drawn on top. In headings (bold already) italic shows as bold italic.
@@ -908,7 +908,7 @@ import type {
 | `ReaderSectionInfo` | `{ id, sectionIndex?, origin: 'file' \| 'app', kind: 'text' \| 'image' \| 'page', href?, title?, titleSource, label?, blockCount, firstBlockId, lastBlockId }`; `label`: printed PDF page label |
 | `ReaderDocumentMetadata` | `{ title?, creator?, language? }` |
 | `ReaderBlock` | `{ id, sectionId, index, type, headingLevel?, textHash, text?, imageHref?, imageFrameIndex?, alt?, textRange?, styles? }` |
-| `ReaderTextStyleRun` | `{ start, end, italic?, bold? }` (UTF-16 in the block text, see [Inline styles](#inline-styles)) |
+| `ReaderTextStyleRun` | `{ utf16Start, utf16End, italic?, bold? }` (UTF-16 in the block text, see [Inline styles](#inline-styles)) |
 | `ReaderBlockType` | `'paragraph' \| 'heading' \| 'image' \| 'separator' \| 'page'` |
 | `ReaderLocator` | `{ sectionId, blockId, offset? }` |
 | `ReaderRange` | `{ from, to }` (`to` exclusive) |
@@ -916,10 +916,10 @@ import type {
 | `ReaderInsert` / `ReaderInsertTarget` | `{ key, at }` / `{ sectionEnd } \| { beforeBlock } \| { afterBlock }` |
 | `ReaderTheme` | See [Theme](#theme) |
 | `ReaderHighlight` | `{ id, from, to, style?, color?, follow? }` |
-| `ReaderMarker` | `{ id, blockId, start?, end?, accessibilityLabel? }` (drawn by `renderMarker`) |
+| `ReaderMarker` | `{ id, blockId, utf16Start?, utf16End?, accessibilityLabel? }` (drawn by `renderMarker`) |
 | `ReaderSelectionMenuItem` | `{ id, title, systemImage? }` |
-| `ReaderSelectionAction` | `{ itemId, blockId, start, end, text, sentenceStart, sentenceEnd }` |
-| `ReaderSentence` | `{ blockId, index, start, end }` |
+| `ReaderSelectionAction` | `{ itemId, blockId, utf16Start, utf16End, text, sentenceUtf16Start, sentenceUtf16End }` |
+| `ReaderSentence` | `{ blockId, index, utf16Start, utf16End }` |
 | `ReaderTap` | `{ blockId, offset? }` |
 | `ReaderHighlightStyle` | `'background' \| 'underline' \| 'textColor'` |
 | `ReaderFollowOptions` / `ReaderFollowChange` | `{ mode?, anchor?, pauseOnUserScroll? }` / `{ following, reason }` |
@@ -930,8 +930,8 @@ import type {
 | `CreateReaderDocumentOptions` / `LoadReaderDocumentOptions` | Options of `createReaderDocument` / `loadReaderDocument` |
 | `ReaderTextSlice` | `{ buffer, length, from, to }` (see `createReaderTextSlice`) |
 | `RecognizeReaderPagesOptions` | `{ scope?, at?, ahead?, behind?, force?, recognize?, onDocument?, updateIntervalMs?, onProgress?, signal? }` |
-| `ReadAloudTimeline` | `{ durationMs, sentences, words, at(ms) }` |
-| `ReadAloudUnit` | `{ kind, index, sentenceIndex, range, textStart, textEnd, startMs, endMs }` |
+| `ReadAloudTimeline` | `{ durationUs, sentences, words, at(positionUs) }` (µs of the synthesized audio) |
+| `ReadAloudUnit` | `{ kind, index, sentenceIndex, range, utf16Start, utf16End, startUs, endUs }` |
 | `ReadAloudPosition` | `{ sentence, word }` (each `ReadAloudUnit \| null`) |
 | `ReadAloudAlignedWord` | `{ text, startSample, endSample }` (exact word times) |
 | `CreateReadAloudTimelineOptions` | `{ text?, slice?, tts, textOffset?, granularity?, words?: { timing?, split? } }` |
@@ -941,14 +941,14 @@ import type {
 
 | Code | Meaning |
 | --- | --- |
-| `ERR_READER_NOT_FOUND` | Document or text buffer not found, for example after `releaseReaderDocument`. |
-| `ERR_READER_NO_STRUCTURE` | The text buffer has no reading structure. Extract an EPUB with `extractDocumentText` first. |
-| `ERR_READER_UNSUPPORTED_STRUCTURE` | The structure was made with other structure rules than this SDK supports. |
-| `ERR_READER_SIDECAR_INVALID` | `loadReaderRecognition`: not a reader OCR sidecar, or a corrupt one. |
-| `ERR_READER_SIDECAR_MISMATCH` | `loadReaderRecognition`: the sidecar is for another book or model, or has pages this document does not have. |
-| `ERR_READER_INVALID_ARGUMENT` | Invalid app section ID or block key, a highlight with an unknown block ID (`onError`), or OCR text without an OCR layout or from another image buffer (`attachReaderPageText`). |
+| `READER_NOT_FOUND` | Document or text buffer not found, for example after `releaseReaderDocument`. |
+| `READER_NO_STRUCTURE` | The text buffer has no reading structure. Extract an EPUB with `extractDocumentText` first. |
+| `READER_UNSUPPORTED_STRUCTURE` | The structure was made with other structure rules than this SDK supports. |
+| `READER_SIDECAR_INVALID` | `loadReaderRecognition`: not a reader OCR sidecar, or a corrupt one. |
+| `READER_SIDECAR_MISMATCH` | `loadReaderRecognition`: the sidecar is for another book or model, or has pages this document does not have. |
+| `READER_INVALID_ARGUMENT` | Invalid app section ID or block key, a highlight with an unknown block ID (`onError`), or OCR text without an OCR layout or from another image buffer (`attachReaderPageText`). |
 
-Errors from extraction (`ERR_DOC_*`, for example `ERR_DOC_DRM`) and file access (`FILEIO_*`) surface unchanged from `loadReaderDocument`.
+Errors from extraction (`DOCUMENT_*`, for example `DOCUMENT_DRM`) and file access (`FILEIO_*`) surface unchanged from `loadReaderDocument`.
 
 ## Use case examples
 
@@ -1019,20 +1019,20 @@ const renderInsert = (sectionId: string) => {
 Select text (snapped to sentences), add a note from the menu, show the count in the margin and each note as an insert after its block.
 
 ```tsx
-type Note = { id: string; blockId: string; start: number; end: number; quote: string };
+type Note = { id: string; blockId: string; utf16Start: number; utf16End: number; quote: string };
 const [notes, setNotes] = useState<Note[]>([]);
 
 // One marker per sentence; the app draws it with its number of notes.
 const groups = useMemo(() => {
   const out = new Map<string, Note[]>();
   for (const n of notes) {
-    const key = `${n.blockId}:${n.start}-${n.end}`;
+    const key = `${n.blockId}:${n.utf16Start}-${n.utf16End}`;
     out.set(key, [...(out.get(key) ?? []), n]);
   }
   return out;
 }, [notes]);
 const markers = useMemo(
-  () => [...groups].map(([key, g]) => ({ id: key, blockId: g[0]!.blockId, start: g[0]!.start, end: g[0]!.end })),
+  () => [...groups].map(([key, g]) => ({ id: key, blockId: g[0]!.blockId, utf16Start: g[0]!.utf16Start, utf16End: g[0]!.utf16End })),
   [groups]
 );
 
@@ -1042,7 +1042,7 @@ const markers = useMemo(
   selectionSnap="sentence"
   selectionMenuItems={[{ id: 'note', title: 'Note', systemImage: 'text.bubble' }]}
   onSelectionAction={(a) =>
-    setNotes((all) => [...all, { id: `${Date.now()}`, blockId: a.blockId, start: a.sentenceStart, end: a.sentenceEnd, quote: a.text }])
+    setNotes((all) => [...all, { id: `${Date.now()}`, blockId: a.blockId, utf16Start: a.sentenceUtf16Start, utf16End: a.sentenceUtf16End, quote: a.text }])
   }
   markers={markers}
   renderMarker={(id) => <NoteBubble count={groups.get(id)?.length ?? 0} />}
@@ -1155,14 +1155,14 @@ async function prepare(from: ReaderLocator) {
 }
 
 const first = await prepare({ sectionId, blockId: tappedBlockId });
-const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionMs(e.positionMs), onEnded: playNextChunk });
+const player = await createPcmPlayer(first.audioOut, { onPosition: (e) => setPositionUs(e.positionUs), onEnded: playNextChunk });
 
 // in the component
-const spoken = useReadAloudHighlights(timeline, positionMs);
+const spoken = useReadAloudHighlights(timeline, positionUs);
 <ReaderView document={doc} highlights={spoken} follow={{ mode: 'keepVisible' }} onFollowChange={(c) => setPaused(!c.following)} />;
 ```
 
-At the end of the book `createReaderTextSlice` throws `ERR_READER_INVALID_ARGUMENT` (no text from `from` on). The example app's `useReaderReadAloud.ts` (`example/src/screens/reader/`) has the full chunk loop.
+At the end of the book `createReaderTextSlice` throws `READER_INVALID_ARGUMENT` (no text from `from` on). The example app's `useReaderReadAloud.ts` (`example/src/screens/reader/`) has the full chunk loop.
 
 </details>
 
@@ -1193,7 +1193,7 @@ const split = (sentence: string) =>
 const timeline = await createReadAloudTimeline(doc, { text: textIn, tts: result.timeline!, words: { split } });
 ```
 
-`Intl.Segmenter` needs a JS engine that ships it; any splitter returning UTF-16 `[start, end)` ranges works.
+`Intl.Segmenter` needs a JS engine that ships it; any splitter returning UTF-16 `[utf16Start, utf16End]` pairs (end exclusive) works.
 
 </details>
 
@@ -1214,8 +1214,10 @@ The first visible line stays in place when the theme changes.
 
 ## Example app
 
-| ![Example 1](./images/example/reader_1.png) | ![Example 2](./images/example/reader_2.png) | ![Example 3](./images/example/reader_3.png) |
+| ![Reader: underlined passage, chapter finished card, and Mark and Add note menu](./images/example/reader_1.png) | ![Reader: inline note under a paragraph with Remove note and a back link](./images/example/reader_2.png) | ![Reader: search for a word with the match highlighted and 3 of 33 counter](./images/example/reader_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Reader screen — left: selected text with the Mark and Add note menu, a mark highlight, and the chapter finished card with a link to the next chapter; middle: an inline note below its paragraph with a Remove note action; right: a search with the current match highlighted and previous / next buttons.*
 
 The monorepo example exposes **Reader** (`example/src/screens/reader/ReaderScreen.tsx`) as a developer showcase for this API: a book picker for every format, appearance and page display, contents, an app section, chapter-end and note inserts, text selection with Note / Mark / Listen menu items, notes counted in the margin (markers) and a 200-marker test, marks, search, progress, jump back and resume, an **OCR** panel (model, reading order, this page / around here / whole book, save and load) and **Listen** (read-aloud with sentence and word highlights, `useReaderReadAloud.ts`). See [example/README.md](../example/README.md#reader).
 

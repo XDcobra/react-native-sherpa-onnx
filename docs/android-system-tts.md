@@ -4,7 +4,7 @@ Let users pick your app as the device-wide TTS engine under **Settings → Text-
 
 | Doc | Use when |
 | --- | --- |
-| [tts-offline.md](tts-offline.md) | TTS inside your React Native app (`createTTS`) |
+| [tts-offline.md](tts-offline.md) | TTS inside your React Native app (`createTts`) |
 | **This page** | TTS as an Android system engine (Kotlin only) |
 | [model-delivery-pad-odr.md](model-delivery-pad-odr.md) | Ship models to device storage |
 | [model-detect.md](model-detect.md) | Detect model type and languages |

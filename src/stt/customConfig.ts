@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { STTConcreteModelType } from './types';
+import type { SttConcreteModelType } from './types';
 import { SttErrorCode } from './types';
 
 export type SttCustomPathKey =
@@ -18,7 +18,7 @@ export type SttCustomPathKey =
   | 'whisperEncoder'
   | 'whisperDecoder'
   | 'funasrEncoderAdaptor'
-  | 'funasrLLM'
+  | 'funasrLlm'
   | 'funasrEmbedding'
   | 'funasrTokenizer'
   | 'qwen3ConvFrontend'
@@ -71,7 +71,7 @@ export interface SttWhisperCustomConfig extends SttCustomConfigBase {
 
 export interface SttFunAsrNanoCustomConfig extends SttCustomConfigBase {
   funasrEncoderAdaptor: FileSource;
-  funasrLLM: FileSource;
+  funasrLlm: FileSource;
   funasrEmbedding: FileSource;
   funasrTokenizer: FileSource;
 }
@@ -148,7 +148,7 @@ export type SttCustomConfigByModelType = {
   };
 };
 
-export type SttCustomConfig = SttCustomConfigByModelType[STTConcreteModelType];
+export type SttCustomConfig = SttCustomConfigByModelType[SttConcreteModelType];
 
 /**
  * Structural check: every present customConfig value must be a FileSource.
@@ -161,7 +161,7 @@ export function assertSttCustomConfig(
 }
 
 export async function resolveSttCustomConfigPaths(
-  modelType: STTConcreteModelType,
+  modelType: SttConcreteModelType,
   customConfig: SttCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

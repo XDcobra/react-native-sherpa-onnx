@@ -115,7 +115,7 @@ function settlePendingCompletion(
           `Streaming pipeline ${completion.pipelineId} failed with unknown error`
       ),
       {
-        code: 'STREAMING_PIPELINE_ERROR',
+        code: 'PIPELINE_FAILED',
         completion,
       }
     );

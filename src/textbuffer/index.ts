@@ -43,7 +43,7 @@ import type {
   LiveTextBufferIdSource,
   PipelineTextBufferIdSource,
   LiveTextBufferRecordingSource,
-  CreateLiveTextBufferOptions,
+  CreateEmptyLiveTextBufferOptions,
   OfflineTextBufferFromLiveMode,
   LiveTextBufferCallbacks,
   LiveTextBufferPartialEvent,
@@ -57,6 +57,7 @@ import type {
   TextSpatialSpanLevel,
   TextSpatialSpanOrigin,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_TEXT_SEGMENTATION_POLICY = {
   evaluator: 'text_synthetic_auto' as const,
@@ -103,8 +104,9 @@ function createInvalidTextBufferIdError(
   sourceName: string,
   rawValue: string
 ): Error {
-  return new Error(
-    `${PipelineTextErrorCode.INVALID_ARGUMENT}: ${sourceName} must be a pipeline text buffer id in the form txt_off_<uuid> or txt_live_<uuid>; received "${rawValue}".`
+  return sdkError(
+    PipelineTextErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be a pipeline text buffer id in the form txt_off_<uuid> or txt_live_<uuid>; received "${rawValue}".`
   );
 }
 
@@ -478,8 +480,8 @@ export async function createOfflineTextBufferFromText(
  * Create a live text buffer for streaming/incremental text.
  * @throws {Error} `TEXT_INTERNAL_ERROR` — native create failed.
  */
-export async function createLiveTextBuffer(
-  options: CreateLiveTextBufferOptions = {}
+export async function createEmptyLiveTextBuffer(
+  options: CreateEmptyLiveTextBufferOptions = {}
 ): Promise<LiveTextBufferRef> {
   const p = options.streamEvents?.partial;
   const emitPartialEvents =
@@ -710,19 +712,19 @@ export async function releasePipelineTextBuffer(
  */
 async function readOfflineTextSliceUsingNativeChunks(
   nativeId: string,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const chunkCap = TEXT_MAX_SLICE_COUNT;
   if (maxUtf16 <= chunkCap) {
     return getNative().getOfflineTextBufferTextSlice(
       nativeId,
-      startUtf16,
+      utf16Start,
       maxUtf16
     );
   }
   let result = '';
-  let offset = startUtf16;
+  let offset = utf16Start;
   let remaining = maxUtf16;
   while (remaining > 0) {
     const requestLen = Math.min(remaining, chunkCap);
@@ -844,7 +846,7 @@ function mapNativeSpatialSpan(raw: {
   confidence?: number;
   origin: string;
   pageNumber?: number;
-  ptsMs?: number;
+  ptsUs?: number;
   pageWidth?: number;
   pageHeight?: number;
   sectionIndex?: number;
@@ -889,8 +891,8 @@ function mapNativeSpatialSpan(raw: {
   if (raw.pageNumber != null && Number.isFinite(raw.pageNumber)) {
     span.pageNumber = Math.trunc(raw.pageNumber);
   }
-  if (raw.ptsMs != null && Number.isFinite(raw.ptsMs)) {
-    span.ptsMs = raw.ptsMs;
+  if (raw.ptsUs != null && Number.isFinite(raw.ptsUs)) {
+    span.ptsUs = Math.trunc(raw.ptsUs);
   }
   if (raw.pageWidth != null && Number.isFinite(raw.pageWidth)) {
     span.pageWidth = raw.pageWidth;
@@ -918,13 +920,13 @@ function mapNativeSpatialSpan(raw: {
  */
 export async function getOfflineTextBufferTextSlice(
   bufferId: OfflineTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const id = resolveOfflineTextBufferId(bufferId);
   return readOfflineTextSliceUsingNativeChunks(
     id,
-    Math.trunc(startUtf16),
+    Math.trunc(utf16Start),
     Math.trunc(maxUtf16)
   );
 }
@@ -952,7 +954,7 @@ export async function getOfflineTextBufferTokensSlice(
 }
 
 /**
- * Get a slice of timestamps from an offline text buffer.
+ * Get a slice of token start times (µs) from an offline text buffer.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — malformed offline id.
  * @throws {Error} `TEXT_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `TEXT_SLICE_INVALID` — start or count is out of range.
@@ -975,7 +977,7 @@ export async function getOfflineTextBufferTimestampsSlice(
 }
 
 /**
- * Get a slice of durations from an offline text buffer.
+ * Get a slice of token durations (µs) from an offline text buffer.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — malformed offline id.
  * @throws {Error} `TEXT_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `TEXT_SLICE_INVALID` — start or count is out of range.
@@ -1070,11 +1072,11 @@ export async function getOfflineTextBufferEvent(
  */
 export async function getLiveTextBufferPartialSlice(
   liveBufferId: LiveTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string> {
   const id = resolveLiveTextBufferId(liveBufferId);
-  return getNative().getLiveTextBufferPartialSlice(id, startUtf16, maxUtf16);
+  return getNative().getLiveTextBufferPartialSlice(id, utf16Start, maxUtf16);
 }
 
 /**
@@ -1087,7 +1089,7 @@ export async function appendLiveTextSegment(
   liveBufferId: LiveTextBufferIdSource,
   text: string,
   tokens?: string[],
-  timestamps?: number[],
+  timestampsUs?: number[],
   meta?: Record<string, unknown>
 ): Promise<{ segmentIndex: number }> {
   const id = resolveLiveTextBufferId(liveBufferId);
@@ -1096,7 +1098,7 @@ export async function appendLiveTextSegment(
     id,
     text,
     tokens,
-    timestamps,
+    timestampsUs,
     sanitizedMeta
   );
 
@@ -1117,14 +1119,14 @@ export async function appendLiveTextSegment(
  */
 export async function readLiveTextPartial(
   event: LiveTextBufferPartialEvent,
-  options?: { startUtf16?: number; maxUtf16?: number }
+  options?: { utf16Start?: number; maxUtf16?: number }
 ): Promise<string> {
-  const startUtf16 = options?.startUtf16 ?? 0;
+  const utf16Start = options?.utf16Start ?? 0;
   const maxUtf16 =
-    options?.maxUtf16 ?? Math.max(0, event.utf16Length - startUtf16);
+    options?.maxUtf16 ?? Math.max(0, event.utf16Length - utf16Start);
   return getLiveTextBufferPartialSlice(
     event.liveBufferId,
-    startUtf16,
+    utf16Start,
     maxUtf16
   );
 }
@@ -1195,8 +1197,8 @@ export function liveTextNotifyToTextSegment(
     text: segment.text,
     utf16Length,
     ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
-    ...(Array.isArray(segment.timestamps)
-      ? { timestamps: segment.timestamps }
+    ...(Array.isArray(segment.timestampsUs)
+      ? { timestampsUs: segment.timestampsUs }
       : {}),
     ...(typeof langRaw === 'string' && langRaw.length > 0
       ? { lang: langRaw }
@@ -1245,8 +1247,8 @@ export async function getLiveTextBufferSegments(
         : 'unknown',
     segmentIndex: segment.segmentIndex,
     ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
-    ...(Array.isArray(segment.timestamps)
-      ? { timestamps: segment.timestamps }
+    ...(Array.isArray(segment.timestampsUs)
+      ? { timestampsUs: segment.timestampsUs }
       : {}),
     ...(segment.meta != null ? { meta: sanitizeJsonMeta(segment.meta) } : {}),
   }));
@@ -1294,7 +1296,7 @@ export type {
   LiveTextBufferErrorEvent,
   LiveTextBufferCallbacks,
   LiveTextBufferSegmentEvent,
-  CreateLiveTextBufferOptions,
+  CreateEmptyLiveTextBufferOptions,
   TextSegmentationMode,
   TextSegmentationConfig,
   OfflineTextBufferFromLiveMode,

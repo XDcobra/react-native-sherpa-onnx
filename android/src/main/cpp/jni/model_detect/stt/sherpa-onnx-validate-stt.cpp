@@ -46,7 +46,7 @@ static const SttFieldRequirement kWhisperReqs[] = {
 
 static const SttFieldRequirement kFunAsrNanoReqs[] = {
     {"funasrEncoderAdaptor", &SttModelPaths::funasrEncoderAdaptor, true},
-    {"funasrLLM",            &SttModelPaths::funasrLLM,            true},
+    {"funasrLlm",            &SttModelPaths::funasrLlm,            true},
     {"funasrEmbedding",      &SttModelPaths::funasrEmbedding,      true},
     {"funasrTokenizer",      &SttModelPaths::funasrTokenizer,      true},
 };

@@ -7,6 +7,7 @@ import {
   ScrollView,
   Alert,
   StyleSheet,
+  Switch,
 } from 'react-native';
 import { styles } from '../stt/STTScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -42,6 +43,11 @@ import { useEnhancementModelInit } from '../../hooks/useEnhancementModelInit';
 import type { RootStackParamList } from '../../types/navigation';
 
 const localStyles = StyleSheet.create({
+  timingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   playDisabled: {
     opacity: 0.45,
   },
@@ -101,6 +107,8 @@ export default function EnhancementScreen() {
     mode: 'off',
   });
   const [enhanceResult, setEnhanceResult] = useState<string | null>(null);
+  /** E9: keep the output on the input's timeline (same length). */
+  const [preserveTiming, setPreserveTiming] = useState(false);
   const [lastEnhancedAudio, setLastEnhancedAudio] = useState<{
     outputBufferId: string;
     sampleRate: number;
@@ -177,6 +185,7 @@ export default function EnhancementScreen() {
               ? {
                   errorRecovery: 'partial_result' as const,
                   overlapSamples: Math.round(sr * 0.02),
+                  ...(preserveTiming ? { preserveTiming: true } : {}),
                 }
               : {}),
           }
@@ -190,8 +199,32 @@ export default function EnhancementScreen() {
           sampleRate: outSr,
           numSamples: n,
         });
+        const inInfo = await getPipelineAudioBufferInfo(prepared.bufferId);
+        const inFrames = inInfo.numSamples ?? 0;
+        const inSr = inInfo.sampleRate ?? outSr;
+        const map = (result.timeline ?? [])
+          .slice(0, 8)
+          .map(
+            (t) =>
+              `  #${t.segmentIndex} in ${(t.inputStartUs / 1000).toFixed(0)}–${(
+                t.inputEndUs / 1000
+              ).toFixed(0)} ms → out @${t.outputStartSample}${
+                t.skipped ? ' (skipped)' : ''
+              }`
+          )
+          .join('\n');
         setEnhanceResult(
-          `Segmentation: ${segConfig.mode}\nStatus: ${result.status}\nSegments: ${result.completedSegments}/${result.totalSegments}\nSkipped: ${result.skippedSegments.length}\nSamples: ${n}\nSample rate: ${outSr} Hz\nDuration: ~${sec} s\nUse the result card below to play or save.`
+          `Segmentation: ${segConfig.mode}\nKeep timing: ${
+            preserveTiming && segConfig.mode !== 'off' ? 'on' : 'off'
+          }\nStatus: ${result.status}\nSegments: ${result.completedSegments}/${
+            result.totalSegments
+          }\nSkipped: ${
+            result.skippedSegments.length
+          }\nSamples: ${n}\nSample rate: ${outSr} Hz\nDuration: ~${sec} s\nInput length: ${
+            inSr > 0 ? (inFrames / inSr).toFixed(3) : '?'
+          } s, output length: ${outSr > 0 ? (n / outSr).toFixed(3) : '?'} s${
+            map ? `\nSegment map:\n${map}` : ''
+          }\nUse the result card below to play or save.`
         );
       } catch (enhanceErr) {
         await releasePipelineAudioBuffer(outputBuf.bufferId).catch(() => {});
@@ -397,6 +430,20 @@ export default function EnhancementScreen() {
                     onChange={setSegConfig}
                     disabled={enhancing || loading}
                   />
+                  {segConfig.mode !== 'off' ? (
+                    <View style={localStyles.timingRow}>
+                      <Switch
+                        accessibilityLabel="Keep timing"
+                        value={preserveTiming}
+                        onValueChange={setPreserveTiming}
+                        disabled={enhancing || loading}
+                      />
+                      <Text>
+                        Keep timing (preserveTiming): output as long as the
+                        input
+                      </Text>
+                    </View>
+                  ) : null}
                   <TouchableOpacity
                     style={[
                       styles.button,

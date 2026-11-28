@@ -6,13 +6,13 @@ import {
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectPunctuationModel,
-  type OfflinePunctuationCustomPathKey,
+  type PunctuationCustomPathKey,
   type StreamingPunctuationCustomPathKey,
 } from 'react-native-sherpa-onnx/punctuation';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
-export type FillOfflinePunctuationCustomConfigResult = {
-  customConfig: Partial<Record<OfflinePunctuationCustomPathKey, FileSource>>;
+export type FillPunctuationCustomConfigResult = {
+  customConfig: Partial<Record<PunctuationCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
 };
@@ -73,9 +73,9 @@ function toFsSource(path: string): FileSource | undefined {
   return { kind: 'fs', path: trimmed };
 }
 
-export async function fillOfflinePunctuationCustomConfigFromModelFolder(
+export async function fillPunctuationCustomConfigFromModelFolder(
   modelSource: FileSource
-): Promise<FillOfflinePunctuationCustomConfigResult> {
+): Promise<FillPunctuationCustomConfigResult> {
   const detectResult = await detectPunctuationModel(modelSource, {
     modelType: 'ct_transformer',
   });
@@ -98,19 +98,18 @@ export async function fillOfflinePunctuationCustomConfigFromModelFolder(
     'punctuation',
     'ct_transformer'
   );
-  const customConfig: Partial<
-    Record<OfflinePunctuationCustomPathKey, FileSource>
-  > = {};
+  const customConfig: Partial<Record<PunctuationCustomPathKey, FileSource>> =
+    {};
   for (const field of schema.fields) {
     const source =
       field.key === 'ct_transformer' ? toFsSource(ctPath) : undefined;
     if (source) {
-      customConfig[field.key as OfflinePunctuationCustomPathKey] = source;
+      customConfig[field.key as PunctuationCustomPathKey] = source;
     }
   }
 
   const missingKeys = requiredCustomModelPathFieldKeys(schema).filter(
-    (key) => customConfig[key as OfflinePunctuationCustomPathKey] == null
+    (key) => customConfig[key as PunctuationCustomPathKey] == null
   );
 
   return { customConfig, missingKeys, modelDir };

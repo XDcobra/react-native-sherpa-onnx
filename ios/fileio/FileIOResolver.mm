@@ -11,9 +11,9 @@ NSString * const kFIOErrUnsupportedOnPlatform = @"FILEIO_UNSUPPORTED_ON_PLATFORM
 NSString * const kFIOErrPermissionDenied      = @"FILEIO_PERMISSION_DENIED";
 NSString * const kFIOErrNotFound              = @"FILEIO_NOT_FOUND";
 NSString * const kFIOErrAlreadyExists         = @"FILEIO_ALREADY_EXISTS";
-NSString * const kFIOErrReadError             = @"FILEIO_READ_ERROR";
-NSString * const kFIOErrWriteError            = @"FILEIO_WRITE_ERROR";
-NSString * const kFIOErrResolveError          = @"FILEIO_RESOLVE_ERROR";
+NSString * const kFIOErrReadError             = @"FILEIO_READ_FAILED";
+NSString * const kFIOErrWriteError            = @"FILEIO_WRITE_FAILED";
+NSString * const kFIOErrResolveError          = @"FILEIO_RESOLVE_FAILED";
 NSString * const kFIOErrCancelled             = @"FILEIO_CANCELLED";
 NSString * const kFIOErrPathTraversalBlocked  = @"FILEIO_PATH_TRAVERSAL_BLOCKED";
 

@@ -124,6 +124,21 @@ else()
 endif()
 add_test(NAME utf8_lenient_test COMMAND $<TARGET_FILE:utf8_lenient_test>)
 
+# Spectrum visualization: µs duration / frame spacing from the samples, sidecar v2 (no FFmpeg)
+set(AUDIO_VIZ_JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio")
+add_executable(audio_visualization_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/audio_conversion/audio_visualization_host_test.cpp"
+  "${AUDIO_VIZ_JNI_DIR}/AudioVisualization.cpp"
+  "${AUDIO_VIZ_JNI_DIR}/AudioVisualizationSidecar.cpp")
+target_include_directories(audio_visualization_host_test PRIVATE "${AUDIO_VIZ_JNI_DIR}")
+if(GTest_FOUND)
+  target_link_libraries(audio_visualization_host_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(audio_visualization_host_test PRIVATE gtest_main)
+  target_include_directories(audio_visualization_host_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME audio_visualization_host_test COMMAND $<TARGET_FILE:audio_visualization_host_test>)
+
 # Punctuation output keeps the input's word breaks (header-only, no C API needed)
 add_executable(punct_text_spacing_test "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punct_text_spacing_test.cpp")
 target_include_directories(punct_text_spacing_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation")
@@ -153,6 +168,16 @@ if(TARGET PkgConfig::LIBAV)
   target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}")
   target_compile_definitions(audio_f32le_to_format_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_f32le_to_format_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
+
+  # saveAudioAsFile encoder (shared Android / iOS). Point PKG_CONFIG_PATH at a host
+  # FFmpeg from scripts/build-host-ffmpeg-minimal.sh to test the prebuilt muxer list.
+  add_executable(audio_encode_session_host_test
+    "${AUDIO_CONVERSION_TEST_DIR}/audio_encode_session_host_test.cpp"
+    "${AUDIO_JNI_DIR}/AudioEncodeSession.cpp")
+  target_include_directories(audio_encode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_compile_definitions(audio_encode_session_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audio_encode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
+  add_test(NAME audio_encode_session_host_test COMMAND $<TARGET_FILE:audio_encode_session_host_test>)
   add_executable(audio_decode_session_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/audio_decode/audio_decode_session_host_test.cpp"
     "${AUDIO_JNI_DIR}/AudioDecodeSession.cpp"
@@ -177,7 +202,7 @@ set_tests_properties(model_detect_test PROPERTIES
 
 # --- PDFium for host tests (pdfium-binaries, same chromium/<N> pin as the app prebuilts) ---
 # ON by default so the PDF text layer, rasterizer, lazy session and the reader PDF paths run
-# against real PDFium. -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF exercises ERR_PDF_PDFIUM_DISABLED.
+# against real PDFium. -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF exercises PDF_PDFIUM_DISABLED.
 # SHERPA_ONNX_HOST_PDFIUM_ROOT: optional pre-extracted package (include/ + lib/).
 option(SHERPA_ONNX_HOST_ENABLE_PDFIUM "Link real PDFium for PDF / reader host tests" ON)
 set(SHERPA_ONNX_HOST_PDFIUM_ROOT "" CACHE PATH "Optional: pre-extracted pdfium-binaries root (include/ + lib/)")
@@ -413,6 +438,19 @@ target_include_directories(speaker_embedding_core_test PRIVATE
 target_link_libraries(speaker_embedding_core_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME speaker_embedding_core_test COMMAND $<TARGET_FILE:speaker_embedding_core_test>)
 set_tests_properties(speaker_embedding_core_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
+
+# Cancel registry and chunked feed (header-only, no sherpa C-API).
+add_executable(speaker_embedding_cancel_test
+  "${SPEAKER_EMBEDDING_TEST_DIR}/speaker_embedding_cancel_test.cpp"
+)
+target_include_directories(speaker_embedding_cancel_test PRIVATE
+  "${SPEAKER_EMBEDDING_CORE_DIR}"
+)
+target_link_libraries(speaker_embedding_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME speaker_embedding_cancel_test COMMAND $<TARGET_FILE:speaker_embedding_cancel_test>)
+set_tests_properties(speaker_embedding_cancel_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
@@ -925,9 +963,11 @@ endif()
 add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/audiobuffer_registry_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/byte_buffer_pool_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/live_retention_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
+  "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
 )
 target_include_directories(audiobuffer_host_test PRIVATE
   "${AUDIOBUFFER_CPP_ROOT}"
@@ -941,6 +981,25 @@ add_test(NAME audiobuffer_host_test COMMAND $<TARGET_FILE:audiobuffer_host_test>
 set_tests_properties(audiobuffer_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+# Same resampler tests with libswresample (band-limited path, as on device).
+if(TARGET PkgConfig::LIBAV)
+  add_executable(audiobuffer_resample_ffmpeg_host_test
+    "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
+    "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
+  )
+  target_include_directories(audiobuffer_resample_ffmpeg_host_test PRIVATE "${AUDIOBUFFER_CPP_ROOT}")
+  target_compile_definitions(audiobuffer_resample_ffmpeg_host_test PRIVATE HAVE_FFMPEG=1)
+  target_link_libraries(audiobuffer_resample_ffmpeg_host_test PRIVATE
+    PkgConfig::LIBAV ${AUDIOBUFFER_GTEST_LIBS} Threads::Threads)
+  if(APPLE)
+    target_link_libraries(audiobuffer_resample_ffmpeg_host_test PRIVATE "-framework Accelerate")
+  endif()
+  add_test(NAME audiobuffer_resample_ffmpeg_host_test
+           COMMAND $<TARGET_FILE:audiobuffer_resample_ffmpeg_host_test>)
+endif()
 
 # TextBuffer shared registry host tests (always-on, including TXT2 spool)
 set(TEXTBUFFER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/textbuffer")
@@ -1074,7 +1133,7 @@ set(DOC_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/documen
 set(DOC_IMAGE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/image")
 set(DOC_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 # Host tests enable lexbor by default so EPUB/MOBI fixtures stay green.
-# Pass -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF to exercise ERR_DOC_LEXBOR_DISABLED.
+# Pass -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF to exercise DOCUMENT_LEXBOR_DISABLED.
 option(SHERPA_ONNX_HOST_ENABLE_LEXBOR "Link lexbor for document_host_test" ON)
 set(LEXBOR_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(LEXBOR_BUILD_STATIC ON CACHE BOOL "" FORCE)
@@ -1120,7 +1179,7 @@ if(SHERPA_ONNX_HOST_ENABLE_LEXBOR)
   target_compile_definitions(document_host_test PRIVATE SHERPA_ONNX_HAS_LEXBOR=1)
   message(STATUS "document_host_test: lexbor enabled")
 else()
-  message(STATUS "document_host_test: lexbor disabled (ERR_DOC_LEXBOR_DISABLED stub)")
+  message(STATUS "document_host_test: lexbor disabled (DOCUMENT_LEXBOR_DISABLED stub)")
 endif()
 find_path(LIBARCHIVE_INCLUDE_DIR archive.h
   HINTS /opt/homebrew/opt/libarchive/include /opt/homebrew/include /usr/local/include /usr/include)
@@ -1211,6 +1270,7 @@ set(CODEC_SOURCES
   "${CODEC_CPP_ROOT}/codec/CodecPolicy.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecEvents.cpp"
   "${CODEC_CPP_ROOT}/codec/CodecRuntime.cpp"
+  "${CODEC_CPP_ROOT}/codec/CodecProfiles.cpp"
 )
 if(GTest_FOUND)
   set(CODEC_GTEST_LIBS GTest::gtest_main)
@@ -1270,7 +1330,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/audio/VideoAudioExtractor.cpp"
   "${VIDEO_CPP_ROOT}/audio/LiveAudioTap.cpp"
   "${VIDEO_CPP_ROOT}/live/AudioPacketRing.cpp"
-  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+  "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
   "${VIDEO_CPP_ROOT}/demux/FfmpegDemuxer.cpp"
   "${VIDEO_CPP_ROOT}/demux/FfmpegProbe.cpp"
   "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
@@ -1281,8 +1341,31 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/decode/ThinningPlanner.cpp"
   "${VIDEO_CPP_ROOT}/encode/EncoderFactory.cpp"
   "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
+  "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
+  "${VIDEO_CPP_ROOT}/encode/HdrExportSupport.cpp"
   "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
   "${VIDEO_CPP_ROOT}/encode/VideoExportSession.cpp"
+  "${VIDEO_CPP_ROOT}/encode/CompositionSources.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportAudio.cpp"
+  "${VIDEO_CPP_ROOT}/encode/OverlayCompositor.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixPlan.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixSource.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixRender.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixStretch.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixEngine.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/mix/AudioMixer.cpp"
+  "${VIDEO_CPP_ROOT}/mix/MixBridge.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksAccumulator.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksStore.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksCompute.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksBridge.cpp"
+  "${VIDEO_CPP_ROOT}/peaks/PeaksRaster.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/PaResample.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportText.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/ByteBufferPool.cpp"
   "${VIDEO_CPP_ROOT}/VideoEntry.cpp"
   "${VIDEO_CPP_ROOT}/OfflineVideoEntry.cpp"
   "${VIDEO_CPP_ROOT}/VideoRegistry.cpp"
@@ -1297,9 +1380,40 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${VIDEO_CPP_ROOT}/preview/PlaybackClock.cpp"
   "${VIDEO_CPP_ROOT}/preview/FrameScheduler.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewPlayer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/PreviewDynamicRange.cpp"
   "${VIDEO_CPP_ROOT}/preview/PreviewOptions.cpp"
   "${VIDEO_CPP_ROOT}/preview/DisplayDecoderChoice.cpp"
   "${VIDEO_CPP_ROOT}/preview/SurfaceCodecRenderer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/CompositorRenderer.cpp"
+  "${VIDEO_CPP_ROOT}/preview/LayerSources.cpp"
+)
+
+# GPU compositor core (compose/): host-only, no GPU.
+set(COMPOSE_SOURCES
+  "${VIDEO_CPP_ROOT}/compose/ColorMath.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ColorStage.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CubeLut.cpp"
+  "${VIDEO_CPP_ROOT}/compose/LutTextures.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Scene.cpp"
+  "${VIDEO_CPP_ROOT}/compose/SceneBuilder.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CanvasFormat.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ShaderUniforms.cpp"
+  "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuDecodeSession.cpp"
+  "${VIDEO_CPP_ROOT}/compose/FrameUpload.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncodePipeline.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ReadbackSink.cpp"
+  "${VIDEO_CPP_ROOT}/compose/StillReadback.cpp"
+  "${VIDEO_CPP_ROOT}/compose/EncoderColour.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
+  "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
+  "${VIDEO_CPP_ROOT}/compose/CompositionSpec.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextAtlas.cpp"
+  "${VIDEO_CPP_ROOT}/compose/text/TextStage.cpp"
 )
 
 add_executable(videobuffer_core_host_test
@@ -1311,23 +1425,30 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/colorconvert_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/bitstream_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/stream_hdr_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/hdr_export_support_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/memory_budget_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_slab_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/decoded_cache_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/decode_session_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/thinning_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/registry_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/memory_pressure_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_spool_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/iterator_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/decoder_pool_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/encoder_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/encoder_input_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/probe_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/vt_os_gate_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/memory_pressure_map_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_timeline_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_controller_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/display_layer_geometry_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_live_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_sync_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/preview_fallback_test.cpp"
@@ -1341,6 +1462,10 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_stretch_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_mix_player_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/audio_peaks_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_events_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
   ${VIDEOBUFFER_CORE_SOURCES}
@@ -1360,11 +1485,19 @@ target_sources(videobuffer_core_host_test PRIVATE
   "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
   "${PDF_CPP_ROOT}/PdfLazySession.cpp"
 )
+# G6: the preview player builds the compositor renderer (no GPU platform here).
+# E5: the compositor decodes a composition through the decode-ahead.
+target_sources(videobuffer_core_host_test PRIVATE
+  ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+)
 target_include_directories(videobuffer_core_host_test PRIVATE
   "${VIDEO_CPP_ROOT}"
   "${VIDEOBUFFER_TEST_DIR}"
   "${LIBYUV_ROOT}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${PDF_CPP_ROOT}"
@@ -1374,6 +1507,10 @@ target_link_libraries(videobuffer_core_host_test PRIVATE
 )
 find_package(Threads REQUIRED)
 target_link_libraries(videobuffer_core_host_test PRIVATE Threads::Threads)
+if(APPLE)
+  # AudioRegistry.cpp (export audio from an AudioBuffer) uses vDSP.
+  target_link_libraries(videobuffer_core_host_test PRIVATE "-framework Accelerate")
+endif()
 
 set(VIDEOBUFFER_SANITIZE "" CACHE STRING "asan|thread for videobuffer_core_host_test")
 if(VIDEOBUFFER_SANITIZE STREQUAL "address")
@@ -1400,6 +1537,11 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/audio_extract_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/audio_priming_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_session_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_parts_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_composition_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_layers_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_colour_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_text_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/export_audio_offset_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/mkv_bframe_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_seek_test.cpp"
@@ -1410,6 +1552,17 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/color_range_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/decoder_fallback_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/audio_mix_ffmpeg_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/audio_peaks_ffmpeg_test.cpp"
+    "${VIDEO_CPP_ROOT}/mix/MixFileDecode.cpp"
+    "${VIDEO_CPP_ROOT}/peaks/PeaksFile.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio/AudioDecodeSession.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/audio/FfmpegFormatGuard.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/native_diag_stub.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_export_parity_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose/compose_probe_clips_test.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClips.cpp"
+    "${VIDEO_CPP_ROOT}/compose/probe/ProbeClipData.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_audio_held_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_ingest_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_leftovers_test.cpp"
@@ -1418,6 +1571,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/live_bframe_order_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
+    ${COMPOSE_SOURCES}
     "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
     "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
     "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1435,6 +1589,7 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}"
     "${LIBYUV_ROOT}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
     "${IMAGE_CPP_ROOT}"
     "${IMAGE_CPP_ROOT}/decode"
     "${PDF_CPP_ROOT}"
@@ -1443,6 +1598,9 @@ if(TARGET PkgConfig::LIBAV)
   target_link_libraries(videobuffer_demux_host_test PRIVATE
     PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads
   )
+  if(APPLE)
+    target_link_libraries(videobuffer_demux_host_test PRIVATE "-framework Accelerate")
+  endif()
   if(VIDEOBUFFER_SANITIZE STREQUAL "address")
     target_compile_options(videobuffer_demux_host_test PRIVATE
       -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -1453,17 +1611,202 @@ if(TARGET PkgConfig::LIBAV)
   set_tests_properties(videobuffer_demux_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
+  # G5: the export renders on the GPU compositor (Metal on the macOS host).
+  set(GPU_EXPORT_SOURCES
+    "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+    "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportMux.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportGate.cpp"
+    "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/gpu_export_host.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_gpu_pause_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/export_task_tracker_test.cpp"
+  )
+  target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_SOURCES})
+  # G6: the preview on the compositor (fake GPU + FFmpeg upload; Metal parity on Apple).
+  target_sources(videobuffer_demux_host_test PRIVATE
+    "${VIDEOBUFFER_TEST_DIR}/preview_compositor_test.cpp"
+  )
+  target_include_directories(videobuffer_demux_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/compose"
+  )
+  if(APPLE)
+    enable_language(OBJCXX)
+    set(GPU_EXPORT_APPLE_SOURCES
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/AppleGpuExport.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxEncoder.mm"
+    )
+    target_sources(videobuffer_demux_host_test PRIVATE ${GPU_EXPORT_APPLE_SOURCES})
+    set_source_files_properties(
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(videobuffer_demux_host_test PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_link_libraries(videobuffer_demux_host_test PRIVATE
+      "-framework CoreText" "-framework CoreGraphics" "-framework ImageIO"
+      "-framework Metal" "-framework CoreVideo" "-framework Foundation"
+      "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+
+    # G5 export matrix: VideoExportSession::Run with VideoToolbox / FFmpeg /
+    # libvpx on Metal over scripts/compose/export_matrix.py's cases, checked
+    # by its `verify` step (ffprobe / ffmpeg).
+    add_executable(export_matrix_host
+      "${VIDEOBUFFER_TEST_DIR}/export_matrix_host.mm"
+      "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+      "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportMux.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportGate.cpp"
+      "${VIDEO_CPP_ROOT}/encode/GpuExportVideo.cpp"
+      ${GPU_EXPORT_APPLE_SOURCES}
+      ${VIDEOBUFFER_CORE_SOURCES}
+      ${COMPOSE_SOURCES}
+      "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
+      "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
+      "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
+      "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
+      "${IMAGE_CPP_ROOT}/live/LiveImageEntry.cpp"
+      "${IMAGE_CPP_ROOT}/ImageFrameEncoder.cpp"
+      "${IMAGE_CPP_ROOT}/decode/ImageDecoder.cpp"
+      "${IMAGE_CPP_ROOT}/decode/ImageDecodeSelect.cpp"
+      "${IMAGE_CPP_ROOT}/encode/ImageEncodeSelect.cpp"
+      "${PDF_CPP_ROOT}/PdfDocument.cpp"
+      "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
+      "${PDF_CPP_ROOT}/PdfLazySession.cpp"
+    )
+    set_source_files_properties("${VIDEOBUFFER_TEST_DIR}/export_matrix_host.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(export_matrix_host PRIVATE
+      "${VIDEO_CPP_ROOT}"
+      "${VIDEOBUFFER_TEST_DIR}"
+      "${LIBYUV_ROOT}/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+      "${IMAGE_CPP_ROOT}"
+      "${IMAGE_CPP_ROOT}/decode"
+      "${PDF_CPP_ROOT}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    )
+    target_compile_definitions(export_matrix_host PRIVATE HAVE_FFMPEG=1)
+    target_link_libraries(export_matrix_host PRIVATE
+      PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv Threads::Threads "-framework Accelerate"
+      "-framework CoreText" "-framework CoreGraphics" "-framework ImageIO"
+      "-framework Metal" "-framework CoreVideo" "-framework Foundation"
+      "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+    add_test(NAME export_matrix_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix")
+    set_tests_properties(export_matrix_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+    # E23: canvas, fit, crop and blur on the rotated clips; sizes against
+    # getExportOutputSize, pictures against an ffmpeg rendering.
+    add_test(NAME export_matrix_canvas_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix-canvas"
+              --canvas
+    )
+    set_tests_properties(export_matrix_canvas_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+    # E25: HDR -> SDR tone mapping, keep-HDR (VideoToolbox HEVC Main10, tags,
+    # mdcv / clli), Log and LUTs, checked against a plain-Python reference of
+    # the ITU formulas and ffmpeg's lut3d / lut1d.
+    add_test(NAME export_matrix_colour_host_test
+      COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/compose/run_export_matrix_host.sh"
+              $<TARGET_FILE:export_matrix_host> "${CMAKE_CURRENT_BINARY_DIR}/export-matrix-colour"
+              --colour
+    )
+    set_tests_properties(export_matrix_colour_host_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+  endif()
   message(STATUS "videobuffer_demux_host_test enabled")
 endif()
 
+# --- GPU compositor core (compose/): scene model, SceneBuilder, colour math ---
+# Host-only, no GPU: the CPU reference (test/cpp/compose) is what the backend
+# golden tests compare against. libyuv only for the rotation cross-check.
+set(COMPOSE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/compose")
+add_executable(compose_host_test
+  "${COMPOSE_TEST_DIR}/compose_color_math_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_color_stage_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_colour_e25_test.cpp"
+  "${VIDEO_CPP_ROOT}/preview/PreviewDynamicRange.cpp"
+  "${COMPOSE_TEST_DIR}/compose_scene_builder_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_canvas_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_reference_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_device_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_shader_contract_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_renderer_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_external_colour_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_gpu_input_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_encode_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_text_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_layers_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_color_string_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_spec_names_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_error_codes_test.cpp"
+  "${COMPOSE_TEST_DIR}/compose_decoder_budget_test.cpp"
+  "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+  ${COMPOSE_SOURCES}
+  "${VIDEO_CPP_ROOT}/encode/FakeEncoder.cpp"
+  "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+  "${VIDEO_CPP_ROOT}/core/ColorConvert.cpp"
+  "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+  "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
+)
+target_include_directories(compose_host_test PRIVATE
+  "${VIDEO_CPP_ROOT}"
+  "${COMPOSE_TEST_DIR}"
+  "${VIDEOBUFFER_TEST_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${LIBYUV_ROOT}/include"
+)
+# G5: the export's decode-ahead and colour description.
+target_sources(compose_host_test PRIVATE
+  "${COMPOSE_TEST_DIR}/compose_gpu_export_test.cpp"
+  "${VIDEO_CPP_ROOT}/compose/DecodeAhead.cpp"
+  "${VIDEO_CPP_ROOT}/compose/GpuExportPlatform.cpp"
+)
+target_link_libraries(compose_host_test PRIVATE ${VIDEOBUFFER_GTEST_LIBS} yuv)
+add_test(NAME compose_host_test COMMAND $<TARGET_FILE:compose_host_test>)
+set_tests_properties(compose_host_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
+
 if(APPLE)
   enable_language(OBJCXX)
+  # The mixer's live output on the sample buffer renderer + synchronizer clock (iOS path).
+  target_sources(videobuffer_core_host_test PRIVATE
+    "${VIDEOBUFFER_TEST_DIR}/audio_mix_sb_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
+  )
+  target_include_directories(videobuffer_core_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
+  )
+  target_link_libraries(videobuffer_core_host_test PRIVATE
+    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation"
+  )
   add_executable(videobuffer_vt_host_test
     "${VIDEOBUFFER_TEST_DIR}/vt_host_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
     "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
     "${VIDEO_CPP_ROOT}/core/FileIo.cpp"
-    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
     "${VIDEO_CPP_ROOT}/decode/DecoderFactory.cpp"
     "${VIDEO_CPP_ROOT}/decode/FakeDecoder.cpp"
     ${CODEC_SOURCES}
@@ -1493,7 +1836,7 @@ if(APPLE)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
-    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
     "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
   )
   set_source_files_properties(
@@ -1514,6 +1857,170 @@ if(APPLE)
   )
   add_test(NAME videobuffer_sb_host_test COMMAND $<TARGET_FILE:videobuffer_sb_host_test>)
 
+  # Generated compositor MSL compiles with the system Metal compiler.
+  add_executable(compose_msl_host_test "${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm")
+  set_source_files_properties("${COMPOSE_TEST_DIR}/compose_msl_compile_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_msl_host_test PRIVATE "${VIDEO_CPP_ROOT}")
+  target_link_libraries(compose_msl_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework Foundation")
+  add_test(NAME compose_msl_host_test COMMAND $<TARGET_FILE:compose_msl_host_test>)
+
+  # E26: the Apple text engine (CoreText + CoreGraphics) on the host.
+  add_executable(compose_text_host_test
+    "${COMPOSE_TEST_DIR}/compose_text_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+    "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+    "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
+    "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/compose_text_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_text_host_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose")
+  target_link_libraries(compose_text_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework CoreText" "-framework CoreGraphics"
+    "-framework CoreFoundation" "-framework Foundation")
+  add_test(NAME compose_text_host_test COMMAND $<TARGET_FILE:compose_text_host_test>)
+
+  # E24: layer images through ImageIO (EXIF orientation, alpha, maxSide).
+  add_executable(compose_image_host_test
+    "${COMPOSE_TEST_DIR}/compose_image_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+    "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
+    "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/compose_image_apple_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/ImageIOImageDecoder.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_image_host_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose")
+  target_link_libraries(compose_image_host_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework ImageIO" "-framework CoreGraphics"
+    "-framework CoreFoundation" "-framework Foundation" "-framework VideoToolbox"
+    "-framework CoreMedia")
+  add_test(NAME compose_image_host_test COMMAND $<TARGET_FILE:compose_image_host_test>)
+  set_tests_properties(compose_image_host_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  )
+
+  # Compositor golden tests on the real GPU (Metal backend): scenes rendered
+  # and read back, compared with the CPU reference. The same suite runs on
+  # GLES through scripts/compose/run_gles_goldens.sh.
+  # G3: golden_vt_metal.mm decodes the fixtures with VideoToolbox in its GPU
+  # output mode and binds the pixel buffers through the texture cache.
+  add_executable(compose_metal_golden_test
+    "${COMPOSE_TEST_DIR}/golden/compose_golden_test.cpp"
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/golden/golden_vt_metal.mm"
+    "${COMPOSE_TEST_DIR}/reference_renderer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+    ${COMPOSE_SOURCES}
+    "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/golden/golden_metal_main.mm"
+    "${COMPOSE_TEST_DIR}/golden/golden_vt_metal.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_metal_golden_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${COMPOSE_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  )
+  target_link_libraries(compose_metal_golden_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
+    "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"
+    "-framework VideoToolbox")
+  add_test(NAME compose_metal_golden_test COMMAND $<TARGET_FILE:compose_metal_golden_test>)
+  set_tests_properties(compose_metal_golden_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  )
+
+  # X-5: object lifetimes of the Metal device (open buffer at destruction, no
+  # autorelease pool on the export / render threads).
+  add_executable(compose_metal_lifetime_test
+    "${COMPOSE_TEST_DIR}/golden/metal_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    ${COMPOSE_SOURCES}
+    "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+    "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+    "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
+    "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+  )
+  set_source_files_properties(
+    "${COMPOSE_TEST_DIR}/golden/metal_lifetime_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(compose_metal_lifetime_test PRIVATE
+    "${VIDEO_CPP_ROOT}"
+    "${COMPOSE_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  )
+  target_link_libraries(compose_metal_lifetime_test PRIVATE
+    ${VIDEOBUFFER_GTEST_LIBS} "-framework Metal" "-framework CoreVideo"
+    "-framework Foundation")
+  add_test(NAME compose_metal_lifetime_test COMMAND $<TARGET_FILE:compose_metal_lifetime_test>)
+
+  # G4: VideoToolbox decode -> renderer -> encoder input (VT pool, Metal
+  # readback into VT buffers / libvpx) -> file, on the real GPU and encoder.
+  # The files are checked by scripts/compose/verify_encode.py (ffprobe/ffmpeg).
+  if(TARGET PkgConfig::LIBAV)
+    add_executable(compose_encode_metal_test
+      "${COMPOSE_TEST_DIR}/golden/encode_vt_metal_test.mm"
+      "${COMPOSE_TEST_DIR}/golden/encode_mux_host.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/MetalGpuDevice.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferFrames.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxEncoder.mm"
+      "${VIDEO_CPP_ROOT}/encode/FfmpegVideoEncoder.cpp"
+      "${VIDEO_CPP_ROOT}/encode/EncoderInputMode.cpp"
+      ${COMPOSE_SOURCES}
+      "${VIDEO_CPP_ROOT}/core/Timeline.cpp"
+      "${VIDEO_CPP_ROOT}/core/AlignedBuffer.cpp"
+      "${VIDEO_CPP_ROOT}/demux/BitstreamUtil.cpp" "${VIDEO_CPP_ROOT}/demux/StreamHdr.cpp"
+      "${VIDEO_CPP_ROOT}/encode/ExportPlan.cpp"
+    )
+    set_source_files_properties(
+      "${COMPOSE_TEST_DIR}/golden/encode_vt_metal_test.mm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/PixelBufferSink.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(compose_encode_metal_test PRIVATE
+      "${VIDEO_CPP_ROOT}"
+      "${COMPOSE_TEST_DIR}"
+      "${COMPOSE_TEST_DIR}/golden"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+      "${LIBYUV_ROOT}/include"
+    )
+    target_compile_definitions(compose_encode_metal_test PRIVATE HAVE_FFMPEG=1
+      ENCODE_OUT_DEFAULT="${CMAKE_CURRENT_BINARY_DIR}/compose-encode-out")
+    target_link_libraries(compose_encode_metal_test PRIVATE
+      PkgConfig::LIBAV ${VIDEOBUFFER_GTEST_LIBS} yuv "-framework Metal" "-framework CoreVideo"
+      "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia"
+      "-framework VideoToolbox")
+    add_test(NAME compose_encode_metal_test COMMAND $<TARGET_FILE:compose_encode_metal_test>)
+    set_tests_properties(compose_encode_metal_test PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    )
+  endif()
+
   # The iOS preview renderers on a real B-frame clip: the demux, the timeline and the
   # FFmpeg decoder of the demux target, the display layer of the host's AVFoundation.
   if(TARGET videobuffer_demux_host_test)
@@ -1525,7 +2032,6 @@ if(APPLE)
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferAudioRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/SampleBufferVideoRenderer.mm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview/DecodedSampleBufferRenderer.mm"
-      "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/VideoToolboxDecoder.mm"
     )
     target_include_directories(videobuffer_demux_host_test PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/preview"
@@ -1541,6 +2047,15 @@ endif()
 else()
   message(STATUS "videobuffer host tests skipped (git submodule update --init third_party/libyuv)")
 endif()
+
+# Compositor shaders: the checked-in GLSL ES / MSL outputs must match the
+# GLSL 4.50 sources (hashes always; a full rebuild when the pinned glslang /
+# SPIRV-Cross are installed). Regenerate with scripts/shaders/build.sh.
+add_test(NAME compose_shaders_current
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/shaders/check.sh")
+set_tests_properties(compose_shaders_current PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
 
 # --- SLID SpokenLanguageIdWrapper host tests (shared C API) ---
 set(SHERPA_ONNX_HOST_LIBDIR "" CACHE PATH

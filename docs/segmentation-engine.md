@@ -33,23 +33,23 @@ Features (STT, TTS, enhancement, punctuation, …) pass **`segmentation`** on th
 | Option | Meaning |
 | --- | --- |
 | `errorRecovery`, `maxRetriesPerSegment`, `retryExhaustedFallback` | What happens when a segment fails |
-| `onProgress` | Called at the start of each segment and retry. Audio input adds `currentSegmentStartMs` / `currentSegmentEndMs` (position in the input, ms) |
+| `onProgress` | Called at the start of each segment and retry. Audio input adds `currentSegmentStartUs` / `currentSegmentEndUs` (position in the input, µs) |
 | `signal` | `AbortSignal`. Checked before the run and before each segment and retry; a running segment finishes first. Rejects with `code: 'ORCHESTRATION_CANCELLED'`, `name: 'AbortError'` |
 
 ### Evaluators (domain & behavior)
 
-Policies are **domain-specific**: only **text** evaluators go on text buffers; only **speech** evaluators on speech buffers. Wrong domain → `POLICY_INVALID`.
+Policies are **domain-specific**: only **text** evaluators go on text buffers; only **speech** evaluators on speech buffers. Wrong domain → `SEGMENTATION_POLICY_INVALID`.
 
 Offline speech segmentation (and the offline audio pipelines and offline VAD that use it) reads the audio buffer as one mono stream: a multi-channel offline buffer rejects with `AUDIO_INVALID_ARGUMENT`. Decode with `forceMono: true` (the default) first; see [audiobuffer-offline.md](./audiobuffer-offline.md).
 
 | Evaluator | Offline (`segmentOfflineBuffer`) | Live (`attachSegmentationEngine`) | Behavior |
 | --- | --- | --- | --- |
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |
-| `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
+| `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
 | `speech_energy_silence` | ✅ Speech | ✅ Speech | Spans from energy + silence (`silenceThresholdMs`, `energyThresholdDb`, `minSegmentMs`, `maxSegmentMs`, `hangoverMs`). No VAD ONNX. |
-| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVAD`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
-| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOn`, `minDurationOff` (seconds). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
-| `continuous_frames` | ❌ Offline → `POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
+| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVad`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
+| `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOnMs`, `minDurationOffMs` (ms). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
+| `continuous_frames` | ❌ Offline → `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
 
 ### Text `sentenceBoundary` delimiters
 
@@ -66,7 +66,7 @@ Optional **`sentenceBoundaryChars`** (`string[]`, non-empty after validation) re
 
 The segmentation engine is the core runtime for the **Live Overload** feature. When an offline-only model (like Whisper or CT-Transformer) is used for live transcription or synthesis, the SDK automatically attaches a segmentation engine to the input live buffer. This engine is responsible for splitting the continuous live stream into discrete segments that the monolithic offline model can process.
 
-For this reason, `segmentation.policy` is **mandatory** when using `createSTT`, `createTTS`, `createOfflinePunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
+For this reason, `segmentation.policy` is **mandatory** when using `createStt`, `createTts`, `createPunctuation`, or `createEnhancement` with live buffers. See the [Live overload overview](migration/liveOverload/live_overload_overview.md) for architectural details.
 
 ## Quick start
 
@@ -574,7 +574,7 @@ import {
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |
 
-**`OFFLINE_OOM` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to this code (`OFFLINE_OOM`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
+**`<MODULE>_OUT_OF_MEMORY` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to their module code (for example `STT_OUT_OF_MEMORY`, `SEPARATION_OUT_OF_MEMORY`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
 
 Other errors can come from feature engines, buffer modules, or native dependencies. For feature-specific codes, see each feature guide.
 
@@ -650,9 +650,11 @@ This keeps cross-domain mapping explicit and queryable for replay/export flows.
 ## Example app
 
 
-| ![Example 1](./images/example/segmentation_audio_1.png) | ![Example 2](./images/example/segmentation_audio_2.png) | ![Example 3](./images/example/segmentation_audio_3.png) |
+| ![Audio segmentation: audio source buttons, evaluator choice and policy values](./images/example/segmentation_audio_1.png) | ![Audio segmentation: Segment Audio button and a timeline of seven segments](./images/example/segmentation_audio_2.png) | ![Audio segmentation: VAD policy values and a timeline of three segments](./images/example/segmentation_audio_3.png) |
 | --- | --- | --- |
-| ![Example 4](./images/example/segmentation_text_1.png) | ![Example 5](./images/example/segmentation_text_2.png) | ![Example 6](./images/example/segmentation_text_3.png) |
+| ![Text segmentation: Text tab with input text, evaluator choice and policy](./images/example/segmentation_text_1.png) | ![Text segmentation: Segment Text button and four text segments](./images/example/segmentation_text_2.png) | ![Text segmentation: punctuation instance loaded and four text segments](./images/example/segmentation_text_3.png) |
+
+*Screenshots: the example app's Segmentation Showcase screen (first row: Audio tab; second row: Text tab) — first row, left: the audio source buttons, the evaluator choice and the silence and energy policy values; middle: the Segment Audio button with a timeline of seven segments and their end reasons; right: the VAD model policy values with a timeline of three segments. Second row, left: the Text tab with the input text, the evaluator choice and the policy; middle: the Segment Text button with the four resulting text segments; right: the punctuation instance section with the loaded model, above the same four text segments.*
 
 
 The monorepo example exposes **Segmentation** (`example/src/screens/segmentation-showcase/SegmentationShowcaseScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#segmentation-showcase).

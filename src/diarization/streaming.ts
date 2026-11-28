@@ -8,7 +8,9 @@ import {
   resolveDiarizationCustomConfigPaths,
 } from './customConfig';
 import { detectDiarizationModel } from './detectDiarizationModel';
+import { diarizationSpansToUs } from './spans';
 import { DiarizationErrorCode } from './types';
+import { sdkError } from '../sdkError';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   DiarizationPipelineHandle,
@@ -30,11 +32,6 @@ function diarizationCode(code: unknown, fallback: string): string {
   return typeof code === 'string' && code.startsWith('DIARIZATION_')
     ? code
     : fallback;
-}
-
-/** `Error('<code>: <message>')` with `.code`, as the native rejections carry it. */
-function diarizationError(code: string, message: string): Error {
-  return Object.assign(new Error(`${code}: ${message}`), { code });
 }
 
 function createDiarizationPipelineHandle(
@@ -67,7 +64,7 @@ function createDiarizationPipelineHandle(
 /**
  * Create an online speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or the model is an offline one.
- * @throws {Error} `DIARIZATION_INIT_ERROR` — the model path could not be resolved or native init failed.
+ * @throws {Error} `DIARIZATION_INIT_FAILED` — the model path could not be resolved or native init failed.
  */
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions
@@ -86,7 +83,7 @@ export async function createStreamingDiarization(
       options.customConfig
     );
     if (!resolvedPaths.model) {
-      throw diarizationError(
+      throw sdkError(
         DiarizationErrorCode.INVALID_ARGUMENT,
         'Custom config missing required model path'
       );
@@ -100,14 +97,14 @@ export async function createStreamingDiarization(
     });
 
     if (!detected.isStreaming) {
-      throw diarizationError(
+      throw sdkError(
         DiarizationErrorCode.INVALID_ARGUMENT,
         'Detected model is an offline diarization model. Use createDiarization for offline diarization.'
       );
     }
     if (!detected.paths || !detected.paths.model) {
-      throw diarizationError(
-        DiarizationErrorCode.INIT_ERROR,
+      throw sdkError(
+        DiarizationErrorCode.INIT_FAILED,
         'Failed to resolve streaming diarization model path'
       );
     }
@@ -125,10 +122,10 @@ export async function createStreamingDiarization(
       debug: options.debug ?? false,
       onset: options.onset ?? 0.5,
       offset: options.offset ?? 0.5,
-      padOnset: options.padOnset ?? 0.0,
-      padOffset: options.padOffset ?? 0.0,
-      minDurationOn: options.minDurationOn ?? 0.0,
-      minDurationOff: options.minDurationOff ?? 0.5,
+      padOnsetUs: options.padOnsetUs ?? 0,
+      padOffsetUs: options.padOffsetUs ?? 0,
+      minDurationOnMs: options.minDurationOnMs ?? 0,
+      minDurationOffMs: options.minDurationOffMs ?? 500,
       medianWindow: options.medianWindow ?? 11,
       chunkLen: options.chunkLen,
       rightContext: options.rightContext,
@@ -138,8 +135,8 @@ export async function createStreamingDiarization(
   );
 
   if (!initResult.success) {
-    throw diarizationError(
-      diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_ERROR),
+    throw sdkError(
+      diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_FAILED),
       initResult.error ??
         'Failed to initialize streaming diarization native engine'
     );
@@ -149,9 +146,9 @@ export async function createStreamingDiarization(
 
   const assertNotReleased = () => {
     if (released) {
-      throw diarizationError(
-        DiarizationErrorCode.NOT_INITIALIZED,
-        `StreamingDiarizationEngine [${instanceId}] has already been released`
+      throw sdkError(
+        DiarizationErrorCode.DESTROYED,
+        `StreamingDiarizationEngine [${instanceId}] has already been destroyed`
       );
     }
   };
@@ -162,7 +159,7 @@ export async function createStreamingDiarization(
     maxSpeakers: initResult.maxSpeakers ?? 4,
     feedSamples: initResult.feedSamples ?? 160000,
     strideSamples: initResult.strideSamples ?? 158720,
-    latencySeconds: initResult.latencySeconds ?? 10.0,
+    latencyUs: Math.round((initResult.latencySeconds ?? 10.0) * 1_000_000),
 
     async startPipeline(
       audioIn: LiveAudioBufferIdSource,
@@ -174,13 +171,13 @@ export async function createStreamingDiarization(
       const segmentOutId = resolvePipelineSegmentBufferId(segmentOut);
 
       if (!audioInId.startsWith('live_')) {
-        throw diarizationError(
+        throw sdkError(
           DiarizationErrorCode.INVALID_ARGUMENT,
           `Expected live audio buffer (live_*) for audioIn, got: ${audioInId}`
         );
       }
       if (!segmentOutId.startsWith('seg_live_')) {
-        throw diarizationError(
+        throw sdkError(
           DiarizationErrorCode.INVALID_ARGUMENT,
           `Expected live segment buffer (seg_live_*) for segmentOut, got: ${segmentOutId}`
         );
@@ -199,7 +196,7 @@ export async function createStreamingDiarization(
     async feed(
       audioIn: OfflineAudioBufferIdSource,
       feedOptions?: StreamingDiarizationFeedOptions
-    ): Promise<Array<{ start: number; end: number; speaker: number }>> {
+    ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>> {
       assertNotReleased();
       throwIfOrchestrationAborted(feedOptions?.signal);
       const audioInId = resolvePipelineAudioBufferId(audioIn);
@@ -208,27 +205,27 @@ export async function createStreamingDiarization(
         audioInId
       );
       if (!res.success) {
-        throw diarizationError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.ERROR),
+        throw sdkError(
+          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
           res.error ?? 'Feed streaming diarization failed'
         );
       }
-      return res.segments ?? [];
+      return diarizationSpansToUs(res.segments ?? []);
     },
 
     async flush(
       flushOptions?: StreamingDiarizationFeedOptions
-    ): Promise<Array<{ start: number; end: number; speaker: number }>> {
+    ): Promise<Array<{ startUs: number; endUs: number; speaker: number }>> {
       assertNotReleased();
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
-        throw diarizationError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.ERROR),
+        throw sdkError(
+          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
           res.error ?? 'Flush streaming diarization failed'
         );
       }
-      return res.segments ?? [];
+      return diarizationSpansToUs(res.segments ?? []);
     },
 
     async reset(): Promise<void> {
@@ -239,7 +236,7 @@ export async function createStreamingDiarization(
     async destroy(): Promise<void> {
       if (released) return;
       released = true;
-      await SherpaOnnx.releaseStreamingDiarization(instanceId);
+      await SherpaOnnx.destroyStreamingDiarization(instanceId);
     },
   };
 }

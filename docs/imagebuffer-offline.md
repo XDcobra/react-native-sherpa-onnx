@@ -28,7 +28,7 @@ Default SDK builds do **not** include libwebp.
 
 Prebuilts: [third_party/libwebp_prebuilt/README.md](../third_party/libwebp_prebuilt/README.md).
 
-Without enable, WebP decode (`createOfflineImageBufferFromFiles` / `FromBase64`) and software WebP export reject with `ERR_IMAGE_WEBP_DISABLED`. JPEG/PNG/BMP/GIF decode are unchanged. On Android API 30+, `preferHardware` / `hardware` can still export WebP via `AndroidBitmap_compress` when libwebp is off. iOS has no platform WebP encoder. The example app opts in (`sherpaOnnxEnableLibwebp=true` / `SHERPA_ONNX_ENABLE_LIBWEBP=1`).
+Without enable, WebP decode (`createOfflineImageBufferFromFiles` / `FromBase64`) and software WebP export reject with `IMAGE_WEBP_DISABLED`. JPEG/PNG/BMP/GIF decode are unchanged. On Android API 30+, `preferHardware` / `hardware` can still export WebP via `AndroidBitmap_compress` when libwebp is off. iOS has no platform WebP encoder. The example app opts in (`sherpaOnnxEnableLibwebp=true` / `SHERPA_ONNX_ENABLE_LIBWEBP=1`).
 
 ---
 
@@ -40,7 +40,7 @@ import {
   getOfflineImageBufferInfo,
   getOfflineImageBufferFrameInfo,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 
 const fromFiles = await createOfflineImageBufferFromFiles(
@@ -71,19 +71,19 @@ console.log(f0.width, f0.height, f0.byteSize);
   style={{ width: '100%', height: 240 }}
 />
 
-await releaseOfflineImageBuffer(fromFiles);
-await releaseOfflineImageBuffer(one);
+await releasePipelineImageBuffer(fromFiles);
+await releasePipelineImageBuffer(one);
 ```
 
-Typical flow: create once → preview and/or pass to [offline OCR](ocr-offline.md) → `releaseOfflineImageBuffer`.
+Typical flow: create once → preview and/or pass to [offline OCR](ocr-offline.md) → `releasePipelineImageBuffer`.
 
 ---
 
 ## API reference
 
-Exported from `react-native-sherpa-onnx/imagebuffer`. Create helpers return **`OfflineImageBufferRef`** (`info` + `OfflineImageBufferHandle`). Buffer arguments accept **`OfflineImageBufferIdSource`**: ref, `OfflineImageBufferInfo`, branded handle, or string id. Prefer the buffer ref; malformed string ids reject with `ERR_IMAGE_INVALID_ARGUMENT`.
+Exported from `react-native-sherpa-onnx/imagebuffer`. Create helpers return **`OfflineImageBufferRef`** (`info` + `OfflineImageBufferHandle`). Buffer arguments accept **`OfflineImageBufferIdSource`**: ref, `OfflineImageBufferInfo`, branded handle, or string id. Prefer the buffer ref; malformed string ids reject with `IMAGE_INVALID_ARGUMENT`.
 
-Live create / append / ingest / finalize / subscribe live in [imagebuffer-streaming.md](imagebuffer-streaming.md). A **finished** live ref (`img_live_*`) is a valid `OfflineImageBufferIdSource` for frame info, ensure, export, FrameView, AnnotatedView, release, and [OCR `recognize`](ocr-offline.md) below — recording live rejects those with `ERR_IMAGE_INVALID_STATE`. `getOfflineImageBufferInfo` is offline-only; use `getPipelineImageBufferInfo` for live ids. `releaseOfflineImageBuffer` / `releasePipelineImageBuffer` accept both prefixes.
+Live create / append / ingest / finalize / subscribe live in [imagebuffer-streaming.md](imagebuffer-streaming.md). A **finished** live ref (`img_live_*`) is a valid `OfflineImageBufferIdSource` for frame info, ensure, export, FrameView, AnnotatedView, release, and [OCR `recognize`](ocr-offline.md) below — recording live rejects those with `IMAGE_INVALID_STATE`. `getOfflineImageBufferInfo` is offline-only; use `getPipelineImageBufferInfo` for live ids. `releasePipelineImageBuffer` accepts both prefixes.
 
 ### Offline buffer creation
 
@@ -152,7 +152,7 @@ Options (`CreateOfflineImageBufferOptions`):
 | `decodePolicy` | Image decode policy (`hardware` / `software` / `preferHardware`). Default `preferHardware`. See [codecs.md](./codecs.md). |
 | `hotFrames` | Max decoded RGB frames kept hot (default 8, clamped 1..32). Same contract as PDF. |
 | `onProgress` | `ImageProgressEvent` (`done`, `total`, `phase`) during create. Phase is `index` while files are registered, then `done`. |
-| `signal` | Abort → `ERR_IMAGE_CANCELLED` |
+| `signal` | Abort → `IMAGE_CANCELLED` |
 
 #### `createOfflineImageBufferFromBase64(base64List, options?)`
 
@@ -181,7 +181,7 @@ function probeImageFileContainer(
 ): Promise<ImageFileContainerProbe | null>;
 ```
 
-Magic-byte sniff plus header size. No ImageBuffer, no RGB. Bad `FileSource` throws `ERR_IMAGE_INVALID_ARGUMENT`. Unreadable or unknown bytes return `null`.
+Magic-byte sniff plus header size. No ImageBuffer, no RGB. Bad `FileSource` throws `IMAGE_INVALID_ARGUMENT`. Unreadable or unknown bytes return `null`.
 
 ```ts
 const probe = await probeImageFileContainer({ kind: 'fs', path: '/tmp/a.jpg' });
@@ -245,21 +245,21 @@ const frame = await ensureOfflineImageBufferFrame(offline, 0);
 console.log(frame.width, frame.height);
 ```
 
-Makes frame `frameIndex` ready and returns its info. For `'immutable'` buffers this is a no-op (returns current info). For file/PDF `'lazy'` buffers, ensures that frame is decoded (may drop older decoded frames when over `hotFrames`). Optional before `recognize` if you want explicit control; FrameView and OCR also ensure on access. Recording live buffers reject with `ERR_IMAGE_INVALID_STATE`.
+Makes frame `frameIndex` ready and returns its info. For `'immutable'` buffers this is a no-op (returns current info). For file/PDF `'lazy'` buffers, ensures that frame is decoded (may drop older decoded frames when over `hotFrames`). Optional before `recognize` if you want explicit control; FrameView and OCR also ensure on access. Recording live buffers reject with `IMAGE_INVALID_STATE`.
 
-#### `releaseOfflineImageBuffer(buffer)`
+#### `releasePipelineImageBuffer(buffer)`
 
 ```ts
-function releaseOfflineImageBuffer(
-  buffer: OfflineImageBufferIdSource
+function releasePipelineImageBuffer(
+  buffer: PipelineImageBufferIdSource
 ): Promise<void>;
 ```
 
 ```ts
-await releaseOfflineImageBuffer(offline);
+await releasePipelineImageBuffer(offline);
 ```
 
-Releases the buffer. Call when finished.
+Releases the buffer (offline or [live](imagebuffer-streaming.md)). Call when finished.
 
 #### `exportOfflineImageBufferFrame(buffer, frameIndex, output, options?)`
 
@@ -414,15 +414,15 @@ Sniff is by magic bytes, not extension. Each source becomes **one** packed **RGB
 | PNG | yes | |
 | BMP | yes | |
 | GIF | yes, **first frame only** | |
-| WebP | **opt-in libwebp** | Default off → `ERR_IMAGE_WEBP_DISABLED`. First frame. Enable: [Opt-in libwebp](#opt-in-libwebp-default-off). |
-| HEIC / HEIF | platform | Brands `heic` / `heix` / `hevc` / `hevx` / `mif1` / `msf1`. **Android API 30+** `AImageDecoder`; **API 28–29** Kotlin `ImageDecoder`; older → `os-too-old`. `software` + HEIC → `ERR_IMAGE_SW_DECODER_UNAVAILABLE`. **iOS** ImageIO. See [codecs.md](./codecs.md). |
+| WebP | **opt-in libwebp** | Default off → `IMAGE_WEBP_DISABLED`. First frame. Enable: [Opt-in libwebp](#opt-in-libwebp-default-off). |
+| HEIC / HEIF | platform | Brands `heic` / `heix` / `hevc` / `hevx` / `mif1` / `msf1`. **Android API 30+** `AImageDecoder`; **API 28–29** Kotlin `ImageDecoder`; older → `os-too-old`. `software` + HEIC → `IMAGE_SW_DECODER_UNAVAILABLE`. **iOS** ImageIO. See [codecs.md](./codecs.md). |
 
 | Export (`exportOfflineImageBufferFrame`) | Encoder |
 |---|---|
-| `jpeg` / `jpg` | `preferHardware` / `hardware`: Android API **30+** `AndroidBitmap_compress`, iOS ImageIO. Android 24–29 and `software`: stb. `hardware` on API 24–29 → `ERR_IMAGE_HW_ENCODER_UNAVAILABLE` (no Java fallback). Quality 1–100 (default **85**). |
+| `jpeg` / `jpg` | `preferHardware` / `hardware`: Android API **30+** `AndroidBitmap_compress`, iOS ImageIO. Android 24–29 and `software`: stb. `hardware` on API 24–29 → `IMAGE_HW_ENCODER_UNAVAILABLE` (no Java fallback). Quality 1–100 (default **85**). |
 | `png` | Same availability as JPEG. Quality ignored. |
-| `webp` | If libwebp is linked: `preferHardware` and `software` use **libwebp** (faster). `hardware` uses platform WebP only on Android 30+. If libwebp is off: Android 30+ platform WebP under `preferHardware` / `hardware`; `software` → `ERR_IMAGE_WEBP_DISABLED`. iOS has no platform WebP path. |
-| `heic` | iOS ImageIO only. Android / `software` → `ERR_IMAGE_HW_ENCODER_UNAVAILABLE` / `ERR_IMAGE_SW_ENCODER_UNAVAILABLE`. |
+| `webp` | If libwebp is linked: `preferHardware` and `software` use **libwebp** (faster). `hardware` uses platform WebP only on Android 30+. If libwebp is off: Android 30+ platform WebP under `preferHardware` / `hardware`; `software` → `IMAGE_WEBP_DISABLED`. iOS has no platform WebP path. |
+| `heic` | iOS ImageIO only. Android / `software` → `IMAGE_HW_ENCODER_UNAVAILABLE` / `IMAGE_SW_ENCODER_UNAVAILABLE`. |
 
 Default encode policy is **`preferHardware`**. Cascade: operation `encodePolicy` > buffer > `configureCodecs({ image: { encode } })` > SDK default. See [codecs.md](./codecs.md).
 
@@ -443,7 +443,7 @@ Create-time only (`createOfflineImageBufferFromFiles` / `FromBase64`):
 | Callback / control | Payload | Notes |
 | --- | --- | --- |
 | `onProgress` | `ImageProgressEvent` | `{ done, total, phase }` (`decode` / `done`) |
-| `signal` | `AbortSignal` | Rejects with `ERR_IMAGE_CANCELLED` |
+| `signal` | `AbortSignal` | Rejects with `IMAGE_CANCELLED` |
 
 ```ts
 const controller = new AbortController();
@@ -488,15 +488,15 @@ import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 
 | Code | Meaning |
 | --- | --- |
-| `ERR_IMAGE_INVALID_ARGUMENT` | Invalid buffer id, empty sources, or bad argument |
-| `ERR_IMAGE_DECODE_FAILED` | Decode / I/O failure while reading an image |
-| `ERR_IMAGE_FORMAT_UNSUPPORTED` | HEIC without platform support |
-| `ERR_IMAGE_WEBP_DISABLED` | Software WebP used without libwebp opted in, or iOS WebP without libwebp |
-| `ERR_IMAGE_HW_ENCODER_UNAVAILABLE` | `hardware` encode with no platform encoder (Android JPEG/PNG/WebP before API 30; HEIC off iOS) |
-| `ERR_IMAGE_SW_ENCODER_UNAVAILABLE` | `software` encode with no bundled encoder (HEIC) |
-| `ERR_IMAGE_BUFFER_NOT_FOUND` | Unknown buffer id or frame |
-| `ERR_IMAGE_CANCELLED` | Create cancelled via `AbortSignal` |
-| `ERR_IMAGE_INTERNAL` | Generic failure |
+| `IMAGE_INVALID_ARGUMENT` | Invalid buffer id, empty sources, or bad argument |
+| `IMAGE_DECODE_FAILED` | Decode / I/O failure while reading an image |
+| `IMAGE_FORMAT_UNSUPPORTED` | HEIC without platform support |
+| `IMAGE_WEBP_DISABLED` | Software WebP used without libwebp opted in, or iOS WebP without libwebp |
+| `IMAGE_HW_ENCODER_UNAVAILABLE` | `hardware` encode with no platform encoder (Android JPEG/PNG/WebP before API 30; HEIC off iOS) |
+| `IMAGE_SW_ENCODER_UNAVAILABLE` | `software` encode with no bundled encoder (HEIC) |
+| `IMAGE_BUFFER_NOT_FOUND` | Unknown buffer id or frame |
+| `IMAGE_CANCELLED` | Create cancelled via `AbortSignal` |
+| `IMAGE_INTERNAL_ERROR` | Generic failure |
 
 ---
 
@@ -523,8 +523,8 @@ const pages = await createOfflineImageBufferFromFiles(
   { maxSide: 2048 }
 );
 
-// Reuse `pages` for offline OCR (createOCR / recognize), then:
-await releaseOfflineImageBuffer(pages);
+// Reuse `pages` for offline OCR (createOcr / recognize), then:
+await releasePipelineImageBuffer(pages);
 ```
 
 </details>
@@ -546,7 +546,7 @@ controller.abort();
 try {
   await createPromise;
 } catch (err) {
-  // ERR_IMAGE_CANCELLED
+  // IMAGE_CANCELLED
 }
 ```
 

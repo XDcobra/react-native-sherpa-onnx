@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   assertOcrCustomConfig,
-  createOCR,
+  createOcr,
   detectOcrModel,
   type OcrConcreteModelType,
   type OcrCustomConfig,
   type OcrEngine,
-  type OcrFamily,
-  type OcrDoctrOptions,
+  type OcrDbDetectorOptions,
   type OcrInitializeOptions,
   type OcrPaddleocrVlOptions,
   type OcrPpocrOptions,
 } from 'react-native-sherpa-onnx/ocr';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import { clearOcrCache, getOcrCache, setOcrCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -24,8 +23,8 @@ import {
   fillOcrCustomConfigFromModelFolder,
 } from '../utils/ocrCustomInitFill';
 import {
-  inferOcrFamilyFromFolder,
-  isVlmOcrFamily,
+  inferOcrModelTypeFromFolder,
+  isVlmOcrModelType,
 } from '../utils/ocrModelCatalog';
 import { useOcrModelCatalog } from './useOcrModelCatalog';
 import { useDeviceProviders } from '../providers/DeviceProvidersContext';
@@ -49,7 +48,7 @@ function ocrDbDetectorOptions(
 }
 
 function familyInitExtras(
-  family: OcrFamily | null,
+  family: OcrConcreteModelType | null,
   args: {
     detUnclipRatio: number;
     detBoxThresh: number;
@@ -57,12 +56,12 @@ function familyInitExtras(
     maxNewTokens: number;
     maxPixels: number;
     maxSideLen: number;
-    useOrientationCls: boolean;
+    enableOrientationClassifier: boolean;
   }
 ): {
   maxNewTokens?: number;
   ppocr?: OcrPpocrOptions;
-  doctr?: OcrDoctrOptions;
+  doctr?: OcrDbDetectorOptions;
   paddleocrVl?: OcrPaddleocrVlOptions;
 } {
   const db = ocrDbDetectorOptions(
@@ -75,7 +74,7 @@ function familyInitExtras(
       ppocr: {
         ...db,
         ...(args.maxSideLen > 0 ? { maxSideLen: args.maxSideLen } : {}),
-        useOrientationCls: args.useOrientationCls,
+        enableOrientationClassifier: args.enableOrientationClassifier,
       },
     };
   }
@@ -88,7 +87,7 @@ function familyInitExtras(
       paddleocrVl: { maxPixels: args.maxPixels },
     };
   }
-  if (isVlmOcrFamily(family)) {
+  if (isVlmOcrModelType(family)) {
     return { maxNewTokens: args.maxNewTokens };
   }
   return {};
@@ -173,13 +172,14 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
   const [detBoxThresh, setDetBoxThresh] = useState(0);
   const [detBoxScoreThresh, setDetBoxScoreThresh] = useState(0);
   const [maxSideLen, setMaxSideLen] = useState(0);
-  const [useOrientationCls, setUseOrientationCls] = useState(true);
+  const [enableOrientationClassifier, setEnableOrientationClassifier] =
+    useState(true);
 
-  const selectedFamily = useMemo<OcrFamily | null>(() => {
+  const selectedFamily = useMemo<OcrConcreteModelType | null>(() => {
     if (initMode === 'custom') {
       return customInitForm.modelType;
     }
-    return selectedFolder ? inferOcrFamilyFromFolder(selectedFolder) : null;
+    return selectedFolder ? inferOcrModelTypeFromFolder(selectedFolder) : null;
   }, [customInitForm.modelType, initMode, selectedFolder]);
   const [initBusy, setInitBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -246,7 +246,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
 
   const runDetect = useCallback(
     async (modelId: string) => {
-      const modelSource = await toDetectSource(resolveModelPath(modelId));
+      const modelSource = resolveModelPath(modelId);
       const det = await detectOcrModel(modelSource, { modelType: 'auto' });
       setDetectSummary(
         det.success
@@ -268,7 +268,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     setError(null);
     try {
       const fillResult = await fillOcrCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(selectedFolder))
+        resolveModelPath(selectedFolder)
       );
       setCustomInitForm((prev) => ({
         modelType: fillResult.modelType,
@@ -318,13 +318,13 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
           clearOcrCache();
           await previous.destroy().catch(() => {});
         }
-        const modelSource = await toDetectSource(resolveModelPath(folderId));
+        const modelSource = resolveModelPath(folderId);
         const det = await runDetect(folderId);
         const summary = det.success
           ? `detect: modelType=${det.modelType ?? '?'}`
           : `detect failed: ${det.error ?? 'unknown'}`;
         const familyForInit =
-          inferOcrFamilyFromFolder(folderId) ??
+          inferOcrModelTypeFromFolder(folderId) ??
           asOcrFamily(det.success ? det.modelType : null);
         const maxLabel =
           customInitForm.maxNewTokens === 0
@@ -342,17 +342,17 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
             maxNewTokens: customInitForm.maxNewTokens,
             maxPixels: customInitForm.maxPixels,
             maxSideLen,
-            useOrientationCls,
+            enableOrientationClassifier,
           }),
         } as OcrInitializeOptions;
-        const ocr = await createOCR(initOptions);
+        const ocr = await createOcr(initOptions);
         engineRef.current = ocr;
         const family =
           asOcrFamily(det.success ? det.modelType : null) ?? familyForInit;
         const message = `Ready · instance=${ocr.instanceId} · modelType=${
           familyForInit ?? 'auto'
         } · ${getModelDisplayName(folderId)}${
-          isVlmOcrFamily(familyForInit) ? ` · maxNewTokens=${maxLabel}` : ''
+          isVlmOcrModelType(familyForInit) ? ` · maxNewTokens=${maxLabel}` : ''
         }`;
         setEngineFamily(family);
         setInitializedFolder(folderId);
@@ -372,7 +372,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
       detBoxThresh,
       detBoxScoreThresh,
       maxSideLen,
-      useOrientationCls,
+      enableOrientationClassifier,
       numThreads,
       provider,
       runDetect,
@@ -408,9 +408,9 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
         maxNewTokens: customInitForm.maxNewTokens,
         maxPixels: customInitForm.maxPixels,
         maxSideLen,
-        useOrientationCls,
+        enableOrientationClassifier,
       });
-      const ocr = await createOCR({
+      const ocr = await createOcr({
         initMode: 'custom',
         customConfig,
         provider: providerValue,
@@ -427,7 +427,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
           ? 'default'
           : String(customInitForm.maxNewTokens);
       const message = `Ready · instance=${ocr.instanceId} · custom:${family}${
-        isVlmOcrFamily(family) ? ` · maxNewTokens=${maxLabel}` : ''
+        isVlmOcrModelType(family) ? ` · maxNewTokens=${maxLabel}` : ''
       }`;
       setEngineFamily(family);
       setInitializedFolder(folder);
@@ -448,7 +448,7 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     detBoxThresh,
     detBoxScoreThresh,
     maxSideLen,
-    useOrientationCls,
+    enableOrientationClassifier,
     numThreads,
     provider,
     selectedFolder,
@@ -511,8 +511,8 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
     setDetBoxScoreThresh,
     maxSideLen,
     setMaxSideLen,
-    useOrientationCls,
-    setUseOrientationCls,
+    enableOrientationClassifier,
+    setEnableOrientationClassifier,
     initBusy,
     error,
     setError,

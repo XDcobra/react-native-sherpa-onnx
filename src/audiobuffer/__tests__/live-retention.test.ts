@@ -33,37 +33,37 @@ describe('createEmptyLiveAudioBuffer retention', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 0,
-      durationMs: 0,
+      durationUs: 0,
     });
   });
 
-  it('sends the maxSeconds cap and the path trim cap to native', async () => {
+  it('sends the maxDuration cap and the path trim cap to native', async () => {
     await createEmptyLiveAudioBuffer({
-      retention: { mode: 'maxSeconds', seconds: 30 },
+      retention: { mode: 'maxDuration', maxMs: 30_000 },
     });
     expect(mockNative.createEmptyLiveAudioBuffer).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        retentionMode: 'maxSeconds',
-        retentionSeconds: 30,
+        retentionMode: 'maxDuration',
+        retentionMs: 30_000,
       })
     );
     await createEmptyLiveAudioBuffer({
-      retention: { mode: 'path', path: '/tmp/a.wav', trim: { maxSeconds: 5 } },
+      retention: { mode: 'path', path: '/tmp/a.wav', trim: { maxMs: 5_000 } },
     });
     expect(mockNative.createEmptyLiveAudioBuffer).toHaveBeenLastCalledWith(
       expect.objectContaining({
         retentionMode: 'path',
-        retentionTrim: 'maxSeconds',
-        retentionTrimMaxSeconds: 5,
+        retentionTrim: 'maxDuration',
+        retentionTrimMaxMs: 5_000,
       })
     );
   });
 
   it('rejects a cap that is not a finite number > 0 before native', async () => {
-    for (const seconds of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const maxMs of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
       await expect(
         createEmptyLiveAudioBuffer({
-          retention: { mode: 'maxSeconds', seconds },
+          retention: { mode: 'maxDuration', maxMs },
         })
       ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
       await expect(
@@ -71,7 +71,7 @@ describe('createEmptyLiveAudioBuffer retention', () => {
           retention: {
             mode: 'path',
             path: '/tmp/a.wav',
-            trim: { maxSeconds: seconds },
+            trim: { maxMs },
           },
         })
       ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);

@@ -6,7 +6,7 @@ import type {
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -18,12 +18,14 @@ import type {
   OfflineSegmentBufferIdSource,
   SegmentMeta,
 } from '../segmentbuffer/types';
+import type { SpeakerEmbeddingInitializeOptions } from '../speaker-embedding/types';
 import { createSpeakerEmbeddingEngine } from '../speaker-embedding/engine';
 import { createSpeakerEmbeddingManager } from '../speaker-embedding/manager';
 import {
   buildSpeakerEmbeddingInitBridgeOptions,
   speakerEmbeddingEngineCacheKeyFromBridgeOptions,
 } from '../speaker-embedding/speakerEmbeddingNativeBridge';
+import { runWithSpeakerEmbeddingCancel } from '../speaker-embedding/cancel';
 import {
   isOrchestrationCancelledError,
   throwIfOrchestrationAborted,
@@ -31,40 +33,41 @@ import {
 import { labelLiveSegments } from './live';
 import { createSpeakerIdentificationProgressSession } from './progress';
 import type {
-  IdentifyResult,
+  SpeakerIdentificationIdentifyResult,
   ImportEnrollmentsOptions,
   ImportEnrollmentsResult,
-  LabelOfflineSegmentsResult,
+  SpeakerIdentificationLabelResult,
   SpeakerEnrollmentBundle,
   SpeakerIdentificationEngine,
   SpeakerIdentificationLabelOptions,
   SpeakerIdentificationLiveLabelOptions,
-  SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
+  SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
-  VerifyOfflineSegmentsResult,
+  SpeakerIdentificationVerifyResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 export type {
-  IdentifyResult,
+  SpeakerIdentificationIdentifyResult,
   ImportEnrollmentsOptions,
   ImportEnrollmentsResult,
-  LabelOfflineSegmentsResult,
+  SpeakerIdentificationLabelResult,
   OrchestrationProgress,
-  SidLabeledSegmentEvent,
-  SidLiveLabeledSegmentEvent,
-  SidVerifiedSegmentEvent,
+  SpeakerIdentificationLabeledSegmentEvent,
+  SpeakerIdentificationLiveLabeledSegmentEvent,
+  SpeakerIdentificationVerifiedSegmentEvent,
   SpeakerEnrollmentBundle,
   SpeakerEnrollmentEntry,
   SpeakerIdentificationEngine,
   SpeakerIdentificationLabelOptions,
   SpeakerIdentificationLiveLabelOptions,
-  SpeakerIdentificationOptions,
   SpeakerIdentificationSegmentOptions,
+  SpeakerIdentificationIdentifyOptions,
   SpeakerIdentificationThresholdOptions,
   SpeakerIdentificationVerifyOptions,
-  VerifyOfflineSegmentsResult,
+  SpeakerIdentificationVerifyResult,
 } from './types';
 
 export type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
@@ -86,7 +89,9 @@ export {
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
-  SpeakerEmbeddingDetectResult,
+  SpeakerEmbeddingDetectModelResult,
+  SpeakerEmbeddingInitializeOptions,
+  SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingModelType,
 } from '../speaker-embedding';
 
@@ -108,16 +113,18 @@ function numberArraysToEmbeddings(
   for (let i = 0; i < arrays.length; i++) {
     const row = arrays[i]!;
     if (!Array.isArray(row) || row.length !== dim) {
-      throw new Error(
-        `SID_ENROLLMENT_BUNDLE_INVALID: embeddings[${i}] must be a number[] of length ${dim}`
+      throw sdkError(
+        'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+        `embeddings[${i}] must be a number[] of length ${dim}`
       );
     }
     const embedding = new Float32Array(dim);
     for (let j = 0; j < dim; j++) {
       const value = row[j]!;
       if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(
-          `SID_ENROLLMENT_BUNDLE_INVALID: embeddings[${i}][${j}] must be a finite number`
+        throw sdkError(
+          'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+          `embeddings[${i}][${j}] must be a finite number`
         );
       }
       embedding[j] = value;
@@ -159,23 +166,29 @@ function assertEnrollmentBundle(
   expectedModelKey: string | undefined
 ): void {
   if (bundle == null || typeof bundle !== 'object') {
-    throw new Error('SID_ENROLLMENT_BUNDLE_INVALID: bundle must be an object');
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+      'bundle must be an object'
+    );
   }
   if (bundle.version !== ENROLLMENT_BUNDLE_VERSION) {
-    throw new Error(
-      `SID_ENROLLMENT_BUNDLE_INVALID: unsupported version ${String(
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+      `unsupported version ${String(
         (bundle as { version?: unknown }).version
       )} (expected ${ENROLLMENT_BUNDLE_VERSION})`
     );
   }
   if (typeof bundle.dim !== 'number' || !Number.isFinite(bundle.dim)) {
-    throw new Error(
-      'SID_ENROLLMENT_BUNDLE_INVALID: dim must be a finite number'
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+      'dim must be a finite number'
     );
   }
   if (bundle.dim !== expectedDim) {
-    throw new Error(
-      `SID_ENROLLMENT_DIM_MISMATCH: bundle dim ${bundle.dim} does not match manager dim ${expectedDim}`
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH',
+      `bundle dim ${bundle.dim} does not match manager dim ${expectedDim}`
     );
   }
   const bundleIdentity = enrollmentModelIdentityFromKey(bundle.modelKey);
@@ -185,12 +198,16 @@ function assertEnrollmentBundle(
     expectedIdentity.length > 0 &&
     bundleIdentity !== expectedIdentity
   ) {
-    throw new Error(
-      'SID_ENROLLMENT_MODEL_MISMATCH: bundle modelKey does not match this SID instance'
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH',
+      'bundle modelKey does not match this SID instance'
     );
   }
   if (!Array.isArray(bundle.speakers)) {
-    throw new Error('SID_ENROLLMENT_BUNDLE_INVALID: speakers must be an array');
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+      'speakers must be an array'
+    );
   }
 }
 
@@ -198,8 +215,9 @@ function assertSegmentOptions(
   options?: SpeakerIdentificationSegmentOptions
 ): void {
   if (options?.onProgress != null && typeof options.onProgress !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onProgress must be a function'
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+      'options.onProgress must be a function'
     );
   }
 }
@@ -207,8 +225,9 @@ function assertSegmentOptions(
 function assertLabelOptions(options?: SpeakerIdentificationLabelOptions): void {
   assertSegmentOptions(options);
   if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onLabeled must be a function'
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+      'options.onLabeled must be a function'
     );
   }
 }
@@ -218,24 +237,25 @@ function assertVerifyOptions(
 ): void {
   assertSegmentOptions(options);
   if (options?.onVerified != null && typeof options.onVerified !== 'function') {
-    throw new Error(
-      'SID_INVALID_OPTIONS: options.onVerified must be a function'
+    throw sdkError(
+      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+      'options.onVerified must be a function'
     );
   }
 }
 
-function spanDurationMs(span: SegmentMeta): number {
+function spanDurationUs(span: SegmentMeta): number {
   if (
-    typeof span.durationMs === 'number' &&
-    Number.isFinite(span.durationMs) &&
-    span.durationMs > 0
+    typeof span.durationUs === 'number' &&
+    Number.isFinite(span.durationUs) &&
+    span.durationUs > 0
   ) {
-    return span.durationMs;
+    return span.durationUs;
   }
   const sampleRate = span.sampleRate;
   if (sampleRate > 0) {
     return Math.round(
-      ((span.endSample - span.startSample) * 1000) / sampleRate
+      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
     );
   }
   return 0;
@@ -291,11 +311,11 @@ function resolvePerSpanSpeakerNames(
  * named-speaker manager. Extractor ONNX weights are shared process-wide with
  * diarization via the C++ `SpeakerEmbeddingRunner` registry.
  * @throws {Error} `SPEAKER_EMBEDDING_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native extractor init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_ERROR`).
- * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_ERROR`).
+ * @throws {Error} Native extractor init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_FAILED`).
+ * @throws {Error} Native manager create failed (`Speaker embedding manager creation failed` / `SPEAKER_EMBEDDING_MANAGER_FAILED`).
  */
 export async function createSpeakerIdentification(
-  options: SpeakerIdentificationOptions
+  options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerIdentificationEngine> {
   const bridgeOptions = await buildSpeakerEmbeddingInitBridgeOptions(options);
   const modelKey =
@@ -306,7 +326,8 @@ export async function createSpeakerIdentification(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_IDENTIFICATION_DESTROYED',
         `Speaker identification instance ${engine.instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -404,7 +425,7 @@ export async function createSpeakerIdentification(
         throwIfOrchestrationAborted(signal);
         const span = spans[i]!;
         const speakerName = trimmedPerSpan[i]!;
-        progressSession.emitStep(i, spans.length, spanDurationMs(span));
+        progressSession.emitStep(i, spans.length, spanDurationUs(span));
         const bucket = byName.get(speakerName);
         if (bucket) {
           bucket.startSamples.push(span.startSample);
@@ -449,17 +470,37 @@ export async function createSpeakerIdentification(
     },
     async identify(
       audio: OfflineAudioBufferIdSource,
-      thresholdOptions?: SpeakerIdentificationThresholdOptions
-    ): Promise<IdentifyResult> {
+      thresholdOptions?: SpeakerIdentificationIdentifyOptions
+    ): Promise<SpeakerIdentificationIdentifyResult> {
       guard();
-      const result = await SherpaOnnx.identifySpeakerOffline(
-        engine.instanceId,
-        manager.managerId,
-        resolvePipelineAudioBufferId(audio),
-        resolveThreshold(thresholdOptions),
-        null,
-        null
-      );
+      const bufferId = resolvePipelineAudioBufferId(audio);
+      const threshold = resolveThreshold(thresholdOptions);
+      const signal = thresholdOptions?.signal;
+      const result =
+        signal == null
+          ? await SherpaOnnx.identifySpeakerOffline(
+              engine.instanceId,
+              manager.managerId,
+              bufferId,
+              threshold,
+              null,
+              null,
+              null
+            )
+          : await runWithSpeakerEmbeddingCancel(
+              engine.instanceId,
+              signal,
+              (operationId) =>
+                SherpaOnnx.identifySpeakerOffline(
+                  engine.instanceId,
+                  manager.managerId,
+                  bufferId,
+                  threshold,
+                  null,
+                  null,
+                  operationId
+                )
+            );
       const trimmed = result.name.trim();
       return { name: trimmed.length > 0 ? trimmed : null };
     },
@@ -488,7 +529,7 @@ export async function createSpeakerIdentification(
       segmentsIn: OfflineSegmentBufferIdSource,
       segmentsOut: OfflineSegmentBufferIdSource,
       segmentOptions?: SpeakerIdentificationLabelOptions
-    ): Promise<LabelOfflineSegmentsResult> {
+    ): Promise<SpeakerIdentificationLabelResult> {
       guard();
       assertLabelOptions(segmentOptions);
       const audioBufferId = resolvePipelineAudioBufferId(audioIn);
@@ -534,7 +575,7 @@ export async function createSpeakerIdentification(
       let stagingLiveBufferId: string | null = null;
 
       try {
-        const staging = await createLiveSegmentBuffer({
+        const staging = await createEmptyLiveSegmentBuffer({
           sourceAudioBufferId: audioBufferId,
           spooling: { mode: 'on' },
         });
@@ -543,8 +584,8 @@ export async function createSpeakerIdentification(
         for (let i = 0; i < spans.length; i++) {
           throwIfOrchestrationAborted(signal);
           const span = spans[i]!;
-          const durationMs = spanDurationMs(span);
-          progressSession.emitStep(i, spans.length, durationMs);
+          const durationUs = spanDurationUs(span);
+          progressSession.emitStep(i, spans.length, durationUs);
 
           const result = await SherpaOnnx.identifySpeakerOffline(
             engine.instanceId,
@@ -552,7 +593,8 @@ export async function createSpeakerIdentification(
             audioBufferId,
             threshold,
             span.startSample,
-            span.endSample
+            span.endSample,
+            null
           );
           const trimmed = result.name.trim();
           const speakerName = trimmed.length > 0 ? trimmed : null;
@@ -570,7 +612,7 @@ export async function createSpeakerIdentification(
             startSample: span.startSample,
             endSample: span.endSample,
             sampleRate,
-            durationMs,
+            durationUs,
             ...(span.confidence != null ? { confidence: span.confidence } : {}),
             payload: { source: 'sid', speakerName },
           });
@@ -581,7 +623,7 @@ export async function createSpeakerIdentification(
             startSample: span.startSample,
             endSample: span.endSample,
             sampleRate,
-            durationMs,
+            durationUs,
             speakerName,
           });
         }
@@ -639,7 +681,7 @@ export async function createSpeakerIdentification(
       audioIn: OfflineAudioBufferIdSource,
       segmentsIn: OfflineSegmentBufferIdSource,
       verifyOptions?: SpeakerIdentificationVerifyOptions
-    ): Promise<VerifyOfflineSegmentsResult> {
+    ): Promise<SpeakerIdentificationVerifyResult> {
       guard();
       assertVerifyOptions(verifyOptions);
       const signal = verifyOptions?.signal;
@@ -673,8 +715,8 @@ export async function createSpeakerIdentification(
         throwIfOrchestrationAborted(signal);
         const span = spans[i]!;
         const expectedName = expectedPerSpan[i]!;
-        const durationMs = spanDurationMs(span);
-        progressSession.emitStep(i, spans.length, durationMs);
+        const durationUs = spanDurationUs(span);
+        progressSession.emitStep(i, spans.length, durationUs);
         const result = await SherpaOnnx.verifySpeakerOffline(
           engine.instanceId,
           manager.managerId,
@@ -697,7 +739,7 @@ export async function createSpeakerIdentification(
           startSample: span.startSample,
           endSample: span.endSample,
           sampleRate: span.sampleRate,
-          durationMs,
+          durationUs,
           expectedName,
           matched,
         });
@@ -728,8 +770,9 @@ export async function createSpeakerIdentification(
       for (const name of names) {
         const embedding = await manager.getEmbedding(name);
         if (embedding == null || embedding.length !== manager.dim) {
-          throw new Error(
-            `SID_ENROLL_INVALID_RESULT: missing embedding for speaker '${name}'`
+          throw sdkError(
+            'SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT',
+            `missing embedding for speaker '${name}'`
           );
         }
         speakers.push({
@@ -758,19 +801,22 @@ export async function createSpeakerIdentification(
       for (let i = 0; i < bundle.speakers.length; i++) {
         const entry = bundle.speakers[i];
         if (entry == null || typeof entry !== 'object') {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}] must be an object`
+          throw sdkError(
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}] must be an object`
           );
         }
         const trimmed = typeof entry.name === 'string' ? entry.name.trim() : '';
         if (trimmed.length === 0) {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}].name must be a non-empty string`
+          throw sdkError(
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}].name must be a non-empty string`
           );
         }
         if (!Array.isArray(entry.embeddings) || entry.embeddings.length === 0) {
-          throw new Error(
-            `SID_ENROLLMENT_BUNDLE_INVALID: speakers[${i}].embeddings must be a non-empty array`
+          throw sdkError(
+            'SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID',
+            `speakers[${i}].embeddings must be a non-empty array`
           );
         }
         const embeddings = numberArraysToEmbeddings(

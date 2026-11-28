@@ -6,14 +6,14 @@ import {
 import {
   detectAudioTaggingModel,
   type AudioTaggingCustomPathKey,
-  type AudioTaggingModelType,
+  type AudioTaggingConcreteModelType,
 } from 'react-native-sherpa-onnx/audio-tagging';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { ModelCategory } from 'react-native-sherpa-onnx/download';
 import type { AudioTaggingCustomInitFormState } from '../components/modelInit/AudioTaggingCustomInitForm';
 
 export type FillAudioTaggingCustomConfigResult = {
-  modelType: AudioTaggingModelType;
+  modelType: AudioTaggingConcreteModelType;
   customConfig: Partial<Record<AudioTaggingCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -39,7 +39,7 @@ export async function fillAudioTaggingCustomConfigFromModelFolder(
     );
   }
 
-  const modelType: AudioTaggingModelType =
+  const modelType: AudioTaggingConcreteModelType =
     detectResult.modelType === 'zipformer' ? 'zipformer' : 'ced';
   const modelDir = await resolveFileSourceForModelInit(modelSource);
   const detectPaths = detectResult.paths as

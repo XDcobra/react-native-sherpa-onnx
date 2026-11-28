@@ -193,9 +193,9 @@ void LiveAudioTap::Deliver(const PcmChunk& chunk) {
 void LiveAudioTap::EmitGap(int64_t atUs, int64_t skippedUs) {
   char json[160];
   std::snprintf(json, sizeof(json),
-                "{\"sampleIndex\":%lld,\"mediaTimeMs\":%.3f,\"skippedMs\":%.3f}",
-                static_cast<long long>(delivered_), atUs / 1000.0,
-                skippedUs / 1000.0);
+                "{\"sampleIndex\":%lld,\"mediaTimeUs\":%lld,\"skippedUs\":%lld}",
+                static_cast<long long>(delivered_), static_cast<long long>(atUs),
+                static_cast<long long>(skippedUs));
   VIDEO_LOGI("video.audio tap gap %s", json);
   VideoRegistry::Instance().Emit("audioTapGap", entry_->id(), json);
 }

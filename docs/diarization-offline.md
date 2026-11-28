@@ -81,8 +81,8 @@ Detects `pyannote` / `reverb` / `sortformer` packs (prefers `model.onnx` over `m
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
-): Promise<DiarizationDetectResult>;
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
+): Promise<DiarizationDetectModelResult>;
 ```
 
 ```ts
@@ -139,7 +139,7 @@ console.log(result.numSpeakers, result.segmentCount);
 
 **Progress.** `onProgress` gets `DiarizationProgress` events while native code runs: `phase` is `'segmentation'` (one step per analysis window), then `'embedding'` (one step per speaker embedding), then `'clustering'`. `currentSegment` / `totalSegments` count the steps of the current phase and `fraction` covers the whole run. Events come at most about once per percent, plus one at each phase end; a final event with `fraction: 1` and no `phase` follows when the call finishes.
 
-**Out of memory.** When native code runs out of memory, the call rejects with `code: 'OFFLINE_OOM'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
+**Out of memory.** When native code runs out of memory, the call rejects with `code: 'DIARIZATION_OUT_OF_MEMORY'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
 
 ### `engine.recluster(options?)`
 
@@ -198,7 +198,7 @@ function mapDiarizationToNames(
 const { clusterToName, timeline } = await mapDiarizationToNames(
   diar, sid, segmentOut, { threshold: 0.5, signal: abortController.signal }
 );
-timeline.forEach((s) => console.log(s.name ?? 'Unknown', s.startSec, s.endSec));
+timeline.forEach((s) => console.log(s.name ?? 'Unknown', s.startUs, s.endUs));
 ```
 
 `options.signal` is checked before each name search and before each page of segments is read; on abort the call rejects with `name: 'AbortError'`, `code: 'ORCHESTRATION_CANCELLED'`.
@@ -255,11 +255,11 @@ const result = await diar.diarize(audioIn, segmentOut, {
 
 | Type | Description |
 | --- | --- |
-| `DiarizationModelKind` | `'pyannote' \| 'reverb' \| 'sortformer'` |
-| `DIARIZATION_MODEL_KINDS` | Readonly runtime list of model kinds |
-| `DiarizationConcreteModelType` | Alias of `DiarizationModelKind` |
-| `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
-| `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOn?, minDurationOff?, numThreads?, provider?, debug? }` |
+| `DiarizationModelType` | `DiarizationConcreteModelType \| 'auto'` |
+| `DiarizationConcreteModelType` | `'pyannote' \| 'reverb' \| 'sortformer'` |
+| `DIARIZATION_MODEL_TYPES` | Readonly runtime list of every `DiarizationModelType` (`'auto'` last) |
+| `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
+| `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOnMs?, minDurationOffMs?, numThreads?, provider?, debug? }` |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |
 | `DiarizationEmbeddingOptions` | `{ modelSource: FileSource; quantization? }` |
 | `DiarizationClusteringOptions` | `{ numClusters?; threshold?; computeConfidence? }` — when `numClusters > 0`, threshold is ignored; `computeConfidence` enables silhouette confidence per segment (default `false`) |
@@ -272,8 +272,8 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `DiarizationNameSearch` | Duck-typed SID gallery — `{ search(embedding, options?): Promise<string \| null> }` |
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
-| `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startSec, endSec, clusterId, name }` |
-| `DiarizationErrorCode` | Error code object (`INVALID_ARGUMENT`, `INIT_ERROR`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`) |
+| `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startUs, endUs, clusterId, name }` |
+| `DiarizationErrorCode` | Error code object (`INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 
 ### Related buffer types
@@ -292,12 +292,13 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Code | Typical reason |
 | --- | --- |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind, missing `instanceId`) |
-| `DIARIZATION_INIT_ERROR` | Engine init failed (missing model / ORT) |
+| `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
+| `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT) |
 | `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |
 | `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
-| `OFFLINE_OOM` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
-| `DETECT_ERROR` | Model detection failed or pack layout invalid |
+| `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
+| `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
 
 ## Architecture note
 
@@ -393,8 +394,10 @@ console.log(JSON.stringify(timeline, null, 2));
 ## Example app
 
 
-| ![Example 1](./images/example/diarization_offline_1.png) | ![Example 2](./images/example/diarization_offline_2.png) | ![Example 3](./images/example/diarization_offline_3.png) |
+| ![Offline diarization: segmentation and embedding model choices with tuning values](./images/example/diarization_offline_1.png) | ![Offline diarization: Run Diarization button and speaker airtime analytics](./images/example/diarization_offline_2.png) | ![Offline diarization: turn timeline and diagnostics log](./images/example/diarization_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker diarization (offline) screen — left: the segmentation and embedding model choices with the diarization tuning controls; middle: the Run Diarization and Recluster buttons with the speaker airtime cards and totals; right: the speaker turn timeline and the diagnostics log.*
 
 
 The monorepo example exposes **Speaker diarization (offline)** as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-diarization-offline).

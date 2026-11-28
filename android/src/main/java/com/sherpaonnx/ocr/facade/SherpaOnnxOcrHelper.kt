@@ -116,7 +116,7 @@ class SherpaOnnxOcrHelper(
       val maxSideLen =
         if (options.hasKey("maxSideLen")) options.getDouble("maxSideLen").toInt() else 960
       val useOrientationCls =
-        if (options.hasKey("useOrientationCls")) options.getBoolean("useOrientationCls") else true
+        if (options.hasKey("enableOrientationClassifier")) options.getBoolean("enableOrientationClassifier") else true
       val detBoxThresh =
         if (options.hasKey("detBoxThresh")) options.getDouble("detBoxThresh").toFloat() else -1f
       val detBoxScoreThresh =
@@ -207,7 +207,7 @@ class SherpaOnnxOcrHelper(
     return File(first).parent
   }
 
-  fun unloadOcr(instanceId: String, promise: Promise) {
+  fun destroyOcr(instanceId: String, promise: Promise) {
     val sentinel = instances.remove(instanceId)
     if (sentinel == null) {
       promise.resolve(null)
@@ -217,7 +217,7 @@ class SherpaOnnxOcrHelper(
       try {
         OcrNative.nativeUnload(instanceId)
       } catch (e: Exception) {
-        Log.w(TAG, "unloadOcr native error: ${e.message}")
+        Log.w(TAG, "destroyOcr native error: ${e.message}")
       }
     }
     promise.resolve(null)
@@ -456,8 +456,6 @@ class SherpaOnnxOcrHelper(
 
     @Suppress("UNCHECKED_CAST")
     val pathsRaw = raw["paths"] as? HashMap<String, Any>
-    @Suppress("UNCHECKED_CAST")
-    val filesRaw = raw["files"] as? HashMap<String, Any>
     val docVlmKeys = arrayOf(
       "vision_encoder",
       "vision_encoder_data",
@@ -475,36 +473,11 @@ class SherpaOnnxOcrHelper(
       val s = value as? String
       if (!s.isNullOrBlank()) paths.putString(key, s)
     }
-    putPath("det", pathsRaw?.get("det") ?: raw["detPath"])
-    putPath("rec", pathsRaw?.get("rec") ?: raw["recPath"])
-    putPath("cls", pathsRaw?.get("cls") ?: raw["clsPath"])
-    putPath("rec_dict", pathsRaw?.get("rec_dict") ?: raw["recDictPath"])
-    putPath("manifest", pathsRaw?.get("manifest") ?: raw["manifestPath"])
-    for (key in docVlmKeys) {
-      if (key == "manifest") continue
-      putPath(key, pathsRaw?.get(key) ?: filesRaw?.get(key))
+    for (key in arrayOf("det", "rec", "cls", "rec_dict") + docVlmKeys) {
+      putPath(key, pathsRaw?.get(key))
     }
     if (paths.toHashMap().isNotEmpty()) {
       map.putMap("paths", paths)
-    }
-
-    val files = Arguments.createMap()
-    val detPath = (filesRaw?.get("det") as? String) ?: (pathsRaw?.get("det") as? String)
-    val recPath = (filesRaw?.get("rec") as? String) ?: (pathsRaw?.get("rec") as? String)
-    val clsPath = (filesRaw?.get("cls") as? String) ?: (pathsRaw?.get("cls") as? String)
-    val dictPath =
-      (filesRaw?.get("recInferenceYml") as? String)
-        ?: (pathsRaw?.get("rec_dict") as? String)
-    if (!detPath.isNullOrBlank()) files.putString("det", detPath)
-    if (!recPath.isNullOrBlank()) files.putString("rec", recPath)
-    if (!clsPath.isNullOrBlank()) files.putString("cls", clsPath)
-    if (!dictPath.isNullOrBlank()) files.putString("recInferenceYml", dictPath)
-    for (key in docVlmKeys) {
-      val value = (filesRaw?.get(key) as? String) ?: (pathsRaw?.get(key) as? String)
-      if (!value.isNullOrBlank()) files.putString(key, value)
-    }
-    if (files.toHashMap().isNotEmpty()) {
-      map.putMap("files", files)
     }
 
     val sourcesArr = Arguments.createArray()

@@ -13,6 +13,7 @@
 #import "assets/bridge/SherpaOnnx+Assets.h"
 #import "assets/core/OdrDelivery.h"
 #import "fileio/FileIOResolver.h"
+#import "videobuffer/VideoMemoryPressure.h"
 #import "sherpa-onnx-archive-helper.h"
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
@@ -51,6 +52,14 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     if (self) {
         txt_set_partial_event_module(self);
         [self autoInstallJSI];
+        // Memory pressure is reported whether or not a video buffer exists.
+        SherpaVideoInstallMemoryPressureObserver();
+        __weak SherpaOnnx *weakSelf = self;
+        SherpaMemoryPressureSetHandler(^(NSDictionary *payload) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf sendEventWithName:@"sherpaMemoryPressure" body:payload];
+            });
+        });
         pa_configure_cache_dir([NSTemporaryDirectory() UTF8String]);
         pa_configure_threshold([[NSProcessInfo processInfo] physicalMemory]);
         // Sweep orphaned mmap temp files from previous sessions
@@ -63,6 +72,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
 - (void)invalidate
 {
+    SherpaMemoryPressureSetHandler(nil);
     txt_set_partial_event_module(nil);
     paMicStopQueue();
     sherpaonnx_punct_offline_invalidate_all();
@@ -89,7 +99,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
 - (NSArray<NSString *> *)supportedEvents
 {
-    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveTextPartial", @"pipelineLiveTextError", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"pipelineLiveSegmentError", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent" ];
+    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveTextPartial", @"pipelineLiveTextError", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"pipelineLiveSegmentError", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent", @"sherpaMemoryPressure" ];
 }
 
 - (void)addListener:(NSString *)eventName
@@ -107,7 +117,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
                          reject:(RCTPromiseRejectBlock)reject
 {
     if (!relativePath || relativePath.length == 0) {
-        reject(@"PATH_REQUIRED", @"Relative path is required", nil);
+        reject(@"ASSETS_PATH_REQUIRED", @"Relative path is required", nil);
         return;
     }
 
@@ -115,7 +125,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     NSString *resolvedPath = [self resolveAssetPath:relativePath error:&error];
 
     if (error) {
-        reject(@"PATH_RESOLVE_ERROR", error.localizedDescription, error);
+        reject(@"ASSETS_PATH_RESOLVE_FAILED", error.localizedDescription, error);
         return;
     }
 
@@ -129,7 +139,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
         resolve(@"Sherpa ONNX loaded!");
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during test: %@", exception.reason];
-        reject(@"TEST_ERROR", errorMsg, nil);
+        reject(@"TEST_INIT_FAILED", errorMsg, nil);
     }
 }
 
@@ -269,7 +279,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     NSError *error = nil;
     NSString *digest = [helper computeFileSha256:filePath error:&error];
     if (error || !digest) {
-        reject(@"CHECKSUM_ERROR", error.localizedDescription ?: @"Failed to compute SHA-256", error);
+        reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
         return;
     }
     resolve(digest);
@@ -380,7 +390,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
         resolve(providers);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Failed to get providers: %@", exception.reason];
-        reject(@"PROVIDERS_ERROR", errorMsg, nil);
+        reject(@"PROVIDER_LIST_FAILED", errorMsg, nil);
     }
 }
 
@@ -394,7 +404,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
         [assetPath hasPrefix:@"/"] ||
         [assetPath hasPrefix:@"\\"] ||
         [assetPath containsString:@"\\"]) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Invalid asset path: %@", assetPath],
                nil);
         return;
@@ -431,7 +441,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     }
 
     if (!fullPath) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Failed to locate asset %@", assetPath],
                nil);
         return;
@@ -442,7 +452,7 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
                                                    encoding:NSUTF8StringEncoding
                                                       error:&error];
     if (error || content == nil) {
-        reject(@"ASSET_READ_ERROR",
+        reject(@"ASSETS_READ_FAILED",
                [NSString stringWithFormat:@"Failed to read asset %@ at %@: %@",
                 assetPath,
                 fullPath,

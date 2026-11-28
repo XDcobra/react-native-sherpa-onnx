@@ -61,7 +61,7 @@ void StopActiveEnhancementLivePipeline(const std::string &instanceIdStr) {
 
 @implementation SherpaOnnx (Enhancement)
 
-static NSString *const kOfflineOomCode = @"OFFLINE_OOM";
+static NSString *const kOfflineOomCode = @"ENHANCEMENT_OUT_OF_MEMORY";
 static NSString *const kOfflineEnhancementOomMessage =
     @"Not enough memory for offline enhancement. Please use a streaming mode for large inputs. "
     @"Alternatively, use the segmentation engine to process smaller segments with offline models "
@@ -218,7 +218,7 @@ static NSString *const kOfflineEnhancementOomMessage =
       reject(kOfflineOomCode, kOfflineEnhancementOomMessage, nil);
       return;
     }
-    reject(@"ENHANCEMENT_ERROR",
+    reject(@"ENHANCEMENT_FAILED",
            [NSString stringWithFormat:@"Enhancement failed: %@", reason],
            nil);
   }
@@ -341,7 +341,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   return;
 }
 
-- (void)unloadEnhancement:(NSString *)instanceId
+- (void)destroyEnhancement:(NSString *)instanceId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
@@ -368,7 +368,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                                      reject:(RCTPromiseRejectBlock)reject
 {
   if (!instanceId || !audioInLiveBufferId || !audioOutLiveBufferId) {
-    reject(@"ENHANCEMENT_ERROR", @"Missing required buffer IDs", nil);
+    reject(@"ENHANCEMENT_FAILED", @"Missing required buffer IDs", nil);
     return;
   }
 
@@ -400,7 +400,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
 
   if (!attachedSegmentationEngineId || !segmentLiveBufferId) {
-    reject(@"LIVE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);
     return;
   }
 
@@ -409,7 +409,7 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   auto liveSegmentEntry = seg_get_live_entry(segmentBufferIdStr);
   if (!liveSegmentEntry) {
-    reject(@"LIVE_OFFLINE_SEGMENTATION_REQUIRED", @"Segment buffer not found", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Segment buffer not found", nil);
     return;
   }
 

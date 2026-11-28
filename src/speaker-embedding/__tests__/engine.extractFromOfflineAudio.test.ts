@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     computeSpeakerEmbeddingOffline: jest.fn(),
   },
 }));
@@ -36,7 +36,7 @@ import { createSpeakerEmbeddingEngine } from '../engine';
 describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     computeSpeakerEmbeddingOffline: jest.Mock;
   };
 
@@ -49,7 +49,7 @@ describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
       dim: 4,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.computeSpeakerEmbeddingOffline.mockResolvedValue({ embedding: emb });
   });
 
@@ -63,6 +63,7 @@ describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
     expect(native.computeSpeakerEmbeddingOffline).toHaveBeenCalledWith(
       engine.instanceId,
       'off_audio',
+      null,
       null,
       null
     );
@@ -84,7 +85,8 @@ describe('createSpeakerEmbeddingEngine extractFromOfflineAudio', () => {
       engine.instanceId,
       'off_audio',
       100,
-      1600
+      1600,
+      null
     );
     expect(mockGetOfflineAudioBufferSamplesSlice).not.toHaveBeenCalled();
     expect(mockCreateOfflineAudioBufferFromSamples).not.toHaveBeenCalled();

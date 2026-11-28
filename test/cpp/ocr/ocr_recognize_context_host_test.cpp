@@ -143,20 +143,20 @@ TEST(OcrRecognizeContext, ValidateRequestRejectsUnsupportedGranularity) {
   EXPECT_EQ(rejected.error_code, kOcrErrUnsupportedGranularity);
 }
 
-TEST(OcrRecognizeContext, ValidateRequestFamilyMismatchAndInvalidCrop) {
+TEST(OcrRecognizeContext, ValidateRequestModelTypeMismatchAndInvalidCrop) {
   using sherpa_onnx::ocr::DefaultInstructionForFamily;
   using sherpa_onnx::ocr::OcrGranularity;
   using sherpa_onnx::ocr::OcrPixelRect;
   using sherpa_onnx::ocr::OcrRecognizeRequest;
   using sherpa_onnx::ocr::ValidateRequest;
-  using sherpa_onnx::ocr::kOcrErrInstructionFamilyMismatch;
+  using sherpa_onnx::ocr::kOcrErrInstructionModelTypeMismatch;
   using sherpa_onnx::ocr::kOcrErrInvalidRegion;
   OcrRecognizeRequest req;
   req.instruction = DefaultInstructionForFamily("doc_vlm");
   const auto mismatch =
       ValidateRequest("paddleocr_vl", req, OcrGranularity::kLine, 900, 1200);
   EXPECT_FALSE(mismatch.ok);
-  EXPECT_EQ(mismatch.error_code, kOcrErrInstructionFamilyMismatch);
+  EXPECT_EQ(mismatch.error_code, kOcrErrInstructionModelTypeMismatch);
 
   req.instruction = DefaultInstructionForFamily("ppocr");
   req.crop = OcrPixelRect{0, 0, 200, 50};

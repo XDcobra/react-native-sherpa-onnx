@@ -40,7 +40,7 @@ const SKIP_SPEC_METHODS = new Set([
   'addListener',
   'removeListeners',
   'setEventEmitterCallback',
-  'installJSI',
+  'installJsi',
 ]);
 
 /** Internal helpers — not TurboModule API surface. */

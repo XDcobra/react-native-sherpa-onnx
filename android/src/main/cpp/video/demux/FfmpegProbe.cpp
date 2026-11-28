@@ -2,12 +2,15 @@
 
 #include "VideoLog.h"
 #include "core/FileIo.h"
+#include "demux/BitstreamUtil.h"
+#include "demux/FfmpegDemuxer.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <string>
+#include <vector>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -252,6 +255,42 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
   out->codecName = CodecShortName(par->codec_id);
   out->codedWidth = par->width;
   out->codedHeight = par->height;
+  out->rotation = StreamDisplayRotationDegrees(vst);
+  const bool quarter = out->rotation == 90 || out->rotation == 270;
+  out->displayWidth = quarter ? par->height : par->width;
+  out->displayHeight = quarter ? par->width : par->height;
+  out->color = ReadStreamColour(par);
+  out->bitDepth = StreamCodedBitDepth(par);
+  {
+    StreamColourExtras extras;
+    const int fd = avioState.fd;
+    const std::string fmtName = out->inputFormatName;
+    const bool isMov = fmtName.find("mov") != std::string::npos ||
+                       fmtName.find("mp4") != std::string::npos;
+    ReadStreamColourExtras(
+        vst,
+        [fd](void* buf, size_t n, int64_t off) { return DefaultFileIo().Pread(fd, buf, n, off); },
+        avioState.size, isMov, &extras);
+    ApplyStreamColourExtras(extras, &out->hdr, &out->dolbyVision, &out->log);
+    // The HDR10 SEI of the first access unit (as the demuxer reads it).
+    if (par->codec_id == AV_CODEC_ID_HEVC && !out->hdr.hasMastering && !out->hdr.hasContentLight) {
+      AVPacket* pkt = av_packet_alloc();
+      for (int i = 0; pkt != nullptr && i < 64 && av_read_frame(fmt, pkt) >= 0; ++i) {
+        const bool video = pkt->stream_index == videoStream;
+        if (video) {
+          std::vector<uint8_t> config(par->extradata, par->extradata + par->extradata_size);
+          const int lengthSize = BitstreamUtil::NalLengthSize(VideoCodec::Hevc, config);
+          ScanHevcAccessUnitForHdr(pkt->data, static_cast<size_t>(pkt->size),
+                                   BitstreamUtil::LooksAnnexB(pkt->data, pkt->size) ? 0
+                                                                                    : lengthSize,
+                                   &out->hdr);
+        }
+        av_packet_unref(pkt);
+        if (video) break;
+      }
+      av_packet_free(&pkt);
+    }
+  }
   if (audioStream >= 0 && fmt->streams[audioStream]->codecpar) {
     out->audioCodecName =
         CodecShortName(fmt->streams[audioStream]->codecpar->codec_id);
@@ -272,6 +311,47 @@ Status ProbeVideoFile(const std::string& path, VideoFileProbe* out) {
 }
 
 #endif
+
+const char* ProbeColourCurve(const VideoFileProbe& p) {
+  if (p.log == StreamLogCurve::AppleLog) return "appleLog";
+  if (p.log == StreamLogCurve::AppleLog2) return "log";
+  if (p.dolbyVision.profile == 5) return "unknown";
+  switch (p.color.transfer) {
+    case 16:
+      return "pq";
+    case 18:
+      return "hlg";
+    case 1:
+    case 2:
+    case 6:
+    case 7:
+    case 13:
+    case 14:
+    case 15:
+      return "sdr";
+    default:
+      return "unknown";
+  }
+}
+
+std::string ProbeColourJson(const VideoFileProbe& p) {
+  std::string j = "{\"curve\":\"" + std::string(ProbeColourCurve(p)) + "\"";
+  j += ",\"bitDepth\":" + std::to_string(p.bitDepth);
+  if (p.dolbyVision.profile >= 0) {
+    j += ",\"dolbyVision\":{\"profile\":" + std::to_string(p.dolbyVision.profile) +
+         ",\"level\":" + std::to_string(p.dolbyVision.level) +
+         ",\"compatibility\":" + std::to_string(p.dolbyVision.compatibility) + "}";
+  }
+  if (p.hdr.hasMastering) {
+    j += ",\"masteringDisplay\":{\"maxLuminance\":" + std::to_string(p.hdr.maxLuminance) +
+         ",\"minLuminance\":" + std::to_string(p.hdr.minLuminance) + "}";
+  }
+  if (p.hdr.hasContentLight) {
+    j += ",\"contentLight\":{\"maxCll\":" + std::to_string(p.hdr.maxCll) +
+         ",\"maxFall\":" + std::to_string(p.hdr.maxFall) + "}";
+  }
+  return j + "}";
+}
 
 }  // namespace video
 }  // namespace sherpa_onnx

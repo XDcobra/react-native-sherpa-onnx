@@ -142,11 +142,11 @@ ImageProbeResult ProbeFail(const char* code, const std::string& message,
 
 ImageProbeResult ImageDecoder::ProbeBytes(const uint8_t* data, size_t size) {
   if (!data || size == 0) {
-    return ProbeFail("ERR_IMAGE_DECODE_FAILED", "empty image bytes");
+    return ProbeFail("IMAGE_DECODE_FAILED", "empty image bytes");
   }
   const DecodeFormat format = DetectFormat(data, size);
   if (format == DecodeFormat::Unknown) {
-    return ProbeFail("ERR_IMAGE_FORMAT_UNSUPPORTED", "unknown image format");
+    return ProbeFail("IMAGE_FORMAT_UNSUPPORTED", "unknown image format");
   }
 
   ImageProbeResult out;
@@ -178,7 +178,7 @@ ImageProbeResult ImageDecoder::ProbeBytes(const uint8_t* data, size_t size) {
     out.codedHeight = h;
     return out;
   }
-  return ProbeFail("ERR_IMAGE_DECODE_FAILED",
+  return ProbeFail("IMAGE_DECODE_FAILED",
                    stbi_failure_reason() ? stbi_failure_reason()
                                          : "stbi_info failed",
                    format);
@@ -187,17 +187,17 @@ ImageProbeResult ImageDecoder::ProbeBytes(const uint8_t* data, size_t size) {
 ImageProbeResult ImageDecoder::ProbeFile(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return ProbeFail("ERR_IMAGE_DECODE_FAILED", "cannot open file: " + path);
+    return ProbeFail("IMAGE_DECODE_FAILED", "cannot open file: " + path);
   }
   in.seekg(0, std::ios::end);
   const auto len = in.tellg();
   if (len <= 0) {
-    return ProbeFail("ERR_IMAGE_DECODE_FAILED", "empty file: " + path);
+    return ProbeFail("IMAGE_DECODE_FAILED", "empty file: " + path);
   }
   in.seekg(0, std::ios::beg);
   std::vector<uint8_t> buf(static_cast<size_t>(len));
   if (!in.read(reinterpret_cast<char*>(buf.data()), len)) {
-    return ProbeFail("ERR_IMAGE_DECODE_FAILED", "read failed: " + path);
+    return ProbeFail("IMAGE_DECODE_FAILED", "read failed: " + path);
   }
   return ProbeBytes(buf.data(), buf.size());
 }
@@ -342,12 +342,12 @@ float ImageDecoder::ApplyMaxSide(RgbFrame& frame, int maxSide) {
 DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
                                        const DecodeOptions& opts) {
   if (!data || size == 0) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "empty image bytes");
+    return Fail("IMAGE_DECODE_FAILED", "empty image bytes");
   }
 
   const DecodeFormat format = DetectFormat(data, size);
   if (format == DecodeFormat::Heic) {
-    return Fail("ERR_IMAGE_FORMAT_UNSUPPORTED",
+    return Fail("IMAGE_FORMAT_UNSUPPORTED",
                 "HEIC requires platform decoder (ImageIO / ImageDecoder)", format);
   }
 
@@ -362,7 +362,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
     int w = 0;
     int h = 0;
     if (!WebPGetInfo(data, size, &w, &h) || w <= 0 || h <= 0) {
-      return Fail("ERR_IMAGE_DECODE_FAILED", "libwebp getinfo failed", format);
+      return Fail("IMAGE_DECODE_FAILED", "libwebp getinfo failed", format);
     }
 
     int outW = w;
@@ -379,7 +379,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
     if (outW != w || outH != h) {
       WebPDecoderConfig config;
       if (!WebPInitDecoderConfig(&config)) {
-        return Fail("ERR_IMAGE_DECODE_FAILED", "libwebp init config failed", format);
+        return Fail("IMAGE_DECODE_FAILED", "libwebp init config failed", format);
       }
       config.options.use_scaling = 1;
       config.options.scaled_width = outW;
@@ -389,7 +389,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
           config.output.u.RGBA.rgba == nullptr || config.output.width <= 0 ||
           config.output.height <= 0) {
         WebPFreeDecBuffer(&config.output);
-        return Fail("ERR_IMAGE_DECODE_FAILED", "libwebp scaled decode failed", format);
+        return Fail("IMAGE_DECODE_FAILED", "libwebp scaled decode failed", format);
       }
       frame.width = config.output.width;
       frame.height = config.output.height;
@@ -414,7 +414,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
       uint8_t* decoded = WebPDecodeRGB(data, size, &w, &h);
       if (!decoded || w <= 0 || h <= 0) {
         if (decoded) WebPFree(decoded);
-        return Fail("ERR_IMAGE_DECODE_FAILED", "libwebp decode failed", format);
+        return Fail("IMAGE_DECODE_FAILED", "libwebp decode failed", format);
       }
       frame.width = w;
       frame.height = h;
@@ -422,7 +422,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
       WebPFree(decoded);
     }
 #else
-    return Fail("ERR_IMAGE_WEBP_DISABLED",
+    return Fail("IMAGE_WEBP_DISABLED",
                 "libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true "
                 "(Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp "
                 "prebuilts resolve.",
@@ -435,7 +435,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
     unsigned char* pixels =
         stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 3);
     if (!pixels || w <= 0 || h <= 0) {
-      return Fail("ERR_IMAGE_DECODE_FAILED",
+      return Fail("IMAGE_DECODE_FAILED",
                   stbi_failure_reason() ? stbi_failure_reason() : "stb_image failed",
                   format);
     }
@@ -451,7 +451,7 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
   }
 
   if (!frame.valid()) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "invalid RGB frame after decode", format);
+    return Fail("IMAGE_DECODE_FAILED", "invalid RGB frame after decode", format);
   }
 
   if (!skipApplyMaxSide) {
@@ -470,17 +470,17 @@ DecodeResult ImageDecoder::DecodeBytes(const uint8_t* data, size_t size,
 DecodeResult ImageDecoder::DecodeFile(const std::string& path, const DecodeOptions& opts) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "cannot open file: " + path);
+    return Fail("IMAGE_DECODE_FAILED", "cannot open file: " + path);
   }
   in.seekg(0, std::ios::end);
   const auto len = in.tellg();
   if (len <= 0) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "empty file: " + path);
+    return Fail("IMAGE_DECODE_FAILED", "empty file: " + path);
   }
   in.seekg(0, std::ios::beg);
   std::vector<uint8_t> buf(static_cast<size_t>(len));
   if (!in.read(reinterpret_cast<char*>(buf.data()), len)) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "read failed: " + path);
+    return Fail("IMAGE_DECODE_FAILED", "read failed: " + path);
   }
   return DecodeBytes(buf.data(), buf.size(), opts);
 }
@@ -498,12 +498,12 @@ DecodeResult ImageDecoder::DecodeHeicBytes(const uint8_t* data, size_t size,
     fn = gHeicDecoder;
   }
   if (!fn) {
-    return Fail("ERR_IMAGE_FORMAT_UNSUPPORTED",
+    return Fail("IMAGE_FORMAT_UNSUPPORTED",
                 "HEIC requires platform decoder (ImageIO / ImageDecoder)",
                 DecodeFormat::Heic);
   }
   if (!data || size == 0) {
-    return Fail("ERR_IMAGE_DECODE_FAILED", "empty image bytes", DecodeFormat::Heic);
+    return Fail("IMAGE_DECODE_FAILED", "empty image bytes", DecodeFormat::Heic);
   }
   return fn(data, size, opts);
 }

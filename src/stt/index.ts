@@ -27,8 +27,8 @@ import type {
 } from '../textbuffer/types';
 import type { PipelineTextBufferIdSource } from '../textbuffer/types';
 import type {
-  STTInitializeOptions,
-  STTModelType,
+  SttInitializeOptions,
+  SttModelType,
   SttEngine,
   SttLivePipelineOptions,
   SttTranscribeResult,
@@ -71,6 +71,7 @@ import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
 import { setOfflineTextSegments } from '../segment/runtime-state';
+import { sdkError } from '../sdkError';
 
 let sttInstanceCounter = 0;
 
@@ -168,8 +169,9 @@ async function transcribeLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'STT_TRANSCRIBE_FAILED: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'STT_TRANSCRIBE_FAILED',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -236,7 +238,7 @@ function normalizeOfflineBufferInput(
 
 /**
  * Detect STT model type and structure without initializing the recognizer.
- * Uses the same native file-based detection as createSTT. Stateless; no instance required.
+ * Uses the same native file-based detection as createStt. Stateless; no instance required.
  *
  * @param source - FileSource describing where to find the model
  * @param options - Optional quantization/modelType plus optional assetName and debug flag
@@ -244,7 +246,7 @@ function normalizeOfflineBufferInput(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  * @example
  * ```typescript
@@ -258,7 +260,7 @@ export async function detectSttModel(
   source: FileSource,
   options?: {
     quantization?: QuantizationPreference;
-    modelType?: STTModelType;
+    modelType?: SttModelType;
     assetName?: string;
     debug?: boolean;
   }
@@ -334,7 +336,7 @@ export async function detectSttModel(
  *   createEmptyOfflineTextBuffer,
  *   getOfflineTextBufferTextSlice,
  * } from 'react-native-sherpa-onnx/textbuffer';
- * const stt = await createSTT({
+ * const stt = await createStt({
  *   modelSource: { kind: 'fs', path: '/path/to/model-dir' },
  *   modelType: 'auto',
  * });
@@ -348,15 +350,16 @@ export async function detectSttModel(
  * await stt.destroy();
  * ```
  */
-/** Duration of an offline audio buffer in ms, or undefined when unknown. */
-async function readOfflineAudioDurationMs(
+/** Duration of an offline audio buffer in µs (from its frames), or undefined when unknown. */
+async function readOfflineAudioDurationUs(
   bufferId: string
 ): Promise<number | undefined> {
   try {
     const info = await getPipelineAudioBufferInfo(bufferId);
-    if (info.kind !== 'offlinePcmBuffer') return undefined;
-    if (info.sampleRate > 0) return (info.numSamples / info.sampleRate) * 1000;
-    return info.durationMs;
+    if (info.kind !== 'offlinePcmBuffer' || info.sampleRate <= 0) {
+      return undefined;
+    }
+    return Math.round((info.numSamples * 1_000_000) / info.sampleRate);
   } catch {
     return undefined;
   }
@@ -379,8 +382,8 @@ function notifySttSegment(
   }
 }
 
-export async function createSTT(
-  options: STTInitializeOptions
+export async function createStt(
+  options: SttInitializeOptions
 ): Promise<SttEngine> {
   const instanceId = `stt_${++sttInstanceCounter}`;
   const bridgeOptions = await buildSttInitBridgeOptions(options);
@@ -402,7 +405,8 @@ export async function createSTT(
 
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'STT_DESTROYED',
         `STT instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -433,8 +437,9 @@ export async function createSTT(
 
       if (audioIsLive || textIsLive) {
         if (!(audioIsLive && textIsLive)) {
-          throw new Error(
-            'STT_INVALID_ARGUMENT: transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
+          throw sdkError(
+            'STT_INVALID_ARGUMENT',
+            'transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
           );
         }
         return transcribeLiveOverload(
@@ -481,13 +486,13 @@ export async function createSTT(
         throwIfOrchestrationAborted(batchOptions?.signal);
         const onProgress = batchOptions?.onProgress;
         const onSegment = batchOptions?.onSegment;
-        const audioDurationMs =
+        const audioDurationUs =
           onProgress || onSegment
-            ? await readOfflineAudioDurationMs(bufferId)
+            ? await readOfflineAudioDurationUs(bufferId)
             : undefined;
         const progressRange =
-          audioDurationMs != null
-            ? { currentSegmentStartMs: 0, currentSegmentEndMs: audioDurationMs }
+          audioDurationUs != null
+            ? { currentSegmentStartUs: 0, currentSegmentEndUs: audioDurationUs }
             : {};
         if (onProgress) {
           onProgress({
@@ -496,7 +501,7 @@ export async function createSTT(
             fraction: 0,
             elapsedMs: 0,
             // The one segment is the whole clip: its audio duration.
-            currentSegmentDurationMs: audioDurationMs ?? 0,
+            currentSegmentDurationUs: audioDurationUs ?? 0,
             ...progressRange,
           });
         }
@@ -507,7 +512,7 @@ export async function createSTT(
             totalSegments: 1,
             fraction: 1,
             elapsedMs: Date.now() - startedAtMs,
-            currentSegmentDurationMs: audioDurationMs ?? 0,
+            currentSegmentDurationUs: audioDurationUs ?? 0,
             ...progressRange,
           });
         }
@@ -515,9 +520,9 @@ export async function createSTT(
           notifySttSegment(onSegment, {
             segmentIndex: 0,
             segmentCount: 1,
-            startMs: 0,
-            endMs: audioDurationMs ?? 0,
-            durationMs: audioDurationMs ?? 0,
+            startUs: 0,
+            endUs: audioDurationUs ?? 0,
+            durationUs: audioDurationUs ?? 0,
             text: await readOfflineText(textOutBufferId),
           });
         }
@@ -563,18 +568,18 @@ export async function createSTT(
                   notifySttSegment(onSegment, {
                     segmentIndex: segment.segmentIndex,
                     segmentCount: segment.segmentCount,
-                    startMs: segment.startMs,
-                    endMs: segment.endMs,
-                    durationMs: segment.durationMs,
+                    startUs: segment.startUs,
+                    endUs: segment.endUs,
+                    durationUs: segment.durationUs,
                     text: segment.text,
                     speechSegmentId: segment.speechSegmentId,
                     textSegmentId: `txtseg_${textOutBufferId}_${textIndex}`,
                     ...(segment.tokens ? { tokens: segment.tokens } : {}),
-                    ...(segment.timestamps
-                      ? { timestamps: segment.timestamps }
+                    ...(segment.timestampsUs
+                      ? { timestampsUs: segment.timestampsUs }
                       : {}),
-                    ...(segment.durations
-                      ? { durations: segment.durations }
+                    ...(segment.durationsUs
+                      ? { durationsUs: segment.durationsUs }
                       : {}),
                     ...(segment.lang ? { lang: segment.lang } : {}),
                     ...(segment.emotion ? { emotion: segment.emotion } : {}),
@@ -607,11 +612,11 @@ export async function createSTT(
         joinedTokens.tokens.length > 0
           ? {
               tokens: joinedTokens.tokens,
-              ...(joinedTokens.timestamps.length > 0
-                ? { timestamps: joinedTokens.timestamps }
+              ...(joinedTokens.timestampsUs.length > 0
+                ? { timestampsUs: joinedTokens.timestampsUs }
                 : {}),
-              ...(joinedTokens.durations.length > 0
-                ? { durations: joinedTokens.durations }
+              ...(joinedTokens.durationsUs.length > 0
+                ? { durationsUs: joinedTokens.durationsUs }
                 : {}),
             }
           : {};
@@ -683,7 +688,9 @@ export async function createSTT(
             text: segmentText,
             utf16Length: segmentText.length,
             ...(mapping.tokens ? { tokens: mapping.tokens } : {}),
-            ...(mapping.timestamps ? { timestamps: mapping.timestamps } : {}),
+            ...(mapping.timestampsUs
+              ? { timestampsUs: mapping.timestampsUs }
+              : {}),
             ...(mapping.lang ? { lang: mapping.lang } : {}),
             ...(mapping.emotion ? { emotion: mapping.emotion } : {}),
             ...(mapping.event ? { event: mapping.event } : {}),
@@ -735,7 +742,7 @@ export async function createSTT(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadStt(instanceId);
+      await SherpaOnnx.destroyStt(instanceId);
     },
   };
 
@@ -743,28 +750,29 @@ export async function createSTT(
 }
 
 // Streaming (online) STT
-export { createStreamingSTT, createLiveSTT } from './streaming';
+export { createStreamingStt } from './streaming';
 export type {
-  OnlineSTTModelType,
-  LiveSttEngine,
-  StreamingSttInitOptions,
-  StreamingSttAutoInitOptions,
-  StreamingSttCustomInitOptions,
+  StreamingSttConcreteModelType,
+  StreamingSttModelType,
+  StreamingSttEngine,
+  StreamingSttInitializeOptions,
+  StreamingSttAutoInitializeOptions,
+  StreamingSttCustomInitializeOptions,
   SttPipelineHandle,
   SttPipelineOptions,
   EndpointConfig,
   EndpointRule,
 } from './streamingTypes';
-export { ONLINE_STT_MODEL_TYPES } from './streamingTypes';
+export { STREAMING_STT_MODEL_TYPES } from './streamingTypes';
 
 // Export types and runtime type list
 export type {
-  STTInitializeOptions,
-  STTAutoInitializeOptions,
-  STTCustomInitializeOptions,
-  STTConcreteModelType,
-  STTInitializeOptionsBase,
-  STTModelType,
+  SttInitializeOptions,
+  SttAutoInitializeOptions,
+  SttCustomInitializeOptions,
+  SttConcreteModelType,
+  SttInitializeOptionsBase,
+  SttModelType,
   SttModelOptions,
   SttQwen3AsrModelOptions,
   SttCohereTranscribeModelOptions,

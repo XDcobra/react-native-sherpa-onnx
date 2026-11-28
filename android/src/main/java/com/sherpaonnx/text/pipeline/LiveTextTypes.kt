@@ -7,7 +7,8 @@ package com.sherpaonnx.text.pipeline
 data class TextSegment(
   val text: String,
   val tokens: Array<String>,
-  val timestamps: FloatArray,
+  /** Token start times in µs. */
+  val timestampsUs: LongArray,
   val source: String,
   val segmentIndex: Int,
   val meta: Map<String, Any?>? = null,

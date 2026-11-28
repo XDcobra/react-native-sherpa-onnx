@@ -11,8 +11,8 @@ import { isDetectionSource } from './types';
 import type {
   DetectedModelEntry,
   DetectionSource,
-  DiarizationDetectResult,
-  DiarizationModelKind,
+  DiarizationDetectModelResult,
+  DiarizationModelType,
 } from './types';
 
 /**
@@ -20,17 +20,17 @@ import type {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectDiarizationModel(
   source: FileSource,
   options?: {
-    modelType?: DiarizationModelKind | 'auto';
+    modelType?: DiarizationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<DiarizationDetectResult> {
+): Promise<DiarizationDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =

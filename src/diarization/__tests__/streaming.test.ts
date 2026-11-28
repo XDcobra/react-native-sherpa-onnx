@@ -10,7 +10,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     feedStreamingDiarization: jest.fn(),
     flushStreamingDiarization: jest.fn(),
     resetStreamingDiarization: jest.fn(),
-    releaseStreamingDiarization: jest.fn(),
+    destroyStreamingDiarization: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -105,7 +105,7 @@ describe('createStreamingDiarization', () => {
     expect(engine.maxSpeakers).toBe(4);
     expect(engine.feedSamples).toBe(160000);
     expect(engine.strideSamples).toBe(158720);
-    expect(engine.latencySeconds).toBe(10.0);
+    expect(engine.latencyUs).toBe(10_000_000);
 
     expect(SherpaOnnx.initializeStreamingDiarization).toHaveBeenCalledWith(
       expect.stringMatching(/^diar_stream_/),
@@ -139,7 +139,7 @@ describe('createStreamingDiarization', () => {
 
     expect(engine.feedSamples).toBe(16640);
     expect(engine.strideSamples).toBe(7680);
-    expect(engine.latencySeconds).toBe(1.04);
+    expect(engine.latencyUs).toBe(1_040_000);
 
     expect(SherpaOnnx.initializeStreamingDiarization).toHaveBeenCalledWith(
       expect.stringMatching(/^diar_stream_/),
@@ -259,10 +259,12 @@ describe('createStreamingDiarization', () => {
     });
 
     const fed = await engine.feed('off_audio_1');
-    expect(fed).toEqual([{ start: 0.1, end: 1.5, speaker: 0 }]);
+    expect(fed).toEqual([{ startUs: 100_000, endUs: 1_500_000, speaker: 0 }]);
 
     const flushed = await engine.flush();
-    expect(flushed).toEqual([{ start: 1.5, end: 2.0, speaker: 1 }]);
+    expect(flushed).toEqual([
+      { startUs: 1_500_000, endUs: 2_000_000, speaker: 1 },
+    ]);
   });
 
   it('detects model and forwards quantization in auto mode', async () => {
@@ -336,7 +338,7 @@ describe('createStreamingDiarization', () => {
     expect(SherpaOnnx.flushStreamingDiarization).not.toHaveBeenCalled();
   });
 
-  it('feed, flush and a released engine reject with the module codes', async () => {
+  it('feed, flush and a destroyed engine reject with the module codes', async () => {
     (SherpaOnnx.initializeStreamingDiarization as jest.Mock).mockResolvedValue({
       success: true,
     });
@@ -351,11 +353,11 @@ describe('createStreamingDiarization', () => {
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
       error: 'window failed',
-      errorCode: 'DIARIZATION_ERROR',
+      errorCode: 'DIARIZATION_INFERENCE_FAILED',
     });
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
-      code: 'DIARIZATION_ERROR',
-      message: 'DIARIZATION_ERROR: window failed',
+      code: 'DIARIZATION_INFERENCE_FAILED',
+      message: 'DIARIZATION_INFERENCE_FAILED: window failed',
     });
     // No (or a foreign) code: the module's runtime code.
     (SherpaOnnx.flushStreamingDiarization as jest.Mock).mockResolvedValue({
@@ -363,7 +365,7 @@ describe('createStreamingDiarization', () => {
       error: 'flush failed',
     });
     await expect(engine.flush()).rejects.toMatchObject({
-      code: 'DIARIZATION_ERROR',
+      code: 'DIARIZATION_FAILED',
     });
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
@@ -375,14 +377,14 @@ describe('createStreamingDiarization', () => {
     });
     await engine.destroy();
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
-      code: 'DIARIZATION_NOT_INITIALIZED',
+      code: 'DIARIZATION_DESTROYED',
     });
     await expect(engine.flush()).rejects.toMatchObject({
-      code: 'DIARIZATION_NOT_INITIALIZED',
+      code: 'DIARIZATION_DESTROYED',
     });
     await expect(
       engine.startPipeline('live_mic_1', 'seg_live_1')
-    ).rejects.toMatchObject({ code: 'DIARIZATION_NOT_INITIALIZED' });
+    ).rejects.toMatchObject({ code: 'DIARIZATION_DESTROYED' });
   });
 
   it('a failed native init rejects with a module code', async () => {
@@ -396,7 +398,7 @@ describe('createStreamingDiarization', () => {
         modelType: 'sortformer',
         customConfig: { model: { kind: 'fs', path: '/tmp/model.onnx' } },
       })
-    ).rejects.toMatchObject({ code: 'DIARIZATION_INIT_ERROR' });
+    ).rejects.toMatchObject({ code: 'DIARIZATION_INIT_FAILED' });
   });
 
   it('invalid pipeline buffers reject with DIARIZATION_INVALID_ARGUMENT', async () => {

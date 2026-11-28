@@ -11,7 +11,7 @@ import {
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectSttModel,
-  type STTConcreteModelType,
+  type SttConcreteModelType,
   type SttCustomPathKey,
 } from 'react-native-sherpa-onnx/stt';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -25,7 +25,7 @@ type CandidatePaths = {
   ctcModel: string;
   tokens: string;
   funasrEncoderAdaptor: string;
-  funasrLLM: string;
+  funasrLlm: string;
   funasrEmbedding: string;
   funasrTokenizer: string;
   qwen3ConvFrontend: string;
@@ -41,7 +41,7 @@ type CandidatePaths = {
 };
 
 export type FillSttCustomConfigResult = {
-  modelType: STTConcreteModelType;
+  modelType: SttConcreteModelType;
   customConfig: Partial<Record<SttCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -147,7 +147,7 @@ function buildCandidatePaths(
       ['encoder_adaptor', 'encoder-adaptor'],
       quantization
     ),
-    funasrLLM: findOnnxByTokens(files, ['llm'], quantization),
+    funasrLlm: findOnnxByTokens(files, ['llm'], quantization),
     funasrEmbedding: findOnnxByTokens(files, ['embedding'], quantization),
     funasrTokenizer: findDirByToken(files, 'tokenizer'),
     qwen3ConvFrontend: findOnnxByTokens(
@@ -200,7 +200,7 @@ function toFsSource(path: string): FileSource | undefined {
 }
 
 function mapCandidatesToCustomConfig(
-  modelType: STTConcreteModelType,
+  modelType: SttConcreteModelType,
   candidate: CandidatePaths
 ): Partial<Record<SttCustomPathKey, FileSource>> {
   const out: Partial<Record<SttCustomPathKey, FileSource>> = {};
@@ -243,7 +243,7 @@ function mapCandidatesToCustomConfig(
       break;
     case 'funasr_nano':
       set('funasrEncoderAdaptor', candidate.funasrEncoderAdaptor);
-      set('funasrLLM', candidate.funasrLLM);
+      set('funasrLlm', candidate.funasrLlm);
       set('funasrEmbedding', candidate.funasrEmbedding);
       set('funasrTokenizer', candidate.funasrTokenizer);
       break;
@@ -311,7 +311,7 @@ function mapCandidatesToCustomConfig(
   return out;
 }
 
-function isConcreteSttModelType(value: string): value is STTConcreteModelType {
+function isConcreteSttModelType(value: string): value is SttConcreteModelType {
   return value !== 'auto';
 }
 
@@ -319,7 +319,7 @@ export async function fillSttCustomConfigFromModelFolder(
   modelSource: FileSource,
   options?: {
     quantization?: QuantizationPreference;
-    modelTypeOverride?: STTConcreteModelType;
+    modelTypeOverride?: SttConcreteModelType;
   }
 ): Promise<FillSttCustomConfigResult> {
   const quantization = options?.quantization ?? 'int8';

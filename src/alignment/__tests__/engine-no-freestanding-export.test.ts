@@ -28,8 +28,9 @@ describe('alignment public exports', () => {
     ).toBeUndefined();
   });
 
-  it('exports only runtime alignment APIs expected in P1', () => {
+  it('exports only the runtime alignment APIs', () => {
     expect(Object.keys(alignment).sort()).toEqual([
+      'ALIGNMENT_MODEL_TYPES',
       'AlignmentErrorCode',
       'OrchestrationErrorCode',
       'accurateOptionsToModelConfig',

@@ -55,7 +55,7 @@ export function autoModelFileSource(
  * }
  * ```
  *
- * @throws {Error} `LIST_ASSETS_ERROR` — native asset scan failed.
+ * @throws {Error} `ASSETS_LIST_FAILED` — native asset scan failed.
  */
 export async function listAssetModels(): Promise<
   Array<{
@@ -70,8 +70,8 @@ export async function listAssetModels(): Promise<
  * List model folders under a specific filesystem path.
  * When recursive is true, returns relative folder paths under the base path.
  *
- * @throws {Error} `PATH_REQUIRED` — `path` is empty.
- * @throws {Error} `LIST_MODELS_ERROR` — native listing at `path` failed.
+ * @throws {Error} `ASSETS_PATH_REQUIRED` — `path` is empty.
+ * @throws {Error} `ASSETS_LIST_MODELS_FAILED` — native listing at `path` failed.
  */
 export async function listModelsAtPath(
   path: string,
@@ -96,11 +96,6 @@ export async function getAssetPackPath(
 ): Promise<string | null> {
   return SherpaOnnx.getAssetPackPath(packName);
 }
-
-/**
- * Alias for {@link getAssetPackPath}. Use for PAD (Play Asset Delivery) model discovery.
- */
-export const getPlayAssetDeliveryModelsPath = getAssetPackPath;
 
 export {
   fetchAssetPack,

@@ -61,7 +61,7 @@ internal class TtsInitializationService(
     if (parsed == null) {
       rejectOnUiThread(
         promise,
-        "TTS_INIT_ERROR",
+        "TTS_INIT_FAILED",
         if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
           "custom init requires initMode, modelType, and modelPaths"
         } else {
@@ -83,13 +83,13 @@ internal class TtsInitializationService(
         Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject OOM", e)
         rejectOnUiThread(
           promise,
-          OfflineOomError.CODE,
+          "TTS_OUT_OF_MEMORY",
           "Not enough memory to load the TTS model. Free memory or use a smaller model.",
           e
         )
       } catch (e: Throwable) {
         Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject ${e.message}", e)
-        rejectOnUiThread(promise, "TTS_INIT_ERROR", "Failed to initialize TTS: ${e.message}", e)
+        rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to initialize TTS: ${e.message}", e)
       }
     }
   }
@@ -102,15 +102,15 @@ internal class TtsInitializationService(
     val modelDir = parsed.modelDir.orEmpty()
     val result = detectTtsModel(modelDir, null, parsed.modelType, parsed.quantization)
     if (result == null) {
-      Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: Failed to detect TTS model: native call returned null")
-      rejectOnUiThread(promise, "TTS_INIT_ERROR", "Failed to detect TTS model: native call returned null")
+      Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: Failed to detect TTS model: native call returned null")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to detect TTS model: native call returned null")
       return
     }
     val success = result["success"] as? Boolean ?: false
     if (!success) {
       val reason = result["error"] as? String
-      Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: ${reason ?: "Failed to detect TTS model"}")
-      rejectOnUiThread(promise, "TTS_INIT_ERROR", reason ?: "Failed to detect TTS model")
+      Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: ${reason ?: "Failed to detect TTS model"}")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", reason ?: "Failed to detect TTS model")
       return
     }
     val modelTypeStr = result["modelType"] as? String ?: "vits"
@@ -126,8 +126,8 @@ internal class TtsInitializationService(
       val resolvedLexicon = TtsInitOptionsParser.resolveLexiconPathFromDetect(lexiconLanguages, parsed.lexiconLanguageId)
       if (resolvedLexicon.isNullOrBlank()) {
         val msg = "lexiconLanguageId '${parsed.lexiconLanguageId}' not found in detected lexiconLanguages"
-        Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: $msg")
-        rejectOnUiThread(promise, "TTS_INIT_ERROR", msg)
+        Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $msg")
+        rejectOnUiThread(promise, "TTS_INIT_FAILED", msg)
         return
       }
       paths = paths + ("lexicon" to resolvedLexicon)
@@ -159,13 +159,13 @@ internal class TtsInitializationService(
   ) {
     val modelTypeStr = parsed.modelType.trim()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      rejectOnUiThread(promise, "TTS_INIT_ERROR", "custom init requires a concrete modelType")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", "custom init requires a concrete modelType")
       return
     }
     if (!parsed.lexiconLanguageId.isNullOrBlank()) {
       rejectOnUiThread(
         promise,
-        "TTS_INIT_ERROR",
+        "TTS_INIT_FAILED",
         "lexiconLanguageId is only supported for initMode auto"
       )
       return
@@ -173,8 +173,8 @@ internal class TtsInitializationService(
 
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("tts", modelTypeStr, pathStrings)?.let { errorMsg ->
-      Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: $errorMsg")
-      rejectOnUiThread(promise, "TTS_INIT_ERROR", errorMsg)
+      Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $errorMsg")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", errorMsg)
       return
     }
 
@@ -207,8 +207,8 @@ internal class TtsInitializationService(
       val vocoderPath = paths["vocoder"].orEmpty()
       if (vocoderPath.isBlank()) {
         val msg = "Zipvoice distill models (encoder+decoder only, no vocoder) are not supported. Use the full Zipvoice model that includes vocos_24khz.onnx (or similar vocoder file)."
-        Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: $msg")
-        rejectOnUiThread(promise, "TTS_INIT_ERROR", msg)
+        Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $msg")
+        rejectOnUiThread(promise, "TTS_INIT_FAILED", msg)
         return
       }
       val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -218,8 +218,8 @@ internal class TtsInitializationService(
         val availMb = memInfo.availMem / (1024 * 1024)
         if (memInfo.availMem < 800L * 1024 * 1024) {
           val msg = "Not enough free memory to load the Zipvoice model (available: ${availMb} MB). Close other apps to free memory or use a smaller Zipvoice model that includes all required components (encoder, decoder, and vocoder)."
-          Log.e("SherpaOnnxTts", "TTS_INIT_ERROR: $msg")
-          rejectOnUiThread(promise, "TTS_INIT_ERROR", msg)
+          Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $msg")
+          rejectOnUiThread(promise, "TTS_INIT_FAILED", msg)
           return
         }
       }
@@ -243,13 +243,12 @@ internal class TtsInitializationService(
       maxNumSentences = parsed.maxNumSentences?.toInt()?.coerceAtLeast(1) ?: 1,
       silenceScale = silenceScaleOrDefault(parsed.silenceScale),
       provider = parsed.provider?.takeIf { it.isNotBlank() } ?: "cpu",
-      kokoroLang = parsed.kokoroLang?.takeIf { it.isNotBlank() },
     ) as? HashMap<String, Any>
 
     val err = TtsNative.initError(raw)
     if (err != null) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject $err")
-      rejectOnUiThread(promise, "TTS_INIT_ERROR", "Failed to create TTS engine: $err")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to create TTS engine: $err")
       return
     }
 
@@ -282,7 +281,6 @@ internal class TtsInitializationService(
       parsed.silenceScale?.takeUnless { it.isNaN() },
       parsed.provider?.takeIf { it.isNotBlank() },
       parsed.quantization?.takeIf { it.isNotBlank() },
-      parsed.kokoroLang?.takeIf { it.isNotBlank() },
     )
 
     Log.i("SherpaOnnxTts", "initializeTts: instanceId=$instanceId, engine=cxx-api modelType=$modelTypeStr, sampleRate=$sampleRate, numSpeakers=$numSpeakers")
@@ -312,8 +310,8 @@ internal class TtsInitializationService(
       return
     }
     if (inst.ttsStreamRunning.get()) {
-      Log.e("SherpaOnnxTts", "TTS_UPDATE_ERROR: Cannot update params while streaming")
-      promise.reject("TTS_UPDATE_ERROR", "Cannot update params while streaming")
+      Log.e("SherpaOnnxTts", "TTS_UPDATE_FAILED: Cannot update params while streaming")
+      promise.reject("TTS_UPDATE_FAILED", "Cannot update params while streaming")
       return
     }
     val state = inst.ttsInitState ?: run {
@@ -340,8 +338,8 @@ internal class TtsInitializationService(
     try {
       val result = detectTtsModel(state.modelDir, null, state.modelType, state.quantization)
       if (result == null || result["success"] as? Boolean != true) {
-        Log.e("SherpaOnnxTts", "TTS_UPDATE_ERROR: Failed to re-detect TTS model")
-        promise.reject("TTS_UPDATE_ERROR", "Failed to re-detect TTS model")
+        Log.e("SherpaOnnxTts", "TTS_UPDATE_FAILED: Failed to re-detect TTS model")
+        promise.reject("TTS_UPDATE_FAILED", "Failed to re-detect TTS model")
         return
       }
       val paths = (result["paths"] as? Map<*, *>)?.mapValues { (_, v) -> (v as? String).orEmpty() }?.mapKeys { it.key.toString() } ?: emptyMap()
@@ -365,12 +363,11 @@ internal class TtsInitializationService(
         maxNumSentences = state.maxNumSentences ?: 1,
         silenceScale = silenceScaleOrDefault(state.silenceScale),
         provider = state.provider ?: "cpu",
-        kokoroLang = state.kokoroLang,
       ) as? HashMap<String, Any>
 
       val err = TtsNative.initError(raw)
       if (err != null) {
-        promise.reject("TTS_UPDATE_ERROR", "Failed to update TTS params: $err")
+        promise.reject("TTS_UPDATE_FAILED", "Failed to update TTS params: $err")
         return
       }
 
@@ -398,8 +395,8 @@ internal class TtsInitializationService(
       resultMap.putInt("numSpeakers", TtsNative.nativeGetNumSpeakers(instanceId))
       promise.resolve(resultMap)
     } catch (e: Exception) {
-      Log.e("SherpaOnnxTts", "TTS_UPDATE_ERROR: Failed to update TTS params", e)
-      promise.reject("TTS_UPDATE_ERROR", "Failed to update TTS params", e)
+      Log.e("SherpaOnnxTts", "TTS_UPDATE_FAILED: Failed to update TTS params", e)
+      promise.reject("TTS_UPDATE_FAILED", "Failed to update TTS params", e)
     }
   }
 }

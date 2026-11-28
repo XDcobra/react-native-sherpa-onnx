@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSeparation: jest.fn(),
-    unloadSeparation: jest.fn(),
+    destroySeparation: jest.fn(),
     separateOfflineAudioBuffers: jest.fn(),
     getSeparationSampleRate: jest.fn(),
     getSeparationNumStems: jest.fn(),

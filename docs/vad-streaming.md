@@ -8,21 +8,21 @@ Import path: **`react-native-sherpa-onnx/vad`**.
 
 ## Streaming pipeline system
 
-`process` starts a **native VAD worker** that consumes **audio** and emits **speech segments** (and optional speech-state callbacks). Control uses **`VADPipelineHandle`** (`stop`, `flush`, `reset`, `getStatus`, `completed`) — same **registry-backed** pattern as STT/enhancement; see **[Streaming pipelines — shared lifecycle](streaming-pipelines-overview.md)**. **Important:** with **`autoFlushOnInputEnded: true`** (quick start), **`finalizeLiveAudioBuffer(audioIn)`** already triggers **terminal draining** — do **not** call **`pipeline.flush()`** again afterward (redundant / race-prone). For **parallel pipelines** (VAD + STT on the same `audioIn`), call each feature's **`flush()`** before **`stop()`** when you need a coordinated end-of-session drain.
+`process` starts a **native VAD worker** that consumes **audio** and emits **speech segments** (and optional speech-state callbacks). Control uses **`VadPipelineHandle`** (`stop`, `flush`, `reset`, `getStatus`, `completed`) — same **registry-backed** pattern as STT/enhancement; see **[Streaming pipelines — shared lifecycle](streaming-pipelines-overview.md)**. **Important:** with **`autoFlushOnInputEnded: true`** (quick start), **`finalizeLiveAudioBuffer(audioIn)`** already triggers **terminal draining** — do **not** call **`pipeline.flush()`** again afterward (redundant / race-prone). For **parallel pipelines** (VAD + STT on the same `audioIn`), call each feature's **`flush()`** before **`stop()`** when you need a coordinated end-of-session drain.
 
 ## Quick start
 
 ### 1) Streaming VAD with live segment output
 
 ```ts
-import { createStreamingVAD, detectVadModel } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad, detectVadModel } from 'react-native-sherpa-onnx/vad';
 import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -36,13 +36,13 @@ if (!det.success) throw new Error(det.error ?? 'detectVadModel failed');
 
 // 2) Allocate pipeline buffers (live audio in, live segments out).
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log('[vad]', e.segmentId, `${e.startSample}-${e.endSample}`, `${e.durationMs}ms`);
+    console.log('[vad]', e.segmentId, `${e.startSample}-${e.endSample}`, `${e.durationUs / 1000} ms`);
     // only when you need richness:
     const meta = await readLiveSegment(e);
     console.log(meta?.payload);
@@ -50,7 +50,7 @@ const segmentOut = await createLiveSegmentBuffer({
 });
 
 // 3) Create VAD engine (auto-detect is resolved natively before init).
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'fs', path: '/absolute/path/to/vad-model-dir' },
   modelType: det.modelType ?? 'auto',
   sampleRate: 16000,
@@ -73,7 +73,7 @@ pipeline.onSpeechStateChanged = (e) => {
 // For a graceful/natural completion, finalize the live input buffer and wait for completion.
 // Do not call pipeline.flush() after finalize; finalize already triggers terminal draining.
 const finished = await finalizeLiveAudioBuffer(audioIn);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 await pipeline.completed;
 
 await vad.destroy();
@@ -86,16 +86,16 @@ await releasePipelineAudioBuffer(audioIn);
 ### 2) Typical VAD + Streaming STT pipeline
 
 ```ts
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import { createEmptyLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegmentCount,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -105,8 +105,8 @@ import {
 
 // Shared live audio stream: both VAD and STT consume the same source.
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
-const textOut = await createLiveTextBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   onSegment: async (e) => {
@@ -118,12 +118,12 @@ const textOut = await createLiveTextBuffer({
   },
 });
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/vad' },
   modelType: 'auto',
   sampleRate: 16000,
 });
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-stt' },
   modelType: 'auto',
 });
@@ -167,9 +167,9 @@ await releasePipelineAudioBuffer(audioIn);
 | --- | --- | --- |
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) or [`OfflineAudioBuffer`](audiobuffer-offline.md) | Live PCM or offline file |
 | **Segments out** | [`LiveSegmentBuffer`](segmentbuffer-streaming.md) or [`OfflineSegmentBuffer`](segmentbuffer-offline.md) | Match live vs offline audio; live: subscribe via `onSegmentAppended` |
-| **Return** | `VADPipelineHandle` / `VADOfflineResult` | Live pipeline handle vs offline batch result |
-| **Engine** | `VADEngine` via `createStreamingVAD` | `process(...)`, `isSpeechDetected()`, `destroy()` |
-| **Pipeline handle (live)** | `VADPipelineHandle` | `onSpeechStateChanged`, `stop` / `flush` / `reset` / `getStatus` / `completed` |
+| **Return** | `VadPipelineHandle` / `VadOfflineResult` | Live pipeline handle vs offline batch result |
+| **Engine** | `VadEngine` via `createStreamingVad` | `process(...)`, `isSpeechDetected()`, `destroy()` |
+| **Pipeline handle (live)** | `VadPipelineHandle` | `onSpeechStateChanged`, `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 ## Segmentation (Optional)
 
@@ -200,12 +200,12 @@ const { summary } = await vad.process({
       policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 120_000 },
     },
     onProgress: (p) => console.log(`slice ${p.currentSegment + 1}/${p.totalSegments}`),
-    onSegment: (seg) => console.log(`speech ${seg.startMs}–${seg.endMs} ms`),
+    onSegment: (seg) => console.log(`speech ${seg.startUs}–${seg.endUs} µs`),
   },
 });
 ```
 
-With `mode: 'auto'`, each progress event also carries `currentSegmentStartMs` / `currentSegmentEndMs` (the slice in the input audio), and `onSegment` gets each speech segment (`VADOfflineSegmentEvent`: `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startMs`, `endMs`, `durationMs`, `confidence?`) right after it is written, before the next slice runs. With `mode: 'off'` the single native pass writes all segments at once and `onSegment` is not called; read `segmentOut` after the call.
+With `mode: 'auto'`, each progress event also carries `currentSegmentStartUs` / `currentSegmentEndUs` (the slice in the input audio), and `onSegment` gets each speech segment (`VadOfflineSegmentEvent`: `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startUs`, `endUs`, `durationUs`, `confidence?`) right after it is written, before the next slice runs. With `mode: 'off'` the single native pass writes all segments at once and `onSegment` is not called; read `segmentOut` after the call.
 
 Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory planning: [memory-and-models.md](memory-and-models.md).
 
@@ -219,9 +219,9 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 Validate category: **`vad`**. Overview: [README — VAD](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Vad`).
 
 ```ts
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   initMode: 'custom',
   modelType: 'silero_vad',
   customConfig: {
@@ -240,13 +240,13 @@ All signatures below are exported from `react-native-sherpa-onnx/vad`.
 
 ### `detectVadModel(source, options?)`
 
-File-based detection **without** initializing the engine. Use before `createStreamingVAD` to confirm pack layout and model family. Unified cross-feature detection: [model-detect.md](model-detect.md).
+File-based detection **without** initializing the engine. Use before `createStreamingVad` to confirm pack layout and model family. Unified cross-feature detection: [model-detect.md](model-detect.md).
 
 ```ts
 function detectVadModel(
   source: FileSource,
-  options?: { modelType?: VADModelType | 'auto'; assetName?: string }
-): Promise<VADDetectResult>;
+  options?: { modelType?: VadModelType; assetName?: string }
+): Promise<VadDetectModelResult>;
 ```
 
 ```ts
@@ -257,16 +257,16 @@ const det = await detectVadModel(
 console.log(det.success, det.modelType, det.paths?.model);
 ```
 
-### `createStreamingVAD(options)`
+### `createStreamingVad(options)`
 
-Creates a `VADEngine`. Init modes: **`auto`** (default — `modelSource` + optional `modelType` / `quantization`) or **`custom`** (`initMode: 'custom'` + `modelType` + `customConfig: { model }`). Shared tuning: `sampleRate`, `runtimeOptions`, `numThreads`, `provider`, `debug`.
+Creates a `VadEngine`. Init modes: **`auto`** (default — `modelSource` + optional `modelType` / `quantization`) or **`custom`** (`initMode: 'custom'` + `modelType` + `customConfig: { model }`). Shared tuning: `sampleRate`, `runtimeOptions`, `numThreads`, `provider`, `debug`.
 
 ```ts
-function createStreamingVAD(options: VADInitializeOptions): Promise<VADEngine>;
+function createStreamingVad(options: VadInitializeOptions): Promise<VadEngine>;
 ```
 
 ```ts
-const engine = await createStreamingVAD({
+const engine = await createStreamingVad({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/vad' },
   modelType: 'silero_vad',
   sampleRate: 16000,
@@ -284,12 +284,12 @@ const engine = await createStreamingVAD({
 
 ### `engine.process(input)` — live
 
-Starts a native VAD worker on a `LiveAudioBuffer` → `LiveSegmentBuffer` pair. Returns a `VADPipelineHandle` for control and speech-state callbacks.
+Starts a native VAD worker on a `LiveAudioBuffer` → `LiveSegmentBuffer` pair. Returns a `VadPipelineHandle` for control and speech-state callbacks.
 
 ```ts
 process(
-  input: VADLiveProcessInput
-): Promise<VADPipelineHandle>;
+  input: VadLiveProcessInput
+): Promise<VadPipelineHandle>;
 ```
 
 ```ts
@@ -303,12 +303,12 @@ pipeline.onSpeechStateChanged = (e) => console.log(e.isSpeechDetected);
 
 ### `engine.process(input)` — offline batch
 
-Runs a single offline VAD pass (or segmented pass with `mode: 'auto'`). Returns `VADOfflineResult` with `summary` and `segmentBufferId`.
+Runs a single offline VAD pass (or segmented pass with `mode: 'auto'`). Returns `VadOfflineResult` with `summary` and `segmentBufferId`.
 
 ```ts
 process(
-  input: VADOfflineProcessInput
-): Promise<VADOfflineResult>;
+  input: VadOfflineProcessInput
+): Promise<VadOfflineResult>;
 ```
 
 ```ts
@@ -357,10 +357,10 @@ await engine.destroy();
 
 ### `pipeline.onSpeechStateChanged`
 
-Assign after `process` returns to receive VAD speech/activity without polling. Throttle with `speechStateEventMinIntervalMs` in `VADLiveRunOptions`.
+Assign after `process` returns to receive VAD speech/activity without polling. Throttle with `speechStateEventMinIntervalMs` in `VadLiveRunOptions`.
 
 ```ts
-onSpeechStateChanged?: (event: VADSpeechStateChangedEvent) => void;
+onSpeechStateChanged?: (event: VadSpeechStateChangedEvent) => void;
 ```
 
 ### `pipeline.stop()`
@@ -389,10 +389,10 @@ reset(): Promise<void>;
 
 ### `pipeline.getStatus()`
 
-Snapshot of worker progress and VAD-specific flags (see `VADPipelineStatus` in Types).
+Snapshot of worker progress and VAD-specific flags (see `VadPipelineStatus` in Types).
 
 ```ts
-getStatus(): Promise<VADPipelineStatus>;
+getStatus(): Promise<VadPipelineStatus>;
 ```
 
 ### `pipeline.completed`
@@ -433,9 +433,9 @@ Every committed VAD span written to `segmentOut` is `kind: 'speech'` with this p
 
 ```mermaid
 flowchart LR
-  A[LiveAudioBuffer] --> B[createStreamingVAD().process]
+  A[LiveAudioBuffer] --> B[createStreamingVad().process]
   B --> C[LiveSegmentBuffer]
-  A --> D[createStreamingSTT().transcribe]
+  A --> D[createStreamingStt().transcribe]
   D --> E[LiveTextBuffer]
 ```
 
@@ -448,10 +448,10 @@ More end-to-end patterns: [feature-pipelines.md#vad-streaming-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSpeechStateChanged` | `VADSpeechStateChangedEvent` | speech / non-speech transition | assign on `VADPipelineHandle`; throttle with `speechStateEventMinIntervalMs` |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | committed speech span on `segmentOut` | set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onSpeechStateChanged` | `VadSpeechStateChangedEvent` | speech / non-speech transition | assign on `VadPipelineHandle`; throttle with `speechStateEventMinIntervalMs` |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | committed speech span on `segmentOut` | set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 | `onProgress` | `OrchestrationProgress` | start of each offline segment step | offline segmented only (`mode: 'auto'`); live path: none |
-| `onSegment` | `VADOfflineSegmentEvent` | each speech segment written by an offline run | offline segmented only (`mode: 'auto'`); errors thrown by the callback are ignored |
+| `onSegment` | `VadOfflineSegmentEvent` | each speech segment written by an offline run | offline segmented only (`mode: 'auto'`); errors thrown by the callback are ignored |
 
 Live segment commits are **notify + pull**. Timing/routing fields come on the event; `payload` (e.g. `source: 'vad'`, score) only after pull. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
 
@@ -459,18 +459,18 @@ Shapes: [Types](#types).
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 pipeline.onSpeechStateChanged = (e) => console.log(e.isSpeechDetected);
 
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // only when you need richness:
     const meta = await readLiveSegment(e);
@@ -485,28 +485,28 @@ const segmentOut = await createLiveSegmentBuffer({
 
 | Type | Description |
 | --- | --- |
-| `VADModelType` | `'silero_vad' \| 'ten_vad'` |
-| `VADConcreteModelType` | Alias of `VADModelType` (non-`auto`) |
-| `VAD_MODEL_TYPES` | Readonly runtime list of model types |
-| `VADDetectResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
-| `VADInitializeOptions` | Discriminated union: `VADAutoInitializeOptions \| VADCustomInitializeOptions` |
-| `VADInitOptionsShared` | Shared fields: `sampleRate?`, `runtimeOptions?`, `provider?`, `numThreads?`, `debug?` |
-| `VADAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization`, `modelType` |
-| `VADCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType`, `customConfig: VadCustomConfig` |
-| `VADRuntimeOptions` | `SileroVadRuntimeOptions \| TenVadRuntimeOptions` — strict model-matched union |
-| `VADRuntimeTuningOptions` | `scoreThreshold?`, `minSilenceDurationMs?`, `minSpeechDurationMs?`, `maxSpeechDurationMs?`, `windowSize?` |
-| `VADLiveRunOptions` | `chunkSize?`, `autoFlushOnInputEnded?`, `sourceTag?`, `speechStateEventMinIntervalMs?` |
-| `VADOfflineRunOptions` | `sourceTag?`, `segmentation?`, `onProgress?`, `onSegment?`, `signal?` |
-| `VADOfflineSegmentEvent` | `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startMs`, `endMs`, `durationMs`, `confidence?` |
-| `VADRunOptions` | `VADLiveRunOptions \| VADOfflineRunOptions` |
-| `VADLiveProcessInput` | `audioIn` (live), `segmentOut` (live), `options?: VADLiveRunOptions` |
-| `VADOfflineProcessInput` | `audioIn` (offline), `segmentOut` (offline or live), `options?: VADOfflineRunOptions` |
-| `VADEngine` | `process`, `isSpeechDetected`, `destroy` |
-| `VADPipelineHandle` | `instanceId`, `pipelineId`, `completed`, `onSpeechStateChanged?`, `stop`, `flush`, `reset`, `getStatus` |
-| `VADPipelineStatus` | `pipelineId`, `isRunning`, `isFlushing`, `queueDepth`, `chunksProcessed`, `unitsRead`, `unitsWritten`, `error` |
-| `VADSpeechStateChangedEvent` | `isSpeechDetected`, `pipelineId`, `ts?` |
-| `VADSummary` | `chunksProcessed`, `unitsRead`, `unitsWritten`, `segmentCount`, `speechDurationMs` |
-| `VADOfflineResult` | `summary: VADSummary`, `segmentBufferId: string` |
+| `VadModelType` | `VadConcreteModelType \| 'auto'` |
+| `VadConcreteModelType` | `'silero_vad' \| 'ten_vad'` |
+| `VAD_MODEL_TYPES` | Readonly runtime list of every `VadModelType` (`'auto'` last) |
+| `VadDetectModelResult` | Return of `detectVadModel()` (`success`, `error?`, `modelType`, `detectedModels`, `paths`, `languages`, `quantization`, `detectionSources`) |
+| `VadInitializeOptions` | Discriminated union: `VadAutoInitializeOptions \| VadCustomInitializeOptions` |
+| `VadInitializeOptionsShared` | Shared fields: `sampleRate?`, `runtimeOptions?`, `provider?`, `numThreads?`, `debug?` |
+| `VadAutoInitializeOptions` | Auto mode: `modelSource`, optional `quantization`, `modelType` |
+| `VadCustomInitializeOptions` | Custom mode: `initMode: 'custom'`, `modelType`, `customConfig: VadCustomConfig` |
+| `VadRuntimeOptions` | `SileroVadRuntimeOptions \| TenVadRuntimeOptions` — strict model-matched union |
+| `VadRuntimeTuningOptions` | `scoreThreshold?`, `minSilenceDurationMs?`, `minSpeechDurationMs?`, `maxSpeechDurationMs?`, `windowSize?` |
+| `VadLiveRunOptions` | `chunkSize?`, `autoFlushOnInputEnded?`, `sourceTag?`, `speechStateEventMinIntervalMs?` |
+| `VadOfflineRunOptions` | `sourceTag?`, `segmentation?`, `onProgress?`, `onSegment?`, `signal?` |
+| `VadOfflineSegmentEvent` | `segmentIndex`, `startSample`, `endSample`, `sampleRate`, `startUs`, `endUs`, `durationUs`, `confidence?` |
+| `VadRunOptions` | `VadLiveRunOptions \| VadOfflineRunOptions` |
+| `VadLiveProcessInput` | `audioIn` (live), `segmentOut` (live), `options?: VadLiveRunOptions` |
+| `VadOfflineProcessInput` | `audioIn` (offline), `segmentOut` (offline or live), `options?: VadOfflineRunOptions` |
+| `VadEngine` | `process`, `isSpeechDetected`, `destroy` |
+| `VadPipelineHandle` | `instanceId`, `pipelineId`, `completed`, `onSpeechStateChanged?`, `stop`, `flush`, `reset`, `getStatus` |
+| `VadPipelineStatus` | `pipelineId`, `isRunning`, `isFlushing`, `queueDepth`, `chunksProcessed`, `unitsRead`, `unitsWritten`, `error` |
+| `VadSpeechStateChangedEvent` | `isSpeechDetected`, `pipelineId`, `ts?` |
+| `VadSummary` | `chunksProcessed`, `unitsRead`, `unitsWritten`, `segmentCount`, `speechDurationUs` |
+| `VadOfflineResult` | `summary: VadSummary`, `segmentBufferId: string` |
 | `VadCustomConfig` | `{ model: FileSource }` |
 | `VadCustomPathKey` | `'model'` |
 | `VadErrorCode` | `{ INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT' }` |
@@ -536,7 +536,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
 | `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
 | `VAD_INVALID_STATE` | Invalid lifecycle transition (for example second live run on same instance) |
-| `VAD_MODEL_INIT_FAILED` | Native model detection/init failed |
+| `VAD_INIT_FAILED` | Native model detection/init failed |
 | `VAD_PIPELINE_NOT_FOUND` | Unknown or already-stopped pipeline id |
 | `VAD_PIPELINE_ALREADY_RUNNING` | Engine already has an active live pipeline |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
@@ -558,29 +558,29 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 Increase `minSilenceDurationMs` and lower `scoreThreshold` to avoid premature segment cuts in noisy audio.
 
 ```ts
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import { createEmptyLiveAudioBuffer, finalizeLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegmentCount,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log('segment', e.segmentId, `${e.durationMs}ms`);
+    console.log('segment', e.segmentId, `${e.durationUs / 1000} ms`);
     // only when you need richness:
     const meta = await readLiveSegment(e);
     console.log(meta?.payload);
   },
 });
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'fs', path: '/path/to/silero-vad' },
   modelType: 'silero_vad',
   sampleRate: 16000,
@@ -621,19 +621,19 @@ await releasePipelineAudioBuffer(audioIn);
 Feed both VAD and STT pipelines the same `LiveAudioBuffer`. VAD provides segment metadata while STT produces live text from the same audio stream.
 
 ```ts
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import { createEmptyLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
+import { createEmptyLiveSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const segmentOut = await createLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
-const textOut = await createLiveTextBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({ sourceAudioBufferId: audioIn, spooling: { mode: 'on' } });
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -644,8 +644,8 @@ const textOut = await createLiveTextBuffer({
   },
 });
 
-const vad = await createStreamingVAD({ modelSource: { kind: 'app', base: 'apkAsset', path: 'models/vad' }, modelType: 'auto', sampleRate: 16000 });
-const stt = await createStreamingSTT({ modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-stt' }, modelType: 'auto' });
+const vad = await createStreamingVad({ modelSource: { kind: 'app', base: 'apkAsset', path: 'models/vad' }, modelType: 'auto', sampleRate: 16000 });
+const stt = await createStreamingStt({ modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-stt' }, modelType: 'auto' });
 
 const vadPipeline = await vad.process({ audioIn, segmentOut, options: { chunkSize: 512 } });
 const sttPipeline = await stt.transcribe(audioIn, textOut, { chunkSize: 3200 });
@@ -671,7 +671,7 @@ await releasePipelineAudioBuffer(audioIn);
 Run VAD first to produce speech segments, then pass that segment buffer into alignment `mode: 'vad'`.
 
 ```ts
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
   createOfflineAudioBufferFromFile,
@@ -686,7 +686,7 @@ import {
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'fs', path: '/path/to/vad-model' },
   modelType: 'auto',
   sampleRate: 16000,
@@ -725,8 +725,10 @@ try {
 ## Example app
 
 
-| ![Example 1](./images/example/vad_1.png) | ![Example 2](./images/example/vad_2.png) | ![Example 3](./images/example/vad_3.png) |
+| ![VAD: live mode, Silero VAD engine config and file or microphone input](./images/example/vad_1.png) | ![VAD: Start Live, Stop and Abort buttons with runtime status](./images/example/vad_2.png) | ![VAD: event timeline of speech state changes and the first segment result](./images/example/vad_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Voice Activity Detection screen — left: Live mode with the engine config and the input setup; middle: the live controls (Start Live, Stop, Abort) with the runtime status; right: the event timeline with speech state changes and the segment results.*
 
 
 The monorepo example exposes **Voice Activity Detection** (`example/src/screens/vad/VADScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#voice-activity-detection).

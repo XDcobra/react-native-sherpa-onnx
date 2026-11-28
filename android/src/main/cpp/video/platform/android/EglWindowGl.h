@@ -5,7 +5,7 @@
 #include "preview/SurfaceHandOver.h"
 
 #include <EGL/egl.h>
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
 #include <android/native_window.h>
 
 namespace sherpa_onnx {
@@ -13,7 +13,9 @@ namespace video {
 namespace preview {
 
 /**
- * Draws RGBA frames onto an ANativeWindow through EGL/GLES2. Unlike
+ * Draws RGBA frames onto an ANativeWindow through EGL with an OpenGL ES 3.0
+ * context (the compositor's API level), or ES 2.0 where the driver has no ES 3
+ * config, so this legacy preview path keeps working there. Unlike
  * ANativeWindow_lock, an EGL window surface disconnects its producer when it
  * is destroyed, so MediaCodec can configure on the same window afterwards.
  *
@@ -29,6 +31,8 @@ class EglWindowGl : public IWindowGl {
   Status Draw(const uint8_t* rgba, int w, int h, bool mirror) override;
   void Close() override;
   bool isOpen() const override { return surface_ != EGL_NO_SURFACE; }
+  /** Client version of the open context: 3, or 2 on the fallback; 0 when closed. */
+  int clientVersion() const { return clientVersion_; }
 
  private:
   Status BuildPipeline();
@@ -41,6 +45,7 @@ class EglWindowGl : public IWindowGl {
   GLint mirrorLoc_ = -1;
   int texW_ = 0;
   int texH_ = 0;
+  int clientVersion_ = 0;
 };
 
 }  // namespace preview

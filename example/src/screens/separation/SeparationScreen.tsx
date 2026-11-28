@@ -555,7 +555,7 @@ export default function SeparationScreen() {
       const liveIn = await createEmptyLiveAudioBuffer({
         sampleRate: sr,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
@@ -564,7 +564,7 @@ export default function SeparationScreen() {
           createEmptyLiveAudioBuffer({
             sampleRate: sr,
             channelCount: 1,
-            ringSeconds: 240,
+            ringMs: 240_000,
             retention: 'auto',
             streamEvents: {
               framesAppended: { enabled: true, minIntervalMs: 0 },
@@ -685,7 +685,7 @@ export default function SeparationScreen() {
           return;
         }
         ingestHandleRef.current = null;
-        await startMicToLiveAudioBuffer(liveIn, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveIn);
         liveUsingMicRef.current = true;
       }
     } catch (liveErr) {

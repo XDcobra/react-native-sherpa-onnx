@@ -249,6 +249,11 @@ dependencies {
 
   // Play Asset Delivery: optional for getAssetPackPath (returns null if not used)
   implementation "com.google.android.play:asset-delivery:2.3.0"
+  // asset-delivery pulls androidx.work 2.9.x, whose Room 2.5 database
+  // (WorkDatabase_Impl) loses its constructor under R8 full mode, so minified
+  // apps crash at startup in androidx.startup. Newer WorkManager brings a Room
+  // whose rules keep it (needs compileSdk >= 35 and AGP >= 8.6 in the app).
+  implementation "androidx.work:work-runtime:2.12.0"
 
   implementation "com.squareup.okhttp3:okhttp:4.12.0"
 

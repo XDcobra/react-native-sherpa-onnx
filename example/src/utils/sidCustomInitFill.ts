@@ -7,13 +7,13 @@ import {
 import {
   detectSpeakerEmbeddingModel,
   type SpeakerEmbeddingCustomPathKey,
-  type SpeakerEmbeddingModelType,
+  type SpeakerEmbeddingConcreteModelType,
 } from 'react-native-sherpa-onnx/speaker-identification';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { ModelCategory } from 'react-native-sherpa-onnx/download';
 
 export type FillSidCustomConfigResult = {
-  modelType: SpeakerEmbeddingModelType;
+  modelType: SpeakerEmbeddingConcreteModelType;
   customConfig: Partial<Record<SpeakerEmbeddingCustomPathKey, FileSource>>;
   missingKeys: readonly string[];
   modelDir: string;
@@ -78,13 +78,13 @@ function toFsSource(path: string | undefined): FileSource | undefined {
 
 function isConcreteSpeakerEmbeddingModelType(
   value: string
-): value is SpeakerEmbeddingModelType {
+): value is SpeakerEmbeddingConcreteModelType {
   return value === 'wespeaker' || value === '3d-speaker' || value === 'nemo';
 }
 
 export async function fillSidCustomConfigFromModelFolder(
   modelSource: FileSource,
-  options?: { modelTypeOverride?: SpeakerEmbeddingModelType }
+  options?: { modelTypeOverride?: SpeakerEmbeddingConcreteModelType }
 ): Promise<FillSidCustomConfigResult> {
   const detectResult = await detectSpeakerEmbeddingModel(modelSource, {
     modelType: options?.modelTypeOverride ?? 'auto',

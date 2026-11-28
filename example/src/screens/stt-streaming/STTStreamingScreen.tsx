@@ -14,7 +14,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -223,33 +223,33 @@ export default function STTStreamingScreen() {
     setStreamingState('starting');
 
     try {
-      let ringSeconds = 240;
+      let ringMs = 240_000;
       if (sourceMode === 'file' && offlineInputBuffer) {
         try {
           const bufInfo = await getPipelineAudioBufferInfo(
             offlineInputBuffer.bufferId
           );
-          if (bufInfo && bufInfo.durationMs > 0) {
-            ringSeconds = Math.max(
-              120,
-              Math.ceil(bufInfo.durationMs / 1000) + 30
+          if (bufInfo && bufInfo.durationUs > 0) {
+            ringMs = Math.max(
+              120_000,
+              Math.ceil(bufInfo.durationUs / 1000) + 30_000
             );
           }
         } catch {
-          ringSeconds = 300;
+          ringMs = 300_000;
         }
       }
 
       const liveAudio = await createEmptyLiveAudioBuffer({
         sampleRate: STT_INPUT_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds,
+        ringMs,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
       liveAudioBufferRef.current = liveAudio;
 
-      const liveText = await createLiveTextBuffer({
+      const liveText = await createEmptyLiveTextBuffer({
         streamEvents: { partial: { enabled: false, minIntervalMs: 0 } },
       });
       liveTextBufferRef.current = liveText;
@@ -278,7 +278,7 @@ export default function STTStreamingScreen() {
           'Streaming STT is running. Offline samples appended to the live buffer.'
         );
       } else {
-        await startMicToLiveAudioBuffer(liveAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(liveAudio);
         setStatus(
           'Microphone active. Speak to transcribe; tap Stop when finished.'
         );

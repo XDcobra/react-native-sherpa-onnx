@@ -42,7 +42,7 @@ jest.mock('react-native', () => {
 });
 
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   subscribeLiveSegmentBufferEvents,
 } from '../index';
@@ -76,7 +76,7 @@ describe('segmentbuffer appended event wiring', () => {
           startSample: 0,
           endSample: 16000,
           sampleRate: 16000,
-          durationMs: 1000,
+          durationUs: 1_000_000,
           payload: { source: 'vad' },
         },
       ],
@@ -87,7 +87,7 @@ describe('segmentbuffer appended event wiring', () => {
 
   it('dispatches notify-only onSegmentAppended without payload', async () => {
     const onSegmentAppended = jest.fn();
-    const ref = await createLiveSegmentBuffer({ onSegmentAppended });
+    const ref = await createEmptyLiveSegmentBuffer({ onSegmentAppended });
 
     emitEvent('pipelineLiveSegmentAppended', {
       segmentBufferId: liveBufferId,
@@ -99,7 +99,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       payload: { source: 'vad', shouldBeIgnored: true },
     });
 
@@ -114,7 +114,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
     expect(onSegmentAppended.mock.calls[0][0].payload).toBeUndefined();
 
@@ -123,7 +123,7 @@ describe('segmentbuffer appended event wiring', () => {
 
   it('dedupes repeated segmentIndex notifies', async () => {
     const onSegmentAppended = jest.fn();
-    const ref = await createLiveSegmentBuffer({ onSegmentAppended });
+    const ref = await createEmptyLiveSegmentBuffer({ onSegmentAppended });
 
     const payload = {
       segmentBufferId: liveBufferId,
@@ -135,7 +135,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 100,
       sampleRate: 16000,
-      durationMs: 10,
+      durationUs: 10_000,
     };
     emitEvent('pipelineLiveSegmentAppended', payload);
     emitEvent('pipelineLiveSegmentAppended', payload);
@@ -155,7 +155,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     });
 
     expect(mockNative.getLiveSegmentBufferSegments).toHaveBeenCalledWith(
@@ -172,7 +172,7 @@ describe('segmentbuffer appended event wiring', () => {
 
   it('subscribeLiveSegmentBufferEvents works after create', async () => {
     const onSegmentAppended = jest.fn();
-    const ref = await createLiveSegmentBuffer();
+    const ref = await createEmptyLiveSegmentBuffer();
     const unsub = subscribeLiveSegmentBufferEvents(ref.bufferId, {
       onSegmentAppended,
     });
@@ -187,7 +187,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 10,
       endSample: 20,
       sampleRate: 16000,
-      durationMs: 1,
+      durationUs: 1000,
     });
 
     expect(onSegmentAppended).toHaveBeenCalledTimes(1);
@@ -204,7 +204,7 @@ describe('segmentbuffer appended event wiring', () => {
       startSample: 20,
       endSample: 30,
       sampleRate: 16000,
-      durationMs: 1,
+      durationUs: 1000,
     });
     expect(onSegmentAppended).toHaveBeenCalledTimes(1);
   });

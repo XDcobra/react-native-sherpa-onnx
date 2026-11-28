@@ -129,7 +129,7 @@ ExportResult EncodeRgbFrameToFile(const RgbFrame& frame,
                                   const std::string& outPath,
                                   const ExportOptions& opts) {
   if (!frame.valid()) {
-    return Fail("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return Fail("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   return EncodeRgbBytesToFile(frame.rgb.data(), frame.width, frame.height,
                               outPath, opts);
@@ -144,7 +144,7 @@ ExportResult ExportFrameToFile(const std::string& bufferId, int frameIndex,
   int h = 0;
   if (!ResolveFrameRgb(bufferId, frameIndex, opts.maxSide, scratch, &ptr, &w,
                        &h)) {
-    return Fail("ERR_IMAGE_BUFFER_NOT_FOUND", "frame not found");
+    return Fail("IMAGE_BUFFER_NOT_FOUND", "frame not found");
   }
   return EncodeRgbBytesToFile(ptr, w, h, outPath, opts);
 }

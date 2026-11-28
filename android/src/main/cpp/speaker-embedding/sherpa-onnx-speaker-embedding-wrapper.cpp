@@ -3,6 +3,7 @@
 #include "sherpa-onnx-validate-speaker-embedding.h"
 
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 
 namespace sherpaonnx {
@@ -36,17 +37,28 @@ class SpeakerEmbeddingExtractorWrapper::Impl {
   speaker_embedding::SpeakerEmbeddingRunner runner;
   bool initialized = false;
   int32_t dim = 0;
-  std::string last_error;
-  std::string last_error_code;
+  /**
+   * The error of the last call on this thread. Calls on one instance run on
+   * several threads at once (Android computes off the module thread so that a
+   * cancel can reach a running call), and each caller reads the error of its
+   * own call right after it: one shared string was a data race, and a
+   * cancelled call could read the other call's cleared code.
+   */
+  struct LastError {
+    std::string code;
+    std::string message;
+  };
+  LastError& Mine() const {
+    thread_local std::unordered_map<const Impl*, LastError> errors;
+    return errors[this];
+  }
 
   void ClearError() {
-    last_error.clear();
-    last_error_code.clear();
+    Mine() = LastError{};
   }
 
   void SetError(const std::string& code, const std::string& message) {
-    last_error_code = code;
-    last_error = message;
+    Mine() = LastError{code, message};
   }
 };
 
@@ -167,7 +179,8 @@ SpeakerEmbeddingExtractorWrapper::initializeCustom(
 }
 
 std::vector<float> SpeakerEmbeddingExtractorWrapper::computeFromSamples(
-    const float* samples, int32_t numSamples, int32_t sampleRate) {
+    const float* samples, int32_t numSamples, int32_t sampleRate,
+    const speaker_embedding::CancelToken* cancel) {
   pImpl->ClearError();
   if (!pImpl->initialized || !pImpl->runner.isReady()) {
     pImpl->SetError(speaker_embedding::kErrNotInitialized,
@@ -181,7 +194,8 @@ std::vector<float> SpeakerEmbeddingExtractorWrapper::computeFromSamples(
   }
 
   std::vector<float> embedding;
-  auto st = pImpl->runner.ComputeFull(samples, numSamples, sampleRate, &embedding);
+  auto st = pImpl->runner.ComputeFull(samples, numSamples, sampleRate, &embedding,
+                                       cancel);
   if (!st.ok) {
     pImpl->SetError(st.code.empty() ? speaker_embedding::kErrCompute : st.code,
                     st.message);
@@ -203,11 +217,11 @@ bool SpeakerEmbeddingExtractorWrapper::isInitialized() const {
 }
 
 std::string SpeakerEmbeddingExtractorWrapper::lastError() const {
-  return pImpl->last_error;
+  return pImpl->Mine().message;
 }
 
 std::string SpeakerEmbeddingExtractorWrapper::lastErrorCode() const {
-  return pImpl->last_error_code;
+  return pImpl->Mine().code;
 }
 
 void SpeakerEmbeddingExtractorWrapper::release() {

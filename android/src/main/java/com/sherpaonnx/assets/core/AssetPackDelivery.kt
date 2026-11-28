@@ -398,7 +398,7 @@ internal class AssetPackDelivery(
         }
     } catch (e: Exception) {
       Log.w(logTag, "removeAssetPack error: ${e.message}")
-      promise.reject("PAD_REMOVE_ERROR", e.message ?: "remove error", e)
+      promise.reject("PAD_REMOVE_FAILED", e.message ?: "remove error", e)
     }
   }
 
@@ -427,7 +427,7 @@ internal class AssetPackDelivery(
 
   private fun deliveryFailureCode(status: Int, errorCode: Int): String {
     when (errorCode) {
-      AssetPackErrorCode.NETWORK_ERROR -> return "PAD_NETWORK_ERROR"
+      AssetPackErrorCode.NETWORK_ERROR -> return "PAD_NETWORK_FAILED"
       AssetPackErrorCode.ACCESS_DENIED -> return "PAD_ACCESS_DENIED"
       // PLAY_STORE_NOT_FOUND (-11) existed in older Play Core docs but is absent from
       // asset-delivery 2.3.0's AssetPackErrorCode; keep the numeric sentinel.
@@ -456,7 +456,7 @@ internal class AssetPackDelivery(
       return "PAD_PLAY_UNAVAILABLE"
     }
     if (msg.contains("network")) {
-      return "PAD_NETWORK_ERROR"
+      return "PAD_NETWORK_FAILED"
     }
     return "PAD_ENSURE_FAILED"
   }

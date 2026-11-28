@@ -29,7 +29,7 @@
     resolve(result);
   } @catch (NSException *exception) {
     NSString *errorMsg = [NSString stringWithFormat:@"Exception listing asset models: %@", exception.reason];
-    reject(@"LIST_ASSETS_ERROR", errorMsg, nil);
+    reject(@"ASSETS_LIST_FAILED", errorMsg, nil);
   }
 }
 
@@ -39,7 +39,7 @@
                   reject:(RCTPromiseRejectBlock)reject {
   @try {
     if (!path || path.length == 0) {
-      reject(@"PATH_REQUIRED", @"Path is required", nil);
+      reject(@"ASSETS_PATH_REQUIRED", @"Path is required", nil);
       return;
     }
 
@@ -60,7 +60,7 @@
       NSArray<NSString *> *items = [fileManager contentsOfDirectoryAtPath:basePath error:&error];
       if (error) {
         NSString *errorMsg = [NSString stringWithFormat:@"Failed to list directory: %@", error.localizedDescription];
-        reject(@"LIST_MODELS_ERROR", errorMsg, error);
+        reject(@"ASSETS_LIST_MODELS_FAILED", errorMsg, error);
         return;
       }
 
@@ -118,7 +118,7 @@
     resolve(result);
   } @catch (NSException *exception) {
     NSString *errorMsg = [NSString stringWithFormat:@"Exception listing models: %@", exception.reason];
-    reject(@"LIST_MODELS_ERROR", errorMsg, nil);
+    reject(@"ASSETS_LIST_MODELS_FAILED", errorMsg, nil);
   }
 }
 

@@ -17,7 +17,7 @@
 - (void)so_getTtsNumSpeakers:(NSString *)instanceId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject;
-- (void)so_unloadTts:(NSString *)instanceId
+- (void)so_destroyTts:(NSString *)instanceId
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject;
 @end
@@ -52,10 +52,10 @@
   [self so_getTtsNumSpeakers:instanceId resolve:resolve reject:reject];
 }
 
-- (void)unloadTts:(NSString *)instanceId
+- (void)destroyTts:(NSString *)instanceId
            resolve:(RCTPromiseResolveBlock)resolve
             reject:(RCTPromiseRejectBlock)reject {
-  [self so_unloadTts:instanceId resolve:resolve reject:reject];
+  [self so_destroyTts:instanceId resolve:resolve reject:reject];
 }
 
 @end

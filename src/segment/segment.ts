@@ -1,5 +1,5 @@
 /**
- * Phase 1a Segmentation Contract: canonical segment types.
+ * Segmentation contract: canonical segment types.
  *
  * Design intent:
  * - Segment = boundary within a single domain (text OR speech)
@@ -39,7 +39,8 @@ export interface TextSegment extends SegmentBase {
   textTruncated?: boolean;
   utf16Length: number;
   tokens?: string[];
-  timestamps?: number[];
+  /** Start time of each token, in µs. */
+  timestampsUs?: number[];
   lang?: string;
   /** Emotion reported for this segment (offline STT, models that report one). */
   emotion?: string;
@@ -58,7 +59,8 @@ export interface SpeechSegment extends SegmentBase {
   domain: 'speech';
   sourceAudioBufferId: string;
   sampleRate: number;
-  durationMs: number;
+  /** Length of the segment in the source audio, in µs. */
+  durationUs: number;
   confidence?: number;
   energy?: number;
   vadInfo?: SpeechSegmentVadInfo;

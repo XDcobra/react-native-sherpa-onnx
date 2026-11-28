@@ -216,7 +216,7 @@ TEST(AudioPrimingFixtures, TheDemuxerReportsThePrimingTheContainerDeclares) {
     const AudioTrackInfo* track = opened.value->audioTrack();
     ASSERT_NE(track, nullptr) << c.fixture;
     EXPECT_EQ(track->initialPaddingSamples, c.priming) << c.fixture;
-    // The track info's audio start (audio.startMs) is the first real sample.
+    // The track info's audio start (audio.startUs) is the first real sample.
     const auto info = opened.value->Info();
     EXPECT_NEAR(static_cast<double>(info.audioRange.startUs),
                 static_cast<double>(c.audioStartUs), 600.0)
@@ -298,7 +298,7 @@ TEST(AudioPrimingFixtures, TheLiveTapOfAFullBufferStartsAtMediaTimeZero) {
   // audio before its oldest frame, the priming packet before 0).
   VideoRegistry::Instance().SetCacheDir("/tmp");
   LiveVideoOptions opts;
-  opts.ringSeconds = 10;
+  opts.ringUs = 10000000;
   opts.spool.mode = SpoolRetentionMode::Session;
   auto created = VideoRegistry::Instance().CreateLive(opts);
   ASSERT_TRUE(created.ok());
@@ -384,7 +384,7 @@ namespace {
 std::shared_ptr<LiveVideoEntry> IngestLive(const char* fixture, SpoolRetentionMode mode,
                                            int64_t ringSeconds) {
   LiveVideoOptions opts;
-  opts.ringSeconds = ringSeconds;
+  opts.ringUs = ringSeconds * 1000000;
   opts.spool.mode = mode;
   auto created = VideoRegistry::Instance().CreateLive(opts);
   EXPECT_TRUE(created.ok());

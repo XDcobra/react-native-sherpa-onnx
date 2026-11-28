@@ -40,7 +40,7 @@ void seg_live_release_cursor(const std::string &liveBufferId, int cursorId);
 
 bool seg_live_append_segment(const std::string &liveBufferId, const std::string &kind,
                              const std::string &sourceAudioBufferId, int startSample, int endSample,
-                             int sampleRate, int durationMs, bool hasConfidence, double confidence,
+                             int sampleRate, int64_t durationUs, bool hasConfidence, double confidence,
                              const std::string &payloadJson, std::string *segmentId,
                              int *segmentIndex, std::string *error, bool emitAppended = true);
 

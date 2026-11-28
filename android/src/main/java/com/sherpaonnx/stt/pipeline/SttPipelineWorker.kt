@@ -70,7 +70,7 @@ class SttPipelineWorker(
   private data class StreamResult(
     val text: String,
     val tokens: Array<String>,
-    val timestamps: FloatArray,
+    val timestampsUs: LongArray,
   )
 
   private fun readResult(): StreamResult {
@@ -82,18 +82,18 @@ class SttPipelineWorker(
       ?.mapNotNull { it as? String }
       ?.toTypedArray()
       ?: emptyArray()
-    val timestamps = when (val ts = raw?.get("timestamps")) {
-      is FloatArray -> ts
+    val timestampsUs = when (val ts = raw?.get("timestampsUs")) {
+      is LongArray -> ts
       is ArrayList<*> -> {
-        val out = FloatArray(ts.size)
+        val out = LongArray(ts.size)
         for (i in ts.indices) {
-          out[i] = (ts[i] as? Number)?.toFloat() ?: 0f
+          out[i] = (ts[i] as? Number)?.toLong() ?: 0L
         }
         out
       }
-      else -> FloatArray(0)
+      else -> LongArray(0)
     }
-    return StreamResult(text = text, tokens = tokens, timestamps = timestamps)
+    return StreamResult(text = text, tokens = tokens, timestampsUs = timestampsUs)
   }
 
   override fun start() {
@@ -164,7 +164,7 @@ class SttPipelineWorker(
             val segmentIndex = outputEntry.commitSegment(
               text = result.text,
               tokens = result.tokens,
-              timestamps = result.timestamps,
+              timestampsUs = result.timestampsUs,
               source = "stt_stream",
               meta = segmentMeta,
             )
@@ -172,7 +172,7 @@ class SttPipelineWorker(
               TextSegment(
                 text = result.text,
                 tokens = result.tokens,
-                timestamps = result.timestamps,
+                timestampsUs = result.timestampsUs,
                 source = "stt_stream",
                 segmentIndex = segmentIndex,
                 meta = segmentMeta,
@@ -248,7 +248,7 @@ class SttPipelineWorker(
       val segmentIndex = outputEntry.commitSegment(
         text = result.text,
         tokens = result.tokens,
-        timestamps = result.timestamps,
+        timestampsUs = result.timestampsUs,
         source = "stt_stream",
         meta = segmentMeta,
       )
@@ -256,7 +256,7 @@ class SttPipelineWorker(
         TextSegment(
           text = result.text,
           tokens = result.tokens,
-          timestamps = result.timestamps,
+          timestampsUs = result.timestampsUs,
           source = "stt_stream",
           segmentIndex = segmentIndex,
           meta = segmentMeta,

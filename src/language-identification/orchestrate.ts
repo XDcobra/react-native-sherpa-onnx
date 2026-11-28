@@ -7,7 +7,7 @@ import { validateSegmentationConfig } from '../segment/validation';
 import {
   appendLiveSegment,
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   populateOfflineSegmentBufferIfEmpty,
@@ -23,10 +23,10 @@ import {
   LanguageIdErrorCode,
   type LanguageIdLabelOptions,
   type LanguageIdSegmentEntry,
-  type LanguageIdentificationOptions,
+  type LanguageIdOptions,
   type LanguageSwitchEntry,
-  type LabelOfflineSegmentsResult,
-  type SegmentedLanguageIdentificationResult,
+  type LanguageIdLabelResult,
+  type SegmentedLanguageIdResult,
 } from './types';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
@@ -39,14 +39,14 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   );
 }
 
-export function spanDurationMs(span: SegmentMeta): number {
-  if (span.durationMs != null && span.durationMs > 0) {
-    return span.durationMs;
+export function spanDurationUs(span: SegmentMeta): number {
+  if (span.durationUs != null && span.durationUs > 0) {
+    return span.durationUs;
   }
   const sampleRate = span.sampleRate;
   if (sampleRate > 0) {
     return Math.round(
-      ((span.endSample - span.startSample) * 1000) / sampleRate
+      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
     );
   }
   return 0;
@@ -68,32 +68,32 @@ export function computeLanguageTimelineAndDistribution(
   const segments: LanguageIdSegmentEntry[] = [];
   const switches: LanguageSwitchEntry[] = [];
   const durationByLang: Record<string, number> = {};
-  let totalSpeechDurationMs = 0;
+  let totalSpeechDurationUs = 0;
   let previousLang: string | null = null;
 
   for (let i = 0; i < evaluatedSpans.length; i++) {
     const { span, lang } = evaluatedSpans[i]!;
     const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-    const startTime = span.startSample / sampleRate;
-    const endTime = span.endSample / sampleRate;
-    const durationMs = spanDurationMs(span);
+    const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
+    const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+    const durationUs = spanDurationUs(span);
 
     segments.push({
       segmentIndex: i,
-      startTime,
-      endTime,
-      durationMs,
+      startUs,
+      endUs,
+      durationUs,
       lang,
     });
 
     if (lang && lang.trim().length > 0) {
       const cleanLang = lang.trim();
-      durationByLang[cleanLang] = (durationByLang[cleanLang] ?? 0) + durationMs;
-      totalSpeechDurationMs += durationMs;
+      durationByLang[cleanLang] = (durationByLang[cleanLang] ?? 0) + durationUs;
+      totalSpeechDurationUs += durationUs;
 
       if (previousLang === null || cleanLang !== previousLang) {
         switches.push({
-          timestamp: startTime,
+          atUs: startUs,
           from: previousLang,
           to: cleanLang,
           segmentIndex: i,
@@ -107,14 +107,14 @@ export function computeLanguageTimelineAndDistribution(
   let maxDuration = -1;
   const distribution: Record<string, number> = {};
 
-  if (totalSpeechDurationMs > 0) {
+  if (totalSpeechDurationUs > 0) {
     for (const [langKey, dur] of Object.entries(durationByLang)) {
       if (dur > maxDuration) {
         maxDuration = dur;
         dominantLanguage = langKey;
       }
       distribution[langKey] =
-        Math.round((dur / totalSpeechDurationMs) * 10000) / 10000;
+        Math.round((dur / totalSpeechDurationUs) * 10000) / 10000;
     }
   }
 
@@ -128,7 +128,7 @@ export function computeLanguageTimelineAndDistribution(
 
 /** True when the call has callbacks or a signal and must run span by span. */
 function needsSpanLoop(
-  options: LanguageIdentificationOptions | LanguageIdLabelOptions | undefined
+  options: LanguageIdOptions | LanguageIdLabelOptions | undefined
 ): boolean {
   return (
     typeof options?.onProgress === 'function' ||
@@ -141,8 +141,8 @@ function needsSpanLoop(
 export async function runOfflineLanguageIdSegmentation(
   instanceId: string,
   audioIn: OfflineAudioBufferIdSource,
-  options?: LanguageIdentificationOptions
-): Promise<SegmentedLanguageIdentificationResult> {
+  options?: LanguageIdOptions
+): Promise<SegmentedLanguageIdResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
     throw new Error(
@@ -230,7 +230,7 @@ export async function runOfflineLanguageIdSegmentation(
     throwIfOrchestrationAborted(signal);
 
     if (targetSegmentBufferId != null) {
-      const staging = await createLiveSegmentBuffer({
+      const staging = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: audioBufferId,
         spooling: { mode: 'on' },
       });
@@ -243,16 +243,18 @@ export async function runOfflineLanguageIdSegmentation(
     for (let i = 0; i < spans.length; i++) {
       throwIfOrchestrationAborted(signal);
       const span = spans[i]!;
-      const durationMs = spanDurationMs(span);
+      const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startTime = span.startSample / sampleRate;
-      const endTime = span.endSample / sampleRate;
+      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
+      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,
-        currentSegmentDurationMs: durationMs,
+        currentSegmentDurationUs: durationUs,
+        currentSegmentStartUs: startUs,
+        currentSegmentEndUs: endUs,
         elapsedMs: Date.now() - t0,
       });
 
@@ -269,9 +271,9 @@ export async function runOfflineLanguageIdSegmentation(
       options?.onSegment?.({
         segmentIndex: i,
         totalSegments: spans.length,
-        startTime,
-        endTime,
-        durationMs,
+        startUs,
+        endUs,
+        durationUs,
         lang,
       });
 
@@ -279,7 +281,7 @@ export async function runOfflineLanguageIdSegmentation(
         options?.onLanguageChanged?.({
           previousLang,
           currentLang: lang,
-          timestamp: startTime,
+          atUs: startUs,
           segmentIndex: i,
         });
         previousLang = lang;
@@ -292,7 +294,7 @@ export async function runOfflineLanguageIdSegmentation(
           startSample: span.startSample,
           endSample: span.endSample,
           sampleRate,
-          durationMs,
+          durationUs,
           ...(span.confidence != null ? { confidence: span.confidence } : {}),
           payload: { source: 'languageId', lang },
         });
@@ -341,7 +343,7 @@ export async function runOfflineLanguageIdLabeling(
   segmentsIn: OfflineSegmentBufferIdSource,
   segmentsOut: OfflineSegmentBufferIdSource,
   options?: LanguageIdLabelOptions
-): Promise<LabelOfflineSegmentsResult> {
+): Promise<LanguageIdLabelResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
     throw new Error(
@@ -392,7 +394,7 @@ export async function runOfflineLanguageIdLabeling(
   let stagingLiveBufferId: string | null = null;
 
   try {
-    const staging = await createLiveSegmentBuffer({
+    const staging = await createEmptyLiveSegmentBuffer({
       sourceAudioBufferId: audioBufferId,
       spooling: { mode: 'on' },
     });
@@ -404,16 +406,18 @@ export async function runOfflineLanguageIdLabeling(
     for (let i = 0; i < spans.length; i++) {
       throwIfOrchestrationAborted(signal);
       const span = spans[i]!;
-      const durationMs = spanDurationMs(span);
+      const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startTime = span.startSample / sampleRate;
-      const endTime = span.endSample / sampleRate;
+      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
+      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,
         totalSegments: spans.length,
         fraction: i / spans.length,
-        currentSegmentDurationMs: durationMs,
+        currentSegmentDurationUs: durationUs,
+        currentSegmentStartUs: startUs,
+        currentSegmentEndUs: endUs,
         elapsedMs: Date.now() - t0,
       });
 
@@ -433,7 +437,7 @@ export async function runOfflineLanguageIdLabeling(
         startSample: span.startSample,
         endSample: span.endSample,
         sampleRate,
-        durationMs,
+        durationUs,
         ...(span.confidence != null ? { confidence: span.confidence } : {}),
         payload: { source: 'languageId', lang },
       });
@@ -441,9 +445,9 @@ export async function runOfflineLanguageIdLabeling(
       options?.onSegment?.({
         segmentIndex: i,
         totalSegments: spans.length,
-        startTime,
-        endTime,
-        durationMs,
+        startUs,
+        endUs,
+        durationUs,
         lang,
       });
 
@@ -451,7 +455,7 @@ export async function runOfflineLanguageIdLabeling(
         options?.onLanguageChanged?.({
           previousLang,
           currentLang: lang,
-          timestamp: startTime,
+          atUs: startUs,
           segmentIndex: i,
         });
         previousLang = lang;

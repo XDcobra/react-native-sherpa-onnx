@@ -14,7 +14,7 @@
 
 @implementation SherpaOnnx (Enhancement)
 
-- (void)unloadOnlineEnhancement:(NSString *)instanceId
+- (void)destroyStreamingEnhancement:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
@@ -28,7 +28,7 @@
   auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
   if (it != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() && it->second->wrapper != nullptr) {
     if (it->second->wrapper.use_count() > 1) {
-      reject(@"ONLINE_ENHANCEMENT_ERROR",
+      reject(@"ENHANCEMENT_FAILED",
              @"Online enhancement instance is currently used by an active streaming pipeline",
              nil);
       return;
@@ -46,7 +46,7 @@
                           reject:(RCTPromiseRejectBlock)reject
 {
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ONLINE_ENHANCEMENT_ERROR", @"instanceId is required", nil);
+    reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
     return;
   }
   if (inputBufferId == nil || [inputBufferId length] == 0 ||
@@ -64,7 +64,7 @@
     std::lock_guard<std::mutex> enhLock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
     auto enhIt = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
     if (enhIt == sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() || !enhIt->second->wrapper) {
-      reject(@"ONLINE_ENHANCEMENT_ERROR", @"Online enhancement instance not found", nil);
+      reject(@"ENHANCEMENT_FAILED", @"Online enhancement instance not found", nil);
       return;
     }
     wrapper = enhIt->second->wrapper;
@@ -78,7 +78,7 @@
     auto inIt = g_pa_live.find(inputIdStr);
     if (inIt == g_pa_live.end()) {
       if (g_pa_invalidated_live_ids.find(inputIdStr) != g_pa_invalidated_live_ids.end()) {
-        reject(@"BUFFER_INVALIDATED",
+        reject(@"AUDIO_BUFFER_INVALIDATED",
                [NSString stringWithFormat:@"Input live buffer '%@' is invalidated after transfer", inputBufferId],
                nil);
       } else {
@@ -93,7 +93,7 @@
     auto outIt = g_pa_live.find(outputIdStr);
     if (outIt == g_pa_live.end()) {
       if (g_pa_invalidated_live_ids.find(outputIdStr) != g_pa_invalidated_live_ids.end()) {
-        reject(@"BUFFER_INVALIDATED",
+        reject(@"AUDIO_BUFFER_INVALIDATED",
                [NSString stringWithFormat:@"Output live buffer '%@' is invalidated after transfer", outputBufferId],
                nil);
       } else {
@@ -107,13 +107,13 @@
   }
 
   if (inputEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"ONLINE_ENHANCEMENT_ERROR", @"Input buffer is already finalized", nil);
+    reject(@"ENHANCEMENT_FAILED", @"Input buffer is already finalized", nil);
     return;
   }
 
   int modelSr = wrapper->getSampleRate();
   if (inputEntry->sampleRate != modelSr) {
-    reject(@"ONLINE_ENHANCEMENT_ERROR",
+    reject(@"ENHANCEMENT_FAILED",
            [NSString stringWithFormat:@"Input buffer sample rate (%d) does not match model sample rate (%d)",
                                       inputEntry->sampleRate,
                                       modelSr],

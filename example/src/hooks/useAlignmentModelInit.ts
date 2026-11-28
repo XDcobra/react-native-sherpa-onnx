@@ -4,10 +4,10 @@ import {
   createAlignment,
   detectAlignmentModel,
   type AlignmentEngine,
-  type AlignmentModelFamily,
+  type AlignmentModelType,
 } from 'react-native-sherpa-onnx/alignment';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearAlignmentCache,
   getAlignmentCache,
@@ -65,7 +65,7 @@ export function useAlignmentModelInit(
     null
   );
   const [preparedModelType, setPreparedModelType] = useState<
-    AlignmentModelFamily | string | null
+    AlignmentModelType | string | null
   >(null);
   const [initializedSummary, setInitializedSummary] = useState<string | null>(
     null
@@ -184,10 +184,9 @@ export function useAlignmentModelInit(
     try {
       await releaseCurrentEngine();
       const modelSource = resolveModelPath(modelFolder);
-      const detection = await detectAlignmentModel(
-        await toDetectSource(modelSource),
-        { modelType: 'auto' as AlignmentModelFamily }
-      );
+      const detection = await detectAlignmentModel(modelSource, {
+        modelType: 'auto' as AlignmentModelType,
+      });
       const modelPath = detection.paths?.model?.trim();
       if (!detection.success || !modelPath) {
         throw new Error(
@@ -298,7 +297,7 @@ export function useAlignmentModelInit(
     try {
       const modelSource = resolveModelPath(modelFolder);
       const fillResult = await fillAlignmentCustomConfigFromModelFolder(
-        await toDetectSource(modelSource)
+        modelSource
       );
       setCustomInitForm({ fileSources: fillResult.customConfig });
       const missing =

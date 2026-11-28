@@ -67,10 +67,3 @@ export function getFileModelPath(
   const path = `${resolvedBase}/${modelName}`.replace(/\/+/g, '/');
   return { kind: 'fs', path };
 }
-
-/**
- * Identity helper kept for call-site stability while example screens migrate.
- */
-export async function toDetectSource(config: FileSource): Promise<FileSource> {
-  return config;
-}

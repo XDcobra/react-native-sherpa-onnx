@@ -1,3 +1,5 @@
+#include "platform/android/AndroidGpuExport.h"
+#include "encode/GpuExportVideo.h"
 #include "VideoFrameAccess.h"
 #include "jni/jni_utf8.h"
 #include "VideoImageBridge.h"
@@ -17,9 +19,14 @@
 #include "live/LiveVideoEntry.h"
 #include "demux/FfmpegProbe.h"
 #include "encode/EncoderBackend.h"
+#include "encode/HdrExportSupport.h"
+#include "mix/AudioMixer.h"
 #include "encode/VideoExportSession.h"
 #include "platform/android/AMediaCodecDecoder.h"
 #include "platform/android/AMediaCodecEncoder.h"
+#include "platform/android/TextRasterizerAndroid.h"
+#include "platform/android/LayerMediaAndroid.h"
+#include "compose/DecoderBudget.h"
 
 #include <jni.h>
 
@@ -29,6 +36,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "platform/android/SurfaceTextureBridge.h"
 
 #define TAG "SherpaOnnx:video"
 #if defined(__ANDROID__)
@@ -129,6 +138,9 @@ std::string JstringToStd(JNIEnv* env, jstring value) {
   return out;
 }
 
+/** A Java string as standard UTF-8 (see `sherpaonnx::JStringToUtf8`). */
+std::string JstringToUtf8(JNIEnv* env, jstring value) { return sherpaonnx::JStringToUtf8(env, value); }
+
 jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
   jclass mapClass = env->FindClass("java/util/HashMap");
   jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
@@ -226,6 +238,22 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
         new sherpa_onnx::video::AMediaCodecEncoder());
   });
   InstallAndroidEventSink(env);
+  // The GPU input's SurfaceTexture bridge class, resolved on this
+  // Java-initiated thread (the app class loader). Nothing is probed here.
+  if (!sherpa_onnx::video::InitSurfaceTextureBridge(env)) {
+    LOGI("VideoBuffer SurfaceTexture bridge unavailable");
+  }
+  // The text engine of E26 texts (StaticLayout), resolved the same way.
+  if (!sherpa_onnx::video::compose::text::InitTextRasterBridge(env)) {
+    LOGI("VideoBuffer text engine bridge unavailable");
+  }
+  // E24: layer images (ImageDecoder / BitmapFactory) and the decoder budget's
+  // hardware numbers (MediaCodecInfo), resolved the same way.
+  if (!sherpa_onnx::video::compose::InitLayerMediaBridge(env, static_cast<int64_t>(totalRam))) {
+    LOGI("VideoBuffer layer media bridge unavailable");
+  }
+  // The export renders on the GPU compositor (G5); its device is made per export.
+  sherpa_onnx::video::compose::RegisterAndroidGpuExportPlatform();
   sherpa_onnx::codec::SetEventSink([](const std::string& json) {
     EmitVideoEvent("SherpaOnnxCodecEvent", "codec", "", json);
   });
@@ -296,21 +324,51 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
     JNIEnv* env, jclass, jstring name, jstring codec, jboolean encoder,
     jboolean hardware, jint minW, jint minH, jint maxW, jint maxH, jint alignW,
     jint alignH, jlong maxBlocks, jint blockW, jint blockH, jint maxInstances,
-    jdouble fps1080) {
+    jdouble fps1080, jintArray profiles, jboolean hdrEditing, jboolean hlgEditing) {
   const std::string n = JstringToStd(env, name);
   const std::string c = JstringToStd(env, codec);
+  std::vector<int> listed;
+  if (profiles != nullptr) {
+    const jsize count = env->GetArrayLength(profiles);
+    listed.resize(static_cast<size_t>(count));
+    if (count > 0) {
+      env->GetIntArrayRegion(profiles, 0, count, reinterpret_cast<jint*>(listed.data()));
+    }
+  }
   sherpa_onnx::video::RegisterNamedVideoCodec(
       n.c_str(), c.c_str(), encoder == JNI_TRUE, hardware == JNI_TRUE, minW,
       minH, maxW, maxH, alignW, alignH, static_cast<int64_t>(maxBlocks), blockW,
-      blockH, maxInstances, fps1080);
+      blockH, maxInstances, fps1080, listed, hdrEditing == JNI_TRUE, hlgEditing == JNI_TRUE);
 }
 
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv*, jclass,
+/**
+ * Applies the trim level and returns what the SDK dropped:
+ * [critical (0/1), frameCacheBytesBefore, frameCacheBytesAfter, videoBuffers,
+ *  decodeSessionsDropped, idleDecodersClosed (0/1), budgetUsedBytes,
+ *  budgetLimitBytes].
+ */
+JNIEXPORT jlongArray JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv* env,
+                                                              jclass,
                                                               jint level,
                                                               jint sdkInt) {
   const auto lv = sherpa_onnx::video::MapAndroidTrimLevel(level, sdkInt);
-  VideoRegistry::Instance().OnMemoryPressure(lv);
+  const auto r = VideoRegistry::Instance().OnMemoryPressure(lv);
+  const jlong values[8] = {
+      lv == MemoryPressureLevel::Critical ? 1 : 0,
+      static_cast<jlong>(r.frameCacheBytesBefore),
+      static_cast<jlong>(r.frameCacheBytesAfter),
+      static_cast<jlong>(r.videoBuffers),
+      static_cast<jlong>(r.decodeSessionsDropped),
+      r.idleDecodersClosed ? 1 : 0,
+      static_cast<jlong>(r.budgetUsedBytes),
+      static_cast<jlong>(r.budgetLimitBytes),
+  };
+  jlongArray out = env->NewLongArray(8);
+  if (out != nullptr) {
+    env->SetLongArrayRegion(out, 0, 8, values);
+  }
+  return out;
 }
 
 JNIEXPORT jobject JNICALL
@@ -330,12 +388,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateOfflineFromFile(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
-    JNIEnv* env, jclass, jdouble ringSeconds, jint retentionMode,
-    jdouble retentionSeconds, jstring jPath) {
+    JNIEnv* env, jclass, jdouble ringMs, jint retentionMode,
+    jdouble retentionMs, jstring jPath) {
   LiveVideoOptions opts;
   const auto parsed = sherpa_onnx::video::ParseLiveVideoOptions(
-      ringSeconds, retentionMode, retentionSeconds, JstringToStd(env, jPath),
-      &opts);
+      ringMs, retentionMode, retentionMs, JstringToStd(env, jPath), &opts);
   if (!parsed.ok) {
     jmethodID put = nullptr;
     jobject map = NewHashMap(env, &put);
@@ -347,7 +404,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
   if (!r.ok() || !r.value) {
     jmethodID put = nullptr;
     jobject map = NewHashMap(env, &put);
-    PutString(env, map, put, "errorCode", "VIDEO_INTERNAL");
+    PutString(env, map, put, "errorCode", "VIDEO_INTERNAL_ERROR");
     PutString(env, map, put, "errorMessage", "live video create failed");
     return map;
   }
@@ -543,12 +600,12 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   AudioExtractResult result;
   auto st = VideoAudioExtractor::Run(
       e, opts, outPath, cancel,
-      [&](int percent, int64_t decodedMs) {
+      [&](int percent, int64_t decodedUs) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
         env->CallVoidMethod(progressGlobal, progressMid, percent,
-                            static_cast<jlong>(decodedMs));
+                            static_cast<jlong>(decodedUs));
         if (env->ExceptionCheck()) {
           VIDEO_LOGW("extract progress JNI exception percent=%d", percent);
           env->ExceptionDescribe();
@@ -645,18 +702,48 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeSetDecodePolicy(
   e->SetDecodePolicy(sherpa_onnx::codec::ParsePolicy(p));
 }
 
+/** A double[] as a vector (empty for null). */
+static std::vector<double> ReadDoubleArray(JNIEnv* env, jdoubleArray arr) {
+  std::vector<double> out;
+  if (arr == nullptr) {
+    return out;
+  }
+  const jsize n = env->GetArrayLength(arr);
+  out.resize(static_cast<size_t>(n));
+  if (n > 0) {
+    env->GetDoubleArrayRegion(arr, 0, n, out.data());
+  }
+  return out;
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     JNIEnv* env, jclass, jstring jId, jstring jOutPath, jstring jFormat,
     jstring jCodec, jint bitrate, jlong fromUs, jlong toUs, jint maxSide,
     jlong cancelAddr, jobject progress, jstring jDecodePolicy,
-    jstring jEncodePolicy, jboolean includeAudio) {
+    jstring jEncodePolicy, jstring jAudioSource, jstring jAudioBufferId,
+    jlongArray jSegments, jobjectArray jOverlayPaths, jlongArray jOverlayTimes,
+    jdoubleArray jOverlayRects, jobjectArray jTextCodecs,
+    jobjectArray jTextLanguages, jobjectArray jTextTitles,
+    jbooleanArray jTextDefaults, jintArray jTextCueCounts,
+    jlongArray jTextCueTimes, jobjectArray jTextCueTexts, jstring jTextsJson,
+    jdoubleArray jFraming, jstring jCanvasColor, jstring jCompositionJson) {
+  using sherpa_onnx::video::ExportAudioSource;
+  using sherpa_onnx::video::ExportOverlaySpec;
+  using sherpa_onnx::video::ExportPhase;
+  using sherpa_onnx::video::ExportPhaseName;
+  using sherpa_onnx::video::ExportRange;
   using sherpa_onnx::video::VideoCodec;
   using sherpa_onnx::video::VideoCodecFromName;
   using sherpa_onnx::video::VideoExportOptions;
   using sherpa_onnx::video::VideoExportSession;
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
+  auto fail = [&](const char* code, const std::string& message) {
+    PutString(env, map, put, "errorCode", code);
+    PutString(env, map, put, "errorMessage", message);
+    return map;
+  };
   VideoExportOptions opts;
   const std::string codec = JstringToStd(env, jCodec);
   if (!VideoCodecFromName(codec, &opts.codec)) {
@@ -666,37 +753,182 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   opts.fromUs = fromUs;
   opts.toUs = toUs;
   opts.maxSide = maxSide;
-  opts.includeAudio = includeAudio == JNI_TRUE;
   opts.decodePolicy =
       sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
   opts.encodePolicy =
       sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jEncodePolicy));
+
+  const std::string audioSource = JstringToStd(env, jAudioSource);
+  if (audioSource == "none") {
+    opts.audioSource = ExportAudioSource::None;
+  } else if (audioSource == "buffer") {
+    auto pcm = sherpa_onnx::video::mix::BufferMixSource(JstringToStd(env, jAudioBufferId));
+    if (!pcm.ok()) {
+      return fail(pcm.status.errorCode.c_str(), pcm.status.errorMessage);
+    }
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::move(pcm.value);
+  } else if (audioSource == "mix") {
+    // `jAudioBufferId` carries the mixer id for a mix.
+    const std::string mixerId = JstringToStd(env, jAudioBufferId);
+    auto mixer = sherpa_onnx::video::mix::MixRegistry::Instance().Get(mixerId);
+    if (!mixer || !mixer->plan()) {
+      return fail(sherpa_onnx::video::mix::kErrMixNotFound, "audio mixer " + mixerId);
+    }
+    opts.audioSource = ExportAudioSource::Pcm;
+    opts.audioPcm = std::make_shared<sherpa_onnx::video::mix::MixPcmSource>(mixer->plan());
+  } else {
+    opts.audioSource = ExportAudioSource::Track;
+  }
+
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+    if (n % 3 != 0) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    }
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
+      opts.segments.push_back(r);
+    }
+  }
+
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
+
+  if (jOverlayPaths != nullptr && jOverlayTimes != nullptr &&
+      jOverlayRects != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayPaths);
+    if (env->GetArrayLength(jOverlayTimes) < n * 2 ||
+        env->GetArrayLength(jOverlayRects) < n * 5) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "overlay arrays");
+    }
+    std::vector<jlong> times(static_cast<size_t>(n) * 2);
+    std::vector<jdouble> rects(static_cast<size_t>(n) * 5);
+    env->GetLongArrayRegion(jOverlayTimes, 0, n * 2, times.data());
+    env->GetDoubleArrayRegion(jOverlayRects, 0, n * 5, rects.data());
+    for (jsize i = 0; i < n; ++i) {
+      auto jPath =
+          static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      ExportOverlaySpec s;
+      s.imagePath = JstringToStd(env, jPath);
+      env->DeleteLocalRef(jPath);
+      s.fromUs = times[static_cast<size_t>(i) * 2];
+      s.toUs = times[static_cast<size_t>(i) * 2 + 1];
+      const jdouble* r = rects.data() + static_cast<size_t>(i) * 5;
+      s.x = r[0];
+      s.y = r[1];
+      s.w = r[2];
+      s.h = r[3];
+      s.opacity = r[4];
+      opts.overlays.push_back(std::move(s));
+    }
+  }
+
+  opts.textsJson = JstringToUtf8(env, jTextsJson);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+
+  if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
+      jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
+    const jsize n = env->GetArrayLength(jTextCodecs);
+    std::vector<jint> counts(static_cast<size_t>(n));
+    env->GetIntArrayRegion(jTextCueCounts, 0, n, counts.data());
+    const jsize totalCues = env->GetArrayLength(jTextCueTexts);
+    std::vector<jlong> times(static_cast<size_t>(totalCues) * 2);
+    if (env->GetArrayLength(jTextCueTimes) < totalCues * 2) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "text cue arrays");
+    }
+    env->GetLongArrayRegion(jTextCueTimes, 0, totalCues * 2, times.data());
+    std::vector<jboolean> defaults(static_cast<size_t>(n), JNI_FALSE);
+    if (jTextDefaults != nullptr) {
+      env->GetBooleanArrayRegion(jTextDefaults, 0, n, defaults.data());
+    }
+    auto stringAt = [&](jobjectArray arr, jsize i) -> std::string {
+      if (arr == nullptr) return std::string();
+      auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
+      // Cue texts, titles, languages: standard UTF-8 into the samples (an
+      // emoji in modified UTF-8 is two 3-byte surrogates, invalid in a file).
+      std::string s = JstringToUtf8(env, js);
+      env->DeleteLocalRef(js);
+      return s;
+    };
+    jsize cue = 0;
+    for (jsize i = 0; i < n; ++i) {
+      sherpa_onnx::video::ExportTextTrackSpec t;
+      if (!sherpa_onnx::video::ExportTextCodecFromName(stringAt(jTextCodecs, i),
+                                                       &t.codec)) {
+        return fail(sherpa_onnx::video::kErrInvalidArgument, "text track codec");
+      }
+      t.language = stringAt(jTextLanguages, i);
+      t.title = stringAt(jTextTitles, i);
+      t.isDefault = defaults[static_cast<size_t>(i)] == JNI_TRUE;
+      for (jint k = 0; k < counts[static_cast<size_t>(i)] && cue < totalCues; ++k, ++cue) {
+        sherpa_onnx::video::ExportTextCue c;
+        c.fromUs = times[static_cast<size_t>(cue) * 2];
+        c.toUs = times[static_cast<size_t>(cue) * 2 + 1];
+        c.text = stringAt(jTextCueTexts, cue);
+        t.cues.push_back(std::move(c));
+      }
+      opts.textTracks.push_back(std::move(t));
+    }
+  }
+
   std::atomic<bool>* cancel =
       cancelAddr != 0 ? reinterpret_cast<std::atomic<bool>*>(cancelAddr)
                       : nullptr;
   jmethodID progressMid = nullptr;
   jobject progressGlobal = nullptr;
+  jstring phaseNames[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
   if (progress) {
-    progressGlobal = env->NewGlobalRef(progress);
     jclass cls = env->GetObjectClass(progress);
-    progressMid = env->GetMethodID(cls, "onProgress", "(IJ)V");
+    progressMid =
+        env->GetMethodID(cls, "onProgress", "(IJLjava/lang/String;)V");
     env->DeleteLocalRef(cls);
+    if (env->ExceptionCheck()) {
+      // A callback without the method (e.g. stripped by R8): export without progress.
+      env->ExceptionClear();
+      progressMid = nullptr;
+      VIDEO_LOGW("export progress callback has no onProgress(IJString)");
+    } else {
+      progressGlobal = env->NewGlobalRef(progress);
+      const ExportPhase phases[5] = {ExportPhase::Audio, ExportPhase::Video,
+                                     ExportPhase::Finishing, ExportPhase::Paused,
+                                     ExportPhase::Resumed};
+      for (int i = 0; i < 5; ++i) {
+        jstring local = env->NewStringUTF(ExportPhaseName(phases[i]));
+        phaseNames[i] = static_cast<jstring>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+      }
+    }
   }
   auto st = VideoExportSession::Run(
       JstringToStd(env, jId), JstringToStd(env, jOutPath),
       JstringToStd(env, jFormat), opts, cancel,
-      [&](int percent, int64_t encodedUs) {
+      [&](int percent, int64_t encodedUs, ExportPhase phase) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
         }
+        const int pi = phase == ExportPhase::Audio     ? 0
+                       : phase == ExportPhase::Video   ? 1
+                       : phase == ExportPhase::Paused  ? 3
+                       : phase == ExportPhase::Resumed ? 4
+                                                       : 2;
         env->CallVoidMethod(progressGlobal, progressMid, percent,
-                            static_cast<jlong>(encodedUs));
+                            static_cast<jlong>(encodedUs), phaseNames[pi]);
         if (env->ExceptionCheck()) {
           VIDEO_LOGW("export progress JNI exception percent=%d", percent);
           env->ExceptionDescribe();
           env->ExceptionClear();
         }
       });
+  for (jstring s : phaseNames) {
+    if (s) env->DeleteGlobalRef(s);
+  }
   if (progressGlobal) {
     env->DeleteGlobalRef(progressGlobal);
   }
@@ -717,6 +949,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     PutString(env, map, put, "encoder",
               sherpa_onnx::codec::DecisionToJson(opts.encoderDecision));
   }
+  PutString(env, map, put, "report",
+            sherpa_onnx::video::ExportReportToJson(opts.report));
   return map;
 }
 
@@ -740,10 +974,214 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   PutLong(env, map, put, "codedHeight", probe.codedHeight);
   PutLong(env, map, put, "durationUs", probe.durationUs);
   PutLong(env, map, put, "isExact", probe.durationExact ? 1 : 0);
+  PutLong(env, map, put, "displayWidth", probe.displayWidth);
+  PutLong(env, map, put, "displayHeight", probe.displayHeight);
+  PutLong(env, map, put, "rotation", probe.rotation);
+  PutLong(env, map, put, "colorPrimaries", probe.color.primaries);
+  PutLong(env, map, put, "colorTransfer", probe.color.transfer);
+  PutLong(env, map, put, "colorMatrix", probe.color.matrix);
+  PutLong(env, map, put, "colorRange", probe.color.range);
+  PutString(env, map, put, "colorJson", sherpa_onnx::video::ProbeColourJson(probe));
   if (probe.audioCodecName && !probe.audioCodecName->empty()) {
     PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
   }
   return map;
+}
+
+/**
+ * exportVideoFrame (G5): the composited still at output time `ptsUs` of a
+ * composition (segments `[from, to, blank]` triples or fromUs / toUs,
+ * overlays, maxSide), rendered on the GPU into a new image buffer.
+ */
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
+    JNIEnv* env, jclass, jstring jId, jlong ptsUs, jlong fromUs, jlong toUs, jint maxSide,
+    jstring jDecodePolicy, jlongArray jSegments, jobjectArray jOverlayPaths,
+    jlongArray jOverlayTimes, jdoubleArray jOverlayRects, jstring jTextsJson,
+    jdoubleArray jFraming, jstring jCanvasColor, jstring jCompositionJson) {
+  using sherpa_onnx::video::ExportOverlaySpec;
+  using sherpa_onnx::video::ExportRange;
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  auto fail = [&](const char* code, const std::string& message) {
+    PutString(env, map, put, "errorCode", code);
+    PutString(env, map, put, "errorMessage", message);
+    return map;
+  };
+  sherpa_onnx::video::VideoExportOptions opts;
+  opts.fromUs = fromUs;
+  opts.toUs = toUs;
+  opts.maxSide = maxSide;
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    if (n % 3 != 0) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    }
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
+      opts.segments.push_back(r);
+    }
+  }
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
+  if (jOverlayPaths != nullptr && jOverlayTimes != nullptr && jOverlayRects != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayPaths);
+    if (env->GetArrayLength(jOverlayTimes) < n * 2 || env->GetArrayLength(jOverlayRects) < n * 5) {
+      return fail(sherpa_onnx::video::kErrInvalidArgument, "overlay arrays");
+    }
+    std::vector<jlong> times(static_cast<size_t>(n) * 2);
+    std::vector<jdouble> rects(static_cast<size_t>(n) * 5);
+    env->GetLongArrayRegion(jOverlayTimes, 0, n * 2, times.data());
+    env->GetDoubleArrayRegion(jOverlayRects, 0, n * 5, rects.data());
+    for (jsize i = 0; i < n; ++i) {
+      auto jPath = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      ExportOverlaySpec s;
+      s.imagePath = JstringToStd(env, jPath);
+      env->DeleteLocalRef(jPath);
+      s.fromUs = times[static_cast<size_t>(i) * 2];
+      s.toUs = times[static_cast<size_t>(i) * 2 + 1];
+      const jdouble* r = rects.data() + static_cast<size_t>(i) * 5;
+      s.x = r[0];
+      s.y = r[1];
+      s.w = r[2];
+      s.h = r[3];
+      s.opacity = r[4];
+      opts.overlays.push_back(std::move(s));
+    }
+  }
+  opts.textsJson = JstringToUtf8(env, jTextsJson);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  std::string imageId;
+  auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
+  if (!st.ok) {
+    return fail(st.errorCode.c_str(), st.errorMessage);
+  }
+  PutString(env, map, put, "imageBufferId", imageId);
+  if (!opts.decoderDecision.provider.empty()) {
+    PutString(env, map, put, "decoder", sherpa_onnx::codec::DecisionToJson(opts.decoderDecision));
+  }
+  return map;
+}
+
+/**
+ * getMaxConcurrentVideoDecoders (E24): the decoders of a stream the device
+ * runs at once (`compose::DecoderBudget`), as JSON.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetMaxConcurrentVideoDecoders(
+    JNIEnv* env, jclass, jstring jCodec, jint width, jint height, jdouble fps) {
+  sherpa_onnx::video::compose::DecodeStream stream;
+  stream.codec = JstringToStd(env, jCodec);
+  if (stream.codec.empty()) stream.codec = "h264";
+  stream.width = width > 0 ? width : 1280;
+  stream.height = height > 0 ? height : 720;
+  stream.fps = fps > 0 ? fps : 30;
+  return env->NewStringUTF(sherpa_onnx::video::compose::DecoderCountJson(stream).c_str());
+}
+
+/**
+ * getHdrExportSupport (E25): the export's encoder input decision for 10-bit
+ * HEVC over the catalog's HEVC encoders (`FEATURE_HdrEditing` + Main10), JSON.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetHdrExportSupport(JNIEnv* env, jclass) {
+  const auto s = sherpa_onnx::video::QueryHdrExportSupport(
+      sherpa_onnx::video::HevcEncodeProviders(), nullptr, false);
+  return env->NewStringUTF(sherpa_onnx::video::HdrExportSupportToJson(s).c_str());
+}
+
+/**
+ * getExportOutputSize (E23): the size an export of `maxSide` and the framing
+ * (canvas) has for the clip of the buffer.
+ */
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
+    JNIEnv* env, jclass, jstring jId, jint maxSide, jdoubleArray jFraming,
+    jstring jCanvasColor) {
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  int w = 0;
+  int h = 0;
+  sherpa_onnx::video::compose::FramingWire framing;
+  framing.numbers = ReadDoubleArray(env, jFraming);
+  framing.canvasColor = JstringToStd(env, jCanvasColor);
+  auto st = sherpa_onnx::video::ComputeExportOutputSize(JstringToStd(env, jId), maxSide, framing,
+                                                        &w, &h);
+  if (!st.ok) {
+    PutString(env, map, put, "errorCode", st.errorCode);
+    PutString(env, map, put, "errorMessage", st.errorMessage);
+    return map;
+  }
+  PutLong(env, map, put, "width", w);
+  PutLong(env, map, put, "height", h);
+  return map;
+}
+
+/**
+ * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small, on
+ * the GPU, into one image buffer. Returns JSON (the result or `errorCode`).
+ */
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
+    JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
+    jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming, jstring jCanvasColor,
+    jstring jCompositionJson) {
+  using sherpa_onnx::video::ExportRange;
+  auto fail = [&](const std::string& code, const std::string& message) {
+    std::string m;
+    for (char c : message) m += (c == '"' || c == '\\') ? ' ' : c;
+    return env->NewStringUTF(("{\"errorCode\":\"" + code + "\",\"errorMessage\":\"" + m + "\"}").c_str());
+  };
+  sherpa_onnx::video::VideoExportOptions opts;
+  opts.fromUs = fromUs;
+  opts.toUs = toUs;
+  opts.maxSide = maxSide;
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    if (n % 3 != 0) return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jSegments, 0, n, v.data());
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      ExportRange r;
+      r.fromUs = v[static_cast<size_t>(i)];
+      r.toUs = v[static_cast<size_t>(i + 1)];
+      r.blankUs = v[static_cast<size_t>(i + 2)];
+      opts.segments.push_back(r);
+    }
+  }
+  opts.framing.numbers = ReadDoubleArray(env, jFraming);
+  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
+  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  std::vector<int64_t> times;
+  if (jTimes != nullptr) {
+    const jsize n = env->GetArrayLength(jTimes);
+    std::vector<jlong> v(static_cast<size_t>(n));
+    env->GetLongArrayRegion(jTimes, 0, n, v.data());
+    times.assign(v.begin(), v.end());
+  }
+  sherpa_onnx::video::GpuThumbnails th;
+  auto st = sherpa_onnx::video::RenderGpuThumbnails(JstringToStd(env, jId), times, opts, &th);
+  if (!st.ok) return fail(st.errorCode, st.errorMessage);
+  std::string j = "{\"imageBufferId\":\"" + th.imageBufferId +
+                  "\",\"width\":" + std::to_string(th.width) +
+                  ",\"height\":" + std::to_string(th.height) + ",\"renderer\":\"" + th.renderer +
+                  "\",\"decodePath\":\"" + th.decodePath + "\",\"renderMs\":" +
+                  std::to_string(static_cast<int64_t>(th.renderMs)) + ",\"frames\":[";
+  for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
+    if (i) j += ",";
+    j += "{\"outPtsUs\":" + std::to_string(th.outPtsUs[i]) +
+         ",\"sourceFrameIndex\":" + std::to_string(th.sourceFrames[i]) +
+         ",\"sourcePtsUs\":" + std::to_string(th.sourcePtsUs[i]) + "}";
+  }
+  j += "]}";
+  return env->NewStringUTF(j.c_str());
 }
 
 }  // extern "C"

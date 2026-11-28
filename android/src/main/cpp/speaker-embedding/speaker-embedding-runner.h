@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_SPEAKER_EMBEDDING_RUNNER_H
 #define SHERPA_ONNX_SPEAKER_EMBEDDING_RUNNER_H
 
+#include "speaker-embedding-cancel.h"
 #include "speaker-embedding-types.h"
 
 #include <cstdint>
@@ -40,15 +41,21 @@ class SpeakerEmbeddingRunner {
    * Compute an embedding. Empty `ranges` means the full buffer
    * `[0, num_samples)`. Concurrent Compute calls on a shared extractor are
    * serialized by a per-extractor mutex.
+   *
+   * `cancel` (optional) is checked while waiting for that mutex, between
+   * waveform chunks (feature extraction runs while the waveform is fed) and
+   * right before the model run. A cancel returns `kErrCancelled`. A model run
+   * that has already started finishes first; the C API has no terminate hook.
    */
   Status Compute(const float* audio, int32_t num_samples, int32_t sample_rate,
                  const std::vector<SampleRange>& ranges,
-                 std::vector<float>* out_embedding) const;
+                 std::vector<float>* out_embedding,
+                 const CancelToken* cancel = nullptr) const;
 
   /** Convenience: full-buffer compute (empty ranges). */
   Status ComputeFull(const float* audio, int32_t num_samples,
-                     int32_t sample_rate,
-                     std::vector<float>* out_embedding) const;
+                     int32_t sample_rate, std::vector<float>* out_embedding,
+                     const CancelToken* cancel = nullptr) const;
 
  private:
   class Impl;

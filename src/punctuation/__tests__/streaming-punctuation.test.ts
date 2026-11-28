@@ -2,9 +2,9 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     detectPunctuationModel: jest.fn(),
-    initializeOnlinePunctuation: jest.fn(),
+    initializeStreamingPunctuation: jest.fn(),
     startStreamingPunctuationPipeline: jest.fn(),
-    unloadOnlinePunctuation: jest.fn(),
+    destroyStreamingPunctuation: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -34,7 +34,7 @@ jest.mock('../../textbuffer', () => ({
 }));
 
 jest.mock('../detect', () => ({
-  createOnlinePunctuationConfig: jest.fn(),
+  createStreamingPunctuationConfig: jest.fn(),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
@@ -46,15 +46,15 @@ import {
   getLiveTextBufferSegments,
   getPipelineTextBufferInfo,
 } from '../../textbuffer';
-import { createOnlinePunctuationConfig } from '../detect';
+import { createStreamingPunctuationConfig } from '../detect';
 import { createStreamingPunctuation } from '../streaming';
 
 describe('streaming punctuation', () => {
   const native = SherpaOnnx as unknown as {
     detectPunctuationModel: jest.Mock;
-    initializeOnlinePunctuation: jest.Mock;
+    initializeStreamingPunctuation: jest.Mock;
     startStreamingPunctuationPipeline: jest.Mock;
-    unloadOnlinePunctuation: jest.Mock;
+    destroyStreamingPunctuation: jest.Mock;
     stopStreamingPipeline: jest.Mock;
     flushStreamingPipeline: jest.Mock;
     resetStreamingPipeline: jest.Mock;
@@ -63,7 +63,7 @@ describe('streaming punctuation', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (createOnlinePunctuationConfig as jest.Mock).mockResolvedValue({
+    (createStreamingPunctuationConfig as jest.Mock).mockResolvedValue({
       success: true,
       modelType: 'cnn_bilstm',
       isStreaming: true,
@@ -73,7 +73,7 @@ describe('streaming punctuation', () => {
         bpe_vocab: '/models/punctuation-online/bpe.vocab',
       },
     });
-    native.initializeOnlinePunctuation.mockResolvedValue({
+    native.initializeStreamingPunctuation.mockResolvedValue({
       success: true,
       modelType: 'cnn_bilstm',
       detectedModels: [],
@@ -81,7 +81,7 @@ describe('streaming punctuation', () => {
     native.startStreamingPunctuationPipeline.mockResolvedValue({
       pipelineId: 'punct_pipeline_1',
     });
-    native.unloadOnlinePunctuation.mockResolvedValue(null);
+    native.destroyStreamingPunctuation.mockResolvedValue(null);
     native.stopStreamingPipeline.mockResolvedValue(null);
     native.flushStreamingPipeline.mockResolvedValue(null);
     native.resetStreamingPipeline.mockResolvedValue(null);
@@ -129,7 +129,7 @@ describe('streaming punctuation', () => {
       'txt_live_22222222-2222-2222-2222-222222222222'
     );
 
-    expect(native.initializeOnlinePunctuation).toHaveBeenCalledWith(
+    expect(native.initializeStreamingPunctuation).toHaveBeenCalledWith(
       expect.stringMatching(/^punc_on_/),
       {
         initMode: 'auto',
@@ -158,7 +158,7 @@ describe('streaming punctuation', () => {
   });
 
   it('rejects when detection reports a non-online model', async () => {
-    (createOnlinePunctuationConfig as jest.Mock).mockRejectedValueOnce(
+    (createStreamingPunctuationConfig as jest.Mock).mockRejectedValueOnce(
       new Error(
         'PUNCTUATION_INVALID_ARGUMENT: Streaming punctuation requires online cnn_bilstm'
       )
@@ -169,7 +169,7 @@ describe('streaming punctuation', () => {
         modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
       })
     ).rejects.toThrow('online cnn_bilstm');
-    expect(native.initializeOnlinePunctuation).not.toHaveBeenCalled();
+    expect(native.initializeStreamingPunctuation).not.toHaveBeenCalled();
   });
 
   it('attaches text_punctuation_assisted segmentation by default in auto mode', async () => {

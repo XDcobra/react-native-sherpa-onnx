@@ -140,14 +140,14 @@ export function OfflineTextBufferResultCard({
                   renderJoined
                 />
                 <ExpandableArray
-                  title="Timestamps"
-                  items={result.timestamps}
+                  title="Timestamps (µs)"
+                  items={result.timestampsUs}
                   expanded={timestampsExpanded}
                   onToggle={() => setTimestampsExpanded((e) => !e)}
                 />
                 <ExpandableArray
-                  title="Durations"
-                  items={result.durations}
+                  title="Durations (µs)"
+                  items={result.durationsUs}
                   expanded={durationsExpanded}
                   onToggle={() => setDurationsExpanded((e) => !e)}
                 />

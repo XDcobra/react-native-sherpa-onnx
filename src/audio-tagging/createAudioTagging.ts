@@ -22,6 +22,7 @@ import {
   type AudioTaggingTagOptions,
   type SegmentedAudioTaggingResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 let instanceCounter = 0;
 
@@ -29,29 +30,32 @@ let instanceCounter = 0;
  * Create an audio-tagging engine. Call `destroy()` when finished.
  * @throws {Error} `AUDIO_TAGGING_INVALID_ARGUMENT` — options, `modelSource`, or custom paths are invalid.
  * @throws {Error} `AUDIO_TAGGING_INIT_FAILED` — JS wrap of a failed native init result.
- * @throws {Error} Native reject `AUDIO_TAGGING_INIT_ERROR`.
+ * @throws {Error} Native reject `AUDIO_TAGGING_INIT_FAILED`.
  */
 export async function createAudioTagging(
   options: AudioTaggingInitializeOptions
 ): Promise<AudioTaggingEngine> {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: options must be an object`
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `options must be an object`
     );
   }
 
   if (options.initMode === 'custom') {
     if (options.customConfig == null) {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: custom init requires customConfig`
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `custom init requires customConfig`
       );
     }
   } else if (
     (options as { modelSource?: unknown }).modelSource == null &&
     (options as { customConfig?: unknown }).customConfig == null
   ) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: modelSource or customConfig is required`
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `modelSource or customConfig is required`
     );
   }
 
@@ -63,10 +67,9 @@ export async function createAudioTagging(
     bridgeOptions
   );
   if (!initResult.success) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INIT_FAILED}: ${
-        initResult.error ?? 'Failed to initialize audio tagging'
-      }`
+    throw sdkError(
+      AudioTaggingErrorCode.INIT_FAILED,
+      `${initResult.error ?? 'Failed to initialize audio tagging'}`
     );
   }
 
@@ -85,21 +88,24 @@ export async function createAudioTagging(
     | AudioTaggingPipelineHandle
   > => {
     if (isDestroyed) {
-      throw new Error(
-        `${AudioTaggingErrorCode.DESTROYED}: Audio tagging engine instance ${instanceId} has been destroyed`
+      throw sdkError(
+        AudioTaggingErrorCode.DESTROYED,
+        `Audio tagging engine instance ${instanceId} has been destroyed`
       );
     }
     if (audioOrLive == null) {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: audio buffer is required`
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `audio buffer is required`
       );
     }
 
     // Mode 3: tag(liveAudio, liveText, options)
     if (isLiveAudioSource(audioOrLive) && isLiveTextSource(second)) {
       if (third == null || typeof third !== 'object') {
-        throw new Error(
-          `${AudioTaggingErrorCode.INVALID_ARGUMENT}: live tag requires options with segmentation`
+        throw sdkError(
+          AudioTaggingErrorCode.INVALID_ARGUMENT,
+          `live tag requires options with segmentation`
         );
       }
       return tagLiveOverload(
@@ -111,8 +117,9 @@ export async function createAudioTagging(
     }
 
     if (isLiveAudioSource(audioOrLive)) {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: tag(liveAudio, …) requires (liveAudio, liveText, options).`
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `tag(liveAudio, …) requires (liveAudio, liveText, options).`
       );
     }
 
@@ -122,8 +129,9 @@ export async function createAudioTagging(
         : undefined;
 
     if (tagOptions?.segmentation?.mode === 'manual') {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: audio tagging does not support segmentation.mode=manual`
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `audio tagging does not support segmentation.mode=manual`
       );
     }
 
@@ -139,8 +147,9 @@ export async function createAudioTagging(
     try {
       audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
     } catch (e: any) {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: ${e?.message ?? String(e)}`
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `${e?.message ?? String(e)}`
       );
     }
 
@@ -184,7 +193,7 @@ export async function createAudioTagging(
     async destroy(): Promise<void> {
       if (isDestroyed) return;
       isDestroyed = true;
-      await SherpaOnnx.unloadAudioTagging(instanceId);
+      await SherpaOnnx.destroyAudioTagging(instanceId);
     },
   };
 }

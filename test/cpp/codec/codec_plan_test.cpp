@@ -163,6 +163,47 @@ TEST_F(CodecPlanTest, DisplayTenBitSkipsEightBitRowsAndPicksFfmpeg) {
   ASSERT_EQ(StepNames(plan), (std::vector<std::string>{"ffmpeg.hevc"}));
 }
 
+// Main10 and the decoder's listed profiles (G3): the platform row's CPU /
+// display sink stays 8-bit, the GPU input path takes the profile depth.
+TEST_F(CodecPlanTest, MainTenHardwareOnlyForGpuInput) {
+  auto withHevc = [&](CodecCatalog& c, int hwGpuDepth) {
+    Provider hw = Make("c2.mtk.hevc.decoder", Tier::Hardware, Origin::Platform, "hevc",
+                       3840, 2160);
+    hw.caps.maxBitDepthGpu = hwGpuDepth;
+    c.Register(hw);
+    Provider sw = Make("ffmpeg.hevc", Tier::Software, Origin::Bundled, "hevc", 7680, 4320);
+    sw.caps.maxBitDepth = 10;
+    c.Register(sw);
+  };
+  auto req = [](bool gpu, Use use) {
+    Request r = Req(Policy::PreferHardware, "hevc", 1920, 1080, use);
+    r.stream.bitDepth = 10;
+    r.stream.gpuInput = gpu;
+    return r;
+  };
+  // No Main10 listed (the emulator): FFmpeg for every kind of request.
+  {
+    CodecCatalog c;
+    withHevc(c, 8);
+    EXPECT_EQ(StepNames(MakePlan(req(false, Use::Cpu), c)),
+              (std::vector<std::string>{"ffmpeg.hevc"}));
+    EXPECT_EQ(StepNames(MakePlan(req(true, Use::Cpu), c)),
+              (std::vector<std::string>{"ffmpeg.hevc"}));
+  }
+  // Main10 listed: hardware first for the GPU input, FFmpeg as before for
+  // the CPU and display sinks.
+  {
+    CodecCatalog c;
+    withHevc(c, 10);
+    EXPECT_EQ(StepNames(MakePlan(req(true, Use::Cpu), c)),
+              (std::vector<std::string>{"c2.mtk.hevc.decoder", "ffmpeg.hevc"}));
+    EXPECT_EQ(StepNames(MakePlan(req(false, Use::Cpu), c)),
+              (std::vector<std::string>{"ffmpeg.hevc"}));
+    EXPECT_EQ(StepNames(MakePlan(req(false, Use::Display), c)),
+              (std::vector<std::string>{"ffmpeg.hevc"}));
+  }
+}
+
 // A stream below the hardware decoder's minimum size: Google's software
 // decoder accepts packets but never emits frame 0, so the bundled decoder
 // must come first.

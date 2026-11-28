@@ -255,7 +255,7 @@ function withTimeout<T>(
  * Native fetch + listener until the pack/tag is ready (Android: COMPLETED; iOS: models path on disk).
  *
  * @throws {Error} `PAD_STALLED` — no byte progress within the stall timeout.
- * @throws {Error} `PAD_NETWORK_ERROR` — Play/ODR network error.
+ * @throws {Error} `PAD_NETWORK_FAILED` — Play/ODR network error.
  * @throws {Error} `PAD_ACCESS_DENIED` — background download / access denied.
  * @throws {Error} `PAD_PLAY_UNAVAILABLE` — Play Store / Asset Pack API unavailable.
  * @throws {Error} `PAD_PACK_UNAVAILABLE` — pack is not available for this install.

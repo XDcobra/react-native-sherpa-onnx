@@ -28,7 +28,7 @@ internal object SegmentBufferNative {
     startSample: Int,
     endSample: Int,
     sampleRate: Int,
-    durationMs: Int,
+    durationUs: Long,
     hasConfidence: Boolean,
     confidence: Double,
     payloadJson: String?,

@@ -4,7 +4,7 @@ import { resolveOcrCustomConfigPaths } from './customConfig';
 import { OcrErrorCode } from './types';
 import type {
   OcrCustomInitializeOptions,
-  OcrDoctrOptions,
+  OcrDbDetectorOptions,
   OcrInitializeOptions,
   OcrModelType,
   OcrPaddleocrVlOptions,
@@ -39,7 +39,7 @@ function appendOcrScalarBridgeFields(
     numThreads?: number;
     maxNewTokens?: number;
     ppocr?: OcrPpocrOptions;
-    doctr?: OcrDoctrOptions;
+    doctr?: OcrDbDetectorOptions;
     paddleocrVl?: OcrPaddleocrVlOptions;
   }
 ): Omit<
@@ -79,8 +79,11 @@ function appendOcrScalarBridgeFields(
     ...(options.ppocr?.maxSideLen !== undefined
       ? { maxSideLen: options.ppocr.maxSideLen }
       : {}),
-    ...(options.ppocr?.useOrientationCls !== undefined
-      ? { useOrientationCls: options.ppocr.useOrientationCls }
+    ...(options.ppocr?.enableOrientationClassifier !== undefined
+      ? {
+          enableOrientationClassifier:
+            options.ppocr.enableOrientationClassifier,
+        }
       : {}),
     ...(detBoxThresh !== undefined ? { detBoxThresh } : {}),
     ...(detBoxScoreThresh !== undefined ? { detBoxScoreThresh } : {}),

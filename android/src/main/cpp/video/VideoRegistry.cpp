@@ -117,7 +117,8 @@ bool VideoRegistry::Release(const std::string& id) {
   return true;
 }
 
-void VideoRegistry::OnMemoryPressure(MemoryPressureLevel level) {
+MemoryPressureReport VideoRegistry::OnMemoryPressure(
+    MemoryPressureLevel level) {
   std::vector<std::shared_ptr<VideoEntry>> entries;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -125,14 +126,28 @@ void VideoRegistry::OnMemoryPressure(MemoryPressureLevel level) {
       entries.push_back(kv.second);
     }
   }
+  MemoryPressureReport total;
   for (auto& e : entries) {
-    e->OnMemoryPressure(level);
+    const MemoryPressureReport one = e->OnMemoryPressure(level);
+    total.videoBuffers += one.videoBuffers;
+    total.frameCacheBytesBefore += one.frameCacheBytesBefore;
+    total.frameCacheBytesAfter += one.frameCacheBytesAfter;
+    total.decodeSessionsDropped += one.decodeSessionsDropped;
+    total.idleDecodersClosed = total.idleDecodersClosed || one.idleDecodersClosed;
     if (auto live = std::dynamic_pointer_cast<LiveVideoEntry>(e)) {
       if (live->spool().active()) {
         live->ring().TrimToNewestGop();
       }
     }
   }
+  if (level == MemoryPressureLevel::Critical) {
+    // Idle decoders are pool-wide: close them even when no buffer exists.
+    DecoderPool::Instance().CloseIdle();
+    total.idleDecodersClosed = true;
+  }
+  total.budgetUsedBytes = MemoryBudget::Instance().usedBytes();
+  total.budgetLimitBytes = MemoryBudget::Instance().limitBytes();
+  return total;
 }
 
 int VideoRegistry::SweepOrphans(int64_t maxAgeMs) {

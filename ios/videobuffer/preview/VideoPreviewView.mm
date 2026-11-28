@@ -1,33 +1,142 @@
 #import "VideoPreviewView.h"
 
 #import <AVFoundation/AVFoundation.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "DecodedSampleBufferRenderer.h"
+#include "MetalLayerPresenter.h"
 #include "SampleBufferAudioRenderer.h"
 #include "SampleBufferVideoRenderer.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
 #include "decode/DecoderBackend.h"
+#include "preview/CompositorRenderer.h"
+#include "preview/DisplayLayerGeometry.h"
 #include "preview/PreviewPlayer.h"
 
 using sherpa_onnx::video::OpenDecoderForProvider;
+using sherpa_onnx::video::Status;
+using sherpa_onnx::video::VideoCodecName;
+using sherpa_onnx::video::preview::CompositorOptions;
+using sherpa_onnx::video::preview::CompositorRenderer;
 using sherpa_onnx::video::preview::DecodedSampleBufferRenderer;
+using sherpa_onnx::video::preview::IVideoRenderer;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
+using sherpa_onnx::video::preview::PreviewPlayer;
 using sherpa_onnx::video::preview::PreviewRegistry;
+using sherpa_onnx::video::preview::RendererMode;
 using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
+
+namespace {
+
+/**
+ * The legacy renderer (before G6) on the view's display layer: VideoToolbox
+ * into AVSampleBufferDisplayLayer, or a software decoder's frames into it,
+ * paced by the player's clock. The renderer is made for the buffer's track on
+ * the decoder the player picks from its display plan (it holds that decoder's
+ * slot in the codec arbiter; when every slot is taken the view waits for one).
+ */
+Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
+  auto make = [displayLayer](const sherpa_onnx::codec::Provider *provider,
+                             const sherpa_onnx::video::VideoTrackInfo &track,
+                             sherpa_onnx::video::Status *st)
+      -> std::unique_ptr<sherpa_onnx::video::preview::IVideoRenderer> {
+    if (provider != nullptr && provider->tier == sherpa_onnx::codec::Tier::Software) {
+      auto r = std::make_unique<DecodedSampleBufferRenderer>();
+      r->SetLayer(displayLayer);
+      auto dec = OpenDecoderForProvider(provider->name);
+      if (dec) {
+        r->SetDecoder(std::shared_ptr<sherpa_onnx::video::DecoderBackend>(std::move(dec)));
+      }
+      *st = r->Configure(track);
+      if (!st->ok) return nullptr;
+      return r;
+    }
+    // The system decoder (VideoToolbox hardware), also without a catalog row.
+    auto r = std::make_unique<SampleBufferVideoRenderer>();
+    r->SetLayer(displayLayer);
+    // Without the stream's parameter sets there is no format description:
+    // a renderer that cannot configure takes no packet.
+    *st = r->Configure(track);
+    if (!st->ok) return nullptr;
+    return r;
+  };
+  // Pace the display layer by the player's clock: the synchronizer of the
+  // audio renderer, or the standalone one of a preview without sound. The
+  // clock holds it, so the layer keeps its timebase when the sound output
+  // fails and the audio renderer goes away.
+  if (auto *clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
+    clock->AttachVideoLayer(displayLayer);
+  }
+  // A live buffer without its codec config yet: the renderer is made when it
+  // arrives (the player keeps `make`); the same when every display decoder is
+  // taken (VIDEO_PREVIEW_DECODER_BUSY), until one is released.
+  return p->AttachVideo(make);
+}
+
+}  // namespace
 
 @implementation VideoPreviewView {
   /** Player the renderer was created for (attach once per player). */
   NSString *_attachedPlayerId;
+  /** G6: the compositor's drawables (a sublayer over the display layer). */
+  CAMetalLayer *_metalLayer;
+  /**
+   * The legacy renderers' layer. A sublayer of its own (not the view's
+   * backing layer) so that the clip's display rotation and mirror, which a
+   * sample buffer layer ignores, can be applied to it (E23).
+   */
+  AVSampleBufferDisplayLayer *_displayLayer;
+  int _rotationDegrees;
+  BOOL _mirror;
 }
 
-+ (Class)layerClass {
-  return [AVSampleBufferDisplayLayer class];
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) {
+    [self installDisplayLayer];
+  }
+  return self;
+}
+
+- (void)installDisplayLayer {
+  _displayLayer = [AVSampleBufferDisplayLayer layer];
+  _displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+  [self.layer addSublayer:_displayLayer];
 }
 
 - (AVSampleBufferDisplayLayer *)displayLayer {
-  return (AVSampleBufferDisplayLayer *)self.layer;
+  return _displayLayer;
+}
+
+/**
+ * The display layer covers the view, turned the way the clip is displayed: a
+ * quarter turn swaps its bounds so that, once rotated, it fills the view (the
+ * layer's gravity then fits the coded picture inside the swapped bounds).
+ */
+- (void)layoutDisplayLayer {
+  const CGRect b = self.bounds;
+  // The placement is `PlaceDisplayLayer` (checked by `DisplayLayerGeometry` in the host tests).
+  const auto place = sherpa_onnx::video::preview::PlaceDisplayLayer(
+      b.size.width, b.size.height, _rotationDegrees, _mirror);
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _displayLayer.transform = CATransform3DIdentity;
+  _displayLayer.bounds = CGRectMake(0, 0, place.boundsWidth, place.boundsHeight);
+  _displayLayer.position = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+  // Clockwise display rotation, then the horizontal mirror (the SDK's order).
+  CGAffineTransform t = CGAffineTransformMakeRotation(place.angleRadians);
+  if (place.mirrorHorizontal) t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(-1, 1));
+  _displayLayer.affineTransform = t;
+  [CATransaction commit];
 }
 
 - (void)dealloc {
@@ -52,20 +161,72 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
   [self attachIfPossible];
 }
 
+- (NSString *)gravity {
+  NSString *mode = self.resizeMode.lowercaseString ?: @"contain";
+  if ([mode isEqualToString:@"cover"]) return AVLayerVideoGravityResizeAspectFill;
+  if ([mode isEqualToString:@"stretch"]) return AVLayerVideoGravityResize;
+  return AVLayerVideoGravityResizeAspect;
+}
+
 - (void)setResizeMode:(NSString *)resizeMode {
   _resizeMode = [resizeMode copy];
-  NSString *mode = resizeMode.lowercaseString ?: @"contain";
+  self.displayLayer.videoGravity = [self gravity];
+  [self applyMetalGravity];
+}
+
+- (void)applyMetalGravity {
+  if (_metalLayer == nil) return;
+  NSString *mode = self.resizeMode.lowercaseString ?: @"contain";
   if ([mode isEqualToString:@"cover"]) {
-    self.displayLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+    _metalLayer.contentsGravity = kCAGravityResizeAspectFill;
   } else if ([mode isEqualToString:@"stretch"]) {
-    self.displayLayer.videoGravity = AVLayerVideoGravityResize;
+    _metalLayer.contentsGravity = kCAGravityResize;
   } else {
-    self.displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+    _metalLayer.contentsGravity = kCAGravityResizeAspect;
+  }
+}
+
+/** The compositor's layer: RGBA16Float drawables, fitted into the view by its gravity. */
+- (CAMetalLayer *)ensureMetalLayer {
+  if (_metalLayer == nil) {
+    _metalLayer = [CAMetalLayer layer];
+    _metalLayer.device = MTLCreateSystemDefaultDevice();
+    _metalLayer.pixelFormat = MTLPixelFormatRGBA16Float;
+    _metalLayer.framebufferOnly = YES;
+    _metalLayer.opaque = YES;
+    _metalLayer.backgroundColor = UIColor.blackColor.CGColor;
+    _metalLayer.contentsScale = self.window.screen.scale > 0 ? self.window.screen.scale
+                                                             : UIScreen.mainScreen.scale;
+    _metalLayer.frame = self.bounds;
+    [self applyMetalGravity];
+    [self.layer addSublayer:_metalLayer];
+  }
+  _metalLayer.hidden = NO;
+  return _metalLayer;
+}
+
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  [self layoutDisplayLayer];
+  if (_metalLayer != nil) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _metalLayer.frame = self.bounds;
+    [CATransaction commit];
   }
 }
 
 - (void)didMoveToWindow {
   [super didMoveToWindow];
+  // E25: what an HDR preview can show here (read by the preview's caps provider).
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    sherpa_onnx::video::preview::RegisterApplePreviewHdrCaps();
+  });
+  if (@available(iOS 16.0, *)) {
+    UIScreen *screen = self.window.screen ?: UIScreen.mainScreen;
+    sherpa_onnx::video::preview::RecordPreviewEdrHeadroom(screen.potentialEDRHeadroom);
+  }
   if (self.window == nil) {
     // Unmounted, recycled or off screen; reattached when it comes back.
     [self detachFromPlayer];
@@ -84,46 +245,59 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
   if (!p) return;
   _attachedPlayerId = [self.playerId copy];
 
-  // The renderer is made for the buffer's track on the decoder the player
-  // picks from its display plan (it holds that decoder's slot in the codec
-  // arbiter; when every slot is taken the view waits for one).
-  AVSampleBufferDisplayLayer *layer = self.displayLayer;
-  auto make = [layer](const sherpa_onnx::codec::Provider *provider,
-                      const sherpa_onnx::video::VideoTrackInfo &track,
-                      sherpa_onnx::video::Status *st)
-      -> std::unique_ptr<sherpa_onnx::video::preview::IVideoRenderer> {
-    if (provider != nullptr && provider->tier == sherpa_onnx::codec::Tier::Software) {
-      auto r = std::make_unique<DecodedSampleBufferRenderer>();
-      r->SetLayer((__bridge void *)layer);
-      auto dec = OpenDecoderForProvider(provider->name);
-      if (dec) {
-        r->SetDecoder(std::shared_ptr<sherpa_onnx::video::DecoderBackend>(
-            std::move(dec)));
-      }
-      *st = r->Configure(track);
-      if (!st->ok) return nullptr;
-      return r;
-    }
-    // The system decoder (VideoToolbox hardware), also without a catalog row.
-    auto r = std::make_unique<SampleBufferVideoRenderer>();
-    r->SetLayer((__bridge void *)layer);
-    // Without the stream's parameter sets there is no format description:
-    // a renderer that cannot configure takes no packet.
-    *st = r->Configure(track);
-    if (!st->ok) return nullptr;
-    return r;
-  };
-  // Pace the display layer by the player's clock: the synchronizer of the
-  // audio renderer, or the standalone one of a preview without sound. The
-  // clock holds it, so the layer keeps its timebase when the sound output
-  // fails and the audio renderer goes away.
-  if (auto* clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
-    clock->AttachVideoLayer((__bridge void *)self.displayLayer);
+  void *displayLayer = (__bridge void *)self.displayLayer;
+  PreviewPlayer *raw = p.get();
+  if (p->entry() && p->entry()->packets()) {
+    // The legacy layer shows the coded picture: turn it like the clip is displayed.
+    const auto &transform = p->entry()->packets()->track().transform;
+    _rotationDegrees = ((transform.rotationDegrees % 360) + 360) % 360;
+    _mirror = transform.mirrorHorizontal;
+    [self layoutDisplayLayer];
   }
-  // A live buffer without its codec config yet: the renderer is made when it
-  // arrives (the player keeps `make`); the same when every display decoder is
-  // taken (VIDEO_PREVIEW_DECODER_BUSY), until one is released.
-  (void)p->AttachVideo(make);
+  if (p->ResolvedRenderer() == RendererMode::Compositor && p->entry() &&
+      p->entry()->timeline() != nullptr) {
+    // G6: the compositor presents into a CAMetalLayer at the synchronizer's time.
+    void *metalLayer = (__bridge void *)[self ensureMetalLayer];
+    const PreviewPlayer::CompositorBase base = p->compositorBase();
+    auto factory = [metalLayer, base](bool softwareOnly) -> std::unique_ptr<IVideoRenderer> {
+      CompositorOptions o;
+      o.ownerKey = base.ownerKey;
+      o.policy = base.policy;
+      o.softwareOnly = softwareOnly;
+      o.timeline = base.timeline;
+      o.vsync = base.vsync;
+      o.zeroCopyOnly = base.zeroCopyOnly;
+      o.framing = base.framing;
+      if (base.composition) {
+        o.composition = base.composition();
+        o.entry = base.entry;
+      }
+      o.textsJson = base.textsJson;
+      o.outputRequest = base.outputRequest;
+      o.dynamicRangeReason = base.dynamicRangeReason;
+      auto vs = base.vsync;
+      const int transfer = base.surfaceTransfer;
+      o.makePresenter = [metalLayer, vs, transfer](sherpa_onnx::video::compose::GpuDevice *d) {
+        return sherpa_onnx::video::preview::CreateMetalLayerPresenter(d, metalLayer, vs, transfer);
+      };
+      return std::make_unique<CompositorRenderer>(std::move(o));
+    };
+    __weak CAMetalLayer *weakMetal = _metalLayer;
+    Status st = p->AttachCompositor(factory, [raw, displayLayer, weakMetal]() {
+      // Auto: the GPU path cannot run here; the display layer shows the clip.
+      CAMetalLayer *ml = weakMetal;
+      if (ml != nil) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          ml.hidden = YES;
+        });
+      }
+      return AttachLegacy(raw, displayLayer);
+    });
+    // An explicit `renderer: 'compositor'` reports its failure (as an error event).
+    if (st.ok || p->options().renderer == RendererMode::Compositor) return;
+  }
+  if (_metalLayer != nil) _metalLayer.hidden = YES;
+  (void)AttachLegacy(raw, displayLayer);
 }
 
 @end

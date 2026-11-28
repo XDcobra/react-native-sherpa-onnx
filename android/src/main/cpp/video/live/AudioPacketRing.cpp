@@ -5,9 +5,9 @@
 namespace sherpa_onnx {
 namespace video {
 
-void AudioPacketRing::Configure(int64_t ringSeconds, int64_t ringMaxBytes) {
+void AudioPacketRing::Configure(int64_t ringUs, int64_t ringMaxBytes) {
   std::lock_guard<std::mutex> lock(mu_);
-  ringSeconds_ = ringSeconds > 0 ? ringSeconds : 10;
+  ringUs_ = ringUs > 0 ? ringUs : 10000000;
   ringMaxBytes_ = ringMaxBytes > 0 ? ringMaxBytes : 8LL * 1024 * 1024;
 }
 
@@ -65,13 +65,12 @@ Status AudioPacketRing::Append(const EncodedPacket& pkt, AudioTimeline* timeline
     e.size = static_cast<uint32_t>(pkt.payload.size());
     timeline->Append(e);
   }
-  // The byte cap is hard; the time window is ringSeconds back from the newest
+  // The byte cap is hard; the time window is ringUs back from the newest
   // packet, with the pre-roll of its first packet (as EvictBefore keeps it).
   while (!packets_.empty() && bytes_ > ringMaxBytes_) {
     DropFrontLocked();
   }
-  DropBeforeLocked(packets_.empty() ? INT64_MIN
-                                    : packets_.back().ptsUs - ringSeconds_ * 1000000);
+  DropBeforeLocked(packets_.empty() ? INT64_MIN : packets_.back().ptsUs - ringUs_);
   return Status::Ok();
 }
 

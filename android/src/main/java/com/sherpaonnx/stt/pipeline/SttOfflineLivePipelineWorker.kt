@@ -40,7 +40,7 @@ internal class SttOfflineLivePipelineWorker(
       textOutputEntry.commitSegment(
         text = result.text,
         tokens = result.tokens,
-        timestamps = result.timestamps,
+        timestampsUs = result.timestampsUs,
         source = "segmentation_engine",
       )
       addUnitsWritten(result.text.length.toLong())

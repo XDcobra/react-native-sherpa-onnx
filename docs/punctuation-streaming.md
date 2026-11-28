@@ -18,7 +18,7 @@ import {
   detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegmentCount,
@@ -39,8 +39,8 @@ const engine = await createStreamingPunctuation({
   provider: 'cpu',
 });
 
-const textIn = await createLiveTextBuffer({ maxSegments: 2048 });
-const textOut = await createLiveTextBuffer({ maxSegments: 2048 });
+const textIn = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
 
 const pipeline = await engine.punctuate(textIn, textOut, {
   segmentation: { mode: 'off' },
@@ -276,15 +276,15 @@ No pipeline-level JS event callbacks. The native worker processes committed segm
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | punctuated text committed to `textOut` | set on `createLiveTextBuffer`; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
+| `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | punctuated text committed to `textOut` | set on `createEmptyLiveTextBuffer`; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -303,10 +303,10 @@ const textOut = await createLiveTextBuffer({
 
 | Type | Description |
 | --- | --- |
-| `PunctuationModelType` | `'ct_transformer' \| 'cnn_bilstm' \| 'auto'` (detection) |
-| `OnlinePunctuationModelType` | `'cnn_bilstm' \| 'auto'` (init) |
+| `StreamingPunctuationModelType` | `'cnn_bilstm' \| 'auto'` |
 | `StreamingPunctuationConcreteModelType` | `'cnn_bilstm'` |
-| `StreamingPunctuationInitOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
+| `STREAMING_PUNCTUATION_MODEL_TYPES` | every `StreamingPunctuationModelType` value |
+| `StreamingPunctuationInitializeOptionsShared` | Shared init fields: `numThreads?`, `provider?`, `debug?` |
 | `StreamingPunctuationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared |
 | `StreamingPunctuationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType: 'cnn_bilstm'`, `customConfig` + shared |
 | `StreamingPunctuationInitializeOptions` | Union of auto and custom init options |
@@ -324,7 +324,7 @@ const textOut = await createLiveTextBuffer({
 | `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
 | `StreamingPipelineCompletion` | Settles when the worker fully stops |
 
-Offline types (`OfflinePunctuationEngine`, `OfflinePunctuationInitializeOptions`, `OfflinePunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
+Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
 
 ---
 
@@ -333,13 +333,14 @@ Offline types (`OfflinePunctuationEngine`, `OfflinePunctuationInitializeOptions`
 | Code | Typical reason |
 | --- | --- |
 | `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
-| `PUNCTUATION_INIT_ERROR` | Native online punctuation initialization failed |
-| `PUNCTUATION_ERROR` | Runtime inference/pipeline failure in native punctuation processing |
+| `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
+| `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
+| `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
 | `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
 | `PIPELINE_NOT_FOUND` | Pipeline id is unknown (already stopped, reset, or invalid handle) |
-| `STREAMING_PIPELINE_ERROR` | Generic streaming pipeline runtime failure |
+| `PIPELINE_FAILED` | Generic streaming pipeline runtime failure |
 
 Additional `FILEIO_*` errors can occur during model path/source resolution before native init.
 
@@ -355,7 +356,7 @@ Start the punctuation pipeline first, then append ASR segments into `textIn`. Pu
 ```ts
 import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   appendLiveTextSegment,
   finalizeLiveTextBuffer,
   readLiveTextSegment,
@@ -366,8 +367,8 @@ const engine = await createStreamingPunctuation({
   modelSource: { kind: 'fs', path: '/path/to/punct-cnn-bilstm' },
   modelType: 'auto',
 });
-const textIn = await createLiveTextBuffer({ maxSegments: 2048 });
-const textOut = await createLiveTextBuffer({
+const textIn = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -431,8 +432,10 @@ console.log(segs.map((s) => s.text).join(' '));
 ## Example app
 
 
-| ![Example 1](./images/example/punctuation_streaming_1.png) | ![Example 2](./images/example/punctuation_streaming_2.png) | ![Example 3](./images/example/punctuation_streaming_3.png) |
+| ![Streaming punctuation: online model, live text input and segmentation off](./images/example/punctuation_streaming_1.png) | ![Streaming punctuation: auto segmentation settings with 3 output segments](./images/example/punctuation_streaming_2.png) | ![Streaming punctuation: punctuated live output with segmentation off](./images/example/punctuation_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Punctuation (streaming) screen — left: the online punctuation model, the live text input and the segmentation switch set to Off; middle: the auto segmentation settings (synthetic evaluator) after a run; right: the punctuated live output text.*
 
 
 The monorepo example exposes **Punctuation (streaming)** (`example/src/screens/punctuation-streaming/PunctuationStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#punctuation-streaming).

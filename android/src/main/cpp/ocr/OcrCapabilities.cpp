@@ -111,7 +111,7 @@ OcrValidateResult ValidateRequest(const std::string& family,
   const OcrFamilyCapabilities caps = CapabilitiesForFamily(family);
 
   if (family != caps.family && !family.empty()) {
-    return Fail(kOcrErrInstructionFamilyMismatch, "unknown OCR family");
+    return Fail(kOcrErrInstructionModelTypeMismatch, "unknown OCR model type");
   }
 
   if (!GranularityAllowed(caps, granularity)) {
@@ -139,8 +139,8 @@ OcrValidateResult ValidateRequest(const std::string& family,
   if (family == "doc_vlm") {
     const auto* inst = std::get_if<DocVlmInstruction>(&request.instruction);
     if (!inst) {
-      return Fail(kOcrErrInstructionFamilyMismatch,
-                  "instruction family does not match loaded backend");
+      return Fail(kOcrErrInstructionModelTypeMismatch,
+                  "instruction model type does not match loaded backend");
     }
     const std::string task = DocVlmTaskId(*inst);
     if (!TaskAllowed(caps, task)) {
@@ -173,8 +173,8 @@ OcrValidateResult ValidateRequest(const std::string& family,
   if (family == "nemotron_parse") {
     const auto* inst = std::get_if<NemotronParseInstruction>(&request.instruction);
     if (!inst) {
-      return Fail(kOcrErrInstructionFamilyMismatch,
-                  "instruction family does not match loaded backend");
+      return Fail(kOcrErrInstructionModelTypeMismatch,
+                  "instruction model type does not match loaded backend");
     }
     if (!TaskAllowed(caps, "page")) {
       return Fail(kOcrErrInstructionUnsupported, "nemotron_parse task not enabled");
@@ -194,8 +194,8 @@ OcrValidateResult ValidateRequest(const std::string& family,
   if (family == "paddleocr_vl") {
     const auto* inst = std::get_if<PaddleocrVlInstruction>(&request.instruction);
     if (!inst) {
-      return Fail(kOcrErrInstructionFamilyMismatch,
-                  "instruction family does not match loaded backend");
+      return Fail(kOcrErrInstructionModelTypeMismatch,
+                  "instruction model type does not match loaded backend");
     }
     const std::string task = PaddleTaskId(inst->task);
     if (!TaskAllowed(caps, task)) {
@@ -207,7 +207,7 @@ OcrValidateResult ValidateRequest(const std::string& family,
     return ok;
   }
 
-  return Fail(kOcrErrInstructionFamilyMismatch, "unknown OCR family: " + family);
+  return Fail(kOcrErrInstructionModelTypeMismatch, "unknown OCR model type: " + family);
 }
 
 }  // namespace ocr

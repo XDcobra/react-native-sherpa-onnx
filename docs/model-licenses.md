@@ -29,7 +29,7 @@ const licenses = await getModelLicenses();
 const row = licenses.find((l) => l.asset_name === 'wespeaker_en_voxceleb_resnet34.onnx');
 ```
 
-Reads all bundled licence files (about 2200 rows) and returns one record per asset. A file that cannot be read is skipped with a console warning.
+Reads all bundled licence files (about 3500 rows) and returns one record per asset. A file that cannot be read is skipped with a console warning.
 
 ### `parseModelLicenseCsv()`
 

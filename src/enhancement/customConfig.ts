@@ -7,6 +7,8 @@ import {
 import type { EnhancementConcreteModelType } from './types';
 
 export const EnhancementErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'ENHANCEMENT_DESTROYED',
   INVALID_ARGUMENT: 'ENHANCEMENT_INVALID_ARGUMENT',
 } as const;
 
@@ -22,17 +24,14 @@ export interface GtcrnDpdfnetCustomConfig {
   model: FileSource;
 }
 
-export type GtcrnCustomConfig = GtcrnDpdfnetCustomConfig;
-export type DpdfnetCustomConfig = GtcrnDpdfnetCustomConfig;
-
 export interface VoxLockCustomConfig {
   enrollModel: FileSource;
   chunkModel: FileSource;
 }
 
 export type EnhancementCustomConfigByModelType = {
-  gtcrn: GtcrnCustomConfig;
-  dpdfnet: DpdfnetCustomConfig;
+  gtcrn: GtcrnDpdfnetCustomConfig;
+  dpdfnet: GtcrnDpdfnetCustomConfig;
   voxlock: VoxLockCustomConfig;
 };
 

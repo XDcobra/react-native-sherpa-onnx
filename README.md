@@ -105,9 +105,10 @@ Full doc index: [docs/README.md](./docs/README.md). New to models? See [How to s
 ### Playback, models & platform
 
 - ✅ Playback & visualization: [PCM Player](./docs/pcm-player.md) · [Audio visualization](./docs/audio-visualization.md) · [Video preview](./docs/videopreview.md)
+- ✅ Editing: [Audio mixer](./docs/audiomix.md) · [Audio peaks](./docs/audiopeaks.md) · [Video export and compositions](./docs/videobuffer-offline.md#composition)
 - ✅ Model setup & detection: [Model setup](./docs/model-setup.md) · [Model detection & init](./docs/model-detect.md) · [Model languages](./docs/model-languages.md)
 - ✅ Runtime model delivery: [Download manager](./docs/download-manager.md) · [Extraction API](./docs/extraction.md) · [PAD & ODR](./docs/model-delivery-pad-odr.md)
-- ✅ Acceleration & diagnostics: [Execution providers](./docs/execution-providers.md) · [Native diagnostics](./docs/native-diagnostics.md) · [Memory planning](./docs/memory-and-models.md)
+- ✅ Acceleration & diagnostics: [Execution providers](./docs/execution-providers.md) · [Native diagnostics](./docs/native-diagnostics.md) · [Memory planning](./docs/memory-and-models.md) · [Memory pressure](./docs/memory-pressure.md)
 - ✅ Build optimization: [Disable FFmpeg](./docs/disable-ffmpeg.md) · [Disable libarchive](./docs/disable-libarchive.md) · opt-in [lexbor](./docs/document-offline.md) · [PDFium](./docs/pdf-offline.md) · [libwebp](./docs/imagebuffer-offline.md)
 - ✅ Codec policies (HW / SW / preferHardware): [Codecs](./docs/codecs.md)
 
@@ -298,7 +299,7 @@ For **real-time (streaming) recognition** from a microphone or audio stream, use
 | **Pocket**       | `'pocket'`        | Flow-matching TTS. **Voice cloning** on **Android:** batch and live. **iOS:** cloning is experimental. **`numSteps`** applies with `voiceClone`. Detected by lm_flow, lm_main, text_conditioner, vocab/token_scores. | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) |
 | **Supertonic**    | `'supertonic'`        | Fast on-device TTS. **`numSteps`** (diffusion) works **without** `voiceClone` on Android & iOS (batch and live). | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) |
 
-For **live TTS pipelines** (segment-driven synthesis from live text), use `createTTS().synthesize(LiveTextBuffer, LiveAudioBuffer, { segmentation })`. See [Offline Text-to-Speech](./docs/tts-offline.md) ("Live overload on offline TTS").
+For **live TTS pipelines** (segment-driven synthesis from live text), use `createTts().synthesize(LiveTextBuffer, LiveAudioBuffer, { segmentation })`. See [Offline Text-to-Speech](./docs/tts-offline.md) ("Live overload on offline TTS").
 
 To expose on-device voices as a **device-wide Android TTS engine** (system settings, other apps), see [Android system TTS](./docs/android-system-tts.md). Kotlin integration, opt-in — not enabled by installing the SDK alone.
 
@@ -448,7 +449,7 @@ APIs and guides: [Offline batch diarization](./docs/diarization-offline.md) · [
 <details>
 <summary>Spoken Language Identification (SLID) models</summary>
 
-SLID uses **Whisper** only (`encoder` + `decoder`). You can reuse the **same Whisper model packs as STT** — no separate SLID download — as long as the pack is **multilingual** (`is_multilingual == 1`). English-only Whisper variants and aishell fine-tunes are **not** supported. Detect via `detectLanguageIdModel`; public API is `createLanguageIdentification`. Prefer tiny/base for mobile.
+SLID uses **Whisper** only (`encoder` + `decoder`). You can reuse the **same Whisper model packs as STT** — no separate SLID download — as long as the pack is **multilingual** (`is_multilingual == 1`). English-only Whisper variants and aishell fine-tunes are **not** supported. Detect via `detectLanguageIdModel`; public API is `createLanguageId`. Prefer tiny/base for mobile.
 
 | Model Type | `modelType` Value | Description | Download Links |
 | --- | --- | --- | --- |
@@ -461,7 +462,7 @@ APIs and initialization: [Offline](./docs/language-identification-offline.md) ·
 <details>
 <summary>OCR models</summary>
 
-Offline OCR runs on decoded [`OfflineImageBuffer`](./docs/imagebuffer-offline.md) frames and writes plain text plus optional spatial spans into an empty [`OfflineTextBuffer`](./docs/textbuffer-offline.md). Detect via `detectOcrModel`; public API is `createOCR` / `recognize`. Phone default: **`ppocrv6-tiny`**.
+Offline OCR runs on decoded [`OfflineImageBuffer`](./docs/imagebuffer-offline.md) frames and writes plain text plus optional spatial spans into an empty [`OfflineTextBuffer`](./docs/textbuffer-offline.md). Detect via `detectOcrModel`; public API is `createOcr` / `recognize`. Phone default: **`ppocrv6-tiny`**.
 
 | Model Type | `modelType` Value | Description | Download |
 | --- | --- | --- | --- |

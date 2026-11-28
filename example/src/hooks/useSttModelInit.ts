@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   assertSttCustomConfig,
-  createSTT,
+  createStt,
   detectSttModel,
   type SttCustomConfig,
   type SttEngine,
-  type STTModelType,
+  type SttModelType,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import { clearSttCache, getSttCache, setSttCache } from '../engineCache';
 import type {
   ModelInitMode,
@@ -24,7 +24,7 @@ export const DEFAULT_STT_CUSTOM_INIT: SttCustomInitFormState = {
   fileSources: {},
 };
 
-export type SttDetectedModel = { type: STTModelType; modelDir: string };
+export type SttDetectedModel = { type: SttModelType; modelDir: string };
 
 export function formatSttInitError(err: unknown): string {
   if (err instanceof Error) {
@@ -82,7 +82,7 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
   );
   const [detectedModels, setDetectedModels] = useState<SttDetectedModel[]>([]);
   const [selectedModelType, setSelectedModelType] =
-    useState<STTModelType | null>(null);
+    useState<SttModelType | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -147,14 +147,12 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const engine = await createSTT({
+        const engine = await createStt({
           modelSource: modelPath,
           numThreads: STT_NUM_THREADS,
         });
 
-        const detectResult = await detectSttModel(
-          await toDetectSource(modelPath)
-        );
+        const detectResult = await detectSttModel(modelPath);
         if (!detectResult.success || !detectResult.detectedModels?.length) {
           await engine.destroy();
           setError('No models detected in the directory');
@@ -165,10 +163,10 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
         const normalizedDetected: SttDetectedModel[] =
           detectResult.detectedModels.map((model) => ({
             ...model,
-            type: model.type as STTModelType,
+            type: model.type as SttModelType,
           }));
         const loadedType =
-          (detectResult.modelType as STTModelType) ??
+          (detectResult.modelType as SttModelType) ??
           normalizedDetected[0]?.type ??
           null;
 
@@ -227,7 +225,7 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
       } as SttCustomConfig;
       assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
 
-      const engine = await createSTT({
+      const engine = await createStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,
         customConfig,

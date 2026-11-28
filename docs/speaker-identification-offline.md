@@ -111,7 +111,7 @@ Segment APIs always need the **PCM** buffer. Empty speech ranges and non-`speech
 | `3d-speaker` | `*.onnx` (3D-Speaker embedding) | `model` |
 | `nemo` | `*.onnx` (NeMo speaker embedding) | `model` |
 
-Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
+Validate category: **`speakerEmbedding`**. Overview: [README — Speaker Identification](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.SpeakerEmbedding`).
 
 ## API reference
 
@@ -123,10 +123,10 @@ File-based detection **without** initializing the engine. Available from **`reac
 function detectSpeakerEmbeddingModel(
   source: FileSource,
   options?: {
-    modelType?: 'wespeaker' | '3d-speaker' | 'nemo' | 'auto';
+    modelType?: SpeakerEmbeddingModelType;
     assetName?: string;
   }
-): Promise<SpeakerEmbeddingDetectResult>;
+): Promise<SpeakerEmbeddingDetectModelResult>;
 ```
 
 ```ts
@@ -140,7 +140,7 @@ Creates a `SpeakerIdentificationEngine`. Init modes: **`auto`** (default — `mo
 
 ```ts
 function createSpeakerIdentification(
-  options: SpeakerIdentificationOptions
+  options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerIdentificationEngine>;
 ```
 
@@ -296,6 +296,21 @@ const run = sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 // elsewhere: controller.abort();
 ```
 
+### Cancel (one embedding)
+
+`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects at once; no result follows the rejection.
+
+A cancel takes effect while the call waits for the model (which diarization and other calls on the same model share), while the audio is prepared, and right after the model run. The model run itself cannot be interrupted: a cancel during it rejects when the run ends, and its embedding is dropped. A longer span runs longer, so cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) to keep the wait after a cancel short.
+
+```ts
+const controller = new AbortController();
+const who = sid.identify(audio, { signal: controller.signal });
+// elsewhere: controller.abort();
+await who.catch((e) => e.name === 'AbortError'); // true
+```
+
+Diarization stops between embeddings with `signal` (see [diarization-offline.md](diarization-offline.md)); the per-span calls above stop between spans; `identify` and `extractFromOfflineAudio` also stop inside one embedding.
+
 ### `sid.removeSpeaker(name)` / `sid.listSpeakers()` / `sid.contains(name)` / `sid.numSpeakers()`
 
 Named-speaker manager helpers.
@@ -394,8 +409,8 @@ More end-to-end patterns: [feature-pipelines.md#speaker-identification-offline-p
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
 | `onProgress` | `OrchestrationProgress` | start of each offline segment step | `enrollOfflineSegments` / `labelOfflineSegments` / `verifyOfflineSegments` only; whole-buffer APIs: none |
-| `onLabeled` | `SidLabeledSegmentEvent` | after each span is identified and appended | feature callback — already includes `speakerName` / ranges (no buffer pull); `labelOfflineSegments` only |
-| `onVerified` | `SidVerifiedSegmentEvent` | after each span is verified | feature callback — already includes match fields (no buffer pull); `verifyOfflineSegments` only |
+| `onLabeled` | `SpeakerIdentificationLabeledSegmentEvent` | after each span is identified and appended | feature callback — already includes `speakerName` / ranges (no buffer pull); `labelOfflineSegments` only |
+| `onVerified` | `SpeakerIdentificationVerifiedSegmentEvent` | after each span is verified | feature callback — already includes match fields (no buffer pull); `verifyOfflineSegments` only |
 
 Shapes: [Types](#types).
 
@@ -416,20 +431,21 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 
 | Type | Description |
 | --- | --- |
-| `SpeakerEmbeddingModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
-| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of model types |
-| `SpeakerEmbeddingDetectResult` | Return of `detectSpeakerEmbeddingModel()` |
-| `SpeakerIdentificationOptions` | Same union as speaker-embedding init (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
+| `SpeakerEmbeddingModelType` | `SpeakerEmbeddingConcreteModelType \| 'auto'` |
+| `SpeakerEmbeddingConcreteModelType` | `'wespeaker' \| '3d-speaker' \| 'nemo'` |
+| `SPEAKER_EMBEDDING_MODEL_TYPES` | Readonly runtime list of every `SpeakerEmbeddingModelType` (`'auto'` last) |
+| `SpeakerEmbeddingDetectModelResult` | Return of `detectSpeakerEmbeddingModel()` |
+| `SpeakerEmbeddingInitializeOptions` | Speaker-embedding init options (`initMode`, `modelSource` / `customConfig`, `numThreads`, `provider`, `debug`) |
 | `SpeakerIdentificationEngine` | `enroll`, `enrollOfflineSegments`, `identify`, `search`, `labelOfflineSegments`, `labelLiveSegments`, `verify`, `verifyOfflineSegments`, manager helpers, `exportEnrollments`, `importEnrollments`, `destroy` |
-| `IdentifyResult` | `{ name: string \| null }` |
-| `LabelOfflineSegmentsResult` | `{ labeledCount: number; unknownCount: number }` |
-| `VerifyOfflineSegmentsResult` | `{ matchCount: number; mismatchCount: number; matches: boolean[] }` |
+| `SpeakerIdentificationIdentifyResult` | `{ name: string \| null }` |
+| `SpeakerIdentificationLabelResult` | `{ labeledCount: number; unknownCount: number }` |
+| `SpeakerIdentificationVerifyResult` | `{ matchCount: number; mismatchCount: number; matches: boolean[] }` |
 | `SpeakerIdentificationThresholdOptions` | `{ threshold?: number }` (default `0.5`) |
 | `SpeakerIdentificationSegmentOptions` | Threshold + optional `onProgress`, `signal` |
 | `SpeakerIdentificationLabelOptions` | Segment options + optional `onLabeled` |
 | `SpeakerIdentificationVerifyOptions` | Segment options + optional `onVerified` |
-| `SidLabeledSegmentEvent` | Per-span offline label result (`segmentIndex`, `totalSegments`, ranges, `speakerName`) |
-| `SidVerifiedSegmentEvent` | Per-span offline verify result (`segmentIndex`, `totalSegments`, ranges, `expectedName`, `matched`) |
+| `SpeakerIdentificationLabeledSegmentEvent` | Per-span offline label result (`segmentIndex`, `totalSegments`, ranges, `speakerName`) |
+| `SpeakerIdentificationVerifiedSegmentEvent` | Per-span offline verify result (`segmentIndex`, `totalSegments`, ranges, `expectedName`, `matched`) |
 | `SpeakerEnrollmentBundle` | `{ version: 1, dim, modelKey?, speakers }` — cross-session snapshot |
 | `SpeakerEnrollmentEntry` | `{ name: string; embeddings: number[][] }` |
 | `ImportEnrollmentsOptions` | `{ replaceExisting?: boolean }` |
@@ -438,7 +454,7 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 | `SpeakerEmbeddingErrorCode` | Error code object from the native speaker-embedding layer |
 
-Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SidLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
+Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentificationLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
 
 ### Related buffer types
 
@@ -453,20 +469,21 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 
 | Error code | Explanation |
 | --- | --- |
-| `SPEAKER_EMBEDDING_DETECT_ERROR` | `detectSpeakerEmbeddingModel` failed or returned no usable layout. |
-| `SPEAKER_EMBEDDING_INIT_ERROR` | Extractor init failed (invalid model path/type or native construct failure). |
-| `SPEAKER_EMBEDDING_COMPUTE_ERROR` | Embedding extraction failed for an offline audio buffer / range. |
-| `SPEAKER_EMBEDDING_MANAGER_ERROR` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
+| `SPEAKER_EMBEDDING_DETECT_FAILED` | `detectSpeakerEmbeddingModel` failed or returned no usable layout. |
+| `SPEAKER_EMBEDDING_INIT_FAILED` | Extractor init failed (invalid model path/type or native construct failure). |
+| `SPEAKER_EMBEDDING_COMPUTE_FAILED` | Embedding extraction failed for an offline audio buffer / range. |
+| `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
 | `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` | Audio buffer id missing from the audio registry (released or never created). |
 | `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` | A non-offline audio buffer was passed to offline extract. |
 | `SPEAKER_EMBEDDING_BUFFER_EMPTY` | Offline audio buffer (or extracted range) has no samples. |
 | `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | Invalid `customConfig` / init arguments on the JS custom-path resolver; native: a missing `instanceId`, `managerId` or audio buffer id. |
-| `SID_INVALID_OPTIONS` | `onProgress` / `onLabeled` / `onVerified` provided but not a function. |
+| `SPEAKER_EMBEDDING_DESTROYED` | A method was called after `destroy()`. |
+| `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onProgress` / `onLabeled` / `onVerified` provided but not a function. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `SID_ENROLL_INVALID_RESULT` | Export listed a speaker but native `GetEmbedding` returned no usable vector. |
-| `SID_ENROLLMENT_BUNDLE_INVALID` | Malformed `SpeakerEnrollmentBundle` (version, speakers, embeddings). |
-| `SID_ENROLLMENT_DIM_MISMATCH` | Bundle `dim` ≠ current manager dim. |
-| `SID_ENROLLMENT_MODEL_MISMATCH` | Bundle `modelKey` ≠ this SID instance's model key. |
+| `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT` | Export listed a speaker but native `GetEmbedding` returned no usable vector. |
+| `SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID` | Malformed `SpeakerEnrollmentBundle` (version, speakers, embeddings). |
+| `SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH` | Bundle `dim` ≠ current manager dim. |
+| `SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH` | Bundle `modelKey` ≠ this SID instance's model key. |
 | `SEGMENT_INVALID_ARGUMENT` | Bad segment buffer id or invalid speech payload during staging. |
 | `SEGMENT_BUFFER_NOT_FOUND` | Segment In/Out or staging live buffer id missing from the segment registry. |
 | `FILEIO_*` | File / URI resolution for `FileSource` before or during detect/init. |
@@ -475,7 +492,7 @@ JS-side SID guards (message match, not always a native `code`): empty speaker na
 
 ## Persistence
 
-Export reads the native manager (`listSpeakers` + `getEmbedding`). Each speaker is **one** averaged, L2-normalized row: `embeddings: [averagedRow]`. Import still calls `manager.add` and accepts older bundles with multiple clip rows (native averages them). A listed name without a readable vector rejects with `SID_ENROLL_INVALID_RESULT`. The SDK does not write files.
+Export reads the native manager (`listSpeakers` + `getEmbedding`). Each speaker is **one** averaged, L2-normalized row: `embeddings: [averagedRow]`. Import still calls `manager.add` and accepts older bundles with multiple clip rows (native averages them). A listed name without a readable vector rejects with `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT`. The SDK does not write files.
 
 ```ts
 const bundle = await sid.exportEnrollments();
@@ -489,8 +506,8 @@ await sid.importEnrollments(restored, { replaceExisting: true });
 
 **`SpeakerEnrollmentBundle`:** `{ version: 1, dim, modelKey?, speakers: { name, embeddings: number[][] }[] }`.
 
-- `dim` must match the current manager (else `SID_ENROLLMENT_DIM_MISMATCH`).
-- When both the bundle and this SID instance have a `modelKey`, a mismatch rejects with `SID_ENROLLMENT_MODEL_MISMATCH`.
+- `dim` must match the current manager (else `SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH`).
+- When both the bundle and this SID instance have a `modelKey`, a mismatch rejects with `SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH`.
 - Export includes every name currently in the native manager (enroll, import, or low-level `add`).
 - Native readout: [future-work/speaker-embedding-manager-upstream-export-import.md](future-work/speaker-embedding-manager-upstream-export-import.md).
 
@@ -592,8 +609,10 @@ await releasePipelineSegmentBuffer(labeledOut);
 ## Example app
 
 
-| ![Example 1](./images/example/speaker_identification_1.png) | ![Example 2](./images/example/speaker_identification_2.png) | ![Example 3](./images/example/speaker_identification_3.png) |
+| ![Speaker identification: offline batch mode with embedding model choices](./images/example/speaker_identification_1.png) | ![Speaker identification: enrolled speakers and Enroll, Identify and Verify buttons](./images/example/speaker_identification_2.png) | ![Speaker identification: JSON export and import of enrolled speakers](./images/example/speaker_identification_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker identification screen in offline batch mode — left: Offline batch selected with the embedding model choices and the initialized model; middle: the loaded audio buffer, the speaker name field, the Enroll, Identify and Verify buttons and the identify result; right: the export and import controls with the JSON buffer of the enrolled speakers.*
 
 
 The monorepo example exposes **Speaker identification** (`example/src/screens/speaker-identification/SpeakerIdentificationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-identification).

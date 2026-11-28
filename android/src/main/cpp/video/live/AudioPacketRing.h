@@ -12,9 +12,9 @@ namespace video {
 
 class AudioPacketRing {
  public:
-  void Configure(int64_t ringSeconds, int64_t ringMaxBytes);
+  void Configure(int64_t ringUs, int64_t ringMaxBytes);
   /** Appends; then drops the oldest packets past the byte cap, and those before
-   *  the last ringSeconds but the pre-roll (as EvictBefore). */
+   *  the last ringUs but the pre-roll (as EvictBefore). */
   Status Append(const EncodedPacket& pkt, AudioTimeline* timeline);
   /** Drop the packets before keepStartUs (the video ring's start) but the one
    *  that holds it and one before that (the decode's pre-roll). */
@@ -35,7 +35,7 @@ class AudioPacketRing {
   std::vector<EncodedPacket> packets_;
   int64_t firstIndex_ = 0;
   int64_t bytes_ = 0;
-  int64_t ringSeconds_ = 10;
+  int64_t ringUs_ = 10000000;
   int64_t ringMaxBytes_ = 8LL * 1024 * 1024;
 };
 

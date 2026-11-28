@@ -266,9 +266,9 @@ Error codes thrown by file I/O operations:
 | `FILEIO_PERMISSION_DENIED` | Missing permission for the operation |
 | `FILEIO_NOT_FOUND` | Source file/URI does not exist |
 | `FILEIO_ALREADY_EXISTS` | Destination exists and overwrite=false |
-| `FILEIO_READ_ERROR` | Error while reading source |
-| `FILEIO_WRITE_ERROR` | Error while writing destination |
-| `FILEIO_RESOLVE_ERROR` | Resolver could not map source/destination |
+| `FILEIO_READ_FAILED` | Error while reading source |
+| `FILEIO_WRITE_FAILED` | Error while writing destination |
+| `FILEIO_RESOLVE_FAILED` | Resolver could not map source/destination |
 | `FILEIO_CANCELLED` | Operation cancelled via AbortSignal |
 | `FILEIO_PATH_TRAVERSAL_BLOCKED` | App-relative path escaped base directory |
 
@@ -326,8 +326,10 @@ await promise;
 ## Example app
 
 
-| ![Example 1](./images/example/fileio_1.png) | ![Example 2](./images/example/fileio_2.png) | ![Example 3](./images/example/fileio_3.png) |
+| ![File I/O: FileDestination kind picker listing fs, app, contentUri and more](./images/example/fileio_1.png) | ![File I/O: audio source choice with LiveAudioBuffer selected, plus Copy button](./images/example/fileio_2.png) | ![File I/O: audio source choice with Asset Audio File selected](./images/example/fileio_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's File I/O screen — left: the FileDestination kind picker (fs, app, contentUri, contentTree, securityScoped); middle: the audio source choice with LiveAudioBuffer selected, above the Copy and Open document picker buttons; right: the same screen with Asset Audio File selected.*
 
 
 The monorepo example exposes **File I/O** (`example/src/components/ExampleAudioSaveScreen.tsx` / File I/O showcase) as a developer showcase for this API. See [example/README.md](../example/README.md#file-io-showcase).

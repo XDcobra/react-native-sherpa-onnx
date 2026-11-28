@@ -18,7 +18,7 @@ import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
 
 /** v1: only `processingTimeMs` (native punctuate duration in milliseconds). */
-export type OfflinePunctuateResult = {
+export type PunctuateResult = {
   processingTimeMs: number;
   status?: 'complete' | 'partial' | 'failed';
   totalSegments?: number;
@@ -37,13 +37,13 @@ export type OfflinePunctuateResult = {
   };
 };
 
-export type OfflinePunctuationSegmentationMode = 'off' | 'manual' | 'auto';
+export type PunctuationSegmentationMode = 'off' | 'manual' | 'auto';
 
-export type OfflinePunctuateOptions = {
+export type PunctuateOptions = {
   /** Default: `'lower'`. */
   textInputNormalization?: TextInputNormalization;
   segmentation?: {
-    mode?: OfflinePunctuationSegmentationMode;
+    mode?: PunctuationSegmentationMode;
     policy?: SegmentationPolicy;
   };
   errorRecovery?: ErrorRecoveryStrategy;
@@ -61,18 +61,23 @@ export type OfflinePunctuateOptions = {
   signal?: AbortSignal;
 };
 
-export type OfflinePunctuationModelType = 'ct_transformer' | 'auto';
+export type PunctuationModelType = 'ct_transformer' | 'auto';
 
-export type OfflinePunctuationConcreteModelType = 'ct_transformer';
+export type PunctuationConcreteModelType = 'ct_transformer';
 
-export type OfflinePunctuationInitOptionsShared = {
+export const PUNCTUATION_MODEL_TYPES: readonly PunctuationModelType[] = [
+  'ct_transformer',
+  'auto',
+] as const;
+
+export type PunctuationInitializeOptionsShared = {
   numThreads?: number;
   provider?: string;
   debug?: boolean;
 };
 
-export type OfflinePunctuationAutoInitializeOptions =
-  OfflinePunctuationInitOptionsShared & {
+export type PunctuationAutoInitializeOptions =
+  PunctuationInitializeOptionsShared & {
     initMode?: 'auto';
     /** Directory-backed model source used for punctuation initialization. */
     modelSource: FileSource;
@@ -81,30 +86,30 @@ export type OfflinePunctuationAutoInitializeOptions =
      * `'auto'` resolves **offline CT only** (same as `ct_transformer` for native detect).
      * Does not select online/CNN layout.
      */
-    modelType?: OfflinePunctuationModelType;
+    modelType?: PunctuationModelType;
   };
 
-export type OfflinePunctuationCustomInitializeOptions =
-  OfflinePunctuationInitOptionsShared & {
+export type PunctuationCustomInitializeOptions =
+  PunctuationInitializeOptionsShared & {
     initMode: 'custom';
-    modelType: OfflinePunctuationConcreteModelType;
-    customConfig: import('./customConfig').OfflinePunctuationCustomConfig;
+    modelType: PunctuationConcreteModelType;
+    customConfig: import('./customConfig').PunctuationCustomConfig;
   };
 
-export type OfflinePunctuationInitializeOptions =
-  | OfflinePunctuationAutoInitializeOptions
-  | OfflinePunctuationCustomInitializeOptions;
+export type PunctuationInitializeOptions =
+  | PunctuationAutoInitializeOptions
+  | PunctuationCustomInitializeOptions;
 
-export type OfflinePunctuationEngine = {
+export type PunctuationEngine = {
   readonly instanceId: string;
 
   /**
    * Batch punctuation on offline text buffers.
    * Reads from an `OfflineTextBuffer` and writes punctuated text into an
    * offline output buffer.
-   * @throws {Error} `PUNCTUATION_ORCHESTRATION_ERROR` — segmented output was not an offline text buffer.
+   * @throws {Error} `PUNCTUATION_INTERNAL_ERROR` — segmented output was not an offline text buffer.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
-   * @throws {Error} `PUNCTUATION_ERROR` — native punctuate failed.
+   * @throws {Error} `PUNCTUATION_FAILED` — native punctuate failed.
    * @throws {Error} `PUNCTUATION_INSTANCE_NOT_FOUND` — engine was destroyed.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — text buffers or options are invalid.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -112,8 +117,8 @@ export type OfflinePunctuationEngine = {
   punctuate(
     textIn: OfflineTextBufferIdSource,
     textOut: OfflineTextBufferIdSource,
-    options?: OfflinePunctuateOptions
-  ): Promise<OfflinePunctuateResult>;
+    options?: PunctuateOptions
+  ): Promise<PunctuateResult>;
 
   /**
    * Live overload on the offline CT punctuation engine.
@@ -121,8 +126,8 @@ export type OfflinePunctuationEngine = {
    * punctuated committed segments to a live output buffer.
    * Segmentation policy is mandatory for this path.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — live/offline overload mismatch.
-   * @throws {Error} `PUNCTUATION_ERROR` — live segment buffer missing or native pipeline failed.
-   * @throws {Error} `LIVE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PUNCTUATION_FAILED` — live segment buffer missing or native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    */
   punctuate(
     textIn: LiveTextBufferIdSource,
@@ -132,9 +137,9 @@ export type OfflinePunctuationEngine = {
 
   /**
    * Punctuate a plain string into caller-owned `textOut`.
-   * @throws {Error} `PUNCTUATION_ORCHESTRATION_ERROR` — segmented output was not an offline text buffer.
+   * @throws {Error} `PUNCTUATION_INTERNAL_ERROR` — segmented output was not an offline text buffer.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
-   * @throws {Error} `PUNCTUATION_ERROR` — native punctuate failed.
+   * @throws {Error} `PUNCTUATION_FAILED` — native punctuate failed.
    * @throws {Error} `PUNCTUATION_INSTANCE_NOT_FOUND` — engine was destroyed.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — `textOut` or options are invalid.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -142,8 +147,8 @@ export type OfflinePunctuationEngine = {
   punctuateString(
     plain: string,
     textOut: OfflineTextBufferRef,
-    options?: OfflinePunctuateOptions
-  ): Promise<OfflinePunctuateResult>;
+    options?: PunctuateOptions
+  ): Promise<PunctuateResult>;
   destroy(): Promise<void>;
 };
 

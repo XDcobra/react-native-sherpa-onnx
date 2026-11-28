@@ -13,14 +13,14 @@ namespace sherpa_onnx {
 namespace pdf {
 
 /** Stable public error codes (JS / bridge). */
-inline constexpr const char* kErrDisabled = "ERR_PDF_PDFIUM_DISABLED";
-inline constexpr const char* kErrInvalidArgument = "ERR_PDF_INVALID_ARGUMENT";
-inline constexpr const char* kErrOpenFailed = "ERR_PDF_OPEN_FAILED";
-inline constexpr const char* kErrEncrypted = "ERR_PDF_ENCRYPTED";
-inline constexpr const char* kErrNoTextLayer = "ERR_PDF_NO_TEXT_LAYER";
-inline constexpr const char* kErrCancelled = "ERR_PDF_CANCELLED";
-inline constexpr const char* kErrRenderFailed = "ERR_PDF_RENDER_FAILED";
-inline constexpr const char* kErrInternal = "ERR_PDF_INTERNAL";
+inline constexpr const char* kErrDisabled = "PDF_PDFIUM_DISABLED";
+inline constexpr const char* kErrInvalidArgument = "PDF_INVALID_ARGUMENT";
+inline constexpr const char* kErrOpenFailed = "PDF_OPEN_FAILED";
+inline constexpr const char* kErrEncrypted = "PDF_ENCRYPTED";
+inline constexpr const char* kErrNoTextLayer = "PDF_NO_TEXT_LAYER";
+inline constexpr const char* kErrCancelled = "PDF_CANCELLED";
+inline constexpr const char* kErrRenderFailed = "PDF_RENDER_FAILED";
+inline constexpr const char* kErrInternal = "PDF_INTERNAL_ERROR";
 
 using PdfSource = fileio::SeekableSource;
 

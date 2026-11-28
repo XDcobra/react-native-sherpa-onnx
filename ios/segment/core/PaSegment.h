@@ -53,7 +53,8 @@ struct PaTextSegment : PaSegmentBase {
   std::string text;
   int32_t utf16Length = 0;
   std::optional<std::vector<std::string>> tokens;
-  std::optional<std::vector<float>> timestamps;
+  /** Token start times in µs. */
+  std::optional<std::vector<int64_t>> timestampsUs;
   std::optional<std::string> lang;
   std::optional<std::string> metaJson;
 };
@@ -61,7 +62,8 @@ struct PaTextSegment : PaSegmentBase {
 struct PaSpeechSegment : PaSegmentBase {
   std::string sourceAudioBufferId;
   int32_t sampleRate = 0;
-  float durationMs = 0.f;
+  /** Segment length in µs. */
+  int64_t durationUs = 0;
   std::optional<float> confidence;
   std::optional<float> energy;
   std::optional<PaVadInfo> vadInfo;

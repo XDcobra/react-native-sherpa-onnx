@@ -9,7 +9,7 @@ export type {
   LanguageIdInitBridgeOptions,
   OcrInitBridgeOptions,
   OcrRecognizeBridgeOptions,
-  OnlineSttInitBridgeOptions,
+  StreamingSttInitBridgeOptions,
   PunctuationInitBridgeOptions,
   SeparationInitBridgeOptions,
   SpeakerEmbeddingInitBridgeOptions,

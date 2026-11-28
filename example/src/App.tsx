@@ -7,16 +7,35 @@ import { Platform, PermissionsAndroid, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './navigation/RootNavigator';
 import { DeviceProvidersProvider } from './providers/DeviceProvidersContext';
+import { matrixRequestExists } from './screens/composition/compositionMatrix';
+import { syncRequestExists } from './screens/composition/syncBench';
+import { benchRequestExists } from './screens/video-preview/previewBench';
 import { previewChecksRequested } from './screens/video-preview/previewChecks';
+import { timelineRequestExists } from './screens/composition/timelineBench';
+import { modelChecksRequestExists, runModelChecks } from './modelChecks';
 import { releaseChecksRequested, runReleaseChecks } from './releaseChecks';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-// A preview checks request in the documents dir opens the Video preview screen.
-async function openPreviewChecksIfRequested() {
-  if (await previewChecksRequested()) {
+// An export matrix request in the documents dir opens the Composition screen,
+// as does a sync run request (`p5-sync`); a preview bench or a preview checks
+// request opens the Video preview screen; a model checks request
+// (`model-checks`) runs one init and one call per engine family on the
+// bundled models.
+async function openMatrixIfRequested() {
+  if (await matrixRequestExists()) {
+    navigationRef.navigate('Composition', { autoMatrix: true });
+  } else if (await syncRequestExists()) {
+    navigationRef.navigate('Composition', { autoSync: true });
+  } else if (await benchRequestExists()) {
+    navigationRef.navigate('VideoPreview', { autoBench: true });
+  } else if (await previewChecksRequested()) {
     navigationRef.navigate('VideoPreview');
+  } else if (await timelineRequestExists()) {
+    navigationRef.navigate('Composition', { autoTimeline: true });
+  } else if (await modelChecksRequestExists()) {
+    await runModelChecks();
   }
 }
 
@@ -56,7 +75,7 @@ export default function App() {
           <View style={styles.content}>
             <NavigationContainer
               ref={navigationRef}
-              onReady={openPreviewChecksIfRequested}
+              onReady={openMatrixIfRequested}
             >
               <RootNavigator />
             </NavigationContainer>

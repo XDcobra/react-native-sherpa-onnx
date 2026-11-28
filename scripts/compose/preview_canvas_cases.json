@@ -1,0 +1,203 @@
+{
+ "cases": [
+  {
+   "name": "pv_rot0_plain",
+   "clip": "pv_rot0.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000
+  },
+  {
+   "name": "pv_rot0_9x16_fit_blur",
+   "clip": "pv_rot0.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "background": {
+     "blur": {
+      "radius": 0.037037037037037035
+     }
+    }
+   },
+   "fit": "fit"
+  },
+  {
+   "name": "pv_rot0_4x5_fill",
+   "clip": "pv_rot0.mp4",
+   "renderer": "auto",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1350,
+    "background": {
+     "color": "#1d4ed8"
+    }
+   },
+   "fit": "fill"
+  },
+  {
+   "name": "pv_rot90_plain",
+   "clip": "pv_rot90.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000
+  },
+  {
+   "name": "pv_rot90_9x16_fit_blur",
+   "clip": "pv_rot90.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "background": {
+     "blur": {
+      "radius": 0.037037037037037035
+     }
+    }
+   },
+   "fit": "fit"
+  },
+  {
+   "name": "pv_rot90_4x5_fill",
+   "clip": "pv_rot90.mp4",
+   "renderer": "auto",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1350,
+    "background": {
+     "color": "#1d4ed8"
+    }
+   },
+   "fit": "fill"
+  },
+  {
+   "name": "pv_rot180_plain",
+   "clip": "pv_rot180.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000
+  },
+  {
+   "name": "pv_rot180_9x16_fit_blur",
+   "clip": "pv_rot180.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "background": {
+     "blur": {
+      "radius": 0.037037037037037035
+     }
+    }
+   },
+   "fit": "fit"
+  },
+  {
+   "name": "pv_rot180_4x5_fill",
+   "clip": "pv_rot180.mp4",
+   "renderer": "auto",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1350,
+    "background": {
+     "color": "#1d4ed8"
+    }
+   },
+   "fit": "fill"
+  },
+  {
+   "name": "pv_rot270_plain",
+   "clip": "pv_rot270.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000
+  },
+  {
+   "name": "pv_rot270_9x16_fit_blur",
+   "clip": "pv_rot270.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "background": {
+     "blur": {
+      "radius": 0.037037037037037035
+     }
+    }
+   },
+   "fit": "fit"
+  },
+  {
+   "name": "pv_rot270_4x5_fill",
+   "clip": "pv_rot270.mp4",
+   "renderer": "auto",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1350,
+    "background": {
+     "color": "#1d4ed8"
+    }
+   },
+   "fit": "fill"
+  },
+  {
+   "name": "pv_rot90_1x1_fit_colour_crop",
+   "clip": "pv_rot90.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1080,
+    "height": 1080,
+    "background": {
+     "color": "#1d4ed8"
+    }
+   },
+   "fit": "fit",
+   "crop": {
+    "x": 0.3,
+    "y": 0.6,
+    "zoom": 1.7
+   }
+  },
+  {
+   "name": "pv_rot270_16x9_fit_blur",
+   "clip": "pv_rot270.mp4",
+   "renderer": "compositor",
+   "playMs": 1500,
+   "parityAtUs": 1000000,
+   "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "background": {
+     "blur": {
+      "radius": 0.037037037037037035
+     }
+    }
+   },
+   "fit": "fit"
+  },
+  {
+   "name": "pv_rot90_legacy",
+   "clip": "pv_rot90.mp4",
+   "renderer": "legacy",
+   "playMs": 1500
+  }
+ ]
+}

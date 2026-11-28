@@ -167,7 +167,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
           location?.assetsPath()
         } catch (e: Exception) {
           null
-        } ?: throw FileIOException(FileIOErrorCodes.RESOLVE_ERROR, "Cannot resolve PAD pack: $packName")
+        } ?: throw FileIOException(FileIOErrorCodes.RESOLVE_FAILED, "Cannot resolve PAD pack: $packName")
 
         val file = File(assetPackPath, path)
         if (!file.exists()) throw FileIOException(FileIOErrorCodes.NOT_FOUND, "PAD asset not found: ${file.absolutePath}")
@@ -246,7 +246,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         if (len != null && len <= 0L) {
           handle.close()
           throw FileIOException(
-            FileIOErrorCodes.READ_ERROR,
+            FileIOErrorCodes.READ_FAILED,
             "file descriptor has no seekable length",
           )
         }
@@ -313,7 +313,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
           resolver.openOutputStream(uri, "w")
         } catch (e: SecurityException) {
           throw FileIOException(FileIOErrorCodes.PERMISSION_DENIED, "No permission for URI: $uriStr", e)
-        } ?: throw FileIOException(FileIOErrorCodes.WRITE_ERROR, "Cannot open output stream for URI: $uriStr")
+        } ?: throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Cannot open output stream for URI: $uriStr")
         WriteHandle.Stream(outputStream, uri)
       }
 
@@ -332,15 +332,15 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         } catch (e: SecurityException) {
           throw FileIOException(FileIOErrorCodes.PERMISSION_DENIED, "No permission for tree URI: $treeUriStr", e)
         } catch (e: Exception) {
-          throw FileIOException(FileIOErrorCodes.WRITE_ERROR, "Failed to create document in tree: ${e.message}", e)
+          throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Failed to create document in tree: ${e.message}", e)
         }
 
         // SAF tree document: always OutputStream. Audio encode uses a temp file then copies (see SherpaOnnxModule).
         val outputStream = try {
           resolver.openOutputStream(docUri, "w")
         } catch (e: Exception) {
-          throw FileIOException(FileIOErrorCodes.WRITE_ERROR, "Cannot open output stream for created document", e)
-        } ?: throw FileIOException(FileIOErrorCodes.WRITE_ERROR, "Output stream is null for created document")
+          throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Cannot open output stream for created document", e)
+        } ?: throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Output stream is null for created document")
         WriteHandle.Stream(outputStream, docUri)
       }
 
@@ -429,7 +429,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
       } catch (_: Exception) {
       }
       throw FileIOException(
-        FileIOErrorCodes.READ_ERROR,
+        FileIOErrorCodes.READ_FAILED,
         "Failed to materialize stream source for demux: ${e.message}",
         e,
       )
@@ -450,7 +450,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         } catch (_: Exception) {
         }
         throw FileIOException(
-          FileIOErrorCodes.WRITE_ERROR,
+          FileIOErrorCodes.WRITE_FAILED,
           "Failed to commit nofd cache file: ${e.message}",
           e,
         )
@@ -546,13 +546,13 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
       )
     } catch (e: java.io.IOException) {
       throw FileIOException(
-        FileIOErrorCodes.WRITE_ERROR,
+        FileIOErrorCodes.WRITE_FAILED,
         "Failed to materialize APK asset to cache: $assetPath — ${e.message}",
         e,
       )
     } catch (e: Exception) {
       throw FileIOException(
-        FileIOErrorCodes.READ_ERROR,
+        FileIOErrorCodes.READ_FAILED,
         "Failed to read APK asset: $assetPath — ${e.message}",
         e,
       )

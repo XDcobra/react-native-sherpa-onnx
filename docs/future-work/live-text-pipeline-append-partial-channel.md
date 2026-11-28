@@ -39,7 +39,7 @@ We anticipate use cases that need **native** reactions to **partial** updates as
    pipelineAppendTrigger: 'both'      // future: segment + partial (each throttled appropriately)
    ```
 
-   Naming is illustrative; final names should align with `CreateLiveTextBufferOptions` / streaming STT factory options.
+   Naming is illustrative; final names should align with `CreateEmptyLiveTextBufferOptions` / streaming STT factory options.
 
 3. **Throttling** for partial-driven append signals is **mandatory** if this channel exists (same idea as `partialEventMinIntervalMs` for JS partial emission): avoid bridge or internal storms when the recogniser refreshes hypotheses tens of times per second.
 

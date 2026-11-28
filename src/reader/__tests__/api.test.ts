@@ -26,7 +26,7 @@ const mockText = {
   createEmptyOfflineTextBuffer: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
 };
-const mockImages = { releaseOfflineImageBuffer: jest.fn() };
+const mockImages = { releasePipelineImageBuffer: jest.fn() };
 
 jest.mock('react-native', () => ({
   TurboModuleRegistry: { getEnforcing: () => mockNative },
@@ -42,7 +42,7 @@ jest.mock('../../document', () => ({
     mockDocument.extractDocumentText(...a),
   extractDocumentImages: (...a: unknown[]) =>
     mockDocument.extractDocumentImages(...a),
-  DocumentErrorCode: { NO_IMAGES: 'ERR_DOC_NO_IMAGES' },
+  DocumentErrorCode: { NO_IMAGES: 'DOCUMENT_NO_IMAGES' },
 }));
 
 jest.mock('../../pdf', () => ({
@@ -60,8 +60,8 @@ jest.mock('../../textbuffer', () => ({
 }));
 
 jest.mock('../../imagebuffer', () => ({
-  releaseOfflineImageBuffer: (...a: unknown[]) =>
-    mockImages.releaseOfflineImageBuffer(...a),
+  releasePipelineImageBuffer: (...a: unknown[]) =>
+    mockImages.releasePipelineImageBuffer(...a),
 }));
 
 import {
@@ -110,7 +110,7 @@ describe('reader api', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockText.releasePipelineTextBuffer.mockResolvedValue(undefined);
-    mockImages.releaseOfflineImageBuffer.mockResolvedValue(undefined);
+    mockImages.releasePipelineImageBuffer.mockResolvedValue(undefined);
     mockDocument.detectDocumentFormat.mockResolvedValue('epub');
   });
 
@@ -138,7 +138,7 @@ describe('reader api', () => {
 
   it('maps native reader error codes', async () => {
     mockNative.createReaderDocument.mockRejectedValue(
-      new Error('ERR_READER_NO_STRUCTURE: Text buffer has no reading structure')
+      new Error('READER_NO_STRUCTURE: Text buffer has no reading structure')
     );
     await expect(
       createReaderDocument({ text: 'txt_off_1', documentKey: 'k' })
@@ -227,9 +227,10 @@ describe('reader api', () => {
           type: 'paragraph',
           textHash: '0123456789abcdef',
           text: 'Plain italic and bold text.',
+          textRange: { utf16Start: 100, utf16End: 127 },
           styles: [
-            { start: 6, end: 12, italic: true },
-            { start: 17, end: 21, bold: true },
+            { utf16Start: 6, utf16End: 12, italic: true },
+            { utf16Start: 17, utf16End: 21, bold: true },
           ],
         },
         { id: 's0.b2', index: 1, text: 'No styles.' },
@@ -243,10 +244,11 @@ describe('reader api', () => {
     );
     const [styled, plain] = blocks;
     expect(styled?.styles).toEqual([
-      { start: 6, end: 12, italic: true },
-      { start: 17, end: 21, bold: true },
+      { utf16Start: 6, utf16End: 12, italic: true },
+      { utf16Start: 17, utf16End: 21, bold: true },
     ]);
     expect(styled?.text?.slice(6, 12)).toBe('italic');
+    expect(styled?.textRange).toEqual({ utf16Start: 100, utf16End: 127 });
     expect(plain?.styles).toBeUndefined();
   });
 
@@ -289,10 +291,10 @@ describe('reader api', () => {
       'feed'
     );
     expect(mockText.releasePipelineTextBuffer).toHaveBeenCalled();
-    expect(mockImages.releaseOfflineImageBuffer).not.toHaveBeenCalled();
+    expect(mockImages.releasePipelineImageBuffer).not.toHaveBeenCalled();
     mockNative.releaseReaderDocument.mockResolvedValue(true);
     await releaseReaderDocument(doc);
-    expect(mockImages.releaseOfflineImageBuffer).toHaveBeenCalledWith(
+    expect(mockImages.releasePipelineImageBuffer).toHaveBeenCalledWith(
       'img_off_9'
     );
   });
@@ -330,7 +332,7 @@ describe('reader api', () => {
     expect(mockDocument.extractDocumentText).not.toHaveBeenCalled();
     mockNative.releaseReaderDocument.mockResolvedValue(true);
     await releaseReaderDocument(doc);
-    expect(mockImages.releaseOfflineImageBuffer).toHaveBeenCalledWith(
+    expect(mockImages.releasePipelineImageBuffer).toHaveBeenCalledWith(
       'img_off_7'
     );
   });
@@ -380,7 +382,7 @@ describe('reader api', () => {
     });
     mockDocument.extractDocumentText.mockResolvedValue({});
     mockDocument.extractDocumentImages.mockRejectedValue(
-      Object.assign(new Error('no images'), { code: 'ERR_DOC_NO_IMAGES' })
+      Object.assign(new Error('no images'), { code: 'DOCUMENT_NO_IMAGES' })
     );
     mockNative.computeFileSourceSha256.mockResolvedValue('feed');
     mockNative.createReaderDocument.mockResolvedValue(JSON.stringify(SUMMARY));
@@ -422,8 +424,8 @@ describe('reader api', () => {
 
   it('reads the sentences of blocks in one call', async () => {
     const sentences = [
-      { blockId: 's0.b1', index: 0, start: 0, end: 12 },
-      { blockId: 's0.b1', index: 1, start: 13, end: 30 },
+      { blockId: 's0.b1', index: 0, utf16Start: 0, utf16End: 12 },
+      { blockId: 's0.b1', index: 1, utf16Start: 13, utf16End: 30 },
     ];
     mockNative.getReaderSentences.mockResolvedValue(JSON.stringify(sentences));
     await expect(
@@ -440,12 +442,12 @@ describe('reader api', () => {
     expect(mockNative.getReaderSentences).not.toHaveBeenCalled();
     mockNative.getReaderSentences.mockRejectedValue(
       Object.assign(new Error('Unknown block ID: s9.b9'), {
-        code: 'ERR_READER_INVALID_ARGUMENT',
+        code: 'READER_INVALID_ARGUMENT',
       })
     );
     await expect(
       getReaderSentences(SUMMARY as never, ['s9.b9'])
-    ).rejects.toMatchObject({ code: 'ERR_READER_INVALID_ARGUMENT' });
+    ).rejects.toMatchObject({ code: 'READER_INVALID_ARGUMENT' });
   });
 
   it('maps text-buffer ranges to reader ranges in one call', async () => {

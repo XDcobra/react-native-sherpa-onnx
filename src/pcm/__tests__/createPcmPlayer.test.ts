@@ -4,6 +4,8 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     createPcmPlayer: jest.fn(),
     resumePcmPlayer: jest.fn(),
     destroyPcmPlayer: jest.fn(),
+    seekPcmPlayer: jest.fn(),
+    getPcmPlayerStatus: jest.fn(),
   },
 }));
 
@@ -36,6 +38,8 @@ const mockNative = SherpaOnnx as unknown as {
   createPcmPlayer: jest.Mock;
   resumePcmPlayer: jest.Mock;
   destroyPcmPlayer: jest.Mock;
+  seekPcmPlayer: jest.Mock;
+  getPcmPlayerStatus: jest.Mock;
 };
 
 const BUFFER_ID = 'off_00000000-0000-0000-0000-000000000001';
@@ -60,17 +64,17 @@ describe('createPcmPlayer start options', () => {
     );
   });
 
-  test('passes startMs and autoplay: false to native', async () => {
+  test('passes startAtUs and autoplay: false to native', async () => {
     const player = await createPcmPlayer(BUFFER_ID, {
       volume: 0.5,
-      startMs: 1250,
+      startAtUs: 1_250_000,
       autoplay: false,
     });
     expect(mockNative.createPcmPlayer).toHaveBeenCalledWith(
       player.playerId,
       BUFFER_ID,
       0.5,
-      1250,
+      1_250_000,
       false
     );
 
@@ -78,17 +82,17 @@ describe('createPcmPlayer start options', () => {
     expect(mockNative.resumePcmPlayer).toHaveBeenCalledWith(player.playerId);
   });
 
-  test('startMs: 0 is passed as an explicit start position', async () => {
-    await createPcmPlayer(BUFFER_ID, { startMs: 0 });
+  test('startAtUs: 0 is passed as an explicit start position', async () => {
+    await createPcmPlayer(BUFFER_ID, { startAtUs: 0 });
     const args = mockNative.createPcmPlayer.mock.calls[0];
     expect(args[3]).toBe(0);
     expect(args[4]).toBe(true);
   });
 
-  test('autoplay: true with startMs keeps autoplay on', async () => {
-    await createPcmPlayer(BUFFER_ID, { startMs: 500, autoplay: true });
+  test('autoplay: true with startAtUs keeps autoplay on', async () => {
+    await createPcmPlayer(BUFFER_ID, { startAtUs: 500_000, autoplay: true });
     const args = mockNative.createPcmPlayer.mock.calls[0];
-    expect(args[3]).toBe(500);
+    expect(args[3]).toBe(500_000);
     expect(args[4]).toBe(true);
   });
 
@@ -97,10 +101,10 @@ describe('createPcmPlayer start options', () => {
     ['NaN', Number.NaN],
     ['Infinity', Number.POSITIVE_INFINITY],
     ['a string', '100' as unknown as number],
-  ])('rejects startMs that is %s', async (_label, startMs) => {
+  ])('rejects startAtUs that is %s', async (_label, startAtUs) => {
     await expect(
       createPcmPlayer(BUFFER_ID, {
-        startMs,
+        startAtUs,
         onEnded: jest.fn(),
         onPosition: jest.fn(),
       })
@@ -123,23 +127,23 @@ describe('createPcmPlayer start options', () => {
   test('subscribes listeners before native create and removes them when it fails', async () => {
     mockNative.createPcmPlayer.mockImplementation(async () => {
       expect(mockAddListener).toHaveBeenCalledTimes(2);
-      throw Object.assign(new Error('boom'), { code: 'PCM_PLAYER_ERROR' });
+      throw Object.assign(new Error('boom'), { code: 'PCM_PLAYER_FAILED' });
     });
     await expect(
       createPcmPlayer(BUFFER_ID, {
-        startMs: 2000,
+        startAtUs: 2_000_000,
         autoplay: false,
         onEnded: jest.fn(),
         onPosition: jest.fn(),
       })
-    ).rejects.toMatchObject({ code: 'PCM_PLAYER_ERROR' });
+    ).rejects.toMatchObject({ code: 'PCM_PLAYER_FAILED' });
     expect(mockRemove).toHaveBeenCalledTimes(2);
   });
 
   test('onPosition forwards the native position for its own player only', async () => {
     const onPosition = jest.fn();
     const player = await createPcmPlayer(BUFFER_ID, {
-      startMs: 3000,
+      startAtUs: 3_000_000,
       onPosition,
     });
     const positionCall = mockAddListener.mock.calls.find(
@@ -147,17 +151,65 @@ describe('createPcmPlayer start options', () => {
     );
     expect(positionCall).toBeDefined();
     const handler = positionCall![1];
-    handler({ playerId: 'other', bufferId: BUFFER_ID, positionMs: 0 });
+    handler({ playerId: 'other', bufferId: BUFFER_ID, positionUs: 0 });
     handler({
       playerId: player.playerId,
       bufferId: BUFFER_ID,
-      positionMs: 3000,
+      positionUs: 3_000_000,
     });
     expect(onPosition).toHaveBeenCalledTimes(1);
     expect(onPosition).toHaveBeenCalledWith({
       playerId: player.playerId,
       bufferId: BUFFER_ID,
-      positionMs: 3000,
+      positionUs: 3_000_000,
+    });
+  });
+});
+
+describe('PcmPlayer seek, status and destroy', () => {
+  beforeEach(() => {
+    mockNative.createPcmPlayer.mockReset().mockResolvedValue(undefined);
+    mockNative.destroyPcmPlayer.mockReset().mockResolvedValue(undefined);
+    mockNative.seekPcmPlayer.mockReset().mockResolvedValue(undefined);
+    mockNative.getPcmPlayerStatus.mockReset();
+  });
+
+  test('seekTo passes the position in microseconds', async () => {
+    const player = await createPcmPlayer(BUFFER_ID);
+    await player.seekTo(2_500_000);
+    expect(mockNative.seekPcmPlayer).toHaveBeenCalledWith(
+      player.playerId,
+      2_500_000
+    );
+    await expect(player.seekTo(Number.NaN)).rejects.toMatchObject({
+      code: 'PCM_PLAYER_INVALID_CONFIG',
+    });
+  });
+
+  test('getStatus reads the state and the position in microseconds', async () => {
+    const player = await createPcmPlayer(BUFFER_ID);
+    mockNative.getPcmPlayerStatus.mockResolvedValue({
+      playerId: player.playerId,
+      bufferId: BUFFER_ID,
+      state: 'paused',
+      positionUs: 1_500_000,
+    });
+    await expect(player.getStatus()).resolves.toEqual({
+      playerId: player.playerId,
+      bufferId: BUFFER_ID,
+      state: 'paused',
+      positionUs: 1_500_000,
+    });
+  });
+
+  test('a destroyed player rejects with PCM_PLAYER_DESTROYED', async () => {
+    const player = await createPcmPlayer(BUFFER_ID);
+    await player.destroy();
+    await expect(player.seekTo(0)).rejects.toMatchObject({
+      code: 'PCM_PLAYER_DESTROYED',
+    });
+    await expect(player.getStatus()).rejects.toMatchObject({
+      code: 'PCM_PLAYER_DESTROYED',
     });
   });
 });

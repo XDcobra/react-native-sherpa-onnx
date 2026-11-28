@@ -102,7 +102,7 @@ TEST(LiveAudio, LiveEntryAudioWriter) {
 // stream's start that is the packet with the AAC priming before 0.
 TEST(LiveAudio, RingKeepsThePreRollOfThePacketAtTheVideoStart) {
   AudioPacketRing ring;
-  ring.Configure(10, 1024 * 1024);
+  ring.Configure(10'000'000, 1024 * 1024);  // 10 s in µs
   AudioTimeline tl;
   // AAC at 48 kHz: 1024 samples = 21333 us, the first packet is the priming.
   for (int i = 0; i < 10; ++i) {
@@ -123,7 +123,7 @@ TEST(LiveAudio, RingKeepsThePreRollOfThePacketAtTheVideoStart) {
 // where its newest packet ends, not where that packet starts.
 TEST(LiveAudio, TheTimelineKeepsThePacketLength) {
   AudioPacketRing ring;
-  ring.Configure(10, 1024 * 1024);
+  ring.Configure(10'000'000, 1024 * 1024);  // 10 s in µs
   AudioTimeline tl;
   for (int i = 0; i < 3; ++i) {
     auto p = AudioPkt(i * 21333, 64);
@@ -133,12 +133,12 @@ TEST(LiveAudio, TheTimelineKeepsThePacketLength) {
   EXPECT_EQ(tl.endUs(), 2 * 21333 + 13333);
 }
 
-// The ring's own time window (ringSeconds back from the newest packet) keeps
+// The ring's own time window (ringUs back from the newest packet) keeps
 // the pre-roll of its first packet too, so a video ring of the same length
 // still has the audio its oldest frame needs.
 TEST(LiveAudio, TheRingWindowKeepsThePreRollOfItsStart) {
   AudioPacketRing ring;
-  ring.Configure(1, 1024 * 1024);
+  ring.Configure(1'000'000, 1024 * 1024);  // 1 s in µs
   AudioTimeline tl;
   for (int i = 0; i < 100; ++i) {
     ASSERT_TRUE(ring.Append(AudioPkt(i * 21333, 64), &tl).ok);

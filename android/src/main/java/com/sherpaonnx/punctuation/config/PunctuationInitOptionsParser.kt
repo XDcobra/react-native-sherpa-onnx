@@ -3,7 +3,7 @@ package com.sherpaonnx.punctuation.config
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.bridge.InitModeModelPathsParser
 
-/** Parse `initializeOfflinePunctuation` / `initializeOnlinePunctuation` TurboModule maps. */
+/** Parse `initializePunctuation` / `initializeStreamingPunctuation` TurboModule maps. */
 internal object PunctuationInitOptionsParser {
   data class Parsed(
     val initMode: String,

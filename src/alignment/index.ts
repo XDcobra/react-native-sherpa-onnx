@@ -2,7 +2,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
 import type { QuantizationPreference } from '../download/types';
-import type { AlignmentModelFamily } from './types';
+import type { AlignmentModelType } from './types';
 import {
   isDetectionSource,
   normalizeQuantization,
@@ -17,6 +17,7 @@ import {
 import { ModelCategory } from '../download/types';
 
 export { createAlignment } from './engine';
+export { ALIGNMENT_MODEL_TYPES } from './types';
 export type { AlignmentEngine, AlignmentEngineOptions } from './engine';
 export {
   assertAlignmentCustomConfig,
@@ -41,7 +42,6 @@ export {
 export type {
   AlignmentModelProfile,
   AlignmentPackProfileId,
-  AlignmentConcreteModelFamily as AlignmentPackFamily,
 } from './modelProfiles';
 export {
   getRomanizer,
@@ -67,8 +67,8 @@ export type {
   AlignmentAccurateModelAuto,
   AlignmentAccurateModelConfig,
   AlignmentAccurateModelCustom,
-  AlignmentConcreteModelFamily,
-  AlignmentModelFamily,
+  AlignmentConcreteModelType,
+  AlignmentModelType,
   AlignmentProgressCallbacks,
   AlignTextToAudioWriteResult,
   AlignmentAccurateSegmentationConfig,
@@ -76,7 +76,6 @@ export type {
   AlignmentCancelOptions,
   AlignmentVadSegmentationConfig,
   AlignmentChunkTimeline,
-  AlignmentDetectResult,
   AlignmentGranularity,
   AlignmentMappingStrategy,
   AlignmentWarning,
@@ -96,13 +95,13 @@ export type { OrchestrationCancelledError } from '../pipeline/cancellation';
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectAlignmentModel(
   source: FileSource,
   options?: {
-    modelType?: AlignmentModelFamily;
+    modelType?: AlignmentModelType;
     quantization?: QuantizationPreference;
   }
 ): Promise<AlignmentDetectModelResult> {

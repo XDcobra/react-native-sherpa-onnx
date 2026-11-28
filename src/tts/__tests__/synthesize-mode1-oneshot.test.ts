@@ -3,7 +3,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   default: {
     initializeTts: jest.fn(),
     synthesizeTts: jest.fn(),
-    unloadTts: jest.fn(),
+    destroyTts: jest.fn(),
     getTtsSampleRate: jest.fn(),
     getTtsNumSpeakers: jest.fn(),
   },
@@ -53,7 +53,7 @@ jest.mock('../orchestrate', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createTTS } from '../index';
+import { createTts } from '../index';
 import { runOfflineTtsPipeline } from '../orchestrate';
 import type { OfflineAudioBufferRef } from '../../audiobuffer/types';
 import type { OfflineTextBufferRef } from '../../textbuffer/types';
@@ -69,7 +69,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
   const native = SherpaOnnx as unknown as {
     initializeTts: jest.Mock;
     synthesizeTts: jest.Mock;
-    unloadTts: jest.Mock;
+    destroyTts: jest.Mock;
     getTtsSampleRate: jest.Mock;
     getTtsNumSpeakers: jest.Mock;
   };
@@ -81,13 +81,13 @@ describe('tts synthesize mode 1 (one-shot)', () => {
       detectedModels: [{ type: 'vits', modelDir: '/models/tts' }],
     });
     native.synthesizeTts.mockResolvedValue(undefined);
-    native.unloadTts.mockResolvedValue(undefined);
+    native.destroyTts.mockResolvedValue(undefined);
     native.getTtsSampleRate.mockResolvedValue(22050);
     native.getTtsNumSpeakers.mockResolvedValue(1);
   });
 
   it('uses direct native synth path by default and returns complete result', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -109,7 +109,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
   });
 
   it('rejects one-shot synthesis when signal is already aborted', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
     const controller = new AbortController();
@@ -125,7 +125,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
   });
 
   it('keeps one-shot path when segmentation mode is explicitly off', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -140,7 +140,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
   });
 
   it('rejects segmentation.policy when mode is off', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 
@@ -158,7 +158,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
   });
 
   it('rejects manual segmentation mode in offline synth API', async () => {
-    const tts = await createTTS({
+    const tts = await createTts({
       modelSource: { kind: 'fs', path: '/models/tts' },
     });
 

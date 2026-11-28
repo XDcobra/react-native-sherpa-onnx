@@ -23,7 +23,7 @@ const char* kClip = "test/fixtures/videobuffer/h264_720p_5s_b.mp4";
 
 std::shared_ptr<LiveVideoEntry> NewLive() {
   LiveVideoOptions opts;
-  opts.ringSeconds = 30;
+  opts.ringUs = 30000000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto r = VideoRegistry::Instance().CreateLive(opts);
   EXPECT_TRUE(r.ok());

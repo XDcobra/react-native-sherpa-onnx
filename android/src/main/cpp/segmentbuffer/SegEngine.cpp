@@ -330,13 +330,13 @@ size_t seg_utf8_custom_delimiter_prefix_len_first(const std::string &remaining,
 bool seg_validate_boundary_chars(const std::vector<std::string> &chars, std::string *errorCode,
                                  std::string *error) {
   if (chars.size() > 128) {
-    return seg_fail(errorCode, error, "POLICY_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                     "sentenceBoundaryChars must have at most 128 entries");
   }
   for (const auto &s : chars) {
     if (s.empty()) continue;
     if (txt_utf16_length(s) > 64) {
-      return seg_fail(errorCode, error, "POLICY_INVALID",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                       "sentenceBoundaryChars entries must be at most 64 characters");
     }
   }
@@ -379,7 +379,7 @@ bool seg_parse_domain(const std::string &raw, SegEngineDomain *out, std::string 
     if (out) *out = SegEngineDomain::Speech;
     return true;
   }
-  return seg_fail(errorCode, error, "POLICY_INVALID",
+  return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                   "Unsupported segmentation domain: " + raw);
 }
 
@@ -400,7 +400,7 @@ std::string seg_add_punctuation_or_throw(const std::string &instanceId, const st
   std::string out;
   if (sherpaonnx_punct_online_add_punctuation_if_exists(instanceId, text, &out)) return out;
   if (sherpaonnx_punct_offline_add_punctuation_if_exists(instanceId, text, &out)) return out;
-  throw std::runtime_error("POLICY_PUNCTUATION_INSTANCE_NOT_FOUND: Punctuation instance not found: " +
+  throw std::runtime_error("SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND: Punctuation instance not found: " +
                            instanceId);
 }
 
@@ -545,9 +545,8 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   if (!live || live->sampleRate <= 0) return false;
 
   const int64_t lengthSamples = endSampleExclusive - engine->segmentStartSample;
-  const int durationMs =
-      static_cast<int>((static_cast<double>(lengthSamples) * 1000.0) / live->sampleRate);
-  if (durationMs <= 0) return false;
+  const int64_t durationUs = seg_frames_to_us(lengthSamples, live->sampleRate);
+  if (durationUs <= 0) return false;
 
   const std::string payloadJson = seg_vad_payload_json(true, score);
   std::string segmentId;
@@ -556,7 +555,7 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId,
       static_cast<int>(engine->segmentStartSample), static_cast<int>(endSampleExclusive),
-      live->sampleRate, durationMs, false, 0.0, payloadJson, &segmentId, &segmentIndex, &err,
+      live->sampleRate, durationUs, false, 0.0, payloadJson, &segmentId, &segmentIndex, &err,
       false);
   if (!ok) return false;
 
@@ -584,9 +583,8 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   auto live = pa_get_live_entry(engine->attachedBufferId);
   if (!live || live->sampleRate <= 0) return false;
 
-  const int durationMs = static_cast<int>(
-      ((static_cast<double>(endSampleExclusive - startSample)) * 1000.0) / live->sampleRate);
-  if (durationMs <= 0) return false;
+  const int64_t durationUs = seg_frames_to_us(endSampleExclusive - startSample, live->sampleRate);
+  if (durationUs <= 0) return false;
 
   const std::string payloadJson = seg_vad_payload_json(false, 0.0);
   std::string segmentId;
@@ -594,7 +592,7 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   std::string err;
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId, static_cast<int>(startSample),
-      static_cast<int>(endSampleExclusive), live->sampleRate, durationMs, false, 0.0, payloadJson,
+      static_cast<int>(endSampleExclusive), live->sampleRate, durationUs, false, 0.0, payloadJson,
       &segmentId, &segmentIndex, &err, false);
   if (!ok) return false;
 
@@ -641,7 +639,7 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
     if (engine->policy.evaluator == "text_punctuation_assisted") {
       if (engine->policy.punctuationInstanceId.empty()) {
         throw std::runtime_error(
-            "POLICY_PUNCTUATION_INSTANCE_NOT_FOUND: text_punctuation_assisted requires "
+            "SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND: text_punctuation_assisted requires "
             "punctuationInstanceId");
       }
       if (engine->policy.sentenceBoundary) {
@@ -794,16 +792,16 @@ bool seg_validate_text_evaluator(const SegEnginePolicy &policy, bool requireInst
                                  std::string *errorCode, std::string *error) {
   if (!(policy.evaluator == "text_synthetic_auto" ||
         policy.evaluator == "text_punctuation_assisted")) {
-    return seg_fail(errorCode, error, "POLICY_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                     "Policy evaluator '" + policy.evaluator + "' is invalid for text domain");
   }
   if (policy.evaluator == "text_punctuation_assisted") {
     if (policy.punctuationInstanceId.empty()) {
-      return seg_fail(errorCode, error, "POLICY_PUNCTUATION_INSTANCE_NOT_FOUND",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND",
                       "text_punctuation_assisted requires policy.punctuationInstanceId");
     }
     if (requireInstance && !seg_punctuation_instance_exists(policy.punctuationInstanceId)) {
-      return seg_fail(errorCode, error, "POLICY_PUNCTUATION_INSTANCE_NOT_FOUND",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND",
                       "Punctuation instance not found for segmentation policy: " +
                           policy.punctuationInstanceId);
     }
@@ -816,11 +814,11 @@ bool seg_validate_speech_evaluator_live(const SegEnginePolicy &policy, std::stri
   if (!(policy.evaluator == "speech_energy_silence" || policy.evaluator == "speech_vad_model" ||
         policy.evaluator == "speech_pyannote_segmentation" ||
         policy.evaluator == "continuous_frames")) {
-    return seg_fail(errorCode, error, "POLICY_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                     "Policy evaluator '" + policy.evaluator + "' is invalid for speech domain");
   }
   if (policy.evaluator == "speech_pyannote_segmentation") {
-    return seg_fail(errorCode, error, "POLICY_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                     "Policy evaluator 'speech_pyannote_segmentation' is offline-only and invalid "
                     "for live attach");
   }
@@ -836,7 +834,7 @@ bool seg_segment_offline_text(const std::string &bufferId, const SegEnginePolicy
   std::string viewCode;
   std::string viewMsg;
   if (!txt_acquire_offline_text_view(bufferId, /*allowEmpty=*/false, &textView, &viewCode, &viewMsg)) {
-    return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                     viewMsg.empty() ? "Offline text buffer not found" : viewMsg);
   }
   // Hold entry for the whole run; local string needed for UTF-16 slicing / punct mutation.
@@ -849,7 +847,7 @@ bool seg_segment_offline_text(const std::string &bufferId, const SegEnginePolicy
       text = seg_add_punctuation_or_throw(p.punctuationInstanceId,
                                           std::string(textView.data, textView.bytes));
     } catch (const std::exception &e) {
-      return seg_fail(errorCode, error, "POLICY_PUNCTUATION_INSTANCE_NOT_FOUND", e.what());
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND", e.what());
     }
   } else {
     text.assign(textView.data, textView.bytes);
@@ -925,13 +923,13 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
                                &metaErrMessage)) {
     (void)metaErrCode;
     (void)metaErrMessage;
-    return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                     "Offline audio buffer not found: " + bufferId);
   }
   (void)metaErrCode;
   (void)metaErrMessage;
   if (sampleRate <= 0) {
-    return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                     "Offline audio buffer has invalid sample rate: " + bufferId);
   }
   if (totalSamples < 0) totalSamples = 0;
@@ -952,11 +950,11 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
   seg_normalize_policy(p, false);
   if (!(p.evaluator == "speech_energy_silence" || p.evaluator == "speech_vad_model" ||
         p.evaluator == "speech_pyannote_segmentation" || p.evaluator == "continuous_frames")) {
-    return seg_fail(errorCode, error, "POLICY_INVALID",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID",
                     "Policy evaluator '" + p.evaluator + "' is invalid for speech domain");
   }
   if (p.evaluator == "continuous_frames") {
-    return seg_fail(errorCode, error, "POLICY_INVALID_FOR_OFFLINE",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_INVALID_FOR_OFFLINE",
                     "Policy evaluator 'continuous_frames' is streaming-only and invalid for "
                     "offline segmentation");
   }
@@ -964,7 +962,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
   std::vector<SegRecord> records;
   if (p.evaluator == "speech_vad_model") {
 #if defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
-    return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                     "speech_vad_model runtime is unavailable");
 #else
     auto tempEngine = std::make_shared<SegEngine>();
@@ -972,7 +970,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     tempEngine->policy = p;
     std::string vadError;
     if (!seg_init_vad_runtime(tempEngine, sampleRate, &vadError)) {
-      return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                       vadError.empty() ? "speech_vad_model runtime init failed" : vadError);
     }
     const int frameSize = std::max(1, tempEngine->vadFrameSize);
@@ -988,7 +986,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = startSample;
       rec.endSample = endSample;
       rec.sampleRate = sampleRate;
-      rec.durationMs = static_cast<int>(((endSample - startSample) * 1000.0) / std::max(1, sampleRate));
+      rec.durationUs = seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
       rec.payloadJson = seg_vad_payload_json(false, 0.0);
       records.push_back(rec);
       seg_record_annotation(rec.id, reason, static_cast<int>(records.size()) - 1);
@@ -1002,7 +1000,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       const int readCount = std::min(chunkSize, totalSamples - cursor);
       if (!pa_get_offline_samples_slice(bufferId, cursor, readCount, &chunk, &sliceErrCode,
                                         &sliceErrMessage)) {
-        return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         sliceErrMessage.empty() ? "Failed to read offline audio slice"
                                                 : sliceErrMessage);
       }
@@ -1035,11 +1033,11 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
 #endif
   } else if (p.evaluator == "speech_pyannote_segmentation") {
 #if defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
-    return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+    return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                     "speech_pyannote_segmentation runtime is unavailable");
 #else
     if (p.modelPath.empty() || !seg_path_is_regular_file(p.modelPath)) {
-      return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                       "speech_pyannote_segmentation modelPath must be an existing .onnx file: " +
                           p.modelPath);
     }
@@ -1051,7 +1049,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     options.min_duration_off = static_cast<float>(p.minDurationOff);
     const auto initStatus = session->Initialize(options);
     if (!initStatus.ok) {
-      return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                       seg_status_message(initStatus,
                                          "speech_pyannote_segmentation failed to initialize runtime"));
     }
@@ -1062,7 +1060,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       std::string sliceErrMessage;
       if (!pa_get_offline_samples_slice(bufferId, 0, totalSamples, &samples, &sliceErrCode,
                                         &sliceErrMessage)) {
-        return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         sliceErrMessage.empty() ? "Failed to read offline audio slice"
                                                 : sliceErrMessage);
       }
@@ -1072,7 +1070,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       const auto processStatus = session->ProcessMono(
           samples.data(), static_cast<int32_t>(samples.size()), sampleRate, &spans);
       if (!processStatus.ok) {
-        return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+        return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                         seg_status_message(processStatus,
                                            "speech_pyannote_segmentation process failed"));
       }
@@ -1085,9 +1083,10 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     const std::string payloadJson = seg_pyannote_payload_json();
     auto appendPyannote = [&](int startSample, int endSample, const std::string &reason) {
       if (endSample <= startSample) return;
-      const int durationMs = static_cast<int>(
-          ((endSample - startSample) * 1000.0) / std::max(1, sampleRate));
-      if (durationMs < p.minSegmentMs) return;
+      const int64_t durationUs =
+          seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
+      // minSegmentMs is a policy threshold (ms); the record carries µs.
+      if (durationUs < static_cast<int64_t>(p.minSegmentMs) * 1000) return;
       SegRecord rec;
       rec.id = "seg_" + seg_uuid();
       rec.kind = "speech";
@@ -1095,7 +1094,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = startSample;
       rec.endSample = endSample;
       rec.sampleRate = sampleRate;
-      rec.durationMs = durationMs;
+      rec.durationUs = durationUs;
       rec.payloadJson = payloadJson;
       records.push_back(rec);
       seg_record_annotation(rec.id, reason, static_cast<int>(records.size()) - 1);
@@ -1136,7 +1135,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       std::string sliceErrMessage;
       if (!pa_get_offline_samples_slice(bufferId, cursor, readCount, &frame, &sliceErrCode,
                                         &sliceErrMessage)) {
-        return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         sliceErrMessage.empty() ? "Failed to read offline audio slice"
                                                 : sliceErrMessage);
       }
@@ -1156,7 +1155,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
         rec.startSample = start;
         rec.endSample = end;
         rec.sampleRate = sampleRate;
-        rec.durationMs = static_cast<int>(((end - start) * 1000.0) / sampleRate);
+        rec.durationUs = seg_frames_to_us(static_cast<int64_t>(end) - start, sampleRate);
         rec.payloadJson = seg_vad_payload_json(true, db);
         records.push_back(rec);
         seg_record_annotation(rec.id, seg_reason_from_eval(p.evaluator, silenceCommit),
@@ -1174,8 +1173,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
       rec.startSample = start;
       rec.endSample = totalSamples;
       rec.sampleRate = sampleRate;
-      rec.durationMs =
-          static_cast<int>(((totalSamples - start) * 1000.0) / std::max(1, sampleRate));
+      rec.durationUs = seg_frames_to_us(static_cast<int64_t>(totalSamples) - start, sampleRate);
       rec.payloadJson = seg_vad_payload_json(false, 0.0);
       records.push_back(rec);
       seg_record_annotation(rec.id, "finalize", static_cast<int>(records.size()) - 1);
@@ -1280,13 +1278,13 @@ bool seg_engine_detach(const std::string &engineId, bool flushFinal, std::string
     std::lock_guard<std::mutex> lock(g_seg_engine_mutex);
     auto it = g_seg_engine_by_id.find(engineId);
     if (it == g_seg_engine_by_id.end()) {
-      if (error) *error = "ENGINE_DETACHED: Segmentation engine not found: " + engineId;
+      if (error) *error = "SEGMENTATION_ENGINE_DETACHED: Segmentation engine not found: " + engineId;
       return false;
     }
     engine = it->second;
   }
   if (engine->state != SegEngineState::Active) {
-    if (error) *error = "ENGINE_DETACHED: Segmentation engine already detached: " + engineId;
+    if (error) *error = "SEGMENTATION_ENGINE_DETACHED: Segmentation engine already detached: " + engineId;
     return false;
   }
   if (flushFinal) {
@@ -1358,7 +1356,7 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
     {
       std::lock_guard<std::mutex> lock(g_seg_engine_mutex);
       if (g_seg_engine_id_by_buffer.find(bufferId) != g_seg_engine_id_by_buffer.end()) {
-        return seg_fail(errorCode, error, "ENGINE_ALREADY_ATTACHED",
+        return seg_fail(errorCode, error, "SEGMENTATION_ENGINE_ALREADY_ATTACHED",
                         "Segmentation engine already attached for buffer: " + bufferId);
       }
     }
@@ -1366,13 +1364,13 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
     if (d == SegEngineDomain::Text) {
       auto live = txt_get_live_entry(bufferId);
       if (!live || live->state != TxtLiveEntry::RECORDING) {
-        return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         "Live text buffer is not recording: " + bufferId);
       }
     } else {
       auto live = pa_get_live_entry(bufferId);
       if (!live || live->state != PaLiveEntry::RECORDING) {
-        return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         "Live audio buffer is not recording: " + bufferId);
       }
     }
@@ -1403,14 +1401,14 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
         if (!live) {
           seg_release_buffer(engine->segmentBufferId);
           engine->segmentBufferId.clear();
-          return seg_fail(errorCode, error, "BUFFER_STATE_INVALID",
+          return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                           "Live audio buffer not found: " + bufferId);
         }
         std::string vadError;
         if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError)) {
           seg_release_buffer(engine->segmentBufferId);
           engine->segmentBufferId.clear();
-          return seg_fail(errorCode, error, "POLICY_MODEL_UNAVAILABLE",
+          return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
                           vadError.empty() ? "speech_vad_model runtime init failed" : vadError);
         }
       }
@@ -1427,7 +1425,7 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
     }
     if (duplicate) {
       if (!engine->segmentBufferId.empty()) seg_release_buffer(engine->segmentBufferId);
-      return seg_fail(errorCode, error, "ENGINE_ALREADY_ATTACHED",
+      return seg_fail(errorCode, error, "SEGMENTATION_ENGINE_ALREADY_ATTACHED",
                       "Segmentation engine already attached for buffer: " + bufferId);
     }
     if (out) *out = seg_engine_snapshot(*engine);
@@ -1448,7 +1446,7 @@ bool seg_engine_get_info(const std::string &engineId, SegEngineInfoSnapshot *out
   std::lock_guard<std::mutex> lock(g_seg_engine_mutex);
   auto it = g_seg_engine_by_id.find(engineId);
   if (it == g_seg_engine_by_id.end() || !it->second) {
-    return seg_fail(errorCode, error, "ENGINE_DETACHED",
+    return seg_fail(errorCode, error, "SEGMENTATION_ENGINE_DETACHED",
                     "Segmentation engine not found: " + engineId);
   }
   *out = seg_engine_snapshot(*it->second);

@@ -3,8 +3,8 @@ import {
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   type OcrDocVlmElement,
-  type OcrFamily,
-  type OcrGranularity,
+  type OcrConcreteModelType,
+  type TextSpatialSpanLevel,
   type OcrPaddleocrVlTask,
   type OcrTaskOf,
   type OcrVlmRawMode,
@@ -15,8 +15,8 @@ import {
   PaddleocrVlMaxPixelsChips,
 } from '../modelInit';
 import {
-  isDbDetectorOcrFamily,
-  isVlmOcrFamily,
+  isDbDetectorOcrModelType,
+  isVlmOcrModelType,
 } from '../../utils/ocrModelCatalog';
 import { OcrChoiceRow } from './OcrChoiceRow';
 
@@ -35,14 +35,14 @@ export type OcrRecognizeInstructionState = {
   setGraniteTask: (task: OcrTaskOf<'doc_vlm'>) => void;
   graniteElement: OcrDocVlmElement;
   setGraniteElement: (element: OcrDocVlmElement) => void;
-  granularity: OcrGranularity;
-  setGranularity: (granularity: OcrGranularity) => void;
+  granularity: TextSpatialSpanLevel;
+  setGranularity: (granularity: TextSpatialSpanLevel) => void;
   vlmRaw: OcrVlmRawMode;
   setVlmRaw: (raw: OcrVlmRawMode) => void;
 };
 
 type Props = {
-  family: OcrFamily | null;
+  family: OcrConcreteModelType | null;
   disabled?: boolean;
   maxNewTokens: number;
   onChangeMaxNewTokens: (value: number) => void;
@@ -54,8 +54,8 @@ type Props = {
   onChangeBoxScoreThresh: (value: number) => void;
   maxSideLen: number;
   onChangeMaxSideLen: (value: number) => void;
-  useOrientationCls: boolean;
-  onChangeUseOrientationCls: (value: boolean) => void;
+  enableOrientationClassifier: boolean;
+  onChangeEnableOrientationClassifier: (value: boolean) => void;
   recognize?: OcrRecognizeInstructionState;
 };
 
@@ -72,21 +72,21 @@ export function OcrFamilyPublicApiFields({
   onChangeBoxScoreThresh,
   maxSideLen,
   onChangeMaxSideLen,
-  useOrientationCls,
-  onChangeUseOrientationCls,
+  enableOrientationClassifier,
+  onChangeEnableOrientationClassifier,
   recognize,
 }: Props) {
   if (!family) {
     return (
       <Text style={styles.hint}>
-        Select a pack to show that family’s public createOCR / recognize fields.
+        Select a pack to show that family’s public createOcr / recognize fields.
       </Text>
     );
   }
 
   const capabilities = OCR_CAPABILITIES[family];
-  const showInitVlm = isVlmOcrFamily(family);
-  const showDb = isDbDetectorOcrFamily(family);
+  const showInitVlm = isVlmOcrModelType(family);
+  const showDb = isDbDetectorOcrModelType(family);
   const showRecognize = recognize != null;
   const granularities = capabilities.granularities;
 
@@ -94,11 +94,11 @@ export function OcrFamilyPublicApiFields({
     <View style={styles.block}>
       <Text style={styles.familyBadge}>Family {family}</Text>
       <Text style={styles.hint}>
-        Only public fields this family accepts. Re-init applies createOCR
+        Only public fields this family accepts. Re-init applies createOcr
         values; instruction / granularity apply on the next recognize.
       </Text>
 
-      <Text style={styles.subheading}>createOCR</Text>
+      <Text style={styles.subheading}>createOcr</Text>
       {showInitVlm ? (
         <DocVlmInitOptionChips
           maxNewTokens={maxNewTokens}
@@ -136,14 +136,16 @@ export function OcrFamilyPublicApiFields({
           />
           <View style={styles.switchRow}>
             <View style={styles.switchCopy}>
-              <Text style={styles.label}>ppocr.useOrientationCls</Text>
+              <Text style={styles.label}>
+                ppocr.enableOrientationClassifier
+              </Text>
               <Text style={styles.hint}>
                 Run the optional 180° classifier before recognize.
               </Text>
             </View>
             <Switch
-              value={useOrientationCls}
-              onValueChange={onChangeUseOrientationCls}
+              value={enableOrientationClassifier}
+              onValueChange={onChangeEnableOrientationClassifier}
               disabled={disabled}
             />
           </View>

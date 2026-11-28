@@ -19,7 +19,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../modelConfig';
 import { RECOMMENDED_MODEL_IDS } from './recommendedModels';
 
@@ -93,7 +92,7 @@ export type SttModelPathContext = {
   filesystemSttIds: Set<string>;
 };
 
-/** Resolve a discovered folder id to the FileSource shape used by detectSttModel / createSTT. */
+/** Resolve a discovered folder id to the FileSource shape used by detectSttModel / createStt. */
 export function getSttModelPathConfig(
   modelId: string,
   ctx: SttModelPathContext
@@ -212,7 +211,7 @@ export async function loadSttStreamingModelCatalog(): Promise<SttStreamingCatalo
   for (const modelId of mergedIds) {
     try {
       const modelPath = getSttModelPathConfig(modelId, ctx);
-      const detection = await detectSttModel(await toDetectSource(modelPath), {
+      const detection = await detectSttModel(modelPath, {
         modelType: 'auto',
       });
       if (!detection.success) {

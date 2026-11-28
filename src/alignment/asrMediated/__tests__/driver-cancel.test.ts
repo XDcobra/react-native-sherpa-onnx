@@ -84,7 +84,7 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
     {
       id: 'seg_anchor_1',
@@ -93,10 +93,10 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 16000,
       endSample: 32000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
     info: {
       bufferId: 'seg_live_out',
@@ -130,7 +130,7 @@ jest.mock('../../linker/linker', () => ({
         referenceEndToken: 2,
         refRange: { startCharIndex: 0, endCharIndex: 11 },
         hypRange: { startCharIndex: 0, endCharIndex: 11 },
-        audioRangeMs: { startMs: 0, endMs: 900 },
+        audioRange: { startUs: 0, endUs: 900_000 },
         confidence: 0.9,
       },
       {
@@ -141,7 +141,7 @@ jest.mock('../../linker/linker', () => ({
         referenceEndToken: 3,
         refRange: { startCharIndex: 12, endCharIndex: 17 },
         hypRange: { startCharIndex: 12, endCharIndex: 17 },
-        audioRangeMs: { startMs: 950, endMs: 1800 },
+        audioRange: { startUs: 950_000, endUs: 1_800_000 },
         confidence: 0.89,
       },
     ],
@@ -162,7 +162,7 @@ const native = SherpaOnnx as unknown as {
 };
 const segmentbuffer = jest.requireMock('../../../segmentbuffer') as {
   getPipelineSegmentBufferInfo: jest.Mock;
-  createLiveSegmentBuffer: jest.Mock;
+  createEmptyLiveSegmentBuffer: jest.Mock;
   populateOfflineSegmentBufferIfEmpty: jest.Mock;
 };
 const linker = jest.requireMock('../../linker/linker') as {
@@ -226,7 +226,7 @@ describe('asrMediated/driver cancellation', () => {
     expect(native.alignAccurateFromPcm).toHaveBeenCalledTimes(1);
     expect(onProgress).toHaveBeenCalledTimes(1);
     expect(segment.releaseSegmentLinkMap).toHaveBeenCalledWith('link_map_asr');
-    expect(segmentbuffer.createLiveSegmentBuffer).not.toHaveBeenCalled();
+    expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(
       segmentbuffer.populateOfflineSegmentBufferIfEmpty
     ).not.toHaveBeenCalled();

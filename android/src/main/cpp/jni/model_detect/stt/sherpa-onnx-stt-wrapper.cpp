@@ -103,7 +103,7 @@ jobject SttDetectResultToJava(JNIEnv* env, const SttDetectResult& result) {
       PutString(env, pathsMap, mapPut, "whisperEncoder", result.paths.whisperEncoder);
       PutString(env, pathsMap, mapPut, "whisperDecoder", result.paths.whisperDecoder);
       PutString(env, pathsMap, mapPut, "funasrEncoderAdaptor", result.paths.funasrEncoderAdaptor);
-      PutString(env, pathsMap, mapPut, "funasrLLM", result.paths.funasrLLM);
+      PutString(env, pathsMap, mapPut, "funasrLlm", result.paths.funasrLlm);
       PutString(env, pathsMap, mapPut, "funasrEmbedding", result.paths.funasrEmbedding);
       PutString(env, pathsMap, mapPut, "funasrTokenizer", result.paths.funasrTokenizer);
       PutString(env, pathsMap, mapPut, "qwen3ConvFrontend", result.paths.qwen3ConvFrontend);

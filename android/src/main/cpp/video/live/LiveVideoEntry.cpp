@@ -14,13 +14,14 @@
 namespace sherpa_onnx {
 namespace video {
 
-Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
-                             double retentionSeconds,
+Status ParseLiveVideoOptions(double ringMs, int retentionMode,
+                             double retentionMs,
                              const std::string& retentionPath,
                              LiveVideoOptions* out) {
   LiveVideoOptions opts;
-  if (std::isfinite(ringSeconds) && ringSeconds >= 1) {
-    opts.ringSeconds = static_cast<int64_t>(ringSeconds);
+  // The ring capacity crosses in ms (policy); the rings keep µs.
+  if (std::isfinite(ringMs) && ringMs > 0) {
+    opts.ringUs = std::llround(ringMs * 1000.0);
   }
   switch (retentionMode) {
     case 0:
@@ -30,12 +31,13 @@ Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
       opts.spool.mode = SpoolRetentionMode::None;
       break;
     case 2:
-      if (!std::isfinite(retentionSeconds) || retentionSeconds <= 0) {
+      if (!std::isfinite(retentionMs) || retentionMs <= 0) {
         return Status::Fail(kErrInvalidArgument,
-                            "retention.seconds must be a finite number > 0");
+                            "retention.maxMs must be a finite number > 0");
       }
+      // The spool keeps seconds internally.
       opts.spool.mode = SpoolRetentionMode::MaxSeconds;
-      opts.spool.maxSeconds = retentionSeconds;
+      opts.spool.maxSeconds = retentionMs / 1000.0;
       break;
     case 3:
       if (retentionPath.empty()) {
@@ -68,8 +70,8 @@ std::shared_ptr<LiveVideoEntry> LiveVideoEntry::Create(
     ringBytes = MemoryBudget::DefaultRingMaxBytes(
         MemoryBudget::Instance().ramClass());
   }
-  e->ring_.Configure(opts.ringSeconds, ringBytes);
-  e->audioRing_.Configure(opts.ringSeconds, ringBytes / 4);
+  e->ring_.Configure(opts.ringUs, ringBytes);
+  e->audioRing_.Configure(opts.ringUs, ringBytes / 4);
   return e;
 }
 

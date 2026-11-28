@@ -89,14 +89,14 @@ class LiveTextEntry(
   fun commitSegment(
     text: String,
     tokens: Array<String> = emptyArray(),
-    timestamps: FloatArray = FloatArray(0),
+    timestampsUs: LongArray = LongArray(0),
     source: String = "unknown",
     meta: Map<String, Any?>? = null,
   ): Int {
     check(state == State.RECORDING) { "Live text buffer is finalized: $bufferId" }
     val metaJson = meta?.let { JSONObject(it).toString() }
     val idx =
-      TextBufferNative.nativeCommitSegment(bufferId, text, tokens, timestamps, source, metaJson)
+      TextBufferNative.nativeCommitSegment(bufferId, text, tokens, timestampsUs, source, metaJson)
     if (idx < 0) {
       throw TextPipelineException(TextErrorCodes.INVALID_STATE, "commitSegment failed for $bufferId")
     }
@@ -104,7 +104,7 @@ class LiveTextEntry(
       TextSegment(
         text = text,
         tokens = tokens,
-        timestamps = timestamps,
+        timestampsUs = timestampsUs,
         source = source,
         segmentIndex = idx,
         meta = meta,
@@ -222,12 +222,12 @@ class LiveTextEntry(
           } else {
             emptyArray()
           }
-        val tsArr = obj.optJSONArray("timestamps")
-        val timestamps =
+        val tsArr = obj.optJSONArray("timestampsUs")
+        val timestampsUs =
           if (tsArr != null) {
-            FloatArray(tsArr.length()) { t -> tsArr.optDouble(t, 0.0).toFloat() }
+            LongArray(tsArr.length()) { t -> tsArr.optLong(t, 0L) }
           } else {
-            FloatArray(0)
+            LongArray(0)
           }
         val metaJson = obj.optString("metaJson", "")
         val meta: Map<String, Any?>? =
@@ -244,7 +244,7 @@ class LiveTextEntry(
           TextSegment(
             text = obj.optString("text", ""),
             tokens = tokens,
-            timestamps = timestamps,
+            timestampsUs = timestampsUs,
             source = obj.optString("source", "unknown"),
             segmentIndex = obj.optInt("segmentIndex", i),
             meta = meta,

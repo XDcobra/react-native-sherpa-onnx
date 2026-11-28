@@ -37,7 +37,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
         sherpaonnx::DetectLanguageIdModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(sherpaonnx::language_id::bridge::LanguageIdDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"LANGUAGE_ID_DETECT_ERROR",
+    reject(@"LANGUAGE_ID_DETECT_FAILED",
            [NSString stringWithFormat:@"Language ID detect failed: %@", exception.reason],
            nil);
   }

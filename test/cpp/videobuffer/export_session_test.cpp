@@ -14,7 +14,9 @@
 #include "demux/FfmpegDemuxer.h"
 #include "encode/EncoderBackend.h"
 #include "encode/FakeEncoder.h"
+#include "encode/GpuExportVideo.h"
 #include "encode/VideoExportSession.h"
+#include "encode/ExportMux.h"
 #ifdef HAVE_FFMPEG
 #include "encode/FfmpegVideoEncoder.h"
 #endif
@@ -48,6 +50,7 @@ extern "C" {
 
 using namespace sherpa_onnx::video;
 using sherpa_onnx::video::test::FillIpp;
+using sherpa_onnx::video::compose::FramingWire;
 
 class ExportSessionTest : public ::testing::Test {
  protected:
@@ -183,6 +186,20 @@ void ProbeContainer(const std::string& path, const char* needle,
 
 }  // namespace
 
+// The last frame of an export ends where the export ends: a composition whose
+// end (here 1.083334 s, a 60 fps piece last) falls inside a 30 fps frame writes
+// a shorter last packet, so the video is not longer than its sound.
+TEST(ExportMuxDuration, TheLastPacketEndsWhereTheExportEnds) {
+  constexpr int64_t kFrame = 33333;
+  EXPECT_EQ(VideoPacketDurationUs(0, kFrame, 1'100'000), kFrame);
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 1'083'334), 16'667);
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 1'100'000), kFrame) << "a whole frame fits";
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, kFrame, 0), kFrame) << "unknown end";
+  EXPECT_EQ(VideoPacketDurationUs(1'066'667, 0, 0), 33333) << "no rate: the default frame";
+  EXPECT_EQ(VideoPacketDurationUs(2'000'000, kFrame, 1'000'000), kFrame)
+      << "past the end: unchanged";
+}
+
 TEST_F(ExportSessionTest, MuxesSyntheticPackets) {
   auto e = MakeClip();
   ASSERT_NE(e, nullptr);
@@ -194,7 +211,7 @@ TEST_F(ExportSessionTest, MuxesSyntheticPackets) {
   int lastPct = -1;
   auto st = VideoExportSession::Run(
       e->id(), path, "mp4", opts, nullptr,
-      [&](int percent, int64_t) { lastPct = percent; });
+      [&](int percent, int64_t, ExportPhase) { lastPct = percent; });
   EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   EXPECT_EQ(lastPct, 100);
   FILE* f = fopen(path.c_str(), "rb");
@@ -406,6 +423,8 @@ TEST_F(ExportSessionTest, WebmVp9ReopensAsImport) {
   opts.codec = VideoCodec::Vp9;
   opts.bitrate = 200000;
   opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
+  // Six frames: shorter than libvpx's default look-ahead, so this also checks
+  // that the encoder emits a packet per frame.
   auto st =
       VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
@@ -533,7 +552,7 @@ TEST_P(HevcAnnexBExportTest, EncoderOutputDecodesAfterExport) {
   VideoExportOptions opts;
   opts.codec = VideoCodec::Hevc;
   opts.bitrate = 200000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   VideoRegistry::Instance().Release(e->id());
@@ -738,7 +757,7 @@ TEST_P(HevcLengthPrefixedExportTest, EveryFrameDecodesAfterExport) {
   VideoExportOptions opts;
   opts.codec = VideoCodec::Hevc;
   opts.bitrate = 200000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   VideoRegistry::Instance().Release(e->id());
@@ -790,7 +809,7 @@ TEST_P(HevcSampleEntryTest, Mp4AndMovAreTaggedHvc1WithoutInBandParameterSets) {
   VideoExportOptions opts;
   opts.codec = VideoCodec::Hevc;
   opts.bitrate = 200000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   auto st = VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   VideoRegistry::Instance().Release(e->id());
@@ -853,6 +872,46 @@ class RecordingEncoder : public FakeEncoder {
 }  // namespace
 
 /**
+ * The luma a picture keeps through an 8-bit RGB round trip (the compositor's
+ * canvas): Y'CbCr (BT.601 limited, chroma bilinear and left-sited) -> RGB,
+ * clamped and rounded to 8 bits -> Y'. This is the parity reference of the GPU
+ * export (G5): hard-edged saturated pixels leave the RGB cube and clip, which
+ * the CPU path's YUV-only rotation never did.
+ */
+std::vector<double> RgbRoundTripLuma(const VideoFrameView& v) {
+  const double kr = 0.299, kb = 0.114, kg = 1 - kr - kb;
+  const int cw = (v.width + 1) / 2, ch = (v.height + 1) / 2;
+  auto chroma = [&](int cx, int cy, int c) {
+    cx = std::clamp(cx, 0, cw - 1);
+    cy = std::clamp(cy, 0, ch - 1);
+    return static_cast<double>(v.plane[1][cy * v.stride[1] + cx * 2 + c]);
+  };
+  std::vector<double> out(static_cast<size_t>(v.width) * v.height);
+  for (int y = 0; y < v.height; ++y) {
+    for (int x = 0; x < v.width; ++x) {
+      const double tx = (x + 0.5) * 0.5 + 0.25 - 0.5;
+      const double ty = (y + 0.5) * 0.5 - 0.5;
+      const int x0 = static_cast<int>(std::floor(tx)), y0 = static_cast<int>(std::floor(ty));
+      const double fx = tx - x0, fy = ty - y0;
+      double cbcr[2];
+      for (int c = 0; c < 2; ++c) {
+        const double top = chroma(x0, y0, c) * (1 - fx) + chroma(x0 + 1, y0, c) * fx;
+        const double bot = chroma(x0, y0 + 1, c) * (1 - fx) + chroma(x0 + 1, y0 + 1, c) * fx;
+        cbcr[c] = (top * (1 - fy) + bot * fy - 128.0) / 224.0;
+      }
+      const double yy = (v.plane[0][y * v.stride[0] + x] - 16.0) / 219.0;
+      const double r = yy + 2 * (1 - kr) * cbcr[1];
+      const double b = yy + 2 * (1 - kb) * cbcr[0];
+      const double g = (yy - kr * r - kb * b) / kg;
+      auto q = [](double c) { return std::round(std::clamp(c, 0.0, 1.0) * 255.0) / 255.0; };
+      out[static_cast<size_t>(y) * v.width + x] =
+          16.0 + 219.0 * (kr * q(r) + kg * q(g) + kb * q(b));
+    }
+  }
+  return out;
+}
+
+/**
  * Real FFmpeg H.264 decode of a clip with a display rotation and a non-square
  * coded size, exported through a recording encoder.
  */
@@ -892,7 +951,7 @@ class RotatedExportTest : public ::testing::Test {
     VideoExportOptions opts;
     opts.bitrate = 500000;
     opts.maxSide = maxSide;
-    opts.includeAudio = false;
+    opts.audioSource = ExportAudioSource::None;
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     auto st =
         VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
@@ -919,6 +978,36 @@ class RotatedExportTest : public ::testing::Test {
     ireq.maxSide = maxSide;
     ireq.applyTransform = true;
     ireq.packed = true;
+    // The parity reference: the source frame as decoded (coded orientation)
+    // through the RGB round trip, rotated upright, box-averaged to the output
+    // size (the draw's bilinear filter is a box at 2:1).
+    IterateRequest raw = ireq;
+    raw.maxSide = 0;
+    raw.applyTransform = false;
+    auto rawIt = VideoFrameAccess::Iterate(entry->id(), raw);
+    ASSERT_TRUE(rawIt.ok()) << rawIt.status.errorMessage;
+    std::vector<double> upright;
+    int uw = 0;
+    int uh = 0;
+    std::vector<int> uprightRaw;
+    {
+      auto f = rawIt.value.Next();
+      ASSERT_TRUE(f.ok()) << f.status.errorMessage;
+      const VideoFrameView& s = f.value.view();
+      const std::vector<double> rt = RgbRoundTripLuma(s);
+      // The display rotation of 90: upright (x, y) = coded (W - 1 - y, x).
+      uw = s.height;
+      uh = s.width;
+      upright.resize(static_cast<size_t>(uw) * uh);
+      uprightRaw.resize(upright.size());
+      for (int y = 0; y < uh; ++y) {
+        for (int x = 0; x < uw; ++x) {
+          upright[y * uw + x] = rt[x * s.width + (s.width - 1 - y)];
+          uprightRaw[y * uw + x] = s.plane[0][x * s.stride[0] + (s.width - 1 - y)];
+        }
+      }
+    }
+    rawIt.value = VideoFrameIterator();
     auto it = VideoFrameAccess::Iterate(entry->id(), ireq);
     ASSERT_TRUE(it.ok()) << it.status.errorMessage;
     {
@@ -928,14 +1017,42 @@ class RotatedExportTest : public ::testing::Test {
       ASSERT_EQ(v.width, expectW);
       ASSERT_EQ(v.height, expectH);
       ASSERT_EQ(log_.firstLuma.size(), static_cast<size_t>(expectW) * expectH);
-      double sum = 0;
-      for (int y = 0; y < v.height; ++y) {
-        for (int x = 0; x < v.width; ++x) {
-          sum += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
-                          static_cast<int>(log_.firstLuma[y * v.width + x]));
+      const int fx = uw / v.width;
+      const int fy = uh / v.height;
+      ASSERT_EQ(fx * v.width, uw);
+      ASSERT_EQ(fy * v.height, uh);
+      if (fx == 1) {
+        // The rotation convention matches libyuv's (CPU) rotation exactly.
+        for (int y = 0; y < v.height; ++y) {
+          for (int x = 0; x < v.width; ++x) {
+            ASSERT_EQ(uprightRaw[y * uw + x], v.plane[0][y * v.stride[0] + x]) << x << "," << y;
+          }
         }
       }
-      EXPECT_LT(sum / (v.width * v.height), 1.0);
+      std::vector<double> ref(static_cast<size_t>(v.width) * v.height);
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          double acc = 0;
+          for (int j = 0; j < fy; ++j) {
+            for (int i = 0; i < fx; ++i) acc += upright[(y * fy + j) * uw + x * fx + i];
+          }
+          ref[y * v.width + x] = std::round(acc / (fx * fy));
+        }
+      }
+      double sum = 0;
+      double sumCpu = 0;
+      for (int y = 0; y < v.height; ++y) {
+        for (int x = 0; x < v.width; ++x) {
+          sum += std::abs(ref[y * v.width + x] - log_.firstLuma[y * v.width + x]);
+          sumCpu += std::abs(static_cast<int>(v.plane[0][y * v.stride[0] + x]) -
+                             static_cast<int>(log_.firstLuma[y * v.width + x]));
+        }
+      }
+      RecordProperty("meanAbsVsCpuRotation", std::to_string(sumCpu / (v.width * v.height)));
+      EXPECT_LT(sum / (v.width * v.height), 1.0)
+          << "against the RGB round trip of the CPU rotation; against the CPU "
+             "rotation itself: "
+          << sumCpu / (v.width * v.height);
     }
     unlink(path.c_str());
     VideoRegistry::Instance().Release(entry->id());
@@ -948,11 +1065,287 @@ TEST_F(RotatedExportTest, ExportsAtUprightSize) { ExportAndVerify(0, 16, 32); }
 
 TEST_F(RotatedExportTest, MaxSideCapsUprightSize) { ExportAndVerify(16, 8, 16); }
 
+/**
+ * E23 on the real export: a canvas, fit and crop on clips with every display
+ * rotation (the rotated fixtures are 32x16 coded, 0 / 90 / 180 / 270). Sizes
+ * are checked three ways (the size function, the encoder's configuration,
+ * the container), the picture against the same clip exported without a canvas
+ * (an upright oracle that `RotatedExportTest` pins to libyuv's rotation).
+ */
+class CanvasExportTest : public RotatedExportTest {
+ protected:
+  struct Shot {
+    int w = 0;
+    int h = 0;
+    std::vector<uint8_t> luma;
+  };
+
+  static std::string Fixture(int rot) {
+    return "test/fixtures/videobuffer/h264_rot" + std::to_string(rot) + "_wide.mp4";
+  }
+
+  /**
+   * framing = [w, h, bg, radius, fit, x, y, zoom, hasCrop] and the canvas
+   * colour string (a colour makes the background kind 2).
+   */
+  static FramingWire Framing(int w, int h, int fit, double bg = 0, const char* color = "",
+                             double radius = 0, bool crop = false, double cx = 0.5,
+                             double cy = 0.5, double zoom = 1) {
+    FramingWire f;
+    if (bg == 0 && *color != '\0') bg = 2;
+    f.numbers = {double(w), double(h), bg, radius, double(fit), cx, cy, zoom, crop ? 1.0 : 0.0};
+    f.canvasColor = color;
+    return f;
+  }
+
+  static FramingWire Numbers(std::vector<double> n, const char* color = "") {
+    FramingWire f;
+    f.numbers = std::move(n);
+    f.canvasColor = color;
+    return f;
+  }
+
+  /** Exports `rot`'s fixture; false when the host cannot decode H.264. */
+  bool Export(int rot, int maxSide, const FramingWire& framing, Shot* shot,
+              int* expectW, int* expectH, bool expectOk = true) {
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture(rot));
+    EXPECT_TRUE(opened.ok()) << opened.status.errorMessage;
+    if (!opened.ok()) return false;
+    auto entry = opened.value;
+    const std::string path = std::string(::testing::TempDir()) + "sherpa_export_canvas.mp4";
+    unlink(path.c_str());
+    log_ = EncoderLog{};
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.maxSide = maxSide;
+    opts.framing = framing;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    auto st = VideoExportSession::Run(entry->id(), path, "mp4", opts, nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(entry->id());
+      return false;
+    }
+    if (expectOk) {
+      EXPECT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    }
+    if (st.ok && expectW != nullptr) {
+      // The size function the API exposes, against the encoder and the container.
+      FramingWire sized;
+      if (!framing.empty()) {
+        sized.numbers.assign(framing.numbers.begin(), framing.numbers.begin() + 4);
+        sized.numbers.insert(sized.numbers.end(), {0, 0.5, 0.5, 1, 0});
+        sized.canvasColor = framing.canvasColor;
+      }
+      EXPECT_TRUE(ComputeExportOutputSize(entry->id(), maxSide, sized, expectW, expectH).ok);
+      EXPECT_EQ(log_.cfgW, *expectW);
+      EXPECT_EQ(log_.cfgH, *expectH);
+      for (const auto& sz : log_.frameSizes) {
+        EXPECT_EQ(sz.first, *expectW);
+        EXPECT_EQ(sz.second, *expectH);
+      }
+      ProbeContainer(path, "mov", AV_CODEC_ID_H264, *expectW, *expectH);
+    }
+    shot->w = log_.cfgW;
+    shot->h = log_.cfgH;
+    shot->luma = log_.firstLuma;
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(entry->id());
+    return st.ok;
+  }
+
+  /** Bilinear luma at texel coordinates (u, v), clamp to edge. */
+  static double Luma(const Shot& s, double u, double v) {
+    const double tx = u - 0.5;
+    const double ty = v - 0.5;
+    const int x0 = static_cast<int>(std::floor(tx));
+    const int y0 = static_cast<int>(std::floor(ty));
+    const double fx = tx - x0;
+    const double fy = ty - y0;
+    auto at = [&](int x, int y) {
+      x = std::clamp(x, 0, s.w - 1);
+      y = std::clamp(y, 0, s.h - 1);
+      return static_cast<double>(s.luma[static_cast<size_t>(y) * s.w + x]);
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) +
+           (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  }
+};
+
+TEST_F(CanvasExportTest, SizesMatchTheSizeFunctionForEveryCanvasPresetAndRotation) {
+  struct Canvas {
+    int w, h;
+  };
+  for (int rot : {0, 90, 180, 270}) {
+    for (const Canvas& c : {Canvas{36, 64}, Canvas{64, 64}, Canvas{40, 50}, Canvas{64, 36}}) {
+      for (int maxSide : {0, 32}) {
+        for (int fit : {1, 2}) {
+          Shot shot;
+          int w = 0;
+          int h = 0;
+          if (!Export(rot, maxSide, Framing(c.w, c.h, fit), &shot, &w, &h)) {
+            GTEST_SKIP() << "host libav has no H.264 decoder";
+          }
+          const int longest = std::max(c.w, c.h);
+          const int expectW = maxSide > 0 && longest > maxSide ? c.w * maxSide / longest : c.w;
+          const int expectH = maxSide > 0 && longest > maxSide ? c.h * maxSide / longest : c.h;
+          EXPECT_EQ(w, expectW & ~1) << rot << " " << c.w << "x" << c.h << " " << maxSide;
+          EXPECT_EQ(h, expectH & ~1) << rot << " " << c.w << "x" << c.h << " " << maxSide;
+        }
+      }
+    }
+  }
+}
+
+TEST_F(CanvasExportTest, FillAndFitPlaceTheRotatedPictureLikeTheUprightOracle) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot up;
+    if (!Export(rot, 0, {}, &up, nullptr, nullptr)) GTEST_SKIP() << "no H.264 decoder";
+    ASSERT_EQ(up.w, rot == 90 || rot == 270 ? 16 : 32) << rot;
+    for (int fit : {1, 2}) {
+      for (bool crop : {false, true}) {
+        Shot shot;
+        int w = 0;
+        int h = 0;
+        ASSERT_TRUE(Export(rot, 0, Framing(64, 64, fit, 0, "#fff", 0, crop, 0.25, 0.75, 2),
+                           &shot, &w, &h));
+        ASSERT_EQ(shot.luma.size(), static_cast<size_t>(w) * h);
+        const double uw = up.w;
+        const double uh = up.h;
+        // The window of the picture that is shown (the model, in upright pixels).
+        const double zoom = crop ? 2.0 : 1.0;
+        const double s = fit == 1 ? std::max(w / uw, h / uh) : std::min(w / uw, h / uh);
+        double ww = fit == 1 ? w / s : uw;
+        double wh = fit == 1 ? h / s : uh;
+        ww /= zoom;
+        wh /= zoom;
+        const double wx = std::clamp((crop ? 0.25 : 0.5) * uw - ww / 2, 0.0, uw - ww);
+        const double wy = std::clamp((crop ? 0.75 : 0.5) * uh - wh / 2, 0.0, uh - wh);
+        double sum = 0;
+        int n = 0;
+        for (int y = 0; y < h; ++y) {
+          for (int x = 0; x < w; ++x) {
+            double u;
+            double v;
+            if (fit == 1) {
+              u = wx + (x + 0.5) / w * ww;
+              v = wy + (y + 0.5) / h * wh;
+            } else {
+              // Dest: the picture's aspect fitted inside, centred.
+              const double dw = std::round(uw * s);
+              const double dh = std::round(uh * s);
+              const double dx = std::round((w - dw) / 2);
+              const double dy = std::round((h - dh) / 2);
+              const double px = x + 0.5 - dx;
+              const double py = y + 0.5 - dy;
+              if (px < 1 || py < 1 || px > dw - 1 || py > dh - 1) continue;  // outside / edge band
+              u = wx + px / dw * ww;
+              v = wy + py / dh * wh;
+            }
+            sum += std::abs(Luma(up, u, v) - shot.luma[static_cast<size_t>(y) * w + x]);
+            ++n;
+          }
+        }
+        ASSERT_GT(n, 0);
+        EXPECT_LT(sum / n, 3.0) << "rot " << rot << (fit == 1 ? " fill" : " fit")
+                                << (crop ? " crop" : "");
+      }
+    }
+  }
+}
+
+TEST_F(CanvasExportTest, FitLeavesTheBackgroundColourAroundThePicture) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot shot;
+    int w = 0;
+    int h = 0;
+    // White background (limited-range luma 235), picture fitted on a square.
+    if (!Export(rot, 0, Framing(64, 64, 2, 0, "#ffffff"), &shot, &w, &h)) {
+      GTEST_SKIP() << "no H.264 decoder";
+    }
+    const bool portrait = rot == 90 || rot == 270;
+    // Upright 16x32 -> 32x64 at x 16..48; upright 32x16 -> 64x32 at y 16..48.
+    int bars = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const bool bar = portrait ? (x < 15 || x >= 49) : (y < 15 || y >= 49);
+        if (!bar) continue;
+        ++bars;
+        EXPECT_NEAR(shot.luma[static_cast<size_t>(y) * w + x], 235, 2) << rot << " " << x << "," << y;
+      }
+    }
+    EXPECT_GT(bars, 64 * 28);
+    // The picture is not white.
+    double sum = 0;
+    for (int y = 20; y < 44; ++y) for (int x = 20; x < 44; ++x) sum += shot.luma[static_cast<size_t>(y) * w + x];
+    EXPECT_LT(sum / (24 * 24), 225);
+  }
+}
+
+TEST_F(CanvasExportTest, FitWithABlurBackgroundFillsTheBarsWithTheBlurredPicture) {
+  for (int rot : {0, 90, 180, 270}) {
+    Shot sharp;
+    Shot blur;
+    int w = 0;
+    int h = 0;
+    if (!Export(rot, 0, Framing(64, 64, 2, 1, "", 6), &blur, &w, &h)) {
+      GTEST_SKIP() << "no H.264 decoder";
+    }
+    ASSERT_TRUE(Export(rot, 0, Framing(64, 64, 2, 0), &sharp, &w, &h));
+    const bool portrait = rot == 90 || rot == 270;
+    double barSum = 0;
+    int bars = 0;
+    double maxStep = 0;
+    int changed = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const bool bar = portrait ? (x < 15 || x >= 49) : (y < 15 || y >= 49);
+        if (!bar) {
+          // The picture itself is the same with and without the blur.
+          if (x > 18 && x < 46 && y > 18 && y < 46) {
+            EXPECT_NEAR(blur.luma[static_cast<size_t>(y) * w + x],
+                        sharp.luma[static_cast<size_t>(y) * w + x], 2.5);
+          }
+          continue;
+        }
+        ++bars;
+        const int v = blur.luma[static_cast<size_t>(y) * w + x];
+        barSum += v;
+        if (v != 16) ++changed;  // the sharp export's bars are black (luma 16)
+        if (x + 1 < w && (portrait ? (x + 1 < 15 || x + 1 >= 49) : true) &&
+            (portrait ? (x < 14 || x >= 49) : (y < 15 || y >= 49))) {
+          maxStep = std::max<double>(maxStep, std::abs(v - blur.luma[static_cast<size_t>(y) * w + x + 1]));
+        }
+      }
+    }
+    EXPECT_GT(changed, bars * 9 / 10) << rot << ": the bars show the blurred picture, not black";
+    EXPECT_GT(barSum / bars, 40) << rot;
+    EXPECT_LT(maxStep, 40) << rot << ": the blur is smooth";
+  }
+}
+
+TEST_F(CanvasExportTest, InvalidFramingFailsTheExport) {
+  Shot shot;
+  int w = 0;
+  int h = 0;
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 0, 0, 0, 0, 0.5, 0.5, 1, 0}), &shot, &w, &h, false))
+      << "one side";
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 64, 0, 0}), &shot, &w, &h, false)) << "no piece";
+  EXPECT_FALSE(Export(90, 0, Numbers({64, 64, 0, 0, 0, 0.5, 0.5, 0.5, 1}), &shot, &w, &h, false))
+      << "zoom";
+  EXPECT_FALSE(Export(90, 0, Framing(64, 64, 2, 0, "#ffffff80"), &shot, &w, &h, false))
+      << "a canvas colour with alpha";
+  EXPECT_FALSE(Export(90, 0, Framing(64, 64, 2, 0, "white"), &shot, &w, &h, false))
+      << "a canvas colour outside the grammar";
+}
+
 namespace {
 
 /** Per exported frame: mean luma and the memory in use while it is encoded. */
 struct FrameAudit {
   std::vector<double> meanLuma;
+  /** Output pts of every encoded frame. */
+  std::vector<int64_t> pts;
   int64_t peakBudgetBytes = 0;
   int peakCached = 0;
   std::function<int()> cachedCount;
@@ -972,6 +1365,7 @@ class AuditEncoder : public FakeEncoder {
       }
     }
     audit_->meanLuma.push_back(n > 0 ? sum / n : -1);
+    audit_->pts.push_back(frame.ptsUs);
     audit_->peakBudgetBytes = std::max(audit_->peakBudgetBytes,
                                        MemoryBudget::Instance().usedBytes());
     if (audit_->cachedCount) {
@@ -1091,7 +1485,7 @@ class LongClipExportTest : public ClipExportFixture,
     VideoExportOptions opts;
     opts.bitrate = 500000;
     opts.maxSide = c.maxSide;
-    opts.includeAudio = false;
+    opts.audioSource = ExportAudioSource::None;
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     // Sample times are rounded to whole microseconds; round up so the range
     // starts at `startFrame`, not at the frame before it.
@@ -1103,6 +1497,7 @@ class LongClipExportTest : public ClipExportFixture,
       GTEST_SKIP() << "host libav has no H.264 decoder: " << st.errorMessage;
     }
     ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+    exportReport_ = opts.report;
 
     // Every source frame in range is exported once, in presentation order.
     ASSERT_EQ(static_cast<int>(audit_.meanLuma.size()), frames)
@@ -1130,11 +1525,19 @@ class LongClipExportTest : public ClipExportFixture,
     EXPECT_LE(audit_.peakBudgetBytes, MemoryBudget::Instance().limitBytes());
     EXPECT_LE(audit_.peakBudgetBytes, 24 * LongClipFrameBytes());
     EXPECT_LE(audit_.peakCached, 24);
+    // The GPU export decodes with its own session: the CPU frame cache stays
+    // untouched, and one forward pass decodes each frame once (a mid-GOP start
+    // also decodes the frames before it in its GOP).
+    EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, 0);
     if (c.expectSingleDecode) {
-      EXPECT_EQ(entry->cache()->decodeInserts() - insertsBefore, frames);
+      const int64_t lead = startFrame - entry->timeline()->KeyframeAtOrBefore(startFrame);
+      EXPECT_EQ(exportReport_.decodedFrames - lead, frames);
+      EXPECT_EQ(exportReport_.decoderSeeks, 1) << "one keyframe seek to start";
     }
     unlink(path.c_str());
   }
+
+  ExportReport exportReport_;
 };
 
 TEST_P(LongClipExportTest, ExportsEveryFrameInOrder) {
@@ -1157,7 +1560,7 @@ TEST_F(ClipExportFixture, Main10ClipExportsEveryFrameInOrder) {
   unlink(out.c_str());
   VideoExportOptions opts;
   opts.bitrate = 500000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.decodePolicy = sherpa_onnx::codec::Policy::PreferHardware;
   audit_ = FrameAudit{};
   auto st = VideoExportSession::Run(opened.value->id(), out, "mp4", opts, nullptr,
@@ -1263,7 +1666,7 @@ class RangeExportTest : public ClipExportFixture {
     unlink(path.c_str());
     VideoExportOptions opts;
     opts.bitrate = 500000;
-    opts.includeAudio = false;
+    opts.audioSource = ExportAudioSource::None;
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     opts.fromUs = fromUs;
     opts.toUs = toUs;
@@ -1359,6 +1762,147 @@ TEST_F(RangeExportTest, SegmentShorterThanOneFrameKeepsTheCoveringFrame) {
   ExpectFrames(p, 30, 1);
 }
 
+/**
+ * Segments follow the range rule piece by piece: each keeps the frames whose
+ * midpoint lies in its range, lasts from its first kept frame to the end of
+ * its last one on the output, and the next piece starts there. Same clip as
+ * RangeExportTest (frame i: pts round(i * 1e6 / 30), luma 16 + (i * 7) % 220).
+ */
+class SegmentExportTest : public ClipExportFixture {
+ protected:
+  /** One output piece: source frames [first, first + count), or black. */
+  struct Piece {
+    int first;
+    int count;
+    bool black = false;
+  };
+
+  static int64_t FramePts(int i) {
+    return (static_cast<int64_t>(i) * 1000000 + 15) / 30;
+  }
+
+  /** Exports `segments` and checks every frame, its output pts and the file. */
+  void ExportAndExpect(const std::vector<ExportRange>& segments,
+                       const std::vector<Piece>& pieces,
+                       int64_t budgetBytes =
+                           MemoryBudget::DefaultDecodedLimit(VideoRamClass::High)) {
+    MemoryBudget::Instance().SetLimitBytes(budgetBytes);
+    auto opened = VideoRegistry::Instance().CreateOfflineFromFile(kLongClip);
+    ASSERT_TRUE(opened.ok()) << opened.status.errorMessage;
+    audit_ = FrameAudit{};
+    const std::string path =
+        std::string(::testing::TempDir()) + "sherpa_export_segments.mp4";
+    unlink(path.c_str());
+    VideoExportOptions opts;
+    opts.bitrate = 500000;
+    opts.audioSource = ExportAudioSource::None;
+    opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
+    opts.segments = segments;
+    auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
+                                      nullptr, nullptr);
+    if (!st.ok && st.errorCode == kErrSwDecoderDisabled) {
+      VideoRegistry::Instance().Release(opened.value->id());
+      GTEST_SKIP() << "no host H.264 decoder";
+    }
+    ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+    // Expected luma and output pts per frame; pieces laid back to back.
+    std::vector<double> luma;
+    std::vector<int64_t> pts;
+    int64_t outStart = 0;
+    for (const Piece& p : pieces) {
+      for (int k = 0; k < p.count; ++k) {
+        if (p.black) {
+          luma.push_back(16);
+          pts.push_back(outStart + FramePts(k));
+        } else {
+          luma.push_back(16 + ((p.first + k) * 7) % 220);
+          pts.push_back(outStart + FramePts(p.first + k) - FramePts(p.first));
+        }
+      }
+      outStart += p.black ? FramePts(p.count)
+                          : FramePts(p.first + p.count) - FramePts(p.first);
+    }
+    ASSERT_EQ(audit_.meanLuma.size(), luma.size());
+    ASSERT_EQ(audit_.pts.size(), pts.size());
+    for (size_t i = 0; i < luma.size(); ++i) {
+      EXPECT_NEAR(audit_.meanLuma[i], luma[i], 4.0) << "output frame " << i;
+      EXPECT_EQ(audit_.pts[i], pts[i]) << "output frame " << i;
+    }
+    int packets = 0;
+    int64_t durationUs = 0;
+    int64_t startUs = -1;
+    CountVideoPackets(path, &packets, &durationUs, &startUs);
+    EXPECT_EQ(packets, static_cast<int>(luma.size()));
+    EXPECT_EQ(startUs, 0);
+    // The file is as long as its frames (the last packet lasts one frame).
+    EXPECT_NEAR(static_cast<double>(durationUs), static_cast<double>(outStart),
+                1'000.0);
+    unlink(path.c_str());
+    VideoRegistry::Instance().Release(opened.value->id());
+  }
+};
+
+// Frame 30 starts at 1 s; its midpoint is 1.0167 s.
+TEST_F(SegmentExportTest, SeamInsideAFrameGivesItToOnePiece) {
+  // Seam in the first half of frame 30: frame 30 goes to the second piece.
+  ExportAndExpect({{0, 1'010'000}, {1'010'000, 2'000'000}},
+                  {{0, 30}, {30, 30}});
+  // Seam in the second half: frame 30 stays with the first piece.
+  ExportAndExpect({{0, 1'025'000}, {1'025'000, 2'000'000}},
+                  {{0, 31}, {31, 29}});
+}
+
+TEST_F(SegmentExportTest, ReorderedSeamInsideAFrameKeepsEachFrameOnce) {
+  // Played back in reverse order: the seam frame is in the first piece only,
+  // and the second piece starts where the first one's last frame ends (1 s).
+  ExportAndExpect({{1'010'000, 2'000'000}, {0, 1'010'000}},
+                  {{30, 30}, {0, 30}});
+}
+
+TEST_F(SegmentExportTest, ThreeReorderedPiecesWithABlank) {
+  // [3.01, 3.52): frames 90..105 (105's midpoint 3.5167 s is inside).
+  // 0.26 s blank: 8 frames at 30 fps (frame 7's midpoint 0.25 s is inside).
+  // [0.49, 1.01): frames 15..29 (14's midpoint 0.4833 s is before 0.49 s).
+  // [2.0, 2.04): frame 60 only, a whole frame on the output.
+  ExportAndExpect({{3'010'000, 3'520'000},
+                   ExportRange::Blank(260'000),
+                   {490'000, 1'010'000},
+                   {2'000'000, 2'040'000}},
+                  {{90, 16}, {0, 8, true}, {15, 15}, {60, 1}});
+}
+
+TEST_F(SegmentExportTest, OneFramePieceBetweenLongerPieces) {
+  // [1.005, 1.009) holds no midpoint: it keeps frame 30, which covers its
+  // start, for one whole frame; the next piece starts after it.
+  ExportAndExpect({{0, 500'000}, {1'005'000, 1'009'000}, {2'000'000, 2'500'000}},
+                  {{0, 15}, {30, 1}, {60, 15}});
+}
+
+TEST_F(SegmentExportTest, SubFramePieceRepeatsTheFrameJustExported) {
+  // [0.5, 1.02) ends with frame 30; the next piece is that frame again. The
+  // export reads frames once (not cached), so it is decoded again.
+  ExportAndExpect({{500'000, 1'020'000}, {1'005'000, 1'009'000}},
+                  {{15, 16}, {30, 1}});
+}
+
+// Reordered, repeated and sub-frame pieces under budgets that make the
+// decoded-frame cache evict while exporting (one below the look-ahead window).
+TEST_F(SegmentExportTest, ReorderedPiecesUnderTightBudgets) {
+  for (const int64_t budget : {8LL * 1024 * 1024, 3 * LongClipFrameBytes()}) {
+    SCOPED_TRACE(budget);
+    ExportAndExpect({{3'010'000, 3'520'000},
+                     {490'000, 1'010'000},
+                     {3'010'000, 3'520'000},
+                     {3'505'000, 3'510'000},
+                     ExportRange::Blank(100'000),
+                     {4'500'000, 60'000'000}},
+                    {{90, 16}, {15, 15}, {90, 16}, {105, 1}, {0, 3, true},
+                     {135, 15}},
+                    budget);
+  }
+}
+
 namespace {
 
 /**
@@ -1425,7 +1969,7 @@ class LateConfigExportTest : public ExportSessionTest,
     VideoExportOptions opts;
     opts.codec = codec;
     opts.bitrate = 200000;
-    opts.includeAudio = false;
+    opts.audioSource = ExportAudioSource::None;
     auto st =
         VideoExportSession::Run(e->id(), path, format, opts, nullptr, nullptr);
     ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
@@ -1457,7 +2001,7 @@ TEST_P(LateConfigExportTest, Vp9HasNoConfigAndStillExports) {
   VideoExportOptions opts;
   opts.codec = VideoCodec::Vp9;
   opts.bitrate = 200000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.encodePolicy = sherpa_onnx::codec::Policy::Software;
   auto st = VideoExportSession::Run(e->id(), path, "webm", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
@@ -1486,7 +2030,7 @@ TEST_P(LateConfigExportTest, HevcConfigAfterEndOfStream) {
   VideoExportOptions opts;
   opts.codec = VideoCodec::Hevc;
   opts.bitrate = 200000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   VideoRegistry::Instance().Release(e->id());
@@ -1555,7 +2099,7 @@ TEST_F(RangeExportTest, NoConfigOnALongClipFailsInsteadOfBuffering) {
   const std::string path =
       std::string(::testing::TempDir()) + "sherpa_export_noconfig.mp4";
   VideoExportOptions opts;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
   auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
                                     nullptr, nullptr);
@@ -1697,6 +2241,13 @@ namespace {
 struct ColorCase {
   const char* name;
   ColorDescription color;
+  /**
+   * What the export writes: every field, also where the source said nothing
+   * (the matrix the pixels were read with, inferred from the size for the
+   * 64x48 test clip: BT.601; the primaries and curve that pair with it; the
+   * range the decoder delivered).
+   */
+  ColorDescription expected;
 };
 
 ColorDescription ProbedColor(const std::string& path) {
@@ -1795,13 +2346,13 @@ TEST_P(ExportColorTest, ContainerCarriesTheSourceDescription) {
       VideoExportSession::Run(e->id(), path, fc.format, opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
   const ColorDescription got = ProbedColor(path);
-  EXPECT_EQ(got.primaries, cc.color.primaries) << fc.format;
-  EXPECT_EQ(got.transfer, cc.color.transfer) << fc.format;
-  EXPECT_EQ(got.matrix, cc.color.matrix) << fc.format;
+  EXPECT_EQ(got.primaries, cc.expected.primaries) << fc.format;
+  EXPECT_EQ(got.transfer, cc.expected.transfer) << fc.format;
+  EXPECT_EQ(got.matrix, cc.expected.matrix) << fc.format;
   // The mov muxer writes a QuickTime `nclc` colr atom, which has no range
   // field; mp4 and mkv carry it.
   if (std::string(fc.format) != "mov") {
-    EXPECT_EQ(got.range, cc.color.range) << fc.format;
+    EXPECT_EQ(got.range, cc.expected.range) << fc.format;
   }
   unlink(path.c_str());
   VideoRegistry::Instance().Release(e->id());
@@ -1814,12 +2365,13 @@ INSTANTIATE_TEST_SUITE_P(
                           ExportFormatCase{"mov", "mov", "mov"},
                           ExportFormatCase{"mkv", "mkv", "matroska"}),
         ::testing::Values(
-            ColorCase{"bt709", {1, 1, 1, 1}},
-            ColorCase{"bt601", {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
-            ColorCase{"matrix_only", {2, 2, 1, 1}},
-            ColorCase{"primaries_only", {1, 2, 2, 1}},
-            ColorCase{"untagged", {2, 2, 2, 0}})),
+            ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
+            // E25: an HLG source is tone mapped to SDR BT.709 (limited range) by default.
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {1, 1, 1, 1}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
+            ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
       return std::string(std::get<0>(info.param).format) + "_" +
@@ -1849,20 +2401,17 @@ TEST_P(ExportColorVp9Test, WebmAndBitstreamCarryTheSourceDescription) {
 
   // Container (WebM Colour element).
   const ColorDescription got = ProbedColor(path);
-  EXPECT_EQ(got.primaries, cc.color.primaries);
-  EXPECT_EQ(got.transfer, cc.color.transfer);
-  EXPECT_EQ(got.matrix, cc.color.matrix);
+  EXPECT_EQ(got.primaries, cc.expected.primaries);
+  EXPECT_EQ(got.transfer, cc.expected.transfer);
+  EXPECT_EQ(got.matrix, cc.expected.matrix);
 
-  // Bitstream (VP9 colour config): matrix and range only. The VP9 sequence
-  // header always has a range bit and its default is limited, so an untagged
-  // source reads back as limited, never as full (the probe above sees it too:
-  // the decoder fills what the container leaves out).
-  const int expectedRange = cc.color.range == 0 ? 1 : cc.color.range;
+  // Bitstream (VP9 colour config): matrix and range only.
+  const int expectedRange = cc.expected.range;
   EXPECT_EQ(got.range, expectedRange);
   int matrix = -1;
   int range = -1;
   if (BitstreamColor(path, &matrix, &range)) {
-    EXPECT_EQ(matrix, cc.color.matrix) << "VP9 bitstream colour space";
+    EXPECT_EQ(matrix, cc.expected.matrix) << "VP9 bitstream colour space";
     EXPECT_EQ(range, expectedRange) << "VP9 bitstream colour range";
   } else {
     ADD_FAILURE() << "could not decode the first VP9 frame";
@@ -1876,12 +2425,12 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Combine(
         ::testing::Values(ExportFormatCase{"webm", "webm", "matroska"}),
         ::testing::Values(
-            ColorCase{"bt709", {1, 1, 1, 1}},
-            ColorCase{"bt601", {6, 6, 6, 1}},
-            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}},
-            ColorCase{"matrix_only", {2, 2, 1, 1}},
-            ColorCase{"primaries_only", {1, 2, 2, 1}},
-            ColorCase{"untagged", {2, 2, 2, 0}})),
+            ColorCase{"bt709", {1, 1, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"bt601", {6, 6, 6, 1}, {6, 6, 6, 1}},
+            ColorCase{"bt2020hlg_full", {9, 18, 9, 2}, {1, 1, 1, 1}},
+            ColorCase{"matrix_only", {2, 2, 1, 1}, {1, 1, 1, 1}},
+            ColorCase{"primaries_only", {1, 2, 2, 1}, {1, 6, 6, 1}},
+            ColorCase{"untagged", {2, 2, 2, 0}, {6, 6, 6, 1}})),
     [](const ::testing::TestParamInfo<std::tuple<ExportFormatCase, ColorCase>>&
            info) {
       return std::string(std::get<1>(info.param).name);
@@ -1892,7 +2441,10 @@ INSTANTIATE_TEST_SUITE_P(
 struct ColorFileCase {
   const char* name;
   const char* file;
+  /** What the demuxer reads. */
   ColorDescription expected;
+  /** What the export writes (every field; see ColorCase). */
+  ColorDescription exported;
 };
 
 class ExportColorFileTest
@@ -1923,7 +2475,7 @@ TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
                            "sherpa_export_colorfile_" + c.name + ".mp4";
   unlink(path.c_str());
   VideoExportOptions opts;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
   auto st = VideoExportSession::Run(opened.value->id(), path, "mp4", opts,
                                     nullptr, nullptr);
@@ -1932,7 +2484,7 @@ TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
     GTEST_SKIP() << "no host decoder for " << c.file;
   }
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
-  EXPECT_EQ(ProbedColor(path), c.expected) << "exported mp4";
+  EXPECT_EQ(ProbedColor(path), c.exported) << "exported mp4";
   unlink(path.c_str());
   VideoRegistry::Instance().Release(opened.value->id());
 }
@@ -1940,18 +2492,20 @@ TEST_P(ExportColorFileTest, DemuxerReadsAndExportKeepsTheDescription) {
 INSTANTIATE_TEST_SUITE_P(
     Files, ExportColorFileTest,
     ::testing::Values(
-        ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}},
-        ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}},
-        ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}},
+        ColorFileCase{"bt709", "colour_bt709.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
+        ColorFileCase{"bt601", "colour_bt601.mp4", {6, 6, 6, 1}, {6, 6, 6, 1}},
+        // Untagged: the export writes what it converted to (BT.601 for the
+        // 160x120 clip, SMPTE 170M primaries and curve, limited range).
+        ColorFileCase{"untagged", "colour_untagged.mp4", {2, 2, 2, 0}, {6, 6, 6, 1}},
         // No `colr` box, the colour is only in the SPS VUI.
-        ColorFileCase{"vui_h264", "colour_vui_h264.mp4", {1, 1, 1, 1}},
-        ColorFileCase{"vui_hevc", "colour_vui_hevc.mp4", {1, 1, 1, 1}},
+        ColorFileCase{"vui_h264", "colour_vui_h264.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
+        ColorFileCase{"vui_hevc", "colour_vui_hevc.mp4", {1, 1, 1, 1}, {1, 1, 1, 1}},
         // VUI says BT.709, `colr` says BT.601: the container wins.
-        ColorFileCase{"colr_over_vui", "colour_vui709_colr601_h264.mp4",
+        ColorFileCase{"colr_over_vui", "colour_vui709_colr601_h264.mp4", {6, 6, 6, 1},
                       {6, 6, 6, 1}},
-        // 10-bit HLG: decoded and narrowed to 8 bit without tone mapping, so
-        // the pixels still carry the HLG curve and the output still says so.
-        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}}),
+        // 10-bit HLG: E25 tone maps it to 8-bit SDR BT.709 (dynamicRange's default);
+        // before P9 the HLG curve stayed in 8-bit pixels and the tag said HLG.
+        ColorFileCase{"hevc10_hlg", "colour_hevc10_hlg.mp4", {9, 18, 9, 1}, {1, 1, 1, 1}}),
     [](const ::testing::TestParamInfo<ColorFileCase>& info) {
       return std::string(info.param.name);
     });
@@ -2044,7 +2598,7 @@ TEST_F(ExportColorFollowsDecoderTest, RescalingDecoderGivesALimitedTag) {
       std::string(::testing::TempDir()) + "sherpa_export_rescaled.mp4";
   unlink(path.c_str());
   VideoExportOptions opts;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.bitrate = 500000;
   auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
@@ -2064,7 +2618,7 @@ TEST_F(ExportColorFollowsDecoderTest, PassThroughDecoderKeepsTheFullTag) {
       std::string(::testing::TempDir()) + "sherpa_export_passthrough.mp4";
   unlink(path.c_str());
   VideoExportOptions opts;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.bitrate = 500000;
   auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
   ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
@@ -2105,7 +2659,7 @@ TEST_F(ExportColorFollowsDecoderTest, FallbackFramesAreConvertedToTheConfiguredR
       std::string(::testing::TempDir()) + "sherpa_export_fallback.mp4";
   unlink(path.c_str());
   VideoExportOptions opts;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.bitrate = 500000;
   auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
   SetNamedDecoderOpener({});
@@ -2131,4 +2685,214 @@ TEST_F(ExportColorFollowsDecoderTest, FallbackFramesAreConvertedToTheConfiguredR
   VideoRegistry::Instance().Release(e->id());
 }
 
+// ---------------------------------------------------------------------------
+// Segments and blanks follow the configured range: the first decoder of the
+// first source piece decides it, and every later frame, black ones included,
+// is in it.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr int64_t kFrameUs = 33333;
+
+ExportRange SourceFrames(int first, int count) {
+  ExportRange r;
+  r.fromUs = static_cast<int64_t>(first) * kFrameUs;
+  r.toUs = static_cast<int64_t>(first + count) * kFrameUs;
+  return r;
+}
+
+}  // namespace
+
+// Full-range source, a decoder that rescales to video range, two ranges with a
+// blank between them: the file is tagged limited and the blank frames are
+// black in limited range (Y = 16), not in the source's declared full range.
+TEST_F(ExportColorFollowsDecoderTest, SegmentsAndBlankOfAFullSourceAreLimited) {
+  RegisterDecoderFactory([]() {
+    return std::unique_ptr<DecoderBackend>(new RescalingFake());
+  });
+  std::vector<int> lumas;
+  RegisterEncoderFactory([&lumas]() {
+    return std::unique_ptr<EncoderBackend>(new LumaRecordingEncoder(&lumas));
+  });
+  auto e = MakeFullTaggedClip(30);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_seg_blank_limited.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.bitrate = 500000;
+  opts.segments = {SourceFrames(0, 5), ExportRange::Blank(100000),
+                   SourceFrames(10, 5)};
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+  EXPECT_EQ(ProbedColor(path).range, AVCOL_RANGE_MPEG);
+  ASSERT_EQ(lumas.size(), 13u) << "5 + 3 black (0.1 s at 30 fps) + 5";
+  for (int k = 0; k < 5; ++k) {
+    EXPECT_EQ(lumas[k], FakeDecoderBackend::IdentityLuma(k)) << "frame " << k;
+    EXPECT_EQ(lumas[8 + k], FakeDecoderBackend::IdentityLuma(10 + k))
+        << "frame " << 10 + k;
+  }
+  for (int k = 5; k < 8; ++k) {
+    EXPECT_EQ(lumas[k], 16) << "blank frame " << k;
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A blank in front: the colour description still comes from the decoder of the
+// first source piece, which is opened (and its first frame decoded) before the
+// encoder and while the black frames are still ahead of it.
+TEST_F(ExportColorFollowsDecoderTest, LeadingBlankFollowsTheFirstSourcePiece) {
+  RegisterDecoderFactory([]() {
+    return std::unique_ptr<DecoderBackend>(new RescalingFake());
+  });
+  std::vector<int> lumas;
+  RegisterEncoderFactory([&lumas]() {
+    return std::unique_ptr<EncoderBackend>(new LumaRecordingEncoder(&lumas));
+  });
+  auto e = MakeFullTaggedClip(30);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_lead_blank.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.bitrate = 500000;
+  opts.segments = {ExportRange::Blank(100000), SourceFrames(0, 4)};
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+  EXPECT_EQ(ProbedColor(path).range, AVCOL_RANGE_MPEG);
+  ASSERT_EQ(lumas.size(), 7u);
+  for (int k = 0; k < 3; ++k) {
+    EXPECT_EQ(lumas[k], 16) << "blank frame " << k;
+  }
+  for (int k = 0; k < 4; ++k) {
+    EXPECT_EQ(lumas[3 + k], FakeDecoderBackend::IdentityLuma(k))
+        << "source frame " << k << " is handed out once, in order";
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// A pass-through decoder keeps the full range: the blanks are black in full
+// range (Y = 0), so the one tag is true for them too.
+TEST_F(ExportColorFollowsDecoderTest, SegmentsAndBlankOfAFullSourceStayFull) {
+  std::vector<int> lumas;
+  RegisterEncoderFactory([&lumas]() {
+    return std::unique_ptr<EncoderBackend>(new LumaRecordingEncoder(&lumas));
+  });
+  auto e = MakeFullTaggedClip(30);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_seg_blank_full.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.bitrate = 500000;
+  opts.segments = {SourceFrames(0, 5), ExportRange::Blank(100000),
+                   SourceFrames(10, 5)};
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  ASSERT_TRUE(st.ok) << st.errorCode << " " << st.errorMessage;
+
+  EXPECT_EQ(ProbedColor(path).range, AVCOL_RANGE_JPEG);
+  ASSERT_EQ(lumas.size(), 13u);
+  for (int k = 5; k < 8; ++k) {
+    EXPECT_EQ(lumas[k], 0) << "blank frame " << k;
+  }
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+// An encoder that fails on a frame of the second range, after a blank: no file
+// is left behind, and the decoder session is released for the next export.
+TEST_F(ExportColorFollowsDecoderTest, FailedSegmentedExportLeavesNoFile) {
+  RegisterEncoderFactory([]() {
+    return std::unique_ptr<EncoderBackend>(new StoppingEncoder(10, nullptr));
+  });
+  auto e = MakeFullTaggedClip(30);
+  ASSERT_NE(e, nullptr);
+  const std::string path =
+      std::string(::testing::TempDir()) + "sherpa_export_seg_fail.mp4";
+  unlink(path.c_str());
+  VideoExportOptions opts;
+  opts.audioSource = ExportAudioSource::None;
+  opts.bitrate = 500000;
+  opts.segments = {SourceFrames(0, 5), ExportRange::Blank(100000),
+                   SourceFrames(10, 5)};
+  auto st = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, kErrEncodeFailed);
+  EXPECT_FALSE(FileExists(path));
+
+  // Same clip, same session: a second export works and writes its file.
+  RegisterEncoderFactory([]() { return std::unique_ptr<EncoderBackend>(new FakeEncoder()); });
+  auto again = VideoExportSession::Run(e->id(), path, "mp4", opts, nullptr, nullptr);
+  EXPECT_TRUE(again.ok) << again.errorCode << " " << again.errorMessage;
+  EXPECT_TRUE(FileExists(path));
+  unlink(path.c_str());
+  VideoRegistry::Instance().Release(e->id());
+}
+
+#endif  // HAVE_FFMPEG
+
+#ifdef HAVE_FFMPEG
+// The clip's sound is dropped (video only) only when the build has no audio
+// encoder. Any other failure of the audio writer (here its resampler, from a
+// source at 0 Hz) fails the muxer: before, the muxer went on with a writer
+// that looked open and crashed on the first video packet.
+TEST(ExportMuxerAudio, AnAudioWriterThatFailsToOpenFailsTheExport) {
+  struct ZeroRate : ExportPcmSource {
+    int sampleRate() const override { return 0; }
+    int64_t frameCount() const override { return 48000; }
+    int64_t Read(int64_t, float* dst, int64_t count) override {
+      std::fill(dst, dst + count, 0.f);
+      return count;
+    }
+  };
+  ZeroRate pcm;
+  ExportMuxSpec spec;
+  spec.outPath = ::testing::TempDir() + "/mux_audio_open_fail.mp4";
+  spec.format = "mp4";
+  spec.codec = VideoCodec::H264;
+  spec.width = 64;
+  spec.height = 64;
+  spec.bitrate = 100000;
+  spec.totalUs = 1'000'000;
+  spec.pcm = &pcm;
+  spec.pcmRequired = false;  // the clip's track
+  ExportMuxer mux;
+  const Status st = mux.Open(spec);
+  EXPECT_FALSE(st.ok) << "the muxer kept a half-open audio writer";
+  EXPECT_NE(st.errorMessage.find("audio"), std::string::npos) << st.errorMessage;
+}
+
+// A cancel that arrives after the last frame (the encoder's flush, the mux's
+// end) fails a video-only export as it fails one with sound: no trailer, no file.
+TEST(ExportMuxerAudio, ACancelAtTheEndOfAVideoOnlyExportLeavesNoFile) {
+  ExportMuxSpec spec;
+  spec.outPath = ::testing::TempDir() + "/mux_cancel_at_finish.mp4";
+  std::remove(spec.outPath.c_str());
+  spec.format = "mp4";
+  spec.codec = VideoCodec::H264;
+  spec.width = 64;
+  spec.height = 64;
+  spec.bitrate = 100000;
+  spec.totalUs = 1'000'000;
+  std::atomic<bool> cancel{false};
+  {
+    ExportMuxer mux;
+    ASSERT_TRUE(mux.Open(spec).ok);
+    cancel = true;
+    const Status st = mux.Finish(&cancel);
+    EXPECT_FALSE(st.ok) << "the cancel was ignored";
+    EXPECT_EQ(st.errorCode, kErrCancelled);
+  }
+  FILE* f = std::fopen(spec.outPath.c_str(), "rb");
+  EXPECT_EQ(f, nullptr) << "a cancelled export left its file";
+  if (f != nullptr) std::fclose(f);
+}
 #endif  // HAVE_FFMPEG

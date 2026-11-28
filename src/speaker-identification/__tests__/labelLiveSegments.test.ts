@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeSpeakerEmbeddingExtractor: jest.fn(),
-    unloadSpeakerEmbeddingExtractor: jest.fn(),
+    destroySpeakerEmbeddingExtractor: jest.fn(),
     computeSpeakerEmbeddingOffline: jest.fn(),
     createSpeakerEmbeddingManager: jest.fn(),
     destroySpeakerEmbeddingManager: jest.fn(),
@@ -75,12 +75,12 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as segment from '../../segment';
 import * as segmentbuffer from '../../segmentbuffer';
 import { createSpeakerIdentification } from '../index';
-import { LIVE_OFFLINE_SEGMENTATION_REQUIRED } from '../../livePipeline';
+import { PIPELINE_OFFLINE_SEGMENTATION_REQUIRED } from '../../livePipeline';
 
 describe('labelLiveSegments', () => {
   const native = SherpaOnnx as unknown as {
     initializeSpeakerEmbeddingExtractor: jest.Mock;
-    unloadSpeakerEmbeddingExtractor: jest.Mock;
+    destroySpeakerEmbeddingExtractor: jest.Mock;
     computeSpeakerEmbeddingOffline: jest.Mock;
     createSpeakerEmbeddingManager: jest.Mock;
     destroySpeakerEmbeddingManager: jest.Mock;
@@ -135,7 +135,7 @@ describe('labelLiveSegments', () => {
       dim: 4,
       modelType: 'wespeaker',
     });
-    native.unloadSpeakerEmbeddingExtractor.mockResolvedValue(null);
+    native.destroySpeakerEmbeddingExtractor.mockResolvedValue(null);
     native.createSpeakerEmbeddingManager.mockResolvedValue({ success: true });
     native.destroySpeakerEmbeddingManager.mockResolvedValue(null);
     native.computeSpeakerEmbeddingOffline.mockResolvedValue({ embedding: emb });
@@ -170,14 +170,14 @@ describe('labelLiveSegments', () => {
     segs.subscribeLiveSegmentBufferEvents.mockImplementation(() => jest.fn());
   });
 
-  it('rejects missing segmentation with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects missing segmentation with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const sid = await createSpeakerIdentification({
       modelSource: { kind: 'fs', path: '/models/speaker-embedding' },
     });
 
     await expect(
       sid.labelLiveSegments(AUDIO_LIVE, SEGS_OUT, {} as any)
-    ).rejects.toThrow(LIVE_OFFLINE_SEGMENTATION_REQUIRED);
+    ).rejects.toThrow(PIPELINE_OFFLINE_SEGMENTATION_REQUIRED);
     expect(seg.attachSegmentationEngine).not.toHaveBeenCalled();
   });
 
@@ -190,10 +190,10 @@ describe('labelLiveSegments', () => {
       sid.labelLiveSegments(AUDIO_LIVE, SEGS_OUT, {
         segmentation: { mode: 'off' as any, policy: defaultPolicy },
       })
-    ).rejects.toThrow(LIVE_OFFLINE_SEGMENTATION_REQUIRED);
+    ).rejects.toThrow(PIPELINE_OFFLINE_SEGMENTATION_REQUIRED);
   });
 
-  it('rejects non-live buffers with SID_INVALID_ARGUMENT', async () => {
+  it('rejects non-live buffers with SPEAKER_IDENTIFICATION_INVALID_ARGUMENT', async () => {
     const sid = await createSpeakerIdentification({
       modelSource: { kind: 'fs', path: '/models/speaker-embedding' },
     });
@@ -202,13 +202,13 @@ describe('labelLiveSegments', () => {
       sid.labelLiveSegments('off_audio' as any, SEGS_OUT, {
         segmentation: { policy: defaultPolicy },
       })
-    ).rejects.toThrow(/SID_INVALID_ARGUMENT/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_INVALID_ARGUMENT/);
 
     await expect(
       sid.labelLiveSegments(AUDIO_LIVE, 'seg_off_out' as any, {
         segmentation: { policy: defaultPolicy },
       })
-    ).rejects.toThrow(/SID_INVALID_ARGUMENT/);
+    ).rejects.toThrow(/SPEAKER_IDENTIFICATION_INVALID_ARGUMENT/);
   });
 
   it('rejects non-function onLabeled', async () => {
@@ -454,12 +454,12 @@ describe('labelLiveSegments', () => {
     });
 
     const err = Object.assign(new Error('append failed'), {
-      code: 'STREAMING_PIPELINE_ERROR',
+      code: 'PIPELINE_FAILED',
     });
     completionReject?.(err);
 
     await expect(handle.completed).rejects.toMatchObject({
-      code: 'STREAMING_PIPELINE_ERROR',
+      code: 'PIPELINE_FAILED',
       message: expect.stringContaining('append failed'),
     });
     expect(seg.detachSegmentationEngine).toHaveBeenCalledWith(ENGINE_ID, {

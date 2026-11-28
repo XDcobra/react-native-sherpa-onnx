@@ -32,12 +32,12 @@ describe('resolveSpeechPyannoteModelForPolicy', () => {
     });
   });
 
-  it('throws POLICY_MODEL_UNAVAILABLE when detect fails', async () => {
+  it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when detect fails', async () => {
     mockDetect.mockResolvedValue({ success: false, error: 'missing onnx' });
     await expect(
       resolveSpeechPyannoteModelForPolicy(fsPath('/bad'))
     ).rejects.toMatchObject({
-      code: 'POLICY_MODEL_UNAVAILABLE',
+      code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
       message: expect.stringContaining('missing onnx'),
     });
   });

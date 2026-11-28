@@ -20,7 +20,7 @@ import { createOfflineAudioBufferFromRanges } from '../ranges';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 
 const SOURCE = 'off_11111111-1111-1111-1111-111111111111';
-const RATE = 1000; // 1 frame per ms keeps the numbers readable.
+const RATE = 1000; // 1 frame per 1000 µs keeps the numbers readable.
 const SOURCE_FRAMES = 60_000;
 const CHUNK = 5 * RATE;
 
@@ -58,7 +58,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
       sampleRate: RATE,
       channelCount: 1,
       numSamples: SOURCE_FRAMES,
-      durationMs: SOURCE_FRAMES,
+      durationUs: SOURCE_FRAMES * 1000,
     });
     audio.createEmptyLiveAudioBuffer!.mockResolvedValue({
       bufferId: 'live_acc',
@@ -83,34 +83,34 @@ describe('createOfflineAudioBufferFromRanges', () => {
 
   it('clamps, sorts, merges and drops empty ranges', async () => {
     const result = await createOfflineAudioBufferFromRanges(SOURCE, [
-      { startMs: 30_000, endMs: 31_000 },
-      { startMs: -500, endMs: 1000 }, // clamped to 0
-      { startMs: 500, endMs: 2000 }, // overlaps the previous one
-      { startMs: 2000, endMs: 2500 }, // touches it
-      { startMs: 4000, endMs: 4000 }, // empty
-      { startMs: 7000, endMs: 6000 }, // reversed, empty
-      { startMs: 59_000, endMs: 90_000 }, // clamped to the end
-      { startMs: 70_000, endMs: 80_000 }, // past the end
+      { fromUs: 30_000_000, toUs: 31_000_000 },
+      { fromUs: -500_000, toUs: 1_000_000 }, // clamped to 0
+      { fromUs: 500_000, toUs: 2_000_000 }, // overlaps the previous one
+      { fromUs: 2_000_000, toUs: 2_500_000 }, // touches it
+      { fromUs: 4_000_000, toUs: 4_000_000 }, // empty
+      { fromUs: 7_000_000, toUs: 6_000_000 }, // reversed, empty
+      { fromUs: 59_000_000, toUs: 90_000_000 }, // clamped to the end
+      { fromUs: 70_000_000, toUs: 80_000_000 }, // past the end
     ]);
 
     expect(result.mapping).toEqual([
       {
-        sourceStartMs: 0,
-        sourceEndMs: 2500,
-        outputStartMs: 0,
-        outputEndMs: 2500,
+        sourceStartUs: 0,
+        sourceEndUs: 2_500_000,
+        outputStartUs: 0,
+        outputEndUs: 2_500_000,
       },
       {
-        sourceStartMs: 30_000,
-        sourceEndMs: 31_000,
-        outputStartMs: 2500,
-        outputEndMs: 3500,
+        sourceStartUs: 30_000_000,
+        sourceEndUs: 31_000_000,
+        outputStartUs: 2_500_000,
+        outputEndUs: 3_500_000,
       },
       {
-        sourceStartMs: 59_000,
-        sourceEndMs: 60_000,
-        outputStartMs: 3500,
-        outputEndMs: 4500,
+        sourceStartUs: 59_000_000,
+        sourceEndUs: 60_000_000,
+        outputStartUs: 3_500_000,
+        outputEndUs: 4_500_000,
       },
     ]);
     expect(result.bufferId).toBe('off_result');
@@ -137,8 +137,8 @@ describe('createOfflineAudioBufferFromRanges', () => {
     await createOfflineAudioBufferFromRanges(
       SOURCE,
       [
-        { startMs: 1000, endMs: 13_500 },
-        { startMs: 20_000, endMs: 25_000 },
+        { fromUs: 1_000_000, toUs: 13_500_000 },
+        { fromUs: 20_000_000, toUs: 25_000_000 },
       ],
       { onProgress }
     );
@@ -166,14 +166,14 @@ describe('createOfflineAudioBufferFromRanges', () => {
     }
   });
 
-  it('inserts gapMs of silence between ranges and maps around it', async () => {
+  it('inserts gapUs of silence between ranges and maps around it', async () => {
     const result = await createOfflineAudioBufferFromRanges(
       SOURCE,
       [
-        { startMs: 10_000, endMs: 11_000 },
-        { startMs: 0, endMs: 2000 },
+        { fromUs: 10_000_000, toUs: 11_000_000 },
+        { fromUs: 0, toUs: 2_000_000 },
       ],
-      { gapMs: 300 }
+      { gapUs: 300_000 }
     );
 
     expect(appendedLengths()).toEqual([2000, 300, 1000]);
@@ -182,16 +182,16 @@ describe('createOfflineAudioBufferFromRanges', () => {
     expect(gap.every((v) => v === 0)).toBe(true);
     expect(result.mapping).toEqual([
       {
-        sourceStartMs: 0,
-        sourceEndMs: 2000,
-        outputStartMs: 0,
-        outputEndMs: 2000,
+        sourceStartUs: 0,
+        sourceEndUs: 2_000_000,
+        outputStartUs: 0,
+        outputEndUs: 2_000_000,
       },
       {
-        sourceStartMs: 10_000,
-        sourceEndMs: 11_000,
-        outputStartMs: 2300,
-        outputEndMs: 3300,
+        sourceStartUs: 10_000_000,
+        sourceEndUs: 11_000_000,
+        outputStartUs: 2_300_000,
+        outputEndUs: 3_300_000,
       },
     ]);
   });
@@ -199,7 +199,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
   it('resamples the result when targetSampleRateHz differs and releases the intermediate', async () => {
     const result = await createOfflineAudioBufferFromRanges(
       SOURCE,
-      [{ startMs: 0, endMs: 1000 }],
+      [{ fromUs: 0, toUs: 1_000_000 }],
       { targetSampleRateHz: 16000 }
     );
 
@@ -210,10 +210,10 @@ describe('createOfflineAudioBufferFromRanges', () => {
     expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('off_result');
     expect(result.bufferId).toBe('off_resampled');
     expect(result.mapping[0]).toEqual({
-      sourceStartMs: 0,
-      sourceEndMs: 1000,
-      outputStartMs: 0,
-      outputEndMs: 1000,
+      sourceStartUs: 0,
+      sourceEndUs: 1_000_000,
+      outputStartUs: 0,
+      outputEndUs: 1_000_000,
     });
   });
 
@@ -233,7 +233,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
     await expect(
       createOfflineAudioBufferFromRanges(
         SOURCE,
-        [{ startMs: 0, endMs: 30_000 }],
+        [{ fromUs: 0, toUs: 30_000_000 }],
         { signal: controller.signal }
       )
     ).rejects.toMatchObject({
@@ -253,7 +253,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
     });
 
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }])
+      createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
     ).rejects.toThrow('AUDIO_INVALID_STATE');
     expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('live_acc');
     expect(fs.unlink).toHaveBeenCalledWith(spoolPath());
@@ -263,9 +263,13 @@ describe('createOfflineAudioBufferFromRanges', () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }], {
-        signal: controller.signal,
-      })
+      createOfflineAudioBufferFromRanges(
+        SOURCE,
+        [{ fromUs: 0, toUs: 100_000 }],
+        {
+          signal: controller.signal,
+        }
+      )
     ).rejects.toMatchObject({ code: 'ORCHESTRATION_CANCELLED' });
     expect(audio.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
   });
@@ -273,8 +277,8 @@ describe('createOfflineAudioBufferFromRanges', () => {
   it('rejects when no range is left after normalisation', async () => {
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [
-        { startMs: 5000, endMs: 5000 },
-        { startMs: 61_000, endMs: 70_000 },
+        { fromUs: 5_000_000, toUs: 5_000_000 },
+        { fromUs: 61_000_000, toUs: 70_000_000 },
       ])
     ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT: no range/);
     await expect(
@@ -286,13 +290,17 @@ describe('createOfflineAudioBufferFromRanges', () => {
   it('rejects invalid arguments and multi-channel sources', async () => {
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [
-        { startMs: Number.NaN, endMs: 100 },
+        { fromUs: Number.NaN, toUs: 100_000 },
       ])
     ).rejects.toThrow('AUDIO_INVALID_ARGUMENT');
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }], {
-        gapMs: -1,
-      })
+      createOfflineAudioBufferFromRanges(
+        SOURCE,
+        [{ fromUs: 0, toUs: 100_000 }],
+        {
+          gapUs: -1000,
+        }
+      )
     ).rejects.toThrow('AUDIO_INVALID_ARGUMENT');
 
     audio.getPipelineAudioBufferInfo!.mockResolvedValueOnce({
@@ -302,7 +310,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
       numSamples: SOURCE_FRAMES,
     });
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }])
+      createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
     ).rejects.toThrow(/AUDIO_INVALID_ARGUMENT: only mono/);
 
     audio.getPipelineAudioBufferInfo!.mockResolvedValueOnce({
@@ -312,7 +320,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
       numSamples: SOURCE_FRAMES,
     });
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }])
+      createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
     ).rejects.toThrow('AUDIO_BUFFER_KIND_MISMATCH');
     expect(audio.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
   });
@@ -324,8 +332,8 @@ describe('createOfflineAudioBufferFromRanges', () => {
       unsubscribeEvents: jest.fn(),
     });
     await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ startMs: 0, endMs: 100 }])
-    ).rejects.toThrow('AUDIO_SPOOL_NOT_AVAILABLE');
+      createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
+    ).rejects.toThrow('AUDIO_SPOOL_UNAVAILABLE');
     expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('live_acc');
   });
 });

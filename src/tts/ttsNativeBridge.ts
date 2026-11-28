@@ -1,7 +1,7 @@
 import type {
-  TTSInitializeOptions,
-  TTSModelType,
-  TTSCustomInitializeOptions,
+  TtsInitializeOptions,
+  TtsModelType,
+  TtsCustomInitializeOptions,
   TtsSynthesisOptions,
   TtsKittenModelOptions,
   TtsKokoroModelOptions,
@@ -15,6 +15,7 @@ import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveTtsCustomConfigPaths } from './customConfig';
+import { sdkError } from '../sdkError';
 
 export type FlattenedTtsModelNativeOptions = {
   noiseScale: number | undefined;
@@ -27,7 +28,7 @@ export type FlattenedTtsModelNativeOptions = {
  * When modelType is 'auto' or missing, returns undefined for all (native uses defaults).
  */
 export function flattenTtsModelOptionsForNative(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   modelOptions: TtsModelOptions | undefined
 ): FlattenedTtsModelNativeOptions {
   if (
@@ -85,7 +86,7 @@ export function flattenTtsModelOptionsForNative(
 }
 
 function modelOptionsBagFromInit(
-  options: TTSInitializeOptions
+  options: TtsInitializeOptions
 ): TtsModelOptions | undefined {
   const mt = options.modelType;
   if (mt === undefined || mt === 'auto') {
@@ -119,22 +120,13 @@ function modelOptionsBagFromInit(
   }
 }
 
-function kokoroLangFromInit(options: TTSInitializeOptions): string | undefined {
-  const bag = modelOptionsBagFromInit(options);
-  const lang = bag?.kokoro?.lang;
-  return lang !== undefined && typeof lang === 'string' && lang.length > 0
-    ? lang
-    : undefined;
-}
-
 function appendTtsScalarBridgeFields(
-  options: TTSInitializeOptions,
+  options: TtsInitializeOptions,
   flat: FlattenedTtsModelNativeOptions
 ): Omit<
   TtsInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
-  const kokoroLang = kokoroLangFromInit(options);
   return {
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
@@ -156,14 +148,13 @@ function appendTtsScalarBridgeFields(
       ? { silenceScale: options.silenceScale }
       : {}),
     ...(options.provider !== undefined ? { provider: options.provider } : {}),
-    ...(kokoroLang !== undefined ? { kokoroLang } : {}),
   };
 }
 
 export type { TtsInitBridgeOptions };
 
 export async function buildTtsInitBridgeOptions(
-  options: TTSInitializeOptions
+  options: TtsInitializeOptions
 ): Promise<TtsInitBridgeOptions> {
   const flat = flattenTtsModelOptionsForNative(
     options.modelType,
@@ -172,7 +163,7 @@ export async function buildTtsInitBridgeOptions(
   const scalarFields = appendTtsScalarBridgeFields(options, flat);
 
   if (options.initMode === 'custom') {
-    const customOptions = options as TTSCustomInitializeOptions;
+    const customOptions = options as TtsCustomInitializeOptions;
     const modelPaths = await resolveTtsCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
@@ -201,7 +192,7 @@ export async function buildTtsInitBridgeOptions(
 }
 
 export function expandTtsUpdateOptions(opts: TtsUpdateOptions): {
-  modelType: TTSModelType | undefined;
+  modelType: TtsModelType | undefined;
   modelOptions: TtsModelOptions | undefined;
 } {
   if (!('modelType' in opts) || opts.modelType === undefined) {
@@ -265,8 +256,9 @@ function toNativeExtra(
     ) {
       out[key] = String(value);
     } else {
-      throw new Error(
-        `TTS_INVALID_ARGUMENT: extra.${key} must be a string, a finite number or a boolean.`
+      throw sdkError(
+        'TTS_INVALID_ARGUMENT',
+        `extra.${key} must be a string, a finite number or a boolean.`
       );
     }
   }

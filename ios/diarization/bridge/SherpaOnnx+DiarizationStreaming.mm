@@ -63,7 +63,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
   NSString *modelPath = options[@"model"];
   if (modelPath == nil || [modelPath length] == 0) {
-    reject(@"DIARIZATION_INIT_ERROR", @"model path is required", nil);
+    reject(@"DIARIZATION_INIT_FAILED", @"model path is required", nil);
     return;
   }
 
@@ -74,10 +74,11 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
   float onset = options[@"onset"] ? [options[@"onset"] floatValue] : 0.5f;
   float offset = options[@"offset"] ? [options[@"offset"] floatValue] : 0.5f;
-  float padOnset = options[@"padOnset"] ? [options[@"padOnset"] floatValue] : 0.0f;
-  float padOffset = options[@"padOffset"] ? [options[@"padOffset"] floatValue] : 0.0f;
-  float minDurationOn = options[@"minDurationOn"] ? [options[@"minDurationOn"] floatValue] : 0.0f;
-  float minDurationOff = options[@"minDurationOff"] ? [options[@"minDurationOff"] floatValue] : 0.5f;
+  // Padding crosses in µs, thresholds in ms; sherpa takes seconds.
+  float padOnset = options[@"padOnsetUs"] ? (float)([options[@"padOnsetUs"] doubleValue] / 1e6) : 0.0f;
+  float padOffset = options[@"padOffsetUs"] ? (float)([options[@"padOffsetUs"] doubleValue] / 1e6) : 0.0f;
+  float minDurationOn = options[@"minDurationOnMs"] ? (float)([options[@"minDurationOnMs"] doubleValue] / 1000.0) : 0.0f;
+  float minDurationOff = options[@"minDurationOffMs"] ? (float)([options[@"minDurationOffMs"] doubleValue] / 1000.0) : 0.5f;
   int medianWindow = options[@"medianWindow"] ? [options[@"medianWindow"] intValue] : 11;
   int chunkLen = options[@"chunkLen"] ? [options[@"chunkLen"] intValue] : -1;
   int rightContext = options[@"rightContext"] ? [options[@"rightContext"] intValue] : -1;
@@ -222,9 +223,9 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   } catch (const std::exception &e) {
-    reject(@"DIARIZATION_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+    reject(@"DIARIZATION_FAILED", [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    reject(@"DIARIZATION_ERROR", @"Failed to start streaming diarization pipeline", nil);
+    reject(@"DIARIZATION_FAILED", @"Failed to start streaming diarization pipeline", nil);
   }
 }
 
@@ -310,7 +311,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   resolve(nil);
 }
 
-- (void)releaseStreamingDiarization:(NSString *)instanceId
+- (void)destroyStreamingDiarization:(NSString *)instanceId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
   if (instanceId == nil || [instanceId length] == 0) {

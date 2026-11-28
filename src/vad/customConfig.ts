@@ -4,7 +4,7 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { VADConcreteModelType } from './types';
+import type { VadConcreteModelType } from './types';
 
 export const VadErrorCode = {
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
@@ -27,7 +27,7 @@ export function assertVadCustomConfig(
 }
 
 export async function resolveVadCustomConfigPaths(
-  modelType: VADConcreteModelType,
+  modelType: VadConcreteModelType,
   customConfig: VadCustomConfig
 ): Promise<Record<string, string>> {
   return resolveCustomModelConfigPaths({

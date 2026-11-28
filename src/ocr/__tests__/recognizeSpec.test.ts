@@ -14,7 +14,7 @@ describe('ocrRecognizeSpec', () => {
       'v1;family=paddleocr_vl;task=spotting;cx=0;cy=0;cw=800;ch=600'
     );
     const decoded = decodeOcrRecognizeSpec(spec);
-    expect(decoded.family).toBe('paddleocr_vl');
+    expect(decoded.modelType).toBe('paddleocr_vl');
     expect(decoded.instruction).toEqual({ task: 'spotting' });
     expect(decoded.crop).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });

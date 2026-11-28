@@ -110,7 +110,7 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
     } catch (e: Exception) {
       Log.e(logTag, "startPunctuationOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(
-        "PUNCTUATION_ERROR",
+        "PUNCTUATION_FAILED",
         "live offline punctuation failed: ${e.message}",
         e
       )
