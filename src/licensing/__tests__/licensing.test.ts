@@ -314,7 +314,7 @@ describe('parseModelLicenseCsv', () => {
       ).length;
     }
     expect(count).toBe(allRows.length);
-    expect(count).toBe(3468);
+    expect(count).toBe(3469);
   });
 });
 
@@ -455,7 +455,11 @@ describe('deriveModelCredit', () => {
       'https://huggingface.co/csukuangfj/vits-piper-ne_NP-google-medium',
       null,
     ],
-    ['espeak-ng-data.tar.bz2', 'https://github.com/rhasspy/espeak-ng', null],
+    [
+      'espeak-ng-data.tar.bz2',
+      'https://github.com/rhasspy/espeak-ng/blob/master/COPYING',
+      'eSpeak NG',
+    ],
     [
       'sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2',
       'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
@@ -747,11 +751,39 @@ describe('credit backfill', () => {
     ).toBe('onnx-community');
   });
 
+  it('records espeak-ng-data as GPL-3.0 data of the eSpeak NG fork', () => {
+    const row = credits.get('espeak-ng-data.tar.bz2');
+    expect(row).toMatchObject({
+      licenseType: 'gpl-3.0',
+      creator: 'eSpeak NG',
+      sourceUrl: 'https://github.com/rhasspy/espeak-ng',
+      licenseUrl: 'https://github.com/rhasspy/espeak-ng/blob/master/COPYING',
+      confidence: 'high',
+      detectionSource: 'manual',
+    });
+    expect(row?.obligations).toContain('copyleft');
+  });
+
+  it('keeps the English lexicon unknown: its upstream states no licence', () => {
+    // Built from CMUDict and eSpeak NG's en_list (header of the file); the
+    // release names no licence and the build script is unpublished. It is
+    // downloaded next to English packs, so the gap stays visible.
+    expect(credits.get('lexicon-en-us.txt')).toMatchObject({
+      licenseType: 'unknown',
+      commercialUse: 'unknown',
+      creator: 'k2-fsa (sherpa-onnx)',
+      sourceUrl:
+        'https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models',
+      confidence: 'medium',
+      detectionSource: 'manual',
+    });
+  });
+
   it('leaves no new row with attribution duties and no creator', () => {
     // Rows whose author could not be verified. Each needs a verified source
     // before it gets a creator; do not add rows here without checking.
     const unverified =
-      /^(vits-zh-hf-|vits-vctk|vits-ljs|vits-icefall-zh-aishell3|sherpa-onnx-vits-zh-ll|vits-piper-fr_FR-tjiho-|vits-piper-en_GB-southern_english_|espeak-ng-data)/;
+      /^(vits-zh-hf-|vits-vctk|vits-ljs|vits-icefall-zh-aishell3|sherpa-onnx-vits-zh-ll|vits-piper-fr_FR-tjiho-|vits-piper-en_GB-southern_english_)/;
     const missing = [...credits.values()].filter(
       (r) =>
         r.commercialUse === 'yes' &&

@@ -1,6 +1,7 @@
 asset_name,license_type,commercial_use,obligations,creator,source_url,license_url,converted_by,confidence,detection_source
 vits-vctk.tar.bz2,apache-2.0,yes,,,,https://huggingface.co/csukuangfj/vits-vctk,,high,manual
-espeak-ng-data.tar.bz2,mit,yes,,,,https://github.com/rhasspy/piper,,high,manual
+espeak-ng-data.tar.bz2,gpl-3.0,yes,,,,https://github.com/rhasspy/espeak-ng/blob/master/COPYING,,high,manual
+lexicon-en-us.txt,unknown,unknown,,,,https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models,,medium,manual
 vits-piper-en_GB-sweetbbak-amy.tar.bz2,mit,yes,,,,https://github.com/rhasspy/piper,,high,manual
 vits-coqui-en-ljspeech.tar.bz2,apache-2.0,yes,,,,https://github.com/idiap/coqui-ai-TTS/blob/dev/TTS/.models.json,,high,manual
 vits-coqui-en-ljspeech-neon.tar.bz2,bsd-3-clause,yes,,,,https://github.com/idiap/coqui-ai-TTS/blob/dev/TTS/.models.json,,high,manual

@@ -177,6 +177,19 @@ function alignmentPackRules(): CreatorRule[] {
  */
 const CREATOR_RULES: CreatorRule[] = [
   {
+    // Data of the eSpeak NG fork that Piper uses (GPL-3.0).
+    name: /^espeak-ng-data(\.|$)/i,
+    creator: 'eSpeak NG',
+    sourceUrl: 'https://github.com/rhasspy/espeak-ng',
+  },
+  {
+    // Built by the sherpa-onnx maintainers from the CMU Pronouncing Dictionary
+    // and eSpeak NG's `en_list`; the release states no licence.
+    name: /^lexicon-en-us\.txt$/i,
+    creator: 'k2-fsa (sherpa-onnx)',
+    sourceUrl: 'https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models',
+  },
+  {
     name: /^wespeaker_/i,
     creator: 'WeSpeaker',
     sourceUrl: 'https://github.com/wenet-e2e/wespeaker',
